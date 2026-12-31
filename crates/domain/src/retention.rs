@@ -41,6 +41,10 @@ pub const RUN_ORDERS_KEPT: Duration = Duration::days(7);
 /// a run it goes with.
 pub const DRAFTS_KEPT: Duration = Duration::days(1);
 
+/// How long a proposal of a candidate is kept after it closed. The last one that was published to a
+/// recipient stays longer: it tells what works there.
+pub const PROPOSALS_KEPT: Duration = Duration::days(180);
+
 /// The moments before which the orders for members' machines, and their listeners, are past their
 /// date.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -71,6 +75,8 @@ pub struct Cutoffs {
     /// A file sent ahead of its note, or a picture sent ahead of the words to a run, before this is
     /// past its date: what it was for was never sent.
     pub drafts: OffsetDateTime,
+    /// A proposal closed before this is past its date.
+    pub proposals: OffsetDateTime,
 }
 
 impl Cutoffs {
@@ -91,6 +97,7 @@ impl Cutoffs {
                 heard: now - RUN_ORDERS_KEPT,
             },
             drafts: now - DRAFTS_KEPT,
+            proposals: now - PROPOSALS_KEPT,
         }
     }
 }
@@ -137,6 +144,9 @@ pub struct PruneCounts {
     /// count logged before they were counted.
     #[serde(default)]
     pub forge_statuses: u64,
+    /// Proposals of candidates; none in a count logged before they were counted.
+    #[serde(default)]
+    pub proposals: u64,
 }
 
 impl PruneCounts {
@@ -147,5 +157,6 @@ impl PruneCounts {
             && self.events == 0
             && self.tracker_writes == 0
             && self.forge_statuses == 0
+            && self.proposals == 0
     }
 }

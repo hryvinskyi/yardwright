@@ -2,14 +2,17 @@
 
 use std::time::Instant;
 
+use yw_domain::radar::BranchName;
 use yw_domain::run::view::{After, ViewName};
 use yw_run::output::{OutputEnd, OutputStage};
-use yw_run::{Does, FilesAtHand};
-use yw_run_local::{Outputs, Side, ViewCommand, ViewFiles};
+use yw_run::{Does, FilesAtHand, StartCommit};
+use yw_run_local::{Outputs, Side, StartBranch, TreeStart, ViewCommand, ViewFiles};
 
 use super::round_merges::{asked_for, base_gets};
+use super::round_returns::{WORKS, back_after, doing, go_on_told, more};
 use super::round_steps::{pipeline, required, work};
 use super::*;
+use crate::started_trees::{bob_pushes, bring};
 
 const PICTURE: &[u8] = b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR\0\0\0\x02\0\0\0\x01";
 
@@ -65,17 +68,43 @@ fn begun(factory: &Factory, pipeline: &Pipeline) -> Progress {
         .following(pipeline.clone())
         .after(Step::Assigned(place.unwrap()), Spent::default())
         .unwrap();
-    not_begun(run)
+    Progress::of(run)
+}
+
+/// A run that begins from a commit of Bob's, and whose tree is yet to be made ready.
+pub(super) fn begun_from(factory: &Factory, bobs: &BranchName, shown: &CommitSha) -> Progress {
+    let trees = &factory.bench.trees;
+    bring(&factory.bench, bobs, shown);
+    let name = branch();
+    let start = TreeStart {
+        base: &factory.settings.base,
+        branch: StartBranch::Free {
+            name: &name,
+            from: Some(&StartCommit::Shown(shown.clone())),
+        },
+        is_pushed: true,
+    };
+    let place = trees.reserve(&key("r-1"), &start).unwrap();
+    trees.materialize(&place, &start).unwrap();
+    let run = Run::new(key("r-1"), ItemId(42), factory.settings.limits)
+        .after(Step::Assigned(place), Spent::default())
+        .unwrap();
+    Progress::of(run)
 }
 
 /// The run's work, after which its pictures can go with the directory of the test.
 fn go_on(factory: &Factory, progress: Progress, checkpoint: impl FnMut(&Progress)) -> Progress {
     let progress = factory.go_on(progress, checkpoint);
+    let_the_pictures_go(factory);
+    progress
+}
+
+/// Has the pictures go with the directory of the test.
+fn let_the_pictures_go(factory: &Factory) {
     let folder = factory.bench.dir.path().join("views");
     if folder.exists() {
         fs::set_permissions(folder, fs::Permissions::from_mode(0o700)).unwrap();
     }
-    progress
 }
 
 fn published_head(factory: &Factory) -> String {
@@ -148,6 +177,17 @@ fn a_view_is_pictured_on_the_base_before_the_first_agent_and_on_the_checked_comm
 }
 
 #[test]
+fn a_run_that_begins_from_a_commit_of_others_is_made_ready_and_pictured_there() {
+    let mut factory = Factory::new(RIGHT, APPROVE, 0);
+    view(&mut factory, "cart", true, TAKEN);
+    let bobs = BranchName::parse("bob/7-zero").unwrap();
+    let shown = bob_pushes(&factory.bench, bobs.as_str(), "zero.rs", "Zero");
+    let progress = go_on(&factory, begun_from(&factory, &bobs, &shown), |_| {});
+    assert_eq!(*progress.run.state(), published());
+    assert_eq!(looks(&factory)[0], format!("cart before {shown}"));
+}
+
+#[test]
 fn a_picture_is_written_down_at_once_and_not_taken_again_when_the_run_goes_on_from_there() {
     let mut factory = Factory::new(RIGHT, APPROVE, 0);
     view(&mut factory, "cart", false, TAKEN);
@@ -202,6 +242,27 @@ fn each_commit_that_passes_the_required_checks_is_pictured_also_when_the_base_mo
 }
 
 #[test]
+fn a_run_that_goes_back_to_work_of_its_own_takes_no_picture_there_of_what_was_before_it() {
+    let mut factory = doing(WORKS);
+    // There is nothing to see before the work, so no picture is kept of that side.
+    let shown = format!("grep -q skip_zero refund.rs && {TAKEN}");
+    view(&mut factory, "bill", false, &shown);
+    let begins = begun(&factory, Pipeline::feature());
+    let base = begins.run.workplace().unwrap().base.clone();
+    let says = [(1, more()), (2, back_after(1, true))];
+    let progress = go_on_told(&factory, begins, &says, |_| {});
+    let_the_pictures_go(&factory);
+    assert_eq!(*progress.run.state(), published());
+    assert_eq!(progress.run.turns().returns().len(), 1);
+    let looks = looks(&factory);
+    let before: Vec<_> = looks
+        .iter()
+        .filter(|look| look.contains(" before "))
+        .collect();
+    assert_eq!(before, [&format!("bill before {base}")]);
+}
+
+#[test]
 fn work_on_an_open_pull_request_is_pictured_after_it_and_never_as_what_was_there_before() {
     let mut factory = Factory::new(RIGHT_THEN_THE_BUTTON, APPROVE, 0);
     view(&mut factory, "cart", false, TAKEN);
@@ -221,6 +282,8 @@ fn work_on_an_open_pull_request_is_pictured_after_it_and_never_as_what_was_there
             wish: None,
         }),
         brings: None,
+        goes_back: None,
+        as_it_is: None,
     };
     let up = Step::TakenUp(Box::new(up));
     progress.run = progress.run.after(up, Spent::default()).unwrap();
@@ -310,9 +373,7 @@ fn a_view_that_is_not_needed_and_fails_leaves_the_reason_and_the_run_goes_on() {
 #[test]
 fn a_needed_view_that_fails_after_the_work_holds_the_run_up_until_it_is_taken() {
     let mut factory = Factory::new(RIGHT, APPROVE, 0);
-    factory.settings.checks[0]
-        .command
-        .push_str(" && echo checked >> ../../checked");
+    factory.also_checks_by("echo checked >> ../../checked");
     view(&mut factory, "bill", false, TAKEN);
     view(
         &mut factory,

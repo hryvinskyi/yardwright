@@ -49,7 +49,7 @@ fn on(
         key: None,
         author,
         payload,
-        login: None,
+        logins: Vec::new(),
         state,
         attempts: 0,
         not_before: None,

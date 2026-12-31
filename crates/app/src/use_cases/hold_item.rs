@@ -15,7 +15,7 @@ use crate::ports::{Clock, EventNotifier, IdGen, Store, StoreError};
 use crate::records::SourceKey;
 use crate::use_cases::DependencyChange;
 use crate::use_cases::add_dependency::record_dependency;
-use crate::use_cases::common::existing_item;
+use crate::use_cases::lookups::existing_item;
 use crate::work::Work;
 
 #[path = "run_question_hold.rs"]

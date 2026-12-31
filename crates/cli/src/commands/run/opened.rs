@@ -10,6 +10,7 @@ use std::time::Duration;
 use yw_client::git_dirs::GitDirs;
 use yw_domain::commit::CommitSha;
 use yw_domain::run::RunReason;
+use yw_domain::run::copied::CopiedPaths;
 use yw_domain::run::output::OutputStage;
 use yw_domain::run::tree::{OpenedTree, RunTrees, TreePath};
 use yw_run::RunKey;
@@ -19,12 +20,13 @@ use super::super::journal::record::Record;
 use super::super::journal::{Journal, Opened, OpenedHold, OpenedStage, Removal};
 use super::super::order::{Refusal, places};
 use super::super::settings::run_file;
+use super::branch_names::BranchNames;
 use super::cleaning::run_commands_after;
 use super::found::Found;
 use super::layout::runs_root;
 use super::reviewed::{settle_a_review, waits_for_a_review};
-use super::stop::signals;
 use super::tree::{linked_tree, pooled};
+use crate::commands::stop_signals::signals;
 use crate::context::Context;
 use crate::failure::{Failure, sentence};
 
@@ -81,9 +83,7 @@ pub(in crate::commands::run) fn own_tree(record: &Record) -> Option<PathBuf> {
     let path = if pooled(record) {
         record.lease.as_ref().map(|lease| lease.path.clone())
     } else {
-        let run = &record.progress.run;
-        let place = run.workplace().or(record.preparing_tree.as_ref());
-        place.map(|place| place.tree.clone())
+        record.place().map(|place| place.tree.clone())
     };
     path.filter(|path| path.is_dir())
 }
@@ -95,7 +95,7 @@ fn opened_of(journal: &Journal, record: &Record) -> OpenedTree {
         if own_tree(record).is_some() {
             return OpenedTree::None { why: None };
         }
-        match commit_of(record) {
+        match commit_of(journal, record) {
             Ok(_) => OpenedTree::Closed {
                 why: half_removed.or(why).and_then(RunReason::of),
             },
@@ -205,11 +205,11 @@ fn in_hand(journal: &Journal) -> Option<Opened> {
     (opened.stage == OpenedStage::Failed || opened.path.is_dir()).then_some(opened)
 }
 
-/// The commit a tree is opened at: the one the run's branch stands at.
+/// The commit a tree is opened at: the one that the branch of the run in `journal` stands at.
 ///
 /// # Errors
 /// The refusal that says why there is none to open.
-fn commit_of(record: &Record) -> Result<CommitSha, Failure> {
+fn commit_of(journal: &Journal, record: &Record) -> Result<CommitSha, Failure> {
     let run = &record.progress.run;
     let key = run.key();
     let place = run.workplace().ok_or_else(|| {
@@ -218,17 +218,22 @@ fn commit_of(record: &Record) -> Result<CommitSha, Failure> {
             format!("Run {key} has no work to look at yet."),
         )
     })?;
+    let at = branch_at(&record.checkout, &place.branch).ok().flatten();
+    let is_passed_on = || BranchNames::of(&journal.beside()).went_on_from(record);
+    let at = at.filter(|at| record.has_its_branch(at) && !is_passed_on());
     if is_over(record) {
+        let branch = &place.branch;
+        let work = if at.is_some() {
+            format!("Its work is in the branch {branch}.")
+        } else {
+            format!("Its branch {branch} is not in the checkout any more.")
+        };
         return Err(Failure::refused(
             "run_over",
-            format!(
-                "Run {key} is over, so no tree is opened for it. Its work is in the branch {}.",
-                place.branch
-            ),
+            format!("Run {key} is over, so no tree is opened for it. {work}"),
         ));
     }
-    let at = branch_at(&record.checkout, &place.branch);
-    at.ok().flatten().ok_or_else(|| {
+    at.ok_or_else(|| {
         Failure::refused(
             "run_branch_gone",
             format!(
@@ -282,7 +287,7 @@ pub fn open(key: &RunKey, in_turn: bool, ctx: &Context) -> Result<(), Failure> {
 
 /// Who has the opened tree of a run removed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Closes {
+pub(super) enum Closes {
     /// Its person, who then knows what is told of the tree before it.
     Person,
     /// A look at whether the run is over, which its person may not know of.
@@ -318,19 +323,45 @@ pub async fn close_once_over(key: &RunKey, in_turn: bool, ctx: &Context) -> Resu
 
 fn remove(run: &Found, closes: Closes, in_turn: bool, ctx: &Context) -> Result<(), Failure> {
     let _hold = hold(run, in_turn)?;
+    closed(run, &remove_held(run, closes, ctx)?, ctx);
+    Ok(())
+}
+
+/// The opened tree as the process finds it that has it in hand, when it can be worked in.
+pub(super) fn there(run: &Found) -> Option<Opened> {
+    in_hand(&run.journal).filter(|opened| opened.stage != OpenedStage::Failed)
+}
+
+/// What became of an opened tree that is not there any more.
+pub(super) struct Removed {
+    /// Whether it was there until now.
+    was_open: bool,
+    /// Where files of removed trees are that could not be deleted.
+    pub left: Vec<PathBuf>,
+    /// Why not all was cleaned up after it.
+    pub uncleaned: Option<Failure>,
+}
+
+/// Removes the opened tree, for the process that has it in hand.
+///
+/// # Errors
+/// The tree is still there, as it holds what is nowhere else or git keeps it.
+pub(super) fn remove_held(run: &Found, closes: Closes, ctx: &Context) -> Result<Removed, Failure> {
     if is_cut_off(run) {
         clear_unmade(run, &opened_path(&run.record))?;
     }
-    let opened = in_hand(&run.journal).filter(|opened| opened.stage != OpenedStage::Failed);
-    let Some(mut opened) = opened else {
+    let Some(mut opened) = there(run) else {
         trees(&run.record).clear_away(&opened_path(&run.record));
         let kept = match closes {
             Closes::Person => None,
             Closes::Look => run.journal.opened().filter(|opened| !opened.is_there()),
         };
         write(run, kept.as_ref())?;
-        closed(run, false, &left_of(&run.record), None, ctx);
-        return Ok(());
+        return Ok(Removed {
+            was_open: false,
+            left: left_of(&run.record),
+            uncleaned: None,
+        });
     };
     let became = match holds_changes(run, &opened) {
         Ok(true) => Ok((Closed::Stays, None)),
@@ -346,8 +377,11 @@ fn remove(run: &Found, closes: Closes, in_turn: bool, ctx: &Context) -> Result<(
                 ..opened
             });
             write(run, gone.as_ref())?;
-            closed(run, true, &left, uncleaned.as_ref(), ctx);
-            Ok(())
+            Ok(Removed {
+                was_open: true,
+                left,
+                uncleaned,
+            })
         }
         Ok((Closed::Stays, _)) => {
             // Why is not written: whether it holds changes is looked at each time the tree is told.
@@ -373,15 +407,14 @@ fn remove(run: &Found, closes: Closes, in_turn: bool, ctx: &Context) -> Result<(
 
 /// Says that no tree is open for the run now, where the files are that could not be deleted, and what was
 /// not cleaned up after it.
-fn closed(
-    run: &Found,
-    was_open: bool,
-    left: &[PathBuf],
-    uncleaned: Option<&Failure>,
-    ctx: &Context,
-) {
+fn closed(run: &Found, removed: &Removed, ctx: &Context) {
+    let Removed {
+        was_open,
+        left,
+        uncleaned,
+    } = removed;
     let key = run.journal.key();
-    let uncleaned = uncleaned.map(|why| why.message.as_str());
+    let uncleaned = uncleaned.as_ref().map(|why| why.message.as_str());
     let left: Vec<_> = left.iter().map(|path| path.display().to_string()).collect();
     ctx.printer.show(
         &serde_json::json!({
@@ -391,7 +424,7 @@ fn closed(
             "not_cleaned_up": uncleaned,
         }),
         || {
-            let mut said = if was_open {
+            let mut said = if *was_open {
                 format!("The tree of run {key} is removed.")
             } else {
                 format!("No tree is open for run {key}.")
@@ -411,7 +444,7 @@ fn closed(
 }
 
 /// Why something failed, as it is told in the browser: without what must not leave this machine.
-fn elsewhere(failure: &Failure, ctx: &Context) -> String {
+pub(super) fn elsewhere(failure: &Failure, ctx: &Context) -> String {
     Refusal::of(failure, &places(ctx)).why
 }
 
@@ -421,7 +454,7 @@ fn outside(failure: &Failure, ctx: &Context) -> String {
     told.unwrap_or_else(|| elsewhere(failure, ctx))
 }
 
-fn holds_changes(run: &Found, opened: &Opened) -> Result<bool, Failure> {
+pub(super) fn holds_changes(run: &Found, opened: &Opened) -> Result<bool, Failure> {
     linked_tree(&run.record, &opened.path)?;
     trees(&run.record)
         .holds_changes(&opened.path, &opened.at)
@@ -459,11 +492,11 @@ fn locked(opened: &Opened) -> Failure {
 }
 
 /// Whether git keeps the worktree at `path` because somebody locked it: git has a file for the lock.
-fn is_locked(path: &Path) -> bool {
+pub(super) fn is_locked(path: &Path) -> bool {
     GitDirs::at(path).is_some_and(|dirs| dirs.git_dir().join("locked").exists())
 }
 
-fn kept(path: &Path, error: &TreeError) -> Failure {
+pub(super) fn kept(path: &Path, error: &TreeError) -> Failure {
     tracing::debug!(%error, "an opened tree could not be removed");
     let path = path.display();
     let why = error.diagnostic();
@@ -566,16 +599,21 @@ fn with(failure: Failure, uncleaned: Option<Failure>, ctx: &Context) -> Failure 
     }
 }
 
-/// The settings of the project's runs as they are now, which hold for a tree opened for a person.
+/// The settings of the project's runs as they are now, which hold for a tree opened for a person. The
+/// code of a fork gets no file of the checkout there either.
 fn settings_now(run: &Found) -> Result<RunSettings, Failure> {
     let dirs = GitDirs::at(&run.record.checkout)
         .ok_or_else(|| unready("The checkout of the run is not there any more."))?;
-    Ok(run_file(&dirs)?.settings)
+    let mut settings = run_file(&dirs)?.settings;
+    if run.record.works_with_fork_code() {
+        settings.copy = CopiedPaths::default();
+    }
+    Ok(settings)
 }
 
 /// Whether the process that made the tree ended before it was there. Asked by whoever has the tree in
 /// hand.
-fn is_cut_off(run: &Found) -> bool {
+pub(super) fn is_cut_off(run: &Found) -> bool {
     let opened = run.journal.opened();
     opened.is_some_and(|opened| opened.stage == OpenedStage::Making)
 }
@@ -596,7 +634,7 @@ fn clear_unmade(run: &Found, path: &Path) -> Result<(), Failure> {
 
 /// The hold on the tree, for a process that does something with it: `in_turn`, or soon. A tree that
 /// the one before it left half removed is back in its place.
-fn hold(run: &Found, in_turn: bool) -> Result<OpenedHold, Failure> {
+pub(super) fn hold(run: &Found, in_turn: bool) -> Result<OpenedHold, Failure> {
     let key = run.journal.key();
     let held = if in_turn {
         run.journal.hold_opened_in_turn().map(Some)
@@ -628,7 +666,7 @@ fn hold(run: &Found, in_turn: bool) -> Result<OpenedHold, Failure> {
 fn make(run: &Found, ctx: &Context) -> Result<Opened, Failure> {
     let opened = Opened {
         path: opened_path(&run.record),
-        at: commit_of(&run.record)?,
+        at: commit_of(&run.journal, &run.record)?,
         stage: OpenedStage::Making,
         why: None,
         removal: None,

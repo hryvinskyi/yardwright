@@ -1,13 +1,17 @@
 //! The caller, their project with its repositories and settings, and the server's versions.
 
 use serde::{Deserialize, Serialize};
+use time::OffsetDateTime;
 
+use yw_domain::colour::Colour;
+use yw_domain::handle::Handle;
 use yw_domain::hot_rule::HotRuleRegistry;
-use yw_domain::project::ProjectSlug;
+use yw_domain::project::{ProjectName, ProjectSlug};
 use yw_domain::repo::{RemoteUrl, RepoId};
 use yw_domain::settings::{ProjectSettings, SettingsDocument, SettingsError};
 
 use crate::api::Member;
+use crate::token::Token;
 
 /// The caller's project.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -78,4 +82,73 @@ pub struct SettingsApplied {
     /// What in them works otherwise than the admin may expect, one sentence each.
     #[serde(default)]
     pub warnings: Vec<String>,
+}
+
+/// How a project looks.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Look {
+    /// Its name; `None` when it has none, and is called by its slug.
+    pub name: Option<ProjectName>,
+    /// Its colour.
+    pub colour: Colour,
+}
+
+/// `PATCH /v1/admin/project`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ChangeLook {
+    /// The look it gets.
+    #[serde(flatten)]
+    pub to: Look,
+    /// The look the caller saw it have.
+    pub was: Look,
+}
+
+/// Why a project takes no changes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ProjectClosed {
+    /// It moved to another server.
+    Moved {
+        /// The address of that server, when the operator gave it.
+        to: Option<String>,
+    },
+    /// It is to be deleted.
+    Ends {
+        /// When it is erased.
+        #[serde(with = "time::serde::rfc3339")]
+        at: OffsetDateTime,
+        /// The admin who asked for it; `None` for the server's operator.
+        by: Option<Handle>,
+    },
+}
+
+/// `POST /v1/admin/project/keep`'s answer.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KeptProject {
+    /// Why the project still takes no changes; `None` when it takes them.
+    pub closed: Option<ProjectClosed>,
+}
+
+/// `POST /v1/projects`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct NewProject {
+    /// Its slug.
+    pub slug: ProjectSlug,
+    /// Its name.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<ProjectName>,
+    /// Its colour; the server chooses when there is none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub colour: Option<Colour>,
+    /// The key of its making: `yw_` and 32 to 128 letters, digits, `-` or `_` that nobody can guess.
+    pub key: Token,
+}
+
+/// A project just made; the caller's token for it is shown in this answer only.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MadeProject {
+    /// Its slug.
+    pub slug: ProjectSlug,
+    /// The caller's token for it.
+    pub token: Token,
 }

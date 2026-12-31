@@ -23,9 +23,9 @@ use super::{Ours, Team, pointer};
 use crate::cli::PublishCode;
 use crate::commands::code::{covered, failure, required, telling};
 use crate::commands::secret_input::StandardInput;
-use crate::commands::work::quoted;
 use crate::failure::Failure;
 use crate::output::Printer;
+use crate::shell_words::quoted;
 
 /// What became of a commit that was to be published.
 #[derive(Debug, Serialize)]

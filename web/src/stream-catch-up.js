@@ -19,7 +19,7 @@ const SEEN_LIMIT = 512;
  * The callbacks a subscriber of the stream gives, each optional.
  * @typedef {object} StreamListener
  * @property {(event: import('./events.js').StreamEvent) => void} [onEvent]
- * @property {(state: import('./live-stream.js').StreamState) => void} [onState]
+ * @property {() => void} [onEnded] called once the session has ended
  * @property {(from?: number) => void} [onResync] called when the stream skipped events the log no
  *   longer holds, with the cursor it resumed from when the stream knows it
  */
@@ -135,7 +135,7 @@ export function catchingUp(source, limit) {
           listener.onEvent?.(event);
         }
       },
-      onState: (state) => listener.onState?.(state),
+      onEnded: () => listener.onEnded?.(),
       onResync: (from) => {
         if (from === undefined || after < from) {
           listener.onResync?.();

@@ -44,8 +44,8 @@ test('a use stands under each change it leads to, with the definitions on the wa
 });
 
 test('who calls a contract is led to what fulfils it, and who uses a type not to what the type holds', () => {
-  const promised = { relation: 'implements', words: 'implements' };
-  const holds = { relation: 'defines', words: 'defines' };
+  const promised = { relation: 'implements' };
+  const holds = { relation: 'defines' };
   const calls = [use(0, 1, promised), use(2, 1, { distance: 2 })];
   const definitions = [{ name: 'Bill::total', test: false, type: false }, { name: 'Sum::total', test: false, type: false }, { name: 'checkout', test: false, type: false }];
   const through = read({ definitions, uses: calls });

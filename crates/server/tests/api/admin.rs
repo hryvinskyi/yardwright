@@ -494,6 +494,14 @@ fn admin_routes() -> Vec<(Method, &'static str, Option<Value>)> {
         (Method::DELETE, "/v1/admin/members/nobody", None),
         (Method::DELETE, "/v1/admin/threads/999", None),
         (Method::DELETE, "/v1/admin/threads/abc", None),
+        (Method::PATCH, "/v1/admin/members/alice", Some(json!({}))),
+        (Method::GET, "/v1/admin/members/alice/holdings", None),
+        (Method::POST, "/v1/admin/invitations", Some(json!({}))),
+        (Method::GET, "/v1/admin/invitations", None),
+        (Method::DELETE, "/v1/admin/invitations/abc", None),
+        (Method::PATCH, "/v1/admin/project", Some(json!({}))),
+        (Method::POST, "/v1/admin/project/keep", None),
+        (Method::POST, "/v1/projects", Some(json!({}))),
     ]
 }
 

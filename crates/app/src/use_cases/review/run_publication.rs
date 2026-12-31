@@ -11,10 +11,11 @@ use yw_domain::review::{PrEnd, PrRef, PrSettled, ReviewRequest, decide_pr_end, m
 use super::{Departure, ReportPr, StartReview};
 use crate::actor::Actor;
 use crate::error::AppError;
-use crate::use_cases::common::{existing_item, opened_claim};
 use crate::use_cases::give_evidence::take_run_checks;
 use crate::use_cases::grant_endings::end_orphaned_grants;
 use crate::use_cases::handover::Handovers;
+use crate::use_cases::lookups::existing_item;
+use crate::use_cases::release::opened_claim;
 use crate::use_cases::what_follows::nobody_says;
 use crate::use_cases::wide_asks::Announcer;
 use crate::work::Work;
@@ -339,6 +340,13 @@ async fn history(
                 | EventKind::SlotStallTakenOver(_)
                 | EventKind::Escalated(_)
                 | EventKind::MemberRemoved(_)
+                | EventKind::ProjectChanged(_)
+                | EventKind::MemberRoleChanged(_)
+                | EventKind::MemberJoined(_)
+                | EventKind::InvitationMade(_)
+                | EventKind::InvitationWithdrawn(_)
+                | EventKind::ProjectEnding(_)
+                | EventKind::ProjectKept(_)
                 | EventKind::Pruned(_)
                 | EventKind::ThreadDeleted(_)
                 | EventKind::ReviewStarted(_)
@@ -355,6 +363,7 @@ async fn history(
                 | EventKind::YieldRequested(_)
                 | EventKind::AreaHandedOver(_)
                 | EventKind::ClaimNarrowed(_)
+                | EventKind::ClaimPassed(_)
                 | EventKind::WaitWithdrawn(_)
                 | EventKind::YieldUnescalated(_)
                 | EventKind::HookReported(_)
@@ -364,6 +373,7 @@ async fn history(
                 | EventKind::WorktreeTaken(_)
                 | EventKind::WorktreeReleased(_)
                 | EventKind::RunMoved(_)
+                | EventKind::CandidateMoved(_)
                 | EventKind::ItemChanged(_)
                 | EventKind::ItemMoved(_)
                 | EventKind::HoldSet(_)

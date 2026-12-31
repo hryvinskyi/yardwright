@@ -53,6 +53,7 @@ fn told(said: &[SaidToRun], at_hand: Option<&WordPicturesAtHand>) -> [String; 4]
         passed: true,
         output: String::new(),
         whole: None,
+        by: None,
     }])
     .unwrap();
     let asked_for = AskedFor {

@@ -28,6 +28,12 @@ pub trait RunRows: Send {
         project: ProjectId,
         items: &BTreeSet<ItemId>,
     ) -> StoreResult<Vec<KeptRun>>;
+    /// Every run of `member` that is not over, the one started last first.
+    async fn open_runs_of(
+        &mut self,
+        project: ProjectId,
+        member: MemberId,
+    ) -> StoreResult<Vec<KeptRun>>;
     /// Deletes the steps of up to `most` runs past their date, with what they changed, what was said
     /// to them and what their pictures hold; how many runs lost anything. Of such a picture it stays
     /// known that it was kept. What was said to a run that never ended stays until it is as old as the
@@ -40,8 +46,9 @@ pub trait RunRows: Send {
         most: u32,
     ) -> StoreResult<u64>;
     /// Deletes what `member` alone may read of their runs: the steps, what the runs changed and took,
-    /// their sessions, what was said to them with every picture added for that, and each story that is
-    /// not shared, with its pictures. Why a run stopped stays with how it ended.
+    /// their sessions, what they were started with, how their pull requests went apart from them, what was
+    /// said to them with every picture added for that, and each story that is not shared, with its pictures.
+    /// Why a run stopped stays with how it ended.
     async fn delete_run_steps_of(
         &mut self,
         project: ProjectId,

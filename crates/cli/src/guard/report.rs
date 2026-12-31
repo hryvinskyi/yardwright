@@ -42,7 +42,7 @@ use yw_domain::report::{
 use yw_domain::session::AgentLabel;
 
 /// The name of the file and of its lock in the project's state.
-const NAME: &str = "report";
+pub const NAME: &str = "report";
 
 /// How many days before today a day is kept.
 const KEPT_DAYS_BACK: i64 = HeartbeatReports::MAX as i64 - 1;

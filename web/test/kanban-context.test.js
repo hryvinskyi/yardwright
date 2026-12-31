@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { contextWords, currentSession } from '../src/kanban-context.js';
+import { contextWords, currentSession, runSessions } from '../src/kanban-context.js';
 import { ContractError } from '../src/shape.js';
 import { standing } from './kanban-sample.js';
 
@@ -37,6 +37,14 @@ test('a size nobody told is said to be missing only once the agent was through w
   assert.equal(words([told(takes(410_000))], { state: 'implementing', round: 1 }), '41% of 1M tokens');
   assert.equal(words([told()], { state: 'implementing', round: 2 }), 'not told by its program');
   assert.equal(words([told()], { state: 'checking', round: 1 }), 'not told by its program');
+});
+
+test('a session that another took the place of is through with its work, whatever the other is at', () => {
+  const list = [told(), told({ number: 2 })];
+  const run = { agentSession: currentSession({ current: 2, list }, '$'), standing: standing({ state: 'implementing', round: 1 }) };
+  const [past, current] = runSessions({ current: 2, list }, '$');
+  assert.equal(contextWords(run, past), 'not told by its program');
+  assert.equal(contextWords(run, current), null);
 });
 
 test('of several sessions the one the run works in is told, and of a run that tells of none nothing is', () => {

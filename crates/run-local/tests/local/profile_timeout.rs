@@ -14,7 +14,7 @@ fn a_role_timeout_shortens_the_child_deadline_and_ends_its_descendants() {
     let script = Script("set -m; sleep 300 & echo $! > command; while :; do sleep 0.1; done");
     let records = bench.kept();
     let place = Place {
-        run: &run,
+        owner: Owner::run(&run),
         tree: bench.tree.path(),
         records: &records,
     };

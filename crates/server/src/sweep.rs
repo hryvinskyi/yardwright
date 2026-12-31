@@ -31,8 +31,9 @@ pub const SWEEP_EVERY: Duration = Duration::from_secs(30);
 
 /// Sweeps every `every` until `stop` is given: the slots first, then the worktree pools, then the
 /// waiting areas, then the claims, then the requests for grants, then the overlaps' orders, then
-/// the notifications, then what the machines of runs were asked. A sweep that fails for one project, or one pool, is logged and the others
-/// are applied; a sweep already running when the stop comes is finished first.
+/// the notifications, then what the machines of runs were asked and the tickets to sign in with. A sweep
+/// that fails for one project, or one pool, is logged and the others are applied; a sweep already
+/// running when the stop comes is finished first.
 pub async fn run_sweeper(app: Arc<UseCases>, every: Duration, mut stop: StopSignal) {
     tracing::info!(every_s = every.as_secs(), "the sweep is scheduled");
     loop {
@@ -50,6 +51,14 @@ pub async fn run_sweeper(app: Arc<UseCases>, every: Duration, mut stop: StopSign
         let forgotten = app.run_asking.forget() + app.run_setups.forget();
         if forgotten > 0 {
             tracing::debug!(asks = forgotten, "what machines were asked was forgotten");
+        }
+        app.sign_in_by_mail.forget();
+        let unused = app.sign_in_tickets.forget();
+        if unused > 0 {
+            tracing::debug!(
+                tickets = unused,
+                "tickets that nobody signed in with ran out"
+            );
         }
     }
 }

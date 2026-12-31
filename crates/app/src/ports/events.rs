@@ -1,13 +1,15 @@
 //! The rows the store keeps of what happened: the event log of each project.
 
+use std::collections::{BTreeMap, BTreeSet};
+
 use async_trait::async_trait;
 use time::OffsetDateTime;
 
 use yw_domain::event::{Event, EventKind};
-use yw_domain::ids::{EventId, ProjectId};
+use yw_domain::ids::{EventId, ItemId, ProjectId};
 
 use super::store::StoreResult;
-use crate::records::{CompletionRecord, PrunedEvents};
+use crate::records::{CompletionRecord, ItemTimes, PrunedEvents};
 
 /// The project's append-only event log.
 #[async_trait]
@@ -38,6 +40,13 @@ pub trait EventRows: Send {
     ) -> StoreResult<PrunedEvents>;
     /// The newest id removed from the project's log, `None` while nothing was ever removed.
     async fn events_pruned_through(&mut self, project: ProjectId) -> StoreResult<Option<EventId>>;
+    /// When each of these items was last changed and last completed, by the events the log keeps for
+    /// good ([`EventKind::kept`]). An item it keeps none of is left out.
+    async fn item_times(
+        &mut self,
+        project: ProjectId,
+        items: &BTreeSet<ItemId>,
+    ) -> StoreResult<BTreeMap<ItemId, ItemTimes>>;
     /// Up to `limit` completions the log records at or after `since`, newest first (by time, then
     /// by position in the log).
     async fn completions_since(

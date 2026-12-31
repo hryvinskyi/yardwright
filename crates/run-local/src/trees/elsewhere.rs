@@ -2,7 +2,8 @@
 
 use std::collections::BTreeSet;
 use std::ffi::OsStr;
-use std::fs::{self, File};
+use std::fs::{self, DirEntry, File};
+use std::io;
 use std::os::unix::ffi::OsStrExt as _;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -11,8 +12,9 @@ use yw_domain::run::copied::{CopiedPath, is_gits_own};
 
 use super::cleared::standing_at;
 use super::found_before::Note;
+use super::git::{answered, git_command, run};
 use super::kept_out::fed;
-use super::{TreeError, Trees, answered, git_command, run};
+use super::{TreeError, Trees};
 
 /// The name git has for what a file holds.
 type Id = Vec<u8>;
@@ -183,7 +185,7 @@ fn files_at(dir: &Path, path: &CopiedPath) -> Vec<(PathBuf, u64)> {
 }
 
 /// Where `path` of `tree` is, which ends with '/' when it is a folder's.
-fn place_of(tree: &Path, path: &[u8]) -> PathBuf {
+pub(super) fn place_of(tree: &Path, path: &[u8]) -> PathBuf {
     // With the '/' the system would follow a link that came into the folder's place.
     tree.join(OsStr::from_bytes(path.strip_suffix(b"/").unwrap_or(path)))
 }
@@ -193,11 +195,20 @@ fn place_of(tree: &Path, path: &[u8]) -> PathBuf {
 fn within(at: &Path, path: &[u8]) -> impl Iterator<Item = Vec<u8>> {
     let entries = (!is_repository(at)).then(|| fs::read_dir(at).ok());
     let entries = entries.flatten().into_iter().flatten().flatten();
-    entries.map(move |entry| {
-        let is_folder = entry.file_type().is_ok_and(|kind| kind.is_dir());
-        let end: &[u8] = if is_folder { b"/" } else { b"" };
-        [path, entry.file_name().as_bytes(), end].concat()
-    })
+    entries.map(move |entry| path_in(path, &entry))
+}
+
+/// What the folder `path` of `tree` holds, as [`within`] names it, whether it is a repository or not.
+pub(super) fn all_in(tree: &Path, path: &[u8]) -> io::Result<Vec<Vec<u8>>> {
+    let entries = fs::read_dir(place_of(tree, path))?;
+    entries.map(|entry| Ok(path_in(path, &entry?))).collect()
+}
+
+/// The path of `entry` in the folder `path`, which ends with '/' as the answer does when it is a folder.
+fn path_in(path: &[u8], entry: &DirEntry) -> Vec<u8> {
+    let is_folder = entry.file_type().is_ok_and(|kind| kind.is_dir());
+    let end: &[u8] = if is_folder { b"/" } else { b"" };
+    [path, entry.file_name().as_bytes(), end].concat()
 }
 
 /// Whether git takes `folder` for a repository: what is called like git's own directory can be anything.

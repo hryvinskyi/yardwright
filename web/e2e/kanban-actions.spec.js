@@ -11,12 +11,13 @@
 import { expect, test } from './fixtures.js';
 import { holdBack } from './hold-back.js';
 import { openItem, part, windowOf } from './item-window.js';
+import { runOn } from './machine-api.js';
 import { moveProjects } from './move-project.js';
 import { TITLES, seedWidgets } from './seed.js';
 import { signIn } from './sign-in.js';
-import { claimFrom, describeItem, foundFor, importItems, putUnder, runOn } from './yw-api.js';
+import { claimFrom, describeItem, foundFor, importItems, putUnder } from './yw-api.js';
 
-/** The story of the change that is on bob's pull request in the seeded project. @type {import('./yw-api.js').RunStory} */
+/** The story of the change that is on bob's pull request in the seeded project. @type {import('./machine-api.js').RunStory} */
 const STORY = {
   title: 'Refund a charge once',
   why: 'A second click paid <b>twice</b>, see https://example.com/refunds and widgets#1.',

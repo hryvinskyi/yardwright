@@ -14,14 +14,14 @@ use std::time::{Duration, Instant};
 use yw_run::output::OutputStream;
 use yw_run::{
     AgentIsolation, AgentIsolationError, AgentProfile, AgentProgram, Answer, Argument, Exit, Order,
-    RunKey, StepReader, StepSink,
+    StepReader, StepSink,
 };
+use yw_supervise::{Ended, capture, follow};
 
-use crate::environment::{Environment, RUN_VAR};
+use crate::environment::{Environment, Owner};
 use crate::outputs::{StageRecords, end_of};
 use crate::rounds::HOOKS_SEEN;
 use crate::settings::AgentEnvironment;
-use crate::supervise::{Ended, capture, follow};
 use crate::tail::Tail;
 
 /// How often what a working agent printed is read.
@@ -30,12 +30,12 @@ const READ_EVERY: Duration = Duration::from_millis(250);
 /// How long a program has to print its help.
 const HELP_TIME: Duration = Duration::from_secs(10);
 
-/// Where an agent works.
+/// Where an agent or a command works.
 #[derive(Debug, Clone, Copy)]
 pub struct Place<'a> {
-    /// The run it works for.
-    pub run: &'a RunKey,
-    /// The directory it is started in: the run's tree.
+    /// Whose work it does.
+    pub owner: Owner<'a>,
+    /// The directory it is started in: the tree with the work.
     pub tree: &'a Path,
     /// Where its prompt and what it prints are kept, outside the tree and private to the person: they
     /// hold whatever the agent read.
@@ -362,11 +362,11 @@ impl<'a> Agents<'a> {
             command
                 .env_clear()
                 .envs(isolated.environment.iter().cloned())
-                .env(RUN_VAR, place.run.as_str());
+                .envs([place.owner.variable()]);
         } else {
             command = Command::new(name);
             command.env_clear().envs(self.environment.of_agent(
-                place.run,
+                place.owner,
                 agent.program.variables(),
                 agent.environment,
             ));

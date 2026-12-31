@@ -9,9 +9,18 @@ cargo build --workspace
 ```
 
 The workspace is a Rust crate per layer (`domain`, `app`, `store-sqlite`, `server`, `client`, `agent-host`, the `host-*`
-adapters, `cli`) and a small browser bundle under `web/`, embedded in the server at compile time. `settings-text` changes
-the text of a settings file for `client` and `run-local` and keeps the rest of it as it was; it knows no file by name. The
-toolchain is the current stable one (`rust-toolchain.toml`).
+adapters, `cli`) and a small browser bundle under `web/`, embedded in the server at compile time. Blocks beside the layers
+know nothing of yw: `settings-text` changes the text of a settings file and keeps the rest of it as it was, `supervise`
+holds a program to its time and ends it with everything it started. `extension` holds the manifest of a program that is
+plugged in and what it is asked and answers, and `extension-host` finds such a program on the machine and calls it.
+`extension-kit` is what the author of such a program writes it with, and `check-headers` is one, which finds files
+without an allowed licence. `extension-module` runs a WebAssembly module that may read the folders it is given and
+nothing else. `extension-stand` tries such a program on the cases of its author, and by the rules that every one keeps.
+`candidate` orders changes that go out together and finds the fewest that cause a failure; what joins them and runs the
+checks is given to it. It also leads the publication of an approved one, asking for it once at most in a run, through a
+program and a record that are given to it as well. `comparison` counts what several configurations made of the same
+tasks. `discovery` says what a project consists of and which commands judge it, by the names and texts of its files that
+are given to it. The toolchain is the current stable one (`rust-toolchain.toml`).
 
 `yw secret` has three crates of its own. `secret` holds its model, ports and use cases; `secret-host` is its host process,
 `yw-secretd`; `secret-macos` holds the keychain and the windows, and is empty on other systems. On a Mac the workspace
@@ -50,9 +59,11 @@ scripts/check-clean.sh
 cargo xtask integrations --check
 cargo xtask layers
 cargo xtask surface --check
+cargo xtask release-notes          # what CHANGELOG.md says of the workspace's version
 cargo run -p yw -- ratchet --base origin/main
 npm --prefix web ci
 npm --prefix web run typecheck
+npm --prefix web run texts          # each text of the scripts is in each language
 npm --prefix web test
 npm --prefix web run vendor        # rebuilds web/src/preact.js; it must not change
 cargo build -p yw -p yw-server && cargo test -p yw-e2e
@@ -69,15 +80,21 @@ npm --prefix web run e2e
   into every integration, matches its source. Change the source and run `cargo xtask integrations`.
 - `cargo xtask layers` holds each crate to its row in `xtask/layers.toml`, which names the crates of the workspace it is
   built from. A new edge between two crates is a new name in a row, so it is seen in the review.
-- `cargo xtask surface --check` compares the code with `docs/surface.txt`: the keys of `run.toml` and of a pipeline's
-  file, the routes of the API with the keys each takes, the keys of its answers and the codes of its refusals, the tools
-  of agents with their inputs, and the exit statuses of `yw`. When it fails, read the lines it names. A line that goes
-  away, a key that becomes required, or a key of an answer that may now be absent or null, breaks a file or a program
-  somebody has. Then run `cargo xtask surface` and commit the file with the change. An answer of a route is a type that
-  derives `Serialize`: the check refuses `json!` in the routes, whose keys it cannot read. The same command renders
-  `docs/run-settings.md`, the page of every key of `run.toml`, from the doc comments of the types the file is read into.
-  Say there what a person has to know to write the key, its bounds and what holds without it: a key without a doc
-  comment is refused.
+- `cargo xtask surface --check` compares the code with `docs/surface.txt`: the keys of `run.toml`, of `release.toml`, of
+  `comparison.toml` and of a pipeline's file, what a command that lists changes prints, the manifest of an extension,
+  the cases it is tried on and what it is asked and answers, the routes of the API with the keys each takes, the keys of
+  its answers and the codes of its refusals, the tools of agents with their inputs, and the exit statuses of `yw`. When
+  it fails, read the lines it names. A line that goes away, a key that becomes required, or a key of an answer that may
+  now be absent or null, breaks a file or a program somebody has. Then run `cargo xtask surface` and commit the file
+  with the change. An answer of a route is a type that derives `Serialize`: the check refuses `json!` in the routes,
+  whose keys it cannot read. The same command renders `docs/run-settings.md`, `docs/release-settings.md` and
+  `docs/comparison-settings.md`, the pages of every key of `run.toml`, `release.toml` and `comparison.toml`, from the
+  doc comments of the types each file is read into. Say there what a person has to know to write the key, its bounds and
+  what holds without it: a key without a doc comment is refused. It renders the JSON Schemas in `docs/schemas/` as well,
+  from the types that yw reads the files and the answers of an extension into; a rule of theirs that no type shows is
+  said in the doc comment of the key.
+- `cargo xtask release-notes` prints what [the changelog](#the-changelog) says of the workspace's version, and fails
+  when it says nothing.
 - `yw ratchet` refuses a change that raises a count of `.yw-ratchet.toml`, by the rules of the commit the change starts
   from. See [Keep a count from growing](docs/ratchet.md).
 - `tests/e2e/` runs the built `yw-server` and `yw` as separate processes on an ephemeral port with a temporary database
@@ -87,6 +104,9 @@ npm --prefix web run e2e
   the `e2e` job; `cargo test --workspace` also runs the first.
 - The scripts have tests of their own under `scripts/tests/`, run in CI. The install script's test signs its
   releases with a key it makes, so it needs [minisign](https://jedisct1.github.io/minisign/) installed.
+  `extension-guide.test.sh <yw>` takes the samples of "Your first check" and "Write it in Rust" out of
+  `docs/extensions.md`, runs them and compares what they print with the guide. It needs `python3` and
+  `rustup target add wasm32-wasip1`, and on macOS a `TMPDIR` that is not on a RAM disk.
 - `deploy/` is validated in CI: every Caddyfile with `caddy validate` in the `caddy:2` image, the compose file with
   `docker compose config`, and the image by building it and starting it. `actionlint` checks the workflows.
 - `cargo bench -p yw` measures a hook on a warm cache, process start included. CI reports it and does not gate on it.
@@ -118,6 +138,41 @@ npm --prefix web run e2e
   `npm --prefix web run vendor` and committed, because the server's image is built without Node. CI fails when the file
   is not what the package builds.
 
+### The help of the pages
+
+`docs/guide/*.md` is the help at `/ui/help`, built into the server. Its reader uses the pages in a browser: name each
+button as the page does, and change the text with the page it describes. When a picture shows a screen you changed, draw
+the pictures again and look at them:
+
+```sh
+cargo build -p yw-server
+npm --prefix web run guide:pictures   # writes docs/guide/images
+```
+
+### The language of the pages
+
+The code and the templates hold the English text, and each other language a table by it: `web/src/texts-uk*.js` for the
+scripts and `crates/server/src/ui/language/ukrainian/` for what the server draws. A text whose English changed is a
+text without a translation, so change the table with it.
+
+- In a script, `tr('Runs on {host}', { host })` from `translate.js` gives the text in the language of the page.
+  `trCount` takes an amount, `trWith` a value that is drawn rather than written, and `trOf` tells two uses of one
+  English word apart. Write the text out in the call: `npm --prefix web run texts` finds it there, and names those that
+  a table lacks, those that no script holds, and those that stand in a script without `tr`. A text that is the same in
+  every language, like what an agent is told, stands in `web/texts/stays.js`. Words in small letters alone, like
+  `no pool`, are taken for names of classes, so look for those yourself.
+- In a template or in the server's code, `tr!("Runs on {host}", host = host)` does the same in the language of the
+  request that is being answered, and does not compile when a table lacks the text. `tr_count!` takes an amount,
+  `tr_pieces!` a value that is drawn rather than written, and `tr_of!` tells two uses of one English word apart.
+- A refusal is an error of `yw-app` or `yw-domain`, whose own text is the English one. Its Ukrainian sentence stands in
+  `ukrainian/refusals/`, by the variant, and that of a rule for a field in `ukrainian/rules.rs`. A new variant does not
+  compile until it has a sentence there, or `None` when only a command, an agent or the operator meets it. The answers
+  of `/v1` stay English.
+- A word that a script compares, like the state of a pull request, stays a code in what the server sends; the server
+  sends the words of it beside the code.
+- Say a whole sentence in one call. A sentence put together from pieces cannot be said in another language.
+- Commands, codes, what people and agents write, the help and the change log are not translated.
+
 ### Environment variables
 
 Edition 2024 makes `std::env::set_var` an `unsafe fn`, so no code or test sets environment variables in-process. Every
@@ -129,6 +184,18 @@ configuration parser is a pure function over an injected lookup (`impl Fn(&str) 
 
 Add a dependency with `cargo add <crate>`, which takes the latest stable version, not a version written from memory.
 `cargo deny check` must pass: licences from the allowed list, no advisory, no yanked crate.
+
+## The changelog
+
+`CHANGELOG.md` tells the people who use yw what a release brings them. The server shows it at `/ui/new`, and the
+release on GitHub takes its description from it.
+
+- A change that a user notices adds a line under `## Unreleased`, in *New*, *Changed* or *Fixed*. What somebody has to
+  do or know when they upgrade goes under *Upgrading*. The server does not show this part.
+- The commit that raises the workspace's version renames that heading to the version and the day, as in
+  `## 1.2.3 (2026-03-02)`. Without such a heading CI and the release workflow fail.
+- The page draws headings, paragraphs, lists of one level, blocks of code, `code`, **bold** and links to `https`
+  addresses. Everything else stays the text it is.
 
 ## Release signing
 

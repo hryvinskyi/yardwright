@@ -1,0 +1,23 @@
+[package]
+name = "yw-extension"
+description = "What a program that is plugged in says of itself, and what is asked of it and answered"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+# The forms of the contract as JSON Schemas, for the page of the repository that holds them.
+schema = ["dep:schemars"]
+
+[dependencies]
+schemars = { version = "1.2.3", optional = true }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+thiserror = "2.0.27"
+toml = "1.1.8"

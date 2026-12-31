@@ -19,13 +19,14 @@ impl UiSessionRows for SqliteTx {
         record: &UiSessionRecord,
     ) -> StoreResult<()> {
         let statement = sqlx::query(
-            "INSERT INTO ui_sessions (hash, project_id, member_id, token_hash, expires_at) \
-             VALUES (?1, ?2, ?3, ?4, ?5)",
+            "INSERT INTO ui_sessions (hash, project_id, member_id, token_hash, proved_at, expires_at) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
         )
         .bind(record.hash.as_str().to_owned())
         .bind(int(project.get())?)
         .bind(int(record.member.get())?)
         .bind(record.token.as_str().to_owned())
+        .bind(nanos(record.proved_at)?)
         .bind(nanos(record.expires_at)?);
         self.run(statement).await?;
         Ok(())
@@ -36,8 +37,8 @@ impl UiSessionRows for SqliteTx {
         hash: &TokenHash,
     ) -> StoreResult<Option<InProject<UiSessionRecord>>> {
         let statement = sqlx::query(
-            "SELECT hash, project_id, member_id, token_hash, expires_at FROM ui_sessions \
-             WHERE hash = ?1",
+            "SELECT hash, project_id, member_id, token_hash, proved_at, expires_at \
+             FROM ui_sessions WHERE hash = ?1",
         )
         .bind(hash.as_str().to_owned());
         let Some(row) = self.optional(statement).await? else {
@@ -50,6 +51,7 @@ impl UiSessionRows for SqliteTx {
                 hash: TokenHash::new(f.text("hash")?),
                 member: MemberId(f.number("member_id")?),
                 token: TokenHash::new(f.text("token_hash")?),
+                proved_at: f.time("proved_at")?,
                 expires_at: f.time("expires_at")?,
             },
         }))
@@ -66,6 +68,25 @@ impl UiSessionRows for SqliteTx {
         )
         .bind(int(project.get())?)
         .bind(hash.as_str().to_owned())
+        .bind(nanos(expires_at)?);
+        self.run(statement).await?;
+        Ok(())
+    }
+
+    async fn renew_ui_session(
+        &mut self,
+        project: ProjectId,
+        hash: &TokenHash,
+        proved_at: OffsetDateTime,
+        expires_at: OffsetDateTime,
+    ) -> StoreResult<()> {
+        let statement = sqlx::query(
+            "UPDATE ui_sessions SET proved_at = ?3, expires_at = ?4 \
+             WHERE project_id = ?1 AND hash = ?2",
+        )
+        .bind(int(project.get())?)
+        .bind(hash.as_str().to_owned())
+        .bind(nanos(proved_at)?)
         .bind(nanos(expires_at)?);
         self.run(statement).await?;
         Ok(())

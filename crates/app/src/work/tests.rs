@@ -1,5 +1,4 @@
-//! What each commit does with the change of a project served here, and of one that moved to
-//! another server.
+//! What each commit does with the change of a project that takes changes, and of one that takes none.
 
 use yw_domain::event::Pruned;
 use yw_domain::retention::PruneCounts;
@@ -54,11 +53,58 @@ async fn a_change_of_a_moved_project_is_refused_with_where_it_moved_and_nothing_
 }
 
 #[tokio::test]
-async fn what_a_read_found_changed_is_stored_unless_the_project_moved_and_is_answered_either_way() {
-    for (moved, stored) in [(false, 1), (true, 0)] {
+async fn a_change_of_a_project_to_be_deleted_is_refused_with_when_and_who_asked() {
+    for (by_admin, who) in [(true, "alice"), (false, "the operator of this server")] {
         let env = Env::new().await;
-        if moved {
-            env.move_away(None).await;
+        let ends = env.ends(by_admin.then_some(env.alice.actor.member)).await;
+        let before = kept(&env).await;
+        let refusals = [
+            changed(&env).await.commit(&*env.deps.notifier).await,
+            changed(&env).await.commit_quietly().await,
+        ];
+        for refused in refusals {
+            let refused = refused.unwrap_err();
+            assert_eq!(refused.code(), "project_ends");
+            assert_eq!(
+                refused.to_string(),
+                format!(
+                    "this project is to be deleted: {who} asked for it, and it is erased on \
+                     1970-01-08 00:00 UTC; until then it can only be read, and an admin can still \
+                     keep it"
+                )
+            );
+            let AppError::ProjectEnds { at, .. } = refused else {
+                panic!("{refused:?}");
+            };
+            assert_eq!(at, ends.at);
+        }
+        assert_eq!(kept(&env).await, before, "{who}");
+    }
+}
+
+/// What a project may have been closed by.
+#[derive(Debug, Clone, Copy)]
+enum ClosedBy {
+    Nothing,
+    AMove,
+    ItsEnd,
+}
+
+#[tokio::test]
+async fn what_a_read_found_changed_is_stored_unless_the_project_is_closed_and_is_answered_either_way()
+ {
+    for (closed, stored) in [
+        (ClosedBy::Nothing, 1),
+        (ClosedBy::AMove, 0),
+        (ClosedBy::ItsEnd, 0),
+    ] {
+        let env = Env::new().await;
+        match closed {
+            ClosedBy::Nothing => {}
+            ClosedBy::AMove => env.move_away(None).await,
+            ClosedBy::ItsEnd => {
+                env.ends(None).await;
+            }
         }
         let (events, woken) = kept(&env).await;
         let work = changed(&env).await;
@@ -66,14 +112,14 @@ async fn what_a_read_found_changed_is_stored_unless_the_project_moved_and_is_ans
         assert_eq!(
             kept(&env).await,
             (events + stored, woken + stored),
-            "moved: {moved}"
+            "{closed:?}"
         );
         let work = changed(&env).await;
         work.commit_reading_quietly().await.unwrap();
         assert_eq!(
             kept(&env).await,
             (events + 2 * stored, woken + stored),
-            "moved: {moved}"
+            "{closed:?}"
         );
     }
 }

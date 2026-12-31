@@ -9,6 +9,9 @@ mod support;
 #[cfg(test)]
 mod admin;
 #[cfg(test)]
+#[cfg(unix)]
+mod candidate;
+#[cfg(test)]
 mod check;
 #[cfg(test)]
 mod checkouts;
@@ -21,11 +24,25 @@ mod config_files;
 #[cfg(test)]
 mod edits;
 #[cfg(test)]
+#[cfg(unix)]
+mod extension;
+#[cfg(test)]
+#[cfg(unix)]
+mod extension_cases;
+#[cfg(test)]
+#[cfg(unix)]
+mod extension_host;
+#[cfg(test)]
 mod failures;
 #[cfg(test)]
 mod files;
 #[cfg(test)]
 mod hook;
+#[cfg(test)]
+#[cfg(unix)]
+mod init;
+#[cfg(test)]
+mod invitations;
 #[cfg(test)]
 mod labels;
 #[cfg(test)]
@@ -45,13 +62,24 @@ mod notify;
 mod older_name;
 #[cfg(test)]
 #[cfg(unix)]
+mod open;
+#[cfg(test)]
+#[cfg(unix)]
 mod pipelines;
+#[cfg(test)]
+mod project;
+#[cfg(test)]
+#[cfg(unix)]
+mod proposals;
 #[cfg(test)]
 mod push;
 #[cfg(test)]
 mod ratchet;
 #[cfg(test)]
 mod report;
+#[cfg(test)]
+#[cfg(unix)]
+mod reset_state;
 #[cfg(test)]
 #[cfg(unix)]
 mod run_tell;
@@ -61,6 +89,9 @@ mod shell;
 mod slots;
 #[cfg(test)]
 mod tracker;
+#[cfg(test)]
+#[cfg(unix)]
+mod try_out;
 #[cfg(test)]
 mod versions;
 #[cfg(test)]

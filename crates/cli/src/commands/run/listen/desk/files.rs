@@ -68,7 +68,5 @@ fn worked_in(record: &Record) -> Worked {
     let Some(tree) = own else {
         return (record.checkout.clone(), None);
     };
-    let place = record.progress.run.workplace();
-    let place = place.or(record.preparing_tree.as_ref());
-    (tree, place.map(|place| place.base.clone()))
+    (tree, record.place().map(|place| place.base.clone()))
 }

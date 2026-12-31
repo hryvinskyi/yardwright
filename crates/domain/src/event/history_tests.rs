@@ -5,6 +5,7 @@ use std::collections::BTreeSet;
 
 use super::samples::{ITEM, OTHER, one_of_each, parsed_names};
 use super::*;
+use crate::ids::ThreadId;
 
 #[test]
 fn the_samples_hold_one_event_of_every_kind_the_parser_knows() {
@@ -48,7 +49,7 @@ fn a_field_change_is_stored_with_its_author_reason_and_each_fields_old_and_new_v
 /// Every kind that is part of an item's history: its field changes, order, holds, notes, files, links,
 /// drops, stage moves, evidence, checks and publication, its dependencies, the lifecycle of the claims on
 /// it, and every event its pull requests are read from; and what became of the labels it names.
-const KEPT: [&str; 36] = [
+const KEPT: [&str; 37] = [
     "label_changed",
     "item_created",
     "item_updated",
@@ -85,6 +86,7 @@ const KEPT: [&str; 36] = [
     "force_released",
     "released_stale",
     "areas_handed_on",
+    "claim_passed",
 ];
 
 #[test]
@@ -100,7 +102,7 @@ fn an_items_history_is_kept_for_good_and_every_other_kind_is_pruned() {
 }
 
 /// The kinds that name no item.
-const NAME_NONE: [&str; 27] = [
+const NAME_NONE: [&str; 35] = [
     "label_changed",
     "message_posted",
     "settings_changed",
@@ -118,6 +120,13 @@ const NAME_NONE: [&str; 27] = [
     "slot_resumed",
     "slot_stall_taken_over",
     "member_removed",
+    "project_changed",
+    "member_role_changed",
+    "member_joined",
+    "invitation_made",
+    "invitation_withdrawn",
+    "project_ending",
+    "project_kept",
     "pruned",
     "thread_deleted",
     "hook_reported",
@@ -127,6 +136,7 @@ const NAME_NONE: [&str; 27] = [
     "worktree_taken",
     "worktree_released",
     "run_moved",
+    "candidate_moved",
     "note_reacted",
 ];
 

@@ -13,6 +13,7 @@ use super::ends::{agent_commit, agent_outcome, broken, brought, limit, time_left
 use super::named::readable;
 use super::{HOOKS_SEEN, Progress, Rounds};
 use crate::metrics::StageMetric;
+use crate::settings::ProjectCheck;
 use crate::template::pull_request_template;
 use crate::tool_servers::from_checkout;
 
@@ -32,7 +33,12 @@ impl Rounds<'_> {
             return (tree_failure(error), Spent::default());
         }
         let commands = self.agent_commands(run);
-        let fills = assignment == Assignment::Item && self.settings.pull_request.template;
+        let beyond_reach = self.beyond_reach();
+        let changed = self.files_to_hand_over(run, place);
+        let handing_over = progress.handing_over(changed.as_deref());
+        // Only the first work of a session reads the template, and what follows goes on with that text.
+        let begins = assignment == Assignment::Item || handing_over.is_some();
+        let fills = begins && self.settings.pull_request.template;
         let own = self.settings.own_template.as_ref();
         let of_repository = if fills && own.is_none() {
             match pull_request_template(self.trees.checkout(), &place.base) {
@@ -46,10 +52,6 @@ impl Rounds<'_> {
             .filter(|_| fills)
             .map(|own| Template::OfPerson(own.as_str()))
             .or_else(|| of_repository.as_deref().map(Template::OfRepository));
-        // Only the first round reads the template, and the rounds after it go on with that text.
-        if assignment == Assignment::Item {
-            progress.by_template = Some(template.is_some());
-        }
         let views = self.view_names();
         // Work that begins, or goes on with a new step, has nothing of its own to look at yet.
         let pictures = match assignment {
@@ -65,6 +67,11 @@ impl Rounds<'_> {
                 .and_then(|head| self.pictures_at_hand(progress, head)),
         };
         let word_pictures = self.word_pictures_at_hand(run);
+        let change_there = match self.change_there(run, place) {
+            Ok(change) => change,
+            Err(error) => return (tree_failure(error), Spent::default()),
+        };
+        let given = run.given();
         let prompt = implementer_prompt(
             item,
             assignment,
@@ -74,9 +81,15 @@ impl Rounds<'_> {
                 views: &views,
                 pictures: pictures.as_ref(),
                 word_pictures: Some(&word_pictures),
-                ..run.given()
+                beyond_reach: &beyond_reach,
+                handing_over,
+                work_there: self.work_there(&given, change_there.as_deref()),
+                ..given
             },
         );
+        if begins {
+            progress.by_template = Some(template.is_some());
+        }
         let prompt = if run.was_cut_off() {
             after_a_cut(&prompt)
         } else {
@@ -193,7 +206,7 @@ impl Rounds<'_> {
                     {
                         broken("the agent found nothing to change for the checks that refuse the pull request".to_owned())
                     }
-                    Ok(head) if run.may_leave_as_it_is() && self.adds_nothing(&head) => {
+                    Ok(head) if run.may_leave_as_it_is() && self.adds_nothing(run, &head) => {
                         Step::LeftAsItWas
                     }
                     Ok(_) => {
@@ -254,6 +267,7 @@ impl Rounds<'_> {
             .settings
             .checks
             .iter()
+            .filter_map(ProjectCheck::command)
             .map(|check| check.command.clone())
             .chain(self.settings.commands.iter().cloned())
             .collect();
@@ -265,10 +279,17 @@ impl Rounds<'_> {
         commands
     }
 
-    /// Whether `head` holds just what the work began at, or that with what the pull request held
+    /// The checks that the implementer has no command for.
+    fn beyond_reach(&self) -> Vec<String> {
+        let checks = self.settings.checks.iter();
+        let made_by_yw = checks.filter_map(ProjectCheck::extension);
+        made_by_yw.map(|check| check.name.clone()).collect()
+    }
+
+    /// Whether `head` holds just what the work of `run` began at, or that with what the pull request held
     /// beside it.
-    fn adds_nothing(&self, head: &CommitSha) -> bool {
-        let Some(began_at) = self.began_at else {
+    fn adds_nothing(&self, run: &Run, head: &CommitSha) -> bool {
+        let Some(began_at) = self.began_at.or(run.began_from()) else {
             return false;
         };
         began_at == head

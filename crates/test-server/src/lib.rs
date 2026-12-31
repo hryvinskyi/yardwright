@@ -12,8 +12,8 @@
 //! notification passes only when the test asks.
 //!
 //! The server runs on a runtime of its own, so a test may drive it from plain synchronous code (a
-//! child process it spawns) or from a runtime of its own. Setting up projects and members goes
-//! through the use cases directly, as no route creates a project.
+//! child process it spawns) or from a runtime of its own. Projects and members are set up through the
+//! use cases directly. The admins of a project may make others here.
 
 #![cfg_attr(
     not(test),
@@ -40,6 +40,7 @@ use axum::extract::{Request, State};
 use axum::http::StatusCode;
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
+use futures_util::stream::{self, StreamExt as _};
 
 use serde_json::Value;
 use tempfile::TempDir;
@@ -52,8 +53,8 @@ use yw_app::ports::{Clock, Meaning, StepPage, StepsOf, TokenTools, TrackerOff, T
 use yw_app::public_url::PublicUrl;
 use yw_app::use_cases::{
     Addressees, AttachFileInput, ClaimItemInput, CreateMemberInput, FootprintInput,
-    FootprintRecorded, InitProjectInput, ItemContextInput, LinkReport, NewMember, NotifySweep,
-    PrReport, ReportedEnd, RunOrderAsk, SendReport, StartThreadInput, UseCases,
+    FootprintRecorded, InitProjectInput, ItemContextInput, LinkReport, NewMember, NewProjects,
+    NotifySweep, PrReport, ReportedEnd, RunOrderAsk, SendReport, StartThreadInput, UseCases,
 };
 use yw_app::{Actor, Dependencies};
 use yw_domain::commit::CommitSha;
@@ -85,7 +86,7 @@ use yw_server::versions::ClientVersions;
 use yw_store_sqlite::SqliteStore;
 use yw_token_cipher::{OsNonces, TokenKey, XChaChaSealer};
 
-pub use browser::Browser;
+pub use browser::{Browser, Entered};
 pub use programs::copy_program;
 pub use yw_fake_endpoints::Mail;
 
@@ -185,7 +186,7 @@ struct Traffic {
     paths: Mutex<Vec<String>>,
     whole: Mutex<Vec<String>>,
     delay_ms: AtomicU64,
-    refusals: Mutex<Vec<Refusal>>,
+    failing: Mutex<Vec<Failing>>,
     meanwhile: Mutex<Vec<Meanwhile>>,
 }
 
@@ -196,11 +197,24 @@ struct Meanwhile {
     act: Box<dyn FnOnce() + Send>,
 }
 
-struct Refusal {
+/// What goes wrong with one request.
+struct Failing {
     method: String,
     path: String,
-    after_apply: bool,
-    status: StatusCode,
+    fault: Fault,
+}
+
+/// How a request fails.
+#[derive(Clone, Copy)]
+enum Fault {
+    /// It is answered with this status and not applied.
+    Refused(StatusCode),
+    /// It is answered that there is no room for work on graphs of code, and not applied.
+    Busy,
+    /// It is applied, and its success is answered with a temporary error.
+    AnswerLost,
+    /// It is applied, and the connection breaks off once half of the answer's body went out.
+    BrokenOff,
 }
 
 impl Traffic {
@@ -240,20 +254,20 @@ async fn record(State(traffic): State<Arc<Traffic>>, request: Request, next: Nex
         headers.join("\n"),
         String::from_utf8_lossy(&bytes)
     ));
-    let refuse = {
-        let mut refusals = traffic
-            .refusals
+    let fault = {
+        let mut failing = traffic
+            .failing
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        refusals
+        failing
             .iter()
-            .position(|fault| {
-                parts.method.as_str() == fault.method && parts.uri.path() == fault.path
-            })
-            .map(|at| refusals.remove(at))
+            .position(|it| parts.method.as_str() == it.method && parts.uri.path() == it.path)
+            .map(|at| failing.remove(at).fault)
     };
-    if let Some(fault) = refuse.as_ref().filter(|fault| !fault.after_apply) {
-        return refusal_answer(fault.status);
+    match fault {
+        Some(Fault::Refused(status)) => return refusal_answer(status),
+        Some(Fault::Busy) => return busy_answer(),
+        Some(Fault::AnswerLost | Fault::BrokenOff) | None => {}
     }
     let request = Request::from_parts(parts, axum::body::Body::from(bytes));
     let delay = traffic.delay_ms.load(Ordering::SeqCst);
@@ -275,24 +289,57 @@ async fn record(State(traffic): State<Arc<Traffic>>, request: Request, next: Nex
     if let Some(meanwhile) = meanwhile {
         let _ = tokio::task::spawn_blocking(meanwhile.act).await;
     }
-    if refuse.is_some() && answer.status().is_success() {
-        return refusal_answer(StatusCode::SERVICE_UNAVAILABLE);
+    match fault {
+        Some(Fault::AnswerLost) if answer.status().is_success() => {
+            refusal_answer(StatusCode::SERVICE_UNAVAILABLE)
+        }
+        Some(Fault::BrokenOff) => broken_off(answer).await,
+        Some(Fault::Refused(_) | Fault::Busy | Fault::AnswerLost) | None => answer,
     }
-    answer
+}
+
+/// How long the first half of an answer has to go out before its connection breaks off.
+const HALF_SENT_WITHIN: StdDuration = StdDuration::from_millis(200);
+
+/// The answer, whose connection breaks off once half of its body went out.
+async fn broken_off(answer: Response) -> Response {
+    let (mut parts, body) = answer.into_parts();
+    let whole = axum::body::to_bytes(body, usize::MAX).await;
+    let mut half = whole.unwrap_or_default();
+    half.truncate(half.len() / 2);
+    let breaks = async {
+        tokio::time::sleep(HALF_SENT_WITHIN).await;
+        Err(io::Error::from(io::ErrorKind::ConnectionAborted))
+    };
+    let sent = stream::once(async { Ok(half) }).chain(stream::once(breaks));
+    parts.headers.remove(axum::http::header::CONTENT_LENGTH);
+    Response::from_parts(parts, axum::body::Body::from_stream(sent))
 }
 
 fn refusal_answer(status: StatusCode) -> Response {
     if status == StatusCode::NOT_FOUND {
         return yw_server::error::ApiError::no_route().into_response();
     }
-    let error = if status == StatusCode::TOO_MANY_REQUESTS {
-        serde_json::json!({
-            "code": "code_graph_busy", "message": "Try again.", "details": {"retry_after": 1},
-        })
-    } else {
-        serde_json::json!({"code": "fixture_unavailable", "message": "Try again."})
-    };
-    (status, axum::Json(serde_json::json!({ "error": error }))).into_response()
+    if status == StatusCode::TOO_MANY_REQUESTS {
+        return yw_server::error::ApiError::too_many_attempts(1).into_response();
+    }
+    (
+        status,
+        axum::Json(
+            serde_json::json!({"error":{"code":"fixture_unavailable","message":"Try again."}}),
+        ),
+    )
+        .into_response()
+}
+
+fn busy_answer() -> Response {
+    yw_server::error::ApiError::new(
+        StatusCode::TOO_MANY_REQUESTS,
+        "code_graph_busy",
+        "Try again.",
+    )
+    .with_retry_after(1)
+    .into_response()
 }
 
 /// A running server.
@@ -351,6 +398,7 @@ impl Listening {
             clock: self.fakes.clock.clone(),
             tokens: self.fakes.tokens.clone(),
             versions: self.versions,
+            new_projects: NewProjects::Admins,
             code: self.code,
             ..HttpOptions::default()
         };
@@ -507,6 +555,7 @@ impl TestServer {
                     notifier: notifier.clone(),
                     channels: notify.channels,
                     link_inbox: notify.link_inbox,
+                    mailer: notify.mailer,
                     public_url: notify.public_url,
                     tracker_tokens,
                     ..fakes.dependencies()
@@ -691,12 +740,26 @@ impl TestServer {
 
     /// Returns one temporary failure for the named method and path, without applying the request.
     pub fn refuse_once(&self, method: &str, path: &str) {
-        self.fail_once(method, path, false, StatusCode::SERVICE_UNAVAILABLE);
+        self.fail_once(
+            method,
+            path,
+            Fault::Refused(StatusCode::SERVICE_UNAVAILABLE),
+        );
+    }
+
+    /// Answers once that the caller asks too often, without applying the request.
+    pub fn turn_away_once(&self, method: &str, path: &str) {
+        self.fail_once(method, path, Fault::Refused(StatusCode::TOO_MANY_REQUESTS));
     }
 
     /// Applies the named request once but replaces its successful answer with a temporary error.
     pub fn refuse_response_once(&self, method: &str, path: &str) {
-        self.fail_once(method, path, true, StatusCode::SERVICE_UNAVAILABLE);
+        self.fail_once(method, path, Fault::AnswerLost);
+    }
+
+    /// Applies the named request once and breaks its connection off in the middle of the answer.
+    pub fn break_off_once(&self, method: &str, path: &str) {
+        self.fail_once(method, path, Fault::BrokenOff);
     }
 
     /// Does this once the named request was served, before its answer goes out: whoever asked reads
@@ -715,24 +778,23 @@ impl TestServer {
 
     /// Answers once as a server without this route, without applying the request.
     pub fn omit_route_once(&self, method: &str, path: &str) {
-        self.fail_once(method, path, false, StatusCode::NOT_FOUND);
+        self.fail_once(method, path, Fault::Refused(StatusCode::NOT_FOUND));
     }
 
     /// Answers once that there is no room for work on graphs of code, without applying the request.
     pub fn be_busy_once(&self, method: &str, path: &str) {
-        self.fail_once(method, path, false, StatusCode::TOO_MANY_REQUESTS);
+        self.fail_once(method, path, Fault::Busy);
     }
 
-    fn fail_once(&self, method: &str, path: &str, after_apply: bool, status: StatusCode) {
+    fn fail_once(&self, method: &str, path: &str, fault: Fault) {
         self.traffic
-            .refusals
+            .failing
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .push(Refusal {
+            .push(Failing {
                 method: method.to_owned(),
                 path: path.to_owned(),
-                after_apply,
-                status,
+                fault,
             });
     }
 
@@ -920,11 +982,13 @@ impl TestServer {
             let after = StepPage::After(steps.last().map_or(0, |step| step.seq));
             let page = self
                 .runtime
-                .block_on(
-                    self.app
-                        .run_steps
-                        .read(&who.actor, key.clone(), &StepsOf::Agent, after),
-                )
+                .block_on(self.app.run_steps.read(
+                    &who.actor,
+                    key.clone(),
+                    &StepsOf::Agent,
+                    None,
+                    after,
+                ))
                 .map_err(failed("the steps are read"))?
                 .steps;
             if page.is_empty() {
@@ -984,6 +1048,9 @@ impl TestServer {
             base: None,
             profile: None,
             pipeline: None,
+            from: None,
+            branch: None,
+            opens: None,
         };
         self.runtime
             .block_on(self.app.run_orders.place(&who.actor, ask))

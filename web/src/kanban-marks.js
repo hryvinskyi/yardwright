@@ -83,7 +83,7 @@ export const allOf = ({ ids }, places) => ({ ids: new Set([...ids, ...places.map
 /** Whether a card can be marked: with a finished one there is nothing to do. @param {import('./kanban-cards.js').Card} card */
 export const canBeMarked = (card) => card.done === null;
 
-/** What of the board says which marks can stand. @typedef {Pick<import('./kanban-store.js').KanbanState, 'board' | 'filter' | 'layout' | 'hidden' | 'hiddenParts'>} Shown */
+/** What of the board says which marks can stand. @typedef {Pick<import('./kanban-state.js').KanbanState, 'board' | 'filter' | 'layout' | 'hidden' | 'hiddenParts'>} Shown */
 
 /**
  * Which of some items can be marked on a board as it is shown. A list shows the cards of every column.
@@ -124,8 +124,8 @@ export const kept = ({ marks, ...shown }) => only(marks, markable(marks.ids, sho
 /**
  * Marking the cards of a board.
  * @param {object} deps
- * @param {() => import('./kanban-store.js').KanbanState} deps.state
- * @param {(change: Partial<import('./kanban-store.js').KanbanState>) => void} deps.set
+ * @param {() => import('./kanban-state.js').KanbanState} deps.state
+ * @param {(change: Partial<import('./kanban-state.js').KanbanState>) => void} deps.set
  */
 export function createMarks({ state, set }) {
   /** A range goes on past a card that cannot be marked. @param {Marks} marks */

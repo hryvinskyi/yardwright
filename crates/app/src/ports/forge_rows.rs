@@ -17,7 +17,8 @@ use yw_domain::radar::BranchName;
 use yw_domain::tracker::{CommitStatus, IssueNumber, PullEnd, TrackerRepo};
 
 use super::store::StoreResult;
-use super::tracker_reads::{Etag, ForgePull};
+use super::tracker_forge::ForgePull;
+use super::tracker_reads::Etag;
 
 /// A pull request the forge read, with what yw made of it.
 #[derive(Debug, Clone, PartialEq, Eq)]

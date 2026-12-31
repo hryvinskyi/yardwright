@@ -5,13 +5,13 @@
  * not known.
  */
 
-import { plural } from './amount-text.js';
 import { shortCommit } from './kanban-changes.js';
 import { choosing, groupsOf, isWhole, shownRevision, sideOf } from './kanban-impact.js';
 import { NO_IMPACT, openImpact } from './kanban-impact-feed.js';
-import { evidenceOf, reasonsOf, scopeOf, spotText, summaryOf, testWords, userOf, wayOf } from './kanban-impact-words.js';
+import { evidenceOf, reasonsOf, scopeOf, spotText, summaryOf, testWords, unprovenText, userOf, wayOf } from './kanban-impact-words.js';
 import { Anchor, Block, Hidden, Reference } from './kanban-parts.js';
 import { h, useEffect, useMemo, useRef, useState } from './preact.js';
+import { tr, trCount, trWith } from './translate.js';
 
 /** @typedef {import('./kanban-parts.js').Children} Children */
 /** @typedef {import('./kanban-parts.js').Open} Open */
@@ -35,7 +35,7 @@ const Command = ({ children }) => h('p', {}, h('span', { class: 'mono impact__co
 /** Where something stands, as a link to its lines where they can be shown. @param {{ spot: Spot, open: Open }} props */
 const Place = ({ spot, open }) => (spot.link === null
   ? h('span', { class: 'mono impact__place' }, spotText(spot))
-  : h(Anchor, { link: spot.link, open, class: 'mono lnk impact__place', title: 'Open these lines', children: spotText(spot) }));
+  : h(Anchor, { link: spot.link, open, class: 'mono lnk impact__place', title: tr('Open these lines'), children: spotText(spot) }));
 
 /** A list that shows its first rows, and the others once they are asked for. @param {{ rows: readonly Children[], name: string }} props */
 function Rows({ rows, name }) {
@@ -43,7 +43,7 @@ function Rows({ rows, name }) {
   const rest = rows.length - ROWS;
   return [
     h('ul', { class: 'rowlist', 'aria-label': name }, isAll ? rows : rows.slice(0, ROWS)),
-    rest <= 0 ? null : h('button', { type: 'button', class: 'mini impact__more', 'aria-expanded': isAll, onClick: () => setAll(!isAll) }, isAll ? 'Show fewer' : `Show ${rest} more`),
+    rest <= 0 ? null : h('button', { type: 'button', class: 'mini impact__more', 'aria-expanded': isAll, onClick: () => setAll(!isAll) }, isAll ? tr('Show fewer') : tr('Show {rest} more', { rest })),
   ];
 }
 
@@ -65,8 +65,8 @@ const UseRow = ({ reached, told, changed, isMixed, open }) => {
       { class: 'impact__line' },
       h('b', { class: user?.isName ? 'mono' : '' }, user?.words),
       h('span', { class: 'dim' }, wayOf(reached, changed)),
-      use.broken ? h('span', { class: 'tag tag--bad' }, 'leads nowhere now') : null,
-      isMixed && use.spot.repository === null ? h('span', { class: 'faint' }, use.side === 'before' ? 'before the change' : 'after the change') : null,
+      use.broken ? h('span', { class: 'tag tag--bad' }, tr('leads nowhere now')) : null,
+      isMixed && use.spot.repository === null ? h('span', { class: 'faint' }, use.side === 'before' ? tr('before the change') : tr('after the change')) : null,
       h(Place, { spot: use.spot, open }),
     ),
     h('p', { class: 'impact__why' }, evidenceOf(use)),
@@ -80,7 +80,7 @@ const TestRow = ({ test, open }) => h(
   h(
     'div',
     { class: 'impact__line' },
-    test.name === null ? h('span', {}, 'A test that the report does not name') : h('b', { class: 'mono' }, test.name),
+    test.name === null ? h('span', {}, tr('A test that the report does not name')) : h('b', { class: 'mono' }, test.name),
     test.spot === null ? null : h(Place, { spot: test.spot, open }),
   ),
   h('p', { class: 'impact__why' }, testWords(test)),
@@ -88,25 +88,25 @@ const TestRow = ({ test, open }) => h(
 
 /** What changed, in the line that stands for it. @param {{ group: Group }} props */
 const ChangeName = ({ group: { change } }) => (change === null
-  ? h('span', {}, 'Uses and tests that lead to none of the changes shown')
+  ? h('span', {}, tr('Uses and tests that lead to none of the changes shown'))
   : [
-    h('b', { class: change.name === null ? '' : 'mono' }, change.name ?? change.detail ?? 'Something else'),
+    h('b', { class: change.name === null ? '' : 'mono' }, change.name ?? change.detail ?? tr('Something else')),
     h('span', { class: 'tag' }, change.words),
-    change.before === null ? null : h('span', { class: 'faint' }, 'was ', h(Commit, { children: change.before })),
+    change.before === null ? null : h('span', { class: 'faint' }, trWith('was {name}', { name: h(Commit, { children: change.before }) })),
   ]);
 
 /** How many uses and tests a change has. @param {{ group: Group, told: Compared }} props */
 function Counted({ group: { change, proven, possible, tests }, told }) {
   const uses = proven.length + possible.length;
   const words = [
-    ...(uses === 0 ? [] : [plural(uses, 'use')]),
-    ...(possible.length === 0 ? [] : [`${possible.length} unproven`]),
-    ...(tests.length === 0 ? [] : [plural(tests.length, 'test')]),
+    ...(uses === 0 ? [] : [trCount('1 use', '{count} uses', uses)]),
+    ...(possible.length === 0 ? [] : [unprovenText(possible.length)]),
+    ...(tests.length === 0 ? [] : [trCount('1 test', '{count} tests', tests.length)]),
   ];
   if (words.length > 0) {
     return h('span', { class: 'r' }, words.join(', '));
   }
-  return change?.name === null ? null : h('span', { class: 'r' }, isWhole(told) ? 'nothing uses it' : 'no use of it is known');
+  return change?.name === null ? null : h('span', { class: 'r' }, isWhole(told) ? tr('nothing uses it') : tr('no use of it is known'));
 }
 
 /** @param {{ group: Group, told: Compared, isFirst: boolean, isMixed: boolean, open: Open }} props */
@@ -119,7 +119,7 @@ function Changed({ group, told, isFirst, isMixed, open }) {
     return h('li', { class: 'impact__change' }, h('div', { class: 'impact__line' }, head, place), detail);
   }
   /** @param {readonly Reached[]} some */
-  const rows = (some) => some.map((reached, at) => h(UseRow, { key: at, reached, told, changed: change?.name ?? 'what changed', isMixed, open }));
+  const rows = (some) => some.map((reached, at) => h(UseRow, { key: at, reached, told, changed: change?.name ?? tr('what changed'), isMixed, open }));
   return h(
     'li',
     { class: 'impact__change' },
@@ -130,11 +130,11 @@ function Changed({ group, told, isFirst, isMixed, open }) {
       h(
         'div',
         { class: 'impact__in' },
-        place === null ? null : h('p', { class: 'dim' }, 'It stands at ', place),
+        place === null ? null : h('p', { class: 'dim' }, trWith('It stands at {place}', { place })),
         detail,
-        h(Part, { title: 'Possible', rows: rows(possible), isDoubtful: true }),
-        h(Part, { title: 'Proven', rows: rows(proven) }),
-        h(Part, { title: 'Tests', rows: tests.map((test, at) => h(TestRow, { key: at, test, open })) }),
+        h(Part, { title: tr('Possible'), rows: rows(possible), isDoubtful: true }),
+        h(Part, { title: tr('Proven'), rows: rows(proven) }),
+        h(Part, { title: tr('Tests'), rows: tests.map((test, at) => h(TestRow, { key: at, test, open })) }),
       ),
     ),
   );
@@ -143,8 +143,10 @@ function Changed({ group, told, isFirst, isMixed, open }) {
 /** The other live items at the same places. @param {{ others: Compared['others'], repository: string, open: Open }} props */
 function Others({ others: { items, leftOut, notCompared }, repository, open }) {
   const rest = [
-    ...(leftOut === 0 ? [] : [`${plural(leftOut, 'more item')} ${leftOut === 1 ? 'is' : 'are'} not named here.`]),
-    ...(notCompared === 0 ? [] : [`Of ${plural(notCompared, 'more claim')} it is not known what ${notCompared === 1 ? 'it changes' : 'they change'}.`]),
+    ...(leftOut === 0 ? [] : [trCount('1 more item is not named here.', '{count} more items are not named here.', leftOut)]),
+    ...(notCompared === 0 ? [] : [trCount(
+      'Of 1 more claim it is not known what it changes.', 'Of {count} more claims it is not known what they change.', notCompared,
+    )]),
   ];
   if (items.length + rest.length === 0) {
     return null;
@@ -152,9 +154,9 @@ function Others({ others: { items, leftOut, notCompared }, repository, open }) {
   return h(
     'div',
     { class: 'impact__part' },
-    h('h5', {}, 'Other items at the same places'),
+    h('h5', {}, tr('Other items at the same places')),
     items.length === 0 ? null : h(Rows, {
-      name: 'Other items at the same places',
+      name: tr('Other items at the same places'),
       rows: items.map((one) => h(
         'li',
         { key: `${one.item.label} ${one.branch}`, class: 'impact__use' },
@@ -163,9 +165,9 @@ function Others({ others: { items, leftOut, notCompared }, repository, open }) {
           { class: 'impact__line' },
           h(Reference, { named: one.item, open }),
           h('span', { class: 'br' }, one.branch),
-          one.repository === null || one.repository === repository ? null : h('span', { class: 'faint' }, `in ${one.repository}`),
+          one.repository === null || one.repository === repository ? null : h('span', { class: 'faint' }, tr('in {repository}', { repository: one.repository })),
         ),
-        h('p', { class: 'impact__why' }, [...reasonsOf(one.shared), ...(one.more === 0 ? [] : [plural(one.more, 'more place')])].join('; ')),
+        h('p', { class: 'impact__why' }, [...reasonsOf(one.shared), ...(one.more === 0 ? [] : [trCount('1 more place', '{count} more places', one.more)])].join('; ')),
       )),
     }),
     rest.length === 0 ? null : h('p', { class: 'faint' }, rest.join(' ')),
@@ -176,14 +178,14 @@ function Others({ others: { items, leftOut, notCompared }, repository, open }) {
 function Unknown({ told: { gaps, gapsLeftOut, stopped, restricted }, open }) {
   const all = gaps.length + gapsLeftOut;
   return [
-    stopped === null ? null : h('p', { class: 'faint' }, `The answer ended at ${stopped}.`),
-    restricted ? h('p', { class: 'faint' }, 'Some code of the project is closed to you, and what is in it is not counted here.') : null,
+    stopped === null ? null : h('p', { class: 'faint' }, tr('The answer ended at {limit}.', { limit: stopped })),
+    restricted ? h('p', { class: 'faint' }, tr('Some code of the project is closed to you, and what is in it is not counted here.')) : null,
     all === 0 ? null : h(
       'details',
       { class: 'more-facts' },
-      h('summary', {}, `${plural(all, 'thing')} not known, so a use may be missing`),
+      h('summary', {}, trCount('1 thing not known, so a use may be missing', '{count} things not known, so a use may be missing', all)),
       h(Rows, {
-        name: 'What is not known',
+        name: tr('What is not known'),
         rows: gaps.map((gap, at) => h(
           'li',
           { key: at, class: 'impact__use' },
@@ -191,7 +193,7 @@ function Unknown({ told: { gaps, gapsLeftOut, stopped, restricted }, open }) {
           gap.detail === null ? null : h('p', { class: 'impact__why' }, gap.detail),
         )),
       }),
-      gapsLeftOut === 0 ? null : h('p', { class: 'faint' }, `${plural(gapsLeftOut, 'more')} ${gapsLeftOut === 1 ? 'is' : 'are'} not listed.`),
+      gapsLeftOut === 0 ? null : h('p', { class: 'faint' }, trCount('1 more is not listed.', '{count} more are not listed.', gapsLeftOut)),
     ),
   ];
 }
@@ -203,8 +205,8 @@ function Comparison({ told, repository, open }) {
   const isMixed = sideOf(told) === 'mixed';
   return [
     h('p', { class: 'impact__sum' }, summaryOf(told, repository)),
-    h('p', { class: 'faint' }, 'Compared with ', h(Commit, { children: shortCommit(told.base) }), `. ${scopeOf(told, repository)}`),
-    groups.length === 0 ? null : h('ul', { class: 'rowlist', 'aria-label': 'What changed' }, groups.map((group, at) => h(Changed, {
+    h('p', { class: 'faint' }, trWith('Compared with {commit}.', { commit: h(Commit, { children: shortCommit(told.base) }) }), ' ', scopeOf(told, repository)),
+    groups.length === 0 ? null : h('ul', { class: 'rowlist', 'aria-label': tr('What changed') }, groups.map((group, at) => h(Changed, {
       key: at, group, told, isFirst: at === first, isMixed, open,
     }))),
     h(Others, { others: told.others, repository, open }),
@@ -218,17 +220,17 @@ function Comparison({ told, repository, open }) {
  */
 const TOLD = {
   unpublished: ({ told }) => [
-    h('p', { class: 'dim' }, 'Nothing is published of this branch, so it is not known what it affects. Whoever holds the claim can publish it, and so can an admin:'),
+    h('p', { class: 'dim' }, tr('Nothing is published of this branch, so it is not known what it affects. Whoever holds the claim can publish it, and so can an admin:')),
     h(Command, { children: told.command }),
   ],
   no_base: ({ told }) => [
     h('p', { class: 'dim' }, told.base === null
-      ? 'Its publication does not name the commit it is compared with, so it is not known what it changes.'
-      : ['Nothing is published of ', h(Commit, { children: shortCommit(told.base) }), ', where the branch begins, so it is not known what it changes.']),
-    told.command === null ? null : h('p', { class: 'dim' }, 'Whoever holds the claim can publish both, and so can an admin:'),
+      ? tr('Its publication does not name the commit it is compared with, so it is not known what it changes.')
+      : trWith('Nothing is published of {commit}, where the branch begins, so it is not known what it changes.', { commit: h(Commit, { children: shortCommit(told.base) }) })),
+    told.command === null ? null : h('p', { class: 'dim' }, tr('Whoever holds the claim can publish both, and so can an admin:')),
     told.command === null ? null : h(Command, { children: told.command }),
   ],
-  stopped: ({ told }) => h('p', { class: 'dim' }, `The question ended at ${told.limit} before there was an answer. It can be asked again.`),
+  stopped: ({ told }) => h('p', { class: 'dim' }, tr('The question ended at {limit} before there was an answer. It can be asked again.', { limit: told.limit })),
   compared: ({ told, repository, open }) => h(Comparison, { key: told.revision, told, repository, open }),
 };
 
@@ -249,28 +251,30 @@ function BranchPart({ part, choose, changes, open }) {
     h(
       'div',
       { class: 'impact__line' },
-      h('h4', {}, h('span', { class: 'br' }, h(Anchor, { link: branch.main, open, children: branch.label })), ' ', h('span', { class: 'faint' }, `in ${repository}`)),
-      shown === null || revisions.length > 1 ? null : h('span', { class: 'faint' }, 'at ', h(Commit, { children: shortCommit(shown) })),
+      h('h4', {}, h('span', { class: 'br' }, h(Anchor, { link: branch.main, open, children: branch.label })), ' ', h('span', { class: 'faint' }, tr('in {repository}', { repository }))),
+      shown === null || revisions.length > 1 ? null : h('span', { class: 'faint' }, trWith('at {commit}', { commit: h(Commit, { children: shortCommit(shown) }) })),
       revisions.length < 2 ? null : h(
         'div',
-        { class: 'seg', role: 'group', 'aria-label': `Published revision of ${branch.label}` },
+        { class: 'seg', role: 'group', 'aria-label': tr('Published revision of {branch}', { branch: branch.label }) },
         revisions.map(({ revision, current }) => h(
           'button',
           { key: revision, type: 'button', class: 'mono', 'aria-pressed': revision === shown ? 'true' : 'false', onClick: () => choose(revision) },
           shortCommit(revision),
-          current ? h('span', { class: 'faint' }, ' newest') : null,
+          current ? h('span', { class: 'faint' }, ' ', tr('newest')) : null,
         )),
       ),
     ),
     changes === null || shown === null || shown === changes
       ? null
-      : h('p', { class: 'impact__of' }, 'This is of ', h(Commit, { children: shortCommit(shown) }), ', and the changes below are up to ', h(Commit, { children: shortCommit(changes) }), '.'),
+      : h('p', { class: 'impact__of' }, trWith('This is of {shown}, and the changes below are up to {changes}.', {
+        shown: h(Commit, { children: shortCommit(shown) }), changes: h(Commit, { children: shortCommit(changes) }),
+      })),
     toldOf(told.state, { told, repository, open }),
   );
 }
 
 /** What the button of the section says, by how the last read went. */
-const AGAIN = Object.freeze({ reading: 'Reading…', shown: 'Read again', failed: 'Try again' });
+const AGAIN = Object.freeze({ reading: tr('Reading…'), shown: tr('Read again'), failed: tr('Try again') });
 
 /** @typedef {{ kanban: import('./kanban-store.js').Kanban, item: Item, changes?: string | null }} Props */
 
@@ -311,23 +315,23 @@ function Shown({ state: { status, value }, feed, item, changes, open }) {
   const all = value?.branches ?? [];
   const own = all.filter(({ branch }) => branch.main.href === ofRun);
   const parts = changes === null || own.length === 0 ? all : own;
-  const again = h('button', { type: 'button', class: 'mini', onClick: feed.again }, AGAIN[status], h(Hidden, { children: ' what it affects' }));
+  const again = h('button', { type: 'button', class: 'mini', onClick: feed.again }, AGAIN[status], h(Hidden, { children: tr(': what it affects') }));
   const body = [
     h('p', { role: 'status', class: status === 'failed' ? 'form-error' : 'faint impact__wait' }, status === 'failed'
-      ? value === null ? 'What it affects could not be read.' : 'It could not be read. What was read before is still shown.'
-      : value === null ? 'Reading what it affects…' : null),
-    (value?.gone ?? []).map((revision) => h('p', { key: revision, class: 'dim' }, h(Commit, { children: shortCommit(revision) }), ' is not published any more, so the newest is shown.')),
+      ? value === null ? tr('What it affects could not be read.') : tr('It could not be read. What was read before is still shown.')
+      : value === null ? tr('Reading what it affects…') : null),
+    (value?.gone ?? []).map((revision) => h('p', { key: revision, class: 'dim' }, trWith('{commit} is not published any more, so the newest is shown.', { commit: h(Commit, { children: shortCommit(revision) }) }))),
     parts.map((part) => h(BranchPart, {
       key: `${part.repository} ${part.branch.label}`, part, changes, open, choose: (revision) => feed.choose(choosing(all, part, revision)),
     })),
   ];
   return changes === null
-    ? h(Block, { title: 'What it affects', action: again, children: body })
-    : h('details', { class: 'impact__folded' }, h('summary', {}, h('b', {}, 'What it affects'), ' ', h('span', { class: 'dim' }, sumOf(parts))), h('div', { class: 'blk' }, body, h('div', {}, again)));
+    ? h(Block, { title: tr('What it affects'), action: again, children: body })
+    : h('details', { class: 'impact__folded' }, h('summary', {}, h('b', {}, tr('What it affects')), ' ', h('span', { class: 'dim' }, sumOf(parts))), h('div', { class: 'blk' }, body, h('div', {}, again)));
 }
 
 /** What the folded section says of itself. @param {readonly BranchImpact[]} parts @returns {string} */
-const sumOf = (parts) => parts.map(({ told, repository }) => (told.state === 'compared' ? summaryOf(told, repository) : 'It is not known yet.')).join(' ');
+const sumOf = (parts) => parts.map(({ told, repository }) => (told.state === 'compared' ? summaryOf(told, repository) : tr('It is not known yet.'))).join(' ');
 
 /**
  * What an item affects, while somebody holds it. Beside the changes of a run it is folded, and `changes` is

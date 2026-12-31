@@ -4,12 +4,23 @@
  * Pure: nothing here reads or draws.
  */
 
+import { tr, trAnyOf, trCount, trList } from './translate.js';
+
 /** @typedef {import('./kanban-whose.js').RunClaim} RunClaim */
-/** @typedef {import('./kanban-filled.js').Filled} Filled */
 /** @typedef {import('./kanban-steps.js').WaitingWords} WaitingWords */
 
 /** The most characters that are said at once. */
 export const LONGEST = 8000;
+
+/**
+ * That a text is longer than what is said at once, and by how much; `''` when it is not.
+ * @param {string} text
+ * @returns {string}
+ */
+export function tooLongText(text) {
+  const over = Array.from(text).length - LONGEST;
+  return over > 0 ? trCount('This is {count} character longer than what is said at once.', 'This is {count} characters longer than what is said at once.', over) : '';
+}
 
 /**
  * What a person can do about saying something: write it, change or take back what waits, only take it
@@ -90,133 +101,42 @@ export const isKeptFromOldYw = (room, { picturesNotTaken }) => picturesNotTaken 
  * its part and goes on in a new process. Words that were changed keep what else was asked for with them, so
  * a way without the update is to say them anew. A yw that waits for an answer in a terminal and is ended
  * leaves nobody there to go on with it, until another waits.
- * @param {Pick<WaitingWords, 'pictures'>} words
+ * @param {Pick<WaitingWords, 'pictures' | 'wish' | 'forReviewer' | 'back'>} words
  * @param {RoomOfWords} room
  * @param {{ key: string, isDriven: boolean }} run its key, and whether a process is at it
  * @returns {string}
  */
-export function oldYwText({ pictures }, room, { key, isDriven }) {
-  const [lacks, anew] = pictures.length > 0
-    ? ['to take pictures', 'say it again without the picture']
-    : ['for what was asked with it', 'say it again on its own'];
-  const why = `The yw that runs this is too old ${lacks}, so the agent has not heard this.`;
+export function oldYwText({ pictures, wish: { newSession, agents }, forReviewer, back }, room, { key, isDriven }) {
+  const lacks = [
+    ...(pictures.length > 0 ? [{ does: tr('take pictures'), part: tr('the picture') }] : []),
+    ...(newSession ? [{ does: tr('start a new session'), part: tr('the new session') }] : []),
+    ...(agents === null ? [] : [{ does: tr('have another agent go on'), part: tr('the other agent') }]),
+    ...(forReviewer === null ? [] : [{ does: tr('review what waits'), part: tr('the review') }]),
+    ...(back === null ? [] : [{ does: tr('go back'), part: tr('going back') }]),
+  ];
+  const lack = trAnyOf(lacks.map(({ does }) => does));
+  const parts = trList(lacks.map(({ part }) => part));
+  const toAgent = forReviewer === null;
+  const why = toAgent
+    ? tr('The yw that runs this is too old to {lack}, so the agent has not heard this.', { lack })
+    : tr('The yw that runs this is too old to {lack}, so no reviewer has looked.', { lack });
   if (room === 'held') {
-    return `${why} It waits for your answer first. Update yw there before you answer, and it hears this after the answer. If yw waits for the answer in a terminal, end that yw with Ctrl-C before the update, and start yw run watch ${key} there after it. You can also take this back.`;
+    return [
+      why,
+      toAgent
+        ? tr('It waits for your answer first. Update yw there before you answer, and it hears this after the answer.')
+        : tr('It waits for your answer first. Update yw there before you answer, and a reviewer looks once the pull request waits for you again.'),
+      tr('If yw waits for the answer in a terminal, end that yw with Ctrl-C before the update, and start {command} there after it.', { command: `yw run watch ${key}` }),
+      tr('You can also take this back.'),
+    ].join(' ');
   }
   return isDriven
-    ? `${why} The run stays on that yw until this piece of its work is over. Update yw there. Once the pull request waits for you, have it go on, and the agent hears this. You can also take this back and ${anew}.`
-    : `${why} Update it there, or take this back and ${anew}.`;
-}
-
-/**
- * The names of the pictures that stand in a form, as the server knows them: those of the words it changes
- * that were left in it, and those chosen in it, `null` for one the server does not have yet.
- * @param {Filled} typed
- * @param {readonly (string | null)[]} chosen
- */
-const picturesIn = (typed, chosen) => [...typed.all('picture'), ...chosen];
-
-/** Whether words have a picture. @param {Pick<WaitingWords, 'pictures'>} words @returns {(name: string | null) => boolean} */
-const has = ({ pictures }) => (name) => pictures.some(({ key }) => key === name);
-
-/**
- * The pictures chosen in a form, by the names the server knows them by, `null` for one it does not have.
- * One chosen on an earlier page and not kept is among them in a change of words that still wait: nobody sent
- * that change, or these words would be others by now.
- * @param {Filled} typed
- * @param {readonly { file: string | null }[]} files those chosen now
- * @param {number} gone how many were chosen on an earlier page
- * @param {Pick<WaitingWords, 'key'> | null} words the words that wait
- * @returns {readonly (string | null)[]}
- */
-export const chosenFor = (typed, files, gone, words) => [
-  ...files.map(({ file }) => file),
-  ...(words !== null && typed.text('instead_of') === words.key ? Array.from({ length: gone }, () => null) : []),
-];
-
-/**
- * The chosen pictures that the words that wait do not have.
- * @template {{ file: string | null }} F
- * @param {readonly F[]} files
- * @param {Pick<WaitingWords, 'pictures'> | null} words
- * @returns {readonly F[]}
- */
-export const notAmong = (files, words) => files.filter(({ file }) => words === null || !has(words)(file));
-
-/**
- * Whether what stands in a form is among the words that wait: the same text, and no picture that they do not
- * have. A change of these very words is among them only with all of their pictures. Of other words they may
- * have more: those sent without an answer, whose pictures a reload took out of the form.
- * @param {Filled} typed
- * @param {readonly (string | null)[]} chosen the pictures chosen in the form, by the names the server knows them by
- * @param {Pick<WaitingWords, 'key' | 'text' | 'pictures'>} words
- * @returns {boolean}
- */
-export function isSaid(typed, chosen, words) {
-  const pictures = picturesIn(typed, chosen);
-  return typed.text('text') === words.text
-    && pictures.every(has(words))
-    && (typed.text('instead_of') !== words.key || pictures.length === words.pictures.length);
-}
-
-/**
- * Whether what stands in a form changes the words that wait, their text or only their pictures. A form
- * without a text or a picture of its own changes nothing.
- * @param {Filled} typed
- * @param {readonly (string | null)[]} chosen as `isSaid` is given them
- * @param {Pick<WaitingWords, 'key' | 'text' | 'pictures'>} words
- * @returns {boolean}
- */
-export const isChangeOf = (typed, chosen, words) => typed.text('instead_of') === words.key
-  && (typed.text('text') !== '' || !picturesIn(typed, chosen).every(has(words)))
-  && !isSaid(typed, chosen, words);
-
-/**
- * The pictures a form begins with, by their keys: those of the words it changes, or those left of them where
- * the change was begun before. A change of words that wait no longer names the pictures it had.
- * @param {Filled} typed
- * @param {Pick<WaitingWords, 'key' | 'pictures'> | null} words the words it changes
- * @returns {readonly string[]}
- */
-export const heldOf = (typed, words) => (words === null || typed.text('instead_of') === words.key
-  ? typed.all('picture')
-  : words.pictures.map(({ key }) => key));
-
-/**
- * The pictures of the words a form changes that go with it again. Those of words the agent has, or that wait
- * no longer, belong to these: they `stayBehind` while the form is sent on its own.
- * @param {readonly string[]} held those that were not taken out of the form, by their keys
- * @param {Pick<WaitingWords, 'taken' | 'pictures'> | null} words the words it changes
- * @returns {{ kept: readonly import('./kanban-steps.js').WordPicture[], stayBehind: boolean }}
- */
-export function picturesOf(held, words) {
-  const isFree = words !== null && !words.taken;
-  return {
-    kept: isFree ? words.pictures.filter(({ key }) => held.includes(key)) : [],
-    stayBehind: !isFree && held.length > 0,
-  };
-}
-
-/**
- * The text that was typed and is not among the words that wait: neither those words, nor how they are being
- * changed.
- * @param {Filled} typed
- * @param {Pick<WaitingWords, 'key' | 'text'> | null} words
- * @returns {string} `''` when there is none
- */
-export function typedBeside(typed, words) {
-  const text = typed.text('text');
-  return words !== null && (text === words.text || typed.text('instead_of') === words.key) ? '' : text;
-}
-
-/**
- * What the form begins with: what was typed into it, after the words it changes when it was typed
- * beside them.
- * @param {Filled} typed
- * @param {Pick<WaitingWords, 'key' | 'text'> | null} words the words it changes
- * @returns {string}
- */
-export function startOf(typed, words) {
-  const beside = typedBeside(typed, words);
-  return words === null || beside === '' ? typed.text('text') || words?.text || '' : `${words.text}\n\n${beside}`;
+    ? [
+      why,
+      toAgent
+        ? tr('The run stays on that yw until this piece of its work is over. Update yw there. Once the pull request waits for you, have it go on, and the agent hears this.')
+        : tr('The run stays on that yw until this piece of its work is over. Update yw there. Once the pull request waits for you, have it go on, and a reviewer looks.'),
+      tr('You can also take this back and say it again without {parts}.', { parts }),
+    ].join(' ')
+    : `${why} ${tr('Update it there, or take this back and say it again without {parts}.', { parts })}`;
 }

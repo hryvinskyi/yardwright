@@ -18,8 +18,11 @@ use yw_run::{
     StepSink, ToldStep, Work,
 };
 use yw_run_local::{
-    Agent, AgentEnvironment, Agents, Environment, Launched, Outcome, Outputs, Place, StageRecords,
+    Agent, AgentEnvironment, Agents, Environment, Launched, Outcome, Outputs, Owner, Place,
+    StageRecords,
 };
+
+use crate::programs::write_program;
 
 #[path = "profile_timeout.rs"]
 mod profile_timeout;
@@ -117,7 +120,7 @@ impl Bench {
                 readable: &[],
             },
             Place {
-                run: &run,
+                owner: Owner::run(&run),
                 tree: self.tree.path(),
                 records: &self.kept(),
             },
@@ -357,12 +360,9 @@ struct Installed {
 impl Installed {
     /// Puts a program in `tree` whose help is `help` and which works as `works`.
     fn in_tree(tree: &Path, help: &str, works: &str) -> Self {
-        use std::os::unix::fs::PermissionsExt as _;
         let program = tree.join("agent");
-        let script =
-            format!("#!/bin/sh\nif [ \"$1\" = --help ]; then echo '{help}'; exit; fi\n{works}\n");
-        fs::write(&program, script).unwrap();
-        fs::set_permissions(&program, fs::Permissions::from_mode(0o700)).unwrap();
+        let script = format!("if [ \"$1\" = --help ]; then echo '{help}'; exit; fi\n{works}");
+        write_program(&program, &script);
         Self {
             program: Box::leak(program.display().to_string().into_boxed_str()),
         }
@@ -380,7 +380,7 @@ impl Installed {
         let run = RunKey::parse("r-1").unwrap();
         let records = bench.kept();
         let place = Place {
-            run: &run,
+            owner: Owner::run(&run),
             tree: bench.tree.path(),
             records: &records,
         };

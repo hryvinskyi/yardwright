@@ -1,6 +1,7 @@
 use serde::Deserialize;
 use time::OffsetDateTime;
 use yw_domain::commit::CommitSha;
+use yw_domain::radar::BranchName;
 use yw_domain::review::PrRef;
 use yw_run::{ForgeError, NewPullRequest, PrState, PublicationTarget};
 
@@ -125,7 +126,13 @@ impl GhForge {
             target.base.as_str(),
             target.branch.as_str(),
         ) {
-            return Err(ForgeError::Retargeted("gh".to_owned()));
+            let is_the_runs =
+                |base: &str| pull.matches(&target.repository, base, target.branch.as_str());
+            let base = Some(pull.base.branch.as_str()).filter(|base| is_the_runs(base));
+            return Err(ForgeError::Retargeted {
+                program: "gh".to_owned(),
+                base: base.and_then(|base| BranchName::parse_base(base).ok()),
+            });
         }
         Ok(())
     }
@@ -237,10 +244,22 @@ impl GhForge {
         target: &PublicationTarget,
         observed: &ObservedPull,
     ) -> Result<bool, ForgeError> {
-        if observed.head == target.head {
+        self.holds_below(target, &observed.head)
+    }
+
+    /// The same of a pull request that is at `head`.
+    ///
+    /// # Errors
+    /// A forge error when the two commits cannot be compared.
+    pub fn holds_below(
+        &self,
+        target: &PublicationTarget,
+        head: &CommitSha,
+    ) -> Result<bool, ForgeError> {
+        if *head == target.head {
             return Ok(true);
         }
-        self.contains(&target.repository, &target.head, observed.head.as_str())
+        self.contains(&target.repository, &target.head, head.as_str())
     }
 
     /// Whether `later`, a commit or a branch, holds the commit `earlier`. A commit GitHub does not

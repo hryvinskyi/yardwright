@@ -15,6 +15,22 @@ const HEADING = 'h1, [data-inspector-heading]';
 /** A block of code in a formatted text, which the keys reach to scroll it. */
 const CODE = 'pre[tabindex]';
 
+/** What opens a part of the page that has an id, and the buttons that copy. */
+const CONTROL = 'details[id] > summary, button[data-copy], button[data-copy-link]';
+
+/**
+ * What a control does: which part it opens, or what it copies; empty for any other element.
+ * @param {Element} element
+ * @returns {string}
+ */
+function control(element) {
+  if (!element.matches(CONTROL)) {
+    return '';
+  }
+  const copied = element.getAttribute('data-copy');
+  return copied === null ? `${element.localName} ${element.parentElement?.id ?? ''}` : `copy ${copied}`;
+}
+
 /**
  * What an element is recognised by.
  * @param {Element} element
@@ -26,6 +42,7 @@ function identity(element) {
     href: element.getAttribute('href') ?? '',
     heading: element.matches(HEADING),
     code: element.matches(CODE) ? element.textContent ?? '' : '',
+    control: control(element),
   };
 }
 
@@ -37,7 +54,7 @@ function identity(element) {
  * @returns {HTMLElement | null}
  */
 function counterpart(was, region) {
-  const candidates = Array.from(region.querySelectorAll(`[id], a[href], ${HEADING}, ${CODE}`));
+  const candidates = Array.from(region.querySelectorAll(`[id], a[href], ${HEADING}, ${CODE}, ${CONTROL}`));
   const target = candidates[focusIndex(identity(was), candidates.map(identity))];
   return target instanceof HTMLElement ? target : null;
 }
@@ -75,6 +92,8 @@ export function swapKeepingPlace(current, incoming) {
   next.scrollLeft = scrollLeft;
   const target = was === null ? null : counterpart(was, next);
   if (target !== null) {
+    // A script shows the buttons that copy, and does so after the swap; a hidden one takes no focus.
+    target.hidden = false;
     target.focus({ preventScroll: true });
     target.scrollLeft = across;
   }

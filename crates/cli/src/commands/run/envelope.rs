@@ -1,7 +1,10 @@
-//! The form in which a run is written down. The record of a run that follows the usual pipeline
-//! stands alone, as every yw reads it. That of any other run stands in an envelope with the number
-//! of the contract it is written by: a yw that knows no envelope finds no record there and leaves
-//! the run alone, and one that does not know the contract still reads whose run it is.
+//! The form in which a run is written down. The record of a run that began from its base as the settings have
+//! it, follows the usual pipeline in its first session and was asked for no review stands alone, as every yw
+//! reads it.
+//! That of any other run stands in an envelope with the number of the contract it is written by: a yw
+//! that knows no envelope finds no record there and leaves the run alone, and one that does not know the
+//! contract still reads whose run it is. Each run is written by the lowest contract that has all of it,
+//! so that no yw is shut out that could go on with it.
 
 use std::fmt;
 use std::io;
@@ -10,14 +13,47 @@ use serde::{Deserialize, Serialize};
 
 use yw_agent_host::text::Text;
 use yw_domain::ids::ItemId;
+use yw_domain::review::PrRef;
 use yw_domain::run::pipeline::PipelineName;
-use yw_run::RunKey;
+use yw_run::{PublicationPhase, RunKey};
 
 use super::record::Record;
 use crate::failure::Failure;
 
-/// The contract this yw writes an envelope by, the only one whose record it reads.
-pub(in crate::commands::run) const CONTRACT: u64 = 1;
+/// The contract of a run with a pipeline of its own.
+const OWN_PIPELINE: u64 = 1;
+
+/// The contract of a run that went on to a second session or to another agent, or is to, or whose person
+/// asked for a review of its open pull request, or had it go back to an earlier turn, whatever its pipeline.
+/// A yw that knows no sessions would go on in the conversation before, with the agent before, or without
+/// what was asked for; one that knows no such reviews cannot read a run under one, and would take the same
+/// words again after it; one that knows no returns would work on from the place that the run left. A run
+/// that only wrote down its turns is of a lower one: without them it goes on where it is, and has fewer
+/// places to go back to.
+const SESSIONS: u64 = 2;
+
+/// The contract of a run that began from other work than its base, as one does in a pull request that was
+/// open before it, whatever else it is. A yw that knows no such run would take the work of others for its
+/// own, end the run in that pull request with its item not done, and say of a commit that it had checked
+/// what it never looked at. So is a run that is to get another base, or whose work is judged as it is: such
+/// a yw would do the one against the old base, and send the other to an agent. So is a run whose person agreed
+/// to the code of a fork that its base may hold: such a yw would let others begin from that code without a word
+/// about it. And so is a run whose person chose the name of its branch, for as long as it has no branch: such a
+/// yw would make one by another name.
+const FROM_OTHER_WORK: u64 = 3;
+
+/// The contract of a run that makes no change and whose checkout has nowhere to publish one, for as long as it is
+/// not over, whatever else it is. A yw that has every run publish would ask where the work of this one goes, and
+/// send its person to start another.
+const GOES_NOWHERE: u64 = 4;
+
+/// The contract of a run with a check that a program plugged in makes, whatever else it is, also once it is
+/// over: the check stays in its settings. A yw that knows checks by a command only finds none in this one, and
+/// would say that the journal is damaged.
+const JUDGED_BY_EXTENSION: u64 = 5;
+
+/// The highest contract this yw knows. It reads the records of all up to it.
+pub(in crate::commands::run) const CONTRACT: u64 = JUDGED_BY_EXTENSION;
 
 /// The stable code of a run that this yw cannot do anything with.
 pub(in crate::commands::run) const NEWER_YW_NEEDED: &str = "newer_yw_needed";
@@ -37,6 +73,9 @@ pub(super) struct Envelope<'a> {
     item: ItemId,
     state: &'static str,
     pipeline: &'a PipelineName,
+    /// The pull request that it is in or is to begin in.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pull: Option<&'a PrRef>,
     record: &'a Record,
 }
 
@@ -44,18 +83,66 @@ impl<'a> Written<'a> {
     pub fn of(record: &'a Record) -> Self {
         let run = &record.progress.run;
         let pipeline = run.pipeline();
-        if pipeline.is_feature() {
+        let sessions = record.progress.sessions.as_ref();
+        let policy = record.policy.as_ref();
+        let is_more_than_its_pipeline = run.wish().is_some()
+            || run.reviews_requested() > 0
+            || run.going_back().is_some()
+            || !run.turns().returns().is_empty()
+            || sessions.is_some_and(|sessions| sessions.all().len() > 1)
+            || policy.is_some_and(|policy| policy.settings.chosen.is_some());
+        let is_judged_by_extension = policy.is_some_and(|policy| {
+            let mut checks = policy.settings.checks.iter();
+            checks.any(|check| check.extension().is_some())
+        });
+        let goes_nowhere = record.destination.is_none() && !pipeline.has_work();
+        let contract = if is_judged_by_extension {
+            JUDGED_BY_EXTENSION
+        } else if goes_nowhere && !record.known_state().is_over() {
+            GOES_NOWHERE
+        } else if began_as_chosen(record) {
+            FROM_OTHER_WORK
+        } else if is_more_than_its_pipeline {
+            SESSIONS
+        } else if pipeline.is_feature() {
             return Self::Alone(record);
-        }
+        } else {
+            OWN_PIPELINE
+        };
         Self::InEnvelope(Envelope {
-            contract: CONTRACT,
+            contract,
             run: run.key(),
             item: run.item(),
             state: run.state().name(),
             pipeline: pipeline.name(),
+            pull: record.works_in(),
             record,
         })
     }
+}
+
+/// Whether anything in `record` says that the run began from work that its base does not hold, or with the
+/// consent to the code of a fork in that, is to get another base or have its work judged as it is, or is still
+/// to get a branch by the name that its person chose.
+fn began_as_chosen(record: &Record) -> bool {
+    let run = &record.progress.run;
+    let being_made = record.preparing_tree.as_ref();
+    let has_a_branch = being_made.is_some() || run.workplace().is_some();
+    record.beginning.is_some()
+        || record.agreed_fork_code.is_some()
+        || (record.branch.is_some() && !has_a_branch)
+        || run.began_from_other_work()
+        || run.owes_its_item()
+        || run.as_it_is().is_some()
+        || record.new_base.is_some()
+        || [being_made, run.workplace()]
+            .into_iter()
+            .flatten()
+            .any(|place| place.from.is_some())
+        || [&record.publication, &record.standing]
+            .into_iter()
+            .flatten()
+            .any(|attempt| matches!(attempt.phase, PublicationPhase::BeganIn { .. }))
 }
 
 /// What tells the form of a journal.
@@ -64,7 +151,7 @@ struct Form {
     contract: Option<u64>,
 }
 
-/// What an envelope of the known contract holds beside its head, which repeats the record.
+/// What an envelope of a known contract holds beside its head, which repeats the record.
 #[derive(Deserialize)]
 struct Known {
     record: Record,
@@ -77,6 +164,8 @@ struct Head {
     item: ItemId,
     state: String,
     pipeline: String,
+    #[serde(default)]
+    pull: Option<PrRef>,
 }
 
 /// The record that `text` holds.
@@ -88,7 +177,7 @@ pub(super) fn parse(text: &str) -> Result<Record, Unread> {
     let form: Form = serde_json::from_str(text).map_err(no_run)?;
     match form.contract {
         None => serde_json::from_str(text).map_err(no_run),
-        Some(CONTRACT) => serde_json::from_str(text)
+        Some(OWN_PIPELINE..=CONTRACT) => serde_json::from_str(text)
             .map(|known: Known| known.record)
             .map_err(no_run),
         Some(contract) => {
@@ -100,6 +189,7 @@ pub(super) fn parse(text: &str) -> Result<Record, Unread> {
                 item: head.item,
                 state: shown(head.state),
                 pipeline: shown(head.pipeline),
+                pull: head.pull,
             }))
         }
     }
@@ -141,6 +231,9 @@ pub(in crate::commands::run) struct NewerRun {
     pub state: String,
     /// What its pipeline is called, as safe to show as the state.
     pub pipeline: String,
+    /// The pull request that it is in or is to begin in. None also when its yw wrote down none, whether the
+    /// run has one or is over.
+    pub pull: Option<PrRef>,
 }
 
 impl NewerRun {
@@ -148,7 +241,7 @@ impl NewerRun {
     pub fn need(&self) -> String {
         format!(
             "needs a newer yw: its journal is written by contract {}, \
-             and this yw knows contract {CONTRACT}",
+             and this yw knows contracts up to {CONTRACT}",
             self.contract
         )
     }

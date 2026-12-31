@@ -41,6 +41,7 @@ How a run works.
 | `prepare` | tables, each `[[run.prepare]]` | What makes a tree ready before an agent starts in it. |
 | `clean_up` | tables, each `[[run.clean_up]]` | What is run each time a run lets go of a tree, for what `prepare` started or made outside it. |
 | `checks` | tables, each `[[run.checks]]` | What judges the work, in the order it is run. One at least. |
+| `extensions` | tables, each `[[run.extensions]]` | The programs that are plugged in. A check names one by its `extension`. |
 | `before_push` | tables, each `[[run.before_push]]` | What judges the work once more before the branch is pushed, run outside the tree. |
 | `views` | tables, each `[[run.views]]` | What takes a picture of how something looks, before the work and after it. 12 at most. |
 | `refs` | `true` or `false` | Whether each commit refers to the GitHub issues of the run's items, as `Refs #42`. |
@@ -84,7 +85,7 @@ Other agents for one run. It has one key at least. A role with neither a program
 | `implementer_profile` | the table `[run.profiles.<name>.implementer_profile]` | The options of the agent that does the work. |
 | `reviewer_profile` | the table `[run.profiles.<name>.reviewer_profile]` | The options of the agent that reviews. |
 
-## `[[run.prepare]]`, `[[run.clean_up]]`, `[[run.checks]]`, `[[run.before_push]]`
+## `[[run.prepare]]`, `[[run.clean_up]]`, `[[run.before_push]]`
 
 A command of a stage, which succeeds when it exits with status 0.
 
@@ -92,6 +93,26 @@ A command of a stage, which succeeds when it exits with status 0.
 |---|---|---|
 | `name` | a text, required | What a person calls it. No two commands of a stage have the same name. |
 | `command` | a text, required | The command, run by `sh` at the top of the tree. One of `before_push` runs in a private directory outside it. |
+
+## `[[run.checks]]`
+
+What judges the work in one check: either a `command` or an `extension`.
+
+| Key | Takes | What it says |
+|---|---|---|
+| `name` | a text, required | What a person calls it. No two checks have the same name. |
+| `command` | a text | The command, run by `sh` at the top of the tree. The work passes when it exits with status 0. |
+| `extension` | a text | The extension that judges the work, by its `id`: one of yw itself, such as `yw.headers`, or one whose manifest stands in `[[run.extensions]]`. |
+| `settings` | a table of texts, lists of texts, whole numbers and `true` or `false` | What the extension is set to. They go with an `extension`. `yw extension check` tells which settings one takes. |
+
+## `[[run.extensions]]`
+
+A program that is plugged in. It is used when a check names it. Once a check names one of them, every manifest listed has to be there and in order.
+
+| Key | Takes | What it says |
+|---|---|---|
+| `manifest` | a text, required | The full path of its manifest. The manifest and the program lie outside the checkout and its worktrees. |
+| `variables` | a list of texts | The names of the variables of your terminal that it gets, beside those that all runs pass on: the same ones that its manifest asks for. |
 
 ## `[[run.views]]`
 

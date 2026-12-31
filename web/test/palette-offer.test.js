@@ -7,7 +7,7 @@ import { offerFor, offered } from '../src/palette-offer.js';
 const REGION = /** @type {Element} */ (/** @type {unknown} */ ({ tagName: 'DIV' }));
 
 test('an answer with the results region shows it', () => {
-  const answer = { kind: /** @type {const} */ ('ok'), regions: new Map([['results', REGION]]) };
+  const answer = { kind: /** @type {const} */ ('ok'), regions: new Map([['results', REGION]]), title: 'Search' };
   assert.deepEqual(offerFor(answer), { kind: 'show', region: REGION });
 });
 
@@ -16,8 +16,8 @@ test('an answer that failed clears the hits of the earlier query', () => {
 });
 
 test('an answer without the results region clears the hits of the earlier query', () => {
-  assert.deepEqual(offerFor({ kind: 'ok', regions: new Map() }), { kind: 'clear' });
-  assert.deepEqual(offerFor({ kind: 'ok', regions: new Map([['other', REGION]]) }), { kind: 'clear' });
+  assert.deepEqual(offerFor({ kind: 'ok', regions: new Map(), title: 'Search' }), { kind: 'clear' });
+  assert.deepEqual(offerFor({ kind: 'ok', regions: new Map([['other', REGION]]), title: 'Search' }), { kind: 'clear' });
 });
 
 test('an answer that says the session ended ends it', () => {

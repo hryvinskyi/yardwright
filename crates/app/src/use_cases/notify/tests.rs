@@ -116,6 +116,7 @@ impl World {
                 state: ChannelState::Confirmed {
                     address: ChannelAddress::parse(kind, address).unwrap(),
                     at: now,
+                    signs_in: false,
                 },
                 created_at: now,
             },

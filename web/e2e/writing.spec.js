@@ -8,9 +8,10 @@
 
 import { expect, test } from './fixtures.js';
 import { openItem, part, windowOf } from './item-window.js';
+import { startRun } from './machine-api.js';
 import { seedWidgets } from './seed.js';
 import { signIn } from './sign-in.js';
-import { describeItem, startRun } from './yw-api.js';
+import { describeItem } from './yw-api.js';
 
 /** @typedef {import('@playwright/test').Locator} Locator */
 /** @typedef {import('@playwright/test').Page} Page */

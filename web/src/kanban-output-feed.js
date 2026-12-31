@@ -14,6 +14,7 @@ import { beginsAt, endsAt, firstToShow, heldWith } from './kanban-printed.js';
  * @typedef {object} OutputsState
  * @property {'reading' | 'shown' | import('./kanban-machine.js').Problem} status how the last ask went;
  *   what was read before a problem stays
+ * @property {string | null} says why the server refused it
  * @property {readonly Output[] | null} outputs `null` until the machine told them
  * @property {number | null} chosen the output that is shown
  * @property {import('./kanban-printed.js').Held | null} held what was read of it
@@ -22,7 +23,7 @@ import { beginsAt, endsAt, firstToShow, heldWith } from './kanban-printed.js';
  */
 
 /** @type {Readonly<OutputsState>} */
-export const NOTHING_HEARD = Object.freeze({ status: 'reading', outputs: null, chosen: null, held: null, isGone: false, readingOlder: false });
+export const NOTHING_HEARD = Object.freeze({ status: 'reading', says: null, outputs: null, chosen: null, held: null, isGone: false, readingOlder: false });
 
 /** How long after a part of what a program at work prints the next is asked for, in milliseconds. */
 const SOON_MS = 2000;
@@ -125,7 +126,7 @@ export function openOutputs({ onChange, ...deps }, run) {
     },
     take: (answer) => {
       if (answer.kind !== 'outputs') {
-        set({ status: 'failed', readingOlder: false });
+        set({ status: 'failed', says: null, readingOlder: false });
         return null;
       }
       const { outputs, part } = answer;
@@ -133,11 +134,12 @@ export function openOutputs({ onChange, ...deps }, run) {
       const chosen = chooses ? first : state.chosen ?? first;
       chooses = false;
       if (chosen !== state.chosen) {
-        turnTo(chosen, { status: 'shown', outputs });
+        turnTo(chosen, { status: 'shown', says: null, outputs });
         return wait(false);
       }
       set({
         status: 'shown',
+        says: null,
         outputs,
         held: part === null ? state.held : heldWith(state.held, part, isAbove ? Infinity : KEPT),
         isGone: asksPart && part === null,
@@ -145,7 +147,7 @@ export function openOutputs({ onChange, ...deps }, run) {
       });
       return wait(part !== null && part.to > part.from);
     },
-    fail: (status) => set({ status, readingOlder: false }),
+    fail: (status, says) => set({ status, says, readingOlder: false }),
   });
 
   return {

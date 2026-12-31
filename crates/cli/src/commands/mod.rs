@@ -2,14 +2,29 @@
 //! prints the answer; none decides what the server decides.
 
 pub mod admin;
+mod at_rest;
+#[cfg(unix)]
+pub mod candidate;
 pub mod check;
 pub mod code;
+#[cfg(unix)]
+pub mod compare;
+mod consent;
 pub mod doctor;
+#[cfg(unix)]
+pub mod extension;
+#[cfg(unix)]
+pub mod extension_host;
 pub mod feedback;
 pub mod files;
 pub mod graph;
 pub mod hook;
+#[cfg(unix)]
+pub mod init;
 pub mod item;
+mod items_table;
+#[cfg(unix)]
+mod kept;
 mod kept_code;
 pub mod labels;
 pub mod login;
@@ -17,6 +32,7 @@ pub mod messages;
 pub mod news;
 pub mod notes;
 pub mod notify;
+pub mod open;
 mod paging;
 pub mod ratchet;
 pub mod run;
@@ -24,8 +40,13 @@ pub mod secret;
 mod secret_input;
 pub mod self_update;
 pub mod slot;
+#[cfg(unix)]
+mod stop_signals;
 pub mod sync;
 pub mod tracker;
+#[cfg(unix)]
+mod trees_root;
+pub mod try_out;
 pub mod work;
 pub mod worktree;
 
@@ -41,6 +62,8 @@ pub async fn run(command: Command, ctx: &Context) -> Result<(), Failure> {
     match command {
         Command::Login(args) => login::login(args, ctx).await,
         Command::Whoami => login::whoami(ctx).await,
+        Command::Open(args) => open::open(args, ctx).await,
+        Command::Try(args) => try_out::try_out(args, ctx).await,
         Command::Status => work::status(ctx).await,
         Command::Items(args) => work::items(args, ctx).await,
         Command::Ready(args) => graph::ready(args, ctx).await,
@@ -85,10 +108,30 @@ pub async fn run(command: Command, ctx: &Context) -> Result<(), Failure> {
         Command::Slot(command) => slot::run(command, ctx).await,
         Command::Tracker(command) => tracker::run(command, ctx).await,
         Command::Worktree(command) => worktree::run(command, ctx).await,
+        #[cfg(unix)]
         Command::Run(args) => run::run(*args, ctx).await,
+        #[cfg(unix)]
+        Command::Candidate(command) => candidate::run(command, ctx).await,
+        #[cfg(unix)]
+        Command::Compare(command) => compare::run(command, ctx),
+        #[cfg(not(unix))]
+        Command::Run(_) => Err(not_here("yw run")),
+        #[cfg(not(unix))]
+        Command::Candidate(_) => Err(not_here("yw candidate")),
+        #[cfg(not(unix))]
+        Command::Compare(_) => Err(not_here("yw compare")),
         Command::Sync(args) => sync::sync(args, ctx).await,
         Command::Mcp(args) => crate::mcp::serve(args, ctx).await,
         Command::SelfUpdate(args) => self_update::self_update(args, ctx).await,
         Command::Admin(command) => admin::run(command, ctx).await,
     }
+}
+
+/// That `command` does nothing on this system.
+#[cfg(not(unix))]
+pub fn not_here(command: &str) -> Failure {
+    Failure::config(
+        "unsupported",
+        format!("{command} works on macOS and Linux."),
+    )
 }

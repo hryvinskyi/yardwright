@@ -118,6 +118,10 @@ impl AgentKind for Codex {
     fn efforts(&self) -> &'static [&'static str] {
         &["none", "minimal", "low", "medium", "high", "xhigh"]
     }
+
+    fn tells_cost(&self) -> bool {
+        false
+    }
 }
 
 impl AgentProgram for Codex {

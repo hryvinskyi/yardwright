@@ -9,7 +9,8 @@ use yw_domain::ids::{ItemId, MemberId, ProjectId};
 use yw_domain::retention::StepsPast;
 use yw_domain::run::changes::{ChangedSoFar, RunChanges};
 use yw_domain::run::listing::{NamedItem, RunBrief, RunLine};
-use yw_domain::run::marks::RunMarks;
+use yw_domain::run::marks::{RunMarks, SessionNames};
+use yw_domain::run::sessions::SessionNumber;
 use yw_domain::run::step::{RunStep, StepId};
 use yw_domain::run::words::KeptWords;
 use yw_domain::run::{HelperWord, KeptRun, RunKey};
@@ -128,6 +129,19 @@ impl RunRows for MemoryTx {
         Ok(found)
     }
 
+    async fn open_runs_of(
+        &mut self,
+        project: ProjectId,
+        member: MemberId,
+    ) -> StoreResult<Vec<KeptRun>> {
+        let runs = &self.work.runs;
+        let open = runs.of(project, Some(member));
+        let open = open.filter(|run| run.ended_at.is_none());
+        let mut found: Vec<KeptRun> = open.map(|run| runs.read(project, run)).collect();
+        found.sort_by_key(|run| Reverse(run.started_at));
+        Ok(found)
+    }
+
     async fn delete_old_run_steps(
         &mut self,
         project: ProjectId,
@@ -212,6 +226,8 @@ impl RunRows for MemoryTx {
                 run.report.story.take_if(|story| !story.shared);
                 run.report.spending = None;
                 run.report.sessions = None;
+                run.report.began = None;
+                run.report.drift = None;
             }
         }
         Ok(())
@@ -253,6 +269,7 @@ impl RunMarkRows for MemoryTx {
         for (key, marks) in marks.iter_mut() {
             if key.0 == project && runs.get(key).is_some_and(|run| run.member == member) {
                 marks.note = None;
+                marks.session_names = SessionNames::default();
             }
         }
         Ok(())
@@ -289,6 +306,7 @@ impl RunListRows for MemoryTx {
             turn: run.turn(),
             started_at: run.started_at,
             reported_at: run.reported_at,
+            machine: run.report.machine.clone(),
             marks: RunMarks {
                 note: None,
                 ..(runs.marks.get(&(project, run.run.clone())).cloned()).unwrap_or_default()
@@ -329,6 +347,11 @@ impl RunListRows for MemoryTx {
     }
 }
 
+/// Whether the step is of `session`, when only one is asked for.
+fn is_of(step: &RunStep, session: Option<SessionNumber>) -> bool {
+    session.is_none_or(|session| step.session.unwrap_or(SessionNumber::FIRST) == session)
+}
+
 #[async_trait]
 impl RunStepRows for MemoryTx {
     async fn add_run_steps(
@@ -349,6 +372,7 @@ impl RunStepRows for MemoryTx {
         project: ProjectId,
         run: &RunKey,
         whose: &StepsOf,
+        session: Option<SessionNumber>,
         page: StepPage,
         most: u32,
     ) -> StoreResult<Vec<RunStep>> {
@@ -364,6 +388,7 @@ impl RunStepRows for MemoryTx {
             .into_iter()
             .flatten()
             .filter(theirs)
+            .filter(|step| is_of(step, session))
             .filter(|step| match page {
                 StepPage::Last => true,
                 StepPage::Before(seq) => step.seq < seq,
@@ -383,11 +408,13 @@ impl RunStepRows for MemoryTx {
         &mut self,
         project: ProjectId,
         run: &RunKey,
+        session: Option<SessionNumber>,
     ) -> StoreResult<Vec<HelperWord>> {
         let kept = self.work.runs.steps.get(&(project, run.clone()));
         let steps = kept.into_iter().flatten();
         Ok(steps
-            .filter_map(|step| HelperWord::of(&step.body))
+            .filter(|step| is_of(step, session))
+            .filter_map(HelperWord::of)
             .collect())
     }
 }

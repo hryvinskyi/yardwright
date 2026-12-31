@@ -1,0 +1,19 @@
+[package]
+name = "yw-discovery"
+description = "What a project consists of and which commands judge it, by the files that say so"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+globset = { version = "0.4.20", default-features = false }
+saphyr-parser = "0.5.0"
+serde_json = "1.0.157"
+thiserror = "2.0.27"
+toml = "1.1.8"

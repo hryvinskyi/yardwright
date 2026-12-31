@@ -7,14 +7,14 @@ use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
 use yw_run_local::{
-    Agents, CheckedOutcome, Checker, CopyError, Environment, Place, RunSettings, Unfit,
+    Agents, CheckedOutcome, Checker, CopyError, Environment, Owner, Place, RunSettings, Unfit,
     opening_records,
 };
 
 use super::super::super::agents::run_variable;
 use super::super::found::Found;
-use super::super::stop::signals;
 use super::{trees, unready};
+use crate::commands::stop_signals::signals;
 use crate::context::Context;
 use crate::failure::{Failure, sentence};
 
@@ -98,7 +98,7 @@ fn run_commands(
     )
     .trying_again_after(Vec::new());
     let place = Place {
-        run: run.key(),
+        owner: Owner::run(run.key()),
         tree,
         records: &records,
     };

@@ -7,6 +7,7 @@ use std::path::Path;
 use yw_run::output::OutputStage;
 use yw_run::{Run, Workplace};
 
+use crate::environment::Owner;
 use crate::launch::Place;
 use crate::outputs::StageRecords;
 
@@ -19,6 +20,14 @@ pub(super) fn records_of(root: &Path, run: &Run) -> Result<StageRecords, String>
     let words = run.told().len() + run.heard().len();
     if words > 0 {
         let _ = write!(name, "-after-{words}-words");
+    }
+    // A run that went back knows fewer words again, and has other work for its agents.
+    if let Some(last) = run.turns().returns().last() {
+        let _ = write!(name, "-after-return-{}", last.number.get());
+    }
+    let reviews = run.reviews_requested();
+    if reviews > 0 {
+        let _ = write!(name, "-after-{reviews}-requests");
     }
     let stage = OutputStage::of(run.state().plain());
     let round = run.fixes().saturating_add(1);
@@ -56,7 +65,7 @@ pub(super) fn step_place<'p>(
     records: &'p StageRecords,
 ) -> Place<'p> {
     Place {
-        run: run.key(),
+        owner: Owner::run(run.key()),
         tree: &place.tree,
         records,
     }

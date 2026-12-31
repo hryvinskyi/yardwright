@@ -3,6 +3,7 @@
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+use crate::commit::CommitSha;
 use crate::text::string_value;
 
 /// The short name of a branch (`main`, `bob/42-refund-rounding`), as git names the branch a checkout
@@ -19,6 +20,11 @@ pub enum BranchNameError {
     /// The text breaks the rules above.
     #[error("'{0}' is not a branch name git accepts")]
     Malformed(String),
+    /// Git reads it as something else than a branch.
+    #[error(
+        "'{0}' is not the name of a branch: git reads HEAD, the full name of a commit and what begins with 'refs/' as something else"
+    )]
+    ReadOtherwise(BranchName),
 }
 
 impl BranchName {
@@ -59,13 +65,69 @@ impl BranchName {
     pub fn parse_ref(value: &str) -> Result<Self, BranchNameError> {
         Self::parse(value.strip_prefix("refs/heads/").unwrap_or(value))
     }
+
+    /// Parses the branch that a run is to work from or its pull request is to go into, as a person names it.
+    ///
+    /// # Errors
+    /// [`BranchNameError::Malformed`] when the text breaks the rules of [`BranchName`], and
+    /// [`BranchNameError::ReadOtherwise`] when [`is_no_branch`] holds for it.
+    pub fn parse_base(value: &str) -> Result<Self, BranchNameError> {
+        let name = Self::parse(value)?;
+        if is_no_branch(value) {
+            return Err(BranchNameError::ReadOtherwise(name));
+        }
+        Ok(name)
+    }
 }
 
 string_value!(BranchName, BranchNameError);
 
+/// Whether Git takes this `name` for something else than a branch, on a remote too, in whatever case its
+/// letters are, as some disks do not tell that apart. The whole name of a commit is always that commit;
+/// what can be the short one of a commit can name a branch as well.
+pub fn is_no_branch(name: &str) -> bool {
+    let is_commit = CommitSha::parse_full(name).is_ok();
+    let is_ref = name
+        .split_once('/')
+        .is_some_and(|(first, _)| first.eq_ignore_ascii_case("refs"));
+    is_commit || is_ref || name.eq_ignore_ascii_case("HEAD")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn git_takes_some_names_for_no_branch_in_any_case_of_their_letters() {
+        let commit = "0123456789abcdef".repeat(4);
+        for (name, is_none) in [
+            ("HEAD", true),
+            ("head", true),
+            ("refs/heads/zero", true),
+            ("Refs/heads/zero", true),
+            (&commit, true),
+            (&commit.to_uppercase(), true),
+            (commit.split_at(40).0, true),
+            (commit.split_at(39).0, false),
+            (commit.split_at(41).0, false),
+            ("alice/HEAD", false),
+            ("alice/refs/zero", false),
+            ("refs", false),
+        ] {
+            assert_eq!(is_no_branch(name), is_none, "{name}");
+        }
+    }
+
+    #[test]
+    fn a_base_is_a_branch_that_git_takes_for_nothing_else() {
+        assert_eq!(
+            BranchName::parse_base("release/2").unwrap().as_str(),
+            "release/2"
+        );
+        for bad in ["HEAD", "release..2"] {
+            assert!(BranchName::parse_base(bad).is_err(), "{bad:?}");
+        }
+    }
 
     #[test]
     fn branch_names_follow_the_rules_git_holds_them_to() {

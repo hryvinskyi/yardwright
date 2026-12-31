@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use time::OffsetDateTime;
 
+use yw_domain::commit::CommitSha;
 use yw_domain::hot_rule::HotRuleRegistry;
 use yw_domain::ids::{ItemId, RunOrderId};
 use yw_domain::radar::BranchName;
@@ -12,14 +13,15 @@ use yw_domain::run::agents::ProfileName;
 use yw_domain::run::listener::{RunListener, RunMachine};
 use yw_domain::run::order::{ItemDigest, OrderStanding, OrderState, RunOrder, Wanted};
 use yw_domain::run::pipeline::PipelineName;
-use yw_domain::run::{KeptRun, RunKey};
-use yw_domain::session::CheckoutToken;
+use yw_domain::run::start_point::{NewBranchName, OpensAs, StartsFrom};
+use yw_domain::run::{KeptRun, RunKey, RunState};
+use yw_domain::session::{CheckoutToken, HostName};
 
 use crate::actor::Actor;
 use crate::dependencies::Dependencies;
 use crate::error::{AppError, Missing, RunOrderRefused};
 use crate::ports::{Clock, IdGen, Store, StoreError};
-use crate::use_cases::common::resolve_areas;
+use crate::use_cases::lookups::resolve_areas;
 use crate::use_cases::run_start::StartScene;
 use crate::use_cases::run_steps::own_run;
 use crate::work::Work;
@@ -45,6 +47,13 @@ pub enum RunOrderAsk {
         profile: Option<ProfileName>,
         /// The pipeline the run is to follow; `None` for the one the machine chooses.
         pipeline: Option<PipelineName>,
+        /// Where the run is to begin; `None` for its base. What goes together with it
+        /// [has a rule](yw_domain::run::start_point::go_together).
+        from: Option<StartsFrom>,
+        /// What the branch of the run is to be called; `None` for the name the machine makes.
+        branch: Option<NewBranchName>,
+        /// How the run is to open its pull request; `None` for the way the machine's settings name.
+        opens: Option<OpensAs>,
     },
     /// The end of a run of theirs, on the machine it works on.
     Stop {
@@ -61,6 +70,28 @@ pub enum RunOrderAsk {
         /// The run.
         run: RunKey,
     },
+    /// That the work a run of theirs kept and did not show is checked, reviewed and shown in its pull
+    /// request.
+    Publish {
+        /// The run.
+        run: RunKey,
+    },
+    /// That the pull request of a run of theirs gets another base.
+    Retarget {
+        /// The run.
+        run: RunKey,
+        /// The branch it is to go into.
+        base: BranchName,
+        /// Whether it goes there already, as somebody changed it on the forge.
+        moved: bool,
+    },
+    /// That a run of theirs goes on from commits that others pushed to its pull request.
+    GoOnFrom {
+        /// The run.
+        run: RunKey,
+        /// The last of them, by its full name, as the member saw it.
+        head: CommitSha,
+    },
 }
 
 /// An order as its member is shown it.
@@ -74,6 +105,8 @@ pub struct ShownOrder {
     pub run: Option<RunKey>,
     /// Where it stands now.
     pub standing: OrderStanding,
+    /// Why it goes on waiting though its checkout listens; `None` when nothing is known to hold it up.
+    pub held_up: Option<RunOrderRefused>,
 }
 
 /// What a member sees of their machines and of what they asked of them.
@@ -110,19 +143,21 @@ impl RunOrders {
     ///
     /// # Errors
     /// [`AppError::Forbidden`] for an integration; [`AppError::NotFound`] for an unknown item, and
-    /// for another member's run in the words of one that does not exist; [`AppError::ItemClosed`]
-    /// for a start on a closed item; [`AppError::Area`] for an area that does not resolve;
-    /// [`AppError::RunOrder`] when the machine does not listen, the same was asked already, the run
-    /// is over, or for a start when a claim or a run of the caller is in its way, the item says
-    /// something else than its member read, the machine names no such profile or it offers no such
-    /// pipeline;
-    /// [`AppError::ProjectMoved`] when the project moved to another server; [`AppError::Store`] when
-    /// the store fails.
+    /// for another member's run, the one a start is to begin from included, in the words of one
+    /// that does not exist; [`AppError::ItemClosed`] for a start on a closed item;
+    /// [`AppError::Area`] for an area that does not resolve; [`AppError::RunOrder`] when the
+    /// machine does not listen or its `yw` is too old for this, the same was asked already, the run
+    /// is over, its pull request does not wait for the caller and the order is about that, or for a
+    /// start when a claim or a run of the caller is in its way, the item says something else than
+    /// its member read, the machine names no such profile or it offers no such pipeline;
+    /// [`AppError::ProjectMoved`] or [`AppError::ProjectEnds`] when the project takes no changes;
+    /// [`AppError::Store`] when the store fails.
     pub async fn place(&self, actor: &Actor, ask: RunOrderAsk) -> Result<ShownOrder, AppError> {
         actor.require_person()?;
         let now = self.clock.now();
         let project = actor.project;
         let mut work = Work::begin_for(&*self.store, actor).await?;
+        let heard = work.run_listeners_of(project, actor.member).await?;
         let (wanted, item, addressee) = match ask {
             RunOrderAsk::Start {
                 item,
@@ -132,10 +167,16 @@ impl RunOrders {
                 base,
                 profile,
                 pipeline,
+                from,
+                branch,
+                opens,
             } => {
                 let scene =
                     StartScene::read(&mut work, &self.hot_rules, actor.member, item).await?;
-                if let Some(refused) = scene.refusal(&seen, now) {
+                if let Some(StartsFrom::Run(run)) = &from {
+                    own_run(&mut work, actor, run.clone()).await?;
+                }
+                if let Some(refused) = scene.refusal(&seen, from.as_ref(), now) {
                     return Err(refused);
                 }
                 let areas = resolve_areas(&scene.settings, &areas)?;
@@ -146,6 +187,9 @@ impl RunOrders {
                     base,
                     profile,
                     pipeline,
+                    from,
+                    branch,
+                    opens,
                 };
                 (wanted, item, Addressee::Checkout(listener))
             }
@@ -161,6 +205,18 @@ impl RunOrders {
                 let (item, addressee) = where_it_goes_on(&mut work, actor, &run).await?;
                 (Wanted::BringInBase { run }, item, addressee)
             }
+            RunOrderAsk::Publish { run } => {
+                let (item, addressee) = where_its_pull_waits(&mut work, actor, &run).await?;
+                (Wanted::Publish { run }, item, addressee)
+            }
+            RunOrderAsk::Retarget { run, base, moved } => {
+                let (item, addressee) = where_its_pull_waits(&mut work, actor, &run).await?;
+                (Wanted::Retarget { run, base, moved }, item, addressee)
+            }
+            RunOrderAsk::GoOnFrom { run, head } => {
+                let (item, addressee) = where_its_pull_waits(&mut work, actor, &run).await?;
+                (Wanted::GoOnFrom { run, head }, item, addressee)
+            }
         };
         for kept in work.run_orders_of(project, actor.member).await? {
             let gives_way = kept
@@ -170,8 +226,12 @@ impl RunOrders {
                 work.delete_run_order(project, kept.id).await?;
             }
         }
-        let heard = work.run_listeners_of(project, actor.member).await?;
-        let listener = addressee.listening(&heard, now)?;
+        let listener = addressee.able(
+            &heard,
+            now,
+            |one| one.can_do(&wanted),
+            |host| RunOrderRefused::StartsUnsupported { host },
+        )?;
         if let Wanted::Start {
             profile: Some(profile),
             ..
@@ -201,7 +261,7 @@ impl RunOrders {
         };
         work.save_run_order(project, &order).await?;
         work.commit_quietly().await?;
-        Ok(shown(order, item, now))
+        Ok(shown(order, item, &heard, now))
     }
 
     /// Takes back an order the caller placed, or puts away one that came to nothing.
@@ -238,11 +298,16 @@ impl RunOrders {
         for order in work.run_orders_of(project, member).await?.into_iter().rev() {
             let item = match &order.wanted {
                 Wanted::Start { item, .. } => *item,
-                Wanted::Stop { run } | Wanted::Resume { run } | Wanted::BringInBase { run } => {
+                Wanted::Stop { run }
+                | Wanted::Resume { run }
+                | Wanted::BringInBase { run }
+                | Wanted::Publish { run }
+                | Wanted::Retarget { run, .. }
+                | Wanted::GoOnFrom { run, .. } => {
                     started_for(&own_run(&mut work, actor, run.clone()).await?)?
                 }
             };
-            orders.push(shown(order, item, now));
+            orders.push(shown(order, item, &listeners, now));
         }
         Ok(RunControl { listeners, orders })
     }
@@ -286,18 +351,19 @@ impl Addressee {
             .ok_or(RunOrderRefused::NobodyListens { host })
     }
 
-    /// As [`Self::listening`], of those alone that name files. When only others listen, the refusal says
-    /// that their `yw` is too old.
-    pub(super) fn naming_files<'a>(
+    /// As [`Self::listening`], of those alone that `can` do it. When only others listen, the refusal is
+    /// the one of a `yw` that is `too_old`, on the machine it names.
+    pub(super) fn able<'a>(
         &self,
         heard: &'a [RunListener],
         now: OffsetDateTime,
+        can: impl Fn(&RunListener) -> bool,
+        too_old: impl FnOnce(HostName) -> RunOrderRefused,
     ) -> Result<&'a RunListener, RunOrderRefused> {
-        let able = heard.iter().filter(|one| one.names_files);
+        let able = heard.iter().filter(|one| can(one));
         self.listening(able, now).or_else(|_| {
             let older = self.listening(heard, now)?;
-            let host = older.machine.host.clone();
-            Err(RunOrderRefused::FilesUnsupported { host })
+            Err(too_old(older.machine.host.clone()))
         })
     }
 }
@@ -340,6 +406,20 @@ async fn where_it_goes_on(
     Ok((item, Addressee::Machine(kept.report.machine)))
 }
 
+/// As [`where_it_goes_on`], for a run whose pull request waits for the caller.
+async fn where_its_pull_waits(
+    work: &mut Work,
+    actor: &Actor,
+    run: &RunKey,
+) -> Result<(ItemId, Addressee), AppError> {
+    let kept = run_that_goes_on(work, actor, run).await?;
+    if kept.report.standing.state != RunState::WaitingForPerson {
+        return Err(RunOrderRefused::NotWaiting { run: kept.run }.into());
+    }
+    let item = started_for(&kept)?;
+    Ok((item, Addressee::Machine(kept.report.machine)))
+}
+
 /// The item a run was started for: the first of those it names, and it names one at least.
 fn started_for(run: &KeptRun) -> Result<ItemId, AppError> {
     let first = run.report.items.all().first();
@@ -350,18 +430,42 @@ fn started_for(run: &KeptRun) -> Result<ItemId, AppError> {
     })
 }
 
-fn shown(order: RunOrder, item: ItemId, now: OffsetDateTime) -> ShownOrder {
+/// The order as its member is shown it, given their checkouts that were `heard`.
+fn shown(order: RunOrder, item: ItemId, heard: &[RunListener], now: OffsetDateTime) -> ShownOrder {
     let run = match (&order.wanted, &order.state) {
-        (Wanted::Stop { run } | Wanted::Resume { run } | Wanted::BringInBase { run }, _) => {
-            Some(run.clone())
-        }
+        (
+            Wanted::Stop { run }
+            | Wanted::Resume { run }
+            | Wanted::BringInBase { run }
+            | Wanted::Publish { run }
+            | Wanted::Retarget { run, .. }
+            | Wanted::GoOnFrom { run, .. },
+            _,
+        ) => Some(run.clone()),
         (Wanted::Start { .. }, OrderState::Taken { run, .. }) => run.clone(),
         (Wanted::Start { .. }, OrderState::Waiting | OrderState::Refused { .. }) => None,
     };
+    let standing = order.standing(now);
     ShownOrder {
-        standing: order.standing(now),
+        held_up: (standing == OrderStanding::Waiting)
+            .then(|| too_old_for(&order, heard, now))
+            .flatten(),
+        standing,
         order,
         item,
         run,
     }
+}
+
+/// That the checkout an order waits for listens and its `yw` is too old for the order.
+fn too_old_for(
+    order: &RunOrder,
+    heard: &[RunListener],
+    now: OffsetDateTime,
+) -> Option<RunOrderRefused> {
+    let its_own = heard.iter().find(|one| one.checkout == order.listener)?;
+    let is_too_old = its_own.is_listening(now) && !its_own.can_do(&order.wanted);
+    is_too_old.then(|| RunOrderRefused::StartsUnsupported {
+        host: its_own.machine.host.clone(),
+    })
 }

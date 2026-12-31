@@ -155,12 +155,7 @@ impl QueueItemView {
     /// The text a list's filter matches against: the ticket's full reference, the title, the areas
     /// and, for a ticket that is not ready, the holders and the tickets its reasons name.
     pub(crate) fn text(&self) -> String {
-        let title: String = self
-            .title
-            .pieces
-            .iter()
-            .map(|piece| piece.text.as_str())
-            .collect();
+        let title = self.title.plain();
         let reasons = match &self.readiness {
             Readiness::Ready { .. } => Vec::new(),
             Readiness::NotReady { reasons } => reasons.iter().flat_map(ReasonView::words).collect(),

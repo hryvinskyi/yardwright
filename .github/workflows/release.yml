@@ -44,6 +44,13 @@ jobs:
             *-*) echo "prerelease=true" >> "$GITHUB_OUTPUT" ;;
             *) echo "prerelease=false" >> "$GITHUB_OUTPUT" ;;
           esac
+      - name: What the release brings, which CHANGELOG.md has to say
+        run: cargo xtask release-notes > notes.md
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-notes
+          path: notes.md
+          if-no-files-found: error
 
   image:
     name: image
@@ -141,6 +148,10 @@ jobs:
         with:
           pattern: yw-*
           path: built
+      - uses: actions/download-artifact@v8
+        with:
+          name: release-notes
+          path: notes
       - name: The archives under both names, and the SHA256SUMS that lists them
         env:
           VERSION: ${{ needs.plan.outputs.version }}
@@ -182,8 +193,8 @@ jobs:
         run: |
           # A draft until every asset is in place, so the install scripts never see part of a release.
           if [ "$PRERELEASE" = "true" ]; then
-            gh release create "$GITHUB_REF_NAME" --draft --prerelease --verify-tag --title "$GITHUB_REF_NAME" --generate-notes release/*
+            gh release create "$GITHUB_REF_NAME" --draft --prerelease --verify-tag --title "$GITHUB_REF_NAME" --notes-file notes/notes.md release/*
           else
-            gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "$GITHUB_REF_NAME" --generate-notes release/*
+            gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "$GITHUB_REF_NAME" --notes-file notes/notes.md release/*
           fi
           gh release edit "$GITHUB_REF_NAME" --draft=false

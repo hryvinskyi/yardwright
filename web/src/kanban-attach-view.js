@@ -4,9 +4,11 @@
  * list of those that are not attached yet.
  */
 
+import { SendButton } from './connection-view.js';
 import { sizeText } from './kanban-attaching.js';
 import { Icon } from './kanban-parts.js';
 import { h, useRef, useState } from './preact.js';
+import { tr } from './translate.js';
 
 /** @typedef {import('./kanban-uploads.js').Attaching} Attaching */
 /** @typedef {import('./kanban-attaching.js').Chosen} Chosen */
@@ -127,10 +129,10 @@ export function PickFiles({ attaching, words, button, accept }) {
  * @type {Readonly<Record<Chosen['standing'], (going: boolean) => string>>}
  */
 const STANDS = Object.freeze({
-  waits: () => 'waits to be sent',
-  sending: () => 'sending…',
-  sent: (going) => (going ? 'sent' : 'waits to be sent'),
-  refused: () => 'not sent',
+  waits: () => tr('waits to be sent'),
+  sending: () => tr('sending…'),
+  sent: (going) => (going ? tr('sent') : tr('waits to be sent')),
+  refused: () => tr('not sent'),
 });
 
 /**
@@ -143,7 +145,7 @@ const Row = ({ name, size, stands, why = '', fixed, take }) => h(
   {},
   h('span', { class: 'pending__name', title: name }, name),
   h('span', { class: 'faint' }, `${sizeText(size)} · ${stands}`),
-  h('button', { type: 'button', class: 'x', 'aria-label': `Take ${name} away`, disabled: fixed, onClick: take }, '×'),
+  h('button', { type: 'button', class: 'x', 'aria-label': tr('Take {name} away', { name }), disabled: fixed, onClick: take }, '×'),
   why === '' ? null : h('span', { class: 'pending__why' }, why),
 );
 
@@ -163,7 +165,7 @@ export const KeptFiles = ({ files, locked, take, button }) => (files.length === 
     key,
     name,
     size,
-    stands: 'there already',
+    stands: tr('there already'),
     fixed: locked,
     take: () => {
       take(key);
@@ -195,7 +197,7 @@ export const ChosenFiles = ({ attaching: { choice: { files, leftOut }, going, lo
     },
   }))),
   repeats && !going && files.length > 0
-    ? h('div', { class: 'acts' }, h('button', { type: 'button', class: 'btn', onClick: again }, 'Send again'))
+    ? h('div', { class: 'acts' }, h(SendButton, { type: 'button', class: 'btn', onClick: again }, tr('Send again')))
     : null,
   h('p', { class: 'form-stops', role: 'status' }, leftOut),
 ];

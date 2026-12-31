@@ -1,9 +1,13 @@
 //! The command line as clap reads it.
 
 mod admin;
+mod candidate;
 mod changes;
 mod claims;
 mod code;
+mod compare;
+mod extension;
+mod init;
 mod items;
 mod manner;
 mod messages;
@@ -17,10 +21,13 @@ mod worktrees;
 
 use clap::{Args, Parser, Subcommand};
 
+use yw_domain::item::ItemKey;
+
 pub use admin::{
-    AdminCommand, AdminSlotCommand, AdminThreadCommand, MemberCommand, SettingsCommand,
-    TokenCommand,
+    AdminCommand, AdminSlotCommand, AdminThreadCommand, InviteAction, InviteArgs, MemberCommand,
+    ProjectCommand, ProjectNewArgs, ProjectSetArgs, SettingsCommand, TokenCommand,
 };
+pub use candidate::{CandidateCommand, CheckCandidateArgs, ComposeArgs};
 pub use changes::{
     DoneArgs, EditArgs, HoldArgs, LabelArgs, LiftArgs, LinkArgs, MoveArgs, OrNone, QaArgs,
     ReasonArgs, StageArgs, UnlinkArgs,
@@ -33,6 +40,9 @@ pub use code::{
     AdapterCommand, AllowAdapter, CodeCommand, CodeOperation, Elsewhere, MeasureCode, PublishCode,
     RestoreCode, Walk,
 };
+pub use compare::{CompareCommand, ComparedArgs, OneComparisonArgs, RunComparisonArgs};
+pub use extension::{CallExtensionArgs, ExtensionCommand, TestExtensionArgs};
+pub use init::InitArgs;
 pub use items::{
     DepArgs, DepCommand, HistoryArgs, ItemsArgs, KeyArgs, NewArgs, PageArgs, SearchArgs,
 };
@@ -79,11 +89,22 @@ pub enum Invocation {
     Hook(HookArgs),
     /// Show the agent hosts this yw supports, what each can carry, and what this machine has
     /// for them.
-    Doctor,
+    Doctor(DoctorArgs),
+    /// Look at a project: what it consists of, and which of its own commands would judge the work of a run.
+    /// Runs nothing of the project, and needs no server.
+    Init(InitArgs),
     /// Run a program with a secret that nobody but the program gets: a person at this Mac sets the
     /// values and approves the runs, in windows of the host process of yw secret.
     #[command(subcommand)]
     Secret(SecretCommand),
+    /// Try an extension that judges work: look whether it can be plugged in, and have it judge a tree.
+    /// Needs no server and no project.
+    #[command(subcommand)]
+    Extension(ExtensionCommand),
+    /// Make one call of an extension. yw starts this itself.
+    #[cfg(unix)]
+    #[command(hide = true)]
+    ExtensionHost(ExtensionHostArgs),
     /// The commands that talk to the server.
     #[command(flatten)]
     Service(Command),
@@ -95,6 +116,26 @@ pub struct RatchetArgs {
     /// Measure the change from the commit where it left this revision.
     #[arg(long, default_value = "origin/HEAD", value_name = "REVISION")]
     pub base: String,
+}
+
+/// `yw doctor`.
+#[derive(Debug, Args)]
+pub struct DoctorArgs {
+    /// Clear what yw remembers of this project on this computer and can ask the server for again. The
+    /// sign-in, the runs and the worktrees stay.
+    #[arg(long)]
+    pub reset_state: bool,
+    /// Go ahead without asking.
+    #[arg(long, requires = "reset_state")]
+    pub yes: bool,
+}
+
+/// `yw extension-host`.
+#[cfg(unix)]
+#[derive(Debug, Args)]
+pub struct ExtensionHostArgs {
+    /// The call, as yw writes it.
+    pub call: String,
 }
 
 /// `yw hook`.
@@ -113,6 +154,11 @@ pub enum Command {
     Login(LoginArgs),
     /// Show who the stored token signs in as, and where.
     Whoami,
+    /// Open the board in your browser, signed in as you, or the window of one work item.
+    Open(OpenArgs),
+    /// Try yw on this computer: start a server for you alone in a container, with this repository as its
+    /// project, sign in and open the board. Run again, it starts the same server with its data.
+    Try(TryArgs),
     /// Show the live and stale claims and the areas they hold.
     Status,
     /// List work items in queue order, a page at a time.
@@ -225,6 +271,15 @@ pub enum Command {
     /// .git/yw/run.toml judge it, another reviews it, and yw opens the pull request. `yw run
     /// status`, `resume` and `log` follow runs on this machine.
     Run(Box<RunArgs>),
+    /// Put together changes that are to go out at once, as .git/yw/release.toml says, check what they
+    /// make, and learn which of them break it.
+    #[command(subcommand)]
+    Candidate(CandidateCommand),
+    /// Have several configurations of agents do the same tasks, whose outcome is known, and see which
+    /// of them does more of them, in what time and for how much. yw itself sends nothing from this
+    /// machine meanwhile: it pushes nothing and asks no server.
+    #[command(subcommand)]
+    Compare(CompareCommand),
     /// Send a heartbeat and refresh what this machine remembers about the project, as far as
     /// each is due.
     Sync(SyncArgs),
@@ -284,6 +339,33 @@ pub struct SelfUpdateArgs {
     /// The release to install (1.2.3 or v1.2.3); the newest when absent. Never an older one.
     #[arg(long)]
     pub version: Option<String>,
+}
+
+/// `yw open`.
+#[derive(Debug, Args)]
+pub struct OpenArgs {
+    /// The item whose window to open: its local id (`12`) or its reference (`gh:acme/api#42`); the
+    /// board alone when absent.
+    #[arg(value_parser = ItemKey::parse)]
+    pub key: Option<ItemKey>,
+    /// Print the link instead of opening it. It works once, for one minute, for whoever opens it
+    /// first, so it is printed at a terminal only.
+    #[arg(long)]
+    pub print: bool,
+}
+
+/// `yw try`.
+#[derive(Debug, Args)]
+pub struct TryArgs {
+    /// Go ahead without asking.
+    #[arg(long)]
+    pub yes: bool,
+    /// Stop the server; its data stays.
+    #[arg(long, conflicts_with = "remove")]
+    pub stop: bool,
+    /// Remove the server, its data, the sign-in and the settings file, for good.
+    #[arg(long)]
+    pub remove: bool,
 }
 
 /// `yw login`.

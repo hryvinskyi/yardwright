@@ -11,6 +11,7 @@ import { alsoFilledWith } from './kanban-filled.js';
 import { planMove } from './kanban-moves.js';
 import { plain } from './kanban-references.js';
 import { changeOf } from './kanban-requests.js';
+import { tr, trCount } from './translate.js';
 
 /** @typedef {import('./kanban-cards.js').Card} Card */
 /** @typedef {import('./kanban-cards.js').Choices} Choices */
@@ -48,14 +49,6 @@ const subjectOf = ({ id, ticket }) => ({ id, label: ticket.label });
 const asFor = (ask) => (card, filled) => changeOf(ask, subjectOf(card), filled, []);
 
 /**
- * What became of so many items.
- * @param {string} one after "1 item"
- * @param {string} many after "2 items"
- * @returns {(count: number) => string}
- */
-const items = (one, many) => (count) => (count === 1 ? `1 item ${one}.` : `${count} items ${many}.`);
-
-/**
  * Why a card cannot be held back or dropped: somebody holds it, and lets it go first.
  * @param {Card} card
  * @returns {string | null}
@@ -64,7 +57,7 @@ function whyHeld({ claim }) {
   if (claim === null) {
     return null;
   }
-  return claim.mine ? 'You hold it. Release it first.' : `${claim.holder.handle} holds it.`;
+  return claim.mine ? tr('You hold it. Release it first.') : tr('{handle} holds it.', { handle: claim.holder.handle });
 }
 
 /**
@@ -84,15 +77,15 @@ const holdPicked = (card, pick) => liftable(card).find(({ id }) => String(id) ==
 function whyNotLifted(card, pick) {
   const { claim, reasons: [first] } = card;
   if (claim !== null && !claim.mine) {
-    return `${claim.holder.handle} holds it.`;
+    return tr('{handle} holds it.', { handle: claim.holder.handle });
   }
   if (pick !== '') {
-    return holdPicked(card, pick) === undefined ? 'That hold is gone already.' : null;
+    return holdPicked(card, pick) === undefined ? tr('That hold is gone already.') : null;
   }
   if (underQuestion(card)) {
-    return 'A run asked a question there. Answer it.';
+    return tr('A run asked a question there. Answer it.');
   }
-  return first === undefined ? 'Nothing holds it back.' : `It ${reasonText(first)}.`;
+  return first === undefined ? tr('Nothing holds it back.') : tr('It {why}.', { why: reasonText(first) });
 }
 
 /**
@@ -104,14 +97,14 @@ function whyNotLifted(card, pick) {
 function ofHold(card, pick) {
   const hold = holdPicked(card, pick);
   const others = liftable(card).length - 1;
-  const stay = others < 1 ? '' : others === 1 ? ' (one more hold stays)' : ` (${others} more holds stay)`;
+  const stay = others < 1 ? '' : ` (${trCount('one more hold stays', '{count} more holds stay', others)})`;
   return hold === undefined ? '' : `${hold.label}: ${plain(hold.text)}${stay}`;
 }
 
 /** Why the viewer cannot release a card. @param {Card} card @returns {string | null} */
 function whyNotReleased(card) {
   if (card.claim === null) {
-    return 'Nobody holds it.';
+    return tr('Nobody holds it.');
   }
   const plan = planMove(card, 'ready');
   return plan.ok ? null : plan.why;
@@ -120,7 +113,7 @@ function whyNotReleased(card) {
 /** Why a card is not handed to QA. @param {Card} card @returns {string | null} */
 function whyNotForQa(card) {
   if (card.column === 'qa') {
-    return 'QA has it already.';
+    return tr('QA has it already.');
   }
   const plan = planMove(card, 'qa');
   return plan.ok ? null : plan.why;
@@ -130,89 +123,89 @@ function whyNotForQa(card) {
 const ACTS = Object.freeze([
   {
     id: 'priority',
-    label: 'Priority…',
-    title: (them) => `Change the priority of ${them}`,
-    send: 'Change',
+    label: tr('Priority…'),
+    title: (them) => tr('Change the priority of {them}', { them }),
+    send: tr('Change'),
     leaves: () => null,
-    already: ({ priority }, filled) => (String(priority) === filled.text('priority') ? `It is P${priority} already.` : null),
+    already: ({ priority }, filled) => (String(priority) === filled.text('priority') ? tr('It is P{priority} already.', { priority }) : null),
     change: ({ id }, filled) => ({
       method: 'PATCH',
       path: `/items/${id}`,
       body: { priority: Number(filled.text('priority')), reason: filled.text('reason') },
     }),
-    said: (count, filled) => items(`is P${filled.text('priority')} now`, `are P${filled.text('priority')} now`)(count),
+    said: (count, filled) => trCount('1 item is {priority} now.', '{count} items are {priority} now.', count, { priority: `P${filled.text('priority')}` }),
   },
   {
     id: 'label',
-    label: 'Label…',
-    title: (them) => `Add a label to ${them}`,
-    send: 'Add',
+    label: tr('Label…'),
+    title: (them) => tr('Add a label to {them}', { them }),
+    send: tr('Add'),
     isThere: ({ labels }) => labels.length > 0,
     leaves: () => null,
-    already: ({ labels }, filled) => (labels.some(({ name }) => name === filled.text('label')) ? `It has ${filled.text('label')} already.` : null),
+    already: ({ labels }, filled) => (labels.some(({ name }) => name === filled.text('label')) ? tr('It has {label} already.', { label: filled.text('label') }) : null),
     change: ({ id }, filled) => ({
       method: 'PATCH',
       path: `/items/${id}`,
       body: { add_labels: [filled.text('label')], reason: filled.text('reason') },
     }),
-    said: (count, filled) => items(`has ${filled.text('label')} now`, `have ${filled.text('label')} now`)(count),
+    said: (count, filled) => trCount('1 item has {label} now.', '{count} items have {label} now.', count, { label: filled.text('label') }),
   },
   {
     id: 'hold',
-    label: 'Hold…',
-    title: (them) => `Hold ${them}`,
-    send: 'Hold',
+    label: tr('Hold…'),
+    title: (them) => tr('Hold {them}', { them }),
+    send: tr('Hold'),
     leaves: whyHeld,
     change: asFor('hold'),
-    said: items('is held back', 'are held back'),
+    said: (count) => trCount('1 item is held back.', '{count} items are held back.', count),
   },
   {
     id: 'lift',
-    label: 'Lift the hold…',
-    title: (them) => `Lift the hold of ${them}`,
-    send: 'Lift the hold',
+    label: tr('Lift the hold…'),
+    title: (them) => tr('Lift the hold of {them}', { them }),
+    send: tr('Lift the hold'),
     picks: (card) => String(holdToLift(card)?.id ?? ''),
     leaves: whyNotLifted,
     tells: ofHold,
     change: (card, filled, pick) => asFor('lift')(card, alsoFilledWith(filled, [['hold', pick]]), ''),
-    said: (count) => (count === 1 ? '1 hold is lifted.' : `${count} holds are lifted.`),
+    said: (count) => trCount('1 hold is lifted.', '{count} holds are lifted.', count),
   },
   {
     id: 'release',
-    label: 'Release…',
-    title: (them) => `Release ${them}`,
-    send: 'Release',
+    label: tr('Release…'),
+    title: (them) => tr('Release {them}', { them }),
+    send: tr('Release'),
     leaves: whyNotReleased,
     change: asFor('release'),
-    said: items('is free', 'are free'),
+    said: (count) => trCount('1 item is free.', '{count} items are free.', count),
   },
   {
     id: 'to-qa',
-    label: 'Hand to QA…',
-    title: (them) => `Hand ${them} to QA`,
-    send: 'Hand over',
+    label: tr('Hand to QA…'),
+    title: (them) => tr('Hand {them} to QA', { them }),
+    send: tr('Hand over'),
     leaves: whyNotForQa,
     change: asFor('to-qa'),
-    said: items('is in QA', 'are in QA'),
+    said: (count) => trCount('1 item is in QA.', '{count} items are in QA.', count),
   },
   {
     id: 'from-qa',
-    label: 'Take back from QA…',
-    title: (them) => `Take ${them} back from QA`,
-    send: 'Take back',
-    leaves: ({ column }) => (column === 'qa' ? null : 'It is not in QA.'),
+    label: tr('Take back from QA…'),
+    title: (them) => tr('Take {them} back from QA', { them }),
+    send: tr('Take back'),
+    leaves: ({ column }) => (column === 'qa' ? null : tr('It is not in QA.')),
     change: asFor('from-qa'),
-    said: items('is in Working again', 'are in Working again'),
+    said: (count) => trCount('1 item is in Working again.', '{count} items are in Working again.', count),
   },
   {
     id: 'drop',
-    label: 'Drop…',
-    title: (them) => `Drop ${them}`,
-    send: 'Drop',
+    label: tr('Drop…'),
+    title: (them) => tr('Drop {them}', { them }),
+    send: tr('Drop'),
     ends: true,
     leaves: whyHeld,
     change: asFor('drop'),
-    said: items('is dropped', 'are dropped'),
+    said: (count) => trCount('1 item is dropped.', '{count} items are dropped.', count),
   },
 ]);
 
@@ -266,7 +259,7 @@ export function offered(state) {
     .filter(({ count }) => count > 0);
 }
 
-/** A board and which of its cards are marked. @typedef {Pick<import('./kanban-store.js').KanbanState, 'board' | 'marks'>} Marked */
+/** A board and which of its cards are marked. @typedef {Pick<import('./kanban-state.js').KanbanState, 'board' | 'marks'>} Marked */
 
 /**
  * The cards of a board that are marked, in the order of the board.

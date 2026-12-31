@@ -95,6 +95,7 @@ fn pull_json(state: &State, issue: &GitHubIssue, alone: bool) -> Value {
         .find(|merge| merge.repo == issue.repo && merge.number == issue.number);
     let mut shown = json!({
         "number": issue.number,
+        "title": issue.title,
         "state": issue.state,
         "merged": merge.is_some(),
         "merge_commit_sha": merge.map(|merge| merge.sha.clone()),

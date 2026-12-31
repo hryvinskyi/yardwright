@@ -14,8 +14,14 @@ use super::publication::{STORY, says_instead, tells_a_story};
 use super::run_reports::kept;
 use super::{Lab, git, lab, report_merge, text, tree};
 
+#[path = "gone_back.rs"]
+pub(super) mod gone_back;
+#[path = "looked_over.rs"]
+mod looked_over;
 #[path = "told_again.rs"]
-mod told_again;
+pub(super) mod told_again;
+#[path = "went_apart.rs"]
+pub(super) mod went_apart;
 #[path = "word_pictures.rs"]
 mod word_pictures;
 
@@ -37,6 +43,12 @@ fn said(lab: &Lab) -> Vec<String> {
         .lines()
         .map(str::to_owned)
         .collect()
+}
+
+/// How often the forge was asked to run the refused job again.
+fn asked_to_run_again(lab: &Lab) -> usize {
+    let calls = fs::read_to_string(lab.bin.join("forge-calls")).unwrap();
+    calls.matches("/rerun-failed-jobs").count()
 }
 
 fn published(lab: &Lab, item: &str) -> String {
@@ -117,13 +129,53 @@ fn work_the_forges_checks_refuse_is_fixed_on_the_same_pull_request_and_then_appr
 
 #[test]
 fn a_refusal_that_a_second_run_of_the_job_takes_back_never_reaches_the_agent() {
-    let lab = watched("", "reruns = 1");
+    for is_answered in [true, false] {
+        let lab = watched("", "reruns = 1");
+        fs::write(lab.bin.join("ci-flaky"), "failure").unwrap();
+        if !is_answered {
+            fs::write(lab.bin.join("rerun-unanswered"), "").unwrap();
+        }
+        let item = lab.item(52, "Skip refunds of zero");
+        let ran = lab.yw(&["run", &item]);
+        assert!(ran.status.success(), "{}", text(&ran.stderr));
+        assert_eq!(lab.calls("implement"), 1, "answered: {is_answered}");
+        assert_eq!(said(&lab), [format!("/deploy {}", published(&lab, &item))]);
+    }
+}
+
+/// The forge may have started the job again all the same, so its old answer counts only once nothing shows that.
+#[test]
+fn a_refusal_stands_once_it_is_plain_that_the_job_does_not_run_again() {
+    let lab = watched("", "reruns = 1\nperson = [\"tests\"]");
     fs::write(lab.bin.join("ci-flaky"), "failure").unwrap();
-    let item = lab.item(52, "Skip refunds of zero");
+    fs::write(lab.bin.join("rerun-lost"), "").unwrap();
+    let item = lab.item(54, "Skip refunds of zero");
     let ran = lab.yw(&["run", &item]);
-    assert!(ran.status.success(), "{}", text(&ran.stderr));
-    assert_eq!(lab.calls("implement"), 1);
-    assert_eq!(said(&lab), [format!("/deploy {}", published(&lab, &item))]);
+    let out = text(&ran.stdout);
+    assert!(out.contains("its checks refuse the commit"), "{out}");
+    assert_eq!(asked_to_run_again(&lab), 1);
+}
+
+#[test]
+fn a_run_cut_off_as_it_had_a_job_run_again_finds_out_whether_it_does_and_does_not_ask_twice() {
+    for (is_lost, ends) in [
+        (false, "the comment was posted"),
+        (true, "its checks refuse the commit"),
+    ] {
+        let lab = watched("", "reruns = 1\ntimeout = \"30s\"\nperson = [\"tests\"]");
+        fs::write(lab.bin.join("crash-rerun"), "").unwrap();
+        fs::write(lab.bin.join("ci-flaky"), "failure").unwrap();
+        if is_lost {
+            fs::write(lab.bin.join("rerun-lost"), "").unwrap();
+        }
+        let item = lab.item(55, "Skip refunds of zero");
+        let cut_off = lab.yw(&["run", &item]);
+        assert!(!cut_off.status.success(), "{}", text(&cut_off.stdout));
+        let resumed = lab.yw(&["run", "resume", &key_of_the_run(&lab)]);
+        let out = text(&resumed.stdout);
+        assert!(out.contains(ends), "lost: {is_lost}: {out}");
+        assert_eq!(asked_to_run_again(&lab), 1);
+    }
 }
 
 #[test]
@@ -940,6 +992,19 @@ fn a_run_whose_branch_somebody_else_pushed_to_leaves_it_and_what_was_said_as_the
         "the words wait on: {}",
         text(&again.stderr)
     );
+
+    let reviews = lab.calls("review");
+    for said in [&["--take-back"][..], &["--review"]] {
+        let told = lab.yw(&[&["run", "tell", &key], said].concat());
+        assert!(told.status.success(), "{}", text(&told.stderr));
+    }
+    let resumed = lab.yw(&["run", "resume", &key]);
+    let said = text(&resumed.stderr);
+    assert!(
+        !resumed.status.success() && said.contains("so no reviewer looks at it"),
+        "{said}"
+    );
+    assert_eq!(lab.calls("review"), reviews);
 }
 
 #[test]
@@ -1070,6 +1135,9 @@ fn how_this_machine_merges_does_not_make_the_forges_merge_somebody_elses() {
     ] {
         git(&lab.api, args);
     }
+    let own = lab.api.join(".git/info");
+    fs::create_dir_all(&own).unwrap();
+    fs::write(own.join("attributes"), "refund.rs merge=mine\n").unwrap();
     let item = lab.item(83, "Skip refunds of zero");
     let ran = lab.yw(&["run", &item]);
     fs::write(lab.api.join("refund.rs"), refund("charge", "sum")).unwrap();

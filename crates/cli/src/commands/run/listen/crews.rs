@@ -8,10 +8,10 @@ use std::time::{Duration, Instant};
 use yw_client::git_dirs::GitDirs;
 use yw_domain::run::RunReason;
 use yw_domain::run::agents::{AgentChoice, MachineAgents, Profiles, Reviewer, RunAgents};
-use yw_domain::run::pipeline::{MachinePipelines, PipelineName};
+use yw_domain::run::pipeline::{AnswerOnly, MachinePipelines, PipelineName};
 use yw_run_local::{Programs, RunFile, RunSettings};
 
-use super::super::agents::{Unusable, begins_by, isolation};
+use super::super::agents::{Proven, Unusable, begins_by, isolation};
 use super::super::order::SAID_THERE;
 use super::super::pipelines::Offer;
 use super::super::settings::{NO_SETTINGS, able_git, needs_merges, pipelines, run_file};
@@ -60,6 +60,8 @@ pub(super) struct Told {
     pub(super) agents: Option<MachineAgents>,
     /// The pipelines it could follow; none when the settings cannot be used, so that no run starts.
     pub(super) pipelines: Option<MachinePipelines>,
+    /// Those of them whose runs open no pull request.
+    pub(super) answer_only: AnswerOnly,
     /// What there is to say here since the look before.
     pub(super) news: Vec<String>,
 }
@@ -73,6 +75,7 @@ impl Crews {
                 return Told {
                     agents: unusable(),
                     pipelines: None,
+                    answer_only: AnswerOnly::default(),
                     news: self.amiss(Some(why)).into_iter().collect(),
                 };
             }
@@ -83,7 +86,18 @@ impl Crews {
             agents,
             news: news.chain(self.left_out(offer.left_out)).collect(),
             pipelines: MachinePipelines::new(offer.named).ok(),
+            // The offer names no more than a machine may.
+            answer_only: AnswerOnly::new(offer.answering).unwrap_or_default(),
         }
+    }
+
+    /// What was found last of each program that was looked at.
+    pub(super) fn proven(&self) -> Proven {
+        let found = self.proofs.iter().map(|(command, proof)| {
+            let found = proof.refused.clone().map_or(Ok(()), Err);
+            (*command, found)
+        });
+        found.collect()
     }
 
     /// The agents that `file` names. Nothing is told of agents whose names cannot be.
@@ -138,7 +152,7 @@ impl Crews {
         }
         let names: Vec<&str> = self.left_out.iter().map(PipelineName::as_str).collect();
         Some(format!(
-            "The board can offer {} pipelines of a machine at most. Left out: {}. Those that run.toml leads to come first, then the others by name.",
+            "The board can offer {} pipelines of a machine at most. Left out: {}. Those that come with yw are first, then those that run.toml leads to, then the others by name.",
             MachinePipelines::MAX,
             names.join(", ")
         ))

@@ -4,6 +4,9 @@
 //!
 //! The viewer's day starts at midnight of the offset their browser recorded, or of UTC when it
 //! recorded none. Now has no inspector.
+//!
+//! Above it all stands the card that leads a new member to their first run, until a run of theirs has a
+//! pull request.
 
 mod ages;
 mod cards;
@@ -20,6 +23,7 @@ use time::UtcOffset;
 use crate::error::ApiError;
 use crate::http::AppState;
 use crate::ui::claims::view::{Activity, ClaimView, Scene};
+use crate::ui::first_steps::WayView;
 use crate::ui::links::PersonView;
 use crate::ui::moments::start_of_day;
 use crate::ui::now::ages::Age;
@@ -27,19 +31,33 @@ use crate::ui::now::cards::{Card, Facts};
 use crate::ui::now::today::{Happening, date, happenings};
 use crate::ui::render::html;
 use crate::ui::screen::Screen;
-use crate::ui::session::PageSession;
+use crate::ui::session::{PageSession, UiSession};
 use crate::ui::shell::{self, Here, Loaded, ShellView};
 use crate::ui::signed_page;
 use crate::ui::zone::viewer_offset;
+use crate::versions::INSTALL_URL;
+use crate::views::json;
 
 #[derive(Template)]
 #[template(path = "screens/now.html")]
 struct NowPage {
     shell: ShellView,
+    /// What the card of the first steps starts from; `None` once the way is at its end, and in a project
+    /// that takes no changes.
+    first_steps: Option<FirstSteps>,
     head: Head,
     cards: Vec<Card>,
     grid: Vec<GridRow>,
     today: Vec<Happening>,
+}
+
+/// What the card of the first steps is drawn from.
+#[derive(Debug)]
+struct FirstSteps {
+    /// How far the viewer is, as `GET /ui/api/first-steps` answers it.
+    way: String,
+    /// Where it is told how to install yw.
+    install: &'static str,
 }
 
 /// What the heading's line says about the project.
@@ -96,6 +114,11 @@ pub async fn page(
         .list_completed
         .execute(session.actor(), since)
         .await?;
+    let first_steps = if shell.closed.is_none() {
+        first_steps(&state, &session).await?
+    } else {
+        None
+    };
     let status = &loaded.status;
     let scene = Scene {
         status,
@@ -122,6 +145,7 @@ pub async fn page(
         ready: status.ready.ready.len(),
     };
     let page = NowPage {
+        first_steps,
         cards: cards::cards(&Facts::of(&loaded), &links),
         today: happenings(&claims, &completed, since, loaded.now, &links),
         grid: grid(&shell, &claims, &loaded),
@@ -129,6 +153,21 @@ pub async fn page(
         shell,
     };
     Ok(signed_page(&session, html(StatusCode::OK, &page)))
+}
+
+/// What the card of the first steps starts from; `None` once the viewer's way is at its end.
+async fn first_steps(
+    state: &AppState,
+    session: &UiSession,
+) -> Result<Option<FirstSteps>, ApiError> {
+    let way = state.app.first_steps.read(session.actor()).await?;
+    if !way.goes_on() {
+        return Ok(None);
+    }
+    Ok(Some(FirstSteps {
+        way: json(&WayView::from(way))?,
+        install: INSTALL_URL,
+    }))
 }
 
 /// The age grid: a row per person of the rail, in its order, each claim in its column.

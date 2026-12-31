@@ -74,7 +74,7 @@ impl Runs {
 }
 
 /// What a journal holds; none when it cannot be read.
-pub(super) fn written(journal: &Journal) -> Option<Record> {
+pub(in super::super) fn written(journal: &Journal) -> Option<Record> {
     let read = journal.read().inspect_err(|error| {
         tracing::debug!(%error, run = %journal.key(), "a run could not be read");
     });
@@ -82,7 +82,7 @@ pub(super) fn written(journal: &Journal) -> Option<Record> {
 }
 
 /// How a run stands by what is written of it.
-pub(super) fn standing(record: Option<&Record>) -> Standing {
+pub(in super::super) fn standing(record: Option<&Record>) -> Standing {
     let Some(record) = record else {
         return Standing::Unreadable;
     };

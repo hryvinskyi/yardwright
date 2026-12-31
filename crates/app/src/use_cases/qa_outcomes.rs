@@ -12,10 +12,10 @@ use yw_domain::tracker::{IssueNumber, TrackerRepo};
 use crate::actor::Actor;
 use crate::dependencies::Dependencies;
 use crate::error::AppError;
+use crate::item_facts::tracked_pull;
 use crate::named::Names;
 use crate::ports::Store;
 use crate::records::KeptQa;
-use crate::use_cases::common::tracked_pull;
 use crate::work::Work;
 
 /// The outcome an item keeps, with what is known of it now.

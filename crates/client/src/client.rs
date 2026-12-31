@@ -21,12 +21,16 @@ mod event_stream;
 mod events;
 mod files;
 mod grants;
+mod health;
+mod invitations;
 mod items;
 mod labels;
 mod members;
 mod news;
 mod notes;
 mod notify;
+mod project;
+mod proposals;
 mod repeat;
 mod run_asks;
 mod run_changes;
@@ -36,6 +40,7 @@ mod run_words;
 mod runs;
 mod sessions;
 mod settings;
+mod sign_in_tickets;
 mod slots;
 mod threads;
 mod tracker;
@@ -44,7 +49,7 @@ mod worktrees;
 use std::time::Duration;
 
 use reqwest::header::{ACCEPT, CONTENT_TYPE, HeaderValue};
-use reqwest::{Method, RequestBuilder};
+use reqwest::{ClientBuilder, Method, RequestBuilder};
 use ring::rand::{SecureRandom, SystemRandom};
 use serde::Deserialize;
 use serde::Serialize;
@@ -61,6 +66,8 @@ use time::OffsetDateTime;
 
 pub use code::PackedPack;
 pub use event_stream::Followed;
+pub use health::is_serving;
+pub use project::ItemsTable;
 use repeat::{Again, Repeat, again, lost};
 
 /// The `User-Agent` of every request.
@@ -173,21 +180,18 @@ impl Client {
         token: Token,
         options: ClientOptions,
     ) -> Result<Self, ClientError> {
-        install_crypto_provider();
         let setup_failed = |error: reqwest::Error| {
             tracing::debug!(error = %error, "the HTTP client could not be built");
             ClientError::Network {
                 server: server.to_string(),
             }
         };
-        let http = reqwest::Client::builder()
-            .user_agent(USER_AGENT)
+        let http = connecting_to(&server)
             .connect_timeout(options.connect_timeout)
             .timeout(options.timeout)
             .build()
             .map_err(setup_failed)?;
-        let stream_http = reqwest::Client::builder()
-            .user_agent(USER_AGENT)
+        let stream_http = connecting_to(&server)
             .connect_timeout(options.connect_timeout)
             .read_timeout(options.stream_silence)
             .build()
@@ -403,6 +407,19 @@ fn percent_encode_segment(text: &str) -> String {
         }
     }
     out
+}
+
+/// How every request to `server` goes out. One to a server on this computer goes there itself, whatever
+/// proxy the environment names: a proxy elsewhere would look for the server on its own machine, and see
+/// the token on the way.
+fn connecting_to(server: &ServerUrl) -> ClientBuilder {
+    install_crypto_provider();
+    let builder = reqwest::Client::builder().user_agent(USER_AGENT);
+    if server.is_on_this_computer() {
+        builder.no_proxy()
+    } else {
+        builder
+    }
 }
 
 /// Makes rustls use the `ring` provider for every TLS connection of this process, unless one is

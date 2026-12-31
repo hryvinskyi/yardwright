@@ -358,6 +358,23 @@ async fn a_merge_the_forge_sees_completes_the_claim_waiting_for_it_once_however_
 }
 
 #[tokio::test]
+async fn a_pull_request_titled_with_the_issue_of_its_authors_claim_is_recorded_on_it() {
+    let hub = Hub::new().await;
+    let other = hub.another_claim(json!({"widgets": "bob/receipts"})).await;
+    let number = hub
+        .github
+        .open_pull_request(REPO, "bob-gh", "Round refunds (#1)");
+    assert!(
+        ![hub.item, other].contains(&number),
+        "its branch, named by its own number, names no item"
+    );
+    hub.forge().await;
+    let prs = |shown: Value| shown["claim"]["review"]["prs"].clone();
+    assert_eq!(prs(hub.shown().await), json!([format!("{REPO}#{number}")]));
+    assert_eq!(prs(hub.shown_item(other).await), Value::Null);
+}
+
+#[tokio::test]
 async fn a_claim_that_records_a_pull_request_whose_merge_is_recorded_completes_at_the_next_pass() {
     let mut hub = Hub::new().await;
     let number = hub.in_review().await;

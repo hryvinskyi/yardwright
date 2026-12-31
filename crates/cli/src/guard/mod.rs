@@ -10,6 +10,7 @@ pub mod ledger;
 pub mod machine;
 pub mod remote;
 pub mod report;
+pub mod session_names;
 pub mod timing;
 pub mod upkeep;
 pub mod views;

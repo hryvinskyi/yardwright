@@ -58,7 +58,7 @@ pub fn publications(
     let mut entry = team.meant(repo)?;
     if let Some(id) = given_up {
         let client = &team.connection.client;
-        team.wait(client.give_up_publication(&entry.repository, id))?;
+        team.wait(client.give_up_code_publication(&entry.repository, id))?;
         entry = team.meant(repo)?;
     }
     let told = Publications {

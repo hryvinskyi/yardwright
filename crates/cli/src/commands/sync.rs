@@ -207,13 +207,15 @@ async fn sync_now(args: SyncArgs, ctx: &Context) -> Result<(), Failure> {
     let locations = ctx.locations()?;
     let timings = timing::load(locations.state_dir());
     let machine = machine_id(locations.state_dir());
+    let is_never_pushed = run_session.is_some_and(|run| !run.has_work);
     let (token, on) = if (run_session.is_none() && reports_only(&args)) || !due.heartbeat {
         (None, None)
     } else {
         let key = checkout_key(locations.state_dir(), &remote.principal());
         (
             key.and_then(|key| checkout.token(&key)),
-            checkout_branch(&checkout, ctx.env().get(GIT_DIR).map(Path::new)),
+            checkout_branch(&checkout, ctx.env().get(GIT_DIR).map(Path::new))
+                .filter(|_| !is_never_pushed),
         )
     };
     let checked = Checked {

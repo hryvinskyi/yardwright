@@ -4,12 +4,14 @@
  * machine, why it told nothing, the form with its two buttons, and why that was not saved.
  */
 
+import { SendButton } from './connection-view.js';
 import { isFocusLost } from './focus-lost.js';
 import { ToRun } from './kanban-claim-agents.js';
 import { Lock, Refusal } from './kanban-form-sending.js';
 import { isLocked } from './machine-form-desk.js';
 import { idAt } from './machine-setup-fields.js';
 import { h, useLayoutEffect, useRef } from './preact.js';
+import { tr } from './translate.js';
 
 /** @typedef {import('./preact.js').ComponentChildren} Children */
 /** @typedef {import('./machine-form-desk.js').Unheard} Unheard */
@@ -25,24 +27,24 @@ export const UPDATE = 'yw self-update';
  * @returns {Readonly<Record<Unheard, Obstacle>>}
  */
 export const unheardWhile = (command) => Object.freeze({
-  nobody: { words: 'No checkout listens there now.', remedy: { words: 'To have it listen, run in it:', command } },
+  nobody: { words: tr('No checkout listens there now.'), remedy: { words: tr('To have it listen, run in it:'), command } },
   old: tooOldFor(command),
-  silent: { words: 'The machine did not answer within a minute.', remedy: null },
-  failed: { words: 'No answer came through the server.', remedy: null },
+  silent: { words: tr('The machine did not answer within a minute.'), remedy: null },
+  failed: { words: tr('No answer came through the server.'), remedy: null },
 });
 
 /** What is said of a yw that does not know what it is asked. @param {string} command the one it is started with again @returns {Obstacle} */
 export const tooOldFor = (command) => ({
-  words: 'The yw that listens there is too old to change this from here.',
-  remedy: { words: `Update it on the machine, then start ${command} again:`, command: UPDATE },
+  words: tr('The yw that listens there is too old to change this from here.'),
+  remedy: { words: tr('Update it on the machine, then start {command} again:', { command }), command: UPDATE },
 });
 
 /** Why no run can start in a checkout, so that nothing of its file is changed here either. @type {Readonly<Record<'no_file' | 'unusable', Obstacle>>} */
 export const WITHOUT_FILE = Object.freeze({
-  no_file: { words: 'This checkout has no .git/yw/run.toml, so no run can start in it. Write one on the machine first.', remedy: null },
+  no_file: { words: tr('This checkout has no .git/yw/run.toml, so no run can start in it. Write one on the machine first.'), remedy: null },
   unusable: {
-    words: 'What .git/yw/run.toml says there cannot be used, so it is put right on the machine first.',
-    remedy: { words: 'This says what is wrong with it:', command: 'yw run preflight' },
+    words: tr('What .git/yw/run.toml says there cannot be used, so it is put right on the machine first.'),
+    remedy: { words: tr('This says what is wrong with it:'), command: 'yw run preflight' },
   },
 });
 
@@ -51,8 +53,8 @@ export const Told = ({ obstacle: { words, remedy } }) => [words, h(ToRun, { reme
 
 /** What is said while a form is on its way. */
 const BUSY = Object.freeze({
-  saving: 'Saving on the machine…',
-  looking: 'The machine did not answer. Looking whether it saved this…',
+  saving: tr('Saving on the machine…'),
+  looking: tr('The machine did not answer. Looking whether it saved this…'),
 });
 
 /** What a form is refused for that each kind of form says alike. @typedef {{ is: 'linked' | 'not_written' }} OfFile */
@@ -70,17 +72,17 @@ const BUSY = Object.freeze({
 export const NotSaved = ({ unsaved, isShown, obstacle, command }) => {
   switch (unsaved.is) {
     case 'field':
-      return h(Refusal, { why: isShown ? 'Not saved. One field cannot be so, and says why.' : `Not saved: ${unsaved.why.replace(/\.$/, '')}.` });
+      return h(Refusal, { why: isShown ? tr('Not saved. One field cannot be so, and says why.') : tr('Not saved: {why}.', { why: unsaved.why.replace(/\.$/, '') }) });
     case 'moved':
-      return h(Refusal, { why: 'Not saved. The file changed after you opened it. What it says now stands beside what you typed: look it over, then save again.' });
+      return h(Refusal, { why: tr('Not saved. The file changed after you opened it. What it says now stands beside what you typed: look it over, then save again.') });
     case 'rest_in_file':
-      return h(Refusal, { why: 'Not saved. The file changed after you opened it. What still differs stands beside what you typed, and this form cannot change it. Look it over, then press Cancel.' });
+      return h(Refusal, { why: tr('Not saved. The file changed after you opened it. What still differs stands beside what you typed, and this form cannot change it. Look it over, then press Cancel.') });
     case 'lost':
-      return h(Refusal, { why: 'Not saved. The machine did not get the change. Save again.' });
+      return h(Refusal, { why: tr('Not saved. The machine did not get the change. Save again.') });
     case 'linked':
-      return h(Refusal, { why: 'Not saved. The file there is a link, and yw does not write through one. Change it on the machine.' });
+      return h(Refusal, { why: tr('Not saved. The file there is a link, and yw does not write through one. Change it on the machine.') });
     case 'not_written':
-      return h(Refusal, { why: `Not saved. The machine could not make the change. The terminal of ${command} says why.` });
+      return h(Refusal, { why: tr('Not saved. The machine could not make the change. The terminal of {command} says why.', { command }) });
     case 'said':
       return h(Refusal, { why: unsaved.why });
     default:
@@ -93,10 +95,11 @@ export const NotSaved = ({ unsaved, isShown, obstacle, command }) => {
     h(
       'p',
       { class: 'form-error' },
-      isUnknown ? 'It is not known whether this was saved. ' : 'Not saved. ',
+      isUnknown ? tr('It is not known whether this was saved.') : tr('Not saved.'),
+      ' ',
       obstacle === null ? null : h(Told, { obstacle }),
     ),
-    isUnknown ? h('p', { class: 'form-error' }, 'What you typed stays here, and can be changed once that is known.') : null,
+    isUnknown ? h('p', { class: 'form-error' }, tr('What you typed stays here, and can be changed once that is known.')) : null,
   );
 };
 
@@ -167,8 +170,8 @@ export function MachineForm({ id, label, says, card, refused, isNewToOlder, why,
     }
   };
   const act = instead === null
-    ? h('button', { key: 'save', type: 'submit', class: 'btn btn--pri', ref: goesOn, disabled: busy !== null }, isUnknown ? 'Look again' : 'Save')
-    : h('button', { key: 'instead', type: 'button', class: 'btn btn--pri', ref: goesOn, onClick: () => sends(instead.act) }, instead.words);
+    ? h(SendButton, { key: 'save', type: 'submit', class: 'btn btn--pri', ref: goesOn, disabled: busy !== null }, isUnknown ? tr('Look again') : tr('Save'))
+    : h(SendButton, { key: 'instead', type: 'button', class: 'btn btn--pri', ref: goesOn, onClick: () => sends(instead.act) }, instead.words);
   return h(
     'form',
     { class: 'setup', ref: element, onSubmit, 'aria-label': label, noValidate: true },
@@ -178,14 +181,14 @@ export function MachineForm({ id, label, says, card, refused, isNewToOlder, why,
       'div',
       { class: 'setup__end' },
       h('p', { class: 'form-stops', role: 'status' }, busy === null && isNewToOlder
-        ? 'A yw older than this one cannot read such a file and starts no run with it. Update every yw that works in this checkout first.'
+        ? tr('A yw older than this one cannot read such a file and starts no run with it. Update every yw that works in this checkout first.')
         : busy === null ? null : BUSY[busy]),
       why ?? h(Refusal, { why: '' }),
       h(
         'div',
         { class: 'acts' },
         act,
-        h('button', { type: 'button', class: 'btn', disabled: busy !== null, onClick: close }, 'Cancel'),
+        h('button', { type: 'button', class: 'btn', disabled: busy !== null, onClick: close }, tr('Cancel')),
       ),
     ),
   );
@@ -221,8 +224,8 @@ export function NoForm({ kind, obstacle, waits, again, close }) {
         onClick: () => {
           asks().catch((error) => console.error('yw: a machine could not be asked again', error));
         },
-      }, 'Ask again'),
-      h('button', { type: 'button', class: 'btn btn--small', ref: asks === null ? first : undefined, key: 'close', onClick: close }, 'Close'),
+      }, tr('Ask again')),
+      h('button', { type: 'button', class: 'btn btn--small', ref: asks === null ? first : undefined, key: 'close', onClick: close }, tr('Close')),
     ),
   );
 }

@@ -11,7 +11,7 @@ use yw_code_model::answer::{
 };
 use yw_code_model::evidence::{Confidence, Evidence, Relation, Step};
 use yw_code_model::facts::DeclarationKind;
-use yw_code_model::gaps::{Gap, StopReason};
+use yw_code_model::gaps::Gap;
 use yw_code_model::names::RepositoryId;
 use yw_code_model::snapshot::{Revision, Version};
 use yw_code_model::terms::Origin;
@@ -19,6 +19,9 @@ use yw_code_team::{Ground, RelatedItem, RelatedWork, Shared};
 use yw_domain::commit::CommitSha;
 use yw_domain::repo::RepoId;
 
+use crate::ui::language::{
+    change_words, gap_words, origin_words, result_words, step_words, stop_words,
+};
 use crate::ui::links::{BranchView, Link, LinkContext, TicketView};
 
 /// How many of the things that are not known are told. The others are counted.
@@ -142,7 +145,6 @@ struct UseView {
     side: ViewSide,
     broken: bool,
     relation: Relation,
-    words: &'static str,
     confidence: Confidence,
     distance: u32,
     spot: Spot,
@@ -257,7 +259,7 @@ impl Compared {
                 .map(|gap| places.gap(gap))
                 .collect(),
             gaps_left_out: gaps.len().saturating_sub(MOST_GAPS),
-            stopped: answer.stopped().map(StopReason::words),
+            stopped: answer.stopped().map(stop_words),
             goes_on: answer.more.is_some(),
             restricted: answer.restricted,
             others: OthersView {
@@ -392,12 +394,12 @@ impl Places<'_> {
     ) -> StepView {
         let line = step.site.place.line;
         StepView {
-            words: step.what.words(),
+            words: step_words(step.what),
             name: step.address.as_ref().map(|to| to.qualified.clone()),
             spot: self.spot(repository, step.path.as_str(), Some((line, line)), side),
             weak: match step.origin {
                 Origin::Declared => None,
-                Origin::Inferred | Origin::Assumed => Some(step.origin.words()),
+                Origin::Inferred | Origin::Assumed => Some(origin_words(step.origin)),
             },
         }
     }
@@ -432,10 +434,10 @@ impl Places<'_> {
     fn gap(&self, gap: &Gap) -> GapView {
         let lines = gap.site.map(|site| (site.place.line, site.place.line));
         GapView {
-            words: gap.reason.words(),
+            words: gap_words(gap.reason),
             detail: gap.detail.clone().or_else(|| {
                 let whole = gap.repository.as_ref().filter(|_| gap.path.is_none());
-                whole.map(|repository| format!("in {repository}"))
+                whole.map(|repository| tr!("in {repository}", repository = repository))
             }),
             spot: gap
                 .path
@@ -455,12 +457,16 @@ fn said_by(evidence: &Evidence) -> (&'static str, Option<String>) {
         Evidence::Adapter {
             id, version, local, ..
         } => {
-            let files = if *local {
-                ", from files that are not the revision's"
+            let program = format!("{id} {version}");
+            let program = if *local {
+                tr!(
+                    "{program}, from files that are not the revision's",
+                    program = program
+                )
             } else {
-                ""
+                program
             };
-            ("adapter", Some(format!("{id} {version}{files}")))
+            ("adapter", Some(program))
         }
         Evidence::Manifest { path, .. } => ("manifest", Some(path.to_string())),
         Evidence::Interface { used, .. } => ("interface", Some(used.document.to_string())),
@@ -503,7 +509,7 @@ fn changed<'a>(
         .as_ref()
         .map(|before| before.qualified.clone());
     ChangeView {
-        words: change.kind.words(),
+        words: change_words(change.kind),
         before: had.filter(|had| name.as_ref().is_some_and(|name| name != had)),
         name,
         spot,
@@ -516,13 +522,18 @@ fn changed<'a>(
 fn detail(change: &Change) -> Option<String> {
     let from = match (&change.before, &change.after) {
         (Some(before), Some(after)) if before.path != after.path => {
-            Some(format!("from {}", before.path))
+            Some(tr!("from {path}", path = before.path))
         }
         (Some(_) | None, Some(_) | None) => None,
     };
     let partners = change.partners.iter();
-    let partners =
-        partners.map(|one| format!("may be the same as {} in {}", one.qualified, one.path));
+    let partners = partners.map(|one| {
+        tr!(
+            "may be the same as {name} in {path}",
+            name = one.qualified,
+            path = one.path
+        )
+    });
     let said: Vec<String> = (change.dependency.as_ref().map(dependency).into_iter())
         .chain(from)
         .chain(change.detail.clone())
@@ -533,8 +544,8 @@ fn detail(change: &Change) -> Option<String> {
 
 fn dependency(change: &DependencyChange) -> String {
     let versions = |versions: &Option<Vec<String>>| match versions.as_deref() {
-        None => "not needed".to_owned(),
-        Some([]) => "no version stated".to_owned(),
+        None => tr!("not needed").to_owned(),
+        Some([]) => tr!("no version stated").to_owned(),
         Some(versions) => versions.join(", "),
     };
     format!(
@@ -582,7 +593,6 @@ fn used<'a>(
         side,
         broken: consumer.broken,
         relation: link.relation(),
-        words: link.relation().words(),
         confidence: link.confidence(),
         distance: link.distance(),
         spot: places.spot(repository, link.path().as_str(), Some((line, line)), state),
@@ -616,7 +626,7 @@ fn tested<'a>(
 /// How a test ended, when the evidence is a report of it.
 fn result(evidence: &Evidence) -> Option<&'static str> {
     match evidence {
-        Evidence::Coverage { result, .. } => Some(result.words()),
+        Evidence::Coverage { result, .. } => Some(result_words(*result)),
         Evidence::Declared { .. }
         | Evidence::Build { .. }
         | Evidence::Adapter { .. }

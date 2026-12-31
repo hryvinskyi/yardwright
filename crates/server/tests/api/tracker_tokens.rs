@@ -443,7 +443,6 @@ async fn no_token_reaches_an_answer_or_the_log_whatever_the_body() {
     let captured = Captured::default();
     let _log = captured.listen();
     let tokens = Tokens::new().await;
-    captured.begin();
     let stored = tokens.set(&tokens.alice, ALICE_TOKEN).await;
     assert_eq!(stored.status, StatusCode::OK, "{}", stored.body);
     let as_json = json!({ "token": ALICE_TOKEN }).to_string();

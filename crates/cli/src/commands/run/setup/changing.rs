@@ -8,10 +8,10 @@ use std::path::Path;
 use yw_client::private_file;
 use yw_run::RunKey;
 
-use super::super::order::private_dir;
 use super::made::Made;
 use super::turn::SettingsTurn;
 use super::{Setups, Unread, is_link};
+use crate::commands::kept::private_dir;
 use crate::failure::sentence;
 
 /// What whoever asked is told, and what is said on this machine's terminal of it.
@@ -65,11 +65,11 @@ pub(super) fn not_made(subject: &str, why: &str) -> String {
 }
 
 /// What becomes of the runs in the way of a change of what they compare with the settings.
-pub(super) const COMPARES: &str = "a run at work that comes to publish before the settings are again what it began with ends and publishes nothing, with its work on its branch. One that was interrupted or waits goes on once they are.";
+pub(in crate::commands) const COMPARES: &str = "a run at work that comes to publish before the settings are again what it began with ends and publishes nothing, with its work on its branch. One that was interrupted or waits goes on once they are.";
 
 /// What the terminal says besides of a change that was made although it is in the way of these `runs`, with
 /// the `price` that they pay for it; nothing where there are none.
-pub(super) fn price_for(runs: &BTreeSet<RunKey>, price: &str) -> String {
+pub(in crate::commands) fn price_for(runs: &BTreeSet<RunKey>, price: &str) -> String {
     if runs.is_empty() {
         return String::new();
     }

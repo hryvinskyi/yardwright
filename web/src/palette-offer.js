@@ -17,14 +17,17 @@
  * @returns {Offer}
  */
 export function offerFor(answer) {
-  if (answer.kind === 'signed-out') {
-    return { kind: 'signed-out' };
+  switch (answer.kind) {
+    case 'signed-out':
+      return { kind: 'signed-out' };
+    case 'failed':
+    case 'unanswered':
+      return { kind: 'clear' };
+    case 'ok': {
+      const region = answer.regions.get('results');
+      return region === undefined ? { kind: 'clear' } : { kind: 'show', region };
+    }
   }
-  if (answer.kind === 'failed') {
-    return { kind: 'clear' };
-  }
-  const region = answer.regions.get('results');
-  return region === undefined ? { kind: 'clear' } : { kind: 'show', region };
 }
 
 /**

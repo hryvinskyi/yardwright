@@ -10,10 +10,11 @@
  */
 
 import { expect, test } from './fixtures.js';
+import { sendSteps, startRun, takeWords, tellChanges } from './machine-api.js';
 import { expectSameDocument, markDocument } from './same-document.js';
 import { TITLES, seedWidgets } from './seed.js';
 import { signIn } from './sign-in.js';
-import { sendSteps, startReview, startRun, takeWords, tellChanges } from './yw-api.js';
+import { startReview } from './yw-api.js';
 
 const RUN = 'r-0123456789ab';
 const FIRST = `4ead${'0'.repeat(36)}`;

@@ -1,0 +1,20 @@
+[package]
+name = "yw-check-headers"
+description = "Judges whether each source file of the work names an allowed licence at its beginning"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+serde = { version = "1.0.230", features = ["derive"] }
+yw-extension-kit = { path = "../extension-kit" }
+
+[dev-dependencies]
+serde_json = "1.0.157"
+tempfile = "3.27.0"

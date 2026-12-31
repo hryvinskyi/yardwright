@@ -4,27 +4,31 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
+use time::OffsetDateTime;
+
+use yw_domain::first_steps::FirstStep;
 use yw_domain::hot_rule::HotRuleRegistry;
 use yw_domain::ids::RunOrderId;
+use yw_domain::program::ProgramVersion;
 use yw_domain::repo::RepoId;
 use yw_domain::run::agents::MachineAgents;
 use yw_domain::run::ask::RunAsk;
 use yw_domain::run::listener::{MachineLack, RestingRuns, RunListener, RunMachine};
 use yw_domain::run::order::{OrderState, RunOrder, Wanted};
-use yw_domain::run::pipeline::MachinePipelines;
-use yw_domain::run::setup::SetupAsk;
+use yw_domain::run::pipeline::{AnswerOnly, MachinePipelines};
+use yw_domain::run::setup::{SetupAnswer, SetupAsk, SetupWant};
 use yw_domain::run::{RunKey, RunReason};
 use yw_domain::session::CheckoutToken;
 
 use crate::actor::Actor;
-use crate::asks::{RunAsks, SetupAsks};
+use crate::asks::{Asked, RunAsks, SetupAsks};
 use crate::dependencies::Dependencies;
 use crate::error::{AppError, RunOrderRefused};
 use crate::ports::{Clock, Store, StoreError};
 use crate::use_cases::RunQuestions;
+use crate::use_cases::authenticate::is_in_use;
 use crate::use_cases::run_asking::asker;
 use crate::use_cases::run_orders::own_order;
-use crate::use_cases::run_setups::still_meant;
 use crate::use_cases::run_start::StartScene;
 use crate::work::Work;
 
@@ -47,12 +51,21 @@ pub struct ListenInput {
     pub agents: Option<MachineAgents>,
     /// The pipelines its runs can follow; `None` when it does not say.
     pub pipelines: Option<MachinePipelines>,
+    /// Those of them whose runs open no pull request.
+    pub answer_only: AnswerOnly,
     /// Whether it shows and changes how its runs work when its member asks.
     pub shows_setup: bool,
     /// Whether it takes commands from its member's browser.
     pub takes_commands: bool,
     /// Whether it names the files of its trees when its member asks.
     pub names_files: bool,
+    /// Whether it begins a run from elsewhere than its base, and does the rest that
+    /// [`RunListener::begins_from`] names.
+    pub begins_from: bool,
+    /// Whether it ends when its member asks it to, and looks its machine over for them.
+    pub ends_and_checks: bool,
+    /// The version of its `yw`; `None` when it named none.
+    pub version: Option<ProgramVersion>,
 }
 
 /// What a listening checkout is told.
@@ -93,14 +106,15 @@ impl RunListeners {
 
     /// Hears that a checkout of the caller listens, and tells it what is asked of it. A listener
     /// repeats itself every few seconds, so its word is written down only when it is news
-    /// ([`RunListener::is_news`]) and nothing else waits for the store meanwhile. What waits for a
-    /// checkout that listens no more, and this one can do, is passed on to it
-    /// ([`RunOrder::pass_on`]).
+    /// ([`RunListener::is_news`]) and nothing else waits for the store meanwhile. An order its `yw` is
+    /// too old for goes on waiting, and is not told. What waits for a checkout that listens no more, and
+    /// this one can do, is passed on to it ([`RunOrder::pass_on`]).
     ///
     /// # Errors
     /// [`AppError::Forbidden`] for an integration; [`AppError::Unauthorized`] when the caller is no
-    /// longer a member; [`AppError::ProjectMoved`] when there is news of a project that moved to
-    /// another server; [`AppError::Store`] when the store fails.
+    /// longer a member; [`AppError::ProjectMoved`] or [`AppError::ProjectEnds`] while the project takes no
+    /// changes, whether there is news or not, so that an answer always means that it takes them;
+    /// [`AppError::Store`] when the store fails.
     pub async fn listen(
         &self,
         actor: &Actor,
@@ -119,21 +133,30 @@ impl RunListeners {
             lacks: input.lacks,
             agents: input.agents,
             pipelines: input.pipelines,
+            answer_only: input.answer_only,
             shows_setup: input.shows_setup,
             takes_commands: input.takes_commands,
             names_files: input.names_files,
+            begins_from: input.begins_from,
+            ends_and_checks: input.ends_and_checks,
+            version: input.version,
             seen_at: now,
         };
         let mut work = Work::begin_reading_for(&*self.store, actor).await?;
+        work.require_here().await?;
         let kept = work.run_listeners_of(project, member).await?;
+        if !kept.iter().any(|kept| kept.checkout == said.checkout) {
+            self.say_that_it_ended(actor, &said.checkout, now);
+        }
         let setup_asks = self
             .setup_asks
             .waiting_for(asker(actor), &said.checkout, now);
+        let asks = self.asks.waiting_for(asker(actor), &said.checkout, now);
         let mut told = ListenerOrders {
             waiting: Vec::new(),
             taken: Vec::new(),
             answered: answered(&mut work, actor).await?,
-            asks: self.asks.waiting_for(asker(actor), &said.checkout, now),
+            asks: still_meant(&mut work, actor, asks).await?,
             setup_asks: still_meant(&mut work, actor, setup_asks).await?,
         };
         let orders = work.run_orders_of(project, member).await?;
@@ -145,7 +168,9 @@ impl RunListeners {
                 continue;
             }
             match &order.state {
-                OrderState::Waiting if order.is_open(now) => told.waiting.push(order),
+                OrderState::Waiting if order.is_open(now) && said.can_do(&order.wanted) => {
+                    told.waiting.push(order);
+                }
                 OrderState::Taken { .. } => told.taken.push(order),
                 OrderState::Waiting | OrderState::Refused { .. } => {}
             }
@@ -164,6 +189,8 @@ impl RunListeners {
             }
             if is_news {
                 work.save_run_listener(project, &said).await?;
+                let taken = FirstStep::shown_by_listener(&said);
+                work.save_first_steps(project, member, &taken).await?;
             }
             work.commit_quietly().await?;
             told.waiting.extend(passed);
@@ -173,7 +200,8 @@ impl RunListeners {
         Ok(told)
     }
 
-    /// Forgets that a checkout of the caller listens. What was asked of it stays.
+    /// Forgets that a checkout of the caller listens. Who asked it to end and got no answer is told that
+    /// it did, so that the next one to listen there is not asked for it. Whatever else was asked stays.
     ///
     /// # Errors
     /// [`AppError::Forbidden`] for an integration; [`AppError::Unauthorized`] when the caller is no
@@ -183,20 +211,36 @@ impl RunListeners {
         let mut work = Work::begin_for(&*self.store, actor).await?;
         work.delete_run_listener(actor.project, actor.member, checkout)
             .await?;
-        work.commit_despite_move().await
+        work.commit_despite_move().await?;
+        self.say_that_it_ended(actor, checkout, self.clock.now());
+        Ok(())
+    }
+
+    /// Answers who asked a checkout to end that it did. An ask can come in while the listener leaves, so
+    /// the next one that begins there does this as well before it is told what waits for it.
+    fn say_that_it_ended(&self, actor: &Actor, checkout: &CheckoutToken, now: OffsetDateTime) {
+        let asker = asker(actor);
+        for Asked { ask, .. } in self.setup_asks.waiting_for(asker, checkout, now) {
+            if ask.want == SetupWant::End {
+                self.setup_asks
+                    .answer(asker, checkout, ask.id, SetupAnswer::Ends, now);
+            }
+        }
     }
 
     /// Gives an order to the checkout it was placed for, which begins `run` for it when it is a
     /// start. The same request made again goes through while an answer is still awaited, and is not
     /// weighed anew: the run at work on the item by then is its own. A start something stands in
-    /// the way of now is kept refused, with that refusal as its reason.
+    /// the way of now is kept refused, with that refusal as its reason. An order the checkout's `yw` is
+    /// too old for goes on waiting.
     ///
     /// # Errors
     /// [`AppError::Forbidden`] for an integration; [`AppError::NotFound`] for an order there is not
-    /// and for another member's; [`AppError::RunOrder`] when it is not this checkout's to take or no
-    /// longer, when `run` does not go with it, and for what stands in the way of a start;
-    /// [`AppError::ItemClosed`] when its item closed; [`AppError::ProjectMoved`] when the project
-    /// moved to another server; [`AppError::Store`] when the store fails.
+    /// and for another member's; [`AppError::RunOrder`] when it is not this checkout's to take or
+    /// no longer, when its `yw` is too old for the order, when `run` does not go with it, and for
+    /// what stands in the way of a start; [`AppError::ItemClosed`] when its item closed;
+    /// [`AppError::ProjectMoved`] or [`AppError::ProjectEnds`] when the project takes no changes;
+    /// [`AppError::Store`] when the store fails.
     pub async fn take(
         &self,
         actor: &Actor,
@@ -215,13 +259,22 @@ impl RunListeners {
         if order == kept {
             return Ok(());
         }
+        if order.wanted.needs_begins_from() {
+            let heard = work.run_listeners_of(actor.project, actor.member).await?;
+            knows(&order, &heard)?;
+        }
         let refused = match &order.wanted {
-            Wanted::Start { item, seen, .. } => {
-                StartScene::read(&mut work, &self.hot_rules, actor.member, *item)
-                    .await?
-                    .refusal(seen, now)
-            }
-            Wanted::Stop { .. } | Wanted::Resume { .. } | Wanted::BringInBase { .. } => None,
+            Wanted::Start {
+                item, seen, from, ..
+            } => StartScene::read(&mut work, &self.hot_rules, actor.member, *item)
+                .await?
+                .refusal(seen, from.as_ref(), now),
+            Wanted::Stop { .. }
+            | Wanted::Resume { .. }
+            | Wanted::BringInBase { .. }
+            | Wanted::Publish { .. }
+            | Wanted::Retarget { .. }
+            | Wanted::GoOnFrom { .. } => None,
         };
         if let Some(refused) = &refused {
             let at = now;
@@ -268,6 +321,20 @@ impl RunListeners {
     }
 }
 
+/// That the checkout an order is for, as it was last `heard`, has a `yw` that can carry it out.
+fn knows(order: &RunOrder, heard: &[RunListener]) -> Result<(), RunOrderRefused> {
+    let its_own = heard.iter().find(|one| one.checkout == order.listener);
+    match its_own {
+        Some(its_own) if its_own.can_do(&order.wanted) => Ok(()),
+        Some(its_own) => Err(RunOrderRefused::StartsUnsupported {
+            host: its_own.machine.host.clone(),
+        }),
+        None => Err(RunOrderRefused::NobodyListens {
+            host: Some(order.host.clone()),
+        }),
+    }
+}
+
 /// Those of a member's `orders` that go to the listener `to` instead of the one of `heard` they were
 /// placed for, as they are then.
 async fn passed_on(
@@ -293,6 +360,22 @@ async fn passed_on(
         }
     }
     Ok(passed)
+}
+
+/// Those of `asked` whose member still has the token they asked with. A token is taken out of use
+/// because somebody else may have it, and what they asked would still be done on the machine.
+async fn still_meant<A>(
+    work: &mut Work,
+    actor: &Actor,
+    asked: Vec<Asked<A>>,
+) -> Result<Vec<A>, AppError> {
+    let mut meant = Vec::new();
+    for Asked { ask, token } in asked {
+        if is_in_use(work, actor.member, &token).await? {
+            meant.push(ask);
+        }
+    }
+    Ok(meant)
 }
 
 /// The caller's runs whose question has an answer they have not read.

@@ -66,6 +66,13 @@ impl EventKind {
             | Self::SlotStallTakenOver(_)
             | Self::Escalated(_)
             | Self::MemberRemoved(_)
+            | Self::ProjectChanged(_)
+            | Self::MemberRoleChanged(_)
+            | Self::MemberJoined(_)
+            | Self::InvitationMade(_)
+            | Self::InvitationWithdrawn(_)
+            | Self::ProjectEnding(_)
+            | Self::ProjectKept(_)
             | Self::Pruned(_)
             | Self::ThreadDeleted(_)
             | Self::PrMerged(_)
@@ -78,6 +85,7 @@ impl EventKind {
             | Self::YieldRequested(_)
             | Self::AreaHandedOver(_)
             | Self::ClaimNarrowed(_)
+            | Self::ClaimPassed(_)
             | Self::WaitWithdrawn(_)
             | Self::YieldUnescalated(_)
             | Self::HookReported(_)
@@ -87,6 +95,7 @@ impl EventKind {
             | Self::WorktreeTaken(_)
             | Self::WorktreeReleased(_)
             | Self::RunMoved(_)
+            | Self::CandidateMoved(_)
             | Self::ItemMoved(_)
             | Self::NoteChanged(_)
             | Self::NoteRemoved(_)
@@ -118,10 +127,12 @@ impl EventKind {
             Self::PrDropped(e) => Some(e.member),
             Self::BranchRecorded(e) => Some(e.member),
             Self::ClaimNarrowed(e) => Some(e.member),
+            Self::ClaimPassed(e) => Some(e.member),
             Self::HookReported(e) => Some(e.member),
             Self::FeedbackGiven(e) => Some(e.member),
             Self::WorktreeTaken(e) => Some(e.member),
             Self::RunMoved(e) => Some(e.member),
+            Self::CandidateMoved(e) => Some(e.by),
             Self::ItemCreated(e) => Some(e.by),
             Self::ItemReopened(e) => Some(e.by),
             Self::SettingsChanged(e) => Some(e.by),
@@ -146,6 +157,13 @@ impl EventKind {
             Self::GrantRevoked(e) => e.by,
             Self::SlotForceReleased(e) => e.by,
             Self::MemberRemoved(e) => e.by,
+            Self::ProjectChanged(e) => e.by,
+            Self::MemberRoleChanged(e) => Some(e.by),
+            Self::MemberJoined(e) => Some(e.member),
+            Self::InvitationMade(e) => Some(e.by),
+            Self::InvitationWithdrawn(e) => Some(e.by),
+            Self::ProjectEnding(e) => e.by,
+            Self::ProjectKept(e) => e.by,
             Self::ThreadDeleted(e) => e.by,
             Self::WorktreeReleased(e) => e.by,
             Self::HoldLifted(e) => e.by,

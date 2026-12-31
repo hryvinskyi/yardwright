@@ -96,6 +96,9 @@ fn a_run_another_checkouts_listener_has_just_begun_takes_a_place_on_the_machine(
         base: None,
         profile: None,
         pipeline: None,
+        from: None,
+        branch: None,
+        opens: None,
         run: run("r-00000000000a"),
     };
     let stop = Wanted::Stop {
@@ -128,7 +131,7 @@ fn a_run_that_a_newer_yw_wrote_down_is_neither_over_nor_at_rest_and_an_order_abo
     let mut desk = desk(state.path());
     let run = RunKey::parse("r-00000000000b").unwrap();
     let head = serde_json::json!({
-        "contract": 2, "run": run, "item": 42, "state": "stopped", "pipeline": "bug", "record": {},
+        "contract": 6, "run": run, "item": 42, "state": "stopped", "pipeline": "bug", "record": {},
     });
     let journal = state
         .path()

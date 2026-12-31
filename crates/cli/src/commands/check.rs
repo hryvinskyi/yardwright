@@ -14,6 +14,7 @@ use yw_client::checkout::Checkout;
 use yw_client::verdicts::edit_verdicts;
 use yw_domain::ids::SessionId;
 use yw_domain::paths::RelPath;
+use yw_domain::radar::BranchName;
 use yw_domain::repo::RepoId;
 use yw_domain::settings::ProjectSettings;
 
@@ -93,6 +94,15 @@ impl Governed {
     /// The repository the checkout is.
     pub fn repo(&self) -> &RepoId {
         &self.repo
+    }
+
+    /// Whether the project protects `branch` in the repository the checkout is.
+    pub fn protects(&self, branch: &BranchName) -> bool {
+        let name = format!("refs/heads/{branch}");
+        self.settings.repo(&self.repo).is_some_and(|repo| {
+            let mut rules = repo.protected_refs.iter();
+            rules.any(|rule| rule.target.covers(&name))
+        })
     }
 
     /// The path as the checkout names it, whether it was given relative to `cwd` or absolute.

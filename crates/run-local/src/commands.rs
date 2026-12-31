@@ -3,6 +3,7 @@
 
 use std::ffi::OsStr;
 use std::io;
+use std::ops::RangeInclusive;
 use std::path::PathBuf;
 use std::process::{Command, ExitStatus, Stdio};
 use std::sync::Arc;
@@ -11,15 +12,48 @@ use std::time::{Duration, Instant};
 
 use yw_domain::commit::CommitSha;
 use yw_run::output::{OutputEnd, OutputNumber, OutputStream};
+use yw_supervise::{Ended, follow};
 
 use crate::environment::Environment;
 use crate::launch::Place;
-use crate::supervise::{Ended, follow};
 use crate::trees::TreeError;
 
 /// The exit status by which a command says that something other than the work made it fail:
 /// `EX_TEMPFAIL` of sysexits.h, a failure that may be gone when the command runs again.
 pub(crate) const NOT_THE_WORK: i32 = 75;
+
+/// The exit statuses by which a shell says that a command could not be started or was not found.
+const NOT_STARTED: [i32; 2] = [126, 127];
+
+/// The exit statuses by which a shell says that a signal ended a command: it adds the signal to 128.
+const BY_A_SIGNAL: RangeInclusive<i32> = 129..=192;
+
+/// What the exit status of a command says of it, whatever the command is for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Exit {
+    /// It did what it was to do.
+    Succeeded,
+    /// It says that it did not.
+    Failed,
+    /// It says that something other than the work made it fail.
+    NotTheWork,
+    /// It could not be started or was not found.
+    NotStarted,
+    /// A signal ended it.
+    Killed,
+}
+
+impl Exit {
+    pub(crate) fn of(status: ExitStatus) -> Self {
+        match status.code() {
+            Some(0) => Self::Succeeded,
+            Some(NOT_THE_WORK) => Self::NotTheWork,
+            Some(code) if NOT_STARTED.contains(&code) => Self::NotStarted,
+            Some(code) if !BY_A_SIGNAL.contains(&code) => Self::Failed,
+            Some(_) | None => Self::Killed,
+        }
+    }
+}
 
 /// The variable that names the commit whose evidence a command looks for outside the tree.
 const CHECKED: &str = "YW_CHECKED_SHA";
@@ -91,6 +125,26 @@ impl<'a> Commands<'a> {
         }
     }
 
+    /// Whether a person stopped the run.
+    pub(crate) fn is_stopped(&self) -> bool {
+        self.stop.load(Ordering::Relaxed)
+    }
+
+    /// Raised when a person stops the run.
+    pub(crate) fn stop(&self) -> &AtomicBool {
+        &self.stop
+    }
+
+    /// How long one has to end by itself.
+    pub(crate) const fn grace(&self) -> Duration {
+        self.grace
+    }
+
+    /// The environment that they are given.
+    pub(crate) const fn environment(&self) -> &Environment<'a> {
+        &self.environment
+    }
+
     /// Runs `command` at `place` for as long as is `left` of the time of the run. `end` says for the
     /// list of the outputs what the way it ended means, and `verify_tree` whether the tree is still
     /// what it was.
@@ -102,7 +156,7 @@ impl<'a> Commands<'a> {
         end: impl Fn(ExitStatus) -> OutputEnd,
         verify_tree: impl Fn() -> Result<(), TreeError>,
     ) -> Result<Ran, Unfinished> {
-        if self.stop.load(Ordering::Relaxed) {
+        if self.is_stopped() {
             return Err(Unfinished::Stopped);
         }
         if left.is_zero() {
@@ -140,7 +194,7 @@ impl<'a> Commands<'a> {
             .arg(ordered.command)
             .current_dir(cwd)
             .env_clear()
-            .envs(self.environment.of_command(place.run))
+            .envs(self.environment.of_command(place.owner))
             .env_remove(CHECKED)
             .envs(ordered.variables.iter().copied())
             .stdin(Stdio::null())
@@ -181,7 +235,7 @@ impl<'a> Commands<'a> {
     /// Waits for `time`, or until a person stops the run.
     pub(crate) fn pause(&self, time: Duration) {
         let started = Instant::now();
-        while !self.stop.load(Ordering::Relaxed) {
+        while !self.is_stopped() {
             let left = time.saturating_sub(started.elapsed());
             if left.is_zero() {
                 break;

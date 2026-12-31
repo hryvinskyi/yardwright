@@ -1,5 +1,5 @@
-//! The page that tells what each key of `run.toml` says, made of the documentation of the types that the
-//! file is read into.
+//! A page that tells what each key of a file says, made of the documentation of the types that the file is
+//! read into.
 
 use syn::ext::IdentExt as _;
 use syn::{Attribute, Expr, Field, Fields, Lit, Meta};
@@ -9,24 +9,19 @@ use super::keys::{peeled, words_of};
 use super::said::{Said, Way};
 use super::source::{Declared, Kind, Source, name_of};
 
-/// What stands before the tables.
-const INTRODUCTION: &str = "\
-# The keys of `.git/yw/run.toml`
-
-Every key that [the settings of runs](../README.md#settings-gitywruntoml) take, table by table; the names of the programs
-that agents work with stand there. A table in two pairs of brackets, such as `[[run.checks]]`, stands in the file once
-for each thing it describes. A duration is made of whole numbers followed by `d`, `h`, `m` or `s`, with no spaces, like
-`1h30m`. When it is not set, a key that takes `true` or `false` is `false`, and a list is empty.
-
-yw refuses a file with a key that is not here or a value that breaks a rule. A mistake in `pipeline` or
-`[[run.pipelines]]` stops only runs that have not begun. `yw run preflight` says what is wrong with the file.
-
-More is told of [variables and tool servers](operations.md#the-rules-of-these-settings), of [the files that git does not
-keep](operations.md#give-a-tree-the-files-git-does-not-keep), of [pipelines](operations.md#give-runs-an-order-of-their-own)
-and of [how the settings work together](operations.md#local-runs).
-
-This page is rendered from the code by `cargo xtask surface` and is not edited by hand.
-";
+/// A page that tells what the keys of a file say.
+pub struct Page {
+    /// The page, relative to the repository's root.
+    pub file: &'static str,
+    /// What the file with the keys is called.
+    pub of: &'static str,
+    /// What stands before the tables.
+    pub introduction: &'static str,
+    /// The tables of the file that no other one leads to by its type.
+    pub tables: &'static [Within],
+    /// What the keys take that say it nowhere else.
+    pub taken: &'static [Taken],
+}
 
 /// A table that the file has at a place, and the type it is read into.
 pub struct Within {
@@ -39,26 +34,28 @@ pub struct Within {
 /// What a key takes whose type does not say it, by the type that declares the key and its name.
 pub type Taken = (&'static str, &'static str, &'static str);
 
-/// The page of the `tables` and of those within them.
-///
-/// # Errors
-/// [`SurfaceError`] when a key or a table is not described, or declared in a way that is not read here.
-pub fn page(source: &Source, tables: &[Within], taken: &[Taken]) -> Result<String, SurfaceError> {
-    let mut describing = Describing {
-        source,
-        taken,
-        sections: Vec::new(),
-    };
-    for table in tables {
-        let missing = || SurfaceError::Missing(format!("type {}", table.named));
-        let found = source.declared(table.named, None)?.ok_or_else(missing)?;
-        describing.table(table.at, found)?;
+impl Page {
+    /// The page of its tables and of those within them, as `source` declares them.
+    ///
+    /// # Errors
+    /// [`SurfaceError`] when a key or a table is not described, or declared in a way that is not read here.
+    pub fn rendered(&self, source: &Source) -> Result<String, SurfaceError> {
+        let mut describing = Describing {
+            source,
+            taken: self.taken,
+            sections: Vec::new(),
+        };
+        for table in self.tables {
+            let missing = || SurfaceError::Missing(format!("type {}", table.named));
+            let found = source.declared(table.named, None)?.ok_or_else(missing)?;
+            describing.table(table.at, found)?;
+        }
+        let mut page = self.introduction.to_owned();
+        for section in &describing.sections {
+            page.push_str(&section.rendered());
+        }
+        Ok(page)
     }
-    let mut page = INTRODUCTION.to_owned();
-    for section in &describing.sections {
-        page.push_str(&section.rendered());
-    }
-    Ok(page)
 }
 
 /// One type of the file with all the places that it is read at.
@@ -128,7 +125,11 @@ impl<'a> Describing<'a> {
         let declared = field.ident.as_ref().map(|name| name.unraw().to_string());
         let declared = declared.unwrap_or_default();
         let key = said.name.unwrap_or_else(|| declared.clone());
-        let full = format!("{at}.{key}");
+        let full = if at.is_empty() {
+            key.clone()
+        } else {
+            format!("{at}.{key}")
+        };
         let mut place = full.clone();
         let (one, is_option) = peeled(&field.ty, &mut place);
         let one = name_of(one).unwrap_or_default();
@@ -182,14 +183,21 @@ fn is_text(name: &str) -> bool {
         "EvidenceDigest",
         "IssueLabel",
         "PipelineName",
+        "VariableName",
     ];
     known.contains(&name)
 }
 
-/// The line that begins the table at `at`.
+/// The line that begins the table at `at`; none for the keys above all tables.
 fn header(at: &str) -> String {
-    at.strip_suffix("[]")
-        .map_or_else(|| format!("[{at}]"), |list| format!("[[{list}]]"))
+    let way = at.replace("[]", "");
+    if at.is_empty() {
+        String::new()
+    } else if at.ends_with("[]") {
+        format!("[[{way}]]")
+    } else {
+        format!("[{way}]")
+    }
 }
 
 /// What the documentation of a declaration says, on one line; `None` when it has none.
@@ -209,7 +217,11 @@ fn documentation(attrs: &[Attribute]) -> Option<String> {
 
 impl Section {
     fn rendered(&self) -> String {
-        let places: Vec<String> = self.places.iter().map(|at| format!("`{at}`")).collect();
+        let place = |at: &String| match at.as_str() {
+            "" => "Above all tables".to_owned(),
+            at => format!("`{at}`"),
+        };
+        let places: Vec<String> = self.places.iter().map(place).collect();
         let mut text = format!(
             "\n## {}\n\n{}\n\n| Key | Takes | What it says |\n|---|---|---|\n",
             places.join(", "),
@@ -227,10 +239,19 @@ impl Section {
 mod tests {
     use super::*;
 
-    const RUN: Within = Within {
-        at: "run",
-        named: "Table",
-    };
+    fn page(text: &str) -> Result<String, SurfaceError> {
+        let page = Page {
+            file: "keys.md",
+            of: "run.toml",
+            introduction: "The keys.\n",
+            tables: &[Within {
+                at: "run",
+                named: "Table",
+            }],
+            taken: &[("Table", "pipeline", "a name")],
+        };
+        page.rendered(&Source::of(text))
+    }
 
     #[test]
     fn a_table_read_at_two_places_is_told_once_with_both_and_every_key_with_what_it_takes() {
@@ -250,6 +271,8 @@ mod tests {
                 #[serde(default)] names: Vec<String>,
                 /// The steps.
                 pipeline: Option<toml::Value>,
+                /// Who works.
+                #[serde(default)] agents: Vec<Agent>,
             }
             #[derive(Deserialize)] #[serde(rename_all = "snake_case")] enum Mode { Pool, Alone }
             /// A command.
@@ -257,12 +280,16 @@ mod tests {
                 /// What is run.
                 #[serde(rename = "use")] command: String,
             }
+            /// An agent.
+            #[derive(Deserialize)] struct Agent {
+                /// What it asks first.
+                asks: Option<Command>,
+            }
         "#;
-        let taken = [("Table", "pipeline", "a name")];
-        let page = page(&Source::of(text), &[RUN], &taken).unwrap();
         assert_eq!(
-            page.strip_prefix(INTRODUCTION).unwrap(),
-            "
+            page(text).unwrap(),
+            "The keys.
+
 ## `[run]`
 
 How it works.
@@ -275,14 +302,72 @@ How it works.
 | `checks` | tables, each `[[run.checks]]`, required | What judges it. |
 | `names` | a list of texts | What it is called \\| known as. |
 | `pipeline` | a name | The steps. |
+| `agents` | tables, each `[[run.agents]]` | Who works. |
 
-## `[[run.prepare]]`, `[[run.checks]]`
+## `[[run.prepare]]`, `[[run.checks]]`, `[run.agents.asks]`
 
 A command.
 
 | Key | Takes | What it says |
 |---|---|---|
 | `use` | a text, required | What is run. |
+
+## `[[run.agents]]`
+
+An agent.
+
+| Key | Takes | What it says |
+|---|---|---|
+| `asks` | the table `[run.agents.asks]` | What it asks first. |
+"
+        );
+    }
+
+    #[test]
+    fn the_keys_above_all_tables_are_told_without_a_name_before_them() {
+        let text = "
+            /// A file.
+            #[derive(Deserialize)] struct File {
+                /// What it is about.
+                title: String,
+                /// What it holds.
+                parts: Vec<Part>,
+            }
+            /// A part.
+            #[derive(Deserialize)] struct Part {
+                /// What it is called.
+                name: String,
+            }
+        ";
+        let page = Page {
+            file: "keys.md",
+            of: "file.toml",
+            introduction: "",
+            tables: &[Within {
+                at: "",
+                named: "File",
+            }],
+            taken: &[],
+        };
+        assert_eq!(
+            page.rendered(&Source::of(text)).unwrap(),
+            "
+## Above all tables
+
+A file.
+
+| Key | Takes | What it says |
+|---|---|---|
+| `title` | a text, required | What it is about. |
+| `parts` | tables, each `[[parts]]`, required | What it holds. |
+
+## `[[parts]]`
+
+A part.
+
+| Key | Takes | What it says |
+|---|---|---|
+| `name` | a text, required | What it is called. |
 "
         );
     }
@@ -291,11 +376,11 @@ A command.
     fn a_key_that_nobody_described_or_whose_type_says_nothing_is_refused() {
         let refused = |field: &str| {
             let text = format!("/// It works.\n#[derive(Deserialize)] struct Table {{ {field} }}");
-            page(&Source::of(&text), &[RUN], &[]).unwrap_err()
+            page(&text).unwrap_err()
         };
         let undescribed = refused("time: Option<String>");
         assert!(matches!(undescribed, SurfaceError::Undescribed(key) if key == "run.time"));
-        let unread = refused("/// The steps.\n pipeline: Option<toml::Value>");
+        let unread = refused("/// The steps.\n steps: Option<toml::Value>");
         assert!(matches!(unread, SurfaceError::Unread(_)));
     }
 }

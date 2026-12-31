@@ -92,9 +92,10 @@ impl WordPicturesKept {
     /// [`AppError::Forbidden`] for an integration; [`AppError::NotFound`] for a run nobody reported
     /// and for another member's, in the same words; [`AppError::File`] for a key given to another
     /// picture, an empty one, one that is too large and one there is no room for;
-    /// [`AppError::RunWords`] when the run is over; [`AppError::WordPicture`] when the run has as many
-    /// as it may, and for bytes that are no picture; [`AppError::ProjectMoved`] when the project moved
-    /// to another server; [`AppError::Store`] when the store fails.
+    /// [`AppError::RunWords`] when the run is over; [`AppError::WordPicture`] when the run has as
+    /// many as it may, and for bytes that are no picture; [`AppError::ProjectMoved`] or
+    /// [`AppError::ProjectEnds`] when the project takes no changes; [`AppError::Store`] when the
+    /// store fails.
     pub async fn keep(
         &self,
         actor: &Actor,
@@ -178,8 +179,9 @@ impl WordPicturesKept {
     ///
     /// # Errors
     /// [`AppError::Forbidden`] for an integration; [`AppError::NotFound`] for a run nobody reported
-    /// and for another member's, in the same words; [`AppError::ProjectMoved`] when the project moved
-    /// to another server; [`AppError::Store`] when the store fails.
+    /// and for another member's, in the same words; [`AppError::ProjectMoved`] or
+    /// [`AppError::ProjectEnds`] when the project takes no changes; [`AppError::Store`] when the
+    /// store fails.
     pub async fn remove(
         &self,
         actor: &Actor,

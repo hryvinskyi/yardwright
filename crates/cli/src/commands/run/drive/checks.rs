@@ -21,7 +21,7 @@ pub(super) async fn wait(
     stretch: &Stretch<'_>,
     record: &mut Record,
     waiting: &CiSettings,
-    words: &SaidOnServer,
+    words: &SaidOnServer<'_>,
     is_held: bool,
 ) -> Result<(), Failure> {
     let Stretch {
@@ -39,10 +39,13 @@ pub(super) async fn wait(
         .ok_or_else(|| Failure::config("invalid_run_time", "The CI wait is too large."))?;
     let forge = GhForge::new(Path::new(GH), &record.checkout).with_budget(until, Arc::clone(stop));
     let trees = run_trees(record).with_budget(until, Arc::clone(stop));
+    // The pull request may have kept its old base, or got another one just now.
+    let policy = record.policy.clone();
+    let policy = policy.as_ref();
     let follower = ci::Watch {
         forge: &forge,
         trees: &trees,
-        base: &settings.base,
+        base: policy.map_or(&settings.base, |policy| &policy.settings.base),
         settings: waiting,
         stop,
         // A tree that is being given up is on the run's branch no more.

@@ -4,7 +4,7 @@
  * quote it, react to it, and change or delete their own.
  */
 
-import { plural } from './amount-text.js';
+import { SendButton } from './connection-view.js';
 import { CommentText, EditNoteForm, LostChange, NoteForm } from './kanban-comment-forms.js';
 import { isGone, withEdited } from './kanban-comment-order.js';
 import { FileRow } from './kanban-files.js';
@@ -14,6 +14,7 @@ import { Avatar, Block, Hidden, When } from './kanban-parts.js';
 import { withQuote } from './kanban-quote.js';
 import { plain } from './kanban-references.js';
 import { h, useLayoutEffect, useRef, useState } from './preact.js';
+import { tr, trCount, trWith } from './translate.js';
 
 /** @typedef {import('./kanban-item.js').Note} Note */
 /** @typedef {import('./kanban-store.js').Kanban} Kanban */
@@ -31,14 +32,14 @@ const Reactions = ({ kanban, item, note, writable, all }) => note.reactions
     const shown = [
       words,
       by.length === 0 ? null : h('span', { class: 'react__n' }, ` ${by.length}`),
-      by.length === 0 ? null : h(Hidden, { children: `given by ${by.join(', ')}` }),
+      by.length === 0 ? null : h(Hidden, { children: tr('given by {names}', { names: by.join(', ') }) }),
     ];
     const title = by.length === 0 ? undefined : by.join(', ');
     if (!writable) {
       return h('span', { class: 'react', key: name, title }, shown);
     }
     const subject = { id: item.id, label: item.ticket.label };
-    return h('button', {
+    return h(SendButton, {
       type: 'button',
       class: 'react',
       key: name,
@@ -83,8 +84,8 @@ function Comment({ kanban, item, note, writable, editing, gone, edit, quote, now
       h('b', {}, note.trackerAuthor ?? note.author.handle),
       ' ',
       h('span', { class: 'faint' }, h(When, { at: note.at, now, age: true })),
-      note.edited === null ? null : h('span', { class: 'faint' }, ' · edited ', h(When, { at: note.edited, now })),
-      note.published ? h('span', { class: 'tag' }, 'on the issue') : null,
+      note.edited === null ? null : h('span', { class: 'faint' }, ' · ', trWith('edited {time}', { time: h(When, { at: note.edited, now }) })),
+      note.published ? h('span', { class: 'tag' }, tr('on the issue')) : null,
       editing
         ? h(EditNoteForm, { kanban, item, note, gone, close: () => edit(false) })
         : h(CommentText, { text: note.text, open: kanban.open }),
@@ -104,12 +105,12 @@ function Comment({ kanban, item, note, writable, editing, gone, edit, quote, now
                 class: 'mini',
                 'aria-expanded': reacting ? 'true' : 'false',
                 onClick: () => setReacting(!reacting),
-              }, 'React'),
-              h('button', { type: 'button', class: 'mini', onClick: quote }, 'Quote'),
+              }, tr('React')),
+              h('button', { type: 'button', class: 'mini', onClick: quote }, tr('Quote')),
               note.mayChange
                 ? [
-                  h('button', { ref: editButton, type: 'button', class: 'mini', onClick: () => edit(true) }, 'Edit'),
-                  h('button', { type: 'button', class: 'mini', onClick: () => kanban.ask('delete-note', item.id, String(note.id)) }, 'Delete…'),
+                  h('button', { ref: editButton, type: 'button', class: 'mini', onClick: () => edit(true) }, tr('Edit')),
+                  h('button', { type: 'button', class: 'mini', onClick: () => kanban.ask('delete-note', item.id, String(note.id)) }, tr('Delete…')),
                 ]
                 : null,
             )
@@ -180,7 +181,7 @@ export function Comments({ kanban, board, item, now }) {
   };
 
   return h(Block, {
-    title: 'Comments',
+    title: tr('Comments'),
     count: count === 0 ? null : String(count),
     children: [
       board.writable ? h(NoteForm, { kanban, board, item, field }) : null,
@@ -199,7 +200,7 @@ export function Comments({ kanban, board, item, now }) {
         quote: () => quote(note),
         now,
       })),
-      item.notesLeftOut === 0 ? null : h('p', { class: 'faint' }, `${plural(item.notesLeftOut, 'older comment')} not shown.`),
+      item.notesLeftOut === 0 ? null : h('p', { class: 'faint' }, trCount('1 older comment not shown.', '{count} older comments not shown.', item.notesLeftOut)),
     ],
   });
 }

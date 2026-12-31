@@ -19,6 +19,7 @@ import { Relations, Waits } from './kanban-relations-view.js';
 import { Runs } from './kanban-run-view.js';
 import { ItemStory } from './kanban-story-view.js';
 import { h, useLayoutEffect, useRef, useState } from './preact.js';
+import { tr } from './translate.js';
 
 /** @typedef {import('./kanban-parts.js').Children} Children */
 /** @typedef {import('./kanban-item.js').Item} Item */
@@ -48,12 +49,12 @@ function Steps({ kanban, card, actions, menu, setMenu }) {
         onClick: () => kanban.ask(step.request, card.id, step.pick),
       }, step.label)
       : h(Anchor, { key: step.label, link: step.link, open: kanban.open, class: `btn${card.question ? ' btn--pri' : ''}`, children: step.label }))),
-    h('button', { type: 'button', class: 'btn', 'aria-haspopup': 'menu', onClick: menuButton('moves') }, 'Move…'),
+    h('button', { type: 'button', class: 'btn', 'aria-haspopup': 'menu', onClick: menuButton('moves') }, tr('Move…')),
     h('button', {
       type: 'button',
       class: 'btn btn--icon',
       'aria-haspopup': 'menu',
-      'aria-label': 'More actions',
+      'aria-label': tr('More actions'),
       onClick: menuButton('actions'),
     }, h(Icon, { name: 'more' })),
     menu === null
@@ -91,27 +92,27 @@ export function ItemBody(props) {
       writable && card !== null && card.done === null ? h(Steps, { ...props, card }) : null,
       refusal,
       card?.closedInTracker === true
-        ? h('div', { class: 'callout' }, h('p', {}, h('b', {}, 'The tracker closed it, and a claim still holds it. '), h('a', { class: 'mini', href: claimPage(card).href }, 'See the claim')))
+        ? h('div', { class: 'callout' }, h('p', {}, h('b', {}, tr('The tracker closed it, and a claim still holds it.')), ' ', h('a', { class: 'mini', href: claimPage(card).href }, tr('See the claim'))))
         : null,
       h(Facts, { kanban, item, card, labels: board?.choices.labels ?? [], writable, now }),
-      h(ItemStory, { item, open: kanban.open }),
+      h(ItemStory, { kanban, state, item, card, writable }),
       h(Runs, { kanban, item, card, control: state.control, writable, now }),
       h(Waits, { kanban, item, card, writable, now }),
       editing && board !== null
         ? h(EditForm, { kanban, board, item, close: () => setEditing(false) })
         : h(Block, {
-          title: 'Description',
+          title: tr('Description'),
           action: writable && open
-            ? h('button', { ref: editButton, type: 'button', class: 'mini', onClick: () => setEditing(true) }, 'Edit')
+            ? h('button', { ref: editButton, type: 'button', class: 'mini', onClick: () => setEditing(true) }, tr('Edit'))
             : null,
           children: item.summary === null
-            ? h('p', { class: 'prose' }, 'Nobody described it yet.')
+            ? h('p', { class: 'prose' }, tr('Nobody described it yet.'))
             : h(Formatted, { text: item.summary, open: kanban.open, class: 'prose' }),
         }),
       h(Files, { kanban, item, attaching, writable, now }),
       h(Relations, { kanban, item, writable, open }),
-      h(Pulls, { kanban, item, records: writable && card !== null && recordsPulls(card) }),
-      h(Branches, { kanban, item, card, control: state.control, writable }),
+      h(Pulls, { kanban, item, card, writable, records: writable && card !== null && recordsPulls(card) }),
+      h(Branches, { kanban, item, card, control: state.control, conflicts: state.conflicts, writable, copy: props.desk.copy }),
       h(Evidence, { item, open: kanban.open }),
       h(Impact, { kanban, item }),
     ),

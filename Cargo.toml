@@ -7,16 +7,26 @@ members = [
     "crates/token-cipher",
     "crates/tracker-github",
     "crates/search",
+    "crates/candidate",
+    "crates/check-headers",
     "crates/code-graph",
     "crates/code-model",
     "crates/code-engine",
     "crates/code-store",
     "crates/code-languages",
     "crates/code-team",
+    "crates/comparison",
+    "crates/discovery",
+    "crates/extension",
+    "crates/extension-host",
+    "crates/extension-kit",
+    "crates/extension-module",
+    "crates/extension-stand",
     "crates/ratchet",
     "crates/run",
     "crates/run-local",
     "crates/settings-text",
+    "crates/supervise",
     "crates/embed-candle",
     "crates/server",
     "crates/client",
@@ -35,7 +45,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.9.0"
+version = "0.9.1"
 edition = "2024"
 rust-version = "1.99.1"
 license = "MIT"

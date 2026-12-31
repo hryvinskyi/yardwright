@@ -3,9 +3,11 @@
 //! The file names commands that run as the person. It lies where no branch can carry it, so those
 //! commands are only ever the person's own.
 
+mod checks;
 mod choice;
 mod ci;
 mod environment;
+mod kept;
 mod labels;
 mod profiles;
 mod text;
@@ -13,24 +15,26 @@ mod tools;
 mod views;
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::iter;
 
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use thiserror::Error;
 use time::Duration;
 
 use yw_domain::run::agents::{ProfileName, Profiles};
 use yw_domain::run::copied::{CopiedPaths, CopiedPathsError};
-use yw_domain::run::setup::{BranchPrefix, BranchPrefixError, RunRole, TemplateText, TemplateUse};
-use yw_domain::run::tools::{AgentPlace, AgentVariables, ToolServer};
+use yw_domain::run::setup::{BranchPrefix, BranchPrefixError, TemplateUse};
+use yw_domain::run::tools::{AgentPlace, ToolServer};
 use yw_domain::run::view::{ViewName, ViewNameError};
 use yw_domain::settings::parse_duration;
-use yw_run::{AgentProfile, Limits, LimitsError, Money, ProfileError, StepCommand};
+use yw_run::{AgentProfile, Limits, LimitsError, Money, ProfileError};
 
+use checks::CheckTable;
+pub use checks::{ExtensionCheck, ExtensionSource, ProjectCheck};
 pub use choice::{LabelledPipeline, PipelineChoice, Pipelines};
 use ci::CiTable;
 pub use ci::{CiComment, CiSettings};
 pub use environment::AgentEnvironment;
+pub use kept::{CheckCommand, PullRequestSettings, RunSettings, WorktreeMode};
 pub use labels::{LabelVerifier, RunLabels};
 pub(crate) use profiles::Roles;
 use profiles::RolesTable;
@@ -40,86 +44,6 @@ use tools::ServerTable;
 pub use tools::ToolsError;
 pub use views::ViewCommand;
 use views::ViewTable;
-
-/// How runs work in one repository.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct RunSettings {
-    /// The host that implements; whichever is installed when none is named.
-    pub implementer: Option<String>,
-    /// The host that reviews; another than the implementer when one is installed and none is named.
-    pub reviewer: Option<String>,
-    /// Overrides given only to the implementer.
-    pub implementer_profile: AgentProfile,
-    /// Overrides given only to the independent reviewer.
-    pub reviewer_profile: AgentProfile,
-    /// The profile whose agents these are, in place of those the file names for every run.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub profile: Option<ProfileName>,
-    /// Where this run must get its worktree.
-    #[serde(default)]
-    pub worktree: WorktreeMode,
-    /// What one run may take.
-    pub limits: Limits,
-    /// The ref a run's branch starts from and is published against.
-    pub base: String,
-    /// The commands an agent may run beside the checks' own.
-    pub commands: Vec<String>,
-    /// The environment variables its commands get beside the ones every run passes on.
-    pub variables: Vec<String>,
-    /// The files that git does not keep and every tree of a run gets from the checkout, before
-    /// anything runs in it.
-    #[serde(default, skip_serializing_if = "CopiedPaths::is_empty")]
-    pub copy: CopiedPaths,
-    /// Trusted setup commands, run in the assigned tree before starting an agent.
-    pub prepare: Vec<CheckCommand>,
-    /// What cleans up after a tree before it goes: whatever `prepare` made that is not in the tree.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub clean_up: Vec<CheckCommand>,
-    /// What judges the work, in the order it runs: one check at least.
-    pub checks: Vec<CheckCommand>,
-    /// Trusted external evidence checks, run outside the assigned tree before a push.
-    pub before_push: Vec<CheckCommand>,
-    /// What shows how something looks before the work and after it, in the order it is taken.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub views: Vec<ViewCommand>,
-    /// Add a non-closing GitHub issue reference for every linked item to generated commits.
-    #[serde(default)]
-    pub refs: bool,
-    /// Optional pull request and verified issue labels.
-    #[serde(default)]
-    pub labels: RunLabels,
-    /// Whether the item's title and the implementer's own account of the work go into the pull
-    /// request and its commits, for everybody who can read the repository, and whether every member
-    /// of the project reads the story of the change.
-    #[serde(default)]
-    pub describe: bool,
-    /// How the run's pull request is opened.
-    #[serde(default)]
-    pub pull_request: PullRequestSettings,
-    /// The person's own template, which the implementer's account of the work fills in place of the
-    /// repository's.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub own_template: Option<TemplateText>,
-    /// What a run's branch begins with, in place of the handle of its member.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub branch_prefix: Option<BranchPrefix>,
-    /// How the run waits for the forge's checks on its open pull request; it does not when absent.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub ci: Option<CiSettings>,
-}
-
-/// How a run opens its pull request.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct PullRequestSettings {
-    /// Whether it opens as a draft, which a person marks ready for review.
-    #[serde(default)]
-    pub draft: bool,
-    /// Whether the implementer's account of the work fills a template for pull requests: the
-    /// person's own where the run has one, else the repository's.
-    #[serde(default)]
-    pub template: bool,
-}
 
 /// How a run opens its pull request.
 #[derive(Default, Deserialize)]
@@ -153,37 +77,6 @@ impl PullRequestTable {
     }
 }
 
-/// Which kind of worktree a run requires.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum WorktreeMode {
-    /// A separate branch and worktree for this run.
-    #[default]
-    Standalone,
-    /// A worktree owned by this run through the pool.
-    Pool,
-}
-
-/// A command of a stage, which succeeds when it exits with status 0.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct CheckCommand {
-    /// What a person calls it. No two commands of a stage have the same name.
-    pub name: String,
-    /// The command, run by `sh` at the top of the tree. One of `before_push` runs in a private directory
-    /// outside it.
-    pub command: String,
-}
-
-impl From<&StepCommand> for CheckCommand {
-    fn from(of_a_step: &StepCommand) -> Self {
-        Self {
-            name: of_a_step.name.clone(),
-            command: of_a_step.command.clone(),
-        }
-    }
-}
-
 /// Why the settings cannot be used.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum SettingsError {
@@ -202,6 +95,20 @@ pub enum SettingsError {
     /// Two checks have one name.
     #[error("run: two checks are named '{0}'")]
     SameName(String),
+    /// A check is to be made in two ways, or in none.
+    #[error("run.checks: the check '{0}' has either a command or an extension, and not both")]
+    HowJudged(String),
+    /// A command has settings.
+    #[error("run.checks: the check '{0}' has settings, which go with an extension")]
+    SettingsOfCommand(String),
+    /// A check names a program by what is no identifier of one.
+    #[error("run.checks: the extension of the check '{check}' has no such identifier: {why}")]
+    ExtensionId {
+        /// The check.
+        check: String,
+        /// The rule for one.
+        why: String,
+    },
     /// The time is no duration.
     #[error("run: time '{0}' is no duration like '60m'")]
     Time(String),
@@ -365,7 +272,10 @@ struct Table {
     clean_up: Vec<CheckCommand>,
     /// What judges the work, in the order it is run. One at least.
     #[serde(default)]
-    checks: Vec<CheckCommand>,
+    checks: Vec<CheckTable>,
+    /// The programs that are plugged in. A check names one by its `extension`.
+    #[serde(default)]
+    extensions: Vec<ExtensionSource>,
     /// What judges the work once more before the branch is pushed, run outside the tree.
     #[serde(default)]
     before_push: Vec<CheckCommand>,
@@ -457,25 +367,6 @@ impl ProfileTable {
 }
 
 impl RunSettings {
-    /// Those of `issues` that a generated commit refers to: all, or none where the project does not
-    /// want them in its commits.
-    pub fn referred<'a>(&self, issues: &'a [u64]) -> &'a [u64] {
-        if self.refs { issues } else { &[] }
-    }
-
-    /// The variables that the agents of a run by these settings began with, under the profile of the run.
-    /// The reviewer has none in a run that is not `reviewed`.
-    pub fn variables(&self, reviewed: bool) -> AgentVariables {
-        let reviewer = reviewed.then_some((RunRole::Reviewer, &self.reviewer_profile));
-        iter::once((RunRole::Implementer, &self.implementer_profile))
-            .chain(reviewer)
-            .map(|(role, options)| {
-                let profile = self.profile.clone();
-                (AgentPlace { profile, role }, options.environment.clone())
-            })
-            .collect()
-    }
-
     /// The settings every run gets that names no profile, with the options of its two agents. Without
     /// limits of its own a run gets an hour, two fix rounds and ten dollars.
     fn of(
@@ -494,14 +385,12 @@ impl RunSettings {
         if table.checks.is_empty() {
             return Err(SettingsError::NoChecks);
         }
-        for stage in [
-            &table.prepare,
-            &table.clean_up,
-            &table.checks,
-            &table.before_push,
-        ] {
-            check_names(stage)?;
+        let checks = table.checks.into_iter().map(ProjectCheck::try_from);
+        let checks: Vec<ProjectCheck> = checks.collect::<Result<_, _>>()?;
+        for stage in [&table.prepare, &table.clean_up, &table.before_push] {
+            check_names(stage.iter().map(|one| (one.name.as_str(), Some(one))))?;
         }
+        check_names(checks.iter().map(|one| (one.name(), one.command())))?;
         if table.labels.pr.as_deref().is_some_and(|label| {
             label.is_empty() || label.trim() != label || label.chars().any(char::is_control)
         }) {
@@ -529,6 +418,7 @@ impl RunSettings {
             implementer_profile,
             reviewer_profile,
             profile: None,
+            chosen: None,
             worktree: table.worktree,
             limits: Limits::new(
                 time,
@@ -542,7 +432,8 @@ impl RunSettings {
             copy: CopiedPaths::parse(table.copy)?,
             prepare: table.prepare,
             clean_up: table.clean_up,
-            checks: table.checks,
+            checks,
+            extensions: table.extensions,
             before_push: table.before_push,
             views: views::parse(table.views)?,
             refs: table.refs,
@@ -560,14 +451,17 @@ impl RunSettings {
 }
 
 /// Whether the checks can be run and told apart.
-fn check_names(checks: &[CheckCommand]) -> Result<(), SettingsError> {
+fn check_names<'c>(
+    checks: impl Iterator<Item = (&'c str, Option<&'c CheckCommand>)>,
+) -> Result<(), SettingsError> {
     let mut names = BTreeSet::new();
-    for check in checks {
-        if check.name.trim().is_empty() || check.command.trim().is_empty() {
+    for (name, command) in checks {
+        let is_blank = |check: &CheckCommand| check.command.trim().is_empty();
+        if name.trim().is_empty() || command.is_some_and(is_blank) {
             return Err(SettingsError::EmptyCheck);
         }
-        if !names.insert(&check.name) {
-            return Err(SettingsError::SameName(check.name.clone()));
+        if !names.insert(name) {
+            return Err(SettingsError::SameName(name.to_owned()));
         }
     }
     Ok(())
@@ -577,6 +471,8 @@ fn check_names(checks: &[CheckCommand]) -> Result<(), SettingsError> {
 mod tests {
     use super::*;
 
+    #[path = "check_tests.rs"]
+    mod check_tests;
     #[path = "ci_tests.rs"]
     mod ci_tests;
     #[path = "clean_up_tests.rs"]
@@ -611,7 +507,8 @@ mod tests {
             Limits::new(Duration::HOUR, 2, Some(Money::from_dollars(10.0))).unwrap()
         );
         assert_eq!(settings.base, "origin/main");
-        assert_eq!(settings.checks[0].command, "cargo test");
+        let command = settings.checks[0].command().unwrap();
+        assert_eq!(command.command, "cargo test");
     }
 
     #[test]

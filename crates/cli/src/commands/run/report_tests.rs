@@ -38,6 +38,7 @@ pub(in crate::commands::run) fn at_its_clean_up(
         implementer: "worker".into(),
         reviewer: "reviewer".into(),
         isolations: Default::default(),
+        extensions: Vec::new(),
     });
     let mut stage = StageMetric::started(Stage::Cleanup, 0, None);
     stage.result = result;

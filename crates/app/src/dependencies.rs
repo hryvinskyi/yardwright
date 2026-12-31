@@ -6,9 +6,9 @@ use yw_domain::hot_rule::HotRuleRegistry;
 use yw_domain::ref_scheme::RefSchemeRegistry;
 
 use crate::ports::{
-    BoardCatalog, ChannelRegistry, Clock, EventNotifier, IdGen, ItemSimilarity, LinkInbox, Pacer,
-    ReviewReader, Store, TokenGenerator, TokenHasher, Tracker, TrackerCredentials, TrackerForge,
-    TrackerIngest, TrackerTokens,
+    BoardCatalog, ChannelRegistry, Clock, EventNotifier, IdGen, ItemSimilarity, LinkInbox, Mailer,
+    Pacer, ProjectErasing, ReviewReader, Store, TokenGenerator, TokenHasher, Tracker,
+    TrackerCredentials, TrackerForge, TrackerIngest, TrackerTokens,
 };
 use crate::public_url::PublicUrl;
 use crate::use_cases::StoredCredentials;
@@ -18,6 +18,8 @@ use crate::use_cases::StoredCredentials;
 pub struct Dependencies {
     /// The store.
     pub store: Arc<dyn Store>,
+    /// Erases the projects whose time ran out.
+    pub erasing: Arc<dyn ProjectErasing>,
     /// Finds the items similar to an item or a text, which creation and the claim ask before
     /// their transaction opens.
     pub similarity: Arc<dyn ItemSimilarity>,
@@ -40,8 +42,12 @@ pub struct Dependencies {
     /// The inbox the server's bot reads the messages that link a chat from; `None` when no bot
     /// links chats.
     pub link_inbox: Option<Arc<dyn LinkInbox>>,
-    /// The address members open yw at, which every notice links below; `None` when no channel
-    /// is configured.
+    /// Sends invitations and links to sign in by mail; `None` when the server sends no mail.
+    pub mailer: Option<Arc<dyn Mailer>>,
+    /// Whether the operator has the members who allow it sign in by a link sent to their address.
+    pub mail_sign_in: bool,
+    /// The address members open yw at, which every notice and every mail links below; `None` when no
+    /// channel is configured.
     pub public_url: Option<PublicUrl>,
     /// Whether members' tokens for the outside tracker are kept, and the cipher and tracker they
     /// are kept with.
@@ -61,7 +67,8 @@ pub struct Dependencies {
     /// Reads what the reviewers of a pull request say; `None` when the server cannot read the
     /// outside tracker.
     pub review_reader: Option<Arc<dyn ReviewReader>>,
-    /// Waits between two writes under one token, for the worker that writes to the tracker.
+    /// Waits between two writes to the tracker under one token, and between two parts of a project
+    /// that is erased.
     pub pacer: Arc<dyn Pacer>,
     /// The most bytes the files of one project and the pictures of its runs hold together; `0` when the
     /// server takes neither.

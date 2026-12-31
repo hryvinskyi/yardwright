@@ -302,7 +302,7 @@ async fn each_filter_shows_exactly_its_claims_and_counts_them() {
         ("silent", "Silent", vec![seeded.silent]),
         ("held", "Held over a week", vec![seeded.held]),
         ("finished", "Ticket finished", vec![seeded.finished]),
-        ("branch", "Other ticket's branch", vec![seeded.branch]),
+        ("branch", "Other ticket&#39;s branch", vec![seeded.branch]),
     ];
     let everything = seeded.page("/ui/claims").await;
     for (code, label, expected) in &filters {
@@ -850,7 +850,7 @@ async fn debt_work_is_marked_and_a_claim_names_the_debt_work_it_waits_for() {
         "{shown}"
     );
     assert!(
-        shown.contains("<b>alice</b></a>'s debt work</span>"),
+        shown.contains("<b>alice</b></a>&#39;s debt work</span>"),
         "{shown}"
     );
 }

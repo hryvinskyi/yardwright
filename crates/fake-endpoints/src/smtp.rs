@@ -30,17 +30,26 @@ pub struct Mail {
     pub data: String,
 }
 
-/// The command it refuses and the reply line it refuses it with.
+/// What the endpoint does other than to take every mail and answer every command.
 #[derive(Clone)]
-struct Refusal {
-    command: SmtpCommand,
-    reply: String,
+enum Manner {
+    /// It refuses this command with this reply line.
+    Refuses {
+        /// The command.
+        command: SmtpCommand,
+        /// The reply line.
+        reply: String,
+    },
+    /// It says that it took a mail, and answers nothing after that.
+    FallsSilent,
+    /// It takes a mail and closes the connection without saying so.
+    HangsUp,
 }
 
 /// An SMTP endpoint on an ephemeral port of the loopback address: it greets, answers `EHLO`
 /// without offering `STARTTLS`, accepts `AUTH PLAIN` and `AUTH LOGIN` with any credentials, and
 /// takes `MAIL`, `RCPT`, `DATA`, `RSET`, `NOOP` and `QUIT`. It may be told to refuse one command
-/// with a reply of the test's choosing.
+/// with a reply of the test's choosing, or to answer no more once it has a mail.
 pub struct FakeSmtp {
     address: SocketAddr,
     mails: Arc<Mutex<Vec<Mail>>>,
@@ -61,13 +70,30 @@ impl FakeSmtp {
     /// # Errors
     /// When no port can be bound.
     pub fn refusing(command: SmtpCommand, reply: &str) -> io::Result<Self> {
-        Self::serve(Some(Refusal {
+        Self::serve(Some(Manner::Refuses {
             command,
             reply: reply.to_owned(),
         }))
     }
 
-    fn serve(refusal: Option<Refusal>) -> io::Result<Self> {
+    /// An endpoint that says that it took a mail and answers nothing after that, on a connection that it
+    /// keeps open.
+    ///
+    /// # Errors
+    /// When no port can be bound.
+    pub fn falling_silent() -> io::Result<Self> {
+        Self::serve(Some(Manner::FallsSilent))
+    }
+
+    /// An endpoint that takes a mail and closes the connection without saying so.
+    ///
+    /// # Errors
+    /// When no port can be bound.
+    pub fn hanging_up() -> io::Result<Self> {
+        Self::serve(Some(Manner::HangsUp))
+    }
+
+    fn serve(manner: Option<Manner>) -> io::Result<Self> {
         let listener = TcpListener::bind("127.0.0.1:0")?;
         let address = listener.local_addr()?;
         let mails = Arc::new(Mutex::new(Vec::new()));
@@ -76,9 +102,9 @@ impl FakeSmtp {
             for stream in listener.incoming() {
                 let Ok(stream) = stream else { continue };
                 let mails = Arc::clone(&serving);
-                let refusal = refusal.clone();
+                let manner = manner.clone();
                 std::thread::spawn(move || {
-                    let _ = session(stream, refusal.as_ref(), &mails);
+                    let _ = session(stream, manner.as_ref(), &mails);
                 });
             }
         });
@@ -109,17 +135,12 @@ struct Envelope {
 }
 
 /// Serves one connection until the client quits or closes it.
-fn session(
-    stream: TcpStream,
-    refusal: Option<&Refusal>,
-    mails: &Mutex<Vec<Mail>>,
-) -> io::Result<()> {
+fn session(stream: TcpStream, manner: Option<&Manner>, mails: &Mutex<Vec<Mail>>) -> io::Result<()> {
     let mut writer = stream.try_clone()?;
     let mut reader = BufReader::new(stream);
-    let refused = |command: SmtpCommand| {
-        refusal
-            .filter(|refusal| refusal.command == command)
-            .map(|refusal| refusal.reply.clone())
+    let refused = |asked: SmtpCommand| match manner {
+        Some(Manner::Refuses { command, reply }) if *command == asked => Some(reply.clone()),
+        Some(Manner::Refuses { .. } | Manner::FallsSilent | Manner::HangsUp) | None => None,
     };
     reply(&mut writer, "220 fake ESMTP ready")?;
     let mut envelope = Envelope::default();
@@ -185,7 +206,14 @@ fn session(
                 to: taken.to,
                 data,
             });
+            if matches!(manner, Some(Manner::HangsUp)) {
+                return Ok(());
+            }
             reply(&mut writer, "250 2.0.0 queued")?;
+            if matches!(manner, Some(Manner::FallsSilent)) {
+                while read_line(&mut reader)?.is_some() {}
+                return Ok(());
+            }
         } else if upper == "RSET" {
             envelope = Envelope::default();
             reply(&mut writer, "250 2.0.0 reset")?;

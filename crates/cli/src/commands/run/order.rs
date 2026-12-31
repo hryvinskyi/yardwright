@@ -18,19 +18,23 @@ use std::collections::BTreeSet;
 use serde::{Deserialize, Serialize};
 
 use yw_domain::area::QualifiedArea;
+use yw_domain::commit::CommitSha;
 use yw_domain::ids::ItemId;
 use yw_domain::radar::BranchName;
 use yw_domain::run::RunReason;
 use yw_domain::run::agents::ProfileName;
 use yw_domain::run::order::ItemDigest;
 use yw_domain::run::pipeline::PipelineName;
+use yw_domain::run::start_point::{NewBranchName, OpensAs, StartsFrom, go_together};
 use yw_domain::session::CheckoutToken;
 use yw_run::RunKey;
 
-pub(super) use begin::{may_begin, may_begin_beside};
+use crate::failure::Failure;
+
+pub(super) use begin::{may_begin, may_begin_beside, may_go_on_beside, may_go_on_in};
 pub(super) use carrying::{Carrying, carry_out};
-pub(super) use dir::{OUTPUT, OrderDir, clear_old, output_in, private_dir};
-pub(super) use said::{Refusal, SAID_THERE, places};
+pub(super) use dir::{OUTPUT, OrderDir, clear_old, output_in};
+pub(super) use said::{Refusal, SAID_THERE, as_programs_name, places, without_folders};
 
 /// What is to be done, and the run it is done to or begins.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -53,6 +57,15 @@ pub(super) enum Wanted {
         /// The pipeline it follows; `None` for the one the labels of the item or the settings lead to.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pipeline: Option<PipelineName>,
+        /// Where it begins; `None` for its base.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        from: Option<Box<StartsFrom>>,
+        /// The name of its branch; `None` for the name yw gives.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        branch: Option<NewBranchName>,
+        /// How it opens its pull request; `None` for the way the settings say.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        opens: Option<OpensAs>,
         /// The key it begins under.
         run: RunKey,
     },
@@ -71,6 +84,25 @@ pub(super) enum Wanted {
         /// The run.
         run: RunKey,
     },
+    /// Put the work a run left into its pull request.
+    Publish {
+        /// The run.
+        run: RunKey,
+    },
+    /// Give the pull request of a run another base, or have the run keep to the one that others gave it.
+    Retarget {
+        /// The run.
+        run: RunKey,
+        /// The branch it is to go into.
+        base: BranchName,
+    },
+    /// Have a run go on from what others put on its branch.
+    GoOnFrom {
+        /// The run.
+        run: RunKey,
+        /// The last commit of it that the person agreed to.
+        head: CommitSha,
+    },
 }
 
 impl Wanted {
@@ -80,9 +112,28 @@ impl Wanted {
             Self::Start { run, .. }
             | Self::Stop { run }
             | Self::Resume { run }
-            | Self::BringInBase { run } => run,
+            | Self::BringInBase { run }
+            | Self::Publish { run }
+            | Self::Retarget { run, .. }
+            | Self::GoOnFrom { run, .. } => run,
         }
     }
+}
+
+/// Checks that what was chosen for a start goes together, as [`go_together`] says.
+///
+/// # Errors
+/// The refusal with what does not fit.
+pub(super) fn fit_together(
+    base: Option<&BranchName>,
+    from: Option<&StartsFrom>,
+    branch: Option<&NewBranchName>,
+    opens: Option<OpensAs>,
+) -> Result<(), Failure> {
+    go_together(base, from, branch, opens).map_err(|misfit| {
+        let why = format!("No run was started: {misfit}.");
+        Failure::refused("run_start_misfit", why)
+    })
 }
 
 /// An order as it is written down.

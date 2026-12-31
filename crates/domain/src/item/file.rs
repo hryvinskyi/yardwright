@@ -282,22 +282,69 @@ const GB: u64 = 1024 * MB;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FileSize(pub u64);
 
+/// The unit that a size is read in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SizeUnit {
+    /// Bytes.
+    Bytes,
+    /// 1,024 bytes.
+    Kilobytes,
+    /// 1,024 kilobytes.
+    Megabytes,
+    /// 1,024 megabytes.
+    Gigabytes,
+}
+
+/// A size in the unit it is read in, with one digit after the point.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ReadSize {
+    /// The whole units.
+    pub whole: u64,
+    /// The tenths of a unit; 0 for bytes and kilobytes, which are read whole.
+    pub tenths: u64,
+    /// The unit.
+    pub unit: SizeUnit,
+}
+
+impl FileSize {
+    /// It in the largest unit that it holds at least one of, the rest dropped.
+    pub const fn read(self) -> ReadSize {
+        let bytes = self.0;
+        let (of, unit) = match bytes {
+            0..KB => (1, SizeUnit::Bytes),
+            KB..MB => (KB, SizeUnit::Kilobytes),
+            MB..GB => (MB, SizeUnit::Megabytes),
+            GB.. => (GB, SizeUnit::Gigabytes),
+        };
+        ReadSize {
+            whole: bytes / of,
+            tenths: match unit {
+                SizeUnit::Bytes | SizeUnit::Kilobytes => 0,
+                SizeUnit::Megabytes | SizeUnit::Gigabytes => bytes % of * 10 / of,
+            },
+            unit,
+        }
+    }
+}
+
 impl fmt::Display for FileSize {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let bytes = self.0;
-        let (unit, name) = match bytes {
-            1 => return f.write_str("1 byte"),
-            0..KB => return write!(f, "{bytes} bytes"),
-            KB..MB => (KB, "KB"),
-            MB..GB => (MB, "MB"),
-            GB.. => (GB, "GB"),
+        let ReadSize {
+            whole,
+            tenths,
+            unit,
+        } = self.read();
+        let name = match unit {
+            SizeUnit::Bytes if whole == 1 => "byte",
+            SizeUnit::Bytes => "bytes",
+            SizeUnit::Kilobytes => "KB",
+            SizeUnit::Megabytes => "MB",
+            SizeUnit::Gigabytes => "GB",
         };
-        let whole = bytes / unit;
-        let tenth = bytes % unit * 10 / unit;
-        if tenth == 0 || unit == KB {
+        if tenths == 0 {
             write!(f, "{whole} {name}")
         } else {
-            write!(f, "{whole}.{tenth} {name}")
+            write!(f, "{whole}.{tenths} {name}")
         }
     }
 }

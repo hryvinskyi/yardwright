@@ -15,16 +15,17 @@ import { Icon } from './kanban-parts.js';
 import { ShowChoice } from './kanban-show-choice.js';
 import { TickList } from './kanban-tick-list.js';
 import { h, useState } from './preact.js';
+import { tr, trCount, trOf } from './translate.js';
 
 /** @typedef {import('./kanban-cards.js').Card} Card */
 /** @typedef {import('./kanban-store.js').Kanban} Kanban */
-/** @typedef {import('./kanban-store.js').KanbanState} KanbanState */
+/** @typedef {import('./kanban-state.js').KanbanState} KanbanState */
 
 /** What stands for whose cards are shown when that is everybody's. */
-const ANYONE = 'Anyone';
+const ANYONE = tr('Anyone');
 
 /** What stands for the labels when cards with any are shown, and with none. */
-const ANY_LABEL = 'Any label';
+const ANY_LABEL = tr('Any label');
 
 /** Whether the cards lie in columns or as a list. @param {{ kanban: Kanban, state: KanbanState }} props */
 export function ViewSwitch({ kanban, state }) {
@@ -38,7 +39,7 @@ export function ViewSwitch({ kanban, state }) {
       }
     },
   });
-  return h(Segment, { label: 'View', choices: [choice('board', 'Board'), choice('list', 'List')] });
+  return h(Segment, { label: tr('View'), choices: [choice('board', tr('Board')), choice('list', trOf('a view', 'List'))] });
 }
 
 /** @param {{ kanban: Kanban, state: KanbanState }} props */
@@ -49,7 +50,7 @@ function Whose({ kanban, state }) {
     on: state.filter.who === who,
     pick: () => kanban.narrow({ who }),
   });
-  return h(Segment, { label: 'Whose', choices: [choice('', 'All'), choice('me', 'Mine'), choice('needs', 'Needs me')] });
+  return h(Segment, { label: tr('Whose'), choices: [choice('', trOf('cards', 'All')), choice('me', trOf('cards', 'Mine')), choice('needs', tr('Needs me'))] });
 }
 
 /**
@@ -66,7 +67,7 @@ const Narrow = ({ label, value, options, pick }) => oneOfList({
 });
 
 /** The priorities to show, each pressed on its own; none pressed shows them all. @param {{ pri: string, kanban: Kanban }} props */
-const Priorities = ({ pri, kanban }) => h('div', { class: 'seg seg--pri', role: 'group', 'aria-label': 'Priority' }, PRIORITIES.map((one) => h('button', {
+const Priorities = ({ pri, kanban }) => h('div', { class: 'seg seg--pri', role: 'group', 'aria-label': tr('Priority') }, PRIORITIES.map((one) => h('button', {
   key: one,
   type: 'button',
   'aria-pressed': String(isAmong(pri, one)),
@@ -82,14 +83,14 @@ function People({ kanban, who, cards }) {
   const chosen = namesIn(who);
   const people = new Set([...cards.flatMap((card) => personOf(card)?.handle ?? []), ...chosen]);
   people.delete(NOBODY);
-  const words = (/** @type {string} */ name) => (name === NOBODY ? 'Nobody' : name);
+  const words = (/** @type {string} */ name) => (name === NOBODY ? tr('Nobody') : name);
   const [first, ...others] = chosen;
   return h(TickList, {
-    about: 'Cards of:',
-    words: first === undefined ? ANYONE : others.length === 0 ? words(first) : `${chosen.length} people`,
+    about: tr('Cards of:'),
+    words: first === undefined ? ANYONE : others.length === 0 ? words(first) : trCount('1 person', '{count} people', chosen.length),
     on: first !== undefined,
     groups: [{
-      name: 'Whose cards',
+      name: tr('Whose cards'),
       ticks: [NOBODY, ...[...people].sort()].map((name) => ({
         id: name,
         name: words(name),
@@ -111,7 +112,7 @@ function Labels({ kanban, label, labels }) {
   if (labels.length === 0 && chosen.length === 0) {
     return null;
   }
-  const words = (/** @type {string} */ name) => (name === UNLABELLED ? 'No label' : name);
+  const words = (/** @type {string} */ name) => (name === UNLABELLED ? tr('No label') : name);
   const [first, ...others] = chosen;
   const tick = (/** @type {string} */ name) => ({
     id: name,
@@ -120,11 +121,11 @@ function Labels({ kanban, label, labels }) {
     turn: () => kanban.narrow({ label: labelPressed(label, name) }),
   });
   return h(TickList, {
-    about: 'Cards with:',
-    words: first === undefined ? ANY_LABEL : others.length === 0 ? words(first) : `${chosen.length} labels`,
+    about: tr('Cards with:'),
+    words: first === undefined ? ANY_LABEL : others.length === 0 ? words(first) : trCount('1 label', '{count} labels', chosen.length),
     on: first !== undefined,
     groups: [{
-      name: 'Labels',
+      name: tr('Labels'),
       ticks: [
         tick(UNLABELLED),
         ...withChosen(labels, chosen.filter((name) => name !== UNLABELLED)).map((one) => ({ ...tick(one.name), drawn: h(Label, { label: one }) })),
@@ -136,7 +137,7 @@ function Labels({ kanban, label, labels }) {
 
 /** What the rows of the list stand under. @param {{ kanban: Kanban, group: import('./kanban-list.js').GroupBy }} props */
 const Grouping = ({ kanban, group }) => oneOfList({
-  label: 'Group the rows',
+  label: tr('Group the rows'),
   value: group,
   options: GROUPS,
   words: groupWords,
@@ -153,7 +154,7 @@ const Ordering = ({ kanban, layout: { sort, way } }) => h(
   'div',
   { class: 'ordering' },
   oneOfList({
-    label: 'Order the cards',
+    label: tr('Order the cards'),
     value: sort,
     options: SORTS,
     words: sortWords,
@@ -163,8 +164,8 @@ const Ordering = ({ kanban, layout: { sort, way } }) => h(
   isTheQueues(sort) ? null : h('button', {
     type: 'button',
     class: `btn btn--icon${way === 'back' ? ' btn--on' : ''}`,
-    'aria-label': 'Reverse the order',
-    title: 'Reverse the order',
+    'aria-label': tr('Reverse the order'),
+    title: tr('Reverse the order'),
     'aria-pressed': String(way === 'back'),
     onClick: () => kanban.arrange({ way: way === 'back' ? '' : 'back' }),
   }, h(Icon, { name: 'turn' })),
@@ -211,7 +212,7 @@ export function Filters({ kanban, state, cards, labels, seen, clear, page }) {
     {
       class: 'filters',
       role: 'search',
-      'aria-label': 'Filter the cards',
+      'aria-label': tr('Filter the cards'),
       'data-open': more ? 'true' : undefined,
       onSubmit: (/** @type {Event} */ event) => event.preventDefault(),
     },
@@ -221,9 +222,9 @@ export function Filters({ kanban, state, cards, labels, seen, clear, page }) {
       class: `btn filters__more${set > 0 ? ' btn--on' : ''}`,
       'aria-expanded': String(more),
       onClick: () => setMore(!more),
-    }, set === 0 ? 'Filters' : `Filters · ${set} set`),
+    }, set === 0 ? tr('Filters') : tr('Filters · {count} set', { count: set })),
     h(People, { kanban, who: filter.who, cards }),
-    h(Narrow, { label: 'Any area', value: filter.area, options: areas, pick: (area) => kanban.narrow({ area }) }),
+    h(Narrow, { label: tr('Any area'), value: filter.area, options: areas, pick: (area) => kanban.narrow({ area }) }),
     h(Labels, { kanban, label: filter.label, labels }),
     h(Priorities, { pri: filter.pri, kanban }),
     asList ? h(Grouping, { kanban, group: layout.group }) : null,
@@ -234,8 +235,8 @@ export function Filters({ kanban, state, cards, labels, seen, clear, page }) {
       type: 'search',
       name: 'q',
       value: filter.q,
-      placeholder: 'Number, title, label…',
-      'aria-label': 'Find a card',
+      placeholder: tr('Number, title, label…'),
+      'aria-label': tr('Find a card'),
       onInput: (/** @type {Event} */ event) => {
         if (event.currentTarget instanceof HTMLInputElement) {
           kanban.narrow({ q: event.currentTarget.value });
@@ -247,7 +248,7 @@ export function Filters({ kanban, state, cards, labels, seen, clear, page }) {
         type: 'button',
         class: 'mini',
         onClick: clear,
-      }, `${seen} of ${cards.length}. Clear filters`)
+      }, `${tr('{here} of {count}', { here: seen, count: cards.length })}. ${tr('Clear filters')}`)
       : null,
   );
 }

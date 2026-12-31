@@ -5,15 +5,15 @@
  */
 
 import { PAGE_TIMER } from './page-timer.js';
-import { doorOf } from './screen-config.js';
 
 /**
  * The files the person's machines name. What asks for them is loaded once somebody calls one.
- * @param {HTMLElement} app
+ * @param {Document} doc
+ * @param {import('./server-door.js').DoorOptions} door
  * @param {{ clock: { now: () => Date }, onChange: () => void, onSignedOut: () => void }} deps
  * @returns {import('./text-offer.js').FilesDesk}
  */
-export function namedFiles(app, { clock, onChange, onSignedOut }) {
+export function namedFiles(doc, door, { clock, onChange, onSignedOut }) {
   /** @type {import('./machine-files.js').MachineFiles | null} */
   let desk = null;
   let isLoading = false;
@@ -21,14 +21,14 @@ export function namedFiles(app, { clock, onChange, onSignedOut }) {
     isLoading = true;
     try {
       const [{ machineFiles }, { kanbanGateway }] = await Promise.all([import('./machine-files.js'), import('./kanban-gateway.js')]);
-      const { control, send, files } = kanbanGateway(doorOf(app.dataset));
+      const { control, send, files } = kanbanGateway(door);
       desk = machineFiles({
         control,
         send,
         files,
         timer: PAGE_TIMER,
         now: () => clock.now().getTime(),
-        hidden: () => app.ownerDocument.hidden,
+        hidden: () => doc.hidden,
         onChange,
         onSignedOut,
       });

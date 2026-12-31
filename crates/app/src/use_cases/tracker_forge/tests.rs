@@ -49,6 +49,7 @@ async fn two_pulls_to_mark() -> Env {
             pull: ForgePull {
                 repo: repo.clone(),
                 number: IssueNumber::new(number).unwrap(),
+                title: None,
                 end: None,
                 draft: false,
                 merged_at: None,

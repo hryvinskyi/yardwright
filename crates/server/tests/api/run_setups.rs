@@ -2,13 +2,14 @@
 //! (`/ui/api/run-listeners/{checkout}/asks`), given to the checkout that listens there and answered by
 //! it (`/v1/run-listeners/{checkout}/asks/{ask}`).
 
-use axum::http::{Method, StatusCode};
+use axum::http::{Method, StatusCode, header};
 use serde_json::{Value, json};
 
 use yw_domain::member::Role;
 use yw_domain::run::setup::SealedText;
+use yw_server::ui::{FORM_TOKEN_HEADER, LANGUAGE_HEADER};
 
-use crate::support::{Answer, Person, World, assert_error};
+use crate::support::{Answer, PEER, Person, World, assert_error, request};
 use crate::ui_support::{Browser, sign_in};
 
 const LISTENER: &str = "/v1/run-listeners/0123456789abcdef0123456789abcdef";
@@ -43,6 +44,7 @@ impl Desk {
         let mut listening = json!({
             "machine": {"id": "00000000000000000000000000000a11", "host": "alice-mac"},
             "repository": "web", "room": 2, "resting": [], "names_files": true,
+            "begins_from": true, "ends_and_checks": true,
         });
         if shows_setup {
             listening["shows_setup"] = json!(true);
@@ -169,6 +171,14 @@ async fn a_field_that_breaks_a_rule_is_named_by_the_way_that_leads_to_it() {
         (json!({"want": "files", "sought": ""}), "sought"),
         (json!({"want": "files", "key": "c-1"}), "key"),
         (json!({"want": "files", "sealed": SEALED}), "sealed"),
+        (json!({"want": "starts", "search": "two\nlines"}), "search"),
+        (json!({"want": "starts", "sought": "ask"}), "sought"),
+        (json!({"want": "starts", "key": "c-1"}), "key"),
+        (json!({"want": "starts", "sealed": SEALED}), "sealed"),
+        (json!({"want": "files", "search": "round"}), "search"),
+        (json!({"want": "end", "key": "c-1"}), "key"),
+        (json!({"want": "end", "sealed": SEALED}), "sealed"),
+        (json!({"want": "end", "sought": "ask"}), "sought"),
         (change(|body| body["sealed"] = json!(SEALED)), "sealed"),
         (json!({"want": "sealed"}), "sealed"),
         (
@@ -214,6 +224,32 @@ async fn a_field_that_breaks_a_rule_is_named_by_the_way_that_leads_to_it() {
 }
 
 #[tokio::test]
+async fn why_a_field_is_refused_is_told_in_the_language_of_the_page() {
+    let desk = Desk::new().await;
+    let mut wanted = wanted();
+    let mut twice = wanted["profiles"][0].clone();
+    twice["was"] = Value::Null;
+    twice["reviewer"] = json!("left");
+    twice["implementer"] = json!({"agent": {"program": "alpha", "model": null, "effort": null}});
+    wanted["profiles"].as_array_mut().unwrap().push(twice);
+    let body = json!({"want": "change", "key": "c-1", "seen": "b".repeat(64), "wanted": wanted});
+    let mut asked = request(Method::POST, ASKS, None, Some(body.to_string()));
+    let headers = asked.headers_mut();
+    headers.insert(LANGUAGE_HEADER, "uk".parse().unwrap());
+    headers.insert(header::COOKIE, desk.browser.cookie.parse().unwrap());
+    headers.insert(FORM_TOKEN_HEADER, desk.browser.token.parse().unwrap());
+    let refused = desk.world.send(asked, PEER).await;
+    assert_error(
+        &refused,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "invalid_request",
+    );
+    let details = &refused.body["error"]["details"];
+    assert_eq!(details["field"], "wanted.profiles.1.name");
+    assert_eq!(details["why"], "таку назву вже має інший профіль");
+}
+
+#[tokio::test]
 async fn the_files_of_a_checkout_are_named_by_its_machine() {
     let desk = Desk::new().await;
     let asked = desk.asks(json!({"want": "files", "sought": "ask"})).await;
@@ -233,6 +269,38 @@ async fn the_files_of_a_checkout_are_named_by_its_machine() {
     let taken = desk.answers(ask, files.clone()).await;
     assert_eq!(taken.status, StatusCode::OK, "{}", taken.body);
     assert_eq!(desk.reads(ask).await.body, json!({ "answer": files }));
+}
+
+#[tokio::test]
+async fn what_a_run_can_begin_from_is_told_by_the_checkout_it_is_to_work_in() {
+    let desk = Desk::new().await;
+    let wanted = json!({"want": "starts", "search": "round the"});
+    let asked = desk.asks(wanted.clone()).await;
+    assert_eq!(asked.status, StatusCode::CREATED, "{}", asked.body);
+    let ask = &asked.body["ask"];
+    let mut given = wanted;
+    given["id"] = ask.clone();
+    assert_eq!(desk.listens(true).await, json!([given]));
+    let starts = json!({"starts": {
+        "pulls": {"unread": {"why": "the forge does not answer"}}, "branches": ["main"], "all_branches": true,
+        "runs": [], "all_runs": true,
+    }});
+    let taken = desk.answers(ask, starts.clone()).await;
+    assert_eq!(taken.status, StatusCode::OK, "{}", taken.body);
+    assert_eq!(desk.reads(ask).await.body, json!({ "answer": starts }));
+}
+
+#[tokio::test]
+async fn a_checkout_is_asked_to_listen_no_more_and_says_that_it_ends() {
+    let desk = Desk::new().await;
+    let asked = desk.asks(json!({"want": "end"})).await;
+    assert_eq!(asked.status, StatusCode::CREATED, "{}", asked.body);
+    let ask = &asked.body["ask"];
+    let given = json!([{"id": ask, "want": "end"}]);
+    assert_eq!(desk.listens(true).await, given);
+    let taken = desk.answers(ask, json!("ends")).await;
+    assert_eq!(taken.status, StatusCode::OK, "{}", taken.body);
+    assert_eq!(desk.reads(ask).await.body, json!({"answer": "ends"}));
 }
 
 #[tokio::test]

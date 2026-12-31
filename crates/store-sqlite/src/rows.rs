@@ -1,27 +1,35 @@
 //! The row traits of the store port, one module per kind of record, each a set of SQL statements
 //! run inside the transaction.
 
-/// The ids of the projects that moved to another server, as a subquery. A listing that finds work
-/// across projects leaves them out with `NOT IN`, which keeps the index the listing is read
+/// The ids of the projects that take no changes, as a subquery. A listing that finds work across
+/// projects leaves them out with `NOT IN`, which keeps the index the listing is read
 /// through: SQLite would read a plain `IN` through an index that starts with the project.
-macro_rules! moved_projects {
+macro_rules! closed_projects {
     () => {
-        "(SELECT id FROM projects WHERE moved_at IS NOT NULL)"
+        "(SELECT id FROM projects WHERE moved_at IS NOT NULL OR ends_at IS NOT NULL)"
     };
 }
 
+mod channels;
 mod claim_threads;
 mod claims;
 mod deliveries;
 mod dependencies;
 mod escalations;
 mod events;
+mod evidence;
 mod files;
+mod first_steps;
 mod forge;
 mod grant_asks;
 mod grants;
+mod holds;
+mod invitations;
 mod item_facts;
 mod item_index;
+mod item_keys;
+mod item_links;
+mod item_states;
 mod items;
 mod labels;
 mod members;
@@ -29,6 +37,8 @@ mod news;
 mod notes;
 mod notify;
 mod projects;
+mod proposals;
+mod queue;
 mod radar;
 mod reports;
 mod run_changes;
@@ -36,6 +46,7 @@ mod run_list;
 mod run_marks;
 mod run_orders;
 mod run_pictures;
+mod run_questions;
 mod run_retention;
 mod run_steps;
 mod run_words;
@@ -55,7 +66,6 @@ mod tracker_tokens;
 mod ui_sessions;
 mod wide_asks;
 mod word_pictures;
-mod work_items;
 mod worktrees;
 
 use sqlx::Sqlite;

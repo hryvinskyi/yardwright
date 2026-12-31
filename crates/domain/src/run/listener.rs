@@ -8,8 +8,10 @@ use time::{Duration, OffsetDateTime};
 
 use super::RunKey;
 use super::agents::{MachineAgents, ProfileName};
-use super::pipeline::{MachinePipelines, PipelineChoice, PipelineName};
+use super::order::Wanted;
+use super::pipeline::{AnswerOnly, MachinePipelines, PipelineChoice, PipelineName};
 use crate::ids::MemberId;
+use crate::program::ProgramVersion;
 use crate::repo::RepoId;
 use crate::report::MachineId;
 use crate::session::{CheckoutToken, HostName};
@@ -127,12 +129,23 @@ pub struct RunListener {
     pub agents: Option<MachineAgents>,
     /// The pipelines its runs can follow; `None` when it does not say.
     pub pipelines: Option<MachinePipelines>,
+    /// Those of them whose runs open no pull request, so that what it [`lacks`](Self::lacks) keeps none from
+    /// starting. An older `yw` names none.
+    pub answer_only: AnswerOnly,
     /// Whether it shows and changes how its runs work when its member asks. An older `yw` does not.
     pub shows_setup: bool,
     /// Whether it takes commands from its member's browser. An older `yw` does not.
     pub takes_commands: bool,
     /// Whether it names the files of its trees when its member asks. An older `yw` does not.
     pub names_files: bool,
+    /// Whether it begins a run from elsewhere than its base, opens its pull request as asked, changes a
+    /// pull request that waits, and tells and deletes what a run left. An older `yw` does not.
+    pub begins_from: bool,
+    /// Whether it ends when its member asks it to, and looks its machine over for them. An older `yw` does
+    /// neither.
+    pub ends_and_checks: bool,
+    /// The version of its `yw`; `None` when it named none.
+    pub version: Option<ProgramVersion>,
     /// When it was last heard.
     pub seen_at: OffsetDateTime,
 }
@@ -148,6 +161,11 @@ impl RunListener {
     /// Whether it listens at `now`.
     pub fn is_listening(&self, now: OffsetDateTime) -> bool {
         now - self.seen_at <= Self::SILENT
+    }
+
+    /// Whether its `yw` knows how to carry out an order for `wanted`.
+    pub const fn can_do(&self, wanted: &Wanted) -> bool {
+        self.begins_from || !wanted.needs_begins_from()
     }
 
     /// Whether its machine names this profile, so that a run can be started there with its agents.
@@ -176,9 +194,13 @@ impl RunListener {
                 || self.lacks != kept.lacks
                 || self.agents != kept.agents
                 || self.pipelines != kept.pipelines
+                || self.answer_only != kept.answer_only
                 || self.shows_setup != kept.shows_setup
                 || self.takes_commands != kept.takes_commands
                 || self.names_files != kept.names_files
+                || self.begins_from != kept.begins_from
+                || self.ends_and_checks != kept.ends_and_checks
+                || self.version != kept.version
                 || self.seen_at - kept.seen_at > Self::TOLD_EVERY
         })
     }

@@ -6,19 +6,37 @@
  * an address of their own. What is read keeps its place when older steps come before it and new ones
  * after it. In a short window the whole session scrolls, so that a step is seen there too. How large the
  * talk of the agent is stands above, and among the steps what it was refused and what a reviewer found.
- * Pictures go to the agent with the person's words. The person goes between their own words, and from a
- * file in a step to all the run changed in it. The steps of an earlier run are still there, and a
- * teammate is told whose run it is and shown none.
+ * Pictures go to the agent with the person's words, and so does what they ask for: a new session, or other
+ * agents. While the pull request waits, another agent looks at it on request, and what a reviewer found goes
+ * to the agent once the person has chosen and sent it. The person sends the run back to an earlier answer, and
+ * from there to where it was before. The person goes between their own words, and from a
+ * file in a step to all the run changed in it.
+ * The steps of an earlier run are still there, and a teammate is told whose run it is and shown none.
  */
 
 import { expect, test } from './fixtures.js';
 import { DOT, give } from './give-files.js';
-import { MACHINE } from './run-machine.js';
+import {
+  endOrder,
+  hearAll,
+  heardWords,
+  oldYwComes,
+  runOn,
+  sayToRun,
+  seeWords,
+  sendSteps,
+  sendWordPicture,
+  startRun,
+  takeOrder,
+  takeWords,
+  tellChanges,
+} from './machine-api.js';
+import { CHECKOUT, MACHINE, keepsAsking } from './run-machine.js';
 import { expectSameDocument, markDocument } from './same-document.js';
 import { takesCommands } from './sealed-machine.js';
 import { TITLES, seedWidgets } from './seed.js';
 import { signIn } from './sign-in.js';
-import { claimFrom, heardWords, oldYwComes, releaseItem, runOn, sayToRun, sendSteps, sendWordPicture, startRun, takeWords, tellChanges } from './yw-api.js';
+import { claimFrom, releaseItem } from './yw-api.js';
 
 const RUN = 'r-0123456789ab';
 
@@ -207,10 +225,12 @@ test('what is read keeps its place when older steps come before it and new ones 
 
   const read = steps(page).getByText('Step number 160.');
   await read.evaluate((element) => element.scrollIntoView({ block: 'start' }));
+  await read.selectText();
   const place = async () => Math.round((await read.boundingBox())?.y ?? 0);
   const before = await place();
   await expect(steps(page).getByText('Step number 60.')).toHaveCount(1);
   expect(Math.abs(await place() - before)).toBeLessThan(3);
+  expect(await page.evaluate(() => document.getSelection()?.toString())).toContain('Step number 160.');
 
   await sendSteps(yw.url, yw.adminToken, RUN, 251, [said('Step number 251.')]);
   const below = page.getByRole('button', { name: 'New steps below' });
@@ -263,7 +283,7 @@ test('the agent is told something, which is changed until it hears it, and is th
   await expect(tell).toContainText('The agent hears it once you have the run go on.');
   await tell.getByRole('button', { name: 'Have it go on…' }).click();
   const form = page.getByRole('dialog', { name: /go on$/ });
-  await expect(form).toContainText('what you told it, in the same pull request');
+  await expect(form).toContainText('what you told it, or with the review or the return you asked for, in the same pull request');
 
   await releaseItem(yw.url, yw.adminToken, seeded.queued);
   await claimFrom(yw.url, yw.adminToken, seeded.queued, 'alice-laptop');
@@ -450,6 +470,372 @@ test('a picture is taken out of words that wait only once that is saved, and an 
   await expect(picture).toHaveCount(0);
 });
 
+/** The talk of a run that works with the usual agent of its machine. @param {object} [over] */
+const talks = (over = {}) => ({ number: 1, program: 'Some Agent', model: 'large', began_at: '2026-03-02T09:05:00Z', ...over });
+
+/** What a yw can be asked for that knows of sessions. */
+const TAKES = ['new_session', 'agents'];
+
+/** Agents a machine can start. @param {string} program @param {string} model */
+const ready = (program, model) => ({ ready: { implementer: { program, model }, reviewer: { ready: { program: 'Other Agent' } } } });
+
+test('words ask for other agents and a new session, which shows while they wait and is changed with them', async ({ page, yw }) => {
+  const { url, adminToken: token } = yw;
+  const seeded = await seedWidgets(yw);
+  const says = { usual: ready('Some Agent', 'large'), profiles: { fast: ready('Some Agent', 'small'), careful: ready('Other Agent', 'large') } };
+  const silence = await keepsAsking(async () => {
+    await hearAll(url, token, CHECKOUT, MACHINE, { agents: says });
+  });
+  const report = await startRun(url, token, seeded.queued, MACHINE.host, RUN);
+  const standing = { state: 'implementing', machine: MACHINE };
+  await report({ ...standing, sessions: { current: 1, list: [talks()], takes: TAKES } });
+  await sendSteps(url, token, RUN, 1, [STARTED]);
+  await signIn(page, url, token);
+  await page.goto(`${url}/ui/kanban/items/${seeded.queued}/runs/${RUN}`);
+  const tell = page.getByRole('group', { name: 'Tell the agent' });
+  await tell.getByRole('textbox', { name: 'Tell the agent something' }).fill('Try it the other way.');
+  await tell.getByRole('button', { name: 'Same agent, same session' }).click();
+  const which = tell.getByRole('group', { name: 'Which agent goes on' });
+  const anew = tell.getByRole('checkbox', { name: 'In a new session' });
+  await which.getByRole('radio', { name: 'careful' }).check();
+  await expect(anew).toBeChecked();
+  await expect(anew).toBeDisabled();
+  await expect(tell).toContainText('Another program cannot go on with this session');
+  await which.getByRole('radio', { name: 'fast' }).check();
+  await expect(anew).not.toBeChecked();
+  await anew.check();
+  await tell.getByRole('button', { name: 'Agents called fast, new session' }).click();
+  await expect(which).toHaveCount(0);
+  await tell.getByRole('button', { name: 'Tell it' }).click();
+  await expect(tell).toContainText('In a new session, with the agents called fast.');
+  const words = await seeWords(url, token, RUN);
+  expect(words.wish).toEqual({ new_session: true, agents: { profile: 'fast' } });
+
+  Reflect.deleteProperty(says.profiles, 'fast');
+  await report({ ...standing, sessions: { current: 1, list: [talks()], takes: TAKES, put_off: { key: words.key, why: 'no_agents' } } });
+  await expect(tell).toContainText('This machine has no agents called “fast” any more. Choose others, or take it back.');
+  await tell.getByRole('button', { name: 'Change it' }).click();
+  await tell.getByRole('button', { name: 'Agents called fast, new session' }).click();
+  await which.getByRole('radio', { name: 'The same agent' }).check();
+  await page.reload();
+  await expect(tell.getByRole('button', { name: 'Same agent, new session' }), 'the change goes on where it was left').toBeVisible();
+  await tell.getByRole('button', { name: 'Save' }).click();
+  await expect(tell).toContainText('In a new session.');
+  await expect(tell).toContainText('The agent hears it when it is done with what it does now.');
+  const { key, text, wish } = await takeWords(url, token, RUN);
+  expect({ text, wish }).toEqual({ text: 'Try it the other way.', wish: { new_session: true } });
+
+  await sendSteps(url, token, RUN, 2, [{ kind: 'told', text: { start: text }, wish }]);
+  await heardWords(url, token, RUN, key);
+  await expect(steps(page).locator('.entry').filter({ hasText: 'You said' })).toContainText('In a new session.');
+  await expect(tell.getByRole('button', { name: 'Same agent, same session' }), 'the next words ask for nothing').toBeVisible();
+  await silence();
+});
+
+test('a talk that fills up is said to, and the way to a new session leads to the form, where the yw can do it', async ({ page, yw }) => {
+  const { url, adminToken: token } = yw;
+  const seeded = await seedWidgets(yw);
+  const report = await startRun(url, token, seeded.queued, MACHINE.host, RUN);
+  const list = [talks({ context: { used: 850_000, window: 1_000_000 } })];
+  await report({ state: 'implementing', machine: MACHINE, sessions: { current: 1, list } });
+  await sendSteps(url, token, RUN, 1, [STARTED]);
+  await signIn(page, url, token);
+  await page.goto(`${url}/ui/kanban/items/${seeded.queued}/runs/${RUN}`);
+  const tell = page.getByRole('group', { name: 'Tell the agent' });
+  const field = tell.getByRole('textbox', { name: 'Tell the agent something' });
+  const begin = page.getByRole('button', { name: 'Start a new session' });
+  await expect(page.locator('.session__spent')).toContainText('85% of 1M tokens');
+  await expect(field).toBeVisible();
+  await expect(begin).toHaveCount(0);
+  await expect(tell.getByRole('button', { name: /session/ })).toHaveCount(0);
+
+  await report({ state: 'checking', machine: MACHINE, sessions: { current: 1, list, takes: TAKES } });
+  await begin.click();
+  await expect(field).toBeFocused();
+  await expect(tell.getByRole('checkbox', { name: 'In a new session' })).toBeChecked();
+  await expect(tell).toContainText('alice-laptop does not listen, so no other agent can be chosen.');
+  await field.fill('Go on with the label.');
+  await field.press('ControlOrMeta+Enter');
+  await expect(tell).toContainText('In a new session.');
+  await expect(begin).toHaveCount(0);
+});
+
+/** What a yw can be asked for that knows of reviews. */
+const TAKES_REVIEWS = [...TAKES, 'review'];
+
+/** What a reviewer found in `src/round.rs`. @param {number} line @param {string} text */
+const finding = (line, text) => ({ path: 'src/round.rs', line, text: { start: text } });
+
+test('another agent is asked for a review from the keyboard once the pull request waits, and what it found is among the steps', async ({ page, yw }) => {
+  const { url, adminToken: token } = yw;
+  const seeded = await seedWidgets(yw);
+  const usual = ready('Some Agent', 'large');
+  const alone = { ready: { implementer: { program: 'Some Agent' }, reviewer: 'unneeded' } };
+  /** @type {{ id: number, kind: string }[]} */
+  let orders = [];
+  const silence = await keepsAsking(async () => {
+    orders = (await hearAll(url, token, CHECKOUT, MACHINE, { agents: { usual, profiles: { careful: usual, fast: alone } } })).waiting;
+  });
+  const report = await startRun(url, token, seeded.queued, MACHINE.host, RUN);
+  const standing = { machine: MACHINE, spending: { ...SPENDING, cost_micros: { taken: 1_420_000, limit: 10_000_000 } }, sessions: { current: 1, list: [talks()], takes: TAKES_REVIEWS } };
+  await report({ ...standing, state: 'implementing' });
+  await sendSteps(url, token, RUN, 1, [STARTED]);
+  await signIn(page, url, token);
+  await page.goto(`${url}/ui/kanban/items/${seeded.queued}/runs/${RUN}`);
+  const tell = page.getByRole('group', { name: 'Tell the agent' });
+  const ask = tell.getByRole('button', { name: 'Ask for a review…' });
+  await expect(tell).toContainText('You can ask for a review once the pull request waits for you.');
+  await expect(ask).toHaveCount(0);
+
+  await report({ ...standing, state: 'waiting_for_person' });
+  await ask.press('Enter');
+  const form = page.getByRole('dialog', { name: 'Ask for a review of widgets#3' });
+  const who = form.getByRole('group', { name: 'Who looks' });
+  await expect(who.getByRole('radio', { name: 'As the machine is set' })).toBeFocused();
+  await expect(who.getByRole('radio', { name: 'fast' })).toBeDisabled();
+  await expect(form).toContainText('The run has 1 h 19 min and $8.58 left.');
+  await page.keyboard.press('Escape');
+  await expect(ask, 'the focus is back where it was').toBeFocused();
+
+  await page.keyboard.press('Enter');
+  await expect(who.getByRole('radio', { name: 'As the machine is set' })).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await expect(who.getByRole('radio', { name: 'careful' })).toBeChecked();
+  await page.keyboard.press('Tab');
+  await expect(form.getByRole('textbox', { name: 'What to look at' })).toBeFocused();
+  await page.keyboard.press('ControlOrMeta+A');
+  await page.keyboard.type('Are the totals right?');
+  await page.route('**/ui/api/run-orders', (route) => route.fulfill({ status: 409, json: { error: { code: 'nobody_listens', message: 'alice-laptop does not listen' } } }), { times: 1 });
+  await page.keyboard.press('ControlOrMeta+Enter');
+  await expect(form.getByRole('alert')).toContainText('alice-laptop does not listen');
+  await expect(form).toContainText('Your request is there, and the run did not go on yet.');
+  await expect(form.getByRole('textbox')).toHaveCount(0);
+  await expect(form.getByRole('button', { name: 'Have it go on' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(form).toHaveCount(0);
+  await expect(tell, 'the button is gone, and the focus stays beside it').toBeFocused();
+  await expect(tell).toContainText('You asked for a review');
+  await expect(tell).toContainText('By the reviewer of the agents called careful.');
+  await expect(tell.getByRole('button', { name: 'Take it back' })).toBeVisible();
+  await expect(tell.getByRole('button', { name: 'Change it' })).toHaveCount(0);
+
+  await expect.poll(() => orders.map(({ kind }) => kind)).toEqual(['resume']);
+  const order = orders[0]?.id ?? 0;
+  await takeOrder(url, token, order, CHECKOUT);
+  const { key, text, wish } = await takeWords(url, token, RUN);
+  expect({ text, wish }).toEqual({ text: 'Are the totals right?', wish: { to: 'reviewer', agents: { profile: 'careful' } } });
+  await endOrder(url, token, order, CHECKOUT);
+  await report({ ...standing, state: 'reviewing' });
+  await sendSteps(url, token, RUN, 2, [{ kind: 'told', text: { start: text }, wish }]);
+  await heardWords(url, token, RUN, key);
+  await expect(tell).toContainText('You can ask for a review once the pull request waits for you.');
+
+  await sendSteps(url, token, RUN, 3, [
+    { ...said('One thing'), review: { decision: 'revise', findings: [finding(12, 'It rounds twice.')], on_request: { unshown: true } } },
+    { kind: 'not_reviewed', why: 'limit' },
+  ]);
+  await report({ ...standing, state: 'waiting_for_person' });
+  const review = steps(page).locator('.entry').filter({ hasText: 'Review you asked for' });
+  await expect(review.first()).toContainText('By the reviewer of the agents called careful.');
+  await expect(review.first()).toContainText('It covers work that the pull request does not show yet.');
+  await expect(review.first()).toContainText('It rounds twice.');
+  await expect(review.last()).toContainText('It reached a limit');
+  await review.last().getByRole('button', { name: 'Ask again…' }).click();
+  await expect(form).toBeVisible();
+  await silence();
+});
+
+/** A turn of a run in its first session. @param {number} number @param {object} [over] */
+const ended = (number, over = {}) => ({ number, session: 1, at: `2026-03-02T10:0${number}:00Z`, files: 'can', ...over });
+
+/** What a yw can be asked for that knows how to go back. */
+const TAKES_BACK = [...TAKES_REVIEWS, 'back'];
+
+test('a run is sent back to an earlier answer from the keyboard, with its files, and what waits says where to', async ({ page, yw }) => {
+  const { url, adminToken: token } = yw;
+  const seeded = await seedWidgets(yw);
+  /** @type {{ id: number, kind: string }[]} */
+  let orders = [];
+  const silence = await keepsAsking(async () => {
+    orders = (await hearAll(url, token, CHECKOUT, MACHINE)).waiting;
+  });
+  const report = await startRun(url, token, seeded.queued, MACHINE.host, RUN);
+  /** @param {readonly object[]} turns */
+  const standing = (turns) => ({ state: 'waiting_for_person', machine: MACHINE, sessions: { current: 1, list: [talks()], takes: TAKES_BACK, turns } });
+  const turns = [ended(1), ended(2), ended(3)];
+  await report(standing(turns));
+  await sendSteps(url, token, RUN, 1, [
+    STARTED, { ...said('Both are rounded once.'), turn: 1 }, { kind: 'told', text: { start: 'Round up' } }, { ...said('I round up.'), turn: 2 }, { ...said('And the label.'), turn: 3 },
+  ]);
+  await signIn(page, url, token);
+  await page.goto(`${url}/ui/kanban/items/${seeded.queued}/runs/${RUN}`);
+  const from = steps(page).getByRole('button', { name: 'Go on from here…' });
+  await expect(from, 'the last answer needs no such way').toHaveCount(2);
+  await from.first().press('Enter');
+  const form = page.getByRole('dialog', { name: 'Go back in the run of widgets#3' });
+  const field = form.getByRole('textbox', { name: 'What to do instead' });
+  await expect(field).toBeFocused();
+  await expect(form).toContainText('“Both are rounded once.”');
+  await expect(form).toContainText('2 later answers of the agent are set aside.');
+  await page.keyboard.press('Escape');
+  await expect(from.first(), 'the focus is back where it was').toBeFocused();
+
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('Round down.');
+  await page.keyboard.press('Tab');
+  await expect(form.getByRole('checkbox', { name: 'Bring the files back too' })).toBeFocused();
+  await expect(form).toContainText('The files stay as they are now');
+  await page.keyboard.press('Space');
+  await expect(form).toContainText('The files become again what they were there.');
+  await expect(form).not.toContainText('The files stay as they are now');
+
+  const send = form.getByRole('button', { name: 'Go back' });
+  await report(standing([ended(2), ended(3)]));
+  await expect(form).toContainText('The run does not name this place any more');
+  await expect(send).toHaveAttribute('aria-disabled', 'true');
+  await expect(field, 'what was typed stays').toHaveValue('Round down.');
+  await report(standing(turns));
+  await expect(send).not.toHaveAttribute('aria-disabled', 'true');
+
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Tab');
+  await expect(send, 'after the button that puts it away').toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(form).toHaveCount(0);
+  const tell = page.getByRole('group', { name: 'Tell the agent' });
+  await expect(tell, 'the button is gone, and the focus is beside what waits').toBeFocused();
+  await expect(from).toHaveCount(0);
+  await expect(tell).toContainText(/Going back to the answer of .*“Both are rounded once\.”, with its files\./);
+  await expect.poll(() => orders.map(({ kind }) => kind)).toEqual(['resume']);
+
+  await tell.getByRole('button', { name: 'Change it' }).click();
+  await expect(tell.getByRole('button', { name: /session/ }), 'no other wish goes with a return').toHaveCount(0);
+  await tell.getByRole('textbox').fill('Round it down.');
+  await tell.getByRole('button', { name: 'Save' }).click();
+  await expect(tell).toContainText('Round it down.');
+  await expect(tell).toContainText('with its files.');
+  const { text, wish } = await seeWords(url, token, RUN);
+  expect({ text, wish }).toEqual({ text: 'Round it down.', wish: { back: { turn: 1, files: true } } });
+  await silence();
+});
+
+test('after a run went back its later answers are marked as set aside, and it goes to where it was before in the same way', async ({ page, yw }) => {
+  const { url, adminToken: token } = yw;
+  const seeded = await seedWidgets(yw);
+  const report = await startRun(url, token, seeded.queued, MACHINE.host, RUN);
+  const left = { left_talk: true, left_work: true };
+  await report({
+    state: 'checking',
+    machine: MACHINE,
+    sessions: {
+      current: 2,
+      list: [talks(), talks({ number: 2 })],
+      takes: TAKES_BACK,
+      turns: [ended(1), ended(2, left), ended(4, { session: 2 })],
+      returns: [{ number: 1, at: '2026-03-02T10:03:00Z', to: { turn: 1 }, files: true, files_before: 'others_came_in' }],
+    },
+  });
+  const back = { turn: 1, files: true };
+  await sendSteps(url, token, RUN, 1, [
+    { ...STARTED, session: 1 },
+    { ...said('Both are rounded once.'), turn: 1, session: 1 },
+    { ...ran('c-1', 'cargo test'), session: 1 },
+    { ...said('I round up.'), turn: 2, session: 1 },
+    { kind: 'told', text: { start: 'Round down.' }, wish: { back }, session: 2 },
+    { kind: 'went_back', return: 1, to: { turn: 1 }, files: 'brought', reply: { start: 'Both are rounded once.' }, session: 2 },
+    { ...said('I round down.'), turn: 4, session: 2 },
+  ]);
+  await signIn(page, url, token);
+  await page.goto(`${url}/ui/kanban/items/${seeded.queued}/runs/${RUN}`);
+  const mark = steps(page).getByText('Set aside: the agent goes on without this');
+  await expect(mark).toHaveCount(1);
+  /** The colour of a step, by a text in it. @param {string} text */
+  const colour = (text) => steps(page).locator('.step').filter({ hasText: text }).last().evaluate((step) => getComputedStyle(step).color);
+  const aside = await colour('I round up.');
+  expect(await colour('cargo test')).toBe(aside);
+  expect(await colour('I round down.')).not.toBe(aside);
+  const top = async (/** @type {import('@playwright/test').Locator} */ one) => (await one.boundingBox())?.y ?? 0;
+  expect(await top(mark)).toBeLessThan(await top(steps(page).getByText('cargo test')));
+  expect(await top(mark)).toBeGreaterThan(await top(steps(page).getByText('Both are rounded once.').first()));
+
+  const row = steps(page).locator('.entry').filter({ hasText: 'You went back to an earlier answer' });
+  await expect(row).toContainText('“Both are rounded once.”');
+  await expect(row).toContainText('With its files.');
+  await row.getByRole('button', { name: 'Go to where it was before' }).click();
+  const form = page.getByRole('dialog', { name: 'Go back in the run of widgets#3' });
+  const files = form.getByRole('checkbox', { name: 'Bring the files back too' });
+  await expect(files).toBeDisabled();
+  await expect(form).toContainText('Work of others came into the branch since, or its base was written anew.');
+  await expect(form).toContainText('The run goes back once it is done with what it does now.');
+  await form.getByRole('textbox', { name: 'What to do instead' }).fill('Round up after all.');
+  await form.getByRole('button', { name: 'Go back' }).click();
+  await expect(form).toHaveCount(0);
+  const tell = page.getByRole('group', { name: 'Tell the agent' });
+  await expect(tell).toContainText('Going back to where it was before');
+  const { text, wish } = await seeWords(url, token, RUN);
+  expect({ text, wish }).toEqual({ text: 'Round up after all.', wish: { back: { return: 1, files: false } } });
+
+  await tell.getByRole('button', { name: 'Take it back' }).click();
+  await expect(tell).not.toContainText('Going back to');
+  await page.goto(`${url}/ui/kanban/items/${seeded.queued}/runs/${RUN}/sessions/1`);
+  const from = steps(page).getByRole('button', { name: 'Go on from here…' });
+  await from.first().press('Enter');
+  await page.keyboard.type('Round to even.');
+  await form.getByRole('button', { name: 'Go back' }).press('Enter');
+  await expect(from, 'one thing waits already').toHaveCount(0);
+  await expect(page.locator('.tell'), 'the focus stays beside where the agent hears the person').toBeFocused();
+});
+
+test('findings that are ticked go into the form under what stands there, and to the agent only once the person sends them', async ({ page, yw }) => {
+  const { url, adminToken: token } = yw;
+  const seeded = await seedWidgets(yw);
+  const report = await startRun(url, token, seeded.queued, MACHINE.host, RUN);
+  await report({ state: 'reviewing', machine: MACHINE });
+  const found = { decision: 'revise', findings: [finding(12, 'It rounds twice.'), finding(40, 'Nobody reads this.'), finding(7, 'The name lies.')] };
+  await sendSteps(url, token, RUN, 1, [STARTED, { ...said('Three things'), review: found }]);
+  await signIn(page, url, token);
+  await page.goto(`${url}/ui/kanban/items/${seeded.queued}/runs/${RUN}`);
+  const tell = page.getByRole('group', { name: 'Tell the agent' });
+  const field = tell.getByRole('textbox', { name: 'Tell the agent something' });
+  const bar = page.getByRole('group', { name: 'Findings for the agent' });
+  /** What the page sent to be said. @type {string[]} */
+  const sent = [];
+  page.on('request', (request) => {
+    if (request.method() === 'PUT' && request.url().endsWith(`/runs/${RUN}/words`)) {
+      sent.push(request.method());
+    }
+  });
+  /** @param {number} line */
+  const tick = (line) => steps(page).getByRole('checkbox', { name: `src/round.rs, line ${line}`, exact: true });
+  await field.fill('Keep the button.');
+  await expect(steps(page).getByRole('checkbox'), 'nothing is ticked while the run is at work').toHaveCount(0);
+
+  await report({ state: 'waiting_for_person', machine: MACHINE });
+  await tick(7).check();
+  await tick(12).check();
+  await expect(bar).toContainText('2 findings');
+  await bar.getByRole('button', { name: 'Send to the agent…' }).click();
+  const both = 'Keep the button.\n\nsrc/round.rs, line 12\nIt rounds twice.\n\nsrc/round.rs, line 7\nThe name lies.';
+  await expect(field).toHaveValue(`${both}\n\n`);
+  await expect(field).toBeFocused();
+  await expect(bar).toHaveCount(0);
+  await expect(tick(12)).not.toBeChecked();
+  expect(sent, 'nothing is sent yet').toEqual([]);
+
+  await page.keyboard.type('Leave the rest.');
+  await page.keyboard.press('ControlOrMeta+Enter');
+  await expect(tell).toContainText('The agent hears it once you have the run go on.');
+  expect((await seeWords(url, token, RUN)).text).toBe(`${both}\n\nLeave the rest.`);
+  expect(sent).toHaveLength(1);
+
+  await tick(40).check();
+  await bar.getByRole('button', { name: 'Send to the agent…' }).click();
+  await expect(field, 'what waits is changed').toHaveValue(`${both}\n\nLeave the rest.\n\nsrc/round.rs, line 40\nNobody reads this.\n\n`);
+  await expect(field).toBeFocused();
+  await expect(tell.getByRole('button', { name: 'Save' })).toBeVisible();
+  expect((await seeWords(url, token, RUN)).text).toBe(`${both}\n\nLeave the rest.`);
+});
+
 test('the person goes between their own words in a long talk', async ({ page, yw }) => {
   const seeded = await seedWidgets(yw);
   const report = await startRun(yw.url, yw.adminToken, seeded.queued, 'alice-laptop', RUN);
@@ -546,6 +932,84 @@ test('a file named in a step opens what the run changed in it', async ({ page, y
   await steps(page).locator('summary').filter({ hasText: 'src/round.rs' }).click();
   await steps(page).getByRole('link', { name: 'src/round.rs' }).click();
   await expect(page.getByText('src/round.rs is not among the files named here. It may be one of those that are not.')).toBeVisible();
+});
+
+/** The row of what can be read of a run with more than one session. @param {import('@playwright/test').Page} page */
+const parts = (page) => page.getByRole('navigation', { name: 'Sessions and helpers of this run' });
+
+/** A run of two sessions, with a command and an answer of the first and one word of the second. @param {import('./server-process.js').RunningServer} yw */
+async function twoSessions(yw) {
+  const seeded = await seedWidgets(yw);
+  const report = await startRun(yw.url, yw.adminToken, seeded.queued, MACHINE.host, RUN);
+  const list = [
+    { number: 1, program: 'Some Agent', began_at: '2026-03-02T09:05:00Z', context: { used: 410_000, window: 1_000_000 } },
+    { number: 2, program: 'Some Agent', agents: 'fast', began_at: '2026-03-02T10:05:00Z' },
+  ];
+  await report({ state: 'implementing', machine: MACHINE, sessions: { current: 2, list } });
+  await sendSteps(yw.url, yw.adminToken, RUN, 1, [
+    { ...STARTED, session: 1 },
+    { ...ran('c-1', 'cargo test'), session: 1 },
+    { ...answered('c-1', 'expected 3, was 2', 101), session: 1 },
+    { ...HELPER[0], session: 1 },
+    { ...said('It rounds the other way now'), session: 2 },
+  ]);
+  return `${yw.url}/ui/kanban/items/${seeded.queued}/runs/${RUN}`;
+}
+
+test('one session of a run is read by itself at an address of its own, and is called what its member calls it', async ({ page, yw }) => {
+  const run = await twoSessions(yw);
+  await signIn(page, yw.url, yw.adminToken);
+  await page.goto(run);
+  await expect(parts(page).getByRole('link'), 'a helper goes with the session it was started in').toHaveText([
+    /^All/, /^Session 1/, /^Session 2.*fast.*At work/, /^Find where a total is rounded.*Did not finish/,
+  ]);
+  await expect(steps(page)).toContainText('It rounds the other way now');
+  await steps(page).locator('summary').filter({ hasText: 'cargo test' }).click();
+  await expect(steps(page)).toContainText('expected 3, was 2');
+
+  await parts(page).getByRole('link', { name: /^Session 1/ }).click();
+  await expect(page).toHaveURL(`${run}/sessions/1`);
+  const isFirst = async () => {
+    await expect(steps(page)).toContainText('cargo test');
+    await expect(steps(page)).not.toContainText('It rounds the other way now');
+    await expect(parts(page).getByRole('link', { name: /^Session 1/ })).toHaveAttribute('aria-current', 'true');
+  };
+  await isFirst();
+  await expect(steps(page), 'what was opened among all steps is open here').toContainText('expected 3, was 2');
+  await expect(page.locator('.session__spent')).toContainText('41% of 1M tokens');
+  await expect(page.getByRole('textbox', { name: 'Tell the agent something' })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'Session 2', exact: true }), 'the way to the session that hears the person').toHaveAttribute('href', /\/sessions\/2$/);
+  await page.reload();
+  await isFirst();
+
+  /** @param {string} name */
+  const callIt = async (name) => {
+    await page.getByRole('button', { name: 'Name this session…' }).click();
+    const form = page.getByRole('dialog', { name: 'Name this session' });
+    await expect(form).toContainText('Only you see it. Without a name the session goes by its number.');
+    await form.getByLabel('Name').fill(name);
+    await form.getByRole('button', { name: 'Save' }).click();
+    await expect(form).toHaveCount(0);
+  };
+  await callIt('First try');
+  await expect(parts(page).getByRole('link')).toHaveText([/^All/, /^First try/, /^Session 2/, /^Find where/]);
+  await callIt('');
+  await expect(parts(page).getByRole('link')).toHaveText([/^All/, /^Session 1/, /^Session 2/, /^Find where/]);
+
+  await parts(page).getByRole('link', { name: /^All/ }).click();
+  await expect(page).toHaveURL(run);
+  await expect(steps(page)).toContainText('It rounds the other way now');
+  await expect(page.getByRole('textbox', { name: 'Tell the agent something' })).toBeVisible();
+});
+
+test('an address with a session that the run does not have says so and leads to all steps', async ({ page, yw }) => {
+  const run = await twoSessions(yw);
+  await signIn(page, yw.url, yw.adminToken);
+  await page.goto(`${run}/sessions/7`);
+  await expect(page.getByRole('dialog')).toContainText('This run has no session 7.');
+  await page.getByRole('link', { name: 'All steps of this run' }).click();
+  await expect(page).toHaveURL(run);
+  await expect(steps(page)).toContainText('It rounds the other way now');
 });
 
 test('the steps of an earlier run are still there', async ({ page, yw }) => {

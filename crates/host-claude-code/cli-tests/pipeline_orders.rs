@@ -82,8 +82,8 @@ fn a_pipeline_the_settings_do_not_lead_to_is_chosen_on_the_board_where_they_lead
     append(&lab, "[[run.pipelines]]\nlabel = 'bug'\nuse = 'odd'\n");
     describe(&lab, "odd", ODD);
     describe(&lab, "quick", QUICK);
-    // With the usual one, odd and quick, the last of these is one too many to name.
-    for spare in 1..=18 {
+    // With the two that every machine has, odd and quick, the last of these is one too many to name.
+    for spare in 1..=17 {
         describe(&lab, &format!("spare-{spare:02}"), ODD);
     }
     let (_, item) = new_item(&lab, 234);
@@ -114,7 +114,7 @@ fn a_pipeline_the_settings_do_not_lead_to_is_chosen_on_the_board_where_they_lead
     });
     assert_eq!(lab.calls("review"), 0);
     let printed = listener.printed().clone();
-    let left_out = printed.lines().filter(|line| line.contains("spare-18"));
+    let left_out = printed.lines().filter(|line| line.contains("spare-17"));
     assert_eq!(left_out.count(), 1, "{printed}");
 }
 

@@ -16,6 +16,7 @@ use std::sync::Arc;
 
 use serde::Serialize;
 
+use yw_app::records::ItemRecord;
 use yw_app::use_cases::StatusView;
 use yw_domain::area::QualifiedArea;
 use yw_domain::commit::CommitSha;
@@ -33,9 +34,6 @@ use yw_domain::text_refs::{RefContext, TextRef, scan};
 
 use crate::percent::query_value;
 use crate::ui::queue::listing::listed;
-
-/// How the arrow beside a ticket names the page it leads to.
-const TRACKER: &str = "the tracker";
 
 /// The characters after which a handle's second initial is taken.
 const NAME_SEPARATORS: &[char] = &['-', '_', '.'];
@@ -71,16 +69,19 @@ impl Place {
 /// The place of every item the status shows, with its reference: the claimed items first, then the
 /// items the queue lists.
 pub fn places(status: &StatusView) -> Vec<(ItemId, Option<ExternalRef>, Place)> {
+    shown(status)
+        .map(|(item, place)| (item.id, item.external_ref.clone(), place))
+        .collect()
+}
+
+/// Every item the status shows, with its place: the claimed items first, then those the queue lists.
+pub fn shown(status: &StatusView) -> impl Iterator<Item = (&ItemRecord, Place)> {
     let claimed = status
         .live
         .iter()
         .chain(&status.stale)
         .map(|held| (&held.item.item, Place::Claims));
-    let queued = listed(status).map(|entry| (entry.item, Place::Queue));
-    claimed
-        .chain(queued)
-        .map(|(item, place)| (item.id, item.external_ref.clone(), place))
-        .collect()
+    claimed.chain(listed(status).map(|entry| (entry.item, Place::Queue)))
 }
 
 /// An item with a place in this service.
@@ -260,8 +261,7 @@ fn area_href(area: &QualifiedArea) -> String {
 /// A ticket: an item named by its reference, or by its id when it has none.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct TicketView {
-    /// How it is named: `{repository}#{number}` for a reference whose scheme names a repository and
-    /// whose value ends in a number, the reference whole otherwise, `#{id}` without one.
+    /// How it is named where there is little room for it.
     pub label: String,
     /// Its full name: the reference, or `#{id}`.
     pub title: String,
@@ -274,7 +274,8 @@ pub struct TicketView {
 }
 
 impl TicketView {
-    /// The ticket of the item `id` with this reference.
+    /// The ticket of the item `id` with this reference. Its label is `{repository}#{number}` when the scheme names
+    /// a repository and the value ends in a number, the whole reference otherwise, and `#{id}` without one.
     pub fn of(id: ItemId, external: Option<&ExternalRef>, context: &LinkContext) -> Self {
         let title = reference(id, external);
         let label = external
@@ -290,7 +291,22 @@ impl TicketView {
             title,
             main,
             out,
-            out_name: TRACKER,
+            out_name: tr!("the tracker"),
+        }
+    }
+
+    /// The ticket that this reference names, whether or not the project has an item of it. Its label is the whole
+    /// reference: nobody checked that it is a ticket of this project.
+    pub fn named(external: &ExternalRef, context: &LinkContext) -> Self {
+        let title = external.to_string();
+        let main = context.ticket(external);
+        let tracker = || context.tracker(external);
+        Self {
+            label: title.clone(),
+            title,
+            out: (!main.outside).then(tracker).flatten(),
+            main,
+            out_name: tr!("the tracker"),
         }
     }
 
@@ -589,6 +605,14 @@ pub struct LinkedPiece {
 }
 
 impl LinkedText {
+    /// The text as it was written.
+    pub fn plain(&self) -> String {
+        self.pieces
+            .iter()
+            .map(|piece| piece.text.as_str())
+            .collect()
+    }
+
     /// The text with its references linked; `home` is the repository a bare `#N` or a commit hash
     /// belongs to, when the text is about one.
     ///
@@ -620,6 +644,11 @@ impl LinkedText {
         }
         Self { pieces }
     }
+}
+
+/// What a link out of the pages is called: the thing it shows, and whose page that is.
+pub(crate) fn titled_on(title: &str, name: &str) -> String {
+    tr!("{title} on {name}", title = title, name = name)
 }
 
 #[cfg(test)]

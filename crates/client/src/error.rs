@@ -122,6 +122,12 @@ impl ClientError {
         }
     }
 
+    /// Whether the same request may be decided on a moment later: the server gave no decision, or takes no
+    /// more requests from this address for now.
+    pub fn may_pass(&self) -> bool {
+        self.is_unavailable() || self.code() == "too_many_attempts"
+    }
+
     /// What the refusal names, when it is one.
     pub fn details(&self) -> Option<&ErrorDetails> {
         match self {
@@ -242,6 +248,17 @@ pub struct ErrorDetails {
         skip_serializing_if = "Option::is_none"
     )]
     pub until: Option<OffsetDateTime>,
+    /// The time the refusal names: when a project that is to be deleted is erased, or when messages were
+    /// delivered.
+    #[serde(
+        default,
+        with = "time::serde::rfc3339::option",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub at: Option<OffsetDateTime>,
+    /// The admin who asked for the project's deletion; absent when the server's operator did.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub by: Option<Handle>,
     /// The state of a closed item.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub status: Option<ItemStatus>,

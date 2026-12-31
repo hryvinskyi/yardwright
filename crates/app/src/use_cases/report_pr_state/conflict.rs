@@ -16,7 +16,7 @@ use crate::error::AppError;
 use crate::named::ItemName;
 use crate::ports::IdGen;
 use crate::use_cases::claim_notice::ClaimNotice;
-use crate::use_cases::common::existing_item;
+use crate::use_cases::lookups::existing_item;
 use crate::use_cases::writing::{TITLE_NOTE, titled_body};
 use crate::work::Work;
 

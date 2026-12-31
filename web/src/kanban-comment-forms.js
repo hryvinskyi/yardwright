@@ -4,6 +4,7 @@
  * before it is deleted.
  */
 
+import { SendButton } from './connection-view.js';
 import { ChosenFiles, PickFiles, useDropZone } from './kanban-attach-view.js';
 import { filledWith } from './kanban-filled.js';
 import { FilesStay, Publish } from './kanban-form-parts.js';
@@ -12,6 +13,7 @@ import { filesOfItem } from './kanban-item-files.js';
 import { Formatted, Hidden } from './kanban-parts.js';
 import { plain } from './kanban-references.js';
 import { h, useLayoutEffect, useRef, useState } from './preact.js';
+import { tr } from './translate.js';
 import { WritingBar } from './writing-bar.js';
 
 /** @typedef {import('./kanban-item.js').Note} Note */
@@ -74,14 +76,14 @@ export function NoteForm({ kanban, board, item, field }) {
           name: 'text',
           rows: 2,
           required: true,
-          'aria-label': 'Write a comment',
+          'aria-label': tr('Write a comment'),
           'data-sends': true,
           ...filesOfItem(item),
-          placeholder: 'Write a comment',
+          placeholder: tr('Write a comment'),
           defaultValue: draft.text('text'),
         }),
         board.choices.tracker !== null && item.published !== null
-          ? h(Publish, { words: 'Post it on the issue too', ticked: publish, onTick: setPublish })
+          ? h(Publish, { words: tr('Post it on the issue too'), ticked: publish, onTick: setPublish })
           : null,
       ],
     }),
@@ -92,10 +94,10 @@ export function NoteForm({ kanban, board, item, field }) {
     h(
       'div',
       { class: 'acts' },
-      h('button', { type: 'submit', class: 'btn', disabled: busy }, 'Comment'),
+      h(SendButton, { type: 'submit', class: 'btn', disabled: busy }, tr('Comment')),
       h(WritingBar, { field, disabled: busy }),
-      h(PickFiles, { attaching, words: 'Attach files', button }),
-      h('span', { class: 'faint' }, 'Agents read comments too. Leave out passwords.'),
+      h(PickFiles, { attaching, words: tr('Attach files'), button }),
+      h('span', { class: 'faint' }, tr('Agents read comments too. Leave out passwords.')),
     ),
   );
 }
@@ -163,7 +165,7 @@ export function EditNoteForm({ kanban, item, note, gone, close }) {
           name: 'text',
           rows: 3,
           required: true,
-          'aria-label': 'Change the comment',
+          'aria-label': tr('Change the comment'),
           'data-sends': gone ? undefined : true,
           ...filesOfItem(item),
           defaultValue: draft.text('text') || says,
@@ -174,13 +176,13 @@ export function EditNoteForm({ kanban, item, note, gone, close }) {
       'div',
       { role: 'status' },
       gone
-        ? h('p', { class: 'hint' }, h('b', {}, 'This comment was deleted.'), ' What you typed stays here until you cancel.')
+        ? h('p', { class: 'hint' }, h('b', {}, tr('This comment was deleted.')), ` ${tr('What you typed stays here until you cancel.')}`)
         : null,
       !gone && !busy && began !== '' && says !== began
         ? h(
           'div',
           { class: 'callout' },
-          h('p', {}, h('b', {}, 'It was changed meanwhile.'), ' Now it says:'),
+          h('p', {}, h('b', {}, tr('It was changed meanwhile.')), ` ${tr('Now it says:')}`),
           h(CommentText, { text: note.text, open: kanban.open }),
         )
         : null,
@@ -190,7 +192,7 @@ export function EditNoteForm({ kanban, item, note, gone, close }) {
     h(
       'div',
       { class: 'acts' },
-      gone ? null : h('button', { type: 'submit', class: 'btn btn--pri', disabled: busy }, 'Save'),
+      gone ? null : h(SendButton, { type: 'submit', class: 'btn btn--pri', disabled: busy }, tr('Save')),
       h('button', {
         type: 'button',
         class: 'btn',
@@ -198,7 +200,7 @@ export function EditNoteForm({ kanban, item, note, gone, close }) {
           kanban.forget('edit-note', item.id, pick);
           close();
         },
-      }, 'Cancel'),
+      }, tr('Cancel')),
       h(WritingBar, { field, disabled: busy }),
     ),
   );
@@ -211,22 +213,22 @@ export function EditNoteForm({ kanban, item, note, gone, close }) {
  */
 export const LostChange = ({ text, deleted, putAway }) => h(
   'div',
-  { class: 'reply', role: 'group', 'aria-label': 'An unsaved change of a comment' },
-  h('p', { class: 'hint' }, h('b', {}, deleted ? 'The comment you were changing was deleted.' : 'The comment you were changing is not shown any more.'), ' You typed:'),
+  { class: 'reply', role: 'group', 'aria-label': tr('An unsaved change of a comment') },
+  h('p', { class: 'hint' }, h('b', {}, deleted ? tr('The comment you were changing was deleted.') : tr('The comment you were changing is not shown any more.')), ` ${tr('You typed:')}`),
   h('p', { class: 'msg__body' }, text),
-  h('div', { class: 'acts' }, h('button', { type: 'button', class: 'btn', onClick: putAway }, 'Put it away')),
+  h('div', { class: 'acts' }, h('button', { type: 'button', class: 'btn', onClick: putAway }, tr('Put it away'))),
 );
 
 /** @param {import('./kanban-dialog.js').BodyProps} props */
 export const DeleteNote = ({ item, pick }) => {
   const note = item?.notes.find((one) => String(one.id) === pick) ?? null;
   return [
-    h('p', { class: 'dim' }, 'It goes for everybody, and so do the reactions to it and its files. The history keeps who deleted it and when, not what it said.'),
+    h('p', { class: 'dim' }, tr('It goes for everybody, and so do the reactions to it and its files. The history keeps who deleted it and when, not what it said.')),
     note === null
-      ? h('p', { class: 'dim' }, 'It is gone already.')
+      ? h('p', { class: 'dim' }, tr('It is gone already.'))
       : [
         h('input', { type: 'hidden', name: 'note', value: pick }),
-        h('blockquote', { class: 'quote quote--whole' }, h(Hidden, { children: 'It says: ' }), plain(note.text)),
+        h('blockquote', { class: 'quote quote--whole' }, h(Hidden, { children: `${tr('It says:')} ` }), plain(note.text)),
       ],
   ];
 };

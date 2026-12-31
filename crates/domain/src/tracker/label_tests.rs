@@ -38,7 +38,7 @@ fn labels_on_one_item_are_independent_but_wait_for_its_issue_to_open() {
         key: None,
         author: Some(MemberId(11)),
         payload: delivery.clone(),
-        login: None,
+        logins: Vec::new(),
         state: ActionState::WaitingForToken,
         attempts: 0,
         not_before: None,
@@ -49,7 +49,7 @@ fn labels_on_one_item_are_independent_but_wait_for_its_issue_to_open() {
         updated_at: at,
     };
     let mut removed = waiting.clone();
-    removed.block(at, super::MEMBER_REMOVED).unwrap();
+    removed.lose_author(at, None).unwrap();
     assert!(removed.retry(at, MemberId(22)).is_err());
     assert_eq!(removed.author, Some(MemberId(11)));
     assert_eq!(removed.state, ActionState::Blocked);

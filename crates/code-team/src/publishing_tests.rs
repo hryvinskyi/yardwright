@@ -1,7 +1,8 @@
-use yw_app::Actor;
 use yw_app::records::Moved;
+use yw_app::{Actor, AppError};
 use yw_code_model::digest::Digest;
 use yw_code_model::publication::{AskedKind, PackKind, SnapshotArchive as _, Target};
+use yw_domain::project::Ends;
 
 use crate::testing::{OPEN, START, Team, announced, branch, pack, repo};
 use crate::{Abandon, BeginPublication, CodeError, MissingFacts, Publish, PublishState, SendPack};
@@ -130,13 +131,29 @@ async fn texts_are_taken_only_while_the_settings_admit_them() {
 }
 
 #[tokio::test]
-async fn a_project_that_moved_away_takes_no_publication() {
+async fn a_project_that_moved_away_or_is_to_be_deleted_takes_no_publication() {
     let team = Team::with(OPEN).await;
+    let ends = Ends {
+        at: START,
+        by: Some(team.alice.actor.member),
+        erasing_since: None,
+    };
     let mut tx = team.app.store.begin().await.unwrap();
+    tx.set_project_ends(team.project, Some(&ends))
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let refused = begin(&team, &team.alice.actor, branch("main")).await;
+    assert!(matches!(
+        refused.unwrap_err(),
+        CodeError::App(AppError::ProjectEnds { by: Some(asked), .. }) if asked.as_str() == "alice"
+    ));
+
     let moved = Moved {
         at: START,
         to: None,
     };
+    let mut tx = team.app.store.begin().await.unwrap();
     tx.set_project_moved(team.project, Some(&moved))
         .await
         .unwrap();

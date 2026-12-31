@@ -14,13 +14,14 @@ use tokio::sync::watch;
 use yw_domain::run::KeptSteps;
 use yw_domain::run::sessions::{RunSessions, SessionNumber};
 use yw_domain::run::step::{HelperEnd, RunStep, RunStepBody, StepId};
+use yw_domain::run::turns::TurnNumber;
 use yw_run::{StepSink, ToldStep};
 
 use super::journal::record::Record;
 
 mod own;
 
-use own::own_steps;
+use own::{OwnStep, own_steps};
 
 const STEPS: &str = "steps.jsonl";
 const HEARD: &str = "steps.heard";
@@ -70,6 +71,35 @@ struct Lines {
     helpers: BTreeMap<StepId, Option<StepId>>,
 }
 
+/// A step before it has its number and its time.
+struct ToWrite {
+    /// The helper that did it; `None` for the agent the program was started for, and for the run.
+    agent: Option<StepId>,
+    /// The turn of the agent that ended with it.
+    turn: Option<TurnNumber>,
+    body: RunStepBody,
+}
+
+impl ToWrite {
+    /// One that an agent's program told of.
+    fn told(ToldStep { agent, body }: ToldStep) -> Self {
+        Self {
+            agent,
+            turn: None,
+            body,
+        }
+    }
+
+    /// One of the run itself.
+    fn own(OwnStep { body, turn }: OwnStep) -> Self {
+        Self {
+            agent: None,
+            turn,
+            body,
+        }
+    }
+}
+
 impl StepLog {
     /// The steps of the run kept in the directory `dir`.
     pub fn of(dir: &Path) -> Self {
@@ -86,12 +116,8 @@ impl StepLog {
     pub fn hold(&self, cut_off: bool) {
         *self.held() = Held::Unopened(None);
         if cut_off && fs::metadata(&self.file).is_ok_and(|file| file.len() > 0) {
-            let mut steps = self.helpers_left();
-            steps.push(ToldStep {
-                agent: None,
-                body: RunStepBody::Lost,
-            });
-            self.add(steps);
+            let lost = ToWrite::own(OwnStep::of(RunStepBody::Lost));
+            self.add(self.helpers_left().into_iter().chain([lost]));
         }
     }
 
@@ -101,35 +127,37 @@ impl StepLog {
     }
 
     /// Writes what the run came to since it was `before`. The program of the agent that worked until
-    /// then is over, and the helpers it left at work are over with it, in the session they worked in.
-    /// What is told from here on belongs to the session the run works in `now`.
+    /// then is over once the run has something to tell or goes on in another session, and the helpers it
+    /// left at work are over with it, in the session they worked in. What is told from here on belongs to
+    /// the session the run works in `now`.
     pub fn follow(&self, before: Option<&Record>, now: &Record) {
         let own = own_steps(before, now);
-        if !own.is_empty() {
+        let session = session_of(now);
+        if !own.is_empty() || before.is_some_and(|before| session_of(before) != session) {
             self.add(self.helpers_left());
         }
-        let sessions = now.progress.sessions.as_ref();
-        let session = sessions.map_or(SessionNumber::FIRST, RunSessions::current);
         match &mut *self.held() {
             Held::No => {}
             Held::Unopened(written) => *written = Some(session),
             Held::Open(lines) => lines.session = session,
         }
         if !own.is_empty() {
-            self.add(own);
+            self.add(own.into_iter().map(ToWrite::own));
         }
     }
 
     /// The end of each helper nobody told the end of.
-    fn helpers_left(&self) -> Vec<ToldStep> {
+    fn helpers_left(&self) -> Vec<ToWrite> {
         let left = self.lines(|lines| {
-            let left = lines.helpers.iter().map(|(helper, caller)| ToldStep {
-                agent: caller.clone(),
-                body: RunStepBody::HelperEnded {
-                    helper: helper.clone(),
-                    state: HelperEnd::Stopped,
-                    summary: None,
-                },
+            let left = lines.helpers.iter().map(|(helper, caller)| {
+                ToWrite::told(ToldStep {
+                    agent: caller.clone(),
+                    body: RunStepBody::HelperEnded {
+                        helper: helper.clone(),
+                        state: HelperEnd::Stopped,
+                        summary: None,
+                    },
+                })
             });
             Ok(left.collect())
         });
@@ -193,7 +221,7 @@ impl StepLog {
         })
     }
 
-    fn add(&self, steps: Vec<ToldStep>) {
+    fn add(&self, steps: impl IntoIterator<Item = ToWrite>) {
         let added = self.lines(|lines| {
             let now = OffsetDateTime::now_utc();
             let session = lines.session;
@@ -237,9 +265,15 @@ impl StepLog {
     }
 }
 
+/// The session that the run of `record` works in.
+fn session_of(record: &Record) -> SessionNumber {
+    let sessions = record.progress.sessions.as_ref();
+    sessions.map_or(SessionNumber::FIRST, RunSessions::current)
+}
+
 impl StepSink for StepLog {
     fn told(&self, step: ToldStep) {
-        self.add(vec![step]);
+        self.add([ToWrite::told(step)]);
     }
 }
 
@@ -280,17 +314,9 @@ impl Lines {
     /// Writes `step` of `session` under the next number, with what was missed before it told as lost.
     /// One that goes past the most the server keeps is the last: it tells the server that there was
     /// more.
-    fn add(
-        &mut self,
-        at: OffsetDateTime,
-        session: SessionNumber,
-        step: ToldStep,
-    ) -> io::Result<()> {
+    fn add(&mut self, at: OffsetDateTime, session: SessionNumber, step: ToWrite) -> io::Result<()> {
         if self.missed && step.body != RunStepBody::Lost {
-            let lost = ToldStep {
-                agent: None,
-                body: RunStepBody::Lost,
-            };
+            let lost = ToWrite::own(OwnStep::of(RunStepBody::Lost));
             self.write(at, session, lost)?;
         }
         self.write(at, session, step)?;
@@ -302,7 +328,7 @@ impl Lines {
         &mut self,
         at: OffsetDateTime,
         session: SessionNumber,
-        ToldStep { agent, body }: ToldStep,
+        ToWrite { agent, turn, body }: ToWrite,
     ) -> io::Result<()> {
         if self.last > KeptSteps::MAX_STEPS || self.weight > KeptSteps::MAX_WEIGHT {
             return Ok(());
@@ -312,6 +338,7 @@ impl Lines {
             at,
             agent,
             session: (session != SessionNumber::FIRST).then_some(session),
+            turn,
             body,
         };
         let mut line = serde_json::to_vec(&step).map_err(io::Error::other)?;
@@ -348,6 +375,8 @@ impl Lines {
             | RunStepBody::Checked { .. }
             | RunStepBody::Asked { .. }
             | RunStepBody::Told { .. }
+            | RunStepBody::NotReviewed { .. }
+            | RunStepBody::WentBack { .. }
             | RunStepBody::CutOff
             | RunStepBody::Lost => {}
         }
@@ -381,11 +410,12 @@ impl Lines {
         self.missed = true;
         own.into_iter().try_for_each(|step| {
             let session = step.in_session();
-            let told = ToldStep {
+            let again = ToWrite {
                 agent: step.agent,
+                turn: step.turn,
                 body: step.body,
             };
-            self.add(step.at, session, told)
+            self.add(step.at, session, again)
         })
     }
 }
@@ -404,10 +434,11 @@ fn private(path: &Path) -> io::Result<File> {
 mod tests {
     use tempfile::TempDir;
     use yw_domain::run::step::{StepLine, StepText};
+    use yw_domain::run::turns::TurnNumber;
     use yw_run::Step;
 
     use super::*;
-    use crate::commands::run::sample::{in_session, record};
+    use crate::commands::run::sample::{after_turns, in_session, record};
 
     /// The session each of the steps after `after` names.
     fn sessions(log: &StepLog, after: u64) -> Vec<Option<u32>> {
@@ -507,6 +538,19 @@ mod tests {
     }
 
     #[test]
+    fn a_step_keeps_the_turn_that_ended_with_it_when_it_is_numbered_anew() {
+        let dir = TempDir::new().unwrap();
+        let log = held(&dir, &[]);
+        let at_work = record(vec![], true);
+        let ended = after_turns(at_work.clone(), &[(1, "Did one.")]);
+        log.follow(Some(&at_work), &ended);
+        log.go_on_after(5).unwrap();
+        let steps = log.after(5, 9, 9999).unwrap();
+        let turns = steps.iter().map(|step| step.turn.map(TurnNumber::get));
+        assert_eq!(turns.collect::<Vec<_>>(), [None, Some(1)], "{steps:?}");
+    }
+
+    #[test]
     fn a_step_names_the_session_its_run_was_last_written_down_in_unless_that_is_the_first() {
         let dir = TempDir::new().unwrap();
         let log = held(&dir, &["a"]);
@@ -524,13 +568,19 @@ mod tests {
 
     #[test]
     fn a_helper_ends_in_the_session_it_was_left_in_when_its_run_goes_on_in_another() {
-        let dir = TempDir::new().unwrap();
-        let log = held(&dir, &[]);
-        log.told(helper("h-1"));
-        let before = in_session(record(vec![], true), 1, 40);
-        let now = in_session(record(vec![Step::Implemented], true), 2, 40);
-        log.follow(Some(&before), &now);
-        assert_eq!(sessions(&log, 1), [None, Some(2)]);
+        // Whether the run itself has something to tell by then or not.
+        for (came_to, ended) in [
+            (vec![Step::Implemented], &[None, Some(2)][..]),
+            (vec![], &[None]),
+        ] {
+            let dir = TempDir::new().unwrap();
+            let log = held(&dir, &[]);
+            log.told(helper("h-1"));
+            let before = in_session(record(vec![], true), 1, 40);
+            let now = in_session(record(came_to, true), 2, 40);
+            log.follow(Some(&before), &now);
+            assert_eq!(sessions(&log, 1), ended);
+        }
     }
 
     #[test]

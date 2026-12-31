@@ -21,7 +21,6 @@ export const use = (from, to, over = {}) => ({
   side: 'after',
   broken: false,
   relation: 'calls',
-  words: 'calls',
   confidence: 'proven',
   distance: 1,
   spot: spot('src/bill.rs', 4),

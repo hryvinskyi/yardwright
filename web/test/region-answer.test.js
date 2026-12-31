@@ -16,15 +16,18 @@ function region(name) {
   return { name, getAttribute: (attribute) => (attribute === 'data-region' ? name : null) };
 }
 
+/** What the pages of these tests are titled. */
+const TITLE = 'Claims · Widgets shop · Yardwright';
+
 /**
  * A parser that answers a page holding these regions, whatever the text.
  * @param {readonly string[]} names
  * @param {string} [member] whom the page says it was drawn for
- * @returns {(html: string) => { querySelectorAll(selectors: string): FakeRegion[] }}
+ * @returns {(html: string) => { title: string, querySelectorAll(selectors: string): FakeRegion[] }}
  */
 function pageWith(names, member) {
   const frame = { name: 'frame', getAttribute: (/** @type {string} */ attribute) => (attribute === 'data-member' ? member ?? null : null) };
-  return () => ({ querySelectorAll: (selectors) => (selectors === '[data-region]' ? names.map(region) : [frame]) });
+  return () => ({ title: TITLE, querySelectorAll: (selectors) => (selectors === '[data-region]' ? names.map(region) : [frame]) });
 }
 
 /**
@@ -73,7 +76,7 @@ test('a page of the service is asked for as HTML over the session, with a deadli
   assert.ok(call?.init?.signal instanceof AbortSignal);
 });
 
-test('a 200 page holding every region asked for answers those regions by name', async () => {
+test('a 200 page holding every region asked for answers those regions by name, and its title', async () => {
   const { fetchImpl } = fetchAnswering(answer(200));
   const result = await requestRegions(PAGE, WANTED, pageWith(['rail', 'list', 'inspector', 'results']), {
     fetchImpl,
@@ -83,6 +86,7 @@ test('a 200 page holding every region asked for answers those regions by name', 
   if (result.kind === 'ok') {
     assert.deepEqual([...result.regions.keys()].sort(), ['inspector', 'list', 'rail']);
     assert.equal(result.regions.get('list')?.name, 'list');
+    assert.equal(result.title, TITLE);
   }
 });
 
@@ -128,21 +132,21 @@ test('a redirect to another page of the service is read like any page', async ()
 
 test('a 500, a 403, and a 200 that is not HTML, fail', async (t) => {
   t.mock.method(console, 'error', () => {});
-  for (const response of [answer(500), answer(403), answer(200, { contentType: 'application/json' })]) {
+  for (const response of [answer(500, { contentType: 'application/json' }), answer(403), answer(200, { contentType: 'application/json' })]) {
     const { fetchImpl } = fetchAnswering(response);
     const result = await requestRegions(PAGE, WANTED, pageWith(WANTED), { fetchImpl, ...LOGIN });
     assert.deepEqual(result, { kind: 'failed' }, String(response.status));
   }
 });
 
-test('a network error fails', async (t) => {
+test('a network error is no answer', async (t) => {
   t.mock.method(console, 'error', () => {});
   /** @type {typeof fetch} */
   const fetchImpl = async () => {
     throw new TypeError('network down');
   };
   const result = await requestRegions(PAGE, WANTED, pageWith(WANTED), { fetchImpl, ...LOGIN });
-  assert.deepEqual(result, { kind: 'failed' });
+  assert.deepEqual(result, { kind: 'unanswered' });
 });
 
 /** A fetch that answers only when its signal aborts, with the signal's reason. @type {typeof fetch} */
@@ -152,14 +156,14 @@ const fetchHanging = (_input, init) =>
     signal?.addEventListener('abort', () => reject(signal.reason), { once: true });
   });
 
-test('a request that outlasts its deadline fails', async (t) => {
+test('a request that outlasts its deadline got no answer', async (t) => {
   t.mock.method(console, 'error', () => {});
   const result = await requestRegions(PAGE, WANTED, pageWith(WANTED), {
     fetchImpl: fetchHanging,
     timeoutMs: 5,
     ...LOGIN,
   });
-  assert.deepEqual(result, { kind: 'failed' });
+  assert.deepEqual(result, { kind: 'unanswered' });
 });
 
 test('an abort by the caller rejects with the AbortError, so a newer navigation drops the older one', async () => {

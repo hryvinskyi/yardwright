@@ -5,12 +5,14 @@
 use async_trait::async_trait;
 use time::Duration;
 
+use yw_domain::ids::ItemId;
 use yw_domain::item::{ExternalRef, ItemState};
 use yw_domain::member::ExternalLogin;
 use yw_domain::settings::TrackerSettings;
 use yw_domain::tracker::{
-    Action, ActionKind, ActionOn, ActionPayload, ActionState, CommentMarker, PublishCase,
-    PublishDecision, RowProjection, decide_publish, issue_marker, issue_number,
+    Action, ActionKind, ActionOn, ActionPayload, ActionState, CommentMarker, IssueNumber,
+    PublishCase, PublishDecision, RowProjection, TrackerRepo, decide_publish, issue_marker,
+    issue_number,
 };
 
 use crate::ports::{Allowance, IssueAt, NewIssue, Read, Tracker, TrackerError};
@@ -37,9 +39,8 @@ pub(super) struct CallFor<'a> {
     pub writer: Option<&'a TrackerToken>,
     /// The token that looks for an earlier write.
     pub finder: &'a TrackerToken,
-    /// The login the action writes under, if it is known: an earlier opening or comment counts
-    /// as the action's only when this login made it.
-    pub creator: Option<&'a ExternalLogin>,
+    /// The login the action is written under now, if it is known.
+    pub login: Option<&'a ExternalLogin>,
     /// The action, running.
     pub action: &'a Action,
     /// The state it was started from.
@@ -56,9 +57,17 @@ impl CallFor<'_> {
         self.action.may_have_landed(self.from)
     }
 
-    /// Whether an earlier attempt posted the comment carrying `marker` on `issue`: only a
-    /// comment written by the login the action writes under counts, and none does while that
-    /// login is not known.
+    /// The logins an earlier attempt can have written under. What anybody else wrote is not the
+    /// action's, whatever marker it carries.
+    fn logins(&self) -> impl Iterator<Item = &ExternalLogin> {
+        let earlier = &self.action.logins;
+        let now = self
+            .login
+            .filter(|login| !earlier.iter().any(|earlier| earlier.is_same_as(login)));
+        earlier.iter().chain(now)
+    }
+
+    /// Whether an earlier attempt posted the comment carrying `marker` on `issue`.
     ///
     /// # Errors
     /// The tracker's failure.
@@ -67,12 +76,39 @@ impl CallFor<'_> {
         issue: &IssueAt,
         marker: &CommentMarker,
     ) -> Result<bool, TrackerError> {
-        let Some(author) = self.creator.filter(|_| self.may_have_landed()) else {
-            return Ok(false);
-        };
-        self.tracker
-            .find_marked_comment(self.finder, issue, marker, author)
-            .await
+        for author in self.logins() {
+            let posted = self
+                .tracker
+                .find_marked_comment(self.finder, issue, marker, author)
+                .await?;
+            if posted {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    /// The issue in `repo` that an earlier attempt opened for `item`.
+    ///
+    /// # Errors
+    /// The tracker's failure.
+    async fn opened_before(
+        &self,
+        repo: &TrackerRepo,
+        item: ItemId,
+    ) -> Result<Option<IssueNumber>, TrackerError> {
+        let marker = issue_marker(item);
+        let since = self.action.created_at - OPENED_BEFORE_INTENT;
+        for creator in self.logins() {
+            let found = self
+                .tracker
+                .find_marked_issue(self.finder, repo, &marker, creator, since)
+                .await?;
+            if found.is_some() {
+                return Ok(found);
+            }
+        }
+        Ok(None)
     }
 
     /// Its item.
@@ -216,7 +252,7 @@ pub(super) fn call_of(kind: ActionKind) -> &'static dyn KindCall {
 }
 
 /// Opens the item's issue: an opening that may have landed is first looked for among the issues
-/// its login opened since shortly before it was filed, and adopted when found. One whose asking
+/// its logins opened since shortly before it was filed, and adopted when found. One whose asking
 /// request was refused is withdrawn when it never landed; any other is made unless the item has a
 /// reference by now or is closed.
 struct OpenIssue;
@@ -230,21 +266,8 @@ impl KindCall for OpenIssue {
         let current = call.item()?;
         let item = current.id;
         if call.may_have_landed() {
-            if let Some(creator) = call.creator {
-                let since = call.action.created_at - OPENED_BEFORE_INTENT;
-                let found = call
-                    .tracker
-                    .find_marked_issue(
-                        call.finder,
-                        &issue.repo,
-                        &issue_marker(item),
-                        creator,
-                        since,
-                    )
-                    .await?;
-                if let Some(number) = found {
-                    return Ok(read_only(Landed::Adopted(issue.repo.issue(number))));
-                }
+            if let Some(number) = call.opened_before(&issue.repo, item).await? {
+                return Ok(read_only(Landed::Adopted(issue.repo.issue(number))));
             }
             if call.action.was_unasked() {
                 return Ok(read_only(Landed::Withdrawn(NOT_LANDED)));
@@ -269,7 +292,7 @@ impl KindCall for OpenIssue {
             repo: issue.repo.clone(),
             title: issue.title.clone(),
             body: issue.body.marked(item),
-            assignee: call.creator.cloned(),
+            assignee: call.login.cloned(),
         };
         let opened = call
             .tracker
@@ -314,7 +337,7 @@ impl KindCall for PostComment {
             return Err(foreign());
         };
         let issue = call.issue()?;
-        if call.posted_before(&issue, &comment.marker).await? {
+        if call.may_have_landed() && call.posted_before(&issue, &comment.marker).await? {
             return Ok(read_only(Landed::Found));
         }
         let Some(writer) = call.writer else {
@@ -346,6 +369,7 @@ impl KindCall for CloseIssue {
             return Ok(read_only(Landed::NeedsToken));
         };
         if let Some(comment) = &close.comment {
+            // It lands before the close does, so a close that was only put off has it already.
             let marker = CommentMarker::close(call.item()?.id);
             if !call.posted_before(&issue, &marker).await? {
                 call.tracker

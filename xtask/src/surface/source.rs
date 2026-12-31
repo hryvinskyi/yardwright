@@ -193,7 +193,7 @@ impl Source {
             })
     }
 
-    /// The free function `name` of the module that ends in `module`.
+    /// The free function `name` of the module `module`, or of one within it that it is told on from.
     ///
     /// # Errors
     /// [`SurfaceError::Twice`] when there are two.
@@ -204,7 +204,7 @@ impl Source {
     ) -> Result<Option<(Place, &ItemFn)>, SurfaceError> {
         let files = self.files.iter().enumerate();
         let found = files
-            .filter(|(_, file)| file.module.last().is_some_and(|last| last == module))
+            .filter(|(_, file)| file.module.iter().any(|part| part == module))
             .flat_map(|(at, file)| file.items.iter().map(move |item| (Place(at), item)))
             .filter_map(|(place, item)| {
                 if let Item::Fn(found) = item
@@ -276,11 +276,25 @@ impl Source {
 
     /// The text that the free constant `name` is, if it is one.
     pub fn text_named(&self, name: &str) -> Option<String> {
+        self.constant(name).and_then(text)
+    }
+
+    /// The number that the free constant `name` is.
+    ///
+    /// # Errors
+    /// [`SurfaceError::Missing`] when there is none.
+    pub fn number_named(&self, name: &str) -> Result<String, SurfaceError> {
+        let missing = || SurfaceError::Missing(format!("number {name}"));
+        self.constant(name).and_then(number).ok_or_else(missing)
+    }
+
+    /// What the free constant `name` is.
+    fn constant(&self, name: &str) -> Option<&Expr> {
         self.items().find_map(|item| {
             if let Item::Const(found) = item
                 && found.ident == name
             {
-                text(&found.expr)
+                Some(&*found.expr)
             } else {
                 None
             }

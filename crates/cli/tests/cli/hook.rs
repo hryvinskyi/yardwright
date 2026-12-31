@@ -2,8 +2,10 @@
 //! hook off the network, the background sync a hook starts and never waits for, the switch, and
 //! every failure answered as no objection.
 
-use std::path::Path;
+use std::fs::File;
+use std::path::{Path, PathBuf};
 use std::process::Output;
+use std::thread;
 use std::time::{Duration as StdDuration, Instant};
 
 use serde_json::{Value, json};
@@ -71,6 +73,10 @@ fn eventually(limit: StdDuration, check: impl Fn() -> bool) -> bool {
     }
     check()
 }
+
+/// By when a background sync has reached the server, also from a machine where a program takes seconds
+/// to start.
+const SYNCED_BY: StdDuration = StdDuration::from_secs(45);
 
 fn claim(setup: &Setup, handle: &str, api: &Path, reference: &str, areas: &[&str]) {
     setup.ok(handle, api, &["new", reference, "--title", "Billing work"]);
@@ -235,26 +241,21 @@ fn a_due_heartbeat_starts_one_background_sync_and_the_hook_does_not_wait_for_it(
     );
     assert_eq!(decision(&registered), "no_objection");
     assert_eq!(setup.server.requests_to("/v1/heartbeat"), 0);
-    setup.server.delay_answers(StdDuration::from_secs(3));
+    let delay = StdDuration::from_secs(6);
+    setup.server.delay_answers(delay);
     let started = Instant::now();
     let out = setup.hook("bob", &api, "after-tool", &input(&api, None));
     let took = started.elapsed();
     assert_eq!(decision(&out), "no_objection");
+    assert!(took < delay, "the hook waited {took:?}");
     assert!(
-        took < StdDuration::from_millis(2_500),
-        "the hook waited {took:?}"
-    );
-    assert!(
-        eventually(StdDuration::from_secs(5), || setup
-            .server
-            .requests_to("/v1/heartbeat")
-            == 1),
+        eventually(SYNCED_BY, || setup.server.requests_to("/v1/heartbeat") == 1),
         "the background sync sent the heartbeat: {:?}",
         setup.server.request_paths()
     );
     let again = setup.hook("bob", &api, "after-tool", &input(&api, None));
     assert_eq!(decision(&again), "no_objection");
-    std::thread::sleep(StdDuration::from_secs(4));
+    thread::sleep(delay + StdDuration::from_secs(1));
     assert_eq!(
         setup.server.requests_to("/v1/heartbeat"),
         1,
@@ -288,10 +289,7 @@ fn the_background_sync_outlives_the_hook_that_started_it() {
         "the hook took {ended:?}"
     );
     assert!(
-        eventually(StdDuration::from_secs(8), || setup
-            .server
-            .requests_to("/v1/inbox")
-            == 1),
+        eventually(SYNCED_BY, || setup.server.requests_to("/v1/inbox") == 1),
         "the sync went on after the hook ended: {:?}",
         setup.server.request_paths()
     );
@@ -309,7 +307,6 @@ fn input_of(cwd: &Path, session: &str) -> String {
     .to_string()
 }
 
-/// The server's session id each heartbeat it received names, oldest first.
 /// Whether a sync under `home` has remembered a heartbeat it sent: the server answers a
 /// heartbeat before the background sync writes it down, so a hook run between the two would race
 /// the sync.
@@ -323,6 +320,27 @@ fn heartbeat_remembered(home: &Path) -> bool {
     })
 }
 
+/// What yw keeps under `home` of the one project that was synced there.
+fn synced_cache(home: &Path) -> PathBuf {
+    let scopes = std::fs::read_dir(home.join("state").join("cache")).unwrap();
+    let mut caches = scopes.map(|scope| scope.unwrap().path());
+    caches
+        .find(|cache| cache.join("sync.lock").is_file())
+        .unwrap()
+}
+
+/// For how many sessions under `home` a hook has started a sync.
+fn sessions_with_a_start(home: &Path) -> usize {
+    let scopes = std::fs::read_dir(home.join("state").join("sessions")).unwrap();
+    let kept = scopes.flat_map(|scope| std::fs::read_dir(scope.unwrap().path()).unwrap());
+    kept.filter(|file| {
+        let name = file.as_ref().unwrap().file_name();
+        name.to_string_lossy().starts_with("sync-started-")
+    })
+    .count()
+}
+
+/// The server's session id each heartbeat it received names, oldest first.
 fn heartbeat_sessions(setup: &Setup) -> Vec<u64> {
     const FIELD: &str = r#""session_id":"#;
     setup
@@ -358,34 +376,48 @@ fn every_session_in_one_checkout_sends_its_own_heartbeat_however_close_their_hoo
         assert_eq!(decision(&out), "no_objection", "{session}");
     };
 
-    setup.server.delay_answers(StdDuration::from_millis(1_500));
-    let before = setup.server.requests();
     after_tool(sessions[0]);
+    let home = setup.home(&setup.bob);
     assert!(
-        eventually(StdDuration::from_secs(5), || setup.server.requests()
-            > before),
+        eventually(SYNCED_BY, || heartbeat_remembered(&home)),
         "the first session's sync asks the server: {:?}",
         setup.server.request_paths()
     );
-    // That sync holds the project's sync lock for every slow answer it waits for.
-    after_tool(sessions[1]);
-    setup.server.delay_answers(StdDuration::ZERO);
+    let cache = synced_cache(&home);
+    // Held here as another session's sync holds it for as long as a slow server answers.
+    let lock = File::open(cache.join("sync.lock")).unwrap();
+    lock.lock().unwrap();
+    // On a machine under load a call of the first sync may have run out of its two seconds, and no sync asks
+    // for a minute after that.
+    let unreachable = cache.join("unreachable");
+    if unreachable.exists() {
+        std::fs::remove_file(&unreachable).unwrap();
+    }
+    std::thread::scope(|scope| {
+        // On Windows a hook's output closes only when the sync it started ends, and that sync waits for the lock.
+        scope.spawn(|| after_tool(sessions[1]));
+        let is_started = eventually(SYNCED_BY, || sessions_with_a_start(&home) == 2);
+        lock.unlock().unwrap();
+        assert!(
+            is_started,
+            "the hook that finds the lock taken starts a sync"
+        );
+    });
     assert!(
-        eventually(StdDuration::from_secs(10), || heartbeat_sessions(&setup)
-            .len()
-            >= 2),
-        "the session whose hook found the lock taken sends its heartbeat too: {:?}",
-        setup.server.request_paths()
+        eventually(SYNCED_BY, || heartbeat_sessions(&setup).len() >= 2),
+        "the session whose hook found the lock taken sends its heartbeat too: {:?}, called unreachable: {}",
+        setup.server.request_paths(),
+        unreachable.exists()
     );
     for session in &sessions[2..] {
         after_tool(session);
     }
     assert!(
-        eventually(StdDuration::from_secs(10), || heartbeat_sessions(&setup)
-            .len()
+        eventually(SYNCED_BY, || heartbeat_sessions(&setup).len()
             >= sessions.len()),
-        "a session's start is not held back by another session's start a moment ago: {:?}",
-        heartbeat_sessions(&setup)
+        "a session's start is not held back by another session's start a moment ago: {:?}, called unreachable: {}",
+        heartbeat_sessions(&setup),
+        unreachable.exists()
     );
 
     for session in sessions {
@@ -414,24 +446,18 @@ fn a_session_that_ends_leaves_no_start_behind_to_hold_its_key_back() {
     };
     hook("after-tool");
     assert!(
-        eventually(StdDuration::from_secs(5), || heartbeat_sessions(&setup)
-            .len()
-            == 1),
+        eventually(SYNCED_BY, || heartbeat_sessions(&setup).len() == 1),
         "{:?}",
         setup.server.request_paths()
     );
     assert!(
-        eventually(StdDuration::from_secs(5), || heartbeat_remembered(
-            &setup.home_of("bob")
-        )),
+        eventually(SYNCED_BY, || heartbeat_remembered(&setup.home_of("bob"))),
         "the background sync remembers the heartbeat it sent"
     );
     hook("session-ended");
     hook("after-tool");
     assert!(
-        eventually(StdDuration::from_secs(5), || heartbeat_sessions(&setup)
-            .len()
-            == 2),
+        eventually(SYNCED_BY, || heartbeat_sessions(&setup).len() == 2),
         "the ended session's heartbeat and its last start went with it: {:?}",
         setup.server.request_paths()
     );
@@ -449,8 +475,7 @@ fn a_session_that_held_no_worktree_is_ended_on_the_server_when_it_ends() {
     };
     hook("after-tool");
     assert!(
-        eventually(StdDuration::from_secs(5), || !heartbeat_sessions(&setup)
-            .is_empty()),
+        eventually(SYNCED_BY, || !heartbeat_sessions(&setup).is_empty()),
         "{:?}",
         setup.server.request_paths()
     );
@@ -478,8 +503,7 @@ fn a_session_that_ends_while_the_server_is_away_is_answered_at_once() {
     let out = setup.hook("bob", &api, "after-tool", &input_of(&api, "sess-8888-bbbb"));
     assert_eq!(status(&out), 0, "{}", text(&out.stderr));
     assert!(
-        eventually(StdDuration::from_secs(5), || !heartbeat_sessions(&setup)
-            .is_empty()),
+        eventually(SYNCED_BY, || !heartbeat_sessions(&setup).is_empty()),
         "{:?}",
         setup.server.request_paths()
     );
@@ -530,17 +554,13 @@ fn the_sync_a_hook_starts_to_do_everything_waits_out_a_slow_heartbeat_only_sync(
     let full = std::thread::scope(|scope| {
         let heartbeat = scope.spawn(|| sync("sess-1111-aaaa", &["--heartbeat-only"]));
         assert!(
-            eventually(StdDuration::from_secs(5), || setup.server.requests()
-                > before),
+            eventually(SYNCED_BY, || setup.server.requests() > before),
             "the heartbeat-only sync asks the server, holding the lock: {:?}",
             setup.server.request_paths()
         );
         let full = scope.spawn(|| sync("sess-2222-bbbb", &[]));
         assert!(
-            eventually(StdDuration::from_secs(5), || setup
-                .server
-                .requests_to("/v1/heartbeat")
-                == 1),
+            eventually(SYNCED_BY, || setup.server.requests_to("/v1/heartbeat") == 1),
             "{:?}",
             setup.server.request_paths()
         );
@@ -734,7 +754,9 @@ fn a_token_kept_in_the_os_store_that_cannot_be_read_is_no_decision_and_one_warni
     let answer = reply(&out);
     assert_eq!(answer["decision"], "no_objection", "{answer}");
     let notice = answer["notice"].as_str().unwrap_or_default();
-    assert!(notice.contains("yw login"), "{answer}");
+    // Some machines have a store without this token, and one without a desktop has no store at all.
+    let says_why = notice.contains("yw login") || notice.contains("credential store");
+    assert!(says_why, "{answer}");
     assert!(
         started.elapsed() < StdDuration::from_secs(10),
         "the hook never waits on the OS store"

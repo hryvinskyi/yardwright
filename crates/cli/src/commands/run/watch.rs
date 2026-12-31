@@ -184,9 +184,7 @@ async fn answer_to(
     connection: &Connection,
 ) -> Result<Option<RemoteAnswer>, Failure> {
     let run = &record.progress.run;
-    if let Some(saved) = &record.remote_answer
-        && saved.turn == run.asked()
-    {
+    if let Some(saved) = record.saved_answer() {
         return Ok(Some(saved.clone()));
     }
     let list = connection
@@ -237,11 +235,12 @@ async fn continue_answer(
 ) -> Result<bool, Failure> {
     let original = &observed.progress.run;
     let key = original.key();
-    let Some(_driving) =
+    let Some(driving) =
         ReportedWork::take(connection, journal).map_err(|error| unwritable(key, &error))?
     else {
         return Ok(false);
     };
+    driving.stops_by(stop);
     let mut record = read(journal, key)?;
     let run = &record.progress.run;
     if run.key() != key
@@ -256,14 +255,11 @@ async fn continue_answer(
     require_recorded_worktree(&record)?;
     // The inbox no longer lists a question once its hold is lifted. Keep the
     // selected reply in the private journal until the transition is recorded.
-    let answer = record
-        .remote_answer
-        .take()
-        .filter(|saved| saved.turn == answer.turn)
-        .unwrap_or(answer);
+    let answer = record.saved_answer().cloned().unwrap_or(answer);
     // Only work after the answer needs what the run holds.
     if !is_the_end(&record.progress.run, answer.text.trim()) {
-        verify_waiting_claims(connection, &record).await?;
+        let again = format!("yw run watch {key}");
+        verify_waiting_claims(connection, &record, &again).await?;
     }
     if stop.load(Ordering::Relaxed) {
         return Ok(false);
@@ -319,6 +315,7 @@ mod tests {
                         "0000000000000000000000000000000000000001",
                     )
                     .unwrap(),
+                    from: None,
                 }),
                 Spent::default(),
             )

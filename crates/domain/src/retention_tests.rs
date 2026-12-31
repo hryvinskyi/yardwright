@@ -55,6 +55,7 @@ fn counts_say_when_nothing_went() {
         events: 0,
         tracker_writes: 0,
         forge_statuses: 0,
+        proposals: 0,
     };
     assert!(!counts.is_empty());
     for counts in [
@@ -66,13 +67,17 @@ fn counts_say_when_nothing_went() {
             forge_statuses: 1,
             ..PruneCounts::default()
         },
+        PruneCounts {
+            proposals: 1,
+            ..PruneCounts::default()
+        },
     ] {
         assert!(!counts.is_empty(), "{counts:?}");
     }
     assert_eq!(
         serde_json::to_value(counts).unwrap(),
         serde_json::json!({"threads": 1, "messages": 3, "events": 0, "tracker_writes": 0,
-                           "forge_statuses": 0})
+                           "forge_statuses": 0, "proposals": 0})
     );
     let kept_before: PruneCounts =
         serde_json::from_value(serde_json::json!({"threads": 1, "messages": 3, "events": 0}))

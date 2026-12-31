@@ -8,7 +8,7 @@ use crate::actor::Actor;
 use crate::dependencies::Dependencies;
 use crate::error::{AppError, Missing};
 use crate::ports::{Clock, EventNotifier, Store};
-use crate::use_cases::common::existing_item;
+use crate::use_cases::lookups::existing_item;
 use crate::work::Work;
 
 /// Deletes a note with the reactions to it and its files, for its author alone. What it said is kept nowhere: the

@@ -1,42 +1,51 @@
 //! What people and programs outside this repository rely on, read out of the code.
 //!
-//! [`FILE`] lists the keys of the files a person writes, the routes of the API with what each takes, what
-//! the API answers and the codes of its refusals, the tools of agents and the exit statuses of `yw`. It is
+//! [`FILE`] lists the keys of the files a person writes, what the programs of a project print and are asked,
+//! the routes of the API with what each takes, what the API answers and the codes of its
+//! refusals, the tools of agents and the exit statuses of `yw`. It is
 //! rendered from the declarations themselves, so a change to one of them is a change to
 //! that file, and nobody makes it without seeing that somebody else's program may stop working.
 //!
-//! [`SETTINGS`] tells people what each key of `run.toml` says, in the words of its declaration.
+//! Each of [`PAGES`] tells people what the keys of a file say, in the words of their declarations. The files in
+//! [`SCHEMAS`] tell the programs of whoever writes an extension the same of what goes between it and yw.
 
 mod answers;
 mod described;
 mod keys;
+mod pages;
 mod program;
 mod refusals;
 mod routes;
 mod said;
+mod schemas;
 mod source;
+mod upkeep;
 
 use std::collections::BTreeSet;
-use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
 use thiserror::Error;
 
-use described::Within;
+use described::Page;
 use keys::{Form, Words};
 use source::Source;
+use upkeep::{between, held, render, stale};
+pub use upkeep::{changes, write};
 
 /// The rendered file, relative to the repository's root.
 pub const FILE: &str = "docs/surface.txt";
-/// The page of the keys of `run.toml`, relative to the repository's root.
-pub const SETTINGS: &str = "docs/run-settings.md";
+/// The pages of the keys.
+pub const PAGES: [Page; 3] = [pages::RUN, pages::RELEASE, pages::COMPARISON];
 
-const HEADER: &str = "\
-What people and programs outside this repository rely on. It is rendered from the code by
-`cargo xtask surface` and is not edited by hand. A line that goes away, a key that becomes required, or one
-of an answer that may now be absent or null, breaks a file or a program somebody has.
-";
+/// The folder of the schemas.
+pub const SCHEMAS: &str = "docs/schemas";
+
+/// The names of all files that are rendered.
+pub fn files() -> String {
+    let pages = PAGES.map(|page| page.file);
+    format!("{FILE}, {} and {SCHEMAS}/", pages.join(", "))
+}
 
 /// Why the surface could not be read out of the code.
 #[derive(Debug, Error)]
@@ -98,9 +107,17 @@ pub enum Change {
         /// The line.
         line: String,
     },
-    /// [`SETTINGS`] does not tell of the keys what the code does.
-    #[error("{SETTINGS} tells of the keys of run.toml in other words than the code")]
-    Settings,
+    /// A page does not tell of the keys of a file what the code does.
+    #[error("{page} tells of the keys of {of} in other words than the code")]
+    Page {
+        /// The page.
+        page: &'static str,
+        /// The file with the keys.
+        of: &'static str,
+    },
+    /// A schema has another form than the code reads or writes.
+    #[error("{0} describes another form than the code has")]
+    Schema(&'static str),
 }
 
 /// One part of the surface: its title and its lines.
@@ -109,32 +126,11 @@ struct Part {
     lines: BTreeSet<String>,
 }
 
-/// Renders the surface into [`FILE`] and [`SETTINGS`], and answers what changed in them.
-///
-/// # Errors
-/// [`SurfaceError`] when the code cannot be read or a file cannot be written.
-pub fn write(root: &Path) -> Result<Vec<Change>, SurfaceError> {
-    let compared = compare(root)?;
-    for (file, rendered) in [(FILE, compared.surface), (SETTINGS, compared.settings)] {
-        let path = root.join(file);
-        fs::write(&path, rendered).map_err(|error| SurfaceError::File { path, error })?;
-    }
-    Ok(compared.changes)
-}
-
-/// How the code differs from [`FILE`] and [`SETTINGS`].
-///
-/// # Errors
-/// [`SurfaceError`] when the code or a file cannot be read.
-pub fn changes(root: &Path) -> Result<Vec<Change>, SurfaceError> {
-    Ok(compare(root)?.changes)
-}
-
 /// What the code renders, and how the files differ from it.
 struct Compared {
     changes: Vec<Change>,
-    surface: String,
-    settings: String,
+    /// Each file with what it is to hold.
+    files: Vec<(&'static str, String)>,
 }
 
 fn compare(root: &Path) -> Result<Compared, SurfaceError> {
@@ -145,58 +141,46 @@ fn compare(root: &Path) -> Result<Compared, SurfaceError> {
             "crates/run-local/src/settings",
         ],
     )?;
-    let surface = render(&read(root, &run)?);
-    let settings = described::page(&run, TABLES, TAKEN)?;
+    let release = Source::read(
+        root,
+        &[
+            "crates/run-local/src/candidate/scenario.rs",
+            "crates/run-local/src/candidate/publication.rs",
+        ],
+    )?;
+    let comparison = Source::read(root, &["crates/run-local/src/comparison/file.rs"])?;
+    let written = Written {
+        run: &run,
+        release: &release,
+        comparison: &comparison,
+    };
+    let surface = render(&read(root, &written)?);
     let mut changes = between(&held(root, FILE)?, &surface);
-    if held(root, SETTINGS)? != settings {
-        changes.push(Change::Settings);
+    let mut files = vec![(FILE, surface)];
+    for (page, source) in PAGES.iter().zip([&run, &release, &comparison]) {
+        let rendered = page.rendered(source)?;
+        let change = Change::Page {
+            page: page.file,
+            of: page.of,
+        };
+        changes.extend(stale(&held(root, page.file)?, &rendered, change));
+        files.push((page.file, rendered));
     }
-    Ok(Compared {
-        changes,
-        surface,
-        settings,
-    })
+    for (file, rendered) in schemas::rendered() {
+        changes.extend(stale(&held(root, file)?, &rendered, Change::Schema(file)));
+        files.push((file, rendered));
+    }
+    Ok(Compared { changes, files })
 }
 
-/// What a rendered file holds: nothing when there is none.
-fn held(root: &Path, file: &str) -> Result<String, SurfaceError> {
-    let path = root.join(file);
-    match fs::read_to_string(&path) {
-        Ok(held) => Ok(held),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(String::new()),
-        Err(error) => Err(SurfaceError::File { path, error }),
-    }
+/// The declarations of the files that have pages.
+struct Written<'a> {
+    run: &'a Source,
+    release: &'a Source,
+    comparison: &'a Source,
 }
 
-/// The tables of `run.toml` that no other one leads to by its type.
-const TABLES: &[Within] = &[
-    Within {
-        at: "run",
-        named: "Table",
-    },
-    Within {
-        at: "run.pipelines[]",
-        named: "LabelledPipeline",
-    },
-];
-
-/// What the keys take that are read apart from the rest of `run.toml`.
-const TAKEN: &[described::Taken] = &[
-    ("Table", "pipeline", "a text"),
-    ("Table", "pipelines", "tables, each `[[run.pipelines]]`"),
-    (
-        "PullRequestTable",
-        "template",
-        "`true`, `false` or `\"own\"`",
-    ),
-    ("ProfileTable", "environment", "a table of texts"),
-    ("ServerTable", "command", "a text"),
-    ("ServerTable", "arguments", "a list of texts"),
-    ("ServerTable", "url", "a text"),
-    ("ServerTable", "headers", "a table of texts"),
-];
-
-fn read(root: &Path, settings: &Source) -> Result<Vec<Part>, SurfaceError> {
+fn read(root: &Path, written: &Written<'_>) -> Result<Vec<Part>, SurfaceError> {
     let pipelines = Source::read(
         root,
         &[
@@ -229,7 +213,14 @@ fn read(root: &Path, settings: &Source) -> Result<Vec<Part>, SurfaceError> {
         ],
     )?;
     let agents = Source::read(root, &["crates/cli/src/mcp", "crates/domain/src"])?;
-    let program = Source::read(root, &["crates/cli/src/failure.rs"])?;
+    let program = Source::read(
+        root,
+        &[
+            "crates/cli/src/failure.rs",
+            "crates/cli/src/commands/extension/came.rs",
+            "crates/cli/src/commands/extension/on_cases.rs",
+        ],
+    )?;
 
     let mut pipeline = keys::keys(
         &pipelines,
@@ -242,13 +233,36 @@ fn read(root: &Path, settings: &Source) -> Result<Vec<Part>, SurfaceError> {
     let contract = pipelines.number_of("Pipeline", "CONTRACT")?;
     pipeline.insert(format!("contract = {contract} (required)"));
 
+    let listed = Source::read(root, &["crates/run-local/src/candidate/source.rs"])?;
+    let extension = Source::read(root, &["crates/extension/src"])?;
+    let mut manifest = keys::keys(
+        &extension,
+        &[
+            Form::new("", "Described"),
+            Form::new("settings.<name>.", "SettingRule"),
+        ],
+        &Words::new(),
+    )?;
+    let contract = extension.number_named("CONTRACT")?;
+    manifest.insert(format!("contract = {contract} (required)"));
+
+    let cases = Source::read(root, &["crates/extension-stand/src/cases.rs"])?;
+    let mut tried = keys::keys(&cases, &[Form::new("", "File")], &Words::new())?;
+    tried.remove("contract (required)");
+    let contract = cases.number_named("CONTRACT")?;
+    tried.insert(format!("contract = {contract} (required)"));
+
+    let mut comparison = keys::keys(written.comparison, &[Form::new("", "File")], &Words::new())?;
+    let contract = written.comparison.number_of("ComparisonFile", "CONTRACT")?;
+    comparison.insert(format!("contract = {contract} (required)"));
+
     let mut codes = refusals::codes(&refused, &["AppError", "CodeError", "SearchError"])?;
     codes.extend(refusals::codes_of_answers(&server)?);
     Ok(vec![
         Part {
             title: "run.toml",
             lines: keys::keys(
-                settings,
+                written.run,
                 &[
                     Form::new("", "File"),
                     Form::new("run.pipelines[].", "LabelledPipeline"),
@@ -257,8 +271,56 @@ fn read(root: &Path, settings: &Source) -> Result<Vec<Part>, SurfaceError> {
             )?,
         },
         Part {
+            title: "release.toml",
+            lines: keys::keys(written.release, &[Form::new("", "File")], &Words::new())?,
+        },
+        Part {
+            title: "comparison.toml",
+            lines: comparison,
+        },
+        Part {
+            title: "what the command prints that lists changes",
+            lines: keys::keys(
+                &listed,
+                &[Form::new("", "Answer"), Form::new("changes[].", "Row")],
+                &Words::new(),
+            )?,
+        },
+        Part {
             title: "the file of a pipeline",
             lines: pipeline,
+        },
+        Part {
+            title: "the manifest of an extension",
+            lines: manifest,
+        },
+        Part {
+            title: "what an extension is asked",
+            lines: answers::answers(
+                &extension,
+                &[
+                    &["extension", "check"],
+                    &["extension", "discovery"],
+                    &["extension", "publication"],
+                ],
+            )?,
+        },
+        Part {
+            title: "what an extension answers",
+            lines: keys::keys(
+                &extension,
+                &[
+                    Form::new("", "Said"),
+                    Form::new("discover::", "DiscoverAnswer"),
+                    Form::new("publish::", "PublishSaid"),
+                    Form::new("published::", "PublishedSaid"),
+                ],
+                &Words::new(),
+            )?,
+        },
+        Part {
+            title: "the cases of an extension",
+            lines: tried,
         },
         Part {
             title: "the routes of the API",
@@ -284,80 +346,13 @@ fn read(root: &Path, settings: &Source) -> Result<Vec<Part>, SurfaceError> {
             title: "the exit statuses of yw",
             lines: program::statuses(&program, "Failure", "exit_code")?,
         },
+        Part {
+            title: "what the exit status of a call by hand of an extension says",
+            lines: program::statuses(&program, "Judgement", "exit_code")?,
+        },
+        Part {
+            title: "what the exit status of a test of an extension says",
+            lines: program::statuses(&program, "Tested", "exit_code")?,
+        },
     ])
-}
-
-fn render(parts: &[Part]) -> String {
-    let mut text = HEADER.to_owned();
-    for part in parts {
-        text.push_str(&format!("\n[{}]\n", part.title));
-        for line in &part.lines {
-            text.push_str(line);
-            text.push('\n');
-        }
-    }
-    text
-}
-
-/// The lines that only one of the two texts has, each with the part it is in.
-fn between(held: &str, rendered: &str) -> Vec<Change> {
-    let (held, rendered) = (lines(held), lines(rendered));
-    let gone = held.difference(&rendered).cloned();
-    let new = rendered.difference(&held).cloned();
-    gone.map(|(part, line)| Change::Gone { part, line })
-        .chain(new.map(|(part, line)| Change::New { part, line }))
-        .collect()
-}
-
-/// The lines of a rendered text, each with the part it is in. What stands before the first part is of
-/// none.
-fn lines(text: &str) -> BTreeSet<(String, String)> {
-    let mut part = "the introduction".to_owned();
-    let mut lines = BTreeSet::new();
-    for line in text.lines().filter(|line| !line.is_empty()) {
-        match line
-            .strip_prefix('[')
-            .and_then(|rest| rest.strip_suffix(']'))
-        {
-            Some(title) => part = title.to_owned(),
-            None => {
-                lines.insert((part.clone(), line.to_owned()));
-            }
-        }
-    }
-    lines
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_line_that_went_and_one_that_came_are_each_named_with_their_part() {
-        let part = |title, lines: &[&str]| Part {
-            title,
-            lines: lines.iter().map(|line| (*line).to_owned()).collect(),
-        };
-        let held = render(&[
-            part("files", &["name", "size"]),
-            part("codes", &["name", "held"]),
-        ]);
-        let now = render(&[
-            part("files", &["name", "size (required)"]),
-            part("codes", &["held"]),
-        ]);
-        let told: Vec<String> = between(&held, &now)
-            .iter()
-            .map(ToString::to_string)
-            .collect();
-        assert_eq!(
-            told,
-            [
-                "gone from codes: name",
-                "gone from files: size",
-                "new in files: size (required)",
-            ]
-        );
-        assert_eq!(between(&held, &held), []);
-    }
 }

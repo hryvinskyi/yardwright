@@ -800,8 +800,8 @@ pub trait Workspace {
     /// Whether `dir`, a `git -C` directory relative to `cwd`, lies in this checkout.
     fn contains_dir(&self, cwd: &Path, dir: &str) -> bool;
 
-    /// The branch the checkout is on, read without starting git; `None` on a detached head or when
-    /// it cannot be told. Asked only before an edit check goes to the server.
+    /// The branch the checkout is on, read without starting git; `None` on a detached head, when it
+    /// cannot be told, and when nobody is to push it. Asked only before an edit check goes to the server.
     fn branch(&self) -> Option<BranchName>;
 
     /// What this machine remembers about the project.

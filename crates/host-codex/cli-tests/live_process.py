@@ -4,6 +4,7 @@
 import json
 import os
 import pathlib
+import signal
 import subprocess
 import sys
 
@@ -74,6 +75,10 @@ elif args[0] == "exec":
     (bin_dir / f"{role}-count").write_text("1\n")
     with (bin_dir / "codex-calls").open("a") as file:
         file.write(role + "\n")
+    if review and (bin_dir / "crash-review").exists():
+        (bin_dir / "crash-review").unlink()
+        os.kill(os.getppid(), signal.SIGKILL)
+        sys.exit(1)
     if not review or not (bin_dir / "skip-review-hooks").exists():
         payload = {"session_id": f"fixture-{role}", "cwd": os.getcwd(), "hook_event_name": "SessionStart"}
         subprocess.run(["@YW@", "hook", "codex", "session-start"], input=json.dumps(payload),

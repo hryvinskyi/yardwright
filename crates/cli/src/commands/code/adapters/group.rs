@@ -13,7 +13,7 @@ use nix::sys::signal::{Signal, killpg};
 use nix::unistd::Pid;
 use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM};
 use yw_code_graph::ports::AdapterFault;
-use yw_run_local::Descendants;
+use yw_supervise::Descendants;
 
 /// How often a signal is looked for.
 const WATCH: Duration = Duration::from_millis(50);

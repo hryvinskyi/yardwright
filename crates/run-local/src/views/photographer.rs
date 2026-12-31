@@ -1,8 +1,8 @@
 //! Taking one picture: the command of a view runs, and what it left is a picture or is none.
 
-use std::fs::{self, DirBuilder, OpenOptions};
+use std::fs::OpenOptions;
 use std::io::{self, Read as _};
-use std::os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _};
+use std::os::unix::fs::OpenOptionsExt as _;
 use std::path::{Path, PathBuf};
 use std::process::ExitStatus;
 use std::time::Duration;
@@ -17,6 +17,7 @@ use yw_run::output::OutputEnd;
 use super::{NoPicture, Side};
 use crate::checks::CheckedOutcome;
 use crate::commands::{Commands, NOT_THE_WORK, ShellCommand, Unfinished};
+use crate::empty_place::EmptyPlace;
 use crate::launch::Place;
 use crate::settings::ViewCommand;
 use crate::trees::TreeError;
@@ -102,8 +103,8 @@ impl<'a> Photographer<'a> {
                 let (why, printed) = (NoPicture::NoTimeLeft, None);
                 return Ok(Photographed::Nothing { why, printed });
             }
-            let empty = EmptyPlace::make(&place.records.dir()).map_err(not_run)?;
-            let file = empty.0.join(format!("{}.png", view.name));
+            let empty = EmptyPlace::make(&place.records.dir(), "picture").map_err(not_run)?;
+            let file = empty.path().join(format!("{}.png", view.name));
             let command = ShellCommand {
                 program: &format!("view {}, {}", view.name, side.word()),
                 kind: OUTPUT,
@@ -197,36 +198,6 @@ fn content_of(file: &Path) -> Result<Vec<u8>, NoPicture> {
         .read_to_end(&mut content)
         .map_err(|_| NoPicture::NotPng)?;
     Ok(content)
-}
-
-/// An empty directory that only its owner can open, for one run of a command. It goes with what the
-/// command left in it.
-struct EmptyPlace(PathBuf);
-
-impl EmptyPlace {
-    /// Makes one in `records`, the directory of the stage's records. What an earlier command left that
-    /// could not be removed is passed over.
-    fn make(records: &Path) -> io::Result<Self> {
-        // The command starts elsewhere, so it is told the whole path.
-        let records = fs::canonicalize(records)?;
-        let mut number = 1_u32;
-        loop {
-            let place = records.join(format!("picture-{number}"));
-            match DirBuilder::new().mode(0o700).create(&place) {
-                Ok(()) => return Ok(Self(place)),
-                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => number += 1,
-                Err(error) => return Err(error),
-            }
-        }
-    }
-}
-
-impl Drop for EmptyPlace {
-    fn drop(&mut self) {
-        if let Err(error) = fs::remove_dir_all(&self.0) {
-            tracing::debug!(%error, "the place of a picture could not be removed");
-        }
-    }
 }
 
 #[cfg(test)]

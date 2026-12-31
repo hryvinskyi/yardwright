@@ -9,7 +9,7 @@ use crate::actor::Actor;
 use crate::dependencies::Dependencies;
 use crate::error::AppError;
 use crate::ports::{Clock, EventNotifier, Store};
-use crate::use_cases::common::existing_note;
+use crate::use_cases::lookups::existing_note;
 use crate::work::Work;
 
 /// What a note is to say.

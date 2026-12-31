@@ -16,8 +16,7 @@ use crate::actor::Actor;
 use crate::dependencies::Dependencies;
 use crate::error::AppError;
 use crate::ports::{
-    ChannelRegistry, ChannelSender, Clock, LinkInbox, Outgoing, Store, StoreError, TokenGenerator,
-    TokenHasher,
+    ChannelRegistry, ChannelSender, Clock, LinkInbox, Outgoing, Store, TokenGenerator, TokenHasher,
 };
 use crate::records::{ChannelRecord, ChannelState};
 use crate::token::{TokenHash, confirm_code};
@@ -55,6 +54,8 @@ pub enum ChannelStanding {
         address: ChannelAddress,
         /// When it was confirmed.
         at: OffsetDateTime,
+        /// Whether a link sent there signs a browser in as them.
+        signs_in: bool,
     },
     /// The channel said the address is gone; nothing goes there until it is set again.
     Broken {
@@ -110,9 +111,10 @@ pub struct ConfirmedChannel {
 /// channel was removed, confirmed, ended by wrong codes or broken since; a code that did not go
 /// out does not count.
 ///
-/// A code is entered within [`CONFIRM_FOR`]. One that matches a pending channel decides that
-/// channel alone. One that matches none counts a wrong try on every pending channel of the member
-/// still valid, ends each one left with no try, and answers the fewest tries left.
+/// A code is entered within [`CONFIRM_FOR`], for one kind of channel or for whichever waits for it.
+/// One that matches a pending channel it is entered for decides that channel alone. One that matches
+/// none counts a wrong try on each of them still valid, ends each one left with no try, and answers
+/// the fewest tries left.
 pub struct ManageChannels {
     store: Arc<dyn Store>,
     clock: Arc<dyn Clock>,
@@ -385,13 +387,7 @@ impl ManageChannels {
             .await?;
         work.delete_pending_sends_of(actor.project, actor.member, kind)
             .await?;
-        let project = work
-            .project(actor.project)
-            .await?
-            .ok_or_else(|| StoreError::Corrupt {
-                what: "the project of a member is not stored".to_owned(),
-            })?
-            .slug;
+        let project = work.its_project().await?.slug;
         work.commit_quietly().await?;
         let handed = strategy
             .hand_out(HandOut {
@@ -441,6 +437,29 @@ impl ManageChannels {
     /// [`AppError::ConfirmExhausted`] when that wrong code used a channel's last try;
     /// [`AppError::Store`] when the store fails.
     pub async fn confirm(&self, actor: &Actor, text: &str) -> Result<ConfirmedChannel, AppError> {
+        self.confirm_waiting(actor, None, text).await
+    }
+
+    /// Confirms the caller's pending channel of this kind with the code sent there.
+    ///
+    /// # Errors
+    /// As [`Self::confirm`], of that channel alone.
+    pub async fn confirm_kind(
+        &self,
+        actor: &Actor,
+        kind: ChannelKind,
+        text: &str,
+    ) -> Result<ConfirmedChannel, AppError> {
+        self.confirm_waiting(actor, Some(kind), text).await
+    }
+
+    /// Confirms the pending channel whose code this is, of those of the kind `only` where it names one.
+    async fn confirm_waiting(
+        &self,
+        actor: &Actor,
+        only: Option<ChannelKind>,
+        text: &str,
+    ) -> Result<ConfirmedChannel, AppError> {
         actor.require_person()?;
         let now = self.clock.now();
         let hash = ConfirmCode::parse(text)
@@ -451,6 +470,7 @@ impl ManageChannels {
             .channels_of(actor.project, actor.member)
             .await?
             .into_iter()
+            .filter(|channel| only.is_none_or(|kind| channel.kind == kind))
             .filter_map(Waiting::of)
             .collect();
         if waiting.is_empty() {
@@ -465,6 +485,7 @@ impl ManageChannels {
                 state: ChannelState::Confirmed {
                     address: matched.address.clone(),
                     at: now,
+                    signs_in: false,
                 },
                 ..matched.record.clone()
             };
@@ -554,9 +575,14 @@ fn standing(state: &ChannelState) -> ChannelStanding {
             address: address.clone(),
             expires_at: *expires_at,
         },
-        ChannelState::Confirmed { address, at } => ChannelStanding::Confirmed {
+        ChannelState::Confirmed {
+            address,
+            at,
+            signs_in,
+        } => ChannelStanding::Confirmed {
             address: address.clone(),
             at: *at,
+            signs_in: *signs_in,
         },
         ChannelState::Broken {
             address,

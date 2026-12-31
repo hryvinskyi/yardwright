@@ -40,6 +40,7 @@ mod source_key;
 pub mod token;
 pub mod tracker_token;
 pub mod use_cases;
+pub mod utc_text;
 mod work;
 
 #[cfg(any(test, feature = "fakes"))]
@@ -49,6 +50,7 @@ pub use actor::Actor;
 pub use authority::{AdminAuthority, Operator};
 pub use dependencies::Dependencies;
 pub use error::{
-    AppError, LabelRefused, RunOrderRefused, RunPictureRefused, RunWordsRefused, SavedTextRefused,
-    TrackerRefused, TrackerTokenRefused, WordPictureRefused,
+    AppError, CandidateRefused, LabelRefused, MembershipRefused, ProjectRefused, ProposalRefusal,
+    RunOrderRefused, RunPictureRefused, RunWordsRefused, SavedTextRefused, TrackerRefused,
+    TrackerTokenRefused, WordPictureRefused,
 };

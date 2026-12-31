@@ -12,7 +12,7 @@ use yw_run::RunKey;
 use yw_run::output::OutputStage;
 
 use super::*;
-use crate::environment::Environment;
+use crate::environment::{Environment, Owner};
 use crate::outputs::StageRecords;
 
 /// What every picture here begins with: it is two pixels wide and one high.
@@ -76,8 +76,9 @@ impl Studio {
         };
         let stage = OutputStage::Checking;
         let records = StageRecords::make(here, "records".to_owned(), stage, 1).unwrap();
+        let run = RunKey::parse("r-1").unwrap();
         let place = Place {
-            run: &RunKey::parse("r-1").unwrap(),
+            owner: Owner::run(&run),
             tree: &here.join("tree"),
             records: &records,
         };

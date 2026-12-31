@@ -291,7 +291,7 @@ pub struct Unacked {
 }
 
 /// `GET /v1/inbox`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Inbox {
     /// Newest activity first.
     pub threads: Vec<ThreadSummary>,

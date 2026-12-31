@@ -16,11 +16,22 @@
 
 import { expect, test } from './fixtures.js';
 import { holdBack } from './hold-back.js';
+import { endOrder, listenForRuns, runOn, startRun, takeOrder } from './machine-api.js';
 import { expectSameDocument, markDocument } from './same-document.js';
 import { signIn } from './sign-in.js';
 import {
-  CHECKOUTS, applySettings, attachFile, claimItem, describeItem, endOrder, heartbeatOn, holdItem, importItems, listenForRuns, openSession, reportFootprint, runOn,
-  startReview, startRun, takeOrder, widgetsSettings,
+  CHECKOUTS,
+  applySettings,
+  attachFile,
+  claimItem,
+  describeItem,
+  heartbeatOn,
+  holdItem,
+  importItems,
+  openSession,
+  reportFootprint,
+  startReview,
+  widgetsSettings,
 } from './yw-api.js';
 
 /** @typedef {import('@playwright/test').Page} Page */
@@ -266,10 +277,12 @@ test('a machine that is not signed in to the forge is given an item once it is, 
 
   await listenForRuns(url, token, CHECKOUTS.alice, MAC);
   await form.getByRole('radio', { name: 'My agents' }).check();
-  await form.getByRole('textbox', { name: 'Base branch' }).fill('release..2');
+  await form.getByText('More about its pull request').click();
+  const base = form.getByRole('textbox', { name: 'Base branch' });
+  await base.fill('release..2');
   await form.getByRole('button', { name: 'Claim', exact: true }).click();
-  await expect(form.getByRole('alert')).toBeVisible();
-  await form.getByRole('textbox', { name: 'Base branch' }).fill('release/2');
+  await expect(base).toHaveAccessibleDescription(/is not valid/);
+  await base.fill('release/2');
   await form.getByRole('button', { name: 'Claim', exact: true }).click();
   await expect(form).toHaveCount(0);
   const waiting = await listenForRuns(url, token, CHECKOUTS.alice, MAC);
@@ -334,6 +347,31 @@ test('an item is asked to follow a pipeline its machine names, and one that does
   await expect(form).toHaveCount(0);
   const waiting = await listenForRuns(url, token, CHECKOUTS.alice, MAC, { pipelines });
   expect(waiting.map(({ kind, pipeline }) => ({ kind, pipeline }))).toEqual([{ kind: 'start', pipeline: 'plan' }]);
+});
+
+test('a machine that cannot open pull requests is asked for a run that ends with an answer, by its pipeline', async ({ page, yw }) => {
+  const item = await readyItem(yw);
+  const { url, adminToken: token } = yw;
+  const signedOut = {
+    lacks: ['forge_sign_in'], pipelines: { feature: { fit: 'Tests, then a review' }, research: { fit: 'An answer, and no change' } }, answer_only: ['research'],
+  };
+  await listenForRuns(url, token, CHECKOUTS.alice, MAC, signedOut);
+  await openBoard(page, yw, item);
+  await dialog(page, 'Item widgets#42').getByRole('button', { name: 'Claim it…' }).click();
+  const form = dialog(page, 'Claim widgets#42');
+  await expect(form.getByRole('radio', { name: 'I do' })).toBeChecked();
+  await expect(form.getByText('gh auth login')).toBeVisible();
+  await form.getByRole('radio', { name: 'My agents' }).check();
+  await expect(form.getByRole('radio', { name: new RegExp(`${MAC.host}.*Only a run by a pipeline that ends with an answer can start there`) })).toBeChecked();
+
+  const which = form.getByRole('group', { name: 'Which pipeline' });
+  await expect(which.getByRole('radio', { name: /^feature There gh is not signed in/ })).toBeDisabled();
+  await expect(form.getByText('Choose a pipeline that ends with an answer, or another machine.')).toBeVisible();
+  await which.getByRole('radio', { name: 'research An answer, and no change' }).check();
+  await form.getByRole('button', { name: 'Claim', exact: true }).click();
+  await expect(form).toHaveCount(0);
+  const waiting = await listenForRuns(url, token, CHECKOUTS.alice, MAC, signedOut);
+  expect(waiting.map(({ kind, pipeline }) => ({ kind, pipeline }))).toEqual([{ kind: 'start', pipeline: 'research' }]);
 });
 
 test('an item whose run answered waits in Needs you, and lifting the run’s hold makes it ready for another run', async ({ page, yw }) => {

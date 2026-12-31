@@ -4,13 +4,15 @@
  * run of it did.
  */
 
+import { SendButton } from './connection-view.js';
 import { columnName } from './kanban-columns.js';
 import { useCloseBeside } from './kanban-beside.js';
 import { pressSends } from './kanban-form-sending.js';
 import { ItemBody } from './kanban-item-body.js';
 import { Outside, Priority, Reference } from './kanban-parts.js';
-import { SessionView } from './kanban-session.js';
+import { RunPartView } from './kanban-session.js';
 import { h, useLayoutEffect, useRef, useState } from './preact.js';
+import { tr } from './translate.js';
 
 /** @typedef {import('./kanban-parts.js').Children} Children */
 /** @typedef {import('./kanban-item.js').Item} Item */
@@ -18,8 +20,8 @@ import { h, useLayoutEffect, useRef, useState } from './preact.js';
 /**
  * @typedef {object} WindowProps
  * @property {import('./kanban-store.js').Kanban} kanban
- * @property {import('./kanban-store.js').KanbanState} state
- * @property {import('./kanban-store.js').Opened} opened
+ * @property {import('./kanban-state.js').KanbanState} state
+ * @property {import('./kanban-state.js').Opened} opened
  * @property {import('./kanban-menu.js').MenuActions} actions
  * @property {import('./kanban-session.js').Desk} desk
  * @property {import('./kanban-card-parts.js').OpenMenu | null} menu
@@ -32,24 +34,24 @@ import { h, useLayoutEffect, useRef, useState } from './preact.js';
  * Whether the person follows the item, and the press that changes it.
  * @param {{ kanban: import('./kanban-store.js').Kanban, item: Item }} props
  */
-const Follow = ({ kanban, item: { id, ticket, following } }) => h('button', {
+const Follow = ({ kanban, item: { id, ticket, following } }) => h(SendButton, {
   type: 'button',
   class: 'mini',
-  title: following ? 'What others do to it is in your News. Press to follow it no longer.' : 'See in your News what others do to it.',
+  title: following ? tr('What others do to it is in your News. Press to follow it no longer.') : tr('See in your News what others do to it.'),
   ...pressSends({ kanban, ask: following ? 'unfollow' : 'follow', subject: { id, label: ticket.label } }),
-}, following ? 'Following' : 'Follow');
+}, following ? tr('Following') : tr('Follow'));
 
 /** What the window says when it has no item to show. */
 const NOTHING = Object.freeze({
-  reading: (/** @type {number} */ id) => h('p', { class: 'dim' }, `Reading #${id}…`),
+  reading: (/** @type {number} */ id) => h('p', { class: 'dim' }, tr('Reading #{id}…', { id })),
   shown: () => null,
   missing: (/** @type {number} */ id) => [
-    h('h2', { tabIndex: -1 }, `There is no item #${id} here`),
-    h('p', {}, 'It may belong to another project, or it was never created.'),
+    h('h2', { tabIndex: -1 }, tr('There is no item #{id} here', { id })),
+    h('p', {}, tr('It may belong to another project, or it was never created.')),
   ],
   failed: (/** @type {number} */ id) => [
-    h('h2', { tabIndex: -1 }, `#${id} could not be read`),
-    h('p', {}, 'The server did not answer. Close the window and open it again.'),
+    h('h2', { tabIndex: -1 }, tr('#{id} could not be read', { id })),
+    h('p', {}, tr('The server did not answer. Close the window and open it again.')),
   ],
 });
 
@@ -62,7 +64,7 @@ const NOTHING = Object.freeze({
 export function ItemWindow(props) {
   const { kanban, state, opened, clock, now, notice } = props;
   const box = useRef(/** @type {HTMLDialogElement | null} */ (null));
-  const { item, id, session } = opened;
+  const { item, id, part } = opened;
   const card = kanban.card(id);
   const beside = useCloseBeside(kanban.close);
 
@@ -81,14 +83,20 @@ export function ItemWindow(props) {
     if (!reading) {
       box.current?.querySelector('h2')?.focus();
     }
-  }, [isOpen, id, session?.run, session?.helper, reading, empty]);
+  }, [isOpen, id, part?.run, part?.helper, reading, empty]);
+  // A link that leads to another session can go with what it stood in.
+  useLayoutEffect(() => {
+    if (document.activeElement === document.body) {
+      box.current?.querySelector('h2')?.focus();
+    }
+  }, [part?.session]);
 
   return h(
     'dialog',
     {
       ref: box,
-      class: `sheet${session === null ? '' : ' sheet--session'}`,
-      'aria-label': item === null ? `Item #${id}` : `Item ${item.ticket.label}`,
+      class: `sheet${part === null ? '' : ' sheet--session'}`,
+      'aria-label': item === null ? tr('Item #{id}', { id }) : tr('Item {label}', { label: item.ticket.label }),
       onCancel: (/** @type {Event} */ event) => {
         event.preventDefault();
         kanban.close();
@@ -108,15 +116,15 @@ export function ItemWindow(props) {
         'span',
         { class: 'r' },
         item === null || state.board?.writable !== true ? null : h(Follow, { kanban, item }),
-        h('button', { type: 'button', class: 'mini', onClick: () => props.actions.copyLink(id, session) }, 'Copy link'),
-        h('button', { type: 'button', class: 'x', 'aria-label': 'Close', onClick: kanban.close }, '×'),
+        h('button', { type: 'button', class: 'mini', onClick: () => props.actions.copyLink(id, part) }, tr('Copy link')),
+        h('button', { type: 'button', class: 'x', 'aria-label': tr('Close'), onClick: kanban.close }, '×'),
       ),
     ),
     !isOpen ? null : item === null
       ? h('div', { class: 'notice-page' }, NOTHING[opened.status](id))
-      : session === null
+      : part === null
         ? h(ItemBody, { ...props, key: id, item, card })
-        : h(SessionView, { key: `${id} ${session.run}`, kanban, state, item, session, desk: props.desk, clock, now }),
+        : h(RunPartView, { key: `${id} ${part.run}`, kanban, state, item, part, desk: props.desk, clock, now }),
     notice,
     state.said === '' ? null : h('div', { class: 'toast-region', role: 'status' }, state.said),
   );

@@ -32,6 +32,7 @@ use crate::hosts;
 mod at_work;
 mod changing;
 mod commands;
+mod first;
 mod made;
 #[cfg(test)]
 mod models_tests;
@@ -39,9 +40,11 @@ mod pool;
 mod tools;
 mod turn;
 
-pub(super) use at_work::{AtWork, OpenRuns};
+pub(super) use at_work::{AtWork, OpenRuns, held, is_of};
 pub(super) use changing::Told;
+pub(in crate::commands) use changing::{COMPARES, price_for};
 use changing::{Unchanged, Unwritten, not_written};
+pub(in crate::commands) use first::{NotPut, Place, Surveyed};
 use made::Made;
 pub(super) use pool::{Beside, Lender, PoolAsk, PoolDone, ServerSays, is_ready, unusable};
 pub(super) use turn::SettingsTurn;

@@ -4,26 +4,28 @@
 use std::collections::BTreeSet;
 use std::fs;
 use std::io::{self, Write as _};
+use std::iter;
 use std::path::Path;
 use std::process::{Command, Output, Stdio};
 use std::thread;
 
 use yw_domain::commit::CommitSha;
 use yw_domain::run::copied::{CopiedPath, CopiedPaths};
-use yw_run::Workplace;
+use yw_run::{StartCommit, Workplace};
 
 use super::brought_in::named;
 use super::copied::shown;
 use super::elsewhere::held_by;
+use super::git::{answered, git, git_command, is_set, run};
 use super::placed::UNFINISHED;
-use super::{TreeError, Trees, answered, git, git_command, is_set, run};
+use super::{TreeError, Trees};
 
 impl Trees {
     /// Has the trees keep what `paths` name out of every commit: files that [`Self::copy_into`] puts
     /// into them.
     #[must_use]
     pub fn with_copied(mut self, paths: CopiedPaths) -> Self {
-        self.copied = paths;
+        self.copied = paths.iter().cloned().collect();
         self
     }
 
@@ -79,9 +81,9 @@ impl Trees {
         })
     }
 
-    /// Proves that none of the commits a push of `head` sends beside the base adds or changes what was
-    /// copied into the tree, or puts what a copied file holds into another one. One that another commit
-    /// undoes goes to the remote all the same.
+    /// Proves that none of the commits that a push of `head` sends and others do not have adds or changes
+    /// what was copied into the tree, or puts what a copied file holds into another one. One that another
+    /// commit undoes goes to the remote all the same.
     ///
     /// # Errors
     /// [`TreeError::Committed`] naming the first of them, or git cannot say.
@@ -107,8 +109,10 @@ impl Trees {
         if copies.is_empty() {
             return Ok(());
         }
-        // Whoever has the base has what it holds.
-        let known = held_by(&place.tree, place.base.as_str())?;
+        let mut known = BTreeSet::new();
+        for others in others_have(place) {
+            known.extend(held_by(&place.tree, others.as_str())?);
+        }
         match copies.into_iter().find(|put| !known.contains(&put.id)) {
             Some(copy) => Err(copy.committed()),
             None => Ok(()),
@@ -185,7 +189,7 @@ impl Trees {
             ":(literal)"
         };
         let mut places = vec![format!(":(glob)**/{UNFINISHED}")];
-        for path in self.copied.iter() {
+        for path in &self.copied {
             places.push(format!("{as_it_is}{path}"));
             if let Some(spelled) = spelled_in(tree, path) {
                 places.push(format!(":(literal){spelled}"));
@@ -267,17 +271,35 @@ impl Put {
 
 /// Git in `tree` for what a push sends: the commits themselves, and not what stands in for them on this
 /// machine.
-fn as_sent(tree: &Path) -> Command {
+pub(super) fn as_sent(tree: &Path) -> Command {
     let mut git = git_command(tree);
     git.env("GIT_NO_REPLACE_OBJECTS", "1");
     git
 }
 
-/// The commits that a push of `head` sends beside the base, one in a line.
+/// The commits that others have with all that is below them, as far as the work at `place` is concerned: its
+/// base, and what they have of the commit it began from.
+fn others_have(place: &Workplace) -> impl Iterator<Item = &CommitSha> {
+    let from = place.from.as_ref().and_then(StartCommit::shown);
+    iter::once(&place.base).chain(from)
+}
+
+/// What has git list the commits that the run answers for among those that `head` holds: all that others do
+/// not have. The end of a branch that another run left here is among them, for nobody may have looked at it.
+pub(super) fn own_commits<'a>(
+    place: &'a Workplace,
+    head: &'a CommitSha,
+) -> impl Iterator<Item = &'a str> {
+    [head.as_str(), "--not"]
+        .into_iter()
+        .chain(others_have(place).map(CommitSha::as_str))
+}
+
+/// The commits that a push of `head` sends and the run answers for, one in a line.
 fn sent(place: &Workplace, head: &CommitSha) -> Result<Vec<u8>, TreeError> {
     let listed = as_sent(&place.tree)
-        .args(["rev-list", "--reverse", head.as_str(), "--not"])
-        .arg(place.base.as_str())
+        .args(["rev-list", "--reverse"])
+        .args(own_commits(place, head))
         .stdin(Stdio::null())
         .output()?;
     answered("rev-list", listed)
@@ -324,10 +346,15 @@ pub(super) fn listed(
     command: &str,
     arguments: &[&str],
 ) -> Result<Vec<Vec<u8>>, TreeError> {
-    let files = answered(command, run(tree, arguments)?)?;
-    let files = files.split(|byte| *byte == 0);
-    Ok(files
-        .filter(|file| !file.is_empty())
+    entries(command, run(tree, arguments)?)
+}
+
+/// What git `printed` for its `command`, entry by entry: a zero byte ends each.
+pub(super) fn entries(command: &str, printed: Output) -> Result<Vec<Vec<u8>>, TreeError> {
+    let printed = answered(command, printed)?;
+    let entries = printed.split(|byte| *byte == 0);
+    Ok(entries
+        .filter(|entry| !entry.is_empty())
         .map(<[u8]>::to_vec)
         .collect())
 }

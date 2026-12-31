@@ -1,0 +1,5 @@
+{% extends "shell.html" %}
+{% block title %}{{ guide.title }}{% endblock %}
+{% block list %}<div class="bar-top"><h1 tabindex="-1">{{ guide.title }}</h1></div>
+<div class="help"><article class="doc">{% if is_missing %}<p class="hint" role="status">{{ tr!("The help has no page at this address. This is what it tells of.") }}</p>{% endif %}{{ guide.body|safe }}</article>
+{% if !beside.is_empty() %}<nav class="help__pages" aria-label="{{ tr!("Pages of the help") }}"><a href="{{ crate::ui::screen::Screen::Help.path() }}">{{ tr!("All of the help") }}</a>{% for link in beside %}<a href="{{ link.href }}"{% if link.is_current %} aria-current="page"{% endif %}>{{ link.title }}</a>{% endfor %}</nav>{% endif %}</div>{% endblock %}

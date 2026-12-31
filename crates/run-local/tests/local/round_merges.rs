@@ -27,6 +27,8 @@ fn taken_up(mut progress: Progress, brings: Bringing) -> Progress {
         place: progress.run.workplace().unwrap().clone(),
         said: None,
         brings: Some(brings),
+        goes_back: None,
+        as_it_is: None,
     };
     progress.run = progress
         .run
@@ -107,10 +109,11 @@ fn a_check_after_which_git_would_take_a_copied_file_ends_the_work_as_the_work_it
         factory.bench.trees = trees.with_copied(paths(&["local.toml"]));
         let ignored = factory.bench.checkout.join(".git/info/exclude");
         fs::write(&ignored, "local.toml\n").unwrap();
-        factory.settings.checks = vec![CheckCommand {
+        let tests = CheckCommand {
             name: "tests".to_owned(),
             command: format!(": > '{}'{changes}", ignored.display()),
-        }];
+        };
+        factory.settings.checks = vec![tests.into()];
         let ended = factory.work();
         let why = match ended.run.state() {
             State::Failed(Failure::Broken(why)) if changes.is_empty() => why,

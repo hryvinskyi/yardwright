@@ -11,19 +11,32 @@ use yw_client::api::{ItemFile, OwnedClaim};
 use yw_domain::commit::CommitSha;
 use yw_domain::ids::{HoldId, ItemId, SessionId};
 use yw_domain::item::ExternalRef;
+use yw_domain::radar::BranchName;
 use yw_domain::review::PrRef;
 use yw_domain::run::RunState;
+use yw_domain::run::agents::ProfileName;
+use yw_domain::run::start_point::NewBranchName;
 use yw_domain::run::story::PublishedStory;
-use yw_run::{
-    PublicationAttempt, PublicationPhase, PublicationTarget, State, StepAnswer, Workplace,
-};
-use yw_run_local::{Progress, RunSettings, StageEvent, StageMetric, StageResult};
+use yw_run::{PublicationAttempt, PublicationTarget, State, StepAnswer, Workplace};
+use yw_run_local::{ExtensionPin, Progress, RunSettings, StageEvent, StageMetric, StageResult};
 
 use crate::commands::run::lease::Lease;
 
+#[path = "beginning.rs"]
+mod beginning;
+pub use beginning::{AgreedCode, Beginning, ClaimStands, PullThen, RunThen, TakenOn};
+#[path = "ci_record.rs"]
+mod ci_record;
+pub use ci_record::{CiOutcome, CiRecord};
+#[path = "look.rs"]
+mod look;
+pub use look::Look;
 #[path = "pending.rs"]
 mod pending;
 pub(in crate::commands::run) use pending::{PendingCode, PendingNotice, PublicationPending};
+#[path = "went_apart.rs"]
+mod went_apart;
+pub use went_apart::{NewBase, SeenApart};
 
 /// A run, and what its work needs from the item and the checkout.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -39,11 +52,31 @@ pub struct Record {
     pub checkout: PathBuf,
     /// The areas its claim declares.
     pub areas: Vec<String>,
+    /// Where it was asked to begin; none for a run from its base.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub beginning: Option<Beginning>,
+    /// The code of a fork in its base that its person agreed to beside what the place it begins from tells of.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agreed_fork_code: Option<AgreedCode>,
+    /// The name its person chose for its branch; none for the name yw gives.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch: Option<NewBranchName>,
+    /// The profile its person chose; none where they chose none, and in a journal that does not say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub profile: Option<ProfileName>,
     /// The run.
     pub progress: Progress,
     /// The tree successfully created before the run received its claim.
     #[serde(default)]
     pub preparing_tree: Option<Workplace>,
+    /// When the run was last seen to have the branch of its name; none before that, and in a journal that does
+    /// not say.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        with = "time::serde::rfc3339::option"
+    )]
+    pub named_at: Option<OffsetDateTime>,
     /// The original registered pool slot, retained while waiting for an answer.
     #[serde(default)]
     pub lease: Option<Lease>,
@@ -78,7 +111,7 @@ pub struct Record {
     /// a person lifts it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub answered_hold: Option<HoldId>,
-    /// A remote answer saved before resuming the run or lifting its question hold.
+    /// An answer that the run has yet to go on with, saved before the hold of its question is lifted.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub remote_answer: Option<RemoteAnswer>,
     /// The related items' existing claims, in order of selection.
@@ -87,6 +120,9 @@ pub struct Record {
     /// The original claim on the primary item, after claiming.
     #[serde(default)]
     pub primary: Option<LinkedClaim>,
+    /// The claim of its member that the run asked for; none when it claimed the item itself.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub taken_on: Option<TakenOn>,
     /// The run's session, recorded before requesting a claim.
     #[serde(default)]
     pub claim_session: Option<SessionId>,
@@ -99,6 +135,9 @@ pub struct Record {
     /// The normalized repository and base selected before the run began work.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub destination: Option<Destination>,
+    /// The name of the branch that the run is based on, where its work goes nowhere from its checkout.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base_here: Option<String>,
     /// The last durable mutation boundary and immutable checked target.
     #[serde(default)]
     pub publication: Option<PublicationAttempt>,
@@ -109,10 +148,22 @@ pub struct Record {
     /// forge's merge of the published one and the base.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shown: Option<CommitSha>,
+    /// The review that its person asked for, until the pull request is given back to them after it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub look: Option<Look>,
     /// What the run left on its branch when its work on the open pull request ended before it was
     /// published, until it is.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kept: Option<KeptWork>,
+    /// The commit that the run left on its branch at the remote, where it is over and no pull request shows it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub left: Option<LeftAtRemote>,
+    /// The other base that the pull request gets once its work was accepted with it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub new_base: Option<NewBase>,
+    /// What the pull request was last seen to show that the run did not do.
+    #[serde(default, skip_serializing_if = "SeenApart::is_none")]
+    pub apart: SeenApart,
     /// The earlier publications whose text the pull request can still have.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub text_of: Vec<PublicationTarget>,
@@ -125,6 +176,10 @@ pub struct Record {
     /// Claims that have been settled after merge or closure.
     #[serde(default)]
     pub settled: BTreeSet<ItemId>,
+    /// Whether the run is known to have opened the pull request it works in, whoever put commits there since.
+    /// A record that does not say tells it by the phase of its publication.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub opened_pull: bool,
     /// Whether a confirmed creation's optional label was added.
     #[serde(default)]
     pub labeled: bool,
@@ -143,12 +198,38 @@ pub struct Record {
     /// Whether a terminal run still has a standalone tree to save or remove.
     #[serde(default)]
     pub cleanup_pending: bool,
+    /// How far the deletion of the branch that the run made came, once its work was deleted. A later run can
+    /// have that name then. None says only that yw did not delete the branch: its person can have done it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch_deletion: Option<BranchDeletion>,
+}
+
+/// How far the deletion of a run's branch came.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BranchDeletion {
+    /// The branch was about to go. Whether it went is not known.
+    Begun {
+        /// The commit it stood at.
+        at: CommitSha,
+    },
+    /// The branch is gone.
+    Done,
 }
 
 impl Record {
     /// The item the run is an attempt at.
     pub const fn item(&self) -> ItemId {
         self.progress.run.item()
+    }
+
+    /// The answer to what the run asks now, where it has one and has yet to go on with it.
+    pub fn saved_answer(&self) -> Option<&RemoteAnswer> {
+        let run = &self.progress.run;
+        let asks = matches!(run.state(), State::WaitingForAnswer(_));
+        self.remote_answer
+            .as_ref()
+            .filter(|answer| asks && answer.turn == run.asked())
     }
 
     /// The story of the work the run's pull request holds: that of the latest publication, or of the
@@ -163,17 +244,51 @@ impl Record {
         })
     }
 
-    /// The latest publication that reached a pull request, and which one.
-    fn published(&self) -> Option<(&PublicationTarget, &PrRef)> {
-        [&self.publication, &self.standing]
-            .into_iter()
-            .flatten()
-            .find_map(|attempt| match &attempt.phase {
-                PublicationPhase::Found { pull, .. } => Some((&attempt.target, pull)),
-                PublicationPhase::Push
-                | PublicationPhase::Create
-                | PublicationPhase::RetryCreate => None,
-            })
+    /// The latest publication of the run that reached a pull request, and which one. Where the run goes on
+    /// there from a commit of others since, that is the one below this commit.
+    pub fn published(&self) -> Option<(&PublicationTarget, &PrRef)> {
+        let attempts = || [&self.publication, &self.standing].into_iter().flatten();
+        let latest =
+            attempts().find_map(|attempt| Some((&attempt.target, attempt.published_in()?)));
+        latest.or_else(|| {
+            let pull = attempts().find_map(|attempt| attempt.shown_in())?;
+            Some((self.text_of.last()?, pull))
+        })
+    }
+
+    /// The commit of its pull request that others put theirs on top of: what the run published last, or where
+    /// it began there.
+    pub fn its_last_work(&self) -> Option<&CommitSha> {
+        let published = self.published().map(|(target, _)| &target.head);
+        published.or_else(|| Some(&self.begins_in()?.asked.head))
+    }
+
+    /// The pull request in which the run's branch waits for its person, and what that was last given or
+    /// began with.
+    pub fn in_a_pull(&self) -> Option<(&PublicationTarget, &PrRef)> {
+        let attempt = self.publication.as_ref()?;
+        Some((&attempt.target, attempt.shown_in()?))
+    }
+
+    /// The pull request that shows the branch of the run, whoever opened that one and whether the run is over
+    /// or not; none until it is known.
+    pub fn shown_in(&self) -> Option<&PrRef> {
+        let mut attempts = [&self.publication, &self.standing].into_iter().flatten();
+        let shown = attempts.find_map(PublicationAttempt::shown_in);
+        shown.or_else(|| self.progress.run.published())
+    }
+
+    /// The pull request that the run is in or is to begin in; none once it is over.
+    pub fn works_in(&self) -> Option<&PrRef> {
+        let begins_in = || self.begins_in().map(|then| &then.asked.pr);
+        let pull = self.progress.run.published().or_else(begins_in);
+        pull.filter(|_| !self.known_state().is_over())
+    }
+
+    /// Whether the run is known to have opened that pull request.
+    pub fn opened_its_pull(&self) -> bool {
+        let attempt = self.publication.as_ref();
+        self.opened_pull || attempt.is_some_and(PublicationAttempt::opened_it)
     }
 
     /// Whether the work of the run is on a pull request.
@@ -190,7 +305,24 @@ impl Record {
     /// The latest answer that a person reads, while it is not known to stand on the item.
     pub fn unnoted_answer(&self) -> Option<&StepAnswer> {
         let answer = self.progress.run.step_answers().last()?;
-        (self.noted_answer != Some(answer.number)).then_some(answer)
+        let is_newer = self.noted_answer.is_none_or(|noted| answer.number > noted);
+        is_newer.then_some(answer)
+    }
+
+    /// Where the run works or worked, or is about to work.
+    pub fn place(&self) -> Option<&Workplace> {
+        let place = self.progress.run.workplace();
+        place.or(self.preparing_tree.as_ref())
+    }
+
+    /// Whether the branch at the name that the run gave its own, which stands `at` this commit now, can be the
+    /// run's still by what is written down of its deletion. Somebody else can have deleted that one.
+    pub fn has_its_branch(&self, at: &CommitSha) -> bool {
+        match &self.branch_deletion {
+            None => true,
+            Some(BranchDeletion::Begun { at: then }) => at == then,
+            Some(BranchDeletion::Done) => false,
+        }
     }
 
     /// Whether the run answered and its item is still to be handed to its person: the answer on it, a
@@ -237,6 +369,15 @@ impl Record {
     }
 }
 
+/// Work of a run that is over, on its branch at the remote.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LeftAtRemote {
+    /// The branch.
+    pub branch: BranchName,
+    /// The commit it was seen at.
+    pub commit: CommitSha,
+}
+
 /// Work of a run that its open pull request does not show.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct KeptWork {
@@ -260,65 +401,6 @@ impl KeptWork {
     }
 }
 
-/// The wait for the forge's checks on one published commit.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct CiRecord {
-    /// The commit the run published.
-    pub head: CommitSha,
-    /// The commit the forge made of the published one and the base, which the checks judge since.
-    #[serde(default)]
-    pub with_base: Option<CommitSha>,
-    /// Whether the forge was asked for that merge. It can make it at any time from then on.
-    #[serde(default)]
-    pub base_asked: bool,
-    /// How the last wait ended; none while one goes on.
-    pub outcome: Option<CiOutcome>,
-    /// How many times refused or cancelled jobs were started again on this commit.
-    pub reruns: u32,
-    /// The jobs that were, so their old answer no longer counts.
-    pub restarted: BTreeSet<u64>,
-    /// Whether the repository's comment for this commit is on the pull request.
-    pub commented: bool,
-}
-
-impl CiRecord {
-    pub fn of(head: CommitSha) -> Self {
-        Self {
-            head,
-            with_base: None,
-            base_asked: false,
-            outcome: None,
-            reruns: 0,
-            restarted: BTreeSet::new(),
-            commented: false,
-        }
-    }
-
-    /// Follows the checks of `head`, which holds the published commit and the base, from here on.
-    pub fn go_on_with(&mut self, head: CommitSha) {
-        *self = Self {
-            with_base: Some(head),
-            ..Self::of(self.head.clone())
-        };
-    }
-}
-
-/// How a wait for the forge's checks ended.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum CiOutcome {
-    /// Every check accepted the commit.
-    Accepted,
-    /// One refused it.
-    Refused,
-    /// One ended without judging it.
-    Interrupted,
-    /// They did not all answer in time.
-    TimedOut,
-    /// The branch is at a commit the run did not publish.
-    OtherCommit,
-}
-
 /// The forge destination retained across rebases and retries.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Destination {
@@ -337,6 +419,15 @@ impl Destination {
     pub fn matches(&self, repository: &str, base: &str) -> bool {
         self.repository == repository && self.base == base
     }
+}
+
+/// The branch that a run is based on.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BaseBranch {
+    /// The repository that has it; none where nobody knows which one that is.
+    pub repository: Option<String>,
+    /// Its name.
+    pub name: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -371,15 +462,19 @@ pub struct Policy {
     /// Opaque identities of the isolated profiles used by the selected programs.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub isolations: BTreeMap<String, String>,
+    /// The programs plugged in that judge the work.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub extensions: Vec<ExtensionPin>,
 }
 
 #[cfg(test)]
 pub(in crate::commands::run) mod tests {
     use serde_json::json;
     use yw_domain::run::story::Story;
+    use yw_run::{PublicationPhase, Run, Spent, Step};
 
     use super::*;
-    use crate::commands::run::sample::record;
+    use crate::commands::run::sample::{place, record};
 
     /// An attempt to publish the change made because of `why`, which got as far as `phase`.
     pub fn attempt(why: &str, phase: PublicationPhase) -> PublicationAttempt {
@@ -425,6 +520,31 @@ pub(in crate::commands::run) mod tests {
             let story = record.published_story();
             let told = story.as_ref().and_then(|story| story.story.why());
             assert_eq!(told, why, "{:?}", record.publication);
+        }
+    }
+
+    #[test]
+    fn an_answer_is_put_on_the_item_only_when_it_is_newer_than_the_one_that_stands_there() {
+        let mut answered = record(vec![], true);
+        let run = &answered.progress.run;
+        let steps = json!([
+            {"name": "look", "does": "answer", "instructions": "Say it."},
+            {"name": "agreed", "does": "approval"},
+        ]);
+        let pipeline = json!({"name": "research", "title": "Answers", "steps": steps});
+        let said = Step::Explained {
+            text: "Each line is rounded by itself.".to_owned(),
+            said: None,
+        };
+        answered.progress.run = [Step::Prepared(place()), said].into_iter().fold(
+            Run::new(run.key().clone(), run.item(), run.limits())
+                .following(serde_json::from_value(pipeline).unwrap()),
+            |run, step| run.after(step, Spent::default()).unwrap(),
+        );
+        // The second one is an answer that the run went back from.
+        for (noted, is_due) in [(None, true), (Some(1), false), (Some(2), false)] {
+            answered.noted_answer = noted;
+            assert_eq!(answered.unnoted_answer().is_some(), is_due, "{noted:?}");
         }
     }
 }

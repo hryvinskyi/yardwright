@@ -4,15 +4,17 @@ use std::fmt::Write as _;
 
 use serde::Serialize;
 
+use yw_domain::run::drift::PullDrift;
 use yw_domain::run::pipeline::PipelinePlace;
-use yw_run::{Run, State};
+use yw_run::{Decision, LookedOver, Run, State};
 use yw_run_local::{StageMetric, StageResult};
 
 use super::super::journal::envelope::{CONTRACT, NEWER_YW_NEEDED, NewerRun};
 use super::super::journal::record::{PendingCode, PendingNotice, PublicationPending, Record};
-use super::super::wording::{failed, unfinished};
-use super::ci;
+use super::super::wording::{failed, left, looked_over, unfinished};
+use super::handoff::due_text;
 use super::tree::keep_worktree;
+use super::{ci_told, told_apart};
 
 #[derive(Serialize)]
 #[serde(untagged)]
@@ -36,10 +38,40 @@ pub(super) struct Summary<'a> {
     publication_http_status: Option<u16>,
     publication_retry_after_seconds: Option<u64>,
     publication_pending_detail: Option<PendingNotice>,
-    ci: Option<ci::Followed<'a>>,
+    ci: Option<ci_told::Followed<'a>>,
     stages: &'a [StageMetric],
     #[serde(skip_serializing_if = "Option::is_none")]
     pipeline: Option<PipelinePlace>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    review_on_request: Option<OnRequest>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    drift: Option<PullDrift>,
+}
+
+/// How the last review ended that the person of the run asked for.
+#[derive(Serialize)]
+struct OnRequest {
+    ended: Reason,
+    /// How many things the reviewer found, when it judged the work.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    findings: Option<usize>,
+}
+
+impl OnRequest {
+    fn of(ended: &LookedOver) -> Self {
+        let (ended, findings) = match ended {
+            LookedOver::Judged(review) => {
+                let decision = match review.decision() {
+                    Decision::Approve => "approve",
+                    Decision::Revise => "revise",
+                };
+                (Reason::State(decision), Some(review.findings().len()))
+            }
+            LookedOver::Failed(failure) => (Reason::Failure(StageResult::failure(failure)), None),
+            LookedOver::Stopped => (Reason::Failure(StageResult::Stopped), None),
+        };
+        Self { ended, findings }
+    }
 }
 
 /// What `yw run status` says to a program of a run that a newer yw wrote down.
@@ -114,15 +146,17 @@ pub(super) fn summary(record: &Record) -> Summary<'_> {
         publication_http_status: pending.and_then(|notice| notice.http_status),
         publication_retry_after_seconds: pending.and_then(|notice| notice.retry_after_seconds),
         publication_pending_detail: pending,
-        ci: ci::state(record),
+        ci: ci_told::state(record),
         stages: &record.stages,
         pipeline: run.place_in_pipeline(),
+        review_on_request: run.looked_over().map(OnRequest::of),
+        drift: record.drift(),
     }
 }
 
 /// One line for the run: its key, its item, where it stands, what it took.
 pub(super) fn line(record: &Record) -> String {
-    line_with(record, advice(record))
+    line_with(record, &advice(record))
 }
 
 /// The same of a run that may be `driven`: the process at it does by itself what is left to do.
@@ -135,13 +169,19 @@ pub(super) fn standing_line(record: &Record, is_driven: bool) -> String {
 }
 
 /// What there is to do about a run that no process is at and that has something left to do.
-fn advice(record: &Record) -> &'static str {
+fn advice(record: &Record) -> String {
     match record.progress.run.state() {
+        State::WaitingForAnswer(_) if record.saved_answer().is_some() => {
+            ", resume to go on with it"
+        }
         State::WaitingForAnswer(_) if !record.told => ", resume to put it there",
         State::Answered if record.hands_over() => ", resume to finish",
         State::WaitingForPerson(_) => {
-            let text_is_due = !record.text_of.is_empty();
-            ci::advice(record)
+            if let Some(apart) = told_apart::advice(record) {
+                return apart;
+            }
+            let text_is_due = due_text(record).is_some();
+            ci_told::advice(record)
                 .or_else(|| text_is_due.then_some(", resume to renew its text"))
                 .unwrap_or_default()
         }
@@ -151,6 +191,7 @@ fn advice(record: &Record) -> &'static str {
         | State::Reviewing
         | State::Publishing
         | State::Rechecking
+        | State::LookingOver
         | State::WaitingForAnswer(_)
         | State::WaitingForCi(_)
         | State::Merged(_)
@@ -159,6 +200,7 @@ fn advice(record: &Record) -> &'static str {
         | State::Failed(_)
         | State::Stopped => "",
     }
+    .to_owned()
 }
 
 fn line_with(record: &Record, advice: &str) -> String {
@@ -257,12 +299,12 @@ pub(in crate::commands::run) fn describe(record: &Record) -> String {
             format!("waits for the checks on {pull_request}")
         }
         State::WaitingForPerson(pull_request) => format!(
-            "waits for you on {pull_request}{}{}{}",
-            ci::describe(record),
-            if record.text_of.is_empty() {
-                ""
-            } else {
+            "waits for you on {pull_request}{}{}{}{}",
+            ci_told::describe(record),
+            if due_text(record).is_some() {
                 "; its text still tells of an earlier commit"
+            } else {
+                ""
             },
             record
                 .progress
@@ -272,7 +314,18 @@ pub(in crate::commands::run) fn describe(record: &Record) -> String {
                     "; its work {}",
                     unfinished(why, record)
                 )),
+            record
+                .progress
+                .run
+                .looked_over()
+                .map_or_else(String::new, |ended| format!(
+                    "; the review you asked for {}",
+                    looked_over(ended, record.safe_diagnostics)
+                )),
         ),
+        State::WaitingForAnswer(_) if record.saved_answer().is_some() => {
+            format!("has your answer and has yet to go on with it{step}")
+        }
         State::WaitingForAnswer(_) if !record.told => {
             format!("has something to ask you that is not known to be on its item{step}")
         }
@@ -282,26 +335,38 @@ pub(in crate::commands::run) fn describe(record: &Record) -> String {
         },
         State::Merged(pull_request) => format!("merged as {pull_request}"),
         State::Rejected(pull_request) => format!("{pull_request} was closed without a merge"),
-        State::Failed(failure) => failed(failure, record.safe_diagnostics),
+        State::Failed(failure) => failed(failure, record.safe_diagnostics) + &left_there(record),
         State::Answered if record.hands_over() => {
             "answered; its item is not handed over to you yet".to_owned()
         }
         State::Answered => "answered in a note on its item, without a pull request".to_owned(),
-        other @ (State::Preparing
+        state @ (State::Preparing
         | State::Implementing(_)
         | State::Checking
         | State::Reviewing
         | State::Publishing
         | State::Rechecking
+        | State::LookingOver
         | State::Stopped) => {
-            let state = other.name().replace('_', " ") + &step;
+            let state = if record.progress.run.review_request().is_none() {
+                state.name().replace('_', " ") + &step
+            } else if matches!(state, State::Preparing) {
+                "has its tree made ready for the review you asked for".to_owned()
+            } else {
+                "has a reviewer look at its work, as you asked".to_owned()
+            };
             match record.progress.run.held_up() {
                 Some(why) if record.safe_diagnostics => format!("{state}, held up: {why}"),
                 Some(_) => format!("{state}, held up: see its private records"),
-                None => state,
+                None => state + &left_there(record),
             }
         }
     }
+}
+
+/// What the run left at the remote, as the end of a line about it.
+fn left_there(record: &Record) -> String {
+    left(record).map_or_else(String::new, |left| format!("; {left}"))
 }
 
 /// That the run stands where nothing goes on from, for whoever asks more of it.
@@ -315,6 +380,7 @@ pub(super) fn at_rest(record: &Record) -> String {
         | State::Reviewing
         | State::Publishing
         | State::Rechecking
+        | State::LookingOver
         | State::WaitingForAnswer(_)
         | State::WaitingForCi(_)
         | State::WaitingForPerson(_)

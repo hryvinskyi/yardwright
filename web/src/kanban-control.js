@@ -5,7 +5,9 @@
  * that stands, and what a machine says of a run. Pure: nothing here reads or draws.
  */
 
+import { askedWith } from './kanban-began.js';
 import { count, flag, id, list, nullable, oneOf, record, text } from './shape.js';
+import { tr } from './translate.js';
 
 /** @typedef {import('./kanban-cards.js').Card} Card */
 /** @typedef {import('./kanban-cards.js').RunTag} RunTag */
@@ -26,8 +28,8 @@ import { count, flag, id, list, nullable, oneOf, record, text } from './shape.js
 
 /**
  * An order of steps a run can be asked to follow, by its name: with its title, or, while no run can
- * follow it, with why.
- * @typedef {{ name: string, title: string, why: null } | { name: string, title: null, why: string }} Pipeline
+ * follow it, with why. A run by one that is `answerOnly` ends with an answer and opens no pull request.
+ * @typedef {{ name: string, title: string, why: null, answerOnly: boolean } | { name: string, title: null, why: string, answerOnly: boolean }} Pipeline
  */
 
 /**
@@ -39,7 +41,8 @@ import { count, flag, id, list, nullable, oneOf, record, text } from './shape.js
  * @property {string} repository
  * @property {number} room how many more runs it takes now
  * @property {readonly string[]} resting the runs of that machine that no process carries
- * @property {readonly Lack[]} lacks what it lacks to open the pull request of a run
+ * @property {readonly Lack[]} lacks what it lacks to open the pull request of a run; one that opens none can start
+ *   there all the same
  * @property {readonly Pair[]} agents those a run can be started with, the ones under no name first; none
  *   when the machine does not say
  * @property {readonly Pipeline[]} pipelines those the machine names, by name; none when it does not say
@@ -47,6 +50,11 @@ import { count, flag, id, list, nullable, oneOf, record, text } from './shape.js
  * @property {boolean} takesCommands whether whoever has the code of its terminal reads and changes the
  *   commands of its runs
  * @property {boolean} namesFiles whether it can be asked for the names of its files
+ * @property {boolean} beginsFrom whether it can begin a run from a pull request or from another run, and tell from which
+ * @property {boolean} endsAndChecks whether it can be asked to listen no more, and, by whoever has its code, to look
+ *   itself over
+ * @property {string | null} version of its yw; `null` when that does not say
+ * @property {string | null} newerVersion the one that this server recommends, where that is newer
  */
 
 /**
@@ -54,7 +62,11 @@ import { count, flag, id, list, nullable, oneOf, record, text } from './shape.js
  * @typedef {'forge_tool' | 'forge_sign_in'} Lack
  */
 
-/** What a machine is asked to do. @typedef {'start' | 'stop' | 'resume' | 'bring_in_base'} OrderKind */
+/**
+ * What a machine is asked to do. A run that waits for its person publishes what it kept, has its pull
+ * request go into another branch, or goes on from commits that others pushed.
+ * @typedef {'start' | 'stop' | 'resume' | 'bring_in_base' | 'publish' | 'retarget' | 'go_on_from'} OrderKind
+ */
 
 /**
  * How a request stands: it waits for its machine; the machine took it; the machine refused it; no
@@ -72,7 +84,10 @@ import { count, flag, id, list, nullable, oneOf, record, text } from './shape.js
  * @property {string} listener the checkout that was asked
  * @property {string} host
  * @property {OrderStanding} standing
- * @property {string | null} why why the machine refused it, in its own words
+ * @property {string | null} why why the machine refused it, in its own words; of one that waits, why its
+ *   machine cannot carry it out yet
+ * @property {import('./kanban-began.js').Asked | null} asked what a start was asked for with; `null` for any other
+ *   request, and when the server does not tell
  */
 
 /** @typedef {{ machines: readonly Machine[], orders: readonly Order[] }} Control */
@@ -92,16 +107,16 @@ export const LISTEN = 'yw run listen';
 export const LISTEN_FOR_COMMANDS = `${LISTEN} --commands-from-browser`;
 
 /** @type {readonly OrderKind[]} */
-const KINDS = ['start', 'stop', 'resume', 'bring_in_base'];
+const KINDS = ['start', 'stop', 'resume', 'bring_in_base', 'publish', 'retarget', 'go_on_from'];
 
 /** @type {readonly OrderStanding[]} */
 const STANDINGS = ['waiting', 'taken', 'refused', 'lapsed', 'unheard'];
 
-/** @type {readonly Lack[]} */
-const LACKS = ['forge_tool', 'forge_sign_in'];
+/** @type {import('./shape.js').Parse<Lack>} */
+export const lack = oneOf(['forge_tool', 'forge_sign_in']);
 
 /** @type {import('./shape.js').Parse<Agent>} */
-const agent = (value, path) => {
+export const agent = (value, path) => {
   const raw = record(value, path);
   return {
     program: text(raw.program, `${path}.program`),
@@ -131,7 +146,8 @@ const pipeline = (value, path) => {
   const raw = record(value, path);
   const name = text(raw.name, `${path}.name`);
   const why = nullable(text)(raw.why, `${path}.why`);
-  return why === null ? { name, title: text(raw.title, `${path}.title`), why } : { name, title: null, why };
+  const answerOnly = flag(raw.answer_only, `${path}.answer_only`);
+  return why === null ? { name, title: text(raw.title, `${path}.title`), why, answerOnly } : { name, title: null, why, answerOnly };
 };
 
 /** @type {import('./shape.js').Parse<Machine>} */
@@ -144,12 +160,16 @@ const machine = (value, path) => {
     repository: text(raw.repository, `${path}.repository`),
     room: count(raw.room, `${path}.room`),
     resting: list(text)(raw.resting, `${path}.resting`),
-    lacks: list(oneOf(LACKS))(raw.lacks, `${path}.lacks`),
+    lacks: list(lack)(raw.lacks, `${path}.lacks`),
     agents: list(pair)(raw.agents, `${path}.agents`),
     pipelines: list(pipeline)(raw.pipelines, `${path}.pipelines`),
     showsSetup: flag(raw.shows_setup, `${path}.shows_setup`),
     takesCommands: flag(raw.takes_commands, `${path}.takes_commands`),
     namesFiles: flag(raw.names_files, `${path}.names_files`),
+    beginsFrom: flag(raw.begins_from, `${path}.begins_from`),
+    endsAndChecks: flag(raw.ends_and_checks, `${path}.ends_and_checks`),
+    version: nullable(text)(raw.version, `${path}.version`),
+    newerVersion: nullable(text)(raw.newer_version, `${path}.newer_version`),
   };
 };
 
@@ -165,6 +185,7 @@ const order = (value, path) => {
     host: text(raw.host, `${path}.host`),
     standing: oneOf(STANDINGS)(raw.standing, `${path}.standing`),
     why: nullable(text)(raw.why, `${path}.why`),
+    asked: nullable(askedWith)(raw.asked, `${path}.asked`),
   };
 };
 
@@ -201,6 +222,34 @@ export function tending({ machines }, { run, machine: works }) {
     return 'unknown';
   }
   return there.some(({ resting }) => resting.includes(run)) ? 'resting' : 'carried';
+}
+
+/** What is said of a machine whose yw cannot do what is asked for. @param {Pick<Machine, 'host'>} machine */
+export const tooOld = ({ host }) => tr('The yw on {host} is too old for this. Update it there and start {LISTEN} again.', { host, LISTEN });
+
+/**
+ * Whether the machine of a run listens and is known to have a yw that can neither begin a run from a pull
+ * request nor be asked for what came with that. Of one that does not listen nobody can say.
+ * @param {Known} known
+ * @param {Pick<RunTag, 'machine'>} run
+ * @returns {boolean}
+ */
+export function hasOldYw({ status, machines }, { machine: works }) {
+  const there = machines.filter((one) => one.id === works?.id);
+  return status === 'shown' && there.length > 0 && !there.some(({ beginsFrom }) => beginsFrom);
+}
+
+/**
+ * The checkout to ask for the branches that the pull request of a run can go into. A machine that listens for
+ * several repositories does not say in which of them the run works, so none is asked then.
+ * @param {Known} known
+ * @param {Pick<RunTag, 'machine'> | null} run
+ * @returns {Machine | null}
+ */
+export function branchesFrom({ machines }, run) {
+  const there = machines.filter((one) => one.id === run?.machine?.id && one.beginsFrom);
+  const [first] = there;
+  return first !== undefined && there.every(({ repository }) => repository === first.repository) ? first : null;
 }
 
 /**

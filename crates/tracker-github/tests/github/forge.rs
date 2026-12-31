@@ -9,6 +9,7 @@ use time::macros::datetime;
 use yw_app::ports::{Conditional, ListedState, TrackerError, TrackerForge};
 use yw_domain::commit::CommitSha;
 use yw_domain::radar::BranchName;
+use yw_domain::run::foreign_line::ForeignLine;
 use yw_domain::tracker::{PullEnd, TrackerRepo};
 use yw_fake_endpoints::HttpAnswer;
 
@@ -25,6 +26,7 @@ fn changed<T: std::fmt::Debug>(read: Conditional<T>) -> T {
 fn wire(number: u64, state: &str, merged_at: Option<&str>, updated_at: &str, head: Value) -> Value {
     json!({
         "number": number,
+        "title": format!("Round\nrefunds (#{number})"),
         "state": state,
         "merged_at": merged_at,
         "updated_at": updated_at,
@@ -87,6 +89,11 @@ async fn the_listing_reads_newest_first_and_stops_at_the_first_pull_request_olde
     assert_eq!(merged.end, Some(PullEnd::Merged));
     assert_eq!((merged.draft, listed[1].draft), (false, true));
     assert_eq!(merged.merged_at, Some(datetime!(2026-12-14 09:58:00 UTC)));
+    assert_eq!(
+        merged.title.as_ref().map(ForeignLine::as_str),
+        Some("Round refunds (#9)"),
+        "on one line"
+    );
     assert_eq!(merged.head_ref, "bob/9");
     assert_eq!(merged.head_repo, Some(repo()));
     assert_eq!(merged.base_ref, "main");

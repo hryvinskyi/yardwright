@@ -1,24 +1,50 @@
-//! The commands that judge the work of a step.
+//! What judges the work of a step.
 
-use std::borrow::Cow;
+use std::collections::BTreeMap;
 
 use yw_domain::commit::CommitSha;
-use yw_run::{Does, Expect, Run, Spent, Step, Workplace};
+use yw_run::{Does, Expect, Judges, PipelineStep, Run, Spent, Step, StepCommand, Workplace};
 
 use super::Rounds;
 use super::ends::{broken, check_failure, elapsed, time_left, tree_failure};
-use crate::checks::{CheckedOutcome, Judges};
-use crate::settings::CheckCommand;
+use crate::checks::{CheckedOutcome, Judge, Work};
+use crate::settings::ProjectCheck;
 
 impl Rounds<'_> {
-    /// The commands that judge the work in the step the run stands on, and how each has to end.
-    fn judges(&self, run: &Run) -> (Cow<'_, [CheckCommand]>, Expect) {
-        match run.step_now().map(|step| &step.does) {
-            Some(Does::Checks(yw_run::Judges::Own { commands, expect })) => {
-                (commands.iter().map(CheckCommand::from).collect(), *expect)
-            }
-            _ => (Cow::Borrowed(&self.settings.checks), Expect::Pass),
+    /// What judges the `work` in the `step` that the run stands on: its own commands, else the checks of the
+    /// settings.
+    fn judges<'j>(
+        &'j self,
+        step: Option<&'j PipelineStep>,
+        work: Work<'j>,
+    ) -> Vec<Box<dyn Judge + 'j>> {
+        let checker = self.checker;
+        if let Some(Does::Checks(Judges::Own { commands, expect })) = step.map(|step| &step.does) {
+            let judge =
+                |own: &'j StepCommand| checker.by_command((&own.name, &own.command), *expect, None);
+            return commands.iter().map(judge).collect();
         }
+        let judge = |check: &'j ProjectCheck| match check {
+            ProjectCheck::Command(check) => {
+                checker.by_command((&check.name, &check.command), Expect::Pass, None)
+            }
+            ProjectCheck::Extension(check) => checker.by_extension(check, work),
+        };
+        self.settings.checks.iter().map(judge).collect()
+    }
+
+    /// What a program that is plugged in is told of the work that it judges beside where it is.
+    fn context(&self, run: &Run) -> BTreeMap<String, String> {
+        let step = run.step_now().map(|step| ("step", step.name.to_string()));
+        [
+            ("project", self.project.to_owned()),
+            ("run", run.key().to_string()),
+            ("attempt", (run.fixes() + 1).to_string()),
+        ]
+        .into_iter()
+        .chain(step)
+        .map(|(name, value)| (name.to_owned(), value))
+        .collect()
     }
 
     /// The judges of the run's step on the work.
@@ -36,22 +62,24 @@ impl Rounds<'_> {
             Ok(records) => records,
             Err(why) => return (broken(why), Spent::default()),
         };
-        let (commands, expect) = self.judges(run);
-        let judges = Judges {
-            commands: &commands,
-            expect,
-            evidence_head: None,
+        let context = self.context(run);
+        let work = Work {
+            extensions: self.extensions,
+            trees: self.trees,
+            commit: &head,
+            context: &context,
         };
+        let judges = self.judges(run.step_now(), work);
         let checked = self.checker.run_stage(
-            judges,
+            &judges,
             self.place(run, place, &records),
             self.trees.time_left(time_left(run)),
-            || self.trees.require_at(place, &head),
+            &|| self.trees.require_at(place, &head),
         );
         let spent = Spent::time(elapsed(checked.took));
         let step = match checked.outcome {
             CheckedOutcome::Ran(checks) => {
-                *proof = Some(head);
+                *proof = Some(head.clone());
                 Step::Checked(checks)
             }
             other @ (CheckedOutcome::OutOfTime

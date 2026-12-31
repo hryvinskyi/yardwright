@@ -85,12 +85,34 @@ pub struct SettingsDocument {
     /// The handles of the members who settle what agents do not agree on.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub arbiters: Vec<String>,
+    /// Who gets what the project publishes, and who decides on it. Once one is named, nothing is
+    /// published to a recipient that is not.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub recipients: Vec<RecipientDocument>,
     /// The names the project allows for its items' modules, environments and work types.
     #[serde(default, skip_serializing_if = "ListsDocument::is_empty")]
     pub lists: ListsDocument,
     /// The outside tracker the project's items are written to, if any.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tracker: Option<TrackerDocument>,
+}
+
+/// One recipient as written (`[[recipients]]`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RecipientDocument {
+    /// Its name, as a release scenario names who gets the result (`production`).
+    pub name: String,
+    /// The handles of the members who may approve what goes there; at least one.
+    #[serde(default)]
+    pub approvers: Vec<String>,
+    /// The handles of the members who may publish there what was approved; every person of the project
+    /// when it is left out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub publishers: Option<Vec<String>>,
+    /// Whether whoever proposes may not approve (default no).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub second_person: bool,
 }
 
 /// The lists of names a project allows for its items' fields, as written (`[lists]`).

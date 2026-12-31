@@ -1,5 +1,5 @@
-//! Embeds the browser bundle: every `.js` and `.css` file of `web/src` and every `.woff2` font of
-//! `web/fonts`, under one directory hash.
+//! Embeds the browser bundle: every `.js` and `.css` file of `web/src`, every `.woff2` font of
+//! `web/fonts` and every `.webp` picture of `docs/guide/images`, under one directory hash.
 //!
 //! The hash is taken over the names and contents of the whole set, so a change to any file moves
 //! every file to a new directory, and a module's relative imports and the stylesheet's relative
@@ -20,10 +20,13 @@ fn main() -> Result<(), Box<dyn Error>> {
     let manifest = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR")?);
     let source = manifest.join("../../web/src");
     let fonts = manifest.join("../../web/fonts");
+    let pictures = manifest.join("../../docs/guide/images");
     println!("cargo:rerun-if-changed={}", source.display());
     println!("cargo:rerun-if-changed={}", fonts.display());
+    println!("cargo:rerun-if-changed={}", pictures.display());
     let mut files = bundle_files(&source, &[".js", ".css"])?;
     files.extend(bundle_files(&fonts, &[".woff2"])?);
+    files.extend(bundle_files(&pictures, &[".webp"])?);
     files.sort();
     let mut hasher = Sha256::new();
     for (name, path) in &files {

@@ -8,7 +8,7 @@ use yw_run::{Expect, Run, Spent, Step, Workplace};
 
 use super::ends::{broken, check_failure, elapsed, time_left, tree_failure};
 use super::records::{records_of, step_place};
-use crate::checks::{CheckedOutcome, Checker, Judges};
+use crate::checks::{CheckedOutcome, Checker};
 use crate::settings::{CheckCommand, RunSettings};
 use crate::trees::Trees;
 
@@ -83,16 +83,14 @@ impl RequiredChecks<'_> {
             Ok(records) => records,
             Err(why) => return (Some(broken(why)), Spent::default()),
         };
-        let judges = Judges {
-            commands,
-            expect: Expect::Pass,
-            evidence_head,
-        };
+        let judges = self
+            .checker
+            .judges_of(commands, Expect::Pass, evidence_head);
         let checked = self.checker.run_stage(
-            judges,
+            &judges,
             step_place(run, place, &records),
             self.trees.time_left(time_left(run)),
-            || self.trees.require_at(place, head),
+            &|| self.trees.require_at(place, head),
         );
         let failure = match checked.outcome {
             CheckedOutcome::Ran(checks) if checks.passed() => None,

@@ -1,11 +1,11 @@
 // @ts-check
 
 import { DatabaseSync } from 'node:sqlite';
-import { startServer } from './server-process.js';
 import { expect, serverBinary, test } from './fixtures.js';
-import { seedWidgets } from './seed.js';
+import { askFromRun } from './machine-api.js';
+import { TITLES, seedWidgets } from './seed.js';
+import { SENDS_MAIL, startServer } from './server-process.js';
 import { signIn } from './sign-in.js';
-import { askFromRun } from './yw-api.js';
 
 /**
  * @param {import('./server-process.js').RunningServer} yw
@@ -34,6 +34,8 @@ test('live questions preserve a draft and only the answered turn leaves the badg
   await expect(page.getByText('Answer saved', { exact: true })).toBeVisible();
   await expect(page.getByText(reply)).toBeVisible();
   await expect(page.getByText('Which currency?')).toBeVisible();
+  await expect(page.getByRole('heading', { name: `widgets#3 ${TITLES.queued}` })).toBeVisible();
+  await expect(page.getByRole('heading', { name: `widgets#1 ${TITLES.working}` })).toBeVisible();
   await expect(link.locator('.k')).toHaveText('1');
   const response = await fetch(`${yw.url}/v1/run-questions`, {
     headers: { authorization: `Bearer ${yw.adminToken}` },
@@ -179,14 +181,14 @@ test('a phone keyboard can open a question and send its answer without horizonta
 });
 
 test('alerts require confirmed channels and each choice persists separately', async ({ page }) => {
-  const yw = await startServer(serverBinary(), true);
+  const yw = await startServer(serverBinary(), SENDS_MAIL);
   try {
     await signIn(page, yw.url, yw.adminToken);
     await page.goto(`${yw.url}/ui/questions`);
     const telegram = page.getByRole('checkbox', { name: 'Telegram' });
     const email = page.getByRole('checkbox', { name: 'Email' });
     await expect(email).toBeDisabled();
-    await expect(page.getByText('yw notify email you@example.com')).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Confirm your mail address in Settings' })).toHaveAttribute('href', '/ui/settings#settings-mail');
     await expect(page.getByText(/up to 500 characters/)).toBeVisible();
 
     // Simulate a confirmed email and an existing opt-in after Telegram became unavailable.

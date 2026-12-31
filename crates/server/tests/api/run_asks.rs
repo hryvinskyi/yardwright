@@ -27,6 +27,8 @@ struct Desk {
     world: World,
     alice: Person,
     browser: Browser,
+    /// What her run works on.
+    item: u64,
 }
 
 impl Desk {
@@ -35,22 +37,30 @@ impl Desk {
         let alice = world.project("acme", "alice").await;
         let browser = sign_in(&world, &alice).await;
         let item = world.item(&alice, None, "Round the bill").await;
-        let report = json!({
-            "seq": 1, "items": [{"item": item}], "state": "checking", "round": 1,
-            "machine": {"id": MACHINE, "host": "alice-mac"},
-        });
-        let kept = world.put(&alice, &format!("/v1/runs/{RUN}"), report).await;
-        assert_eq!(kept.status, StatusCode::OK, "{}", kept.body);
         let desk = Self {
             world,
             alice,
             browser,
+            item,
         };
+        desk.reports(1, "checking").await;
         desk.listens().await;
         desk
     }
 
-    /// What the machine of alice is asked of her runs, once its `yw` is one that names files.
+    /// The machine of alice reports for the `seq`th time where her run stands.
+    async fn reports(&self, seq: u64, state: &str) {
+        let report = json!({
+            "seq": seq, "items": [{"item": self.item}], "state": state, "round": 1,
+            "machine": {"id": MACHINE, "host": "alice-mac"},
+        });
+        let path = format!("/v1/runs/{RUN}");
+        let kept = self.world.put(&self.alice, &path, report).await;
+        assert_eq!(kept.status, StatusCode::OK, "{}", kept.body);
+    }
+
+    /// What the machine of alice is asked of her runs, once its `yw` is one that names files and does
+    /// what else an older one does not.
     async fn names_files(&self) -> Value {
         self.hears(true).await["asks"].clone()
     }
@@ -68,6 +78,7 @@ impl Desk {
         });
         if names_files {
             listening["names_files"] = json!(true);
+            listening["begins_from"] = json!(true);
         }
         let told = self.world.put(&self.alice, LISTENER, listening).await;
         assert_eq!(told.status, StatusCode::OK, "{}", told.body);
@@ -171,6 +182,11 @@ async fn an_ask_and_an_answer_that_break_a_rule_are_refused_naming_the_field() {
         (json!({"want": "open_tree", "part": first}), "part"),
         (json!({"want": "files", "sought": ""}), "sought"),
         (json!({"want": "outputs", "sought": "ask"}), "sought"),
+        (
+            json!({"want": "delete_work", "loses": "all of it"}),
+            "loses",
+        ),
+        (json!({"want": "trees", "loses": "c".repeat(40)}), "loses"),
     ] {
         assert_field(&asks(ask).await, field);
     }
@@ -190,6 +206,17 @@ async fn an_ask_and_an_answer_that_break_a_rule_are_refused_naming_the_field() {
     assert_field(&desk.answers(&ask, answer).await, "trees");
     let answer = json!({"files": {"names": ["src/a.rs", "../x"], "whole": true}});
     assert_field(&desk.answers(&ask, answer).await, "files");
+    for (field, answer) in [
+        (
+            "conflicts",
+            json!({"standing": "in_files", "files": {"names": ["../x"], "whole": true}}),
+        ),
+        ("deletion", json!({"standing": "gone"})),
+    ] {
+        let mut body = json!({});
+        body[field] = answer;
+        assert_field(&desk.answers(&ask, body).await, field);
+    }
     assert_eq!(desk.reads(&ask).await.body, json!({"answer": null}));
 
     let nobody = desk.answers(&json!(7), json!({"outputs": []})).await;
@@ -233,6 +260,40 @@ async fn the_files_of_a_run_are_named_by_a_machine_whose_yw_can_and_an_older_one
     let taken = desk.answers(ask, answer.clone()).await;
     assert_eq!(taken.status, StatusCode::OK, "{}", taken.body);
     assert_eq!(desk.reads(ask).await.body, json!({ "answer": answer }));
+}
+
+#[tokio::test]
+async fn what_conflicts_and_what_became_of_the_work_of_a_run_come_back_from_its_machine() {
+    let desk = Desk::new().await;
+    desk.names_files().await;
+    let deletes = json!({"want": "delete_work", "loses": "c".repeat(40)});
+    let refused = desk.asks(&desk.browser, deletes.clone()).await;
+    assert_error(&refused, StatusCode::CONFLICT, "run_not_over");
+    desk.reports(2, "stopped").await;
+    let only_here = json!({
+        "standing": "only_here", "tip": "c".repeat(40), "more": 0,
+        "commits": [{"commit": "c".repeat(40), "title": "Round the bill"}],
+    });
+    for (want, answer) in [
+        (
+            json!({"want": "conflicts"}),
+            json!({"conflicts": {
+                "standing": "in_files", "files": {"names": ["src/bill.rs"], "whole": true},
+            }}),
+        ),
+        (deletes, json!({ "deletion": only_here })),
+    ] {
+        let asked = desk.asks(&desk.browser, want.clone()).await;
+        assert_eq!(asked.status, StatusCode::CREATED, "{}", asked.body);
+        let ask = &asked.body["ask"];
+        let mut given = want;
+        given["id"] = ask.clone();
+        given["run"] = json!(RUN);
+        assert_eq!(desk.names_files().await, json!([given]));
+        let taken = desk.answers(ask, answer.clone()).await;
+        assert_eq!(taken.status, StatusCode::OK, "{}", taken.body);
+        assert_eq!(desk.reads(ask).await.body, json!({ "answer": answer }));
+    }
 }
 
 #[tokio::test]

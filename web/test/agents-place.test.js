@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { FIRST, addressOf, narrows, placeOf } from '../src/agents-place.js';
+import { FIRST, addressOf, narrows, placeOf, runsOn } from '../src/agents-place.js';
 import { listPath } from '../src/run-list.js';
 
 /** @typedef {import('../src/agents-place.js').Place} Place */
@@ -12,7 +12,8 @@ const at = (/** @type {string} */ path) => placeOf(new URL(path, 'https://yw.exa
 const PLACES = [
   ['/ui/agents', FIRST],
   ['/ui/agents?view=runs', { ...FIRST, view: 'runs' }],
-  ['/ui/agents?view=runs&whose=all&show=waits&sort=name&q=refund+%232', { view: 'runs', whose: 'all', show: 'waits', sort: 'name', q: 'refund #2' }],
+  ['/ui/agents?view=runs&whose=all&show=waits&sort=name&q=refund+%232', { ...FIRST, view: 'runs', whose: 'all', show: 'waits', sort: 'name', q: 'refund #2' }],
+  ['/ui/agents?view=runs&machine=0a11&show=over', { ...FIRST, view: 'runs', machine: '0a11', show: 'over' }],
 ];
 
 test('an address says what the page shows and no more, and shows the same again', () => {
@@ -35,4 +36,5 @@ test('only what leaves runs out narrows the list', () => {
   assert.equal(narrows({ ...FIRST, whose: 'all', sort: 'name', q: ' ' }), false);
   assert.equal(narrows({ ...FIRST, show: 'over' }), true);
   assert.equal(narrows({ ...FIRST, q: 'refund' }), true);
+  assert.equal(narrows(at(runsOn('0a11'))), true);
 });

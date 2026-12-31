@@ -193,7 +193,7 @@ async fn render(
 pub(crate) fn held_by<'a>(claims: impl IntoIterator<Item = (&'a str, &'a str)>) -> Option<String> {
     let named: Vec<String> = claims
         .into_iter()
-        .map(|(holder, ticket)| format!("{holder} for {ticket}"))
+        .map(|(holder, ticket)| tr!("{holder} for {ticket}", holder = holder, ticket = ticket))
         .collect();
     (!named.is_empty()).then(|| named.join(", "))
 }
@@ -266,7 +266,10 @@ impl Seat {
                 .iter()
                 .map(|claim| (claim.holder.handle.as_str(), claim.ticket.title.as_str())),
         )
-        .map_or_else(|| format!("{full} · free"), |who| format!("{full} · {who}"));
+        .map_or_else(
+            || format!("{full} · {}", tr!("free")),
+            |who| format!("{full} · {who}"),
+        );
         Self {
             href: query.address(Some(full)),
             title,

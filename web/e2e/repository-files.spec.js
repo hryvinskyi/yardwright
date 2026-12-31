@@ -9,10 +9,11 @@
 import { namingFiles } from './files-machine.js';
 import { expect, test } from './fixtures.js';
 import { openItem, part, windowOf } from './item-window.js';
+import { askFromRun, hearAll, sendSteps, startRun, tellChanges } from './machine-api.js';
 import { MACHINE } from './run-machine.js';
 import { seedWidgets } from './seed.js';
 import { signIn } from './sign-in.js';
-import { applySettings, askFromRun, hearAll, saveText, sendSteps, startRun, tellChanges, widgetsSettings, writeNote } from './yw-api.js';
+import { applySettings, saveText, widgetsSettings, writeNote } from './yw-api.js';
 
 /** @typedef {import('@playwright/test').Page} Page */
 /** @typedef {import('./server-process.js').RunningServer} Server */

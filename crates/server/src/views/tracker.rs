@@ -197,7 +197,7 @@ impl ActionView {
             target,
             author,
             attempts: action.attempts,
-            reason: action.last_error,
+            reason: action.trouble().map(str::to_owned),
             updated_at: action.updated_at,
         }
     }

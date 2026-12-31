@@ -154,10 +154,8 @@ impl ImportProject {
             return Err(ImportError::SlugTaken { slug });
         }
         let project = ProjectRecord {
-            id: ProjectId(self.ids.next()),
-            slug,
-            created_at: left.created_at,
-            moved: None,
+            look: left.look.clone(),
+            ..ProjectRecord::new(ProjectId(self.ids.next()), slug, left.created_at)
         };
         tx.insert_project(&project).await?;
         tx.copy_rows(project.id).await?;

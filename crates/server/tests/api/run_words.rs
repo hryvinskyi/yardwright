@@ -290,5 +290,49 @@ async fn a_wish_the_run_cannot_do_is_refused_by_name_and_nothing_waits() {
     desk.talked(2, 100, &["new_session"]).await;
     let refused = desk.world.put(&desk.bob, WORDS, anew).await;
     assert_error(&refused, StatusCode::CONFLICT, "too_many_sessions");
+    desk.talked(3, 1, &["review"]).await;
+    let review = json!({"key": "w-1", "text": "Look at it.", "wish": {"to": "reviewer"}});
+    let refused = desk.world.put(&desk.bob, WORDS, review).await;
+    assert_error(&refused, StatusCode::CONFLICT, "run_not_waiting");
     assert_eq!(desk.waits().await, Value::Null);
+}
+
+#[tokio::test]
+async fn a_run_is_asked_back_to_a_turn_its_machine_told_and_for_files_that_nobody_elses_work_is_among()
+ {
+    let desk = Desk::new().await;
+    let back = |turn, files| json!({"back": {"turn": turn, "files": files}});
+    let asked = |wish: Value| {
+        let words = json!({"key": "w-1", "text": "Try it by hand.", "wish": wish});
+        desk.world.put(&desk.bob, WORDS, words)
+    };
+    desk.talked(2, 1, &["new_session", "agents", "review"])
+        .await;
+    let refused = asked(back(4, true)).await;
+    assert_error(&refused, StatusCode::CONFLICT, "run_words_not_understood");
+
+    let when = "2026-03-02T10:00:00Z";
+    let sessions = json!({
+        "current": 1,
+        "list": [{"number": 1, "program": "some-agent", "began_at": when}],
+        "takes": ["back"],
+        "turns": [
+            {"number": 3, "session": 1, "at": when, "files": "others_came_in"},
+            {"number": 4, "session": 1, "at": when, "files": "can"},
+        ],
+    });
+    desk.tells(json!({"seq": 3, "state": "implementing", "sessions": sessions}))
+        .await;
+    for (wish, code) in [
+        (back(2, false), "run_turn_unknown"),
+        (back(3, true), "run_files_moved"),
+    ] {
+        let refused = asked(wish).await;
+        assert_error(&refused, StatusCode::CONFLICT, code);
+    }
+    assert_eq!(desk.waits().await, Value::Null);
+
+    let kept = asked(back(4, true)).await;
+    assert_eq!(kept.status, StatusCode::OK, "{}", kept.body);
+    assert_eq!(desk.waits().await["wish"], back(4, true));
 }

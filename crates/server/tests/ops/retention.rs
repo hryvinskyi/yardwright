@@ -12,8 +12,8 @@ use tracing::instrument::WithSubscriber;
 
 use yw_app::Dependencies;
 use yw_app::actor::Actor;
-use yw_app::fakes::FixedClock;
-use yw_app::ports::{Meaning, Store, TrackerOff, TrackerTokens};
+use yw_app::fakes::{FixedClock, ScriptedErasing};
+use yw_app::ports::{Erased, Meaning, Store, TrackerOff, TrackerTokens};
 use yw_app::use_cases::{
     Addressees, InitProject, InitProjectInput, NewMember, StartThread, StartThreadInput, UseCases,
 };
@@ -55,6 +55,7 @@ impl Served {
         let deps = Dependencies {
             similarity: Arc::new(StoredSimilarity::new(store.clone(), Meaning::Off)),
             store: store.clone(),
+            erasing: store.clone(),
             clock: clock.clone(),
             ids: Arc::new(TimeIds::default()),
             tokens: Arc::new(OsTokens),
@@ -64,6 +65,8 @@ impl Served {
             ref_schemes: Arc::new(RefSchemeRegistry::standard()),
             channels: notify.channels,
             link_inbox: notify.link_inbox,
+            mailer: None,
+            mail_sign_in: true,
             public_url: notify.public_url,
             tracker_tokens: TrackerTokens::Off(TrackerOff::NoKey),
             tracker: None,
@@ -177,6 +180,43 @@ async fn the_retention_removes_what_its_clock_says_is_past_its_date_and_stops_wh
     };
     assert_eq!((pruned.counts.threads, pruned.counts.messages), (1, 1));
     drop(tx);
+    served.store.close().await;
+}
+
+#[tokio::test]
+async fn a_stop_does_not_wait_for_the_rest_of_a_project_that_is_being_erased() {
+    let place = Place::new();
+    let served = Served::new(&place).await;
+    let slug = ProjectSlug::parse("widgets").unwrap();
+    let ending = &served.app.end_project;
+    ending.begin(&served.alice, &slug).await.unwrap();
+    served.clock.set(served.start + time::Duration::days(7));
+    let erasing = Arc::new(ScriptedErasing::default());
+    let parts = std::iter::repeat_with(|| Ok(Erased::More)).take(10_000);
+    erasing.answer(served.project, parts);
+    let app = Arc::new(UseCases::new(&Dependencies {
+        erasing: erasing.clone(),
+        ..served.deps.clone()
+    }));
+
+    let shutdown = Shutdown::new();
+    let task = tokio::spawn(run_retention(
+        app,
+        Duration::from_secs(3600),
+        shutdown.signal(),
+    ));
+    for _ in 0..100 {
+        if !erasing.asked().is_empty() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert!(!erasing.asked().is_empty(), "the erasing began");
+    shutdown.stop();
+    tokio::time::timeout(Duration::from_secs(5), task)
+        .await
+        .expect("the retention stops between two parts")
+        .unwrap();
     served.store.close().await;
 }
 

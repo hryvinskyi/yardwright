@@ -2,8 +2,9 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { UNREAD } from '../src/kanban-brief.js';
-import { UNCHOSEN, onMachine, settle, startOffer, startStops } from '../src/kanban-start.js';
-import { alice, billing, bob, card, item, known, machine, order, pair, ticket } from './kanban-sample.js';
+import { heldAlready, startOffer } from '../src/kanban-start.js';
+import { UNCHOSEN, onMachine, settle, startStops } from '../src/kanban-start-choice.js';
+import { alice, billing, bob, card, claim, item, known, machine, order, pair, pullOf, ticket } from './kanban-sample.js';
 
 const cart = { label: 'cart', full: 'web:cart', href: '/ui/areas/web:cart' };
 const inApi = card({ areas: [billing] });
@@ -20,7 +21,7 @@ const web = machine({ listener: 'a11ce002a11ce002a11ce002a11ce002', repository: 
  * @param {Partial<Ground>} [over]
  */
 const offer = (control, on = inApi, over = {}) => startOffer({
-  control, card: on, brief: { status: 'shown', item: item({ areas: on.areas }) }, board: { me: 'alice', taken: [] }, added: [], ...over,
+  control, card: on, brief: { status: 'shown', item: item({ areas: on.areas }) }, board: { me: 'alice', taken: [] }, added: [], goesOnIn: null, ...over,
 });
 
 /**
@@ -30,6 +31,11 @@ const offer = (control, on = inApi, over = {}) => startOffer({
  */
 const withBillingTaken = (way, holder = bob) =>
   offer(known([mac]), inApi, { board: { me: 'alice', taken: [{ area: billing.full, way, holder, ticket: ticket(5) }] } });
+
+test('an item that the viewer holds is not taken by hand a second time, though its form opens for their agents', () => {
+  assert.match(heldAlready(card({ claim: claim({ mine: true }) })) ?? '', /^You hold it already/);
+  assert.equal(heldAlready(card()), null);
+});
 
 test('a machine fits an item when it listens in a repository of its areas, and any fits an item without areas', () => {
   const fits = (/** @type {import('../src/kanban-cards.js').Card} */ on) => offer(known([mac, web]), on).machines.map((one) => one.fits);
@@ -72,6 +78,21 @@ test('a machine that could not open the pull request is passed over for one that
   assert.equal(both.machines[0]?.remedy?.command, 'gh auth login');
 });
 
+test('a machine that could not open the pull request takes a run that ends with an answer, once the person chooses it', () => {
+  const answers = machine({ lacks: ['forge_sign_in'], pipelines: [{ name: 'research', title: 'An answer', why: null, answerOnly: true }] });
+  const one = offer(known([answers]));
+  assert.equal(one.obstacle, null);
+  assert.equal(one.machines[0]?.note, 'Only a run by a pipeline that ends with an answer can start there. There gh is not signed in, so a run could not open its pull request.');
+  assert.equal(one.machines[0]?.remedy?.command, 'gh auth login');
+  const mine = settle(UNCHOSEN, one);
+  assert.equal(mine.who, 'me');
+  const agents = settle({ ...mine, who: 'agents' }, one);
+  assert.equal(agents.machine, answers);
+  assert.match(startStops(agents, one, 'shown') ?? '', /Choose a pipeline that ends with an answer, or another machine\.$/);
+  assert.equal(startStops({ ...agents, pipeline: 'research' }, one, 'shown'), null);
+  assert.equal(settle(UNCHOSEN, offer(known([answers, studio]))).machine, studio, 'one that lacks nothing goes before it');
+});
+
 /** @type {[string, ReturnType<typeof offer>, RegExp, string | null][]} */
 const OBSTACLES = [
   ['no machine listens', offer(known([]), card()), /None of your machines listens/, 'yw run listen'],
@@ -98,6 +119,34 @@ test('agents can be chosen when a machine fits, whatever else it was asked, also
   assert.equal(offer(known([mac], [order({ standing: 'refused' })])).obstacle, null);
   assert.equal(withBillingTaken('handed_over').obstacle, null);
 });
+
+/** The item of #7 while alice holds it in review with these pull requests. @param {Partial<import('../src/kanban-cards.js').Card>} [over] */
+const inReview = (over = {}) => card({
+  areas: [billing], column: 'review', claim: claim(), pulls: [pullOf('acme/widgets#57')], ...over,
+});
+
+/** A pull request the form means by its number. @param {number} number */
+const numbered = (number) => ({ number, path: null });
+
+/** @type {[string, Ground['goesOnIn'], import('../src/kanban-cards.js').Card, import('../src/kanban-cards.js').TakenArea['holder'], number, boolean][]} */
+const OWN_CLAIM = [
+  ['goes on in the pull request of that claim', numbered(57), inReview(), alice, 7, true],
+  ['begins elsewhere', null, inReview(), alice, 7, false],
+  ['goes on in another pull request', numbered(157), inReview(), alice, 7, false],
+  ['goes on in one of that number in another repository', { number: 57, path: 'acme/web' }, inReview(), alice, 7, false],
+  ['goes on in one that the claim does not name', numbered(57), inReview({ pulls: [] }), alice, 7, false],
+  ['finds the claim at work', numbered(57), inReview({ column: 'working' }), alice, 7, false],
+  ['finds the claim with another run', numbered(57), inReview({ claim: claim({ byRun: true }) }), alice, 7, false],
+  ['finds the area with another claim of theirs', numbered(57), inReview(), alice, 5, false],
+  ['finds the area with another member', numbered(57), inReview(), bob, 7, false],
+];
+
+for (const [what, goesOnIn, on, holder, holds, isFree] of OWN_CLAIM) {
+  test(`an area the person holds ${isFree ? 'lets a run through' : 'keeps a run out'} that ${what}`, () => {
+    const taken = [{ area: billing.full, way: /** @type {const} */ ('held'), holder, ticket: ticket(holds) }];
+    assert.equal(offer(known([mac]), on, { board: { me: 'alice', taken }, goesOnIn }).obstacle === null, isFree);
+  });
+}
 
 test('agents are chosen from the start when a machine fits, with that machine when it is the only one', () => {
   assert.deepEqual(settle(UNCHOSEN, offer(known([mac, web]))), { who: 'agents', machine: mac, profile: null, pipeline: null });
@@ -165,9 +214,9 @@ test('a pipeline stays chosen with another machine only where that machine names
   const chosen = /** @type {const} */ ({ who: 'agents', machine: mac, profile: null, pipeline: 'plan' });
   const on = (/** @type {import('../src/kanban-control.js').Machine['pipelines']} */ pipelines) =>
     onMachine(chosen, machine({ pipelines })).pipeline;
-  assert.equal(on([{ name: 'plan', title: 'A plan first', why: null }]), 'plan');
-  assert.equal(on([{ name: 'plan', title: null, why: 'It does not fit.' }]), null);
-  assert.equal(on([{ name: 'bug', title: 'A test first', why: null }]), null);
+  assert.equal(on([{ name: 'plan', title: 'A plan first', why: null, answerOnly: false }]), 'plan');
+  assert.equal(on([{ name: 'plan', title: null, why: 'It does not fit.', answerOnly: false }]), null);
+  assert.equal(on([{ name: 'bug', title: 'A test first', why: null, answerOnly: false }]), null);
 });
 
 test('a start waits while the chosen pipeline is gone from the machine', () => {

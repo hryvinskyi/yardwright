@@ -1,7 +1,7 @@
 //! How the runs of a member's machine work, shown to that member in the browser and changed from
-//! there, and which files a checkout of theirs has. Both lie on the machine, so a checkout that listens
-//! there is asked, and nothing of it is stored here. To everybody else, an admin included, the checkout
-//! does not exist.
+//! there, which files a checkout of theirs has, and what a run can begin from in it; and that the checkout
+//! is to listen no more. All of it lies on the machine, so a checkout that listens there is asked, and
+//! nothing of it is stored here. To everybody else, an admin included, the checkout does not exist.
 
 use std::sync::Arc;
 
@@ -14,7 +14,6 @@ use crate::asks::{SetupAsked, SetupAsks};
 use crate::dependencies::Dependencies;
 use crate::error::{AppError, Missing, RunOrderRefused};
 use crate::ports::{Clock, IdGen, Store};
-use crate::use_cases::authenticate::is_in_use;
 use crate::use_cases::run_asking::asker;
 use crate::work::Work;
 
@@ -41,10 +40,10 @@ impl RunSetups {
     /// [`Self::read`] once the checkout gave it.
     ///
     /// # Errors
-    /// [`AppError::Forbidden`] for an integration; [`AppError::ProjectMoved`] when the project moved
-    /// to another server, which its machines listen to; [`AppError::RunOrder`] when no such checkout
-    /// of the caller's listens, and when its `yw` cannot answer; [`AppError::Store`] when the store
-    /// fails.
+    /// [`AppError::Forbidden`] for an integration; [`AppError::ProjectMoved`] or
+    /// [`AppError::ProjectEnds`] when the project takes no changes; [`AppError::RunOrder`] when no
+    /// such checkout of the caller's listens, and when its `yw` cannot answer; [`AppError::Store`]
+    /// when the store fails.
     pub async fn ask(
         &self,
         actor: &Actor,
@@ -66,6 +65,14 @@ impl RunSetups {
             SetupWant::Files { .. } => (
                 listener.names_files,
                 RunOrderRefused::FilesUnsupported { host },
+            ),
+            SetupWant::Starts { .. } => (
+                listener.begins_from,
+                RunOrderRefused::StartsUnsupported { host },
+            ),
+            SetupWant::End => (
+                listener.ends_and_checks,
+                RunOrderRefused::EndUnsupported { host },
             ),
             SetupWant::Read | SetupWant::Change { .. } | SetupWant::Sealed { .. } => (
                 listener.shows_setup,
@@ -130,20 +137,4 @@ impl RunSetups {
     pub fn forget(&self) -> usize {
         self.asks.forget(self.clock.now())
     }
-}
-
-/// Those of `asked` whose member still has the token they asked with. A token is replaced because
-/// somebody else may have it, and what they asked would stay in a file.
-pub(super) async fn still_meant(
-    work: &mut Work,
-    actor: &Actor,
-    asked: Vec<SetupAsked>,
-) -> Result<Vec<SetupAsk>, AppError> {
-    let mut meant = Vec::new();
-    for SetupAsked { ask, token } in asked {
-        if is_in_use(work, actor.member, &token).await? {
-            meant.push(ask);
-        }
-    }
-    Ok(meant)
 }

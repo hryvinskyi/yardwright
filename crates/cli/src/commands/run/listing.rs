@@ -1,7 +1,9 @@
 //! What `yw run pipelines` prints: the pipelines of a checkout with their steps, and where the run
 //! settings lead.
 
+use std::collections::BTreeSet;
 use std::fmt::Write as _;
+use std::iter;
 use std::path::PathBuf;
 
 use serde::Serialize;
@@ -27,7 +29,7 @@ struct Listing {
     unusable_settings: Option<String>,
 }
 
-/// The usual pipeline, or what lies in the directory.
+/// A pipeline of yw's own, or what lies in the directory.
 #[derive(Serialize)]
 struct Listed {
     name: Option<PipelineName>,
@@ -130,12 +132,14 @@ impl Listing {
                 format!("{} cannot be read.", descriptions.0.display()),
             )
         })?;
+        let described: BTreeSet<_> = files.iter().filter_map(|(file, _)| name_in(file)).collect();
+        let built_in = iter::once(Pipeline::feature())
+            .chain(Pipeline::replaceable().filter(|own| !described.contains(own.name())))
+            .map(|own| Listed::fit(own, None));
         let files = files
             .into_iter()
             .map(|(file, found)| Listed::of(file, found));
-        let listed = std::iter::once(Listed::fit(Pipeline::feature(), None))
-            .chain(files)
-            .collect();
+        let listed = built_in.chain(files).collect();
         let led = run_file(dirs).and_then(|file| pipelines(dirs, &file).cloned());
         let (rows, unusable_settings) = match led {
             Ok(led) => {

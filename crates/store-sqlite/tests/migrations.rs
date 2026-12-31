@@ -3,6 +3,8 @@
 
 #[cfg(test)]
 mod migrations {
+    #[path = "first_steps.rs"]
+    mod first_steps;
     #[path = "issue_labels.rs"]
     mod issue_labels;
     #[path = "item_followers.rs"]
@@ -11,6 +13,12 @@ mod migrations {
     mod item_notes;
     #[path = "item_parents.rs"]
     mod item_parents;
+    #[path = "mail_sign_in.rs"]
+    mod mail_sign_in;
+    #[path = "project_look.rs"]
+    mod project_look;
+    #[path = "pull_titles.rs"]
+    mod pull_titles;
     #[path = "run_claims.rs"]
     mod run_claims;
     #[path = "run_marks.rs"]
@@ -2189,6 +2197,7 @@ mod migrations {
             state: ChannelState::Confirmed {
                 address: ChannelAddress::parse(ChannelKind::Email, "alice@example.com").unwrap(),
                 at: nanos(40),
+                signs_in: true,
             },
             created_at: nanos(39),
         };

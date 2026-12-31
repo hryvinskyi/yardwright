@@ -5,27 +5,26 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::{fs, io};
 
-use time::OffsetDateTime;
-
 use yw_domain::commit::CommitSha;
 use yw_domain::item::SendingKey;
-use yw_run::sessions::RunSessions;
-use yw_run::{ItemBrief, Run, Spent, State, Step, Workplace};
+use yw_run::{BackRequest, ItemBrief, Run, Spent, State, Step, Workplace};
 
 use crate::checks::Checker;
+use crate::extensions::Extensions;
 use crate::item_files::ItemFiles;
 use crate::launch::{Agent, Agents, Place};
 use crate::metrics::{Stage, StageEvent, StageMetric, StageResult};
 use crate::outputs::StageRecords;
 use crate::publish::Publisher;
-use crate::settings::{CheckCommand, RunSettings};
+use crate::settings::{CheckCommand, ProjectCheck, RunSettings};
 use crate::trees::Trees;
 use crate::views::ViewFiles;
 use crate::word_pictures::WordPictureFiles;
-use crate::words::{Words, next_words};
+use crate::words::Words;
 
 mod checking;
 mod ends;
+mod going_back;
 mod implementing;
 mod named;
 mod picturing;
@@ -36,14 +35,21 @@ mod reading;
 mod records;
 mod required;
 mod reviewing;
+mod sessions;
+mod there;
+mod turning;
 
 use ends::{agent_commit, apply, limit, tree_failure};
+use going_back::WentOn;
+pub use going_back::{Landed, led_by_another};
 pub use named::CaptionedView;
 pub use progress::Progress;
 pub use records::{cleaning_records, opening_records};
 use records::{records_of, step_place};
 use required::RequiredChecks;
 pub use required::before_publication;
+pub use sessions::{Worker, goes_on_in, wishes_done};
+pub use there::PullSaid;
 
 /// The file yw's hooks leave in a run's records once they ran for it: a program that skips them
 /// says nothing of it, so a run looks for the sign.
@@ -57,14 +63,18 @@ pub struct Rounds<'a> {
     pub checker: &'a Checker<'a>,
     /// Commits and compares the tree.
     pub trees: &'a Trees,
-    /// Publishes the approved work.
-    pub publisher: &'a Publisher<'a>,
+    /// Publishes the approved work; none for a run whose pipeline has no work.
+    pub publisher: Option<&'a Publisher<'a>>,
     /// Who does the work, and answers in words.
     pub implementer: Agent<'a>,
     /// Who reviews it.
     pub reviewer: Agent<'a>,
     /// How runs work in the repository.
     pub settings: &'a RunSettings,
+    /// The programs that are plugged in for the checks of those settings.
+    pub extensions: &'a Extensions,
+    /// What the project is called, which such a program is told.
+    pub project: &'a str,
     /// The directory each piece of work keeps what it read and printed in, outside the tree. yw's
     /// hooks leave [`HOOKS_SEEN`] in it once they ran for the run.
     pub records: &'a Path,
@@ -78,6 +88,8 @@ pub struct Rounds<'a> {
     pub began_at: Option<&'a CommitSha>,
     /// The commit that the run's open pull request held when the work began.
     pub shown: Option<&'a CommitSha>,
+    /// The pull request that the run began from, where there is one.
+    pub pull_there: Option<PullSaid<'a>>,
     /// The home directory of the person who runs it.
     pub home: &'a Path,
 }
@@ -106,7 +118,8 @@ impl Rounds<'_> {
         .collect()
     }
 
-    /// Does the run's work until it waits for a person, is held up or ends. Checkpoints record each stage's
+    /// Does the run's work until it waits for a person, is held up or ends, or until its next work is that
+    /// of other agents, which its person chose ([`Run::awaits_agents`]). Checkpoints record each stage's
     /// outcome and the intent to launch an agent under a token cap.
     ///
     /// # Errors
@@ -144,6 +157,14 @@ impl Rounds<'_> {
         checkpoint: &mut dyn FnMut(&Progress, Option<StageEvent>) -> io::Result<()>,
     ) -> io::Result<Progress> {
         while progress.run.goes_on() && progress.run.workplace().is_some() {
+            // A tree that is half on its way back is no work: nothing else is done with it, not even a stop.
+            if progress.run.going_back().is_some() {
+                let mut save = |progress: &Progress| checkpoint(progress, None);
+                match self.goes_back(&mut progress, &mut save)? {
+                    WentOn::Here => continue,
+                    WentOn::WithAnother => break,
+                }
+            }
             progress = if self.stop.load(Ordering::Relaxed) {
                 Progress {
                     run: apply(&progress.run, Step::Stopped, Spent::default()),
@@ -154,15 +175,9 @@ impl Rounds<'_> {
                     run: apply(&progress.run, limit(reached), Spent::default()),
                     ..progress
                 }
-            } else if let Some(said) = next_words(self.words, &progress.run) {
-                // Asking takes a while. Stopped meanwhile, the run leaves the words where they wait.
-                if self.stop.load(Ordering::Relaxed) {
-                    continue;
-                }
-                let key = said.key.clone();
-                progress.run = apply(&progress.run, Step::Told(said), Spent::default());
-                checkpoint(&progress, None)?;
-                self.words.written_down(&key);
+            } else if self.hears_words(&mut progress, issues, &mut |progress| {
+                checkpoint(progress, None)
+            })? {
                 continue;
             } else if let Some(step) = self.refresh_evidence(&progress.run) {
                 Progress {
@@ -173,27 +188,13 @@ impl Rounds<'_> {
                 if issues.is_some() && *progress.run.state() == State::Publishing {
                     break;
                 }
-                if let State::Implementing(_) = progress.run.state()
-                    && let Some(place) = progress.run.workplace()
-                {
-                    match self.trees.head(place) {
-                        Ok(head)
-                            if progress.run.agent_head().is_none_or(|saved| *saved == head) =>
-                        {
-                            progress.run.record_agent_head(head);
-                        }
-                        Ok(_) => {
-                            progress.run = apply(&progress.run, agent_commit(), Spent::default());
-                            checkpoint(&progress, None)?;
-                            break;
-                        }
-                        Err(error) => {
-                            progress.run =
-                                apply(&progress.run, tree_failure(error), Spent::default());
-                            checkpoint(&progress, None)?;
-                            break;
-                        }
-                    }
+                if progress.run.awaits_agents().is_some() {
+                    break;
+                }
+                if let Some(ended) = self.note_where_an_agent_begins(&mut progress.run) {
+                    progress.run = apply(&progress.run, ended, Spent::default());
+                    checkpoint(&progress, None)?;
+                    break;
                 }
                 let Some(stage) = Stage::of(progress.run.state()) else {
                     break;
@@ -202,8 +203,14 @@ impl Rounds<'_> {
                     stage,
                     progress.run.fixes(),
                     match stage {
-                        Stage::Implementing => Some(&self.settings.implementer_profile),
-                        Stage::Reviewing => Some(&self.settings.reviewer_profile),
+                        Stage::Implementing => Some((
+                            self.implementer.program.name(),
+                            &self.settings.implementer_profile,
+                        )),
+                        Stage::Reviewing => Some((
+                            self.reviewer.program.name(),
+                            &self.settings.reviewer_profile,
+                        )),
                         Stage::Workspace
                         | Stage::Preparing
                         | Stage::Checking
@@ -215,7 +222,7 @@ impl Rounds<'_> {
                         | Stage::Cleanup => None,
                     },
                 );
-                self.begin_first_session(&mut progress);
+                self.begin_session(&mut progress);
                 if progress.run.state().is_an_agents() {
                     progress.run.mark_agent_in_flight();
                 }
@@ -242,18 +249,81 @@ impl Rounds<'_> {
         Ok(progress)
     }
 
-    /// Notes the session that the implementer is about to begin, or to go on with where nobody noted
-    /// it yet. An agent whose names cannot be told has none that others are told of.
-    fn begin_first_session(&self, progress: &mut Progress) {
-        if progress.sessions.is_none() && matches!(progress.run.state(), State::Implementing(_)) {
-            let agent = self
-                .settings
-                .implementer_profile
-                .agent_in(self.implementer.program);
-            let agents = self.settings.profile.clone();
-            progress.sessions =
-                agent.map(|agent| RunSessions::begun(agents, agent, OffsetDateTime::now_utc()));
+    /// Has the `run` remember the commit its next agent finds the tree at. A reviewer that a process left at
+    /// its work may have changed the tree: that is undone for the next one, which looks at the same work. The
+    /// step that ends the run when the tree cannot be begun in.
+    fn note_where_an_agent_begins(&self, run: &mut Run) -> Option<Step> {
+        let place = run.workplace()?.clone();
+        let head = match run.state() {
+            State::Implementing(_) => match self.trees.head(&place) {
+                Ok(head) if run.agent_head().is_none_or(|saved| *saved == head) => Ok(head),
+                Ok(_) => return Some(agent_commit()),
+                Err(error) => Err(error),
+            },
+            State::LookingOver => match run.agent_head().cloned() {
+                Some(head) => self.trees.leave_as_found(&place, &head).map(|()| head),
+                None => self.trees.clean_head(&place),
+            },
+            State::Preparing
+            | State::Checking
+            | State::Reviewing
+            | State::Publishing
+            | State::Rechecking
+            | State::WaitingForAnswer(_)
+            | State::WaitingForCi(_)
+            | State::WaitingForPerson(_)
+            | State::Merged(_)
+            | State::Rejected(_)
+            | State::Answered
+            | State::Failed(_)
+            | State::Stopped => return None,
+        };
+        match head {
+            Ok(head) => {
+                run.record_agent_head(head);
+                None
+            }
+            Err(error) => Some(tree_failure(error)),
         }
+    }
+
+    /// Has the run hear what its person said since, and `save` it with that, or with which words wait on.
+    /// Whether the run is another after that: what it does next may be other work then, or none.
+    fn hears_words(
+        &self,
+        progress: &mut Progress,
+        issues: Option<&[u64]>,
+        save: &mut dyn FnMut(&Progress) -> io::Result<()>,
+    ) -> io::Result<bool> {
+        let before = progress.sessions.clone();
+        let Some(said) = progress.next_words(self.words) else {
+            if progress.sessions != before {
+                save(progress)?;
+            }
+            return Ok(false);
+        };
+        // Asking takes a while. Stopped meanwhile, the run leaves the words where they wait.
+        if self.stop.load(Ordering::Relaxed) {
+            return Ok(true);
+        }
+        let key = said.key.clone();
+        if let Ok(request) = BackRequest::try_from(said.clone()) {
+            let issues = issues.unwrap_or_default();
+            if !self.is_to_go_back(progress, request, issues, save)? {
+                if progress.sessions != before {
+                    save(progress)?;
+                }
+                return Ok(false);
+            }
+        } else {
+            progress.run = apply(&progress.run, Step::Told(said), Spent::default());
+            save(progress)?;
+        }
+        // What the run could not take, as when its work failed over it, waits where it is.
+        if progress.run.knows(&key) {
+            self.words.written_down(&key);
+        }
+        Ok(true)
     }
 
     fn refresh_evidence(&self, run: &Run) -> Option<Step> {
@@ -271,11 +341,11 @@ impl Rounds<'_> {
     fn has_required_checks(&self, run: &Run) -> bool {
         run.checks().is_some_and(|checks| {
             checks.passed()
-                && checks.all().iter().map(|check| &check.name).eq(self
+                && checks.all().iter().map(|check| check.name.as_str()).eq(self
                     .settings
                     .checks
                     .iter()
-                    .map(|command| &command.name))
+                    .map(ProjectCheck::name))
         })
     }
 
@@ -295,7 +365,7 @@ impl Rounds<'_> {
         };
         let mut checked_head = None;
         let (step, spent) = match progress.run.state().clone() {
-            State::Preparing => self.prepare(&place, &progress.run, issues.unwrap_or_default()),
+            State::Preparing => self.prepare(&place, &progress, issues.unwrap_or_default()),
             State::Implementing(assignment) if progress.run.answers_in_words() => {
                 self.answer(item, assignment, &place, &mut progress, metric)
             }
@@ -308,6 +378,7 @@ impl Rounds<'_> {
                 self.check(&place, &progress.run, &mut checked_head)
             }
             State::Reviewing => self.review(item, &place, &mut progress, metric),
+            State::LookingOver => self.look_over(item, &place, &mut progress, metric),
             State::Publishing => self.publish(item, &place, &progress),
             State::WaitingForAnswer(_)
             | State::WaitingForCi(_)
@@ -324,6 +395,7 @@ impl Rounds<'_> {
         let heard = match &step {
             Step::Explained { said, .. } => said.as_ref().map(|said| said.key.clone()),
             Step::Assigned(_)
+            | Step::AssignedIn { .. }
             | Step::Prepared(_)
             | Step::Implemented
             | Step::LeftAsItWas
@@ -332,6 +404,9 @@ impl Rounds<'_> {
             | Step::Answered(_)
             | Step::Told(_)
             | Step::TakenUp(_)
+            | Step::LookOver(_)
+            | Step::GoesBack(_)
+            | Step::WentBack { .. }
             | Step::BroughtIn
             | Step::Conflicts(_)
             | Step::Checked(_)
@@ -347,12 +422,30 @@ impl Rounds<'_> {
             | Step::Failed(_)
             | Step::Stopped => None,
         };
+        let from = progress.run.agent_head().cloned();
         progress.run.mark_agent_returned();
-        progress.run = apply(&progress.run, step, spent);
+        let next = match progress.run.state() {
+            State::Implementing(_) => self.after_its_agent(&place, &progress, from, step, spent),
+            State::Preparing
+            | State::Checking
+            | State::Reviewing
+            | State::Publishing
+            | State::Rechecking
+            | State::LookingOver
+            | State::WaitingForAnswer(_)
+            | State::WaitingForCi(_)
+            | State::WaitingForPerson(_)
+            | State::Merged(_)
+            | State::Rejected(_)
+            | State::Answered
+            | State::Failed(_)
+            | State::Stopped => apply(&progress.run, step, spent),
+        };
+        let before = std::mem::replace(&mut progress.run, next);
         if let Some(head) = checked_head {
             progress.run.record_checked_head(head);
         }
-        let result = StageResult::ended(&progress.run).unwrap_or(result);
+        let result = StageResult::of_stage(&before, &progress.run, result);
         let heard = heard.filter(|key| progress.run.knows(key));
         Ok((progress, result, heard))
     }

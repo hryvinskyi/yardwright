@@ -14,7 +14,7 @@ members `alice` and `bob`.
   names are case-insensitive: `gh:Acme/Widgets#42` and `gh:acme/widgets#42` are one reference, and a `gh` value of
   another shape is refused (`invalid_request`). A reference of another scheme is kept as written.
 - **Caching.** Every answer carries `Cache-Control: no-store` unless its route sets its own.
-- **Limits.** A request body is at most 128 KiB; an import batch (`PUT /v1/items`) at most 2 MiB and 500 items, the steps of a run (`POST /v1/runs/{run}/steps`) at most 2 MiB and 100 steps, what a run changed (`PUT /v1/runs/{run}/changes`) at most 2 MiB, a picture of a run's story (`PUT /v1/runs/{run}/pictures/{sha256}`) 5 MiB, and a [file](#files-of-an-item) or a picture for the words to a run (`PUT /v1/runs/{run}/words/pictures/{key}`) 10 MB, and a pack of a [code graph](#code-graphs) 2 MiB. A request is answered within 10 seconds or refused with `timeout`
+- **Limits.** A request body is at most 128 KiB; an import batch (`PUT /v1/items`) at most 2 MiB and 500 items, the steps of a run (`POST /v1/runs/{run}/steps`) at most 2 MiB and 100 steps, what a run changed (`PUT /v1/runs/{run}/changes`) at most 2 MiB, what a machine answers to its member (`PUT /v1/runs/{run}/asks/{ask}` and `PUT /v1/run-listeners/{checkout}/asks/{ask}`) at most 2 MiB, a picture of a run's story (`PUT /v1/runs/{run}/pictures/{sha256}`) 5 MiB, a [file](#files-of-an-item) or a picture for the words to a run (`PUT /v1/runs/{run}/words/pictures/{key}`) 10 MB, and a pack of a [code graph](#code-graphs) 2 MiB. A request is answered within 10 seconds or refused with `timeout`
   (the event stream is bounded only until its answer starts, a file or a picture has 2 minutes to arrive, and a pack of a code graph 30 seconds). A message body is at most 16 KiB.
 - **Client versions.** The `yw` client sends `User-Agent: yw/<version>`. When the server sets `YW_MIN_CLIENT`
   (see [operations](operations.md#client-versions)), a client older than it is answered
@@ -33,8 +33,8 @@ members `alice` and `bob`.
   environment and work type take, so `GET /v1/me` serves it the settings without them. Every
   other caller gets them whole. A client older than 0.8.0 (a pre-release of 0.8.0 reads them) cannot read that an
   item's parent changed, that a link was taken back, that a note was changed or deleted or that a file was attached or
-  removed, or what a check of an item's work came to, so `GET /v1/items/{id}/history` serves it a page without these events
-  and without the change of a parent in the others.
+  removed, what a check of an item's work came to, or that a claim passed to a run of its member or back, so
+  `GET /v1/items/{id}/history` serves it a page without these events and without the change of a parent in the others.
 - **Retries.** The `yw` command line, run by a person, gives each sending of a request 5 seconds to connect and 20
   seconds in all, so a request sent once more may take up to 40 seconds. Three kinds of request are sent once more. A
   read (`GET`) is, when its connection timed out opening or was reset, or when the answer is `503 store_busy`. So is
@@ -43,6 +43,8 @@ members `alice` and `bob`.
   `sending_keys`; to a server without them it sends nothing again. The changes in the list below are, only when the
   first sending changed nothing: the connection timed out opening, or the answer is `503 store_busy`:
   - registering a session, applying the settings, and revoking a token;
+  - changing a member's role or the project's name and colour, withdrawing an invitation, and keeping a project that is
+    to be deleted;
   - acknowledging a message, following an item or ending that, and marking news as read;
   - creating an item named by a reference, narrowing a claim, moving an item's stage, recording what a check came to,
     giving evidence, adding or removing a dependency, and adding or taking back a link;
@@ -54,7 +56,8 @@ members `alice` and `bob`.
   A file may take 130 seconds, and is sent once more in all three cases: its `key` has the server answer with the file the
   first sending stored. So is a note with files, which `yw note --attach` sends with a `key`. For these two, `existing`
   says that a sending before this one made it, which may be the first one of the same command. A picture for the words to
-  a run is sent in the same way: its `key` stands in the address, and `200` in place of `201` says that it was there.
+  a run is sent in the same way: its `key` stands in the address, and `200` in place of `201` says that it was there. So
+  is a [new project](#a-new-project), whose repeat answers a new token in place of the one that got lost.
 
   Nothing else is sent again, and none of the changes in the list is sent again after a reset, so that an answer never
   reports as unchanged what a lost first sending changed. The program's hooks, its background sync, its tool server, the
@@ -75,12 +78,13 @@ Every route but `GET /health` and the pages needs a member's token:
 curl -H "Authorization: Bearer $YW_TOKEN" https://yw.example.com/v1/me
 ```
 
-A token is `yw_` followed by 32 to 128 letters, digits, `_` or `-`. A token is issued once, by `yw-server admin init`,
-by `yw-server admin member add` or `POST /v1/admin/members`, and rotated by `yw-server admin token rotate` or
+A token is `yw_` followed by 32 to 128 letters, digits, `_` or `-`. A token is issued once: by `yw-server admin init` or
+`POST /v1/projects` to the first admin of a new project, by `yw-server admin member add` or `POST /v1/admin/members`,
+and to a person who joins with an [invitation](#invitations). It is rotated by `yw-server admin token rotate` or
 `POST /v1/admin/members/{handle}/tokens`. The server keeps only a hash. A token belongs to one member of one project,
-and every request sees that project only: a record of another project is reported as missing. A token issued by a
-server before 0.2.0 starts with `dibs_` in place of `yw_`, and is accepted the same way; so is a browser session id
-issued before 0.2.0.
+and every request sees that project only: a record of another project is reported as missing. A token issued by a server
+before 0.2.0 starts with `dibs_` in place of `yw_`, and is accepted the same way; so is a browser session id issued
+before 0.2.0.
 
 A missing, malformed, unknown or revoked token is answered `401 unauthorized` with `WWW-Authenticate: Bearer`, the same
 for every cause. Failed attempts are counted per client address (see `YW_TRUST_PROXY` in
@@ -119,26 +123,26 @@ Every failure has the same shape:
 }
 ```
 
-`code` is stable and written for programs; `message` is an English sentence for the person reading it and never carries
-an internal error's text; `details` is present only when the refusal names something the caller can act on. A refusal
-that names an item names it by its reference (`item_ref`, beside its id `item`) when it has one. The server logs the
-cause of an internal failure and answers `internal`.
+`code` is stable and written for programs; `message` is a sentence for the person reading it, in English except under
+[`/ui`](#the-web-pages), and never carries an internal error's text; `details` is present only when the refusal names
+something the caller can act on. A refusal that names an item names it by its reference (`item_ref`, beside its id
+`item`) when it has one. The server logs the cause of an internal failure and answers `internal`.
 
 | Status | Codes |
 |---|---|
 | `400` | `invalid_json` (the body is not JSON of the shape the route expects), `invalid_query`, `invalid_continuation` (the place to go on from is damaged or of another question), `invalid_token_body` |
 | `401` | `unauthorized` |
-| `403` | `forbidden`, `not_holder` (details: `holder`; for a slot and a review too), `not_grantor`, `not_a_recipient` (an acknowledgement or a delivery for somebody a message did not reach), `not_author` |
-| `404` | `not_found` (also: a record of another project, a conversation the caller may not read, and a repository whose code graph is closed to the caller), `no_snapshot` (nothing is published of the branch or the revision), `unknown_slot` (`slot`), `nothing_to_confirm`, `hold_not_found` |
+| `403` | `forbidden`, `form_expired` (a request of a page under `/ui/api` without the form token of its session), `sign_in_again` (the caller signed in more than 15 minutes ago), `not_holder` (details: `holder`; for a slot and a review too), `not_grantor`, `not_a_recipient` (an acknowledgement or a delivery for somebody a message did not reach), `not_author`, `not_an_approver`, `own_proposal`, `not_to_withdraw`, `not_a_publisher` (each with `may`, the members who may do it) |
+| `404` | `not_found` (also: a record of another project, a conversation the caller may not read, and a repository whose code graph is closed to the caller), `no_snapshot` (nothing is published of the branch or the revision), `invitation_gone`, `ticket_gone`, `unknown_slot` (`slot`), `nothing_to_confirm`, `hold_not_found` |
 | `405` | `method_not_allowed` |
-| `409` | `target_moved` (`now`, the pointer), `publication_state`, `pack_taken`, `texts_off`, `scope_changed` (what the caller may read changed while a long answer was read), `picture_not_named`, `run_note_changed`, `run_review_changed`, `nobody_listens`, `run_setup_unsupported` (the checkout listens with a yw that does not tell how its runs work), `files_unsupported` (the checkout listens with a yw that does not name its files), `run_profile_unknown`, `run_pipeline_unknown`, `run_order_open`, `run_order_taken`, `run_order_gone`, `run_over`, `run_not_over`, `run_asks`, `run_words_wait`, `run_words_heard`, `too_many_pictures` (`limit`), `picture_gone` (`pictures`, their keys), `run_item_held`, `run_at_work`, `run_item_changed`, `held` (details: `holder`, `since`, `last_seen`), `stale` (`holder`, `last_seen`), `area_held` (`area`, `holder`, `item`, `item_ref`; for an area another claim waits for also `waiting`, `own`), `kind_fixed` (`kind`), `not_stale` (`holder`, `last_seen`), `nothing_to_take`, `own_claim`, `no_claim`, `item_closed` (`status`), `grantee_has_no_claim`, `handle_taken`, `project_exists`, `dependency_cycle`, `parent_cycle`, `link_stays`, `ack_not_required`, `holds_other_slot` (`held`), `slot_not_held`, `not_waiting`, `own_hold`, `not_stalled` (`holder`, `last_seen`), `run_ended`, `taken_over` (`holder`), `delivered` (`session_id`, `at`), `reserved` (`until`), `offer_gone`, `no_arbiters`, `already_escalated` (`thread_id`), `self_removal`, `claim_stale`, `pr_recorded` (`item`, `item_ref`, `holder`), `pr_not_recorded` (`pr`), `worktree_not_held`, `channel_unavailable`, `claimed_item_cannot_be_dropped`, `item_not_open`, `invalid_stage_move`, `evidence_not_accepted`, `qa_not_accepted` (`status`), `similar_items_need_answers` (`similar`), `tracker_off`, `tracker_owns_items`, `tracker_owns_forge`, `tracker_action_state` (`action`, `state`), `token_login_taken` (`login`), `token_login_mismatch` (`login`), `tracker_token_missing` (`member`), `not_publishable` (`ref` for an item whose reference names an issue elsewhere), `comment_key_taken` (`key`), `hold_already_met`, `note_stays`, `note_edited_meanwhile`, `item_edited_meanwhile`, `too_many_files` (`limit`), `files_full` (`limit`, `used`, in bytes), `file_gone` (`files`), `text_name_taken`, `texts_full` (`limit`), `label_name_taken`, `labels_full` (`limit`), `project_moved` (`moved_to` when the address is known) |
+| `409` | `target_moved` (`now`, the pointer), `publication_state`, `pack_taken`, `texts_off`, `scope_changed` (what the caller may read changed while a long answer was read), `no_confirmed_address`, `address_changed`, `picture_not_named`, `run_note_changed`, `run_review_changed`, `nobody_listens`, `run_setup_unsupported` (the checkout listens with a yw that does not tell how its runs work), `files_unsupported` (the checkout listens with a yw that does not name its files), `starts_unsupported` (it listens with a yw that does not do what `begins_from` stands for, see *Runs asked for in the browser* under [Claims](#claims)), `end_unsupported` (it listens with a yw that does not stop when it is asked to), `run_profile_unknown`, `run_pipeline_unknown`, `run_order_open`, `run_order_taken`, `run_order_gone`, `run_over`, `run_not_over`, `run_pull_open` (the pull request of the run is open), `run_asks`, `run_words_wait`, `run_words_heard`, `run_words_not_understood`, `run_not_waiting`, `too_many_sessions`, `run_turn_unknown`, `run_files_moved`, `run_session_unknown`, `too_many_pictures` (`limit`), `picture_gone` (`pictures`, their keys), `run_item_held`, `run_at_work`, `run_waits_there` (another run of yours waits for you at that pull request), `run_item_changed`, `run_session_mismatch`, `run_worktree_required`, `run_claim_conflict`, `run_claim_changed` (the claim was renewed or made anew since), `run_merge_pending`, `held` (details: `holder`, `since`, `last_seen`), `stale` (`holder`, `last_seen`), `area_held` (`area`, `holder`, `item`, `item_ref`; for an area another claim waits for also `waiting`, `own`), `wide_overlap` (`area`, `holder`, `item`, `item_ref`), `kind_fixed` (`kind`), `not_stale` (`holder`, `last_seen`), `nothing_to_take`, `own_claim`, `no_claim`, `item_closed` (`status`), `grantee_has_no_claim`, `handle_taken`, `login_taken` (`login`), `role_fixed`, `role_changed_meanwhile` (`now`), `last_admin`, `invitations_full` (`limit`), `mail_off`, `signed_in_already` (`signed_in`), `project_exists`, `dependency_cycle`, `parent_cycle`, `link_stays`, `ack_not_required`, `holds_other_slot` (`held`), `slot_not_held`, `not_waiting`, `own_hold`, `not_stalled` (`holder`, `last_seen`), `run_ended`, `taken_over` (`holder`), `delivered` (`session_id`, `at`), `reserved` (`until`), `offer_gone`, `no_arbiters`, `already_escalated` (`thread_id`), `self_removal`, `claim_stale`, `pr_recorded` (`item`, `item_ref`, `holder`), `pr_not_recorded` (`pr`), `worktree_not_held`, `channel_unavailable`, `claimed_item_cannot_be_dropped`, `item_not_open`, `invalid_stage_move`, `evidence_not_accepted`, `qa_not_accepted` (`status`), `similar_items_need_answers` (`similar`), `tracker_off`, `tracker_owns_items`, `tracker_owns_forge`, `tracker_action_state` (`action`, `state`), `token_login_taken` (`login`), `token_login_mismatch` (`login`), `tracker_token_missing` (`member`), `not_publishable` (`ref` for an item whose reference names an issue elsewhere), `comment_key_taken` (`key`), `tracker_label_conflict`, `hold_already_met`, `note_stays`, `note_edited_meanwhile`, `item_edited_meanwhile`, `too_many_files` (`limit`), `files_full` (`limit`, `used`, in bytes), `file_gone` (`files`), `text_name_taken`, `texts_full` (`limit`), `label_name_taken`, `labels_full` (`limit`), `project_moved` (`moved_to` when the address is known), `project_ends` (`at`; `by`, `null` for the operator), `project_being_erased`, `project_changed_meanwhile` (`now`: `name`, `colour`), `slug_differs`; of a [proposal](#proposals-of-candidates): `proposal_differs` (`parts`), `proposal_approved` (`member`), `proposal_closed`, `not_approved` (`may`), `approval_lapsed` (`member`, `may`), `another_way_to_publish`, `recipient_moved` (`at`; `version` when it is known), `publication_runs` (`candidate`; `member`, `host` and `since` when a process leads it), `publication_led_elsewhere`, `publication_still_asked` (`seconds_left`), `publication_taken`, `publication_began`, `publication_went_on` |
 | `410` | `cursor_expired` (details: `pruned_through`), `view_expired` (a snapshot of a code graph that is not kept) |
 | `413` | `body_too_large`, `file_too_large` (`limit`, in bytes), `pack_too_large` (`limit`, in bytes), `publication_too_large` |
 | `415` | `unsupported_media_type` |
-| `422` | `invalid_request` (details: `field`; `why` too for a field of a wanted setup), `unknown_area` (`area`), `invalid_area`, `ambiguous_area` (`candidates`), `unknown_repo` (`repo`), `unlisted_repository` (`remote`; `pr` for a review; `repo` for a claim's `branches`), `self_grant`, `not_a_recipient`, `no_recipients`, `invalid_settings`, `self_dependency`, `own_parent`, `batch_too_large` (`max`), `invalid_batch`, `duplicate_ref` (`ref`), `worktree_names_invalid` (`worktree`, for a name given twice), `channel_address_invalid`, `channel_unreachable`, `confirm_wrong` (`left`), `confirm_expired`, `confirm_exhausted`, `unknown_module`, `unknown_environment`, `unknown_work_type` (each message names the names the project's settings list), `unknown_label` (`label`, `labels`), `link_to_itself`, `repository_differs_from_ref` (`repo`), `run_answer_incomplete`, `invalid_severity`, `invalid_name`, `invalid_summary`, `invalid_note`, `invalid_reason`, `invalid_evidence`, `invalid_environment`, `invalid_hold_text`, `invalid_milestone`, `invalid_link_kind`, `invalid_answer`, `invalid_stage`, `invalid_rank`, `ranks_out_of_order`, `picture_mismatch`, `not_a_picture`, `token_refused`, `token_scope_missing` (`missing`), `unknown_board_option` (`kind`, `name`, `options`; `field` for a value), `repo_unreadable` (`repo`), `invalid_publication`, `invalid_pack`, `invalid_question` (a question about code that is empty or too long, has a limit out of range, or names the asked repository among the others), `no_such_place` (a question about code names a declaration, a file or a place that is not in it) |
+| `422` | `invalid_request` (details: `field`; `why` too for a field of a wanted setup), `unknown_area` (`area`), `invalid_area`, `ambiguous_area` (`candidates`), `wide_and_held` (`area`), `invalid_wide`, `unknown_repo` (`repo`), `unlisted_repository` (`remote`; `pr` for a review; `repo` for a claim's `branches`), `self_grant`, `not_a_recipient`, `no_recipients`, `invalid_settings`, `self_dependency`, `own_parent`, `batch_too_large` (`max`), `invalid_batch`, `duplicate_ref` (`ref`), `worktree_names_invalid` (`worktree`, for a name given twice), `channel_address_invalid`, `channel_unreachable`, `confirm_wrong` (`left`), `confirm_expired`, `confirm_exhausted`, `unknown_module`, `unknown_environment`, `unknown_work_type` (each message names the names the project's settings list), `unknown_label` (`label`, `labels`), `link_to_itself`, `repository_differs_from_ref` (`repo`), `run_answer_incomplete`, `invalid_note`, `picture_mismatch`, `not_a_picture`, `token_refused`, `token_scope_missing` (`missing`), `unknown_board_option` (`kind`, `name`, `options`; `field` for a value), `repo_unreadable` (`repo`), `invalid_publication`, `invalid_pack`, `invalid_question` (a question about code that is empty or too long, has a limit out of range, or names the asked repository among the others), `no_such_place` (a question about code names a declaration, a file or a place that is not in it), `tracker_label_target`, `token_signs_nobody_in`, `unknown_recipient` (`recipient`, `recipients`), `recipient_written_otherwise` (`recipient`; `recipients`, the one it is another spelling of), `ambiguous_candidate` (`candidates`), `proposal_incomplete`, `proposal_too_large`, `withdrawal_needs_words` |
 | `426` | `client_too_old` (details: `min_client`) |
-| `429` | `too_many_attempts` (details: `retry_after`), `importance_limited` (`limit`, `frees_at`), `code_too_soon` (`retry_at`), `code_graph_busy` (`retry_after`), `too_many_publications` |
-| `500` | `internal`, `stage_mismatch` (an item whose stage and status disagree in the store) |
+| `429` | `too_many_attempts` (details: `retry_after`), `importance_limited` (`limit`, `frees_at`), `code_too_soon` (`retry_at`), `invitations_limited`, `code_graph_busy` (`retry_after`), `too_many_publications` |
+| `500` | `internal` |
 | `503` | `store_busy` (another change held the database for 5 seconds, and the change asked for was not made: send it again), `timeout`, `too_many_streams`, `too_many_uploads`, `too_many_downloads`, `tracker_unavailable` (`until` while the caller's token is paused), `code_graph_unavailable`, `question_stopped` (a question about code took longer than one may, or its answer would be larger than one may be; the message says which) |
 
 ## Routes
@@ -151,6 +155,10 @@ cause of an internal failure and answers `internal`.
 | `GET /v1/version` | any | The server's version, the oldest client it serves and the client it recommends; answered to a client of any version. |
 | `GET /v1/me` | any | The caller, their project and its settings. |
 | `GET /v1/members` | any | The project's members. |
+| `POST /v1/sign-in-tickets` | people | A ticket that signs a browser in as you, once and within a minute. |
+| `POST /v1/projects` | admin | Make another project on the server, when it lets admins do so. |
+| `GET /v1/project/items.csv` | people | Every item of the project as a table. |
+| `GET /v1/project/items.json` | people | Every item of the project as a document. |
 | `GET /v1/me/notify` | people | Your outside channels — Slack, Telegram, email — and where each stands. |
 | `PUT /v1/me/notify/{kind}` | people | Set your channel of a kind; yw hands out the code that confirms it. |
 | `POST /v1/me/notify/confirm` | people | Confirm a channel with the code yw sent to it. |
@@ -180,6 +188,8 @@ cause of an internal failure and answers `internal`.
 | `POST /v1/items/{id}/move` | people | Move an item in the queue, for a reason. |
 | `POST /v1/items/{id}/holds` | people | Hold an item until something happens; waiting until another item is done records a dependency. |
 | `DELETE /v1/items/{id}/holds/{hold}` | people | Lift one of an item's holds, for a reason. |
+| `POST /v1/items/{id}/run-question-hold` | people | Hold an item for the questions one turn of the caller's run asked. |
+| `GET /v1/items/{id}/run-question-hold` | people | The hold of such a turn, while it is active. |
 | `POST /v1/items/{id}/notes` | people | Add a note to an item. |
 | `PATCH /v1/items/{id}/notes/{note}` | its author | Change what a note says. |
 | `DELETE /v1/items/{id}/notes/{note}` | its author | Delete a note, its files and the reactions to it. |
@@ -207,12 +217,12 @@ cause of an internal failure and answers `internal`.
 | `DELETE /v1/items/{id}/dependencies` | people | Remove that the item is blocked by another. |
 | `GET /v1/ready` | any | A page of the work the caller can pick up now, and why the other open items among it wait. |
 | `POST /v1/items/{id}/claim` | people | Claim an item, or renew your claim; with `wide`, a wide claim over many areas; with `kind: "debt"`, debt work a feature may take areas from. |
-| `GET /v1/runs/capabilities` | people | Check whether the server supports managed run claims before taking a worktree. |
+| `GET /v1/runs/capabilities` | people | Read what the server does for managed runs, before you rely on it. |
 | `PUT /v1/runs/{run}` | people | Report where a managed run of yours stands. |
 | `POST /v1/runs/{run}/steps` | people | Send what a managed run of yours did, step by step. |
 | `PUT /v1/runs/{run}/changes` | people | Send what a managed run of yours changed. |
 | `PUT /v1/runs/{run}/pictures/{sha256}` | people | Send a picture that the story of a managed run of yours names. |
-| `PUT /v1/runs/{run}/words` | people | Say something to the agent of a run of yours. |
+| `PUT /v1/runs/{run}/words` | people | Say something to the agent of a run of yours, or ask a reviewer to look at its pull request. |
 | `GET /v1/runs/{run}/words` | people | Read what waits to be heard, without taking it. |
 | `DELETE /v1/runs/{run}/words` | people | Take it back. |
 | `POST /v1/runs/{run}/words/take` | people | Read what was said to a run of yours, as the run. |
@@ -228,6 +238,8 @@ cause of an internal failure and answers `internal`.
 | `POST /v1/run-orders/{id}/end` | people | Say how a request you took went. |
 | `POST /v1/items/{id}/claim-for-run` | people | Claim an item under a managed run's session and worktree hold. |
 | `POST /v1/items/{id}/claim/narrow` | people | Give areas of your claim up; one another claim waits for is handed over to it. |
+| `POST /v1/items/{id}/claim/take-on` | people | Pass your claim in review to a run of yours that goes on in its pull request. |
+| `POST /v1/items/{id}/claim/pass-back` | people | Give a claim that a run of yours took on back to yourself. |
 | `POST /v1/items/{id}/takeover` | people | Take over another member's stale claim. |
 | `POST /v1/items/{id}/release` | people | Release your claim. |
 | `POST /v1/items/{id}/release-owned` | people | Release your working claim if its session and start time still match. |
@@ -274,6 +286,18 @@ cause of an internal failure and answers `internal`.
 | `POST /v1/worktrees/take` | people | Take a worktree of your pool for a session or one of its agents, or hear who holds them all. |
 | `POST /v1/worktrees/release` | people | End a hold of your pool, by worktree or by holder. |
 | `POST /v1/worktrees/beat` | people | The signs of life of the holders of your pool. |
+| `GET /v1/proposals` | people | The candidates that are proposed. |
+| `POST /v1/proposals` | people | Propose a candidate to those who may approve it. |
+| `GET /v1/proposals/live` | people | What was proposed of the last version that worked at a recipient. |
+| `GET /v1/candidates/{start}/proposal` | people | The proposal of the candidate whose id begins so. |
+| `POST /v1/proposals/{id}/approve` | people | Approve a proposal. |
+| `POST /v1/proposals/{id}/decline` | people | Decline a proposal, which closes it. |
+| `POST /v1/proposals/{id}/withdraw` | people | Take a proposal back, which closes it. |
+| `POST /v1/proposals/{id}/publication/begin` | people | Lead the publication of an approved proposal. |
+| `POST /v1/proposals/{id}/publication/beat` | people | Say that the process that leads it still works. |
+| `POST /v1/proposals/{id}/publication/ask` | people | Ask to call the program that publishes, once. |
+| `POST /v1/proposals/{id}/publication/record` | people | Tell what is found out about the publication. |
+| `POST /v1/proposals/{id}/publication/let-go` | people | Leave the publication to another process. |
 | `GET /v1/events` | any | A page of the project's event log. |
 | `GET /v1/events/stream` | people | The event log as server-sent events. |
 | `GET /v1/code` | any | The code graphs that are published, as far as you read or publish them. |
@@ -289,8 +313,15 @@ cause of an internal failure and answers `internal`.
 | `GET /v1/code/{repo}/impact` | any | What a published branch changes, whom that reaches, and who else works there. |
 | `GET /v1/code/{repo}/type` | any | Which type stands at a place. |
 | `POST /v1/admin/members` | admin | Add a member. |
+| `PATCH /v1/admin/members/{handle}` | admin | Make a member an admin, or an admin a member. |
+| `GET /v1/admin/members/{handle}/holdings` | admin | What a member holds, which their removal ends. |
 | `DELETE /v1/admin/members/{handle}` | admin | Remove a member, releasing everything they held. |
 | `POST /v1/admin/members/{handle}/tokens` | admin | Rotate a member's token. |
+| `POST /v1/admin/invitations` | admin | Invite a person into the project. |
+| `GET /v1/admin/invitations` | admin | The project's invitations. |
+| `DELETE /v1/admin/invitations/{id}` | admin | Withdraw an invitation. |
+| `PATCH /v1/admin/project` | admin | Change the project's name and colour. |
+| `POST /v1/admin/project/keep` | admin | Keep a project that is to be deleted. |
 | `DELETE /v1/admin/threads/{id}` | admin | Delete a conversation at once. |
 | `DELETE /v1/admin/tokens/{prefix}` | admin | Revoke one token. |
 | `PUT /v1/admin/settings` | admin | Replace the project's settings. |
@@ -312,8 +343,9 @@ item     { id, ref | null, title, status: "open" | "claimed" | "done" | "dropped
            repo | null, unlisted_remote | null, priority: 0..4, areas_hint: ["repo:area", …],
            source_status | null, closed, source | null, created_by, tracker_author?, created_at }
 item ref { id, ref | null, title, link | null }
-claim    { item, holder, session_id, host, areas: ["repo:area", …], wide: { areas: ["repo:area", …], reason } | null,
-           claimed_at, renewed_at, last_seen, state, review, branches: { "<repo id>": "<branch>", … },
+claim    { item, holder, session_id, run?, host, areas: ["repo:area", …],
+           wide: { areas: ["repo:area", …], reason } | null, claimed_at, renewed_at, last_seen, state, review,
+           branches: { "<repo id>": "<branch>", … },
            branch_sources: { "<repo id>": "pull_request" | "worktree" | "named" | "checkout", … },
            kind: "feature" | "debt",
            pending: { "repo:area": { from, asked_at | null, escalated_at | null }, … } }
@@ -388,16 +420,17 @@ day.
 ```json
 {
   "member": { "handle": "alice", "display_name": "Alice Example", "external_login": null, "role": "admin" },
-  "project": { "slug": "widgets" },
+  "project": { "slug": "widgets", "name": "Widgets shop", "colour": "green" },
   "repos": [{ "id": "default", "remote": null }],
   "settings": { "stale_after": "1d", "heartbeat_every": "1m", "edit_policy": "require-claim" }
 }
 ```
 
 `settings` is the settings document in its normal form (see [Settings](#settings)); applying it again changes nothing.
-When the operator moved the project to another server, `project` also has `moved`, with the time of the last export and,
-when the operator gave it, the address: `"moved": { "at": "2026-03-02T09:00:00Z", "to": "https://yw.example.com" }`. An
-absent `to` means the address is not known.
+The project's `name` is `null` until an admin gives it one, and people see its slug instead. When the operator moved the
+project to another server, `project` also has `moved`, with the time of the last export and, when the operator gave it,
+the address: `"moved": { "at": "2026-03-02T09:00:00Z", "to": "https://yw.example.com" }`. An absent `to` means the
+address is not known.
 
 **A project that moved** can only be read. Every request that would change it answers `409 project_moved` and stores
 nothing; its message names the new address, and `details.moved_to` holds it, when it is known. Requests that read are
@@ -405,7 +438,37 @@ answered as before, and a read that otherwise records something, such as opening
 records nothing. Three changes are still taken, each on this server alone: a member deletes their GitHub token, removes
 a notification channel, and signs in to and out of the web pages. The way on is the same request on the server at that address, with the same token.
 
+**A project to be deleted** can only be read as well, for the 7 days until it is erased. `project` then has `ends`:
+`"ends": { "at": "2026-03-09T09:00:00Z", "by": "alice" }`, with `null` for `by` when the operator asked. Every request
+that would change it answers `409 project_ends`, with the same two in `details`, but for the three changes above and for
+`POST /v1/admin/project/keep`. After `at` every token of the project is `unauthorized`. A project that moved and is to
+be deleted here tells only of the move. No route under `/v1` begins a deletion, because agents read the files that hold
+an admin's token: an admin begins one in the browser, the operator on the server (see
+[operations](operations.md#delete-a-project)).
+
 `GET /v1/members` answers `{ "members": [member, …] }`, ordered by handle.
+
+### Signing a browser in
+
+`POST /v1/sign-in-tickets` takes no body and answers `201` with a ticket, by which a person who has their token in one
+place, such as their terminal, signs a browser in without pasting it:
+
+```json
+{ "ticket": "yw_…", "expires_at": "2026-03-02T09:01:00Z" }
+```
+
+The browser opens `<address of the server>/ui/enter?next=<page>#<ticket>`, where `next` is the path of a page such as
+`/ui/kanban`. A browser sends no server what stands behind the `#`. The page names the member and the project, and signs
+nobody in before the person says so.
+
+A ticket works once and for a minute, and a member has one: a newer one ends it. The server keeps its hash, in memory
+alone, so a restart ends it too. It is no token: no other route takes it. An integration is answered `403 forbidden`.
+
+On a server that sends mail, the same page signs in with a link sent to a member's mail address, once they allowed that
+in Settings. Its ticket works once and for 15 minutes, and several may be valid at a time; signing in with one ends the
+others of that address. It stands for the address and not for a token: whom it signs in is looked up when it is used, so
+a member who took the permission back, changed the address, got a new token or was removed is signed in by it no longer.
+Such a link is asked for on the sign-in page alone, and no route under `/v1` sends one.
 
 ### Outside channels
 
@@ -781,14 +844,15 @@ all of a shorter one:
 
 `score` orders the items of one answer and means nothing beside another's. The client sends the same body again with
 `answers`, one `{ "item": 40, "kind": "follow_up" }` for each item listed, `kind` one of `same`, `follow_up`, `sibling`,
-`twin` or `differs` (else `invalid_answer`). Every answer but `same` is stored as a link of the new item to that item,
-in the transaction that creates it; a `differs` pair is never asked about again, since an item linked `differs` is
-left out of its similar items. `same` creates nothing and answers `200` with that item and `"outcome": "same"`, at once,
-even while other items are unanswered; with several `same` answers, the most similar wins. An answer about an item no
-longer found similar is ignored. An item with a reference is not compared: it mirrors a record that exists elsewhere,
-whose duplicates were that tracker's to find. Neither is an importer's batch (`PUT /v1/items`), nor an admin's
-creation with `check_similar: false` and a `reason` (1 to 300 characters, kept on `item_created` as
-`similar_unchecked`); a member who is not an admin sending `check_similar: false` is refused with `forbidden`.
+`twin` or `differs` (else `invalid_request` naming `answers.kind`). Every answer but `same` is stored as a link of the
+new item to that item, in the transaction that creates it; a `differs` pair is never asked about again, since an item
+linked `differs` is left out of its similar items. `same` creates nothing and answers `200` with that item and
+`"outcome": "same"`, at once, even while other items are unanswered; with several `same` answers, the most similar wins.
+An answer about an item no longer found similar is ignored. An item with a reference is not compared: it mirrors a
+record that exists elsewhere, whose duplicates were that tracker's to find. Neither is an importer's batch
+(`PUT /v1/items`), nor an admin's creation with `check_similar: false` and a `reason` (1 to 300 characters, kept on
+`item_created` as `similar_unchecked`); a member who is not an admin sending `check_similar: false` is refused with
+`forbidden`.
 
 `GET /v1/search?q=refund%20rounding&limit=5` answers the items the phrase finds, best first: `limit` of them (1 to 10,
 5 when absent; else `invalid_request` naming `limit`; a missing or blank `q` is `invalid_request` naming `q`), within
@@ -1462,7 +1526,11 @@ item has no tracker to say so and stays done; a dropped item stays dropped. An a
 is often started in parallel — and `blocked_by` lists, as item refs, the items it waits for that are neither done nor
 closed, for the client to warn about. `item` is the claimed item as an item ref, so a client names it by its reference.
 
-A managed run first calls `GET /v1/runs/capabilities` and requires `{ "pool": true }` before taking a worktree.
+`GET /v1/runs/capabilities` answers `{ "pool": true, "sessions": true }`. `pool` says that the server takes the claims
+of managed runs. `sessions` says that the words to a run can have a `wish` (see *Saying something to a run* below). Read
+a field that is missing as `false`.
+
+A managed run first calls `GET /v1/runs/capabilities` and requires `"pool": true` before taking a worktree.
 It then calls `POST /v1/items/{id}/claim-for-run` with the ordinary claim fields and a `run` such as
 `"r-000000000001"`. The session must belong to the caller, have a label like `laptop/r-000000000001`,
 and hold a live managed worktree for that item. The response includes `claim.run` while the managed run owns it.
@@ -1510,7 +1578,17 @@ lowercase hexadecimal digits:
     "list": [
       { "number": 1, "agents": "fast", "program": "Agent One", "model": "one-large", "began_at": "2026-03-01T10:00:00Z",
         "context": { "used": 410000, "window": 1000000 }, "shortened": 1 },
-      { "number": 2, "program": "Agent One", "began_at": "2026-03-01T10:00:00Z" }
+      { "number": 2, "agents": "fast", "program": "Agent One", "model": "one-large", "began_at": "2026-03-01T11:30:00Z" }
+    ],
+    "takes": ["new_session", "agents", "review", "back"],
+    "put_off": { "key": "w-7", "why": "not_ready" },
+    "turns": [
+      { "number": 1, "session": 1, "at": "2026-03-01T10:40:00Z", "files": "can" },
+      { "number": 2, "session": 1, "at": "2026-03-01T11:20:00Z", "files": "can", "left_talk": true, "left_work": true },
+      { "number": 3, "session": 2, "at": "2026-03-01T11:50:00Z", "files": "can" }
+    ],
+    "returns": [
+      { "number": 1, "at": "2026-03-01T11:30:00Z", "to": { "turn": 1 }, "files": true, "files_before": "can" }
     ]
   }
 }
@@ -1528,8 +1606,26 @@ lowercase hexadecimal digits:
 | `machine` | The machine the run works on: `id`, 32 lowercase hexadecimal digits that stay the same for the machine, and `host`, its name. Leave it out or `null` when it is not known. A stop or a resume asked for in the browser goes to a listener on that machine. Only the member who runs it can read it back. |
 | `spending` | What the run took so far: `time_ms`, the time of its work in milliseconds; `cost_micros`, the cost of its agents in millionths of a US dollar; `tokens`, those the agents read and wrote; `fixes`, how many times the work went back to the agent. All four are required in it. Each has `taken`, a whole number, `partial`, `true` when part of it is not known (`false` by default), and `limit`, left out when there is none. A number above 9007199254740991 is kept as that one. `yw` adds what an agent takes when that agent is done. Leave `spending` out or `null` when it is not known. Only the member who runs it can read it back. |
 | `story` | What the change is about, once it is on a pull request. `title`, at most 200 characters, may be empty. `why`, the reason for the change, has at most 400. `changes` are at most 5 things a person who uses the project gets, of at most 200 characters each. `checks` name at most 6 of the checks that passed, of at most 100 characters each, and `more_checks` counts the others (0 by default). `title`, `changes`, `checks` and `pull`, the pull request as `<owner>/<name>#<number>`, are required in it, and so is a `why` or at least one of the `changes`. `views` show what the change looks like, at most 6, each with a `name` of its own, 1 to 40 lowercase letters, digits and `-`, and a `caption` of at most 120 characters. `before` is the picture from before the change, left out or `null` when there is none. It has either `after`, the picture of the change, or `missing`, why there is none, in at most 120 characters. A picture is a PNG file: its `sha256` in 64 lowercase hexadecimal digits, `width` and `height` in pixels, 1 to 20,000 each, `size` in bytes, 5 MiB at most, and `commit`, the one it was taken of. `no_views` says in at most 200 characters why there is nothing to see. Leave both out when nobody said. Each text is one line of plain text and holds no character that a reader is not shown. With `shared` every member of the project can read the story; without it (`false` by default) only the member who runs it can. Leave `story` out or `null` when there is none: each report replaces the story of the one before. |
-| `pipeline` | Where the run stands in its pipeline, the order of steps that the owner of its machine described: `name`, what the pipeline is called; `step`, what the step is called; `number`, which step it is, counted from 1; `of`, how many steps there are, at most 12. All four are required in it. A name is 1 to 40 lowercase letters, digits and `-`, and begins with a letter or a digit. Leave `pipeline` out or `null` for a run that follows the usual order: each report replaces the place of the one before. Every member of the project can read it, so everybody sees the names that the owner of the machine gave the pipeline and its steps. |
-| `sessions` | The sessions of the run's own agent, the one that does the work: `current`, the number of the one it works in, and `list`, 1 to 100 of them, numbered from 1 with none missing. Each has its `number`, its `program` (one line of 1 to 40 characters) and `began_at`. Left out when they are not known are `agents`, the profile that the agents of the session are from (1 to 40 lowercase letters, digits, `-` and `_`), and the `model` and the `effort` (1 to 200 letters, digits and `-._/:` each). `context` says how large the session is, in tokens: `used`, and `window`, how many the model can hold, 1 at least. Leave it out when the program does not tell. `shortened` counts how many times the program made the session shorter to make room, and is left out at 0. Leave `sessions` out or `null` when nothing is known: each report replaces those of the one before. A change of them alone appends no event. Only the member who runs it can read them back. |
+| `pipeline` | Where the run stands in its pipeline, the order of steps it goes through: `name`, what the pipeline is called; `step`, what the step is called; `number`, which step it is, counted from 1; `of`, how many steps there are, at most 12. All four are required in it. A name is 1 to 40 lowercase letters, digits and `-`, and begins with a letter or a digit. Leave `pipeline` out or `null` for a run that follows the usual order: each report replaces the place of the one before. Every member of the project can read it, so everybody sees the names that the owner of the machine gave the pipeline and its steps. |
+| `sessions` | The sessions of the run's own agent, the one that does the work: `current`, the number of the one it works in, and `list`, 1 to 100 of them, numbered from 1 with none missing. Each has its `number`, its `program` (one line of 1 to 40 characters) and `began_at`. Left out when they are not known are `agents`, the profile that the agents of the session are from (1 to 40 lowercase letters, digits, `-` and `_`), and the `model` and the `effort` (1 to 200 letters, digits and `-._/:` each). `context` says how large the session is, in tokens: `used`, and `window`, how many the model can hold, 1 at least. Leave it out when the program does not tell. `shortened` counts how many times the program made the session shorter to make room, and is left out at 0. When another agent of the same program goes on in a session, the session tells of that agent. `takes` lists what the `wish` of words to the run can ask for: `new_session`, `agents`, `review` and `back`. Left out, the run takes no words with a `wish`. A name that the server does not know is passed over. `put_off` names words that the machine leaves waiting because it cannot do what they ask for: their `key`, and `why`, which is `no_agents` (it has no such profile), `not_ready` (that agent or reviewer cannot work there now), `too_many_sessions`, `branches_apart` (a review or a return is asked for, and the work on the machine and what the pull request shows went apart), `tree_locked` (a return is asked for, and a git holds the index of the run's worktree, or one that was killed there left its lock), or one of a return with files: `file_in_the_way` (git does not hold a file that stands where one would come back), `submodule_moved` (a submodule is not as it was then), `commit_gone` (the machine does not have the commit of that turn any more) and `others_came_in` (work of others came into the branch since, or its base was written anew, and that would be undone). The server reads any other `why` as `other`. Left out, there are no such words. `turns` and `returns` are told below the table. Leave `sessions` out or `null` when nothing is known: each report replaces those of the one before. Only the member who runs it can read them back. |
+| `began` | What the run was started with: the `base` and the `profile` that the person chose, and `from`, where the run began when not from its base: `{ "pull": { "pr": "acme/widgets#12", "way": "go_on" } }` for a pull request by its full name, with the `way` `beside` when the run has a branch of its own, or `{ "run": "r-000000000001" }` for the work of another run. What nobody chose is left out. Send `began` in every report: each report replaces the one before. Only the member who runs it can read it back. |
+| `drift` | How the open pull request of the run differs from what the run knows of it: `target`, the branch it goes into on GitHub when that is not the base the run keeps to; `head`, the commit its branch shows when others pushed to it or the run cannot go back below it, by its whole name of 40 or 64 hexadecimal digits; `unpublished`, `true` when the run keeps work that the pull request does not show; `goes_back`, `true` when the run is still to go back to an earlier turn, which it does before anything else there; with it `without_files`, `true` when the run cannot bring the files of that turn back, and can go back to it without them. What does not differ is left out. Leave `drift` out or `null` when nothing does: each report replaces the one before. Only the member who runs it can read it back. |
+
+`turns` in `sessions` are the turns of the run's agent that it can go back to: the work up to an answer that ends it.
+Each has its `number`, from 1 over all sessions, its `session`, and `at`, when it ended. `files` says whether its files
+can come back: `can`, or `others_came_in` when work of others came into the branch since, or its base was written anew
+and no longer holds the commit that the run works from. The server reads any other value as `others_came_in`.
+`left_talk` is `true` when the agent goes on without what was said in the turn, `left_work` when the files are without
+its work; each is left out when it is not so.
+
+`returns` are the times that the run went back. Each has its `number`, from 1, and `at`. `to` is where it went:
+`{ "turn": 1 }`, the end of that turn, or `{ "return": 1 }`, where the run was before that return. `files` says whether
+the files were to come back with it. `files_before` says of the files from before the return what `files` says of those
+of a turn.
+
+In both lists the numbers go up. A return leads to a turn no later than the last one in the list, or to a return before
+it. A report that breaks this is `invalid_request`. The server keeps the last 50 of each list. Leave a list out when it
+is empty.
 
 The first report makes the run the caller's. The answer is `{ "seq": 7, "taken": true }`: the number of the report the
 server keeps, and whether that is the one just sent. When the story names pictures the server does not have, `wanted`
@@ -1537,7 +1633,8 @@ lists their `sha256`: send each as below. A report whose `seq` is not higher tha
 answers `taken: false`, with the pictures the kept story still waits for in `wanted`. So a report can be repeated and
 can arrive out of order. A report that changes what the project sees of the run, its `pipeline` and a shared story
 included, appends `run_moved`, which carries no text of the report. So does one by which the run waits for its member for
-another reason than before.
+another reason than before, and one whose `sessions` or `drift` say something else than before. How large a session is
+and how often it was shortened append no event when nothing else changed.
 Refusals: `invalid_request` for a key of another form or a field that breaks its rule, `not_found` for an unknown item,
 for a run another member reported, and for one nobody reported while another member holds a claim made under its key.
 
@@ -1581,7 +1678,9 @@ of them. `full` is `true` once it turned a step away for that: it takes no more.
 
 Every step has `seq`, from 1 and one more each time, `at`, and `agent`, the helper that did it or `null` for the run's
 own agent. `session` is the number of the session it belongs to, one of `sessions` in the report. Left out, it is the
-first. `kind` says what else a step holds:
+first. `turn` is the number of the turn that ended with this step, as `turns` in the report has it: on what the agent
+`said` last in it, or on the `entered` after it when the agent said nothing. It is left out on every other step. `kind`
+says what else a step holds:
 
 | `kind` | Holds |
 |---|---|
@@ -1596,7 +1695,9 @@ first. `kind` says what else a step holds:
 | `helper_ended` | `helper`, `state` (`done`, `failed`, `stopped`), `summary` or `null` |
 | `checked` | `name`; `passed`, whether the command ended as it had to; `had_to_fail`, left out when it had to succeed; `output`; and `whole`, the number of the output on the machine that holds all of it, left out when there is none |
 | `asked` | `text` |
-| `told` | `text`: what the member who runs it said to the agent; and `pictures`, those that went with it, each with its `key`, `name`, `kind` and `size`, left out when there are none |
+| `told` | `text`: what the member who runs it said to the agent; `pictures`, those that went with it, each with its `key`, `name`, `kind` and `size`, left out when there are none; and `wish`, what they asked for with it, left out when nothing. With `"to": "reviewer"` in the `wish`, they said it to a reviewer |
+| `went_back` | `return`, its number in `returns` of the report; `to`, as there; `files`: `brought` by a commit, `same` when they were so already, or `kept` as they were before it. The server reads any other as `kept`. And `reply`, how the answer began that the run went back to, left out when that is not kept. The step stands after the `told` with the words that asked for it |
+| `not_reviewed` | `why` a review that the member asked for ended without a decision: `stopped`, `limit` (one of the run, or the reviewer's own time), `work_changed` (the reviewer changed the work, so its answer does not count) or `failed`. The server reads any other `why` as `failed` |
 | `cut_off` | nothing: the agent ended before its answer, and the run starts it again |
 | `lost` | nothing: steps before this one were not written down |
 
@@ -1616,6 +1717,9 @@ A `review` holds what a reviewer decided and found:
 `decision` is `approve` or `revise`. Each of the `findings`, 100 at most, names a file by its path in the repository and
 a `line` from 1, and has a `text` of the same shape, 2 KiB at most. The paths and texts of all findings take 16 KiB at
 most together. `left_out` counts the findings after those, and is absent at 0.
+
+A review that the member asked for also has `on_request`: `{ "unshown": true }` says that the reviewer looked at work
+that the pull request does not show, and `false` that there was none. A review of the pipeline has no `on_request`.
 
 **What a run changed.** The same machine sends, after each commit, what the work changes from the commit it started from
 to its last one, with `PUT /v1/runs/{run}/changes`:
@@ -1658,12 +1762,55 @@ lists the keys of the pictures that go with the words, sent as under *Pictures f
 Left out, the pictures of the words that `instead_of` names stay; `[]` takes them away.
 `DELETE /v1/runs/{run}/words?key=<key>` takes it back, and answers the same when nothing waits. Both answer `{}`.
 
+`wish` asks for something together with the words: a new session, another agent, or both; or else a review; or else a
+return to an earlier turn.
+
+```json
+{ "key": "8a1d90c4e7b2", "text": "Try it without a cache.",
+  "wish": { "new_session": true, "agents": { "profile": "fast" } } }
+```
+
+`"new_session": true` has the agent begin a new session. `agents` gives the work to the agent of the `profile` it names
+on the run's machine, or with `"profile": null` to the usual one there.
+
+```json
+{ "key": "c52e07a9f1d8", "text": "Are the totals rounded only once?",
+  "wish": { "to": "reviewer", "agents": { "profile": "careful" } } }
+```
+
+`"to": "reviewer"` asks for a review of the open pull request. The words then go to a reviewer and not to the agent.
+`agents` says whose reviewer it is: that of the `profile`, or with `"profile": null` the usual one of the machine. Left
+out, it is the run's own, or the usual one when the pipeline of the run has no review. The run reports `preparing` and
+`reviewing` during the review, and then `waiting_for_person` again.
+
+```json
+{ "key": "e07b4d2c91fa", "text": "Try it by hand.",
+  "wish": { "back": { "turn": 4, "files": true } } }
+```
+
+`back` has the run go back before its agent hears the words: to the end of the `turn`, or with
+`{ "return": 2, "files": false }` to where it was before that return. Both numbers are those of `sessions` in the last
+report. `files` is required, and says whether the files are to be again what they were there. Nothing else goes with
+`back`.
+
+What each means for the run is under [Follow, stop and pick up runs](../README.md#follow-stop-and-pick-up-runs). Leave
+out what you do not ask for: `wish` holds at least one of `new_session`, `agents`, `to` and `back`, and nothing else.
+`to` and `"new_session": true` do not go together. Any other `wish` is `invalid_request`, with `wish` in
+`details.field`. Left out, the `wish` of the words that `instead_of` names stays; `null` takes it away. A server that
+does not know `wish` keeps the words without it and says nothing. So ask `GET /v1/runs/capabilities` first, and send a
+`wish` only when `sessions` is `true`.
+
 | Refusal | When | `PUT` | `DELETE` |
 |---|---|---|---|
 | `run_words_heard` | The run was given the words that `instead_of` or `key` names. | yes | yes |
 | `run_words_wait` | Other words wait. | yes | no |
 | `run_asks` | The agent waits for an answer, which is what to give it then. | yes | no |
 | `run_over` | The run ended. | yes | no |
+| `run_words_not_understood` | `takes` in the last report of the run does not list all that the `wish` asks for, or the report has no `sessions`. | yes | no |
+| `run_not_waiting` | The `wish` asks for a review, and the last report of the run has another `state` than `waiting_for_person`. | yes | no |
+| `too_many_sessions` | The `wish` asks for a new session, and the run has had 100. | yes | no |
+| `run_turn_unknown` | The `turn` or the `return` in `back` is not among those that the last report of the run tells of. | yes | no |
+| `run_files_moved` | `back` asks for the files, and the last report says of that place that they cannot come back. Ask with `"files": false`. | yes | no |
 | `picture_gone` | A picture in `pictures` is not there, or went with words the run was given. `details.pictures` lists the keys of all such. Nothing changes. | yes | no |
 
 Words that a run was given and never wrote down can be taken back once it ended. While its pull request waits for people,
@@ -1684,8 +1831,21 @@ Add `?pictures=true` to both the `GET` and the `take` when you hand the agent th
              "pictures": [{ "key": "p-1", "name": "cart total.png", "kind": "png", "size": 204800 }] } }
 ```
 
-Without `pictures=true`, words that have a picture are answered as `{ "words": null }`: they go on waiting and can be
-changed, and the page tells the member that the yw at the run's work does not take all that goes with them.
+Add `wishes=new_session,agents,review,back` to both when you do what a `wish` asks for. Name what you do, separated by
+commas; a name that the server does not know is passed over. The words then have their `wish`, left out when there is
+none. Do not give the agent words that ask for a review: leave them until the member has the run go on. Before you give
+it words that ask for a return, have the run go back, and tell of that with a `went_back` step.
+
+Words with a picture are answered as `{ "words": null }` without `pictures=true`, and so are words whose `wish` asks for
+something that `wishes` does not name. They go on waiting and can be changed, and the page tells the member that the yw
+at the run's work is too old for them.
+
+To look at a `wish` before you take the words, read them with `GET`. Then take them with
+`POST /v1/runs/{run}/words/take?wishes=new_session,agents,review,back&key=<key>`, with the same `wishes` and `pictures`
+as in the `GET`: without them the answer is `null` for words that have a `wish` or a picture. It gives the words under
+that key alone. When others wait by then, it answers `{ "words": null }` too, and the member can still change those. When
+you cannot do what the `wish` asks, do not take the words. Name them in `put_off` of the next report, and the page tells
+the member why they wait.
 
 **Pictures for a run.** A picture is sent ahead of the words that name it, with
 `PUT /v1/runs/{run}/words/pictures/{key}?name=cart%20total.png`. The body is what the file holds, as it is. `key` and
@@ -1724,7 +1884,7 @@ for a step of another shape or with a text that is too long; `not_found` for a r
 member's. One refused step refuses the whole batch.
 
 **Runs asked for in the browser.** A member asks a machine of theirs to start, stop or resume a run on the Kanban screen,
-or to bring its base in.
+to bring its base in, or to have it work at its open pull request.
 No route under `/v1` places such a request. `yw run listen` on the machine reads and answers them with four calls.
 `{checkout}` names the checkout it runs in: 32 lowercase hexadecimal digits, the same as a session's.
 
@@ -1737,31 +1897,42 @@ No route under `/v1` places such a request. `yw run listen` on the machine reads
     "usual": { "ready": { "implementer": { "program": "Some Agent" },
                           "reviewer": { "ready": { "program": "Other Agent", "effort": "high" } } } },
     "profiles": { "thorough": { "unready": "Other Agent is not installed." } } },
-  "pipelines": { "plan": { "fit": "A plan first" }, "bug": "unfit" },
-  "shows_setup": true, "takes_commands": true, "names_files": true }
+  "pipelines": { "feature": { "fit": "Work, the required checks and a review" },
+                 "plan-first": { "fit": "A plan you approve first" }, "bug": "unfit",
+                 "research": { "fit": "An answer, and no change" } },
+  "answer_only": ["research"],
+  "shows_setup": true, "takes_commands": true, "names_files": true, "begins_from": true,
+  "ends_and_checks": true }
 ```
 
-All fields but `lacks`, `agents`, `pipelines`, `shows_setup`, `takes_commands` and `names_files` are required. `room`
-is how many more runs may begin there. `resting` names at most 50 runs of that machine that should be at work while no process is.
-`lacks` names what the machine misses to open a pull request: `forge_tool` when `gh` is not installed, `forge_sign_in`
-when it is not signed in; left out, nothing. `agents` says who does the work of a run there: `usual` for a run that
-names no profile, and `profiles`, 20 at most, by name. Each is `ready` or `unready`. `ready` holds the `implementer`:
-its `program`, and when they are set its `model` and `effort`. It also holds the `reviewer`: `{ "ready": … }` with the
-same of the agent that reviews, `"unneeded"` when no run there has a review, or `{ "unready": … }` with the reason why a
-run with a review cannot start there, though one without can. The reason of an `unready` is one line of 1 to 500
-characters. Left out, the machine does not say, and no run can be asked for with a profile. `pipelines` names at most 20
-orders of steps a run there can follow. Each is `{ "fit": … }` with its title, one line of 1 to 80 characters, or
-`"unfit"` when its description breaks a rule: which one is told on the machine alone, by `yw run pipelines`. Left out,
-the machine does not say, and no run can be asked for with a pipeline. `shows_setup` is `true` when the checkout answers
-`setup_asks`; left out, it does not, and none is placed. `takes_commands` is `true` when it also opens those that are
-[sealed](#sealed-asks); left out, it does not, and the settings offer no form of its commands, none of what
-its agents are given and none of its worktree pool. `names_files` is `true` when it answers asks for `files`; left out,
-it does not, and none is placed. A checkout that sends nothing for 45 seconds does not count as
-listening. Answers
+All fields but `lacks`, `agents`, `pipelines`, `answer_only`, `shows_setup`, `takes_commands`, `names_files`,
+`begins_from` and `ends_and_checks` are required. `room` is how many more runs may begin there. `resting` names at most
+50 runs of that machine that should be at work while no process is. `lacks` names what the machine misses to open a pull
+request: `forge_tool` when `gh` is not installed, `forge_sign_in` when it is not signed in; left out, nothing. `agents`
+says who does the work of a run there: `usual` for a run that names no profile, and `profiles`, 20 at most, by name.
+Each is `ready` or `unready`. `ready` holds the `implementer`: its `program`, and when they are set its `model` and
+`effort`. It also holds the `reviewer`: `{ "ready": … }` with the same of the agent that reviews, `"unneeded"` when no
+run there has a review, or `{ "unready": … }` with the reason why a run with a review cannot start there, though one
+without can. The reason of an `unready` is one line of 1 to 500 characters. Left out, the machine does not say, and no
+run can be asked for with a profile. `pipelines` names at most 20 orders of steps a run there can follow. Each is
+`{ "fit": … }` with its title, one line of 1 to 80 characters, or `"unfit"` when its description breaks a rule: which
+one is told on the machine alone, by `yw run pipelines`. A machine names `feature` and `plan-first` also when its owner
+described none, and one with an older yw `feature` alone. Left out, the machine does not say, and no run can be asked
+for with a pipeline. `answer_only` names those of the `pipelines`, at most 20, whose runs change no code and open no
+pull request: the web page offers them also at a machine that `lacks` something. Left out, there is none, as an older yw
+says. `shows_setup` is `true` when the checkout answers `setup_asks`; left out, it does not, and none is placed.
+`takes_commands` is `true` when it also opens those that are [sealed](#sealed-asks); left out, it does not, and the
+settings offer no form of its commands, none of what its agents are given and none of its worktree pool. `names_files`
+is `true` when it answers asks for `files`; left out, it does not, and none is placed. `begins_from` is `true` when the
+checkout begins a run from a pull request or from another run, names its branch and opens its pull request as asked, and
+does what `publish`, `retarget`, `go_on_from`, `conflicts`, `delete_work` and `starts` ask; left out, it does not.
+`ends_and_checks` is `true` when it ends when asked to, and, with `takes_commands`, looks its machine over; left out, it
+does neither. The server keeps the version of yw that the `User-Agent` of the request names, and shows it to the member.
+A checkout that sends nothing for 45 seconds does not count as listening. Answers
 
 ```json
 { "waiting": [{ "id": 7, "kind": "start", "item": 42, "areas": ["web:orders"], "seen": "9f2c…",
-                "base": "release/2", "profile": "thorough", "pipeline": "plan" },
+                "base": "release/2", "profile": "thorough", "pipeline": "plan-first" },
               { "id": 8, "kind": "stop", "run": "r-000000000001" }],
   "taken": [{ "id": 6, "kind": "resume", "run": "r-000000000002" }],
   "answered": ["r-000000000003"],
@@ -1770,22 +1941,69 @@ listening. Answers
 ```
 
 `waiting` lists the requests to this checkout that nobody took, the oldest first, and `taken` those it took without
-saying how they went. A `start` in `taken` also has the `run` it was taken with. Its `seen` is the `digest` of the item
-as the member read it: do not begin when the item read for the run has another one. Its `base` is the branch the run
-starts from and proposes its work to, on the remote the checkout's own settings name; it is left out when the member chose
-none. Its `profile` names the profile whose agents are to do the work, and is left out when the member chose none: refuse
-a request whose profile the settings do not name. Its `pipeline` names the pipeline the run is to follow, whatever the
-item's labels say, and is left out when the member chose none: the machine then chooses. A request of kind
-`bring_in_base` names a `run`, as `stop` and `resume` do: merge what the base got meanwhile into the branch of that run.
-`answered` lists the member's runs, on any machine, whose question has an answer that was not read. A request about a
-run that waits for a checkout which listens no more goes to the next checkout on the run's machine that sends this. A
-`start` waits for the checkout the member chose.
+saying how they went. A `start` or a `start_from` in `taken` also has the `run` it was taken with. Its `seen` is the
+`digest` of the item as the member read it: do not begin when the item read for the run has another one. Its `base` is
+the branch the run starts from and proposes its work to, on the remote the checkout's own settings name; it is left out
+when the member chose none. Its `profile` names the profile whose agents are to do the work, and is left out when the
+member chose none: refuse a request whose profile the settings do not name. Its `pipeline` names the pipeline the run is
+to follow, whatever the item's labels say, and is left out when the member chose none: the machine then chooses. A
+request of kind `bring_in_base` names a `run`, as `stop` and `resume` do: merge what the base got meanwhile into the
+branch of that run. `answered` lists the member's runs, on any machine, whose question has an answer that was not read.
+A request about a run that waits for a checkout which listens no more goes to the next checkout on the run's machine
+that sends this. A `start` or a `start_from` waits for the checkout the member chose.
+
+Four kinds of request go only to a checkout that has `begins_from`. A `start_from` waits until the checkout that the
+member chose says so. The other three go to any checkout on the run's machine that says so, also while the one they wait
+for listens without it:
+
+```json
+{ "waiting": [{ "id": 9, "kind": "start_from", "item": 42, "areas": ["web:orders"], "seen": "9f2c…",
+                "from": { "pull": { "pr": "acme/widgets#12", "head": "4ead0c1b2d3e4f5061728394a5b6c7d8e9f00112",
+                                    "way": "beside", "agreed": { "their_branch": false, "fork_code": false } } },
+                "branch": "alice/42-round", "opens": "draft" },
+              { "id": 10, "kind": "publish", "run": "r-000000000001" },
+              { "id": 11, "kind": "retarget", "run": "r-000000000002", "base": "release/2", "moved": false },
+              { "id": 12, "kind": "go_on_from", "run": "r-000000000003",
+                "head": "9f2c1e7a40b3d5c6e8f1a2b3c4d5e6f708192a3b" }] }
+```
+
+| `kind` | Asks for |
+|---|---|
+| `start_from` | A run of an item, as `start` does, with at least one of `from`, `branch` and `opens`. |
+| `publish` | Check and review the work that the run kept and its pull request does not show, and show it there. |
+| `retarget` | Have the pull request of the run go into the branch `base`. `moved` is `true` when it goes there already, because somebody changed it on GitHub. |
+| `go_on_from` | Have the run go on from commits that others pushed to its pull request. `head` is the last of them: the member agreed to go on from that one. |
+
+A start that says where it begins, what its branch is called or how its pull request opens has the kind `start_from`. A
+yw that does not know the kind leaves it out and begins nothing. The other fields of a `start_from` are those of a
+`start`. What the member did not choose is left out:
+
+| Field | Holds |
+|---|---|
+| `from` | Where the run begins when not from its base: a `pull` or a `run`. |
+| `from.pull` | A pull request: `pr` is its full name, such as `acme/widgets#12`. Do not begin from one of another repository than the one that is checked out: the server does not look at that. `head` is the commit it showed the member: begin only while the pull request is open and shows that one. `way` is `go_on` when the run works on the branch of the pull request, and `beside` when it has a branch and a pull request of its own, to the same base. `agreed` holds what the member allows this one run: `their_branch`, to push to the branch of a pull request that somebody else opened, and `fork_code`, to run the code of a fork on the machine. Do not begin a run that needs what is `false`. No run goes on in a pull request from a fork. |
+| `from.run` | The key of another run of the member, whose work is on the same machine. What the new run has of it is under *What a run can begin from* below. |
+| `branch` | What the branch of the run is to be called. Left out, the machine makes the name. |
+| `opens` | `draft` or `ready`: how the run opens its pull request. Left out, the settings of the machine say it. |
+
+`branch` and `base`, in a `start` and a `retarget` too, are names of branches. `HEAD`, a name that begins with `refs/`
+and the whole name of a commit are none. A `branch` does not begin with `+` either, and has no character that is not
+seen. A commit in `head` has its whole name, 40 or 64 hexadecimal digits. These do not go together, and the server gives
+no such request:
+
+- `from` and `base`: the place where the run begins has a base already.
+- `from.pull` with the `way` `go_on`, and `branch` or `opens`: the run works on the branch of that pull request and
+  opens none.
 
 `POST /v1/run-orders/{id}/take` with `{ "listener": "<checkout>", "run": "r-000000000004" }` takes a request. `run` is
-the key of the run a `start` is to begin, made by the caller; the other kinds take none. Begin nothing before this
-answers `{}`. Taken again with the same body, it answers the same, so repeat it when an answer is lost. A `start` is
-judged once more here: when somebody holds the item, a run of the member is at work on it, or it changed, the request is
-refused for good and keeps that reason. A request of a member whose token was rotated or revoked since is gone.
+the key of the run a `start` or a `start_from` is to begin, made by the caller; the other kinds take none. Begin nothing
+before this answers `{}`. Taken again with the same body, it answers the same, so repeat it when an answer is lost. A
+request to begin a run is judged once more here: when somebody holds the item, a run of the member is at work on it,
+another run of the member, on whatever item, works in the pull request that the new run is to go on in or waits for them
+with it, or the item changed, the request is refused for good and keeps that reason. The member's own claim is not in
+the way of a run that goes on in the pull request which that claim has in review, unless a run owns the claim. The run
+then takes the claim on, as under *A claim that passes to a run* below. A request of a member whose token was rotated or
+revoked since is gone, and so is what they asked of a run with that token.
 
 `POST /v1/run-orders/{id}/end` with `{ "listener": "<checkout>" }` says that the request was carried out: the run began,
 was stopped or goes on. With `"refused": "The pool of worktrees is full."`, one line of 1 to 500 characters, it was not,
@@ -1801,6 +2019,8 @@ with `PUT /v1/runs/{run}/asks/{ask}`. `want` says what:
 | `open_tree` | `trees`, once a worktree is on its way for the member, or is prepared once more |
 | `close_tree` | `trees`, once that worktree is being removed, or is to be when the commands that prepare it have ended |
 | `files` | `files`: the names of the files the work of the run is in. The ask's `sought`, 1 to 200 characters on one line, is a part of the paths wanted; without it all are. |
+| `conflicts` | `conflicts`: whether the work of the run conflicts with its base as that is now, and in which files. No branch and no worktree changes for it. |
+| `delete_work` | `deletion`: what became of the work that the run left on the machine, once its deletion is on its way. The ask's `loses` is there when the member agreed to lose the commits that are nowhere else. It is the `tip` that an answer named. |
 
 ```json
 { "outputs": [{ "number": 4, "program": "unit", "stage": "checking", "round": 1, "stream": "all", "size": 18,
@@ -1839,6 +2059,39 @@ character that is not seen, emoji with U+FE0F or U+200D included: a list with su
 `whole` is `false` when there are more than these. No name with `whole` `true` says that nothing fits, and no name with
 `whole` `false` that the machine could not make the list.
 
+The answer to `conflicts` says in `standing` how the work and its base go together:
+
+```json
+{ "conflicts": { "standing": "in_files", "files": { "names": ["src/total.rs"], "whole": true } } }
+```
+
+| `standing` | Means |
+|---|---|
+| `reckoning` | The machine works it out. Another ask can tell more. |
+| `none` | The base can be merged without a conflict. |
+| `in_files` | They conflict in `files`, which has the shape of the answer to `files`. `whole` is `false` when others cannot be named. |
+| `unnamed` | They conflict, and git names no file, as when both sides renamed a directory. |
+| `unknown` | It cannot be worked out there. `why` says the reason, one line of 1 to 500 characters. |
+
+`delete_work` comes only for a run that is over and whose pull request is not open, as far as the server knows. For a run
+that went on in a pull request and published nothing, that is the pull request it went on in. Look at the pull request
+again before you delete anything. What goes is the worktrees of the run, its branch on the machine and
+what its programs printed. The run itself stays, and so does its branch on GitHub. The answer says in `standing` how far
+it is:
+
+```json
+{ "deletion": { "standing": "only_here", "tip": "4ead0c1b2d3e4f5061728394a5b6c7d8e9f00112",
+                "commits": [{ "commit": "4ead0c1b2d3e4f5061728394a5b6c7d8e9f00112", "title": "Round the bill once" }],
+                "more": 0 } }
+```
+
+| `standing` | Means |
+|---|---|
+| `deleting` | It is being deleted. Another ask can tell more. |
+| `deleted` | It is gone, also when it was before. |
+| `only_here` | Nothing was deleted, as the branch has commits that are nowhere else. `tip` is the commit the branch is at, which `loses` names once the member agrees. `commits` lists the latest of them first, 20 at most, each with the first line of its message as `title` (300 characters at most), and `more` counts the others. |
+| `kept` | Not all of it was deleted. `why` says the reason, one line of 1 to 500 characters. |
+
 In `trees`, `own` is the
 worktree the run works in, or `null`. `opened` is the one opened for the member, by its `standing`: `none` (there is
 none, and none can be opened now; `why` says why, with the command that did not clean up after the last one before it,
@@ -1847,20 +2100,22 @@ opened; `why` says why the last one did not open, that its removal was cut off, 
 it), `opening` and `closing` with the `path`, or `open` as above, where `why` says why it is not ready or was not
 removed. A path is absolute, on one line and 4096 bytes at most.
 
-Both kinds answer `{}`, also when sent again. Refusals: `not_found` when nobody waits for the answer, or it is of the
-other kind; `invalid_request` for an answer that breaks a rule. An ask can be answered, and its answer read, for one
-minute. The server keeps both in memory, 16 of one member at most, the oldest giving way, forgets them within half a
-minute after that, and never writes them to the database.
+Every such answer is taken with `{}`, also when sent again. Refusals: `not_found` when nobody waits for the answer, or
+it is none to what was asked; `invalid_request` for an answer that breaks a rule. An ask can be answered, and its answer
+read, for one minute. The server keeps both in memory, 16 of one member at most, the oldest giving way, forgets them
+within half a minute after that, and never writes them to the database.
 
 `setup_asks` lists what the member asks of how runs work in the checkout, the oldest first, until each is answered with
 `PUT /v1/run-listeners/{checkout}/asks/{ask}`. `want` is `read`, `change` with three more fields, `sealed` with one,
-which [Sealed asks](#sealed-asks) describes, or `files`, which can have a `sought`. An ask for `files` is about the files
-of the checkout and is otherwise the same as for a run. Its answer is `{ "answer": { "files": … } }` with the same
-`names` and `whole`. In a `change`, `key` is the name
-the page gives to the change, 1 to 64 lowercase letters, digits or dashes: write it down once the change is made, and
-when one with that `key` was made already, answer `stands` and make it no second time, whatever the setup says by then.
-`seen` is the `digest` of the setup the member was shown: change nothing when another one stands. `wanted` is what they
-want of it:
+which [Sealed asks](#sealed-asks) describes, `files`, which can have a `sought`, `starts`, which can have a `search` and
+is told under *What a run can begin from* below, or `end`. An `end` asks the checkout to listen no more: finish the
+request you are carrying out, answer `{ "answer": "ends" }`, take no other request, and send
+`DELETE /v1/run-listeners/{checkout}`. The runs at work go on. An ask for `files` is about the files of the checkout and
+is otherwise the same as for a run. Its answer is `{ "answer": { "files": … } }` with the same `names` and `whole`. In a
+`change`, `key` is the name the page gives to the change, 1 to 64 lowercase letters, digits or dashes: write it down
+once the change is made, and when one with that `key` was made already, answer `stands` and make it no second time,
+whatever the setup says by then. `seen` is the `digest` of the setup the member was shown: change nothing when another
+one stands. `wanted` is what they want of it:
 
 ```json
 { "id": 53, "want": "change", "key": "5f0c2a9e7b1d4c36",
@@ -1899,8 +2154,11 @@ The answer to `read` and `change` is `{ "answer": … }` with one of three. `sta
       "branch_prefix": "agents",
       "pull_request": { "describe": true, "draft": false, "template": "own", "own_template": { "text": "## Why" } } },
     "digest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
-    "programs": [{ "id": "some-agent", "name": "Some Agent", "efforts": ["low", "high"], "is_explicit": false }],
-    "pipelines": { "implement": { "fit": "Implement and review" }, "bug": "unfit" },
+    "programs": [{ "id": "some-agent", "name": "Some Agent", "efforts": ["low", "high"],
+                   "models": ["example-model"], "is_explicit": false }],
+    "pipelines": { "feature": { "fit": "Work, the required checks and a review" },
+                   "plan-first": { "fit": "A plan you approve first" },
+                   "implement": { "fit": "Implement and review" }, "bug": "unfit" },
     "described": ["r-000000000001"],
     "made": ["5f0c2a9e7b1d4c36"] } } }
 ```
@@ -1915,6 +2173,11 @@ SHA-256, 64 lowercase hexadecimal digits, of the setup, the time limits of its a
 `"unknown"`. Of the variables and the tool servers it tells no more than `has_variables` and `has_tool_servers` do: it
 stays the same when another variable or another tool server takes the place of one. `is_explicit` of a program is `true`
 when a run works in it only where it is named, and `false` when the machine can choose it for an agent that names none.
+`models` of a program names the models that the machine knows for it, those to offer first at the beginning. The program
+can work with others too. Leave it out when there are none. Each name is a text. The server leaves out one that is not 1
+to 200 letters `A` to `Z` and `a` to `z`, digits and `-._/:` with a letter or a digit first, and one that is there
+already. It keeps the first 20 of the rest, and takes the answer all the same. `digest` does not cover `models`: a list
+that changed does not stand in the way of a `change`.
 `described` names the runs that wait with an open pull request which has a description. They do not go on while
 `describe` is off. `made` lists the `key` of each of the last 16 changes that the machine made, the newest at the end. A
 page that got no answer to its change learns from it whether that one was made: the setup does not tell, as it does not
@@ -1936,20 +2199,59 @@ Answers `{}`. Refusals: `not_found` when nobody waits for the answer, or it is n
 an answer of another shape. These asks live as long as those about a run and are kept the same way, and 16 of one member
 at most beside them. One placed with a token that was rotated or revoked since is given to no checkout.
 
+**What a run can begin from.** An ask with the `want` `starts` is for the places in the checkout where a run can begin.
+Its `search` is 1 to 200 characters on one line: a part of what is written of a pull request, or the number, the full
+name or the address of one. Without it all open pull requests are wanted. The answer:
+
+```json
+{ "answer": { "starts": {
+    "pulls": { "listed": {
+      "pulls": [{ "pr": "acme/widgets#12", "title": "Round the bill once", "author": "alice",
+                  "branch": "alice/42-round", "base": "main", "head": "4ead0c1b2d3e4f5061728394a5b6c7d8e9f00112",
+                  "is_own": true, "is_draft": false, "is_fork": false }],
+      "rest": "nothing" } },
+    "branches": ["main", "release/2"], "all_branches": true,
+    "runs": [{ "run": "r-000000000001", "item": 42, "branch": "alice/42-round", "pull": "acme/widgets#12" }],
+    "all_runs": true } } }
+```
+
+| Field | Holds |
+|---|---|
+| `pulls` | `{ "listed": … }`, or `{ "unread": { "why": "…" } }` with the reason why there are none to choose from, one line of 1 to 500 characters: GitHub was not asked or did not answer, or it knows none by the name in `search`. `branches` and `runs` are told all the same. |
+| `pulls.listed.pulls` | 50 at most, the last changed first. For a number, a full name or an address in `search` it is that one alone, also when it is no longer open. |
+| `pulls.listed.rest` | What is open beside them: `nothing` that was sought, `more` of what was sought, or `not_looked_at` when there are some that the machine did not look at. |
+| `branches` | The branches a run can go into, 1,000 at most, whatever was sought. Leave out one that holds the work of a run with the code of a fork: nobody agrees to such code by the name of a branch. `all_branches` says whether these are all. |
+| `runs` | The runs whose work another can begin from, 50 at most, the last started first, whatever was sought. `all_runs` says whether these are all. |
+
+In a pull request `pr` is its full name, which `from.pull.pr` of a start names. `title`, `branch` and `base` are one
+line of 300 characters at most. `author` is `null` when the account is deleted. `head` is the commit it shows, by its
+full name, which `from.pull.head` of a start names. `is_own` says that the person who is signed in to GitHub on the
+machine opened it. `why_not` says why no run can begin from it, whatever the member agrees to, in one line of 1 to 500
+characters; it is left out when one can.
+
+A run has the `item` it was started for and the `branch` its work is on. `pull` is its open pull request. A run that
+begins from it begins from what that pull request shows, and its own goes into that `branch`. `pull` is left out for a
+run that is over and has none open: another then begins from the last commit of the `branch`.
+
+A list that is longer is refused, not cut.
+
 A request can be taken for 12 hours. One that was taken and not ended within 10 minutes is shown to the member as
 unanswered. It can still be ended, but not taken again. `DELETE /v1/run-listeners/{checkout}` ends the listening and
 leaves the requests as they are.
 
 Refusals: `not_found` for an unknown request and for another member's; `run_order_gone` for a request to another
-checkout, or one that can no longer be taken; `run_item_held`, `run_at_work`, `run_item_changed` and `item_closed` for a
-`start` that something stands in the way of; `invalid_request` for a `start` without `run`, another kind with one, and a
-field that breaks its rule.
+checkout, or one that can no longer be taken; `run_item_held`, `run_at_work`, `run_waits_there`, `run_item_changed` and
+`item_closed` for a `start` or a `start_from` that something stands in the way of; `starts_unsupported` for a kind that needs `begins_from`
+when the checkout did not say it last, and `nobody_listens` for one when the checkout said that it listens no more;
+`invalid_request` for a `start` or a `start_from` without `run`, another kind with one, and a field that breaks its
+rule.
 
 #### Sealed asks
 
-What runs execute in a checkout, what their agents are given, and its pool of worktrees pass the server sealed: only the
-member's page and the listener open them. The server judges the length and the characters of a sealed text and nothing
-else. It keeps it in memory as it keeps the other asks, and writes it to no database and no log.
+What runs execute in a checkout, what their agents are given, its pool of worktrees, and what its machine lacks for a
+run pass the server sealed: only the member's page and the listener open them. The server judges the length and the
+characters of a sealed text and nothing else. It keeps it in memory as it keeps the other asks, and writes it to no
+database and no log.
 
 ```json
 { "id": 54, "want": "sealed", "sealed": "--_-AQIDBAUGBwj_Vx6_KsHn2IJfVgAmNiwwi7k76w2T2uVfXCRgnZSg3Bs9cos0RADUrVI_NGkYgQALY1us0BzYJE4Sv3ACCmxPZ9Fb" }
@@ -2174,6 +2476,37 @@ The `why` of a field is `empty`, `long`, `character` (one that cannot stand ther
 `inside_checkout`, `around_checkout` (the checkout lies in `root`), `no_parent` (the directory above `root` is not
 there), `not_writable` or `in_file` (the field is changed in the file alone).
 
+**About the machine.** An ask `about` `check` has no other field: `{ "about": "check" }`. It has the listener look at
+all that `yw doctor` and `yw run preflight` look at there, adds what it found when it last started the programs of its
+agents, and changes nothing. The answer is `"not_understood"` as above, or `{ "check": … }` with the `parts`:
+
+```json
+{ "check": { "parts": [
+    { "part": "program", "name": "git", "standing": "fit" },
+    { "part": "agent", "agent": { "profile": "quick", "role": "reviewer" }, "standing": "amiss",
+      "why": "Other Agent is not installed." },
+    { "part": "checks", "count": 3, "standing": "unseen" },
+    { "part": "forge_sign_in", "standing": "amiss" },
+    { "part": "sign_in", "standing": "fit" } ] } }
+```
+
+| `part` | Is about |
+|---|---|
+| `sign_in` | Whether yw is signed in to this server. It is `unseen` when the credential store of that computer did not give the token in time. |
+| `hooks` | Whether the hooks of yw do their work for the agents beside a run, or `YW_OFF` switches them off there. Those of a run always do. |
+| `settings` | The file `run.toml`. When it cannot be used, no `agent`, `pool`, `checks` and `agents_at_work` are told. |
+| `program` | A program that runs need, by its `name`: `git` and `sh` every one, `gh` those that open a pull request. |
+| `forge_sign_in` | Whether `gh` is signed in. Left out when that is not known. |
+| `agent` | An agent of the settings: its `role`, `implementer` or `reviewer`, its `profile`, left out for a run that names none, and the `program`, left out when there is none to name. It is `unseen` while the listener has not tried its program. |
+| `agents_at_work` | Whether the agents are signed in and the hooks of yw reach them. |
+| `checks` | The checks that the settings name, and their `count`. |
+| `pool` | The place in which runs work. A pool is `amiss` while no worktree of it is ready. |
+| `installed` | `what` is there for agents beside a run: a program or a plugin. |
+
+`standing` is `fit` (as a run needs it), `amiss` (not so, which stops a run), `absent` (not there, and a run can do
+without it) or `unseen` (only a run shows it). `why` holds what is in the way, in the words of yw, and is left out when
+`part` and `standing` say it all. An answer too long to be sealed has no `why` at all.
+
 **Taking an area from debt work.** A claim is of a `kind`: `feature` (the default) or `debt`, for work that only pays
 off debt — refactoring, clean-up. The body's `kind` applies to a new claim. A renewal keeps the kind the claim has; one
 that names another kind is refused with `kind_fixed` (`409`, `details.kind` the kind the claim has): "The claim was
@@ -2239,6 +2572,51 @@ waited for is handed over to it in the same transaction. Answers
 `areas` lists what it gave up and appends `claim_narrowed`; a wait it gave up appends `wait_withdrawn` (`narrowed`)
 and tells the debt holder asked; an area the claim neither holds nor waits for changes nothing, so a repeat answers `areas: []` and appends nothing. Refusals: `not_holder` (`403`, `details.holder`),
 `no_claim` (`409`), `unknown_area`, `invalid_area`, `ambiguous_area`, `invalid_request` for a missing `areas`.
+
+**A claim that passes to a run.** A run that goes on in a pull request works under the claim that its member has in
+review with it. The run takes the claim on when it begins, and gives it back when it ends with nothing published. The
+areas, the branches, the pull requests and the `claimed_at` of the claim stay as they are.
+
+`POST /v1/items/{id}/claim/take-on` passes your own claim to a run of yours:
+
+```json
+{ "session_id": 9, "run": "r-000000000001", "in_pool": true, "pr": "acme/widgets#12",
+  "claimed_at": "2026-03-02T09:00:00Z", "renewed_at": "2026-03-02T11:30:00Z" }
+```
+
+| Field | Holds |
+|---|---|
+| `session_id` | The session of the run. Its label names the run after the machine, as in `laptop/r-000000000001`. |
+| `run` | The key of the run. |
+| `in_pool` | `true` when the run works in a worktree of a pool. Its session must then hold a live worktree for the item. |
+| `pr` | The pull request that the run goes on in, which the claim has in review. |
+| `claimed_at`, `renewed_at` | Those of the claim as you saw it when you gave the pull request to the run. |
+
+All fields are required, and a body with another one is `invalid_json`. The answer is
+`{ "claim": claim, "item": item ref }`. The claim is renewed: it has the session and the host of the run, and a new
+`renewed_at`. When `in_pool` is `true`, the run owns the claim, `claim.run` names it, and `claim_passed` is appended.
+When it is `false`, the run renews the claim for you, no run owns it, and `renewed` is appended. Sent again, it answers the claim as it
+stands and changes nothing.
+
+| Refusal | When |
+|---|---|
+| `404 not_found` | There is no such item, or the session is not yours. |
+| `403 not_holder` | Another member holds the item (`holder`). |
+| `409 no_claim` | Nobody holds it. |
+| `409 run_session_mismatch` | The label of the session does not name the run. |
+| `409 run_worktree_required` | `in_pool` is `true`, and the session holds no live worktree for the item. |
+| `409 run_claim_conflict` | Another run owns the claim, or this run owns the claim on another item. |
+| `409 pr_not_recorded` | The claim does not have the pull request in review (`pr`). |
+| `409 run_claim_changed` | The item was claimed anew, or the claim was renewed, after you saw it. Read the item again. |
+| `409 run_at_work` | Another run of yours is at work on the item, or in that pull request. |
+| `409 run_waits_there` | Another run of yours waits for you at that pull request. |
+
+`POST /v1/items/{id}/claim/pass-back`, body `{ "run": "r-000000000001", "claimed_at": "2026-03-02T09:00:00Z" }`, gives
+the claim back to you. Both fields are required, and a body with another one is `invalid_json`. The run owns the claim
+no more, and all else stays as it is, `renewed_at` included. The answer has the same form, and `claim_passed` is
+appended. A claim that the run does not own stays as it is, and nothing is appended: it was given back before, another
+run took it on since, or the run works without a pool. Refusals: `not_holder` (`403`, `details.holder`), `no_claim`
+(`409`) when nobody holds the item or it was claimed anew since `claimed_at`, and `not_found` for an unknown item.
 
 **Wide claims.** A change that cuts across many areas at once (a dependency upgrade, a rename across packages) is claimed
 wide: `{ "session_id": 7, "wide": { "areas": ["billing", "search"], "reason": "Upgrade the HTTP client" } }`, the
@@ -2403,6 +2781,11 @@ a pull request is recorded or dropped. Once a pull request is set aside (below),
 next request. Recording one the claim has changes `more` and, when the request names a `head` or yw has learned the pull
 request's head since, the claim's branch; nothing else.
 
+yw records an open pull request itself where the server reads the project's pull requests from GitHub: on the claims of
+its author that work on its head branch, or else on the one claim of its author whose item or issue its branch or its
+title names by number (see [operations](operations.md#the-forge)). The holder drops it as any other. yw does not record
+it again while it stays open.
+
 One pull request may deliver several items: its holder records it on each of their claims, one request for each item,
 and every one of those claims is in review on it, with a `more` of its own. The claims that record one pull request
 belong to one member; a claim of another member is refused with `pr_recorded`.
@@ -2523,7 +2906,8 @@ carries the `source`, marks each change of branch. What records it, strongest fi
 
 1. `pull_request`: the head branch of a pull request the claim recorded for review, sent as `head` with the review
    (`POST /v1/items/{id}/review`) or by an integration with the pull request's state (`POST /v1/prs/state`), recorded
-   in the repository the pull request belongs to; the head a merge report carries records nothing;
+   in the repository the pull request belongs to. A pull request that yw recorded by itself brings its head branch in
+   the same way. The head a merge report carries records nothing;
 2. `worktree`: the branch of a pool worktree the member holds for the claim's item, sent with the worktree's signs of
    life (`branch` of `POST /v1/worktrees/beat`, see [Worktrees](#worktrees)) or with an edit check that reserves and
    names the worktree it is made in (`worktree` of `POST /v1/edit-check`), and recorded on the member's live claim on
@@ -2989,12 +3373,13 @@ in a conversation the caller may not read.
 A slot is a named shared action one member does at a time — a deploy, a release, a migration of a shared database. It is
 declared in the settings (below); the routes take it, wait for it and end it. A hold is the member's, like a claim: any
 session of theirs acts on it. Slots of one `group` exclude each other: one hold across the group at a time, one queue
-and one offer. Every slot route applies what time changed before it answers — a hold past its expiry ends, a run's hold
-without a heartbeat for 2 minutes is stalled, an offer past its deadline lapses and its member leaves the queue, a waiter
-silent for longer than `max_wait` loses their place — and the server does the same every 30 seconds for every project it
-serves with a hold, a waiter or an offer, so a freed slot is offered to the first waiter even when nobody touches it. Whichever
-finds it, yw tells the holder whose hold expired, and the member whose offer lapsed, once, in a `high` message of
-its own. The slot name in a path is percent-encoded like any segment; a name that is no slot name is answered `404 unknown_slot`.
+and one offer. Every slot route applies what time changed before it answers — a hold past its expiry ends
+(`slot_expired`), a run's hold without a heartbeat for 2 minutes is stalled (`slot_stalled`), an offer past its deadline
+lapses and its member leaves the queue (`slot_offer_lapsed`), a waiter silent for longer than `max_wait` loses their
+place (`slot_left`) — and the server does the same every 30 seconds for every project it serves with a hold, a waiter or
+an offer, so a freed slot is offered to the first waiter even when nobody touches it. Whichever finds it, yw tells the
+holder whose hold expired, and the member whose offer lapsed, once, in a `high` message of its own. The slot name in a
+path is percent-encoded like any segment; a name that is no slot name is answered `404 unknown_slot`.
 
 ```text
 slot   { name, group | null, max_hold: "30m", offer_for: "5m", max_wait: "2h", run_only, freezes: ["api:refs/heads/main"],
@@ -3020,7 +3405,8 @@ that run finished, or its expiry). Answers
 
 - a free slot, or one on offer to the caller, is `taken`: it expires `max_hold` from now (`slot_taken`);
 - the caller's own hold is `renewed` to `max_hold` from now, but while somebody waits never past twice `max_hold` from
-  when it was taken, and never shortened (`slot_renewed`); a plain take keeps a hold kept by a run or a workflow;
+  when it was taken, and never shortened (`slot_renewed`); a stalled one is live again first (`slot_resumed`); a plain
+  take keeps a hold kept by a run or a workflow;
 - otherwise the caller is `queued` behind the group's hold or its offer, at `position` from 1 (`slot_queued`). Taking
   again while queued keeps the place, refreshes it and records the slot and purpose asked for now.
 
@@ -3047,8 +3433,9 @@ own, quoting `reason` (`slot_stall_taken_over`). Answers `{ "previous": hold, "t
 
 `POST /v1/slots/{name}/run-finished`, body `{ "workflow": "deploy.yml", "sha": "abc1234", "conclusion": "success" }`,
 for an integration watching the forge (the importer or an admin): ends the hold taken `until_run` for exactly that
-workflow and commit, with `{"conclusion": …}` as its exit, and answers `{ "matched": true }`. Any report that matches no
-hold — a repeat, a slot released since — changes nothing and answers `{ "matched": false }`, so it may be sent again.
+workflow and commit, with `{"conclusion": …}` as its exit (`slot_released`), and answers `{ "matched": true }`. Any
+report that matches no hold — a repeat, a slot released since — changes nothing and answers `{ "matched": false }`, so
+it may be sent again.
 
 `POST /v1/admin/slots/{name}/force-release`, body `{ "session_id": 9, "reason": "…" }`, ends any member's hold, has yw
 tell the holder, quoting `reason`, and offers the slot on (`slot_force_released`, cause `admin`). Answers
@@ -3056,8 +3443,12 @@ tell the holder, quoting `reason`, and offers the slot on (`slot_force_released`
 holds it.
 
 A settings change that no longer declares a slot ends its hold, its queue and its offer in the same change
-(`slot_force_released`, cause `slot_removed`). The slot events carry the slot, the members and, for `slot_taken`,
-`slot_queued` and `slot_stall_taken_over`, the purpose; they never carry a reason.
+(`slot_force_released`, cause `slot_removed`).
+
+The payload of every slot event has `slot` and `member`. `slot_taken`, `slot_queued` and `slot_stall_taken_over` add
+`purpose`, and `slot_stall_taken_over` also `previous`, the member whose hold stalled. `slot_released` adds `exit`,
+`null` when none was given. `slot_force_released` adds `by` (who ended it; `null` for the operator) and `cause`
+(`admin`, `slot_removed` or `member_removed`). None of them carries a reason.
 
 ### Worktrees
 
@@ -3157,6 +3548,127 @@ The worktree events, `worktree_taken` and `worktree_released`, carry what a boar
 pool, the session or the agent. Every member of the project sees them, so the rail's *Worktrees held* follows a hold as
 it is taken and released.
 
+### Proposals of candidates
+
+A candidate is a set of changes that one machine joined and checked (see [releases](releases.md)). Its proposal puts it
+before the people who may approve it, and carries what they decide on. What is proposed never changes: another revision
+of a change makes another candidate, and that needs a proposal and an approval of its own. The project's settings say
+who approves and who publishes for each recipient (see *Recipients* under [Settings](#settings)), and they are read
+again for every decision and every step.
+
+`POST /v1/proposals`, body `{ "proposed": … }`, answers `201`:
+
+```json
+{
+  "proposal": { "id": 51, "candidate": "0a1b2c3d…", "name": "release", "recipient": "production",
+                "commit": "…", "changes": 1, "by": "bob", "at": "2026-03-02T09:00:00Z", "state": "waiting",
+                "approved": null, "led": null, "closed": null, "end": null },
+  "proposed": {
+    "candidate": "0a1b2c3d…", "name": "release", "recipient": "production",
+    "base": { "name": "main", "commit": "…" }, "commit": "…",
+    "changes": [{ "name": "acme/widgets#42", "revision": "…", "title": "Refund rounding",
+                  "item": "gh:acme/widgets#7", "adds": 3 }],
+    "check": { "by": ["tests"], "at": "2026-03-02T08:50:00Z", "host": "bob-mac" },
+    "way": { "program": "deploy", "version": "1.0.0", "settings": { "service": "\"shop\"" },
+             "variables": ["SHOP_TOKEN"], "digest": "…" },
+    "way_back": "Deploy the version before it.",
+    "by_hand": [{ "what": "Restore the snapshot.", "more": 0,
+                  "files": [{ "path": "migrations/7.sql", "change": "acme/widgets#42" }] }],
+    "leaves_out": { "since": "5c0f1d2e…", "base": null,
+                    "changes": [{ "name": "acme/widgets#40", "revision": "…", "title": "Sum the taxes once",
+                                  "how": "missing" }] }
+  },
+  "key": "0a1b2c3d4e5f-51", "thread_id": 77, "refused": null, "outside": null, "approval_stands": false,
+  "approvers": ["alice"], "last_live": null, "failed_since": null, "overtaken": null, "changed": true
+}
+```
+
+- **`proposed`** is what the machine tells: the id of the candidate (64 hexadecimal digits), the base and every change
+  at a full commit, in the order in which they were joined, and the commit that holds them all. `check` names the
+  commands that judged it. `way` is the program that publishes it, with what it is set to (each value is a text that
+  holds JSON, up to 2000 characters) and the names of its variables; its `digest` covers the program and all of that.
+  Every member who reads the proposal sees the settings. `way_back` and `by_hand` say how the version before it is
+  brought back, and what a person has to do for files that it does not bring back; `more` counts the files that are not
+  named. A proposal holds at most 500 changes, 100 checks, 100 settings and variables together, 20 things to do by hand
+  and 100 files for them. No name in it holds a character that a reader would not see, the machine's and the item's
+  included. A recipient that is only another spelling of one that is in use is refused with
+  `recipient_written_otherwise`, whatever the settings of the project name.
+- **`leaves_out`** is what the candidate lacks of the version that was published to the recipient before it: `since` is
+  the candidate that version was, `base` what that was joined to (`name`, `commit`, `how`; `null` when the candidate
+  holds it) and `changes` those of its changes, at most 500, that the candidate does not hold. `how` is `missing`,
+  `other_revision` (the candidate has a change of that name, at a commit that does not hold this one) or `unclear`. The
+  machine that proposes finds it out from the commits; `null` says that nothing was compared. The server keeps it as it
+  was told. Compare `since` with the candidate of `last_live`: another version may have gone out since. It is no part
+  of what tells one proposal from another, so a second one for the same candidate answers with the first as it stands.
+- **`state`** is `waiting`, `approved`, `publishing` (something may have been done outside) or `closed`. `approved` and
+  `closed` name who did it and when. `end` is how it closed: `{ "kind": "declined", "why": "…" }`, `withdrawn` (`why`,
+  or `null`), `published` (`version`, and `names_commit`, whether the program told that this version is made of the
+  approved commit) or `failed`, with a `fault` of the kind `told` (`why`, in the program's words), `other_commit`
+  (`version`, `commit`: something else works there) or `not_known` (`why`: a person closed it).
+- **`led`** is the process that leads the publication: `by`, `host`, `since`. It is `null` once that process was silent
+  for 2 minutes.
+- **`key`** is what the program that publishes gets with every call for this proposal.
+- **`approval_stands`** says whether the approval still counts: whoever gave it is a member and may still give it.
+  `approvers` are the members who may approve now; `null` when the settings name recipients and not this one.
+- **`refused`** is why the program refused last. **`outside`** is known while the state is `publishing`:
+  `asked_until`, until when the program that was called may still work (`null` when nobody here called it), `begun`,
+  what the program says of something half done, and `taken`, what the accepted request is called there.
+- **`last_live`** is the proposal whose version was the last to work at the recipient, and **`failed_since`** a
+  publication there that failed after it, so that something else may work there. For a closed proposal they are the ones
+  from before it closed.
+- **`overtaken`** is known when the publication of another candidate ended at the recipient, in either way, after this
+  one was proposed, and its own did not begin: `at`, and the `version` that works there since (`null` when that is not
+  known). Nobody can approve or publish this proposal any more. Withdraw it and propose the candidate anew.
+- **`changed`** is `false` when that was so before: the candidate is proposed already in the same way, which answers
+  `200` with that proposal, it is approved and that approval still counts, whoever gave it, or the caller declined or
+  withdrew it before.
+
+yw starts a conversation (`thread_id`) with those who may approve it, whoever proposed it left out, and tells there what
+becomes of the proposal. `thread_id` is `null` when nobody else could be told, and the conversation it names may have
+been deleted since. A message allows nobody anything.
+
+`GET /v1/proposals` answers `{ "proposals": [proposal, …] }`, the open ones, newest first and at most 200; with
+`?all=true` the closed ones too. Each of them also has `overtaken_at`: the `at` of its `overtaken`, or `null`.
+`GET /v1/candidates/{start}/proposal` answers all of the above but `changed`, for the candidate whose id begins with
+`start` (1 to 64 hexadecimal digits): its open proposal, or else the newest one. A beginning that several candidates
+share is refused with `ambiguous_candidate`.
+`GET /v1/proposals/live?recipient=production` answers `{ "proposed": … }`, what was `proposed` of the version that was
+the last to work at that recipient, or `null`. Compare a candidate with it before you propose that.
+
+**Decisions.** `POST /v1/proposals/{id}/approve` takes no body, `…/decline` takes `{ "why": "…" }`, and `…/withdraw`
+takes `{ "why": "…", "outside": … }`, both optional. They name a proposal by its number, so a decision never reaches
+another proposal than the one that was shown. A member who may approve declines one that waits; an approved one is
+withdrawn, by whoever proposed it or may approve it. When an approval counts no more, somebody else approves; an
+overtaken proposal is refused with `recipient_moved`.
+
+A publication that began is withdrawn only by a member who may approve it, with a `why`, and only when no process leads
+it and no program can still work. It closes as `failed` with the fault `not_known`, and the recipient is free for
+another candidate. Send the `outside` of the proposal as you read it, so that you give up only what you have seen:
+without it the request is refused with `publication_began`, and when something else is known by now, with
+`publication_went_on`. Read the proposal again then.
+
+**The publication.** One process at a time leads it. It makes up a name for itself, `hand` (1 to 64 lowercase letters,
+digits or dashes), and sends it with every step. `begin` and `ask` also take the `digest` of its way to publish, as
+`way`, and `begin` its `host`:
+
+- **`begin`** answers `{ "standing": "unasked" }` when nothing was asked for that may have done something,
+  `{ "standing": "asked", "seconds_left": 120 }` when a program that was called may still work for so long (`0`: none
+  does), or `{ "standing": "taken" }` when the request was accepted. It is refused while another process leads this
+  publication, while another candidate is being published to the recipient, and once the publication of another
+  candidate ended there, in either way, after this one was proposed.
+- **`beat`** answers the same. A process that sent nothing for 2 minutes can be replaced by another one.
+- **`ask`** is sent before each call of the program that publishes: `{ "asking": "allowed" }` allows one call of at most
+  5 minutes, and `{ "asking": "not_yet", "seconds_left": 120 }` none, because a program that was called before may
+  still work. When the answer is lost, the call was allowed and was not made: look first whether something was done.
+- **`record`** takes `{ "hand": "…", "fact": { "kind": "…" } }` and answers `{ "proposal": proposal }`. The kinds are
+  `absent` (nothing was done), `refused` (`why`), `begun` (`why`), `taken` (`reference`), `live` (`version`,
+  `names_commit`), `other_commit` (`version`, `commit`) and `failed` (`why`). `live`, `other_commit` and `failed` close
+  the proposal. The same end told again changes nothing, also by a process that was replaced.
+- **`let-go`** leaves the publication to another process at once, and answers `{}`.
+
+Closed proposals are deleted after 180 days, except the last one that was published to each recipient and the last one
+that failed there.
+
 ### Events
 
 Every change appends an event to the project's log. `GET /v1/events?after=<id>&limit=<n>` answers a page, oldest first:
@@ -3219,8 +3731,15 @@ payload to handles. An event carries ids and handles, never a subject or the tex
 | `wide_claimed` | `item`, `member`, `areas` (every area the wide scope names now) |
 | `wide_granted_by_ack` | `grant`, `item`, `area`, `by` (the holder who acknowledged, or on whose behalf yw did), `to` (the wide claim's member), `decided` (`holder`, or why yw acknowledged on the holder's behalf: `untouched`, `in_review`, `idle`, `waited`; absent from an event stored before, which was the holder's) |
 | `escalated` | `subject` (`{"item": id}`, `{"slot": name}` or `{"thread": id}`), `by` (the member who escalated; for one yw raised on its own, the member it is recorded for), `by_dibs` (`true` when yw raised it on its own, nobody having asked; absent from an event stored before, which was asked for) |
+| `member_joined` | `member`, `role`, `invited_by` (the admin whose invitation they joined with; `null` when they were added without one). None is appended for the first admin of a new project |
+| `member_role_changed` | `member`, `from`, `to`, `by` (the admin) |
 | `member_removed` | `member`, `by` (the admin; `null` for the operator) |
-| `pruned` | `counts`: `{ threads, messages, events, tracker_writes, forge_statuses }` (the last two 0 in an event logged before 0.3.0) |
+| `invitation_made` | `role`, `by` (the admin). It tells neither the link nor the address |
+| `invitation_withdrawn` | `by` (the admin). None is appended for one that goes with its author's token, role or membership |
+| `project_changed` | `name` (`null` for none), `colour`, `by` (the admin; `null` for the operator) |
+| `project_ending` | `at` (RFC 3339: when the project is erased), `by` (the admin; `null` for the operator) |
+| `project_kept` | `by` (the admin; `null` for the operator) |
+| `pruned` | `counts`: `{ threads, messages, events, tracker_writes, forge_statuses, proposals }` (`tracker_writes` and `forge_statuses` 0 in an event logged before 0.3.0, `proposals` in one logged before 0.10.0) |
 | `thread_deleted` | `thread`, `by` (the admin; `null` for the operator) |
 | `review_started` | `item`, `member`, `prs` (every pull request the claim records now) |
 | `pr_merged` | `item`, `member`, `pr`, `delivered` (whether the merge delivered the work; absent from an event stored before 0.8.0) |
@@ -3235,6 +3754,7 @@ payload to handles. An event carries ids and handles, never a subject or the tex
 | `yield_requested` | `area`, `from` (the debt claim's item), `to` (the item of the feature claim that waits for it) |
 | `area_handed_over` | `area`, `from` (the debt claim's item), `to` (the item of the feature claim that holds it now) |
 | `claim_narrowed` | `item`, `member`, `areas` (what the claim no longer holds or waits for) |
+| `claim_passed` | `item`, `member` (who holds the claim all along), `run`, `to` (whose the claim is since: `run` or `member`). An item's history shows it to a client from 0.8.0 on |
 | `wait_withdrawn` | `area`, `from` (the debt claim's item), `to` (the waiting claim's item), `reason` (`stale`, `narrowed`, `ended`, `holder_changed`, `handed_on`, `returned`) |
 | `yield_unescalated` | `area`, `from`, `to`, `reason` (`no_arbiters`) |
 | `hook_reported` | `member`, `host`, `day`, `counts`, `durations` (the day's report as its machine sent it) |
@@ -3244,6 +3764,9 @@ payload to handles. An event carries ids and handles, never a subject or the tex
 | `worktree_taken` | `member` (whose pool), `host`, `worktree`, `holder` (`session`, `agent`), `purpose` |
 | `worktree_released` | as `worktree_taken`, and `cause` (`released`, `silent`, `session_ended`, `member_removed`), `by` (the admin who ended another member's hold or removed the member; else `null`) |
 | `run_moved` | `run`, `member` (who runs it), `items` (the one it was started for first), `state`, `held_up` |
+| `candidate_moved` | `proposal`, `candidate`, `recipient`, `by` (whose doing it is), `to`, where the [proposal](#proposals-of-candidates) stands now: `waiting`, `approved`, `publishing` (something may have been done outside), `taken` (the request was accepted there), `published`, `failed`, `declined` or `withdrawn` |
+
+The `slot_*` events and their payloads are described under [Slots](#slots).
 
 `item_updated` is appended when one of an item's reported facts actually changed; read the item for what it says now.
 `wide_claimed` is appended when a claim becomes wide or its scope grows; a renewal that names nothing new appends none.
@@ -3252,14 +3775,19 @@ A grant an acknowledgement made ends like any grant, with `grant_revoked` naming
 does not see it, and so is `escalated` of a conversation. A deleted conversation's events are shown to nobody; its
 `thread_deleted` names its id alone. `run_moved` is appended when a run is reported elsewhere than before, on another
 step of its pipeline included, when the story of its change that every member may read is another one, when the
-pictures of a story have come, when it changed another number of files or lines, and when it waits for its member for
-another reason; read the board for the step and the numbers, and the item for the story.
-`run_moved`, `note_reacted` and `label_changed` are in no item's history, and `run_moved` holds neither why a run stopped, nor its story,
-nor the step of its pipeline. Removing a member appends a `force_released` for each claim of theirs and a
-`slot_force_released` (cause `member_removed`) for each hold, place and offer, a `worktree_released` (cause
-`member_removed`) for each worktree hold, then `member_removed`.
-`hook_reported` and `feedback_given` are seen only by the member they name and by
-admins, on the log and on the stream alike; every other reader's cursor moves past them.
+pictures of a story have come, when it changed another number of files or lines, when it waits for its member for
+another reason, when it tells its member something else of its sessions than how large they are and how often they
+were shortened, and when its open pull request differs from what the run knows of it in another way (`drift`); read the
+board for the step and the numbers, and the item for the story. `run_moved`, `note_reacted` and `label_changed` are in
+no item's history, and `run_moved` holds neither why a run stopped, nor its story, nor the step of its pipeline.
+`candidate_moved` is appended when a candidate is proposed, when its proposal comes to another of these places, and when
+another approval takes the place of one that does not count any more. `approved` after `publishing` means that nothing
+was done outside. It holds nobody's words and neither the changes nor the commits of the candidate: an integration,
+which may not read proposals, sees it too.
+Removing a member appends a `force_released` for each claim of theirs and a `slot_force_released` (cause
+`member_removed`) for each hold, place and offer, a `worktree_released` (cause `member_removed`) for each worktree hold,
+then `member_removed`. `hook_reported` and `feedback_given` are seen only by the member they name and by admins, on the
+log and on the stream alike; every other reader's cursor moves past them.
 
 ### The event stream
 
@@ -3609,6 +4137,7 @@ rule is `422 invalid_settings`, naming the setting at fault; a body that is no s
 | `repos` | For a project with several: `[{ "id", "remote", "areas", "hot", "protected_refs", "pr_status", "contracts", "area_deps", "code" }]`. The two layouts are never mixed. |
 | `slots` | The shared actions one member does at a time; see below. |
 | `arbiters` | The handles of the members who settle what agents do not agree on (`POST /v1/escalations`). A handle that is no person of the project, or a member removed since, settles nothing. |
+| `recipients` | Who may approve and who may publish what goes to a recipient; see below. |
 | `lists` | The names an item's module, environment and work type take: `{ "modules": […], "environments": […], "work_types": […] }`. |
 | `tracker` | The GitHub board and repositories items are published to; see below. |
 
@@ -3656,6 +4185,21 @@ to, is judged against the slots of the status the machine fetched within the las
 freeze is judged on a best-effort reading; a hold taken since then is seen once the status is fetched again.
 `yw check --push`, run from git's `pre-push` hook, judges the refs git says a push goes to by the same rule, asking
 the server for the state of the slots that freeze them.
+
+**Recipients.** `recipients: [{ "name": "production", "approvers": ["alice"], "publishers": ["bob"], "second_person":
+true }]` says who decides on a candidate that is to go to a recipient, by the name a release scenario gives it
+(`recipient` in [releases.md](releases.md)). A project that names none lets its admins approve and any of its people
+publish. Once it names one, nothing goes to a recipient that is not named: a name written in another way would
+otherwise go around the rule of the one it means. An integration never approves and never publishes.
+
+| Field | Meaning |
+|---|---|
+| `name` | Required: 1 to 100 characters on one line. Two names that differ only in capital letters or blank space are refused. |
+| `approvers` | Required: the handles of the members who may approve; at least one. Being an admin is not enough where others are named. |
+| `publishers` | The handles of the members who may publish what was approved; at least one. Without the key, any person of the project. |
+| `second_person` | Whether whoever proposes may not approve: `true` or `false`, the default. A project of one person leaves it off. |
+
+A client older than 0.10.0 is served the settings without them (see *Client versions* above).
 
 **Protected branches and tags.** `protected_refs: [{ "ref": "refs/heads/main", "pushers": ["alice"] }]` names, per
 repository, the branches and tags only the members listed (by handle) may push to; an empty `pushers` means nobody
@@ -3790,31 +4334,61 @@ saved:
 
 `POST /v1/admin/members`, body `{ "handle": "bob", "display_name": "Bob Example", "external_login": "bob-gh", "role": "member" }`
 (`external_login` and `role` optional; `role` is `admin`, `member` (the default) or `importer`). Answers `201 { "member": member, "token": "yw_…" }`.
-The token is in this answer only. `handle_taken` (`409`) refuses a handle in use.
+The token is in this answer only. `handle_taken` (`409`) refuses a handle in use, and `login_taken` (`409`) an
+`external_login` that a present member has, whatever its case.
 
 The handles `yw` and `dibs` are taken (`handle_taken`): they are the names what yw writes goes by. A member who
 already holds one of them keeps it.
 
-`DELETE /v1/admin/members/{handle}` removes a member, in one transaction: every token of theirs is revoked and every
-browser session ended; each claim of theirs is released, its item open again; each slot hold of theirs ends, their
-places in slot queues and the offers to them go, and a freed slot is offered on; every hold of their worktree pools
-ends; what their managed runs did, step by step, what was said to those runs, what they changed, each story of a change
-that only the member could read, what the member asked of their machines in the browser, and the texts they saved for
-themself are deleted; yw tells the project what was released, in one message to everyone. Their messages and every
-record that names them stay, and so does their handle. Answers
+`PATCH /v1/admin/members/{handle}`, body `{ "role": "admin", "was": "member" }`, gives a person another role, which
+holds from their next request on, and answers `{ "member": member, "invitations_withdrawn": 0 }`. When an admin becomes
+a member, their open invitations are withdrawn, and `invitations_withdrawn` says how many. Asking for the role they have
+already changes nothing and is answered alike, whatever `was` says. Refusals, all `409`: `role_changed_meanwhile` when
+their role is neither the one asked for nor `was`, with the one they have in `now`; `last_admin` for the only admin;
+`role_fixed` for an integration.
+
+`GET /v1/admin/members/{handle}/holdings` answers what a removal would end:
+
+```json
+{ "items": 1, "slots": ["deploy:prod"], "worktrees": 2, "runs_at_work": 0, "saved_texts": 3, "invitations": 1 }
+```
+
+`DELETE /v1/admin/members/{handle}` removes a member, in one transaction: every token of theirs is revoked, every
+browser session ended and every invitation of theirs that is open withdrawn; each claim of theirs is released, its item
+open again; each slot hold of theirs ends, their places in slot queues and the offers to them go, and a freed slot is
+offered on; every hold of their worktree pools ends; what their managed runs did, step by step, what was said to those
+runs, what they changed, each story of a change that only the member could read, what the member asked of their machines
+in the browser, the texts they saved for themself and which steps they took to their first run are deleted; yw tells
+the project what was released, in one message to everyone. Their messages and every record that names them stay, and so
+does their handle. Answers
 
 ```json
 { "member": member, "removed_at": "…", "released": [item ref, …],
   "slots": { "held": ["deploy:prod"], "waited": [], "offered": [] }, "worktrees": 2, "tokens_revoked": 1,
-  "ui_sessions_ended": 0 }
+  "ui_sessions_ended": 0, "invitations_withdrawn": 1 }
 ```
 
 `worktrees` counts the worktree holds that ended. Refusals: `not_found` for a handle the project has no member of, or
 one removed before; `self_removal` (`409`) for the caller's own handle. A removed member is left out of `GET /v1/members`.
 
 `POST /v1/admin/members/{handle}/tokens` revokes every token of the member, ends the browser sessions those tokens
-opened, unlinks the member's notification channels and deletes what was asked of the member's machines in the browser,
-then answers `201 { "member": member, "token": "yw_…" }`. The member confirms each channel again.
+opened, unlinks the member's notification channels, withdraws the open invitations they made and deletes what was asked
+of their machines in the browser, then answers `201 { "member": member, "token": "yw_…" }`. The member confirms each
+channel again.
+
+`PATCH /v1/admin/project` changes how the project is shown, and answers the `name` and the `colour` it has then:
+
+```json
+{ "name": "Widgets shop", "colour": "green", "was": { "name": null, "colour": "gray" } }
+```
+
+Both fields are given, and `was` holds them as the caller read them in `GET /v1/me`. When the project looks otherwise by
+now, and not as you ask either, the answer is `409 project_changed_meanwhile` with how it looks in `now`. A name is one
+line of 1 to 60 characters; `null` or a blank one takes it away. `colour` is one of the colours of [labels](#labels).
+
+`POST /v1/admin/project/keep`, with no body, takes back that the project is to be deleted, and answers
+`{ "closed": null }`: it takes changes again. When it cannot, because it also moved to another server, `closed` is
+`{ "moved": { "to": "…" } }`. Keeping a project that nobody deletes changes nothing.
 
 `DELETE /v1/admin/threads/{id}` deletes a conversation of the project with every message in it, whether or not the
 admin may read it, and answers `{ "thread_id": 31, "messages": 2 }`; the log keeps `thread_deleted` and nothing of the
@@ -3823,13 +4397,14 @@ text.
 `DELETE /v1/admin/tokens/{prefix}` revokes the project's token whose prefix is the 8 characters after `yw_`, or
 after `dibs_` for a token issued before 0.2.0 (given with its marker or without it), and answers
 `{ "token": { "prefix", "member", "created_at", "revoked_at" } }`. It also deletes what was asked of the machines of the
-token's member in the browser, and unlinks their notification channels; they confirm each one again. Revoking a revoked
-token changes nothing.
+token's member in the browser, withdraws the open invitations they made, and unlinks their notification channels; they
+confirm each one again. Revoking a revoked token changes nothing.
 
 The two routes of a write to GitHub serve its author as well as an admin.
 `POST /v1/admin/tracker/actions/{id}/retry`, with no body, queues a `blocked` or `failed` write to GitHub again, every
-attempt back, and answers `{ "action": action }`, the write as `GET /v1/tracker/status` lists it, now `queued`. A write
-blocked because its member left the project is made under the admin's own token from then on.
+attempt back, and answers `{ "action": action }`, the write as `GET /v1/tracker/status` lists it, now `queued` and with
+no reason. An attempt whose answer never came can have made it, so a comment or an issue is looked for on GitHub
+first. A write blocked because its member left the project is made under the admin's own token from then on.
 Issue label attestations cannot be transferred. Retrying one after removal returns `tracker_action_state`.
 `POST /v1/admin/tracker/actions/{id}/cancel` drops a write that is `queued`, `waiting_for_token`, `blocked` or
 `failed`, so it is never made, and answers it the same way, now `cancelled`. Refusals: `not_found` for an id the project
@@ -3840,6 +4415,87 @@ has no write of; `forbidden` for a member who is neither the write's author nor 
 `{ "claim": claim, "item": item ref }` (`no_claim`, `409`, when nobody holds it). The item is open again, and its holder
 is told in the claim's conversation, in a `high` message from yw, who ended it and to claim the item again if they
 still work on it.
+
+### Invitations
+
+An invitation lets one person join the project by themself: they open its link in a browser, choose a handle and a name,
+and get a token that nobody else saw. `POST /v1/admin/invitations`, body
+`{ "role": "member", "email": "bob@example.com" }` (`role` is `member` or `admin`; `email` is optional), answers `201`:
+
+```json
+{
+  "invitation": { "id": 31, "role": "member", "by": "alice", "state": "open",
+                  "made_at": "2026-03-02T09:00:00Z", "expires_at": "2026-03-09T09:00:00Z",
+                  "ended_at": null, "used_by": null, "mailed_to": "bob@example.com" },
+  "secret": "yw_…",
+  "mail": "sent"
+}
+```
+
+- **The link** is `<address of the server>/ui/join#<secret>`. The secret is in this answer only. It is no token: no
+  route takes it as one.
+- **`mail`** is `null` without an `email`. With one, the server sends the link there once, under its
+  [public address](operations.md#configuration), and says `"sent"` or `{ "not_sent": "…" }` with `unknown_address`,
+  `refused` or `unavailable`. The invitation is made in each case. The answer waits for the mail server only as long as
+  a request may last, and says `unavailable` then; the mail may arrive all the same.
+- **`state`** is `open`, `used` (`used_by` names who joined), `withdrawn` or `expired`. An invitation is open for 7
+  days. `by` is the admin who made it. `mailed_to` is `null` once the invitation was used or withdrawn, and from the
+  first daily pass after it expired.
+
+Refusals: `mail_off` (`409`) for an `email` on a server that sends no mail, `invitations_full` (`409`) when 50 of the
+project are open, `invitations_limited` (`429`) when 20 went out by mail within the hour.
+
+`GET /v1/admin/invitations` answers `{ "invitations": [invitation, …] }`, newest first: the open ones, and those that
+ended in the last 30 days. `DELETE /v1/admin/invitations/{id}` withdraws one and answers `{ "invitation": invitation }`;
+one that ended already is answered as it ended.
+
+A person joins on the page `/ui/join` alone ([The web pages](#the-web-pages)); no route under `/v1` takes an invitation.
+
+### A new project
+
+`POST /v1/projects` makes another project on the server. The caller is its first admin, with the handle, the name and
+the external login they have:
+
+```json
+{ "slug": "globex", "name": "Globex", "colour": "teal", "key": "yw_…" }
+```
+
+It answers `201 { "slug": "globex", "token": "yw_…" }`, the caller's token for the new project, which is in this answer
+only. `slug` is 1 to 32 lowercase letters, digits and dashes, and begins with a letter or a digit; `name` and `colour`
+are optional and read as in `PATCH /v1/admin/project`. `key` is a secret you make for this project, in the shape of a
+token: send the same request with the same `key` within 10 minutes when the answer was lost, and it answers another
+token in place of the first and makes no second project.
+
+Refusals: `project_exists` (`409`) for a slug in use, also by a project that is still being erased, and `forbidden` for
+everybody on a server that leaves making projects to its operator, which is the default. The operator changes that (see
+[operations](operations.md#make-a-project)).
+
+### Every item as a file
+
+`GET /v1/project/items.csv` and `GET /v1/project/items.json` answer every item of the project, whatever its status, by
+number:
+
+```sh
+curl --fail-with-body --remote-name --remote-header-name --header "Authorization: Bearer $YW_TOKEN" \
+  https://yw.example.com/v1/project/items.csv
+```
+
+The file is saved as `widgets-items-20260302T090000Z.csv`, named by the project and by when the reading began. It is
+read while it is sent, so an item changed meanwhile may be in it as it was before or after. When the server cannot go
+on, or the token was revoked meanwhile, it breaks the connection off, so a download that ended without an error is
+complete. Refusals: `forbidden` for an
+integration, and `too_many_downloads`, counted together with the [files of items](#files-of-an-item).
+
+**The table** is UTF-8 with a byte order mark, commas between the cells and CRLF at the end of each line. Its columns:
+`number`, `ref`, `title`, `summary`, `status`, `stage`, `priority`, `severity`, `module`, `environment`, `work_type`,
+`labels`, `parent`, `holder`, `pull_requests`, `created_at`, `changed_at`, `completed_at`. A cell of several values has
+a comma and a space between them. A text that a spreadsheet program would run as a formula has a `'` in front, and so
+has such a part of a text after a `;`, a tab or the end of a line, where a program set to another separator begins a
+new cell.
+
+**The document** holds more: `{ "project": { "slug", "name" }, "started_at", "items": [item, …] }`, each item as
+`GET /v1/items/{id}` answers it, with every note whole, and with `changed_at` and `completed_at`. The files of the items
+are named in it and not contained.
 
 ### Pilot figures
 
@@ -3976,12 +4632,13 @@ only they and the admins read.
 ## The web pages
 
 The pages under `/ui` are for people in a browser. They are rendered on the server from templates, all but the Kanban
-board, the agents' page and the settings, which their scripts draw. They are not part of the API, and carry a
-content security policy that allows only the server's own scripts, styles, images, fonts and connections. A page needs
-the session cookie (`dibs_ui`, `HttpOnly`, `Secure`, `SameSite=Strict`, scoped to `/ui`). Without one a page answers `303` to `/ui/login`; with one whose session
-ended it answers `401` with a page that says so and removes the cookie. Both name the page asked for in `next`, the query
-of the sign-in page (`/ui/login?next=%2Fui%2Fclaims%3Fwho%3Dbob`), so that signing in leads back to it; a `POST` names
-none, and neither does `/ui/`. A session ends 12 hours after the page last used it.
+board, the agents' page, the project's page, the settings and the page that joins, which their scripts draw. They are
+not part of the API, and carry a content security policy that allows only the server's own scripts, styles, images,
+fonts and connections. A page needs the session cookie (`dibs_ui`, `HttpOnly`, `Secure`, `SameSite=Strict`, scoped to
+`/ui`). Without one a page answers `303` to `/ui/login`; with one whose session ended it answers `401` with a page that
+says so and removes the cookie. Both name the page asked for in `next`, the query of the sign-in page
+(`/ui/login?next=%2Fui%2Fclaims%3Fwho%3Dbob`), so that signing in leads back to it; a `POST` names none, and neither
+does `/ui/`. A session ends 12 hours after the page last used it.
 
 An address to come back to, `next` here and `back` in the take-over form, is followed only when it is one of the pages:
 its path begins with `/ui/`, is not `/ui/login`, and holds no `\` and no `.` or `..` segment, written as `%2e` or not; the
@@ -3989,19 +4646,22 @@ whole address is visible ASCII, at most 2000 bytes. For anything else a sign-in 
 
 Every page of a signed-in browser is drawn in one frame: a rail (the project, the search box, the screens with their
 counts, the people with their claims, the slots and the worktrees held, and the sign-out form) and a main area holding
-the screen's list and, on four screens, an inspector for the object the address selects. On every page of a project that
+the screen's list and, on five screens, an inspector for the object the address selects. On every page of a project that
 moved to another server, a notice above the list says so and links to its address when that is known; a form posted
-there is refused.
+there is refused. On every page of a project to be deleted, the notice says when it is erased and who asked for it, and
+gives an admin the form that keeps it.
 
 | Route | Answers |
 |---|---|
-| `GET /ui/login` | The sign-in form, with a one-hour cookie (`dibs_login`) tying the form to this browser. |
+| `GET /ui/login` | The form for a token and, where the server lets members sign in by mail, the form that asks for a link, with a one-hour cookie (`dibs_login`) tying both to this browser. |
 | `GET /ui` | `308` to `/ui/`. |
-| `GET /ui/` | Now: what waits for a person's look, every claim by how long it has been held, and what happened today. |
+| `GET /ui/` | Now: what waits for a person's look, every claim by how long it has been held, and what happened today. Until a run of the viewer has a pull request, and while the project takes changes, it holds the answer of `GET /ui/api/first-steps` too, for the card that leads them to their first run. |
 | `GET /ui/kanban` | Kanban: the page the board is drawn on. The board itself is read from `GET /ui/api/kanban`. With `?new=1` the form of a new item opens over it, for a viewer who may change the project. |
-| `GET /ui/kanban/items/{id}` | Kanban, with the window of that item open over it. An address that names no item of the project answers `404` with the board all the same. |
+| `GET /ui/kanban/items/{id}` | Kanban, with the window of that item open over it. An address that names no item of the project answers `404` with the board all the same. With `?like={run}`, a run of the viewer on that item that is over, the form of a start opens too, filled in as that run was started. When no other run can be started, the page says why. |
 | `GET /ui/kanban/items/{id}/runs/{run}` | Kanban, with what that run of the item did in the item's window. A member who does not run it is told whose run it is. A run that is not one of the item's answers `404` with the board all the same. |
 | `GET /ui/kanban/items/{id}/runs/{run}/agents/{helper}` | The same, with the steps of a helper of the run. |
+| `GET /ui/kanban/items/{id}/runs/{run}/sessions/{session}` | The same, with the steps of one session of the run, by its number. When the run has no such session, the answer is the same and the page says so. |
+| `GET /ui/kanban/items/{id}/runs/{run}/sessions/{session}/agents/{helper}` | The same, with the steps of a helper that the agent started in that session. |
 | `GET /ui/kanban/items/{id}/runs/{run}/changes` | The same, with what the run changed. |
 | `GET /ui/kanban/items/{id}/runs/{run}/output` | The same, with what the programs of the run printed. |
 | `GET /ui/kanban/items/{id}/runs/{run}/output/{number}` | The same, beginning at one output, by its number. |
@@ -4017,13 +4677,22 @@ there is refused.
 | `GET /ui/runs/{run}/words/pictures/{key}` | A picture that the viewer sent to the agent of their run, as `GET /v1/runs/{run}/words/pictures/{key}` serves it. It needs a live session and does not prolong it. |
 | `GET /ui/areas` | Areas: the project's areas by repository. |
 | `GET /ui/areas/{repo}:{area}` | Areas, with that area, written as yw writes it (`api:billing`), in the inspector. |
+| `GET /ui/candidates` | Candidates: the [proposals](#proposals-of-candidates), those that wait for the viewer's approval first, then the other open ones and the last 25 that closed. |
+| `GET /ui/candidates/{number}` | Candidates, with that proposal in the inspector, by the `id` that the API gives it: what goes out, how it is published, the way back, what it lacks of the last version, and the forms of what the viewer may decide now. |
 | `GET /ui/inbox` | Inbox: the conversations. People lists those from people: holding a message a member wrote, or one waiting for your acknowledgement; Grants, the grant requests waiting for your decision; From yw, every other one, one row per item with how many messages yw wrote and how many are unread; News, what others did to the items you follow, which holds no conversation. People's count is the conversations with unread messages from people, and the rail's adds the unread news to it. |
 | `GET /ui/inbox/{thread}` | Inbox, with that conversation and its reply form in the inspector; reading it marks it read. |
-| `GET /ui/settings` | Settings: who the viewer is for the project; how the pages look, which key sends what is typed, which editor opens the files of a run and what calls the viewer, all of it kept by their browser; what `GET /ui/api/run-control` says of the viewer's machines; the texts the viewer saved, from `GET /ui/api/texts`, and the project's labels, from `GET /ui/api/labels`, with the forms that change them. |
+| `GET /ui/project` | The project: its name and colour, its people and integrations, the download of its items and, for an admin, the invitations and the forms that change all of it, make another project and delete this one. It is drawn from `GET /ui/api/project`. |
+| `GET /ui/join` | The page an invitation's link opens, the same for every link and for everybody, with a one-hour cookie (`yw_join`) tying what it sends to this browser. It needs no session. Its script reads the secret behind the `#`, which the browser does not send with the address. |
+| `GET /ui/enter` | The page a [sign-in ticket](#signing-a-browser-in) is used on, the same for every ticket and for everybody, with a one-hour cookie (`yw_enter`). Its script reads the ticket behind the `#`. `?by=mail` changes only where the page says that another link is to be had. Once the browser is signed in it leads to the page `next` names in its query, or to `/ui/`. |
+| `GET /ui/settings` | Settings: who the viewer is for the project; how the pages look, which key sends what is typed, which editor opens the files of a run, on which computer each machine is and what calls the viewer, all of it kept by their browser, which forgets it when they ask; where a problem with yw is reported (`YW_SUPPORT_URL`); what `GET /ui/api/run-control` says of the viewer's machines; the viewer's mail address, from `GET /ui/api/me/mail`; the texts they saved, from `GET /ui/api/texts`, and the project's labels, from `GET /ui/api/labels`, with the forms that change them. |
+| `GET /ui/new` | What is new: what each release of yw brought, the newest first, from the `CHANGELOG.md` the server was built with, and which release the server is. What is not released yet is left out. |
+| `GET /ui/help` | Help: what its pages tell of, from the texts of [`docs/guide`](guide/README.md) the server was built with. |
+| `GET /ui/help/{page}` | A page of the help, by the name of its file without the ending. An address that names none answers `404` with what `GET /ui/help` shows. |
 | `GET /ui/questions` | Questions: what the viewer's runs ask, with the form that answers each turn, and which channels tell the viewer of a question. |
 | `GET /ui/search` | Search: claims, pull requests, tickets in the queue, branches, areas, people, conversations and slots. |
-| `POST /ui/login` | Opens a session for a pasted token, or keeps the browser's live one when the same token opened it, and answers `303` to the page `next` names in its query, or to `/ui/`; a refused token shows the form again, at the same address. |
+| `POST /ui/login` | Opens a session for a pasted token, or keeps the browser's live one when the same token opened it, and answers `303` to the page `next` names in its query, or to `/ui/`; a refused token shows the form again, at the same address. With `mail` in place of `token`, it answers `200` with the form and one sentence that is the same for every address, and sends the link after that. A text that is no mail address is named so, and more than five requests in a row from one client address are answered `429`. |
 | `POST /ui/logout` | Ends the session and answers `303` to `/ui/login?signed_out=1`, whose script drops what the tab kept for the person: the words they typed and did not send. |
+| `POST /ui/project/keep` | Keeps a project that is to be deleted. |
 | `POST /ui/items/{item}/takeover` | Takes over a silent claim of another member. |
 | `POST /ui/inbox/read` | Marks conversations as read: the messages up to `through` in those of `threads` that the list of `tab` still shows, which is `people` or `dibs`, with the words `q` it was narrowed to. A message that came later stays unread, and so does a conversation that came to the list later or waits on another tab. Answers `303` to that list. |
 | `POST /ui/news/read` | Marks news as read: the pieces whose event ids `events` names, 100 at most with commas between them, or everything up to `through`. Answers `303` to Inbox's News tab. |
@@ -4031,10 +4700,14 @@ there is refused.
 | `POST /ui/threads/{thread}/messages/{message}/ack` | Acknowledges a message. |
 | `POST /ui/questions/{item}/{run}/{turn}/answer` | Answers what a run of the viewer asked in that turn. |
 | `POST /ui/questions/alerts/{kind}` | Turns the alerts of a channel, `telegram` or `email`, on or off for the viewer. |
-| `GET /ui/events/stream` | The project's log as server-sent events, as `GET /v1/events/stream` sends it to the signed-in member. |
+| `POST /ui/candidates/{number}/approve` | Approves the proposal. |
+| `POST /ui/candidates/{number}/decline` | Declines the proposal, which closes it. |
+| `POST /ui/candidates/{number}/withdraw` | Takes the proposal back while its publication did not begin. |
+| `POST /ui/candidates/{number}/give-up` | Gives up a publication of which nobody knows how it ended, which closes the proposal as failed. |
+| `GET /ui/events/stream` | The project's log as server-sent events, as `GET /v1/events/stream` sends it to the signed-in member. When it opens, and every 10 seconds while nothing happens, it sends an event named `alive` in place of the comment. |
 | `GET /ui/session` | `204` while the session lives, `401` once it ended. |
 | `/ui/api/…` | What the scripts of the pages read and change the project through, described below. |
-| `GET /ui/static/{hash}/{name}` | A file of the bundle: the stylesheet, the scripts and the fonts. Only the current `hash` serves; the file is cached for a year. |
+| `GET /ui/static/{hash}/{name}` | A file of the bundle: the stylesheet, the scripts, the fonts and the pictures of the help. Only the current `hash` serves; the file is cached for a year. |
 
 The old addresses stay and lead to the screens that took their place, whether or not a session exists. All answer `308`:
 `GET /ui/board` to `/ui/claims` (a `member` in its query becomes `who`; its other parameters are dropped),
@@ -4052,7 +4725,7 @@ nothing is left:
 | `who` | Claims, Kanban | A member's handle: only that member's claims, and on Kanban the items they completed too. Kanban takes several with a comma between them (`alice,bob`), and `nobody` among them for what nobody holds. It also reads `me` (your claims) and `needs` (what waits for you), each of them alone: beside a name they are left out. |
 | `q` | Claims, Queue, Areas, Inbox, Search | Words, each of which must occur in a row's text, whatever the case and the order; a leading `#` on a word is dropped. On Search, one number (`42` or `#42`) also brings the entries of that number first. |
 | `q` | Kanban | A phrase that must occur, whatever the case, in a card's number, ticket, title or areas, or in the name of its holder or of who completed it. |
-| `all` | Queue, Areas | `1` lists every row. By default Queue lists the first 25 rows of each group, and Areas leaves out the free areas of a repository that declares more than 80; a `q` lists every match. |
+| `all` | Queue, Areas, Candidates | `1` lists every row. By default Queue lists the first 25 rows of each group, and Areas leaves out the free areas of a repository that declares more than 80; a `q` lists every match. Candidates lists the last 25 that closed by default, and the last 200 with `1`. |
 | `kept_by` | Queue | A work item's local id: only the tickets that wait for an area the claim on that item holds. A narrowed list shows every row. |
 | `area` | Queue, Kanban | An area as yw writes it (`api:billing`): on Queue, only the tickets whose area hints name it, and with `kept_by` a ticket must match both. On Kanban, only the cards that show it: the areas a claim holds, or the item's area hints when no claim holds any. |
 | `pri` | Kanban | Priorities, `0` to `4`, with a comma between them (`0,1`): only the items of these. |
@@ -4066,9 +4739,9 @@ nothing is left:
 
 An address whose object is gone, or whose segment does not read as one, answers `404` with the whole page: the rail, the
 list and an inspector that says what is gone. That covers a claim that ended, a ticket that is not in the queue, an area
-the project does not declare, and a conversation that does not exist or that the viewer may not read, which read the
-same. A claim that ended links to its ticket's place in the queue when it waits there, and a ticket a claim holds to
-that claim.
+the project does not declare, a proposal that is not kept any more, and a conversation that does not exist or that the
+viewer may not read, which read the same. A claim that ended links to its ticket's place in the queue when it waits
+there, and a ticket a claim holds to that claim.
 
 **Forms.** A form posts the token of the session it was rendered for as `csrf`; one without it, or with another
 session's, is answered `403` with a page that says the form expired. The sign-in form's `csrf` is the secret of its own
@@ -4080,82 +4753,129 @@ session's, is answered `403` with a page that says the form expired. The sign-in
 | Reply (Inbox) | `body`, `require_ack` (`1` asks every recipient to acknowledge) | `303` to the message in its conversation (`/ui/inbox/{thread}#m-{message}`). A text the rules refuse, an empty one, one over 16 KiB or one holding a NUL, answers `422` with the conversation and the reply kept in its form. |
 | Send answer (Questions) | `choice-<n>` for each question that offers answers: the number of the one taken, or empty for the viewer's own words; `answer`: those words, left out only when every question has an answer taken | `303` to `/ui/questions`. |
 | Save alerts (Questions) | `enabled` (`true`, or left out to turn them off) | `303` to `/ui/questions`. |
+| Approve (Candidates) | `all` (`1` keeps the longer list of those that closed) | `303` to the proposal (`/ui/candidates/{number}`), as for the three below, which take `all` too. A refusal is that of the [API](#proposals-of-candidates). |
+| Decline (Candidates) | `why`: 1 to 2000 characters | |
+| Withdraw (Candidates) | `why` (optional) | When the publication began after the page was read, `409` and nothing is changed. |
+| Give it up (Candidates) | `why`: 1 to 2000 characters; `outside`: that of the [proposal](#proposals-of-candidates) as the page showed it, as JSON | When the publication went on after the page was read, `409` and nothing is changed. |
 | Mark all as read (Inbox, above the conversations of *People* and of *From yw*) | `tab` (`people` or `dibs`), `threads` (the conversations the list showed unread, their ids with commas between them), `through` (the last message to mark), `q` | `303` to `/ui/inbox` with that `tab` and `q`. Another tab, no `threads`, or a `through` that is no message id, is `422` `invalid_request`. |
 | Acknowledge (Inbox, on a message that asks for it) | none | `303` to the message in its conversation; one given already changes nothing. |
+| Keep the project (the notice of a project to be deleted) | `back` | `303` to `back`, one of the pages, and to `/ui/project` for anything else. |
 | Sign out (the rail) | none | `303` to `/ui/login?signed_out=1`. |
 
 Any other refusal of the service, such as a claim that went live again before its take-over, is shown in the frame of the
 screen the form came from, with the service's reason and a way back, under the refusal's status.
 
-**The scripts' requests.** The scripts of the pages speak JSON with the server under `/ui/api`: those of Kanban, Agents and
-Settings, and on every page the list of the texts the viewer saved. These routes serve the pages and may change with
-them; an integration uses `/v1`. They take the session cookie, never a bearer token: a request without a live session is
-answered `401`. A request that changes anything also carries the page's form token in the `x-form-token` header; without
-it, or with another session's, it is answered `403 form_expired`. A request that changes nothing can name the member its
-page was drawn for in the `x-page-member` header, by the id the page has in `data-member`: when somebody else signed in
-with the same browser since, it is answered `401`, and the page says that its session ended.
+**The scripts' requests.** The scripts of the pages speak JSON with the server under `/ui/api`: those of Kanban, Agents,
+the project's page, Settings, the page that joins and the card of the first steps on Now, and on every page the list of
+the texts the viewer saved. These routes serve the pages and may change with them; an integration uses `/v1`. They take the session cookie, never a bearer
+token: a request without a live session is answered `401`. A request that changes anything also carries the page's form
+token in the `x-form-token` header; without it, or with another session's, it is answered `403 form_expired`. A request
+that changes nothing can name the member its page was drawn for in the `x-page-member` header, by the id the page has in
+`data-member`: when somebody else signed in with the same browser since, it is answered `401`, and the page says that
+its session ended.
 
 | Route | Answers |
 |---|---|
-| `GET /ui/api/kanban` | The board: the open items, those completed in the last 14 days, the latest 200 at most (`history_cut` is `true` when that limit was reached), and those completed earlier whose last check left a hold that still waits for a person, each with its column, its claim, the run that works or last worked under that claim (`run`: its key, `state`, `held_up`, `round`, `checks`, `pipeline`, `machine`, when it `started`, and how much it `changed`: `files`, `added` and `removed`, `null` when its machine did not say; or `null`), what holds it back, what the last check of its work came to (`qa`, or `null` when nobody recorded one: the `words` a page shows and their `tone`, `standing` as in the answer of `POST /v1/items/{id}/qa` and the `note` that says why it may not be so any more, the `commit` shortened to 7 characters, the `summary` as pieces of text, each with its `link` or `null`, who told it (`by`) and when (`at`), and the `hold` that waits for a person), its `place` in the queue (a number, whoever holds it: the smaller is sooner), when it was `created`, when it last `changed` (its newest event of those that are kept for good; what the machine of its claim reports by itself is no change), its pull requests (`pulls`, the one the work stands in first: an open one before a merged one, that before a closed one; each with `pr`, its name and where it leads, and its `state`: `open`, `merged` or `closed`), the item it is part of (`parent`) and how many of its subtasks are done (`subtasks`: `done` and `of`, or `null`), the names of its `labels`, and what a form needs (`forms`: areas, repositories, modules, environments, work types, severities, and the project's `labels` as `GET /v1/labels` answers them, whose colours the cards take). `taken` lists the areas a claim made here does not simply get, each with the `holder` and the `ticket` of the claim in its way: that claim holds the area (`way` is `held`), waits for it already (`waited`), or is a debt claim, so that a new one can take the area too and wait for it (`handed_over`). `hands_over` on an area that holds an item back is `true` in the last case. `forms.tracker` says which unclaimed items get an issue without anyone asking: all of them (`always`) or those of the listed `severities`; it is `null` in a project that writes to no tracker. `writable` is `false` in a project that moved to another server. The `machine` of a run is its `id` and `host`; it is `null` for a run of another member and for one whose machine did not say which it is. The `pipeline` of a run is where it stands in its pipeline, as `PUT /v1/runs/{run}` takes it; every member sees it, and it is `null` for a run that follows the usual order. On an item nobody holds, `run` comes with its `runner`: the `holder` and whether it is the viewer (`mine`). It is a run that is being made ready, one whose answer waits to be read, or, while the hold of the last check waits for a person, the run that worked on the item last. |
-| `GET /ui/api/kanban/items/{id}` | One item as its page shows it, with its fields as an edit reads them, its `labels` (each with its `name` and `colour`), whether the viewer follows it (`following`), what the last check of its work came to (`qa`, as on a card), all the files of it and of each note, each with its address (`href`) and whether the viewer may remove it (`may_remove`), the `digest` of its title, description, areas and own files, which a request to start a run names, and all its `runs`, the one started last first: each as on a card, `pipeline` and `machine` included, with its `holder`, the `name` its member gave it (or `null`), `started_at` and `ended_at`, the `story` of its change (as `PUT /v1/runs/{run}` takes it, with `more_checks` and `shared` always there, `why` `null` when none was told, and `pull` with its links; `null` when there is none or the viewer may not read it. A picture in its `views` has `width`, `height`, `commit` and either its `address` or why the server does not have it, `missing`: `awaited` (its machine did not send it yet), `no_room` or `old` (it was deleted at its date). `before` is `null` when there is none, and `after` without a picture is `{ "reason": "…" }`), and, when the viewer runs it (`mine`), `reason`, `spending` and `sessions` (each as `PUT /v1/runs/{run}` takes it, `null` when its machine did not say), `marks` (as in `GET /ui/api/runs`), the `note` the viewer wrote about it, and `steps`: `none` when its machine sent none, `kept`, or `removed` once they were deleted, or when the project moved here without them. For another member's run `sessions`, `marks` and `note` are `null`. |
-| `GET /ui/api/runs` | The managed runs, those that are over too. `whose` is `mine` (when it is left out) or `all`. `show` is `waits` (for a person: for an answer, for a decision on the pull request, or held up), `works`, `over` or `archived` (the viewer's own that they put away, also with `whose=all`); left out, it shows every run but those. `sort` is `changed` (the last report first, when it is left out), `started` (the last one first) or `name`; the runs the viewer pinned come first in each. `q` is 1 to 200 characters that the run's name or key, or the title, the reference or the `#` and id of an item it works on has, in capitals or not. `limit` is 1 to 500, 50 when it is left out. `runs`: each with its key (`run`), `holder`, whether it is the viewer's (`mine`), its `name` (or `null`), `state`, `held_up`, `round`, `checks` and `pipeline` as on a card, the first `item` it works on (`id`, `ticket`, `title`) and how many `more_items`, `started_at`, `reported_at` and, for a run of the viewer, `marks`: `pinned`, `archived`, `new` (it began to wait for them, or was over, after they last looked) and `turned`, the number of the report since which that is so; `null` for another member's. `more` says whether there are others, `new` how many of the viewer's own runs are new, whatever was asked for, and `writable` is `false` in a project that moved. A value that breaks its rule is `invalid_request`. |
-| `PATCH /ui/api/runs/{run}` | Changes what the viewer keeps of a run of theirs; what the body leaves out stays: `name` (one line of 1 to 80 characters, which every member reads), `note` (up to 4,000 characters, which only the viewer reads), `pinned` and `archived`. An empty `name` or `note` takes it away. Answers `{}`. A run that is in the archive and goes on is out of it by itself. Refusals: `run_not_over` for `archived` on a run that is not over, `not_found` for another member's run, `invalid_request`. |
+| `GET /ui/api/first-steps` | How far the viewer is on the way to their first run. `taken` lists the steps they took, in this order: `signed_in` (a client of theirs asked `GET /v1/me`), `listens` (a checkout of theirs listened for runs), `agent_ready` (one listened that has what opens a pull request and agents that can work) and `pull_request` (a run of theirs had one). A step taken stays taken. While `agent_ready` is not, `unready` names the `host` of a checkout that listens now and why no run there would come to a pull request (`because`): `{"lacks": "forge_tool"}` or `{"lacks": "forge_sign_in"}`, `{"no_agent": …}` with the reason in words, or `"untold"` from a `yw` that does not tell its agents; else it is `null`. |
+| `GET /ui/api/kanban` | The board: the open items, those completed in the last 14 days, the latest 200 at most (`history_cut` is `true` when that limit was reached), and those completed earlier whose last check left a hold that still waits for a person, each with its column, its claim, the run that works or last worked under that claim (`run`: its key, `state`, `held_up`, `round`, `checks`, `pipeline`, `machine`, when it `started`, and how much it `changed`: `files`, `added` and `removed`, `null` when its machine did not say; or `null`), what holds it back, what the last check of its work came to (`qa`, or `null` when nobody recorded one: the `words` a page shows and their `tone`, `standing` as in the answer of `POST /v1/items/{id}/qa` and the `note` that says why it may not be so any more, the `commit` shortened to 7 characters, the `summary` as pieces of text, each with its `link` or `null`, who told it (`by`) and when (`at`), and the `hold` that waits for a person), its `place` in the queue (a number, whoever holds it: the smaller is sooner), when it was `created`, when it last `changed` (its newest event of those that are kept for good; what the machine of its claim reports by itself is no change), its pull requests (`pulls`, the one the work stands in first: an open one before a merged one, that before a closed one; each with `pr`, its name and where it leads, and its `state`: `open`, `merged` or `closed`), the item it is part of (`parent`) and how many of its subtasks are done (`subtasks`: `done` and `of`, or `null`), the names of its `labels`, and what a form needs (`forms`: areas, repositories, modules, environments, work types, severities, and the project's `labels` as `GET /v1/labels` answers them, whose colours the cards take). `taken` lists the areas a claim made here does not simply get, each with the `holder` and the `ticket` of the claim in its way: that claim holds the area (`way` is `held`), waits for it already (`waited`), or is a debt claim, so that a new one can take the area too and wait for it (`handed_over`). `hands_over` on an area that holds an item back is `true` in the last case. `forms.tracker` says which unclaimed items get an issue without anyone asking: all of them (`always`) or those of the listed `severities`; it is `null` in a project that writes to no tracker. `writable` is `false` in a project that moved to another server or is to be deleted. The `machine` of a run is its `id` and `host`; it is `null` for a run of another member and for one whose machine did not say which it is. The `pipeline` of a run is where it stands in its pipeline, as `PUT /v1/runs/{run}` takes it; every member sees it, and it is `null` for a run that follows the usual order. On an item nobody holds, `run` comes with its `runner`: the `holder` and whether it is the viewer (`mine`). It is a run that is being made ready, one whose answer waits to be read, or, while the hold of the last check waits for a person, the run that worked on the item last. |
+| `GET /ui/api/kanban/items/{id}` | One item as its page shows it, with its fields as an edit reads them, its `labels` (each with its `name` and `colour`), whether the viewer follows it (`following`), what the last check of its work came to (`qa`, as on a card), all the files of it and of each note, each with its address (`href`) and whether the viewer may remove it (`may_remove`), the `digest` of its title, description, areas and own files, which a request to start a run names, and all its `runs`, the one started last first: each as on a card, `pipeline` and `machine` included, with its `holder`, the `name` its member gave it (or `null`), `started_at` and `ended_at`, the `story` of its change (as `PUT /v1/runs/{run}` takes it, with `more_checks` and `shared` always there, `why` `null` when none was told, and `pull` with its links; `null` when there is none or the viewer may not read it. A picture in its `views` has `width`, `height`, `commit` and either its `address` or why the server does not have it, `missing`: `awaited` (its machine did not send it yet), `no_room` or `old` (it was deleted at its date). `before` is `null` when there is none, and `after` without a picture is `{ "reason": "…" }`), and, when the viewer runs it (`mine`), `reason`, `spending`, `sessions`, `began` and `drift` (each as `PUT /v1/runs/{run}` takes it, `null` when its machine did not say), `session_names` (the names the viewer gave to those `sessions`, by their numbers: `{ "2": "Another try" }`; `null` when `sessions` is), `marks` (as in `GET /ui/api/runs`), the `note` the viewer wrote about it, and `steps`: `none` when its machine sent none, `kept`, or `removed` once they were deleted, or when the project moved here without them. For another member's run `sessions`, `began`, `drift`, `session_names`, `marks` and `note` are `null`. |
+| `GET /ui/api/runs` | The managed runs, those that are over too. `whose` is `mine` (when it is left out) or `all`. `machine` is the id of a machine of the viewer's: only their own runs there are listed, also with `whose=all`, and any other text, the id of another member's machine too, finds none. `show` is `waits` (for a person: for an answer, for a decision on the pull request, or held up), `works`, `over` or `archived` (the viewer's own that they put away, also with `whose=all`); left out, it shows every run but those. `sort` is `changed` (the last report first, when it is left out), `started` (the last one first) or `name`; the runs the viewer pinned come first in each. `q` is 1 to 200 characters that the run's name or key, or the title, the reference or the `#` and id of an item it works on has, in capitals or not. `limit` is 1 to 500, 50 when it is left out. `runs`: each with its key (`run`), `holder`, whether it is the viewer's (`mine`), its `name` (or `null`), `state`, `held_up`, `round`, `checks` and `pipeline` as on a card, the first `item` it works on (`id`, `ticket`, `title`) and how many `more_items`, `started_at`, `reported_at` and, for a run of the viewer, `marks`: `pinned`, `archived`, `new` (it began to wait for them, or was over, after they last looked) and `turned`, the number of the report since which that is so; `null` for another member's. `more` says whether there are others, `new` how many of the viewer's own runs are new, whatever was asked for, `machine` the `id` and the `host` of the machine that was asked for (`null` when no run of the viewer works there), and `writable` is `false` in a project that moved to another server or is to be deleted. A value that breaks its rule is `invalid_request`. |
+| `PATCH /ui/api/runs/{run}` | Changes what the viewer keeps of a run of theirs; what the body leaves out stays: `name` (one line of 1 to 80 characters, which every member reads), `note` (up to 4,000 characters, which only the viewer reads), `session_names` (names of sessions of the run by their numbers, `{ "2": "Another try" }`, each one line of 1 to 80 characters, which only the viewer reads), `pinned` and `archived`. An empty `name` or `note` takes it away, and so does an empty name of a session. Sessions that `session_names` leaves out keep their names. Answers `{}`. A run that is in the archive and goes on is out of it by itself. Refusals: `run_not_over` for `archived` on a run that is not over, `run_session_unknown` for the name of a session that the run does not have, `not_found` for another member's run, `invalid_request`. A refused change changes nothing. |
 | `PUT /ui/api/runs/{run}/seen` | Says that the viewer saw their run: `{ "turned": 7 }`, the number from its `marks`. A run that turned to them again since stays `new`. Answers `{}`; another member's run is `not_found`. |
-| `GET /ui/api/runs/{run}/steps` | What a run of the viewer did: its latest 100 steps, or those `after` or `before` a number (both at once, or a number above 9223372036854775807, are `invalid_request`), of the run's own agent or of the helper `agent` names. `more` says whether there are others on that side, `helpers` lists every helper by the name `agent` takes (`helper`), with its `role`, its `title` and how it ended (`end`, `null` until then), `ended` whether the run is over, `full` whether it did more than is kept, `removed` whether its steps are gone, `words` what the viewer said to the agent and the run has not written down, or `null`: `key`, `text`, `said_at`, `taken`, which is `true` while it can no longer be changed, `pictures`, those that go with it, left out when there are none, and `pictures_not_taken`, `true` when it waits because the yw that came for it does not take all that goes with it, its pictures or a new session or other agents asked for together with it, else left out; and `changed` how many times the run told what it changed, or `null` when nothing is kept of it: another number means that `GET /ui/api/runs/{run}/changes` has something new. Another member's run is `not_found`. |
+| `GET /ui/api/runs/{run}/steps` | What a run of the viewer did: its latest 100 steps, or those `after` or `before` a number (both at once, or a number above 9223372036854775807, are `invalid_request`), of the run's own agent or of the helper `agent` names. `session` narrows them to one session of the run, by its number, also together with `agent`; `more` and `helpers` are then of that session alone. A number outside 1 to 100 is `invalid_request`, and a session the run does not have has no steps. `more` says whether there are others on that side, `helpers` lists every helper by the name `agent` takes (`helper`), with its `role`, its `title`, how it ended (`end`, `null` until then) and `left`, `true` when its agent went on in another session before that was told, else left out, `ended` whether the run is over, `full` whether it did more than is kept, `removed` whether its steps are gone, `words` what the viewer said to the agent or to a reviewer and the run has not written down, or `null`: `key`, `text`, `said_at`, `taken`, which is `true` while it can no longer be changed, `pictures`, those that go with it, left out when there are none, `wish`, what the viewer asked for with it, left out when nothing, and `pictures_not_taken`, `true` when it waits because the yw that came for it does not take all that goes with it, its pictures or what its `wish` asks for, else left out; and `changed` how many times the run told what it changed, or `null` when nothing is kept of it: another number means that `GET /ui/api/runs/{run}/changes` has something new. Another member's run is `not_found`. |
 | `GET /ui/api/runs/{run}/changes` | What a run of the viewer changed, as its machine sent it (`changes`), or `null` when nothing is kept of it. Another member's run is `not_found`. |
 | `GET /ui/api/runs/{run}/reviewers` | What reviewers said at the lines of the open pull request of a run of the viewer, read from GitHub at each call with the token of the project's `reader`. `status` is `said`; `no_pull` when the run has none open; `not_read` when the project's `tracker` table does not name the repository, or the reader has no token yw can use; or `unanswered`: GitHub did not answer in 8 seconds, it told the token to wait, or fewer than 1,000 requests are left to the `reader`, which are for the server's own passes. `pr` names the pull request, or is `null`. `talks`: the conversations, the oldest first, each with `path`, `side` (`old` or `now`), `line` (where it stood when the conversation began, once the line is gone; `null` for one about the whole file), the `quote` of the line as it was then, whether it is `settled`, and its `comments`: `author` (`null` for an account that is gone), `text`, whether it was `cut`, `at` and `url`. `more` says whether GitHub has others. Another member's run is `not_found`. |
 | `PUT /ui/api/runs/{run}/words`, `DELETE /ui/api/runs/{run}/words`, `PUT` and `DELETE /ui/api/runs/{run}/words/pictures/{key}` | What the same route under `/v1` answers. |
-| `POST /ui/api/runs/{run}/asks` | Asks the machine of a run of the viewer's: `{ "want": "outputs", "part": { "number": 4, "place": "end" } }`, or `want` alone with `outputs`, `trees`, `open_tree`, `close_tree` or `files`, the last also with a `sought`; what each means is under *Runs asked for in the browser*. Answers `201` with `ask`, the id its answer is read under. An ask for `files` goes to a checkout on the run's machine that names files. Refusals: `nobody_listens` when no checkout listens on the run's machine, `files_unsupported` when none of those that do names files, `not_found` for another member's run, `invalid_request`. |
+| `POST /ui/api/runs/{run}/asks` | Asks the machine of a run of the viewer's: `{ "want": "outputs", "part": { "number": 4, "place": "end" } }`, or `want` alone with `outputs`, `trees`, `open_tree`, `close_tree`, `files`, `conflicts` or `delete_work`. `files` can have a `sought` and `delete_work` a `loses`; what each means is under *Runs asked for in the browser*. Answers `201` with `ask`, the id its answer is read under. An ask for `files` goes to a checkout on the run's machine that names files, and one for `conflicts` or `delete_work` to one that has `begins_from`. Refusals: `nobody_listens` when no checkout listens on the run's machine, `files_unsupported` when none of those that do names files, `starts_unsupported` when none of them has `begins_from`, for `delete_work` `run_not_over` and `run_pull_open` (the pull request of the run, or the one it went on in, is open, also when it was opened again after the run ended), `not_found` for another member's run, `invalid_request`. |
 | `GET /ui/api/runs/{run}/asks/{ask}` | `answer`: what the machine said, or `null` while it said nothing. `not_found` once the ask is a minute old. |
-| `POST /ui/api/run-listeners/{checkout}/asks` | Asks a checkout of the viewer's that listens how its runs work: `{ "want": "read" }`; or to have them work otherwise: `{ "want": "change", "key": "…", "seen": "…", "wanted": { … } }`, as under *Runs asked for in the browser*; or for something that only the checkout opens: `{ "want": "sealed", "sealed": "…" }`, as under [Sealed asks](#sealed-asks); or for the names of its files: `{ "want": "files", "sought": "…" }`, where `sought` can be left out. Each kind has its own fields and none of the others'. The body holds 768 KiB at most. Answers `201` with `ask`, the id its answer is read under. A `sealed` is placed also when the checkout takes no commands, which then says so itself. Refusals: `nobody_listens`, `run_setup_unsupported`, `files_unsupported`, `body_too_large`, and `invalid_request` with the `field`, which is `sealed` for a text that is no sealed one and repeats nothing of it. For a field of `wanted` that is `wanted.` and the way to it, such as `wanted.profiles.0.name`, and `why` says the reason alone. |
+| `POST /ui/api/run-listeners/{checkout}/asks` | Asks a checkout of the viewer's that listens how its runs work: `{ "want": "read" }`; or to have them work otherwise: `{ "want": "change", "key": "…", "seen": "…", "wanted": { … } }`, as under *Runs asked for in the browser*; or for something that only the checkout opens: `{ "want": "sealed", "sealed": "…" }`, as under [Sealed asks](#sealed-asks); or for the names of its files: `{ "want": "files", "sought": "…" }`, where `sought` can be left out; or for what a run can begin from there: `{ "want": "starts", "search": "…" }`, where `search` can be left out; or to listen no more: `{ "want": "end" }`. Each kind has its own fields and none of the others'. The body holds 768 KiB at most. Answers `201` with `ask`, the id its answer is read under. A `sealed` is placed also when the checkout takes no commands, which then says so itself. Refusals: `nobody_listens`, `run_setup_unsupported`, `files_unsupported`, `starts_unsupported`, `end_unsupported`, `body_too_large`, and `invalid_request` with the `field`, which is `sealed` for a text that is no sealed one and repeats nothing of it. For a field of `wanted` that is `wanted.` and the way to it, such as `wanted.profiles.0.name`, and `why` says the reason alone. |
 | `GET /ui/api/run-listeners/{checkout}/asks/{ask}` | `answer`: what the checkout said, or `null` while it said nothing. `not_found` once the ask is a minute old, and for another member's. |
-| `GET /ui/api/run-control` | The viewer's own machines and what the viewer asked of them. `listeners`: the checkouts that listen, each with `listener` (what a request names it by), `machine`, `host`, `repository`, `room`, `resting`, `lacks`, `agents`, `pipelines`, `shows_setup`, whether it can be asked how its runs work, `takes_commands`, whether it opens [sealed asks](#sealed-asks) about what they execute, what their agents are given and the pool they work in, and `names_files`, whether it can be asked for the names of its files. `agents`: the agents a run can be started with, first those of a run that names no profile, each with its `profile` (`null` for those), the `implementer` and the `reviewer` (`program`, `model`, `effort`), `unreviewed` and `why`, the reason when no run can work with them. It is empty when the machine does not say. With a `why`, `implementer`, `reviewer` and `unreviewed` are `null`. Without one, a `reviewer` that is `null` means that nobody reviews: `unreviewed` then says why a run that has a review cannot start, or is `null` when no run there has one. With a `reviewer`, `unreviewed` is `null`. `pipelines`, by name: each with its `name`, and with the `title` of one a run can follow, or with `why` none can; the other of the two is `null`. It is empty when the machine does not say. `orders`, the latest first: each with `id`, `kind` (`start`, `stop`, `resume`, `bring_in_base`), `item`, `run` (`null` for a start that was not taken), `listener`, `host`, `placed_at`, `standing` and `why`, the reason of a refused one. `standing` is `waiting`; `lapsed` when nobody took it in 12 hours; `taken`; `unheard` when its machine said nothing for 10 minutes after that; or `refused`. A request that was carried out is not listed. |
-| `POST /ui/api/run-orders` | Asks a machine of the viewer's: `{ "kind": "start", "item": 42, "areas": ["web:orders"], "listener": "…", "seen": "…" }` with the `digest` of the item as the member read it in `seen` and, when it is not to start from the branch the machine's settings name, a `base`, for the agents of a profile its name in `profile`, and for a run that follows a pipeline of your choice its name in `pipeline`; or `{ "kind": "stop", "run": "r-…" }`, or the same with `resume` or `bring_in_base`. A field it does not know is refused. Answers `201` with `order`, as above. Refusals: `nobody_listens`, `run_profile_unknown` (the machine names no such profile), `run_pipeline_unknown` (the machine offers no such pipeline, or its description does not fit), `run_order_open` (the same is asked already, or the run is asked to stop), `run_over`, `run_item_held`, `run_at_work`, `run_item_changed` (the item says something else than what `seen` names), `item_closed`, `unknown_area`, `ambiguous_area`, `not_found`. |
+| `GET /ui/api/run-control` | The viewer's own machines and what the viewer asked of them. `listeners`: the checkouts that listen, each with `listener` (what a request names it by), `machine`, `host`, `repository`, `room`, `resting`, `lacks`, `agents`, `pipelines`, `shows_setup`, whether it can be asked how its runs work, `takes_commands`, whether it opens [sealed asks](#sealed-asks) about what they execute, what their agents are given and the pool they work in, `names_files`, whether it can be asked for the names of its files, and `begins_from` and `ends_and_checks`, as its machine said them, `version`, that of its yw, `null` when that does not say, and `newer_version`, the one in `YW_LATEST_CLIENT` where that is newer, `null` otherwise. `agents`: the agents a run can be started with, first those of a run that names no profile, each with its `profile` (`null` for those), the `implementer` and the `reviewer` (`program`, `model`, `effort`), `unreviewed` and `why`, the reason when no run can work with them. It is empty when the machine does not say. With a `why`, `implementer`, `reviewer` and `unreviewed` are `null`. Without one, a `reviewer` that is `null` means that nobody reviews: `unreviewed` then says why a run that has a review cannot start, or is `null` when no run there has one. With a `reviewer`, `unreviewed` is `null`. `pipelines`, by name: each with its `name`, with the `title` of one a run can follow, or with `why` none can (the other of the two is `null`), and with `answer_only`, `true` for one whose runs open no pull request. It is empty when the machine does not say. `orders`, the latest first: each with `id`, `kind` (`start`, also for one that a checkout is given as `start_from`, `stop`, `resume`, `bring_in_base`, `publish`, `retarget`, `go_on_from`), `item`, `run` (`null` for a start that was not taken), `listener`, `host`, `placed_at`, `standing` and `why`: the reason of a refused one, or what holds up one that waits though its checkout listens; `null` otherwise. A `start` also has `asked`, what the viewer asked for: `base`, `profile`, `pipeline`, `branch` and `opens` as in the request, and `from`, a `pull` with its `pr`, the full name, and its `way`, or the key of a `run`. What they did not choose is left out, and so is what they agreed to. `asked` is `null` for any other kind. `standing` is `waiting`; `lapsed` when nobody took it in 12 hours; `taken`; `unheard` when its machine said nothing for 10 minutes after that; or `refused`. A request that was carried out is not listed. |
+| `POST /ui/api/run-orders` | Asks a machine of the viewer's: `{ "kind": "start", "item": 42, "areas": ["web:orders"], "listener": "…", "seen": "…" }` with the `digest` of the item as the member read it in `seen` and, when it is not to start from the branch the machine's settings name, a `base`, for the agents of a profile its name in `profile`, and for a run that follows a pipeline of your choice its name in `pipeline`. `from`, `branch` and `opens` say where the run begins, what its branch is called and how its pull request opens; what they hold and what does not go together is under *Runs asked for in the browser*. What `agreed` leaves out is `false`. The other requests are `{ "kind": "stop", "run": "r-…" }`, or the same with `resume`, `bring_in_base` or `publish`; or `{ "kind": "retarget", "run": "r-…", "base": "release/2" }`, with `"moved": true` when the pull request goes there already; or `{ "kind": "go_on_from", "run": "r-…", "head": "…" }`. A field it does not know is refused. Answers `201` with `order`, as above. Refusals: `nobody_listens`, `run_profile_unknown` (the machine names no such profile), `run_pipeline_unknown` (the machine offers no such pipeline, or its description does not fit), `starts_unsupported` (what is asked needs `begins_from`, and the checkout listens without it), `run_order_open` (the same is asked already, the run is asked to stop, it is to do something else at its pull request first, or another run you asked for is still to begin in the pull request this one is to go on in), `run_over`, `run_not_waiting` (what `publish`, `retarget` and `go_on_from` ask is for a run that is `waiting_for_person`), `run_item_held` (somebody holds the item; your own claim is not in the way of a run that goes on in the pull request which that claim has in review, unless a run owns the claim), `run_at_work` (another run of yours is at work on the item, or in the pull request the run is to go on in), `run_waits_there` (another run of yours waits for you at that pull request), `run_item_changed` (the item says something else than what `seen` names), `item_closed`, `unknown_area`, `ambiguous_area`, `not_found` (also when the run to begin from is not one of yours), and `invalid_request` with the `field`, such as `base` for a text that is no name of a branch or for a `base` beside a `from`. |
 | `DELETE /ui/api/run-orders/{id}` | Takes a request back, or puts away one that came to nothing. `run_order_taken` while its machine carries it out. |
 | `GET /ui/api/texts`, `PUT` and `DELETE /ui/api/texts/{name}` | What the same route under `/v1` answers (see [Saved texts](#saved-texts)). A page asks for the texts when the viewer types `@` in a field of several lines, unless it read them in the last 30 seconds and its tab was in sight since. Settings reads them when it opens, when its tab is shown again and after each change. |
+| `GET /ui/api/me/mail` | The viewer's mail address: as the `email` channel of [`GET /v1/me/notify`](#outside-channels), with `offered` saying whether members can sign in by mail here, `signs_in`, whether a link sent to the address signs them in, and `may_change`, whether they signed in within the last 15 minutes. |
+| `PUT /ui/api/me/mail`, `POST /ui/api/me/mail/confirm`, `PUT /ui/api/me/mail/signs-in`, `DELETE /ui/api/me/mail` | Set the address (`{ "address": "bob@example.com" }`), confirm it (`{ "code": "K7QM2XPN4R" }`), allow a link sent there to sign the viewer in (`{ "signs_in": true, "address": "bob@example.com" }`, with the address the viewer was shown) or take that back (`{ "signs_in": false }`), and remove it. Each answers what the `GET` does, and refuses as the routes of the channel do; a code is tried on the mail address alone. To set and to allow also need a sign-in within the last 15 minutes: `sign_in_again` (`403`). `no_confirmed_address` (`409`) is for allowing an address that is not confirmed, and `address_changed` (`409`) for one that another address took the place of. |
 | `GET`, `PUT` and `DELETE /ui/api/labels` | What the same route under `/v1` answers (see [Labels](#labels)). Settings reads them when it opens, when its tab is shown again, and after each `label_changed`, `item_created` and `item_changed`, as the last two can change how many items have one; the board has them in `forms`. |
+| `GET /ui/api/project` | The project as its page draws it: `slug`, `name`, `colour`, `role` (the viewer's), `members` and `integrations` (each a member with `since`), `closed` (`null`, or as `POST /v1/admin/project/keep` answers it, with `{ "ends": { "at", "by" } }` for a project to be deleted), `may` (`administer`, `make_projects`), `has_mail`, and `invitations`, which is `null` for anybody but an admin. |
+| `PATCH /ui/api/project`, `POST /ui/api/project/keep`, `GET /ui/api/project/items.csv` and `items.json`, `POST /ui/api/projects` | What `PATCH /v1/admin/project`, `POST /v1/admin/project/keep`, `GET /v1/project/items.csv` and `items.json`, and `POST /v1/projects` answer. |
+| `POST /ui/api/project/members`, `PATCH` and `DELETE /ui/api/project/members/{handle}`, `GET …/holdings`, `POST …/tokens`, `GET` and `POST /ui/api/project/invitations`, `DELETE /ui/api/project/invitations/{id}` | What the same route under `/v1/admin` answers. |
+| `GET /ui/api/project/ending` | What goes with the project, for an admin about to delete it: `people`, `items`, `runs_at_work`, `unsent_writes` (to the tracker) and `days`, how long it can be kept. |
+| `POST /ui/api/project/end` | Begins the deletion: `{ "slug": "widgets" }`, the slug as the admin typed it; `slug_differs` for another one. Answers `closed` as above. A project that is to be deleted already keeps its time. |
+| `POST /ui/api/session` | Signs the browser in as the member of `{ "token": "yw_…" }` in place of the viewer, answers `{ "member": 9 }` and sets the cookie. `token_signs_nobody_in` (`422`) and `forbidden`, for an integration's, leave the viewer signed in. |
 | `POST /ui/api/items/{id}/claim` | Claims the item for a person, with `areas` alone in the body. The server keeps one session for the member's browser and claims from it. |
 | `POST /ui/api/threads` | Writes to one member about an item: `{ "item": 42, "to": "bob", "subject": "…", "body": "…", "key": "…" }`. Answers and refuses as `POST /v1/threads`; `item` and `to` are required. |
 | `POST /ui/api/items`, `PATCH /ui/api/items/{id}`, `POST /ui/api/items/{id}/move`, `…/dependencies`, `…/links`, `…/holds`, `…/notes`, `…/stage`, `…/drop`, `…/release`, `…/review`, `…/review/drop`, `DELETE /ui/api/items/{id}/holds/{hold}`, `…/dependencies`, `…/links`, `PATCH` and `DELETE /ui/api/items/{id}/notes/{note}`, `PUT` and `DELETE …/notes/{note}/reactions/{reaction}` and `…/follow`, `POST …/files` and `DELETE …/files/{file}` | What the same route under `/v1` answers: the body, the refusals and the statuses are the same. |
 
+The page that joins and the page that signs in with a ticket have two routes each. They need no session but the cookie
+and the form token of their page, in `x-form-token`, and take 8 KiB at most.
+
+A link that was used, withdrawn, is too old or was never made is
+`404 invitation_gone`, the same for each, and counts among the failed attempts of the address (see
+[Authentication](#authentication)). An open invitation into a project that is to be deleted is `409 project_ends`, and
+into one that moved `409 project_moved`; these two do not count.
+
+| Route | Answers |
+|---|---|
+| `POST /ui/api/join/look` | What the link of `{ "secret": "yw_…" }` leads into: `project` (`slug`, `name`, `colour`), `by` (`handle`, `name`), `role`, `expires_at` and `signed_in`, whom this browser is signed in as (`member`, the id; `handle`; `project`; `null` for nobody). It uses nothing up. |
+| `POST /ui/api/join` | Makes the person a member: `{ "secret", "handle", "display_name", "key", "signs_out" }`. `key` is a secret of the page, by which the same request sent again within 10 minutes answers the same member with another token. `signs_out` is `{ "handle", "project" }`: whom the person agrees to sign out of this browser, as `signed_in` named them, or `null`. While somebody else is signed in, the answer is `signed_in_already` (`409`, details: `signed_in`, as above); whoever joined with this link needs no such word. Answers `201` with `member`, `token` (in this answer only) and `is_signed_in`, whether the browser is signed in as them now. Refusals: `handle_taken`, `invalid_request`. |
+
+A ticket that was used, replaced by a newer one, is too old, was never issued, or that signs nobody in any more is
+`404 ticket_gone`, the same for each, and counts among the failed attempts of the address too.
+
+| Route | Answers |
+|---|---|
+| `POST /ui/api/enter/look` | What `{ "ticket": "yw_…" }` does: `by`, `terminal` or `mail`, where its link came from; `members`, whom it signs in, each with `member` (the id), `handle`, `name` and `project`; and `signed_in`. `project` and `signed_in` are as for a link of an invitation. A link sent by mail names several members when the address is theirs in several projects. It uses nothing up. |
+| `POST /ui/api/enter` | Signs the browser in: `{ "ticket", "member", "project", "signs_out" }`, with the id and the project's slug of one of the `members`, and `signs_out` as above. A member whom the ticket signs in no longer is `ticket_gone`, and the ticket stays as it is. While another member is signed in whom it does not name, the answer is `signed_in_already` (`409`, details: `signed_in`), and the ticket stays as it is. Answers `{ "member": 9 }` and sets the cookie. The session is one of the token that asked for the ticket, or with a link sent by mail of the member's newest token, so it ends when that token is replaced or revoked. |
+
 **The stream and the session check.** The pages follow `GET /ui/events/stream` from the position they were rendered at,
-which the service reads before it reads what the page shows. A page's script asks `GET /ui/session?after=<cursor>` when
-its stream is refused: `204` while the session lives, `401` once it ended, and `410 cursor_expired` with `details.latest`
-when the retention removed events after its cursor, so the page reads its state again and follows the stream from
-`latest`. A script also records the browser's offset from UTC in the `dibs_tz` cookie, so that *Today* on Now starts at
-the viewer's midnight; UTC's is used without it. Two more cookies hold what a person chose in Settings, so that a page
-comes right from its first frame, the sign-in page too: `yw_theme` is `light` or `dark`, and `yw_rail` is `folded`. Any
-other value counts as none: the colours of the system, and the whole rail. The steps of a run come by no event: while a
-window shows them, or the Agents screen an agent at work, the script asks for new ones every 2 to 10 seconds, and not
-while the tab is hidden. When the run is over it goes on for about 15 seconds after the last step it read, because the
-last steps may come after the end. While a window shows what the programs of a run printed, the script asks the run's
-machine for more every 2 seconds as long as the program shown works, and every 5 seconds while the run does; while a
-worktree is opened or removed, every second. While somebody looks at the worktree the run works in, it asks every 10
-seconds whether that is still there. It looks for each answer twice a second while the tab is seen, and after an ask
-that came to nothing it asks again 10 seconds later. No event tells of the viewer's machines either. The board reads
-`GET /ui/api/run-control` whenever it reads itself, and so does the Agents screen, in both of its views. It asks again every 3 to 10 seconds
-while a request waits or is carried out, while a form is open that starts, stops or resumes a run, and after a read that
+which the service reads before it reads what the page shows. A stream that brings nothing for 15 seconds, not even an
+`alive`, is closed and opened anew. A page's script asks `GET /ui/session?after=<cursor>` when its stream is refused:
+`204` while the session lives, `401` once it ended, and `410 cursor_expired` with `details.latest` when the retention
+removed events after its cursor, so the page reads its state again and follows the stream from `latest`. A script also
+records the browser's offset from UTC in the `dibs_tz` cookie, so that *Today* on Now starts at the viewer's midnight;
+UTC's is used without it. Two more cookies hold what a person chose in Settings, so that a page comes right from its
+first frame, the sign-in page too: `yw_theme` is `light` or `dark`, and `yw_rail` is `folded`. Any other value counts as
+none: the colours of the system, and the whole rail.
+
+**The language.** The pages come in English or in Ukrainian, and so do the sentences of a refusal under `/ui`. The first
+of these that names one of the two decides: the `Yw-Language` header, with which an open page asks in its own language
+whatever was chosen since; the `yw_language` cookie, `en` or `uk`, which holds what the person chose in Settings; the
+browser's `Accept-Language`, by its weights. English is the answer when none does. The help, what is new, the reasons
+that yw writes into a history and what people and agents wrote stay as they are.
+
+**What the scripts ask for by themselves.** The steps of a run come by no event: while a window shows them, or
+the Agents screen an agent at work, the script asks for new ones every 2 to 10 seconds, and not while the tab is hidden.
+When the run is over it goes on for about 15 seconds after the last step it read, because the last steps may come after
+the end. While a window shows what the programs of a run printed, the script asks the run's machine for more every 2
+seconds as long as the program shown works, and every 5 seconds while the run does; while a worktree is opened or
+removed, every second. While somebody looks at the worktree the run works in, it asks every 10 seconds whether that is
+still there. It looks for each answer twice a second while the tab is seen, and after an ask that came to nothing it
+asks again 10 seconds later. No event tells of the viewer's machines either. The board reads `GET /ui/api/run-control`
+whenever it reads itself, and so does the Agents screen, in both of its views. It asks again every 3 to 10 seconds while
+a request waits or is carried out, while a form is open that starts, stops or resumes a run, and after a read that
 failed. While a run of the viewer is at work and none of these holds, it asks every 10 seconds, to learn that the run
 lost its process. The settings ask every 3 to 10 seconds. None of them asks while the tab is hidden. While the settings
 wait for a machine to say how its runs work or what they execute, or to change it, they look for the answer as a window
 does. A field that offers files when the viewer types `@` in it makes any page read `GET /ui/api/run-control`, every 10
-seconds at most, and ask one of those machines for `files`: one ask at a time, for all of them first, and with a `sought`
-from the third letter on when these were not `whole`. An answer serves for a minute.
+seconds at most, and ask one of those machines for `files`: one ask at a time, for all of them first, and with a
+`sought` from the third letter on when these were not `whole`. An answer serves for a minute.
 
-**The scripts.** The scripts enhance pages that work without them; only the Kanban board, the agents' page and the
-settings are drawn by their own. The first two read the board again after each change and each burst of events; the
-agents' page reads `GET /ui/api/runs` too, and in its list of runs that alone. What a member keeps of their runs is told
-by no event, so that list is also read when the tab is shown again. The settings ask for the viewer's machines and saved
-texts and for the project's labels, the labels again after each change of one. On the other screens the scripts fetch a
-page of this service and swap its named regions (`data-region`: `rail`, `list`, `inspector`, `results`) into the page
-shown, and read nothing else out of an answer but whose page it is. On every page a script also asks `GET /ui/api/texts` when the viewer types `@` in a field
-of several lines. A click on a link that selects an object loads the page at its address and swaps the inspector in
-place; the address goes into the browser's history, and `Escape` closes the inspector. After an event of a kind the
-screen shows, the screen fetches its own address again, once per burst of events and not while the tab is hidden. A
-region the person is writing in is left as it is and a banner offers a reload, and a conversation follows the stream by
-itself. The search palette asks `GET /ui/search?q=…&palette=1` after a pause in the typing; what it can do beside
-finding, the page's script knows itself. That answer has no frame, so its results name the member in `data-member` as
-the frame of a page does. An answer that is not the page of a live session, such as the sign-in page, never reaches the
-page, and neither does one drawn for another member who signed in with the same browser since: the script shows that
-the session ended instead. An answer that names no member is not shown either.
+**The scripts.** The scripts enhance pages that work without them; only the Kanban board, the agents' page, the
+project's page, the settings and the page that joins are drawn by their own. The first two read the board again after
+each change and each burst of events; the agents' page reads `GET /ui/api/runs` too, and in its list of runs that alone.
+What a member keeps of their runs is told by no event, so that list is also read when the tab is shown again. The
+project's page is read again after an event about its people, its invitations, its look or its deletion. The settings
+ask for the viewer's machines and saved texts and for the project's labels, the labels again after each change of one.
+On the other screens the scripts fetch a page of this service and swap its named regions (`data-region`: `rail`,
+`standing`, which holds the notice above the list, `list`, `inspector`, `results`) into the page shown, and read nothing
+else out of an answer but whose page it is. On every page a script also asks `GET /ui/api/texts` when the viewer types
+`@` in a field of several lines. A click on a link that selects an object loads the page at its address and swaps the
+inspector in place; the address goes into the browser's history, and `Escape` closes the inspector. After an event of a
+kind the screen shows, the screen fetches its own address again, once per burst of events and not while the tab is
+hidden. A region the person is writing in is left as it is and a banner offers a reload, and a conversation follows the
+stream by itself. The search palette asks `GET /ui/search?q=…&palette=1` after a pause in the typing; what it can do
+beside finding, the page's script knows itself. That answer has no frame, so its results name the member in
+`data-member` as the frame of a page does. An answer that is not the page of a live session, such as the sign-in page,
+never reaches the page, and neither does one drawn for another member who signed in with the same browser since: the
+script shows that the session ended instead. An answer that names no member is not shown either.

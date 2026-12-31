@@ -22,10 +22,11 @@
 import { expect, test } from './fixtures.js';
 import { holdBack } from './hold-back.js';
 import { part } from './item-window.js';
+import { askFromRun, startRun } from './machine-api.js';
 import { expectSameDocument, markDocument } from './same-document.js';
 import { TITLES, seedWidgets } from './seed.js';
 import { pasteToken, signIn } from './sign-in.js';
-import { applySettings, askFromRun, claimFrom, completeItem, foundFor, holdItem, importItems, startRun, widgetsSettings } from './yw-api.js';
+import { applySettings, claimFrom, completeItem, foundFor, holdItem, importItems, widgetsSettings } from './yw-api.js';
 
 /** @typedef {import('@playwright/test').Page} Page */
 

@@ -188,6 +188,8 @@ fn run(holder: &str, state: RunState, started: i64, heard: i64) -> NamedRun {
                 story: None,
                 pipeline: None,
                 sessions: None,
+                began: None,
+                drift: None,
             },
             started_at: NOW - Duration::minutes(started),
             reported_at: NOW - Duration::minutes(heard),

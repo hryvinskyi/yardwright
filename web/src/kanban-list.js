@@ -6,6 +6,7 @@
 
 import { COLUMNS, columnName } from './kanban-columns.js';
 import { personOf } from './kanban-whose.js';
+import { tr } from './translate.js';
 
 /** @typedef {import('./kanban-cards.js').Card} Card */
 /** @typedef {'column' | 'area' | 'person' | 'priority' | 'parent'} GroupBy */
@@ -50,31 +51,31 @@ const without = (name) => heading('', name);
 /** @type {Readonly<Record<GroupBy, Grouping>>} */
 const GROUPINGS = Object.freeze({
   column: {
-    words: 'Group by column',
+    words: tr('Group by column'),
     of: ({ column }) => [heading(column, columnName(column))],
     rank: (id) => COLUMNS.findIndex((column) => column.id === id),
   },
   area: {
-    words: 'Group by area',
-    of: ({ areas }) => (areas.length === 0 ? [without('No area named')] : areas.map(({ full }) => heading(full, full))),
+    words: tr('Group by area'),
+    of: ({ areas }) => (areas.length === 0 ? [without(tr('No area named'))] : areas.map(({ full }) => heading(full, full))),
     rank: () => 0,
   },
   person: {
-    words: 'Group by person',
+    words: tr('Group by person'),
     of: (card) => {
       const person = personOf(card);
-      return [person === null ? without('Nobody') : heading(person.handle, person.handle)];
+      return [person === null ? without(tr('Nobody')) : heading(person.handle, person.handle)];
     },
     rank: (id, me) => (id === me ? 0 : 1),
   },
   priority: {
-    words: 'Group by priority',
-    of: ({ priority }) => [heading(String(priority), `Priority ${priority}`)],
+    words: tr('Group by priority'),
+    of: ({ priority }) => [heading(String(priority), tr('Priority {priority}', { priority }))],
     rank: Number,
   },
   parent: {
-    words: 'Group by parent',
-    of: ({ parent }) => [parent === null ? without('Part of nothing') : { id: String(parent.id), name: parent.title, ticket: parent.ticket }],
+    words: tr('Group by parent'),
+    of: ({ parent }) => [parent === null ? without(tr('Part of nothing')) : { id: String(parent.id), name: parent.title, ticket: parent.ticket }],
     rank: () => 0,
   },
 });
@@ -94,11 +95,11 @@ function byQueue(a, b) {
 
 /** @type {Readonly<Record<Order, { words: string, compare: (a: Card, b: Card) => number }>>} */
 const ORDERS = Object.freeze({
-  queue: { words: 'Queue order', compare: byQueue },
-  priority: { words: 'Priority first', compare: (a, b) => a.priority - b.priority },
-  changed: { words: 'Last changed first', compare: (a, b) => b.changed.getTime() - a.changed.getTime() || b.id - a.id },
-  newest: { words: 'Newest first', compare: (a, b) => b.created.getTime() - a.created.getTime() || b.id - a.id },
-  title: { words: 'Title A to Z', compare: (a, b) => a.title.localeCompare(b.title) },
+  queue: { words: tr('Queue order'), compare: byQueue },
+  priority: { words: tr('Priority first'), compare: (a, b) => a.priority - b.priority },
+  changed: { words: tr('Last changed first'), compare: (a, b) => b.changed.getTime() - a.changed.getTime() || b.id - a.id },
+  newest: { words: tr('Newest first'), compare: (a, b) => b.created.getTime() - a.created.getTime() || b.id - a.id },
+  title: { words: tr('Title A to Z'), compare: (a, b) => a.title.localeCompare(b.title) },
 });
 
 /** @type {readonly GroupBy[]} */

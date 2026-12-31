@@ -28,6 +28,7 @@ use crate::error::ApiError;
 use crate::fields::{item_in_path, parse};
 use crate::http::AppState;
 use crate::routes::code::questions::{USUAL_DEPTH, USUAL_LIMIT};
+use crate::ui::language::stop_words;
 use crate::ui::links::{BranchView, LinkContext};
 
 use super::on_the_board;
@@ -217,7 +218,7 @@ impl<'a> Published<'a> {
             Err(CodeError::Engine(EngineError::Stopped(reason))) => {
                 return Ok(Told::Stopped {
                     revision: generation.revision.clone(),
-                    limit: reason.words(),
+                    limit: stop_words(reason),
                 });
             }
             Err(error) => return Err(error.into()),

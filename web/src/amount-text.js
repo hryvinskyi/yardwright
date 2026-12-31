@@ -1,23 +1,18 @@
 // @ts-check
 /** Amounts in words: how many there are of something, exactly or roughly, how long it took or goes on, and how large a text is. */
 
-/**
- * `one` thing, or `n` of `many`.
- * @param {number} n
- * @param {string} one
- * @param {string} [many]
- * @returns {string}
- */
-export const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
-
-const COMPACT = new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1 });
+import { tr, trCount, trNumber } from './translate.js';
 
 /** Roughly how many: `812`, `200K`, `1.2M`. @param {number} n @returns {string} */
-export const compactText = (n) => COMPACT.format(n);
+export const compactText = (n) => trNumber(n, { notation: 'compact', maximumFractionDigits: 1 });
 
 const SECOND = 1000;
 const MINUTE = 60;
 const HOUR = 60 * MINUTE;
+
+const inHours = (/** @type {number} */ count) => tr('{count} h', { count });
+const inMinutes = (/** @type {number} */ count) => tr('{count} min', { count });
+const inSeconds = (/** @type {number} */ count) => tr('{count} s', { count });
 
 /**
  * A length of time by its two largest units, such as `4 s`, `2 min 5 s` or `1 h 3 min`; `null` for
@@ -30,10 +25,11 @@ export function lengthText(ms) {
   if (seconds < 1) {
     return null;
   }
-  const [large, unit, small, part] = seconds < HOUR
-    ? [Math.floor(seconds / MINUTE), 'min', seconds % MINUTE, 's']
-    : [Math.floor(seconds / HOUR), 'h', Math.floor(seconds / MINUTE) % MINUTE, 'min'];
-  return [...(large === 0 ? [] : [`${large} ${unit}`]), ...(small === 0 ? [] : [`${small} ${part}`])].join(' ');
+  /** @type {[number, (count: number) => string][]} */
+  const units = seconds < HOUR
+    ? [[Math.floor(seconds / MINUTE), inMinutes], [seconds % MINUTE, inSeconds]]
+    : [[Math.floor(seconds / HOUR), inHours], [Math.floor(seconds / MINUTE) % MINUTE, inMinutes]];
+  return units.filter(([count]) => count > 0).map(([count, inUnit]) => inUnit(count)).join(' ');
 }
 
 /**
@@ -58,8 +54,10 @@ const KB = 1000;
  */
 export function sizeText(bytes) {
   if (bytes < KB) {
-    return plural(bytes, 'byte');
+    return trCount('1 byte', '{count} bytes', bytes);
   }
   const whole = Math.round(bytes / KB);
-  return whole < KB ? `${whole} KB` : `${(bytes / KB / KB).toFixed(1)} MB`;
+  return whole < KB
+    ? tr('{size} KB', { size: whole })
+    : tr('{size} MB', { size: trNumber(bytes / KB / KB, { minimumFractionDigits: 1, maximumFractionDigits: 1 }) });
 }

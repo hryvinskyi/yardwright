@@ -3,9 +3,14 @@
 use std::collections::BTreeMap;
 
 use super::*;
+use crate::colour::Colour;
 use crate::handle::Handle;
-use crate::ids::NoteId;
-use crate::label::LabelColour;
+use crate::ids::{FileId, NoteId};
+use crate::item::{ChangeReason, FileName, QaResult, QaSummary, Stage};
+use crate::label::{LabelChange, LabelName};
+use crate::member::{PersonRole, Role};
+use crate::project::ProjectName;
+use crate::run::RunKey;
 
 #[test]
 fn what_was_done_to_a_claim_names_whose_it_was_and_what_yw_did_is_not_told_as_a_members_act() {
@@ -62,7 +67,15 @@ fn what_was_done_to_a_claim_names_whose_it_was_and_what_yw_did_is_not_told_as_a_
             change,
         })
     };
-    let (gray, red) = (LabelColour::Gray, LabelColour::Red);
+    let passed = |to| {
+        EventKind::ClaimPassed(ClaimPassed {
+            item,
+            member,
+            run: RunKey::parse("r-0123456789ab").unwrap(),
+            to,
+        })
+    };
+    let (gray, red) = (Colour::Gray, Colour::Red);
     let defect = LabelName::parse("defect").unwrap();
     for (event, words) in [
         (
@@ -101,6 +114,14 @@ fn what_was_done_to_a_claim_names_whose_it_was_and_what_yw_did_is_not_told_as_a_
         (merged, "completed it: its pull request was merged"),
         (from_tracker, "brought in a note from the tracker"),
         (file, "removed the file totals.png"),
+        (
+            passed(ClaimOwner::Run),
+            "passed the claim to run r-0123456789ab",
+        ),
+        (
+            passed(ClaimOwner::Member),
+            "has the claim back from run r-0123456789ab",
+        ),
     ] {
         assert_eq!(event.words(&names), words);
     }
@@ -110,4 +131,78 @@ fn what_was_done_to_a_claim_names_whose_it_was_and_what_yw_did_is_not_told_as_a_
         by: None,
     });
     assert_eq!(unnamed.words(&names), "released a claim by force");
+}
+
+#[test]
+fn what_was_done_to_a_project_and_its_people_is_told_in_words() {
+    let (alice, bob) = (MemberId(1), MemberId(2));
+    let names = BTreeMap::from([(bob, Handle::parse("bob").unwrap())]);
+    let changed = |name: Option<&str>| {
+        EventKind::ProjectChanged(ProjectChanged {
+            name: name.map(|name| ProjectName::parse(name).unwrap()),
+            colour: Colour::Teal,
+            by: Some(alice),
+        })
+    };
+    let role = |member, from, to| {
+        EventKind::MemberRoleChanged(MemberRoleChanged {
+            member,
+            from,
+            to,
+            by: alice,
+        })
+    };
+    let joined = |role| {
+        EventKind::MemberJoined(MemberJoined {
+            member: bob,
+            role,
+            invited_by: None,
+        })
+    };
+    let invited = |role| EventKind::InvitationMade(InvitationMade { role, by: alice });
+    let (admin, member) = (PersonRole::Admin, PersonRole::Member);
+    for (event, words) in [
+        (
+            changed(Some("The widgets shop")),
+            "named the project The widgets shop, with the colour teal",
+        ),
+        (
+            changed(None),
+            "left the project without a name, with the colour teal",
+        ),
+        (role(bob, member, admin), "made bob an admin"),
+        (
+            role(bob, admin, member),
+            "took the role of an admin from bob",
+        ),
+        (role(MemberId(9), member, admin), "made a member an admin"),
+        (joined(Role::Member), "joined the project"),
+        (joined(Role::Admin), "joined the project as an admin"),
+        (
+            joined(Role::Importer),
+            "joined the project as an integration",
+        ),
+        (invited(member), "invited somebody into the project"),
+        (
+            invited(admin),
+            "invited somebody into the project as an admin",
+        ),
+        (
+            EventKind::InvitationWithdrawn(InvitationWithdrawn { by: alice }),
+            "took an invitation back",
+        ),
+        (
+            EventKind::ProjectEnding(ProjectEnding {
+                at: OffsetDateTime::UNIX_EPOCH,
+                by: Some(alice),
+            }),
+            "asked for the project to be deleted",
+        ),
+        (
+            EventKind::ProjectKept(ProjectKept { by: Some(alice) }),
+            "kept the project from being deleted",
+        ),
+    ] {
+        assert_eq!(event.words(&names), words);
+    }
 }

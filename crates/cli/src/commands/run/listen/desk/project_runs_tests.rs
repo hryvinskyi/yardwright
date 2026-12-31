@@ -43,6 +43,14 @@ fn a_run_that_began_since_the_machine_was_looked_at_counts_as_one_at_work() {
     assert_eq!(led_by_an_older_yw(new), <[BTreeSet<_>; 3]>::default());
 }
 
+/// A stage of a run, the program of its agent and the model that this one reported.
+type Told<'a> = (Stage, Option<&'a str>, Option<&'a str>);
+
+/// The implementer in the program `Alpha`, which reported this `model`.
+const fn by_alpha(model: &str) -> Told<'_> {
+    (Stage::Implementing, Some("Alpha"), Some(model))
+}
+
 /// The runs of a machine with the repositories `widgets` and `gadgets`.
 struct Machine {
     dir: tempfile::TempDir,
@@ -65,10 +73,9 @@ impl Machine {
         }
     }
 
-    /// Writes a run down after all the others, whose implementer worked in `Alpha` and whose
-    /// reviewer worked in `Beta`, with the stages and the models that were reported in them.
-    /// Returns its file.
-    fn writes(&mut self, repository: &str, stages: &[(Stage, Option<&str>)]) -> PathBuf {
+    /// Writes a run down after all the others, which works with `Alpha` and `Beta` now, with its stages:
+    /// the program of the agent in each, and the model that was reported there. Returns its file.
+    fn writes(&mut self, repository: &str, stages: &[Told<'_>]) -> PathBuf {
         let checks = "[[run.checks]]\nname = 'tests'\ncommand = 'true'";
         let mut written = record(Vec::new(), true);
         written.checkout = self.dir.path().join(repository);
@@ -78,9 +85,11 @@ impl Machine {
             implementer: "Alpha".to_owned(),
             reviewer: "Beta".to_owned(),
             isolations: BTreeMap::new(),
+            extensions: Vec::new(),
         });
-        for (stage, model) in stages {
+        for (stage, program, model) in stages {
             let mut metric = StageMetric::started(*stage, 0, None);
+            metric.program = program.map(str::to_owned);
             metric.reported_model = model.map(str::to_owned);
             written.stages.push(metric);
         }
@@ -122,18 +131,18 @@ fn told(all: &[(&str, &str)]) -> Vec<(String, String)> {
 #[test]
 fn the_models_that_programs_reported_in_the_runs_of_the_repository_are_told_newest_first() {
     let mut machine = Machine::new();
-    machine.writes("widgets", &[(Stage::Implementing, Some("example-old"))]);
-    machine.writes("gadgets", &[(Stage::Implementing, Some("example-foreign"))]);
+    machine.writes("widgets", &[by_alpha("example-old")]);
+    machine.writes("gadgets", &[by_alpha("example-foreign")]);
     machine.writes(
         "widgets",
         &[
-            (Stage::Implementing, Some("example-model")),
-            (Stage::Checking, None),
-            (Stage::Reviewing, Some("example-review")),
-            (Stage::Implementing, Some("no model")),
+            by_alpha("example-model"),
+            (Stage::Checking, None, None),
+            (Stage::Reviewing, Some("Beta"), Some("example-review")),
+            by_alpha("no model"),
         ],
     );
-    let broken = machine.writes("widgets", &[(Stage::Implementing, Some("example-lost"))]);
+    let broken = machine.writes("widgets", &[by_alpha("example-lost")]);
     fs::write(broken, "{").unwrap();
     assert_eq!(
         machine.told(),
@@ -148,10 +157,34 @@ fn the_models_that_programs_reported_in_the_runs_of_the_repository_are_told_newe
 #[test]
 fn what_was_reported_in_a_run_with_many_written_after_it_is_not_told() {
     let mut machine = Machine::new();
-    machine.writes("widgets", &[(Stage::Implementing, Some("example-old"))]);
-    machine.writes("widgets", &[(Stage::Implementing, Some("example-model"))]);
+    machine.writes("widgets", &[by_alpha("example-old")]);
+    machine.writes("widgets", &[by_alpha("example-model")]);
     for _ in 1..MOST_READ {
         machine.writes("widgets", &[]);
     }
     assert_eq!(machine.told(), told(&[("Alpha", "example-model")]));
+}
+
+#[test]
+fn a_model_belongs_to_the_program_that_reported_it_also_once_the_run_works_with_another() {
+    let mut machine = Machine::new();
+    let by_gamma = |stage, model| (stage, Some("Gamma"), Some(model));
+    machine.writes(
+        "widgets",
+        &[
+            // An older yw wrote this one down, which says nothing of its program.
+            (Stage::Implementing, None, Some("example-unknown")),
+            by_gamma(Stage::Implementing, "example-before"),
+            by_alpha("example-model"),
+            by_gamma(Stage::Reviewing, "example-review"),
+        ],
+    );
+    assert_eq!(
+        machine.told(),
+        told(&[
+            ("Gamma", "example-review"),
+            ("Alpha", "example-model"),
+            ("Gamma", "example-before"),
+        ])
+    );
 }

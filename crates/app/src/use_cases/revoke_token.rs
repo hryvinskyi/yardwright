@@ -11,8 +11,9 @@ use crate::token::TokenPrefix;
 use crate::work::Work;
 
 /// Revokes the project's token of a prefix. Browser sessions it opened end with it, what was asked of
-/// its member's machines and is not begun is forgotten, and the member's channels are unlinked, to be
-/// confirmed again with a token still active. Revoking a revoked token changes nothing.
+/// its member's machines and is not begun is forgotten, the invitations the member made that are open
+/// are withdrawn, and the member's channels are unlinked, to be confirmed again with a token still
+/// active. Revoking a revoked token changes nothing.
 pub struct RevokeToken {
     store: Arc<dyn Store>,
     clock: Arc<dyn Clock>,
@@ -51,6 +52,9 @@ impl RevokeToken {
             work.delete_channels_of(actor.project, token.member).await?;
             // They may have asked the member's machines for runs too.
             work.delete_run_orders_of(actor.project, token.member)
+                .await?;
+            // They may have made links that let somebody else in.
+            work.withdraw_invitations_of(actor.project, token.member, now)
                 .await?;
             token.revoked_at = Some(now);
         }

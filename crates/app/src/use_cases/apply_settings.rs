@@ -24,7 +24,7 @@ use crate::ports::{
 };
 use crate::publishing::from_credentials;
 use crate::records::{PublishedFilter, QueueFilter, QueuePosition};
-use crate::use_cases::common::present_member_by_handle;
+use crate::use_cases::lookups::present_member_by_handle;
 use crate::use_cases::radar::Radar;
 use crate::work::Work;
 

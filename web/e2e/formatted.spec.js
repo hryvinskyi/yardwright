@@ -9,9 +9,10 @@
 
 import { expect, test } from './fixtures.js';
 import { part, windowOf } from './item-window.js';
+import { listenForRuns, sayToRun, sendSteps, startRun } from './machine-api.js';
 import { seedWidgets } from './seed.js';
 import { signIn } from './sign-in.js';
-import { CHECKOUTS, describeItem, listenForRuns, sayToRun, sendSteps, startRun, writeNote } from './yw-api.js';
+import { CHECKOUTS, describeItem, writeNote } from './yw-api.js';
 
 /** @typedef {import('@playwright/test').Page} Page */
 /** @typedef {import('./server-process.js').RunningServer} RunningServer */
@@ -174,10 +175,11 @@ test('a link in what the agents will work by opens beside the form, which stays 
   await describeItem(yw.url, yw.adminToken, queued, 'It touches api:search too.');
   await openAsAlice(page, yw, queued);
   const form = await openClaim(page, yw);
-  await form.getByLabel('Base branch').fill('next');
+  await form.getByText('More about its pull request').click();
+  await form.getByRole('textbox', { name: 'Base branch' }).fill('next');
 
   const opened = page.waitForEvent('popup');
   await briefIn(form).getByRole('link', { name: 'api:search' }).click();
   await (await opened).close();
-  await expect(form.getByLabel('Base branch')).toHaveValue('next');
+  await expect(form.getByRole('textbox', { name: 'Base branch' })).toHaveValue('next');
 });

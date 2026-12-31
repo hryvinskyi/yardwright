@@ -12,10 +12,11 @@ use yw_app::named::NamedFile;
 use yw_app::records::{ItemRecord, KeptLabel};
 use yw_app::use_cases::{EvidenceExcerpt, ItemContext, NamedNote};
 use yw_domain::claim::Claim;
+use yw_domain::colour::Colour;
 use yw_domain::handle::Handle;
 use yw_domain::ids::{FileId, ItemId, MemberId, NoteId};
 use yw_domain::item::{FileSize, ItemRepository, ItemStatus, Reaction, Stage};
-use yw_domain::label::{Label, LabelColour, LabelName};
+use yw_domain::label::{Label, LabelName};
 use yw_domain::radar::Footprint;
 use yw_domain::repo::RepoId;
 
@@ -25,6 +26,7 @@ use crate::ui::item::holds::{HoldRow, short};
 use crate::ui::item::links::LinkRow;
 use crate::ui::item::qa::QaRow;
 use crate::ui::item::relations::{BlockerRow, RelatedRow};
+use crate::ui::language::size_words;
 use crate::ui::links::{
     AreaView, BranchView, LinkContext, LinkedText, PersonView, PullRequestView, TicketView,
 };
@@ -60,7 +62,10 @@ pub(in crate::ui) struct ItemPageView {
     pub published: Option<TicketView>,
     /// Whether the tracker closed it.
     pub closed_in_tracker: bool,
-    /// Its fields, each with the words for a missing value.
+    /// How soon it should be done, 0 to 4; lower is sooner.
+    #[serde(skip)]
+    pub priority: u8,
+    /// Its other fields, each with the words for a missing value.
     pub fields: Vec<FieldRow>,
     /// Its labels, by name.
     pub labels: Vec<LabelTag>,
@@ -110,7 +115,7 @@ pub(in crate::ui) struct LabelTag {
     /// What it is known by.
     pub name: LabelName,
     /// Its colour.
-    pub colour: LabelColour,
+    pub colour: Colour,
 }
 
 /// Who holds the item, or where it stands.
@@ -150,6 +155,9 @@ pub(in crate::ui) struct PullRequestRow {
     pub pr: PullRequestView,
     /// `open`, `merged` or `closed`.
     pub state: &'static str,
+    /// The same as yw keeps it.
+    #[serde(skip)]
+    pub reported: PrState,
     /// The first characters of the commit it was merged as.
     pub merge_commit: Option<String>,
     /// The environments that commit reached.
@@ -252,7 +260,7 @@ impl FileRow {
                 kind: file.kind.as_str(),
                 picture: file.kind.is_picture(),
                 size: file.size,
-                size_words: FileSize(file.size).to_string(),
+                size_words: size_words(FileSize(file.size)),
                 by: PersonView::of(by),
                 at: moment(file.at, now),
                 href: file_href(file.item, file.id),
@@ -276,13 +284,13 @@ pub(in crate::ui) struct ReactionRow {
 }
 
 /// The stage in words.
-pub(super) const fn stage_words(stage: Stage) -> &'static str {
+pub(super) fn stage_words(stage: Stage) -> &'static str {
     match stage {
-        Stage::Open => "Open",
-        Stage::Claimed => "Claimed",
-        Stage::InReview => "In review",
-        Stage::ReadyForQa => "Ready for QA",
-        Stage::Closed => "Closed",
+        Stage::Open => tr_of!("a stage", "Open"),
+        Stage::Claimed => tr_of!("a stage", "Claimed"),
+        Stage::InReview => tr!("In review"),
+        Stage::ReadyForQa => tr!("Ready for QA"),
+        Stage::Closed => tr_of!("a stage", "Closed"),
     }
 }
 
@@ -322,47 +330,43 @@ impl ItemPageView {
                 .as_ref()
                 .map(|issue| TicketView::of(state.id, Some(issue), links)),
             closed_in_tracker: state.closed,
+            priority: state.priority.get(),
             fields: vec![
                 FieldRow {
-                    label: "Priority",
-                    value: Some(format!("P{}", state.priority)),
-                    none: "",
-                },
-                FieldRow {
-                    label: "Severity",
+                    label: tr!("Severity"),
                     value: state.severity.map(|severity| severity.to_string()),
-                    none: "not set",
+                    none: tr!("not set"),
                 },
                 FieldRow {
-                    label: "Module",
+                    label: tr!("Module"),
                     value: state.module.as_ref().map(|name| name.as_str().to_owned()),
-                    none: "not set",
+                    none: tr!("not set"),
                 },
                 FieldRow {
-                    label: "Environment",
+                    label: tr!("Environment"),
                     value: state
                         .environment
                         .as_ref()
                         .map(|name| name.as_str().to_owned()),
-                    none: "not set",
+                    none: tr!("not set"),
                 },
                 FieldRow {
-                    label: "Work type",
+                    label: tr!("Work type"),
                     value: state
                         .work_type
                         .as_ref()
                         .map(|name| name.as_str().to_owned()),
-                    none: "not set",
+                    none: tr!("not set"),
                 },
                 FieldRow {
-                    label: "Tracker status",
+                    label: tr!("Tracker status"),
                     value: state.source_status.as_ref().map(ToString::to_string),
-                    none: "none reported",
+                    none: tr!("none reported"),
                 },
                 FieldRow {
-                    label: "Repository",
+                    label: tr!("Repository"),
                     value: repository(&state.repository),
-                    none: "none named",
+                    none: tr!("none named"),
                 },
             ],
             labels: Vec::new(),
@@ -467,10 +471,10 @@ fn claim_line(
             href: format!("/ui/claims/{item}"),
         },
         None => ClaimLine::Words(match status {
-            ItemStatus::Open => "Not claimed",
-            ItemStatus::Claimed => "Claimed",
-            ItemStatus::Done => "Done",
-            ItemStatus::Dropped => "Dropped",
+            ItemStatus::Open => tr!("Not claimed"),
+            ItemStatus::Claimed => tr_of!("a stage", "Claimed"),
+            ItemStatus::Done => tr_of!("an item", "Done"),
+            ItemStatus::Dropped => tr_of!("an item", "Dropped"),
         }),
     }
 }
@@ -485,6 +489,15 @@ fn repository(repository: &ItemRepository) -> Option<String> {
 }
 
 impl PullRequestRow {
+    /// Its state as a person reads it.
+    pub fn state_words(&self) -> &'static str {
+        match self.reported {
+            PrState::Open => tr_of!("a pull request", "open"),
+            PrState::Merged => tr_of!("a pull request", "merged"),
+            PrState::Closed => tr_of!("a pull request", "closed"),
+        }
+    }
+
     /// The row of a pull request with the state last reported of it.
     pub fn of(reported: &ReportedPr, links: &LinkContext) -> Self {
         Self {
@@ -494,6 +507,7 @@ impl PullRequestRow {
                 PrState::Merged => "merged",
                 PrState::Closed => "closed",
             },
+            reported: reported.state,
             merge_commit: reported.merge_commit.as_ref().map(short),
             deployed_to: reported
                 .deployed_to
@@ -587,12 +601,12 @@ impl ReactionRow {
 }
 
 /// What a reaction is called.
-const fn reaction_words(reaction: Reaction) -> &'static str {
+fn reaction_words(reaction: Reaction) -> &'static str {
     match reaction {
-        Reaction::Agree => "Agree",
-        Reaction::Done => "Done",
-        Reaction::Looking => "Looking",
-        Reaction::Thanks => "Thanks",
+        Reaction::Agree => tr!("Agree"),
+        Reaction::Done => tr_of!("a reaction", "Done"),
+        Reaction::Looking => tr!("Looking"),
+        Reaction::Thanks => tr!("Thanks"),
     }
 }
 

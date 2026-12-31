@@ -98,7 +98,7 @@ impl Client {
     /// # Errors
     /// `target_moved` with where the target stands now; `code_graph_busy` with the seconds to wait;
     /// `invalid_publication`, `too_many_publications`, `texts_off`, `forbidden`; [`ClientError`].
-    pub async fn begin_publication(
+    pub async fn begin_code_publication(
         &self,
         repo: &RepoId,
         new: &NewPublication,
@@ -168,7 +168,7 @@ impl Client {
     ///
     /// # Errors
     /// `not_found`, `publication_state`; [`ClientError`].
-    pub async fn give_up_publication(
+    pub async fn give_up_code_publication(
         &self,
         repo: &RepoId,
         publication: &Digest,

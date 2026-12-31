@@ -1,12 +1,12 @@
 //! Where the checkout of a run lies on this machine, and where the trees of its runs do.
 
-use std::path::{Path, PathBuf};
-
 use yw_client::git_dirs::GitDirs;
 use yw_run_local::Trees;
 
 use super::super::journal::record::Record;
 use crate::failure::Failure;
+
+pub(in crate::commands::run) use crate::commands::trees_root::runs_root;
 
 pub(super) fn checkout_of(record: &Record) -> Result<GitDirs, Failure> {
     GitDirs::at(&record.checkout).ok_or_else(|| {
@@ -29,14 +29,4 @@ pub(super) fn run_trees(record: &Record) -> Trees {
         Some(policy) => trees.with_copied(policy.settings.copy.clone()),
         None => trees,
     }
-}
-
-/// Where the trees of a checkout's runs lie: beside it, as `<checkout>-runs`.
-pub(in crate::commands::run) fn runs_root(checkout: &Path) -> PathBuf {
-    let mut name = checkout
-        .file_name()
-        .map(std::ffi::OsStr::to_os_string)
-        .unwrap_or_default();
-    name.push("-runs");
-    checkout.with_file_name(name)
 }

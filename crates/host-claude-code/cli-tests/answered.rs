@@ -6,6 +6,7 @@ use std::sync::mpsc::channel;
 
 use yw_domain::run::RunState;
 
+use super::super::diagnostics::{prepared_slot, settings};
 use super::super::run_reports::kept;
 use super::approvals::{answering, answers, holds, id, notes, says_beside, status, succeeded};
 use super::*;
@@ -19,10 +20,33 @@ does = "answer"
 instructions = "Answer the question of the item."
 "#;
 
+/// What an agent does that tells the server where it works: it is about to edit, and its machine syncs.
+const LOOKS: &str = r#"
+  printf '{"cwd":"%s","session_id":"guest","transcript_path":"/tmp/guest.jsonl","permission_mode":"default","hook_event_name":"PreToolUse","tool_name":"Write","tool_input":{"file_path":"src/search/result.rs","content":""},"tool_use_id":"edit"}' "$PWD" |
+    "@YW@" hook claude-code pre-tool-use > "$here/looked"
+  "@YW@" sync --force --host claude-code --session guest > /dev/null
+"#;
+
 /// The lab whose agent answers, with the pipeline `research`.
 pub(in super::super) fn researching() -> Lab {
     let lab = answering();
     describe(&lab, "research", RESEARCH);
+    lab
+}
+
+/// The same lab in a checkout that has no remote. Git is the real one there, and every call of `gh` fails.
+pub(in super::super) fn without_a_remote() -> Lab {
+    let lab = researching();
+    git(&lab.api, &["remote", "remove", "origin"]);
+    for (name, script) in [
+        ("git", r#"exec /usr/bin/git "$@""#),
+        (
+            "gh",
+            r#"echo "$*" >> "$(dirname "$0")/forge-calls"; exit 1"#,
+        ),
+    ] {
+        fs::write(lab.bin.join(name), format!("#!/bin/sh\n{script}\n")).unwrap();
+    }
     lab
 }
 
@@ -121,6 +145,86 @@ fn a_run_that_answers_leaves_its_item_to_a_person_and_nothing_on_the_forge() {
 }
 
 #[test]
+fn a_run_that_answers_needs_no_remote_and_no_forge_also_when_it_is_cut_short_or_asks_its_person() {
+    let lab = without_a_remote();
+    let item = lab.item(461, "Why is the bill a cent off?");
+    let ran = lab.yw(&[
+        "run",
+        &item,
+        "--pipeline",
+        "research",
+        "--branch",
+        "alice/cents",
+    ]);
+    succeeded(&ran);
+    is_handed_over(&lab, &item, &Lab::key(&ran));
+
+    let item = lab.item(462, "Why is the bill a cent off?");
+    fs::write(lab.bin.join("crash-answer"), "").unwrap();
+    let ran = lab.yw(&["run", &item, "--pipeline", "research"]);
+    assert!(!ran.status.success(), "{}", text(&ran.stdout));
+    let key = Lab::key(&ran);
+    assert_eq!(notes(&lab, &item), [""; 0]);
+    succeeded(&lab.yw(&["run", "resume", &key]));
+    is_handed_over(&lab, &item, &key);
+
+    let item = lab.item(463, "Why is the bill a cent off?");
+    let ran = lab.yw(&["run", &item, "--pipeline", "studied"]);
+    succeeded(&ran);
+    let key = Lab::key(&ran);
+    let answered = lab.calls("answer");
+    for says in ["Not the total: each line.", "Approve"] {
+        succeeded(&lab.yw(&["run", "answer", &key, says]));
+        assert_eq!(lab.calls("answer"), answered + 1, "{says}");
+    }
+    is_left_to_a_person(&lab, &item, &key);
+    assert_eq!(lab.calls_of("forge"), "");
+}
+
+/// Nobody pushes its branch, and the remote can have somebody's work by that name.
+#[test]
+fn a_run_that_answers_in_a_tree_of_the_pool_never_has_its_branch_on_its_claim() {
+    let lab = researching();
+    let slot = prepared_slot(&lab);
+    settings(&lab, "worktree = 'pool'");
+    let path = lab.bin.join("claude");
+    let script = fs::read_to_string(&path).unwrap();
+    let answers = "if [ $what = answer ]; then\n";
+    assert!(script.contains(answers));
+    let looks = format!(
+        "{answers}{}",
+        LOOKS.replace("@YW@", env!("CARGO_BIN_EXE_yw"))
+    );
+    fs::write(&path, script.replacen(answers, &looks, 1)).unwrap();
+
+    let item = lab.item(471, "Why is the bill a cent off?");
+    let ran = lab.yw(&["run", &item, "--pipeline", "studied"]);
+    succeeded(&ran);
+    let asked = || {
+        ["worktrees/beat", "heartbeat", "edit-check"]
+            .map(|route| lab.server.requests_to(&format!("/v1/{route}")))
+    };
+    let before = asked();
+    let again = [
+        "run",
+        "answer",
+        &Lab::key(&ran),
+        "Not the total: each line.",
+    ];
+    succeeded(&lab.yw(&again));
+    for (now, before) in asked().into_iter().zip(before) {
+        assert!(
+            now > before,
+            "{:?}: {:?}",
+            asked(),
+            fs::read_to_string(lab.bin.join("looked"))
+        );
+    }
+    assert_ne!(git(&slot, &["branch", "--show-current"]), "");
+    assert_eq!(lab.item_json(&item)["claim"]["branches"], json!({}));
+}
+
+#[test]
 fn a_run_cut_short_while_it_hands_its_item_over_goes_on_from_there_and_does_nothing_twice() {
     let lab = researching();
     for (number, route, is_killed) in [
@@ -134,7 +238,12 @@ fn a_run_cut_short_while_it_hands_its_item_over_goes_on_from_there_and_does_noth
         let item = lab.item(number, "Why is the bill a cent off?");
         let path = format!("/v1/items/{}/{route}", id(&lab, &item));
         let ran = if is_killed {
-            signalled(&lab, &item, &path, "-KILL")
+            let ran = signalled(&lab, &item, &path, "-KILL");
+            if route == "notes" {
+                // Nothing of it is on the branch that somebody may have pushed by that name.
+                assert_eq!(lab.item_json(&item)["claim"]["branches"], json!({}));
+            }
+            ran
         } else {
             lab.server.refuse_once("POST", &path);
             lab.yw(&["run", &item, "--pipeline", "research"])

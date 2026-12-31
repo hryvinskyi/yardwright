@@ -2,7 +2,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { branchWords, mayBringBaseIn } from '../src/kanban-branches.js';
+import { mayBringBaseIn } from '../src/kanban-branch-ways.js';
+import { backWords, branchWords } from '../src/kanban-branches.js';
 import { card, claim, item, order, run } from './kanban-sample.js';
 
 /** @typedef {import('../src/kanban-item.js').Branch} Branch */
@@ -22,6 +23,14 @@ test('a branch says what it changes and how far its base went on, once that was 
   assert.equal(branchWords(branch(null)), '1 file');
   assert.equal(branchWords(branch({ ahead: 2, behind: 0 }, { paths: 300, truncated: true })), '300 files or more · up to date with main');
   assert.equal(branchWords(branch({ ahead: 2, behind: 1 })), '1 file · 1 commit behind main');
+  assert.equal(branchWords(branch({ ahead: 2, behind: 1 }, { base: 'ma\u202ein' })), '1 file · 1 commit behind ma[U+202E]in');
+});
+
+test('a run that cannot go back as it was asked to says whether it can do that without the files', () => {
+  /** @param {boolean} withoutFiles */
+  const says = (withoutFiles) => backWords({ target: null, head: 'b'.repeat(40), unpublished: false, goesBack: true, withoutFiles });
+  assert.match(says(true), /without the files/);
+  assert.match(says(false), /by hand/);
 });
 
 test('the base is offered to be brought in where it has something the branch does not, or nobody knows', () => {

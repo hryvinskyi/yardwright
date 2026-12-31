@@ -64,7 +64,8 @@ impl TryFrom<FollowingFields> for Following {
     }
 }
 
-/// The place of a run whose pipeline has one step of each kind: its state tells it.
+/// The place of a run whose pipeline has one step of each kind: its state tells it. A review that its
+/// person asks for is no step of any pipeline.
 fn place_in_state(pipeline: &Pipeline, state: &State) -> usize {
     let is_here: fn(&Does) -> bool = match state {
         State::Preparing | State::Implementing(_) | State::WaitingForAnswer(_) => {
@@ -75,6 +76,7 @@ fn place_in_state(pipeline: &Pipeline, state: &State) -> usize {
         State::Publishing
         | State::WaitingForCi(_)
         | State::WaitingForPerson(_)
+        | State::LookingOver
         | State::Merged(_)
         | State::Rejected(_)
         | State::Answered
@@ -124,8 +126,12 @@ impl Run {
         .ok()
     }
 
-    /// How many steps of its pipeline are behind it.
+    /// How many steps of its pipeline are behind it: all of them while its tree is made ready for a review
+    /// that its person asked for, which its state does not tell.
     pub(super) fn place(&self) -> usize {
+        if self.review_request().is_some() {
+            return self.pipeline().steps().len();
+        }
         self.follows.as_ref().map_or_else(
             || place_in_state(Pipeline::feature(), &self.state),
             |follows| follows.place,
@@ -133,7 +139,7 @@ impl Run {
     }
 
     /// Moves it to `place`. In the usual pipeline the state it comes to says the same.
-    fn stand_at(&mut self, place: usize) {
+    pub(super) fn stand_at(&mut self, place: usize) {
         if let Some(follows) = &mut self.follows {
             follows.place = place;
         }
@@ -244,6 +250,7 @@ impl Run {
             | State::WaitingForAnswer(_)
             | State::WaitingForCi(_)
             | State::WaitingForPerson(_)
+            | State::LookingOver
             | State::Merged(_)
             | State::Rejected(_)
             | State::Answered

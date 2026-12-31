@@ -4,11 +4,12 @@
  * them only when the run goes on, the way to have it go on.
  */
 
-import { plural } from './amount-text.js';
+import { SendButton } from './connection-view.js';
 import { GO_ON } from './kanban-moves.js';
 import { outlookOf } from './kanban-remark-sending.js';
 import { roomOfWords } from './kanban-words.js';
 import { h, useLayoutEffect } from './preact.js';
+import { tr, trCount, trWith } from './translate.js';
 
 /**
  * @param {{
@@ -37,8 +38,10 @@ export function RemarkBar({ kanban, item, run, words, paths, claim, writable }) 
     return writable && words !== null && roomOfWords(run, words, claim) === 'rests'
       ? h(
         'div',
-        { class: 'remark-bar', role: 'group', 'aria-label': 'What waits for the agent' },
-        h('p', {}, 'What you said waits for the agent. It hears it once you have the run go on.'),
+        { class: 'remark-bar', role: 'group', 'aria-label': words.forReviewer === null ? tr('What waits for the agent') : tr('What waits for a reviewer') },
+        h('p', {}, words.forReviewer === null
+          ? tr('What you said waits for the agent. It hears it once you have the run go on.')
+          : tr('Your request for a review waits. The reviewer looks once you have the run go on.')),
         h('button', { type: 'button', class: 'btn btn--pri', onClick: () => kanban.ask('resume', item.id, run.run) }, GO_ON.label),
       )
       : null;
@@ -48,16 +51,16 @@ export function RemarkBar({ kanban, item, run, words, paths, claim, writable }) 
   });
   return h(
     'div',
-    { class: 'remark-bar', role: 'group', 'aria-label': 'Remarks' },
-    h('p', {}, h('b', {}, plural(remarks.length, 'remark')), ' not sent yet.', note === '' ? '' : ` ${note}`),
+    { class: 'remark-bar', role: 'group', 'aria-label': tr('Remarks') },
+    h('p', {}, trWith('{remarks} not sent yet.', { remarks: h('b', {}, trCount('1 remark', '{count} remarks', remarks.length)) }), note === '' ? '' : ` ${note}`),
     h('div', { role: 'alert' }, why === '' ? null : h('p', {}, why)),
     isOver
-      ? h('button', { type: 'button', class: 'btn', onClick: () => box.drop(run.run, remarks) }, 'Put them away')
-      : h('button', {
+      ? h('button', { type: 'button', class: 'btn', onClick: () => box.drop(run.run, remarks) }, tr('Put them away'))
+      : h(SendButton, {
         type: 'button',
         class: 'btn btn--pri',
         disabled: sending || !canGo,
         onClick: () => remarkSending.say({ id: item.id, label: item.ticket.label }, run.run, { text, insteadOf }),
-      }, 'Send to the agent'),
+      }, tr('Send to the agent')),
   );
 }

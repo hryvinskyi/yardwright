@@ -57,12 +57,15 @@ const fixtures = {
   },
 
   /**
-   * @param {{ page: import('@playwright/test').Page }} fixtures
+   * The page, whose routes end with the case: a request that one still forwards then fails nothing. It
+   * names the server because fixtures end in the reverse of their order, so the server outlives the page.
+   * @param {ServerFixture & { page: import('@playwright/test').Page }} fixtures
    * @param {(page: import('@playwright/test').Page) => Promise<void>} use
    */
-  page: async ({ page }, use) => {
+  page: async ({ yw, page }, use) => {
     const policy = await watchPolicy(page);
     await use(page);
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
     expect(policy.violations(), 'the page reported a content security policy violation').toEqual([]);
   },
 };

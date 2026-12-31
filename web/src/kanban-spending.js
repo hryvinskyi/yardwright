@@ -5,6 +5,7 @@
 
 import { compactText, lengthText } from './amount-text.js';
 import { count, flag, nullable, record } from './shape.js';
+import { tr, trList } from './translate.js';
 
 /**
  * How much of one thing a run took.
@@ -50,7 +51,7 @@ const CENT = 10_000;
 const dollars = (micros) => `$${(micros / MICROS).toFixed(micros > 0 && micros < CENT ? 4 : 2)}`;
 
 /** @param {number} ms @returns {string} */
-const time = (ms) => lengthText(ms) ?? 'under a second';
+const time = (ms) => lengthText(ms) ?? tr('under a second');
 
 /**
  * How much of its limit was taken. Where nothing is known of what was taken, only the limit is told.
@@ -60,10 +61,10 @@ const time = (ms) => lengthText(ms) ?? 'under a second';
  */
 function measureWords({ taken, partial, limit }, write) {
   if (partial && taken === 0) {
-    return limit === null ? 'unknown' : `unknown, ${write(limit)} at most`;
+    return limit === null ? tr('unknown') : tr('unknown, {limit} at most', { limit: write(limit) });
   }
-  const told = `${partial ? 'at least ' : ''}${write(taken)}`;
-  return limit === null ? told : `${told} of ${write(limit)}`;
+  const told = partial ? tr('at least {amount}', { amount: write(taken) }) : write(taken);
+  return limit === null ? told : tr('{amount} of {limit}', { amount: told, limit: write(limit) });
 }
 
 /**
@@ -72,8 +73,36 @@ function measureWords({ taken, partial, limit }, write) {
  * @returns {readonly { name: string, words: string }[]}
  */
 export const spendingWords = (spent) => [
-  { name: 'Worked', words: measureWords(spent.time, time) },
-  { name: 'Cost', words: measureWords(spent.cost, dollars) },
-  { name: 'Tokens', words: measureWords(spent.tokens, compactText) },
-  { name: 'Fix rounds', words: measureWords(spent.fixes, String) },
+  { name: tr('Worked'), words: measureWords(spent.time, time) },
+  { name: tr('Cost'), words: measureWords(spent.cost, dollars) },
+  { name: tr('Tokens'), words: measureWords(spent.tokens, compactText) },
+  { name: tr('Fix rounds'), words: measureWords(spent.fixes, String) },
 ];
+
+/**
+ * How much of a thing is left; `null` where nothing limits it, or nothing is known of what was taken.
+ * @param {Measure} measured
+ * @param {string} nothing what is said when all of it was taken
+ * @param {(amount: number) => string} write
+ * @returns {string | null}
+ */
+function leftOf({ taken, partial, limit }, nothing, write) {
+  if (limit === null || (partial && taken === 0)) {
+    return null;
+  }
+  if (taken >= limit) {
+    return nothing;
+  }
+  const left = write(limit - taken);
+  return partial ? tr('at most {amount}', { amount: left }) : left;
+}
+
+/**
+ * How much time and money a run has left, in a sentence; `null` when neither is limited and known.
+ * @param {Pick<Spending, 'time' | 'cost'>} spent
+ * @returns {string | null}
+ */
+export function leftWords(spent) {
+  const left = [leftOf(spent.time, tr('no time'), time), leftOf(spent.cost, tr('no money'), dollars)].filter((words) => words !== null);
+  return left.length === 0 ? null : tr('The run has {left} left.', { left: trList(left) });
+}

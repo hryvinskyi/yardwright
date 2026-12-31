@@ -6,7 +6,7 @@ use time::OffsetDateTime;
 
 use yw_app::AppError;
 use yw_app::ports::Tx;
-use yw_app::records::{MemberRecord, ProjectRecord};
+use yw_app::records::{Closed, MemberRecord, ProjectRecord};
 use yw_code_model::names::RepositoryId;
 use yw_code_model::publication::{Moment, PublisherId};
 use yw_code_model::snapshot::Shelf;
@@ -93,14 +93,23 @@ impl ProjectView {
         CodeAccess::of(member, self)
     }
 
-    /// Refuses a change of a project that another server serves.
-    pub fn require_served(&self) -> Result<(), CodeError> {
-        match &self.project.moved {
-            Some(moved) => Err(CodeError::App(AppError::ProjectMoved {
+    /// Refuses a change of a project that takes none: one that moved to another server, or is to be deleted.
+    pub fn require_here(&self) -> Result<(), CodeError> {
+        let refused = match self.project.closed() {
+            None => return Ok(()),
+            Some(Closed::Moved(moved)) => AppError::ProjectMoved {
                 to: moved.to.clone(),
-            })),
-            None => Ok(()),
-        }
+            },
+            Some(Closed::Ends(ends)) => {
+                let mut members = self.members.iter();
+                let asked = members.find(|member| Some(member.id) == ends.by);
+                AppError::ProjectEnds {
+                    at: ends.at,
+                    by: asked.map(|admin| admin.handle.clone()),
+                }
+            }
+        };
+        Err(CodeError::App(refused))
     }
 
     /// Where the snapshots of a repository are kept. No other project ever has this shelf, one that

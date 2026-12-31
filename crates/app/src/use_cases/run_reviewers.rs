@@ -19,11 +19,11 @@ use super::run_steps::own_run;
 use crate::actor::Actor;
 use crate::dependencies::Dependencies;
 use crate::error::AppError;
+use crate::item_facts::tracked_pull;
 use crate::ports::{
     Clock, IssueAt, ReviewReader, ReviewTalks, Store, TrackerCredentials, TrackerError,
 };
 use crate::publishing::from_credentials;
-use crate::use_cases::common::tracked_pull;
 use crate::work::Work;
 
 /// How long the tracker is waited for: less than the server takes for a request, and than a page
@@ -265,6 +265,8 @@ mod tests {
             story: None,
             pipeline: None,
             sessions: None,
+            began: None,
+            drift: None,
         };
         let runs = ReportedRuns::new(&env.deps);
         let bob = &env.bob.actor;

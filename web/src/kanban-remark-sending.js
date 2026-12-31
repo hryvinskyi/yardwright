@@ -7,7 +7,9 @@
 
 import { filledWith } from './kanban-filled.js';
 import { messageOf } from './kanban-remarks.js';
-import { LONGEST, isTooLate, roomOfWords, roomToSay } from './kanban-words.js';
+import { REVIEW_WAITS } from './kanban-review-request.js';
+import { isTooLate, roomOfWords, roomToSay, tooLongText } from './kanban-words.js';
+import { tr } from './translate.js';
 
 /** @typedef {import('./kanban-remarks.js').Remark} Remark */
 
@@ -16,12 +18,12 @@ const HELD = Object.freeze({
   write: '',
   waits: '',
   rests: '',
-  taken: 'The agent is given something else now. Send the remarks once it has that.',
-  asks: 'The agent waits for an answer to its questions. Answer them first.',
-  held: 'The agent waits for an answer to its questions. Answer them first.',
-  unheard: 'The run ended, so its agent will not hear them.',
-  gone: 'The run has no claim on the item any more, so its agent will not hear them.',
-  over: 'The run ended, so its agent will not hear them.',
+  taken: tr('The agent is given something else now. Send the remarks once it has that.'),
+  asks: tr('The agent waits for an answer to its questions. Answer them first.'),
+  held: tr('The agent waits for an answer to its questions. Answer them first.'),
+  unheard: tr('The run ended, so its agent will not hear them.'),
+  gone: tr('The run has no claim on the item any more, so its agent will not hear them.'),
+  over: tr('The run ended, so its agent will not hear them.'),
 });
 
 /**
@@ -39,7 +41,7 @@ const HELD = Object.freeze({
  * @param {object} given
  * @param {Pick<import('./kanban-item.js').Run, 'standing' | 'ended'>} given.run
  * @param {import('./kanban-whose.js').RunClaim} given.claim
- * @param {Pick<import('./kanban-steps.js').WaitingWords, 'key' | 'text' | 'taken'> | null} given.words what waits for the agent
+ * @param {Pick<import('./kanban-steps.js').WaitingWords, 'key' | 'text' | 'taken' | 'forReviewer'> | null} given.words what waits for the run
  * @param {readonly Remark[]} given.remarks
  * @param {readonly string[]} given.paths the changed files in their order
  * @param {import('./kanban-remarks.js').Going | null} given.going the message that said them last without an answer
@@ -48,15 +50,15 @@ const HELD = Object.freeze({
  */
 export function outlookOf({ run, claim, words, remarks, paths, going, refused }) {
   const room = words === null ? roomToSay(run, claim) : roomOfWords(run, words, claim);
-  const held = HELD[room];
+  const held = HELD[room] || (words !== null && words.forReviewer !== null ? REVIEW_WAITS : '');
   const own = messageOf(remarks, paths);
   const anew = words === null ? { text: own, insteadOf: '' } : { text: `${words.text}\n\n${own}`, insteadOf: words.key };
   const { text, insteadOf } = going ?? anew;
-  const over = Array.from(text).length - LONGEST;
-  const tooLong = over > 0 ? `This is ${over} ${over === 1 ? 'character' : 'characters'} longer than what is said at once. Shorten or remove some of it.` : '';
+  const longer = tooLongText(text);
+  const tooLong = longer === '' ? '' : `${longer} ${tr('Shorten or remove some of it.')}`;
   const notes = [
-    ...(words === null ? [] : ['The agent hears what already waits for it first.']),
-    ...(run.standing.state === 'waiting_for_person' ? ['The agent hears them once you have the run go on.'] : []),
+    ...(words === null ? [] : [tr('The agent hears what already waits for it first.')]),
+    ...(run.standing.state === 'waiting_for_person' ? [tr('The agent hears them once you have the run go on.')] : []),
   ];
   return {
     text,
@@ -94,7 +96,8 @@ export function createRemarkSending({ box, send, newKey, redraw }) {
      */
     async say(subject, run, { text, insteadOf }) {
       const remarks = box.of(run);
-      const going = box.going(run) ?? { key: newKey(), text, insteadOf };
+      const earlier = box.going(run);
+      const going = earlier ?? { key: newKey(), text, insteadOf };
       box.setGoing(run, going);
       refusals.delete(run);
       const filled = filledWith([['run', run], ['key', going.key], ['text', going.text], ['instead_of', going.insteadOf]]);
@@ -103,8 +106,8 @@ export function createRemarkSending({ box, send, newKey, redraw }) {
         box.drop(run, remarks);
         return;
       }
-      if (!answer.lost && box.of(run) === remarks) {
-        box.setGoing(run, null);
+      if (box.of(run) === remarks) {
+        box.setGoing(run, { refused: null, lost: going, unsent: earlier }[answer.end]);
       }
       refusals.set(run, { why: answer.why, remarks });
       redraw();

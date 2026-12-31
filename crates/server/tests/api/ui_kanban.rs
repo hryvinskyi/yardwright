@@ -2,13 +2,15 @@
 //! who the door lets in and what a change must carry, a person's work on an item from its creation
 //! to QA done from the browser and read back from the board, and what an item's window reads.
 
-use axum::http::{Method, StatusCode, header};
+use axum::body::Body;
+use axum::http::{Method, Request, StatusCode, header};
 use serde_json::{Value, json};
 use time::Duration;
 
 use yw_domain::member::Role;
 use yw_domain::run::{RunKey, answered_hold_key};
-use yw_server::ui::PAGE_MEMBER_HEADER;
+use yw_server::http::BODY_LIMIT;
+use yw_server::ui::{FORM_TOKEN_HEADER, LANGUAGE_COOKIE, LANGUAGE_HEADER, PAGE_MEMBER_HEADER};
 
 use crate::support::{Answer, PEER, Person, World, assert_error, request};
 use crate::ui_support::{Browser, claim, sign_in};
@@ -417,7 +419,24 @@ async fn a_teammates_run_moves_the_card_and_what_only_they_may_read_of_it_is_tol
                 "context": {"used": 410_000, "window": 1_000_000}, "shortened": 1,
             },
         ],
+        "turns": [
+            {
+                "number": 1, "session": 1, "at": "2026-03-02T10:30:00Z", "files": "others_came_in",
+                "left_talk": true,
+            },
+            {"number": 2, "session": 2, "at": "2026-03-02T11:30:00Z", "files": "can"},
+        ],
+        "returns": [
+            {
+                "number": 1, "at": "2026-03-02T11:00:00Z", "to": {"turn": 1}, "files": false,
+                "files_before": "can",
+            },
+        ],
     });
+    let began = json!({"base": "release/2", "profile": "quick", "from": {
+        "pull": {"pr": "acme/widgets#12", "way": "beside"},
+    }});
+    let drift = json!({"target": "release/3", "head": "b".repeat(40), "unpublished": true, "goes_back": true, "without_files": true});
     let (bob, claimed_at) = (&desk.bob, &claimed.body["claim"]["claimed_at"]);
     let report = |seq: u64, state: &'static str, reason: Value| {
         let body = json!({
@@ -431,6 +450,8 @@ async fn a_teammates_run_moves_the_card_and_what_only_they_may_read_of_it_is_tol
             "machine": machine,
             "spending": spending,
             "sessions": sessions,
+            "began": began,
+            "drift": drift,
         });
         async move {
             let path = format!("/v1/runs/{run}");
@@ -467,12 +488,14 @@ async fn a_teammates_run_moves_the_card_and_what_only_they_may_read_of_it_is_tol
     let board = bobs.script(world, Method::GET, BOARD, None).await;
     let theirs = card(&board.body, item).unwrap();
     assert_eq!(theirs["run"]["machine"], machine, "{theirs}");
-    for (browser, mine, reason, steps, works_on, took, talked_in) in [
+    for (browser, mine, reason, steps, works_on, took, talked_in, begun_with, apart) in [
         (
             &desk.browser,
             false,
             Value::Null,
             Value::Null,
+            &Value::Null,
+            &Value::Null,
             &Value::Null,
             &Value::Null,
             &Value::Null,
@@ -485,6 +508,8 @@ async fn a_teammates_run_moves_the_card_and_what_only_they_may_read_of_it_is_tol
             &machine,
             &spending,
             &sessions,
+            &began,
+            &drift,
         ),
     ] {
         let read = browser.script(world, Method::GET, &window, None).await;
@@ -494,6 +519,9 @@ async fn a_teammates_run_moves_the_card_and_what_only_they_may_read_of_it_is_tol
         assert_eq!(shown["steps"], steps, "what is kept of it is theirs alone");
         assert_eq!((&shown["machine"], &shown["spending"]), (works_on, took));
         assert_eq!(&shown["sessions"], talked_in);
+        assert_eq!((&shown["began"], &shown["drift"]), (begun_with, apart));
+        let is_told = read.body.to_string().contains("release/2");
+        assert_eq!(is_told, mine, "{}", read.body);
         assert_eq!(shown["state"], "implementing");
     }
 }
@@ -1090,6 +1118,51 @@ async fn a_message_written_on_the_board_reaches_the_members_inbox_and_names_the_
         )
         .await;
     assert_error(&nobody, StatusCode::UNPROCESSABLE_ENTITY, "invalid_request");
+}
+
+#[tokio::test]
+async fn a_page_is_refused_in_the_language_it_was_drawn_in_and_a_command_in_english() {
+    let desk = Desk::new().await;
+    let world = &desk.world;
+    let item = world.item(&desk.bob, None, "Refund rounding").await;
+    let session = world.session(&desk.bob, "bob-laptop").await;
+    claim(world, &desk.bob, session, item, json!([])).await;
+    let refused = async |mut asked: Request<Body>, code| {
+        let headers = asked.headers_mut();
+        headers.insert(LANGUAGE_HEADER, "uk".parse().unwrap());
+        let cookie = format!("{}; {LANGUAGE_COOKIE}=en", desk.browser.cookie);
+        headers.insert(header::COOKIE, cookie.parse().unwrap());
+        headers.insert(FORM_TOKEN_HEADER, desk.browser.token.parse().unwrap());
+        let answer = world.send(asked, PEER).await;
+        assert_eq!(answer.body["error"]["code"], code, "{}", answer.body);
+        answer.body["error"]["message"].clone()
+    };
+    let page = format!("/ui/api/items/{item}/claim");
+    let body = json!({"areas": []}).to_string();
+    let page = request(Method::POST, &page, None, Some(body));
+    assert_eq!(
+        refused(page, "held").await,
+        "Задачу вже взято, у кого вона: bob."
+    );
+    let body = json!({"to": "bob", "subject": "Refunds", "body": "?".repeat(BODY_LIMIT)});
+    let page = request(
+        Method::POST,
+        "/ui/api/threads",
+        None,
+        Some(body.to_string()),
+    );
+    assert_eq!(
+        refused(page, "body_too_large").await,
+        "Запит більший, ніж приймає цей сервіс."
+    );
+    let command = format!("/v1/items/{item}/claim");
+    let session = world.session(&desk.alice, "alice-laptop").await;
+    let body = json!({"areas": [], "session_id": session}).to_string();
+    let command = request(Method::POST, &command, Some(&desk.alice.token), Some(body));
+    assert_eq!(
+        refused(command, "held").await,
+        "Another member holds this item."
+    );
 }
 
 #[tokio::test]

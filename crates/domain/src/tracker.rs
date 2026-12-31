@@ -16,7 +16,7 @@ mod values;
 
 pub use action::{
     Action, ActionKind, ActionOn, ActionPayload, ActionState, ActionTarget, ActionTransitionError,
-    AddIssueLabel, Close, Comment, CreateIssue, LabelEvent, MEMBER_REMOVED, NewAction,
+    AddIssueLabel, Close, Comment, CreateIssue, LabelEvent, NewAction,
 };
 pub use allowance::{AllowanceLeft, TokenAllowance};
 pub use board::{

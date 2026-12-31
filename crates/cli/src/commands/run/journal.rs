@@ -3,7 +3,7 @@
 //! agents and checks read and printed.
 
 use std::fs::{self, File, OpenOptions};
-use std::io::{self, Write};
+use std::io::{self, BufRead as _, BufReader, Write};
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -24,6 +24,8 @@ use self::envelope::{NewerRun, Unread, Written};
 use self::record::Record;
 use super::steps::StepLog;
 
+#[path = "deletion.rs"]
+mod deletion;
 #[path = "driving.rs"]
 pub(super) mod driving;
 #[path = "envelope.rs"]
@@ -34,6 +36,7 @@ mod opened_tree;
 pub(super) mod record;
 #[path = "review_look.rs"]
 mod review_look;
+pub(super) use deletion::Deletion;
 pub(super) use opened_tree::{Opened, OpenedHold, OpenedStage, Removal};
 
 /// The latest report of the run this machine made for the server.
@@ -129,6 +132,24 @@ impl Journal {
                     .collect()
             })
             .unwrap_or_default()
+    }
+
+    /// The journals of every run on the machine with the state directory `state`, whichever project it is of.
+    pub fn on_this_machine(state: &Path, principal: &Principal) -> Vec<Self> {
+        let projects = fs::read_dir(state.join("runs"));
+        let projects = projects.into_iter().flatten().filter_map(Result::ok);
+        projects
+            .flat_map(|project| Self::all(&project.path(), principal))
+            .collect()
+    }
+
+    /// The journals of all runs on the machine of this one, which is among them.
+    pub fn beside(&self) -> Vec<Self> {
+        // It is in the runs of its project, and those are in the runs of the state directory.
+        let state = self.dir.ancestors().nth(3);
+        state.map_or_else(Vec::new, |state| {
+            Self::on_this_machine(state, &self.principal)
+        })
     }
 
     /// The run it is of.
@@ -284,6 +305,15 @@ impl Journal {
     /// An [`io::Error`] when it cannot be read.
     pub fn log(&self) -> io::Result<String> {
         fs::read_to_string(self.dir.join(LOG))
+    }
+
+    /// When the run was started, as the first line of its log says; `None` when that cannot be read.
+    pub fn started_at(&self) -> Option<OffsetDateTime> {
+        let log = File::open(self.dir.join(LOG)).ok()?;
+        let mut first = String::new();
+        BufReader::new(log).read_line(&mut first).ok()?;
+        let (at, _) = first.split_once(' ')?;
+        OffsetDateTime::parse(at, &Rfc3339).ok()
     }
 
     /// Where its agents and checks keep what they read and printed.

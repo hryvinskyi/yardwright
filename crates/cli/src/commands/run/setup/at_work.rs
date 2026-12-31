@@ -1,7 +1,10 @@
 //! The runs that a change of how runs work here would stop.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
 
+use yw_client::git_dirs::GitDirs;
+use yw_client::private_file::Principal;
 use yw_domain::run::commands::UnfinishedRuns;
 use yw_domain::run::setup::{
     FieldRefused, ReportedModel, RunSetup, SetupPlace, SetupRefusal, WantedSetup, WorkInTheWay,
@@ -9,6 +12,11 @@ use yw_domain::run::setup::{
 use yw_domain::run::tools::{AgentPlace, GivenChange, HeldByRun, UnfinishedAgents};
 use yw_run::RunKey;
 use yw_run_local::{CommandsFile, RunSettings, WorktreeMode};
+
+use super::super::journal::Journal;
+use super::super::journal::record::Record;
+use super::super::listen::{Standing, standing, written};
+use super::super::work::is_reviewed;
 
 /// The runs of the repository that a change of its setup concerns, and what a form that makes one offers.
 #[derive(Default)]
@@ -113,6 +121,18 @@ fn field_of(agent: &AgentPlace, wanted: &WantedSetup) -> SetupPlace {
     }
 }
 
+/// Whether a run works for the repository of `dirs`.
+pub(in super::super) fn is_of(record: &Record, dirs: &GitDirs) -> bool {
+    let here = GitDirs::at(&record.checkout);
+    here.is_some_and(|here| here.same_repository(dirs))
+}
+
+/// What the agents of a run began with; `None` where nothing written of it says that.
+pub(in super::super) fn held(record: &Record) -> Option<HeldByRun> {
+    let policy = record.policy.as_ref()?;
+    Some(policy.settings.held(is_reviewed(record)))
+}
+
 /// The runs of the repository that are not over.
 #[derive(Default)]
 pub(in super::super) struct OpenRuns {
@@ -125,6 +145,35 @@ pub(in super::super) struct OpenRuns {
 }
 
 impl OpenRuns {
+    /// Those of the repository of `dirs` that are written down in the state directory `state`. One that
+    /// cannot be read is left out.
+    pub(super) fn on_this_machine(state: &Path, dirs: &GitDirs, principal: &Principal) -> Self {
+        let mut found = Self::default();
+        for journal in Journal::on_this_machine(state, principal) {
+            let record = written(&journal).filter(|record| is_of(record, dirs));
+            let Some(record) = record.filter(|one| standing(Some(one)) != Standing::Over) else {
+                continue;
+            };
+            found.add(journal.key().clone(), record, journal.driver().is_some());
+        }
+        found
+    }
+
+    /// Adds the `run` with what is written of it, which a process is at when it `is_driven`.
+    pub(in super::super) fn add(&mut self, run: RunKey, record: Record, is_driven: bool) {
+        if is_driven && !record.knows_copy_and_clean_up {
+            self.led_by_an_older_yw.insert(run.clone());
+        }
+        if is_driven && !record.knows_environment_and_tool_servers {
+            self.agents.led_by_an_older_yw.insert(run.clone());
+        }
+        if let Some(held) = held(&record) {
+            self.agents.holding.insert(run.clone(), held);
+        }
+        let settings = record.policy.map(|policy| policy.settings);
+        self.began_with.insert(run, settings);
+    }
+
     /// Those that work in a tree of their own, and those of which nothing written says where they work.
     pub(super) fn with_own_trees(&self) -> BTreeSet<RunKey> {
         let runs = self.began_with.iter();

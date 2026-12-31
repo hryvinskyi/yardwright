@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::fakes::{FakeSealer, ScriptedVerifier};
-use crate::ports::{SealError, SealedToken, TokenSealer, TokenTools};
+use crate::ports::{SealError, SealedToken, TokenSealer, TokenTools, TrackerCredentials};
 use crate::use_cases::testing::Env;
 
 /// A cipher under whose key no stored token opens.

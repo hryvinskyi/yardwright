@@ -13,7 +13,7 @@ use yw_domain::ids::ItemId;
 use yw_domain::project::ProjectSlug;
 use yw_domain::radar::BranchName;
 use yw_run::{Questions, Run, RunKey, Spent, Step, Workplace};
-use yw_run_local::{Pictures, Progress, RunFile};
+use yw_run_local::{Progress, RunFile};
 use yw_test_server::{Person, TestServer, two_repositories};
 
 use crate::support::succeeded;
@@ -160,23 +160,7 @@ impl Sandbox {
     fn journal(&self, key: &RunKey, run: Run, hold: Option<u64>) -> PathBuf {
         let path = self.runs.join(key.as_str());
         fs::create_dir_all(&path).unwrap();
-        let progress = Progress {
-            run,
-            session: None,
-            sessions: None,
-            summary: String::new(),
-            assumptions: Vec::new(),
-            reply: String::new(),
-            replies: 0,
-            reviews: 0,
-            title: String::new(),
-            why: String::new(),
-            changes: Vec::new(),
-            by_template: None,
-            pictures: Pictures::default(),
-            views: Vec::new(),
-            no_views: String::new(),
-        };
+        let progress = Progress::of(run);
         let record = json!({
             "title": "Skip refunds of zero",
             "text": "",
@@ -357,6 +341,7 @@ fn answering_after_a_change_to_an_unverified_host_keeps_the_hold_and_answer_out_
                 branch: BranchName::parse("alice/refund").unwrap(),
                 tree: sandbox.checkout.clone(),
                 base: CommitSha::parse(&sandbox.git(&["rev-parse", "HEAD"])).unwrap(),
+                from: None,
             }),
             Spent::default(),
         )

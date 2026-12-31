@@ -54,10 +54,10 @@ test('what its person told the agent is a message among the others, also to a se
 });
 
 test('a review is one entry in place of the words that tell it, a message among the others, and found by file, line and finding', () => {
-  const review = { decision: 'revise', findings: [{ path: 'src/round.rs', line: 12, text: text('It rounds twice') }], leftOut: 0 };
+  const review = { decision: 'revise', findings: [{ path: 'src/round.rs', line: 12, text: text('It rounds twice') }], leftOut: 0, onRequest: null };
   const entries = entriesOf(stepsOf(said('I round'), { kind: 'said', text: text('All of it in one text'), review }), null);
 
-  assert.deepEqual(entries[1]?.what, { kind: 'review', review });
+  assert.deepEqual(entries[1]?.what, { kind: 'review', review, asked: null });
   assert.deepEqual(kinds(seenOf(entries, { group: 'messages', find: '' })), ['1 said', '2 review']);
   for (const find of ['round.rs:12', 'rounds TWICE']) {
     assert.deepEqual(kinds(seenOf(entries, { group: 'all', find })), ['2 review'], find);

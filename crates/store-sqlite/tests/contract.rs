@@ -14,7 +14,7 @@ mod contract {
     use yw_app::ports::{Store, StoreError};
     use yw_app::records::{
         AskedGrantRecord, ChannelRecord, ChannelState, ClaimThread, CompletionRecord, DueSend,
-        EscalationRecord, GrantRecord, InProject, ItemFilter, ItemRecord, MemberRecord,
+        EscalationRecord, GrantRecord, InProject, ItemFilter, ItemRecord, ItemTimes, MemberRecord,
         MessageRecord, NotificationRecord, NotificationState, ProjectRecord, PrunedEvents,
         RaisedMessage, ReadMark, SendGroup, SendRecord, SendState, SessionRecord, SourceKey,
         ThreadActivity, ThreadRecord, TokenRecord, UiSessionRecord, WideAskRecord,
@@ -39,7 +39,7 @@ mod contract {
     use yw_domain::item::{
         ExternalRef, ItemRepository, ItemStatus, Priority, SourceId, SourceStatus, Title,
     };
-    use yw_domain::member::{DisplayName, ExternalLogin, Role};
+    use yw_domain::member::{DisplayName, ExternalLogin, PersonRole, Role};
     use yw_domain::message::{Ack, Author, Body, Importance, Recipients, SessionLabel, Subject};
     use yw_domain::notify::{ChannelAddress, ChannelKind, NotifySubject};
     use yw_domain::paths::{RelPath, RepoPath};
@@ -109,6 +109,7 @@ mod contract {
         projects_are_unique_by_id_and_by_slug,
         members_are_scoped_to_their_project,
         tokens_are_found_by_hash_anywhere_and_by_prefix_in_their_project,
+        a_member_gets_another_role_in_their_own_project_only,
         a_revoked_token_keeps_its_first_revocation,
         sessions_are_replaced_by_id_and_unique_by_label_per_member,
         items_are_unique_by_reference_and_filtered,
@@ -158,6 +159,7 @@ mod contract {
         events_only_increase_and_page_by_cursor,
         events_keep_every_field,
         completions_are_read_from_a_time_newest_first,
+        the_last_times_of_items_come_from_the_events_kept_for_good,
         settings_are_replaced_whole,
         browser_sessions_are_found_by_hash_and_swept_when_ended,
         a_reference_to_a_missing_record_fails_the_commit_and_writes_nothing,
@@ -208,13 +210,17 @@ mod contract {
         a_notify_row_naming_a_missing_record_fails_the_commit,
     );
 
+    mod closed_projects;
     mod files;
+    mod first_steps;
+    mod invitations;
     mod item_index;
     mod item_reads;
     mod labels;
-    mod moved_projects;
+    mod mail_sign_in;
     mod news;
     mod notes;
+    mod proposals;
     mod run_list;
     mod run_orders;
     mod run_pictures;
@@ -244,12 +250,7 @@ mod contract {
     }
 
     fn project(id: ProjectId, slug: &str) -> ProjectRecord {
-        ProjectRecord {
-            id,
-            slug: ProjectSlug::parse(slug).unwrap(),
-            created_at: at(0),
-            moved: None,
-        }
+        ProjectRecord::new(id, ProjectSlug::parse(slug).unwrap(), at(0))
     }
 
     fn member(id: MemberId, handle: &str) -> MemberRecord {
@@ -271,6 +272,7 @@ mod contract {
             member,
             created_at: at(created),
             revoked_at: None,
+            again_key: None,
         }
     }
 
@@ -534,7 +536,12 @@ mod contract {
         seed(&store).await;
         let mut tx = store.begin().await.unwrap();
         let newer = token("hash:b", "AAAAAAAB", ALICE, 20);
-        let older = token("hash:c", "AAAAAAAC", ALICE, 10);
+        let asked = |record: TokenRecord| TokenRecord {
+            again_key: Some(TokenHash::new("key:1".to_owned())),
+            ..record
+        };
+        let older = asked(token("hash:c", "AAAAAAAC", ALICE, 10));
+        let daves = asked(token("hash:dave", "AAAAAAAA", DAVE, 5));
         let same_time = token("hash:a", "AAAAAAAA", ALICE, 20);
         for record in [&newer, &older, &same_time] {
             tx.insert_token(A, record).await.unwrap();
@@ -542,9 +549,7 @@ mod contract {
         tx.insert_token(A, &token("hash:bob", "BBBBBBBB", BOB, 5))
             .await
             .unwrap();
-        tx.insert_token(B, &token("hash:dave", "AAAAAAAA", DAVE, 5))
-            .await
-            .unwrap();
+        tx.insert_token(B, &daves).await.unwrap();
         tx.commit().await.unwrap();
 
         let mut tx = store.begin().await.unwrap();
@@ -554,7 +559,7 @@ mod contract {
                 .unwrap(),
             Some(InProject {
                 project: B,
-                record: token("hash:dave", "AAAAAAAA", DAVE, 5),
+                record: daves,
             })
         );
         assert_eq!(
@@ -583,6 +588,31 @@ mod contract {
             tx.insert_token(A, &token("hash:new", "BBBBBBBB", ALICE, 5))
                 .await
         ));
+    }
+
+    async fn a_member_gets_another_role_in_their_own_project_only(store: Arc<dyn Store>) {
+        seed(&store).await;
+        let mut tx = store.begin().await.unwrap();
+        tx.set_member_role(A, ALICE, PersonRole::Admin)
+            .await
+            .unwrap();
+        tx.set_member_role(B, BOB, PersonRole::Admin).await.unwrap();
+        tx.commit().await.unwrap();
+        let mut tx = store.read().await.unwrap();
+        for (member, role) in [(ALICE, Role::Admin), (BOB, Role::Member)] {
+            let kept = tx.member(A, member).await.unwrap().unwrap();
+            assert_eq!(kept.role, role, "{member}");
+        }
+        drop(tx);
+
+        let mut tx = store.begin().await.unwrap();
+        tx.set_member_role(A, ALICE, PersonRole::Member)
+            .await
+            .unwrap();
+        assert_eq!(
+            tx.member(A, ALICE).await.unwrap(),
+            Some(member(ALICE, "alice"))
+        );
     }
 
     async fn a_revoked_token_keeps_its_first_revocation(store: Arc<dyn Store>) {
@@ -685,6 +715,18 @@ mod contract {
             [FIRST, SECOND, THIRD]
         );
         assert_eq!(ids(tx.items(B, &all).await.unwrap()), [GADGET]);
+        assert_eq!(tx.count_items(A).await.unwrap(), 3);
+        assert_eq!(tx.count_items(B).await.unwrap(), 1);
+        for (after, limit, expected) in [
+            (None, 9, vec![FIRST, SECOND, THIRD]),
+            (None, 2, vec![FIRST, SECOND]),
+            (Some(SECOND), 9, vec![THIRD]),
+            (Some(ItemId(FIRST.get() - 1)), 1, vec![FIRST]),
+            (Some(THIRD), 9, vec![]),
+        ] {
+            let ids = tx.item_ids_after(A, after, limit).await.unwrap();
+            assert_eq!(ids, expected, "{limit} after {after:?}");
+        }
         let open = ItemFilter {
             status: Some(ItemStatus::Open),
             ..ItemFilter::default()
@@ -2222,6 +2264,58 @@ mod contract {
         );
     }
 
+    async fn the_last_times_of_items_come_from_the_events_kept_for_good(store: Arc<dyn Store>) {
+        seed(&store).await;
+        let created = |item: ItemId| {
+            EventKind::ItemCreated(ItemCreated {
+                item,
+                external_ref: None,
+                title: Title::parse("Fix the invoice totals").unwrap(),
+                by: ALICE,
+                similar_unchecked: None,
+                parent: None,
+            })
+        };
+        let done = |item: ItemId| {
+            EventKind::Completed(Completed {
+                item,
+                member: ALICE,
+            })
+        };
+        let renewed = EventKind::Renewed(yw_domain::event::Renewed {
+            item: SECOND,
+            member: ALICE,
+            session: ALICE_LAPTOP,
+            host: HostName::parse("laptop").unwrap(),
+            areas: BTreeSet::new(),
+        });
+        let mut tx = store.begin().await.unwrap();
+        for (project, seconds, kind) in [
+            (A, 10, created(FIRST)),
+            (A, 20, done(FIRST)),
+            (A, 30, created(FIRST)),
+            (A, 11, created(SECOND)),
+            (A, 40, renewed),
+            (A, 12, done(GADGET)),
+            (B, 50, done(FIRST)),
+        ] {
+            tx.append_event(project, at(seconds), &kind).await.unwrap();
+        }
+        tx.commit().await.unwrap();
+        let mut tx = store.begin().await.unwrap();
+        let asked = BTreeSet::from([FIRST, SECOND, THIRD]);
+        let times = |changed: i64, completed: Option<i64>| ItemTimes {
+            changed_at: at(changed),
+            completed_at: completed.map(at),
+        };
+        assert_eq!(
+            tx.item_times(A, &asked).await.unwrap(),
+            BTreeMap::from([(FIRST, times(30, Some(20))), (SECOND, times(11, None))])
+        );
+        let none = tx.item_times(A, &BTreeSet::new()).await.unwrap();
+        assert_eq!(none, BTreeMap::new());
+    }
+
     async fn completions_are_read_from_a_time_newest_first(store: Arc<dyn Store>) {
         seed(&store).await;
         let done =
@@ -2462,6 +2556,7 @@ mod contract {
             hash: TokenHash::new(hash.to_owned()),
             member,
             token: TokenHash::new(token.to_owned()),
+            proved_at: at(1),
             expires_at: at(ends),
         };
         let mut tx = store.begin().await.unwrap();
@@ -3617,6 +3712,7 @@ mod contract {
             hash: TokenHash::new("ui:borrowed".to_owned()),
             member: ALICE,
             token: TokenHash::new("hash:dave".to_owned()),
+            proved_at: at(1),
             expires_at: at(100),
         };
         tx.insert_ui_session(A, &browser).await.unwrap();
@@ -4976,6 +5072,7 @@ mod contract {
             hash: TokenHash::new(hash.to_owned()),
             member,
             token: TokenHash::new(token.to_owned()),
+            proved_at: at(1),
             expires_at: at(500),
         };
         let mut tx = store.begin().await.unwrap();
@@ -5271,6 +5368,7 @@ mod contract {
             state: ChannelState::Confirmed {
                 address: address(kind, text),
                 at: at(seconds),
+                signs_in: false,
             },
             created_at: at(seconds - 1),
         }

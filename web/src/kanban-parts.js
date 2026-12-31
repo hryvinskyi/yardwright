@@ -5,7 +5,7 @@
  * and decide nothing.
  */
 
-import { ageText } from './age-text.js';
+import { ageText, isJustNow } from './age-text.js';
 import { clockText } from './clock-text.js';
 import { formatted } from './formatted.js';
 import { drawn, linkClass } from './formatted-view.js';
@@ -13,10 +13,11 @@ import { isPlainClick } from './inspect-input.js';
 import { spotAt } from './kanban-paths.js';
 import { runFacts, runLabel } from './kanban-runs.js';
 import { h, useMemo } from './preact.js';
+import { tr } from './translate.js';
 
 /** @typedef {import('./preact.js').ComponentChildren} Children */
 
-/** Opens the window of an item over the board. @typedef {(item: number, session?: import('./kanban-paths.js').Session | null) => void} Open */
+/** Opens the window of an item over the board. @typedef {(item: number, part?: import('./kanban-paths.js').RunPart | null) => void} Open */
 
 /** The drawings of the icons, each a path in a 16 by 16 box. */
 const ICONS = Object.freeze({
@@ -32,6 +33,7 @@ const ICONS = Object.freeze({
   eye: 'M1.8 8S4 4 8 4s6.2 4 6.2 4S12 12 8 12 1.8 8 1.8 8zM8 6.6a1.4 1.4 0 1 0 0 2.8 1.4 1.4 0 0 0 0-2.8',
   find: 'M7 3a4 4 0 1 1 0 8 4 4 0 0 1 0-8M10 10l3.2 3.2',
   pen: 'M3 13l.7-3L10.5 3.2l2.3 2.3L6 12.3zM9.3 4.5l2.2 2.2',
+  remark: 'M3 3.5h10v7H8L5 13v-2.5H3z',
   shell: 'M3 4.5 6.5 8 3 11.5M8 12h5',
   think: 'M8 2.5a4 4 0 0 1 2.3 7.3V11H5.7V9.8A4 4 0 0 1 8 2.5M6.3 13.3h3.4',
   globe: 'M8 2.5a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11M2.5 8h11M8 2.5c3 3 3 8 0 11M8 2.5c-3 3-3 8 0 11',
@@ -94,14 +96,14 @@ export function Anchor({ link, open, apart = false, children, ...rest }) {
     onClick: (/** @type {MouseEvent} */ event) => {
       if (open !== null && spot !== null && isPlainClick(event)) {
         event.preventDefault();
-        open(spot.item, spot.session);
+        open(spot.item, spot.part);
       }
     },
   }, children);
 }
 
 /** The way to sign in, which leads back to the page it is pressed on. @param {{ class?: string }} props */
-export const SignIn = (props) => h('a', { ...props, href: '/ui/login', 'data-sign-in': '' }, 'Sign in');
+export const SignIn = (props) => h('a', { ...props, href: '/ui/login', 'data-sign-in': '' }, tr('Sign in'));
 
 /**
  * A ticket, a pull request or a branch by its short name, with the arrow to its page outside.
@@ -123,8 +125,8 @@ export const Outside = ({ out, title }) => h('a', {
   href: out.href,
   target: '_blank',
   rel: 'noopener noreferrer',
-  title: `${title} on ${out.name}`,
-  'aria-label': `${title} on ${out.name}`,
+  title: tr('{title} on {name}', { title, name: out.name }),
+  'aria-label': tr('{title} on {name}', { title, name: out.name }),
 }, '↗');
 
 /** @param {{ person: import('./kanban-references.js').Person }} props */
@@ -180,12 +182,12 @@ export function Formatted({ text, open, class: kind = '' }) {
  * @param {{ at: Date, now: Date, age?: boolean }} props
  */
 export function When({ at, now, age = false }) {
-  const ago = ageText(at, now);
+  const passed = ageText(at, now);
   return h(
     'span',
     {},
     h('time', { dateTime: at.toISOString() }, clockText(at, now)),
-    age ? h('span', { class: 'faint' }, ` · ${ago === 'just now' ? ago : `${ago} ago`}`) : null,
+    age ? h('span', { class: 'faint' }, ` · ${isJustNow(at, now) ? passed : tr('{age} ago', { age: passed })}`) : null,
   );
 }
 
@@ -221,9 +223,9 @@ export function RunFacts({ run }) {
 export const Amount = ({ added, removed }) => (added + removed === 0 ? null : h(
   'span',
   { class: 'stat' },
-  h('ins', {}, h(Hidden, { children: 'Lines added: ' }), h('span', { 'aria-hidden': 'true' }, '+'), added),
+  h('ins', {}, h(Hidden, { children: `${tr('Lines added:')} ` }), h('span', { 'aria-hidden': 'true' }, '+'), added),
   ' ',
-  h('del', {}, h(Hidden, { children: 'Lines removed: ' }), h('span', { 'aria-hidden': 'true' }, '−'), removed),
+  h('del', {}, h(Hidden, { children: `${tr('Lines removed:')} ` }), h('span', { 'aria-hidden': 'true' }, '−'), removed),
 ));
 
 /**
@@ -239,6 +241,6 @@ export const RunLine = ({ run, tended }) => [
 export const Priority = ({ priority }) => h(
   'span',
   { class: `pri pri--${priority}` },
-  h(Hidden, { children: 'Priority ' }),
+  h(Hidden, { children: `${tr('Priority')} ` }),
   `P${priority}`,
 );

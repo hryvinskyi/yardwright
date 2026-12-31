@@ -11,6 +11,8 @@
 //! name, the service `dibs`, is read when `yw` holds none for the key; a token is only ever written
 //! under `yw` ([`WithOlderService`]).
 
+mod os_keychain;
+
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::mpsc;
@@ -18,6 +20,8 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
+
+pub use os_keychain::OsKeychain;
 
 use yw_domain::program;
 use yw_domain::project::ProjectSlug;
@@ -89,7 +93,7 @@ pub enum TokenLookup {
     },
     /// No token is stored for the key.
     Missing,
-    /// The token is in the OS store, which did not answer in time or refused.
+    /// The token is in the OS store, which did not answer in time.
     StoreUnavailable,
 }
 
@@ -128,6 +132,12 @@ pub trait SecretStore: Send + Sync {
     /// # Errors
     /// The store's failure, in words.
     fn write(&self, key: &CredentialKey, token: &Token) -> Result<(), String>;
+
+    /// Takes the key's token out; nothing when none is filed.
+    ///
+    /// # Errors
+    /// The store's failure, in words.
+    fn remove(&self, key: &CredentialKey) -> Result<(), String>;
 }
 
 /// The credentials file as written.
@@ -208,8 +218,8 @@ impl Credentials {
     /// The token for a project on a server.
     ///
     /// # Errors
-    /// [`CredentialError`] when the file is exposed, unreadable or invalid, or, in
-    /// [`ReadMode::Interactive`], when the OS store fails.
+    /// [`CredentialError`] when the file is exposed, unreadable or invalid, or when the OS store
+    /// fails.
     pub fn token(
         &self,
         key: &CredentialKey,
@@ -236,18 +246,15 @@ impl Credentials {
             });
         }
         let read = match mode {
-            ReadMode::Interactive => self.store.read(key).map_err(CredentialError::Store)?,
-            ReadMode::Hook => match read_within(self.store.clone(), key.clone(), self.deadline) {
-                Some(Ok(token)) => token,
-                Some(Err(reason)) => {
-                    tracing::debug!(reason = %reason, "the credential store refused a read");
-                    return Ok(TokenLookup::StoreUnavailable);
-                }
-                None => return Ok(TokenLookup::StoreUnavailable),
-            },
+            ReadMode::Interactive => Some(self.store.read(key)),
+            ReadMode::Hook => read_within(self.store.clone(), key.clone(), self.deadline),
         };
+        let Some(read) = read else {
+            return Ok(TokenLookup::StoreUnavailable);
+        };
+        let token = read.map_err(CredentialError::Store)?;
         Ok(
-            read.map_or(TokenLookup::Missing, |token| TokenLookup::Found {
+            token.map_or(TokenLookup::Missing, |token| TokenLookup::Found {
                 token,
                 source: TokenSource::Keychain,
             }),
@@ -296,13 +303,37 @@ impl Credentials {
         })
     }
 
+    /// Takes the key's token out of the credentials file, and out of the OS credential store when the
+    /// file says it is there; nothing when none is stored.
+    ///
+    /// # Errors
+    /// [`CredentialError`].
+    pub fn forget(&self, key: &CredentialKey) -> Result<(), CredentialError> {
+        let mut document = self.load()?;
+        let Some(at) = document
+            .credentials
+            .iter()
+            .position(|entry| entry.key() == *key)
+        else {
+            return Ok(());
+        };
+        if document.credentials.remove(at).keychain {
+            self.store.remove(key).map_err(CredentialError::Store)?;
+        }
+        self.replace(&document)
+    }
+
     fn save(&self, entry: Entry) -> Result<(), CredentialError> {
         let mut document = self.load()?;
         let key = entry.key();
         document.credentials.retain(|known| known.key() != key);
         document.credentials.push(entry);
         document.credentials.sort_by_key(Entry::key);
-        let text = toml::to_string(&document).map_err(|error| CredentialError::Invalid {
+        self.replace(&document)
+    }
+
+    fn replace(&self, document: &Document) -> Result<(), CredentialError> {
+        let text = toml::to_string(document).map_err(|error| CredentialError::Invalid {
             path: self.path.clone(),
             reason: error.to_string(),
         })?;
@@ -373,6 +404,11 @@ impl SecretStore for WithOlderService {
     fn write(&self, key: &CredentialKey, token: &Token) -> Result<(), String> {
         self.current.write(key, token)
     }
+
+    fn remove(&self, key: &CredentialKey) -> Result<(), String> {
+        self.current.remove(key)?;
+        self.older.remove(key)
+    }
 }
 
 /// The operating system's credential store under [`KEYCHAIN_SERVICE`], read under
@@ -382,71 +418,6 @@ pub fn os_credential_store() -> Arc<dyn SecretStore> {
         Arc::new(OsKeychain::new(KEYCHAIN_SERVICE)),
         Arc::new(OsKeychain::new(OLDER_KEYCHAIN_SERVICE)),
     ))
-}
-
-/// The operating system's credential store, under one service name: the macOS Keychain, the
-/// Windows Credential Manager, the Secret Service on Linux.
-#[derive(Debug)]
-pub struct OsKeychain {
-    service: &'static str,
-}
-
-impl OsKeychain {
-    /// The store's entries filed under `service`.
-    pub fn new(service: &'static str) -> Self {
-        Self { service }
-    }
-
-    fn entry(&self, key: &CredentialKey) -> Result<keyring_core::Entry, String> {
-        let store = native_store()?;
-        store
-            .build(self.service, &key.account(), None)
-            .map_err(|error| error.to_string())
-    }
-}
-
-impl SecretStore for OsKeychain {
-    fn read(&self, key: &CredentialKey) -> Result<Option<Token>, String> {
-        match self.entry(key)?.get_password() {
-            Ok(text) => Token::parse(&text)
-                .map(Some)
-                .map_err(|error| error.to_string()),
-            Err(keyring_core::Error::NoEntry) => Ok(None),
-            Err(error) => Err(error.to_string()),
-        }
-    }
-
-    fn write(&self, key: &CredentialKey, token: &Token) -> Result<(), String> {
-        self.entry(key)?
-            .set_password(token.expose())
-            .map_err(|error| error.to_string())
-    }
-}
-
-#[cfg(target_os = "macos")]
-fn native_store() -> Result<Arc<keyring_core::CredentialStore>, String> {
-    apple_native_keyring_store::keychain::Store::new()
-        .map(|store| store as Arc<keyring_core::CredentialStore>)
-        .map_err(|error| error.to_string())
-}
-
-#[cfg(windows)]
-fn native_store() -> Result<Arc<keyring_core::CredentialStore>, String> {
-    windows_native_keyring_store::Store::new()
-        .map(|store| store as Arc<keyring_core::CredentialStore>)
-        .map_err(|error| error.to_string())
-}
-
-#[cfg(target_os = "linux")]
-fn native_store() -> Result<Arc<keyring_core::CredentialStore>, String> {
-    dbus_secret_service_keyring_store::Store::new()
-        .map(|store| store as Arc<keyring_core::CredentialStore>)
-        .map_err(|error| error.to_string())
-}
-
-#[cfg(not(any(target_os = "macos", windows, target_os = "linux")))]
-fn native_store() -> Result<Arc<keyring_core::CredentialStore>, String> {
-    Err("this operating system has no credential store yw can use".to_owned())
 }
 
 #[cfg(test)]
@@ -482,6 +453,11 @@ mod tests {
                 .lock()
                 .unwrap()
                 .insert(key.account(), token.clone());
+            Ok(())
+        }
+
+        fn remove(&self, key: &CredentialKey) -> Result<(), String> {
+            self.tokens.lock().unwrap().remove(&key.account());
             Ok(())
         }
     }
@@ -667,6 +643,32 @@ mod tests {
     }
 
     #[test]
+    fn a_forgotten_login_is_gone_wherever_it_was_kept_and_the_others_stay() {
+        let dir = tempfile::tempdir().unwrap();
+        let acme = key("https://yw.example.com", "acme");
+        let globex = key("https://yw.example.com", "globex");
+        let current = holding(&acme, None);
+        let older = holding(&acme, Some("yw_older"));
+        let creds = over_both(dir.path(), &acme, current.clone(), older.clone());
+        creds.save_in_store(&acme, &token("yw_fresh")).unwrap();
+        creds.save_in_file(&globex, &token("yw_globex")).unwrap();
+
+        creds.forget(&acme).unwrap();
+        assert_eq!(
+            creds.token(&acme, ReadMode::Interactive).unwrap(),
+            TokenLookup::Missing
+        );
+        for store in [current, older] {
+            assert!(store.tokens.lock().unwrap().is_empty());
+        }
+        assert_eq!(creds.sole_key().unwrap(), Some(globex.clone()));
+
+        creds.forget(&acme).unwrap();
+        creds.forget(&globex).unwrap();
+        assert_eq!(creds.sole_key().unwrap(), None);
+    }
+
+    #[test]
     fn a_failing_new_service_is_the_answer_and_the_older_one_is_not_asked() {
         let acme = key("https://yw.example.com", "acme");
         let dir = tempfile::tempdir().unwrap();
@@ -676,14 +678,12 @@ mod tests {
         });
         let older = holding(&acme, Some("yw_older"));
         let creds = over_both(dir.path(), &acme, current, older.clone());
-        assert!(matches!(
-            creds.token(&acme, ReadMode::Interactive),
-            Err(CredentialError::Store(_))
-        ));
-        assert_eq!(
-            creds.token(&acme, ReadMode::Hook).unwrap(),
-            TokenLookup::StoreUnavailable
-        );
+        for mode in [ReadMode::Interactive, ReadMode::Hook] {
+            assert!(matches!(
+                creds.token(&acme, mode),
+                Err(CredentialError::Store(_))
+            ));
+        }
         assert_eq!(*older.reads.lock().unwrap(), 0);
     }
 

@@ -239,8 +239,12 @@ async fn an_unpublished_item_a_member_claims_gets_its_issue_under_their_token_an
     assert_eq!(intent.state, ActionState::Done);
     assert_eq!(intent.author, Some(board.bob.actor.member));
     assert_eq!(
-        intent.login.as_ref().map(|login| login.as_str()),
-        Some("bob-gh"),
+        intent
+            .logins
+            .iter()
+            .map(|login| login.as_str())
+            .collect::<Vec<_>>(),
+        ["bob-gh"],
         "the intent names the login the call ran under"
     );
     assert_eq!(intent.result.as_deref(), Some("gh:acme/widgets#1"));
@@ -758,7 +762,7 @@ async fn a_scripted_creation_files_its_issue_through_the_outbox() {
     let actions = board.actions(item).await;
     assert_eq!(actions.len(), 1, "{actions:?}");
     assert_eq!(actions[0].state, ActionState::Queued);
-    assert_eq!(actions[0].login, None);
+    assert!(actions[0].logins.is_empty());
 }
 
 #[tokio::test]

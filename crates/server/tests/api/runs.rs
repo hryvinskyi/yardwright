@@ -127,6 +127,15 @@ async fn a_report_that_breaks_a_rule_is_refused_naming_the_field() {
             ),
             "sessions",
         ),
+        (
+            RUN,
+            with(
+                "began",
+                json!({"from": {"pull": {"pr": "#12", "way": "beside"}}}),
+            ),
+            "began",
+        ),
+        (RUN, with("drift", json!({"head": "main"})), "drift"),
     ] {
         let answer = world.put(&alice, path, body).await;
         assert_error(&answer, StatusCode::UNPROCESSABLE_ENTITY, "invalid_request");
@@ -218,7 +227,7 @@ async fn steps_are_taken_once_and_in_order_and_read_as_the_machine_told_them() {
 }
 
 #[tokio::test]
-async fn a_helpers_steps_are_read_apart_and_every_page_names_the_helpers() {
+async fn the_steps_of_a_helper_or_a_session_are_read_apart_and_every_page_names_the_helpers() {
     let world = World::new().await;
     let alice = world.project("acme", "alice").await;
     let item = world.item(&alice, None, "Round the bill").await;
@@ -264,6 +273,31 @@ async fn a_helpers_steps_are_read_apart_and_every_page_names_the_helpers() {
     });
     assert_eq!(page.body["helpers"], json!([told]), "{}", page.body);
     assert_eq!(page.body["more"], false);
+
+    let mut second = [
+        step(
+            5,
+            json!({
+                "kind": "helper_started", "helper": "toolu_2", "call": null, "role": "Explore",
+                "title": "Find the tests", "task": {"start": "Find them"},
+            }),
+        ),
+        said(6, "Rounded it"),
+    ];
+    for step in &mut second {
+        step["session"] = json!(2);
+    }
+    world.post(&alice, &path, json!({ "steps": second })).await;
+    let of_the_second = "/ui/api/runs/r-0123456789ab/steps?session=2";
+    let page = browser
+        .script(&world, Method::GET, of_the_second, None)
+        .await;
+    assert_eq!(page.body["steps"], json!(second));
+    let told = json!({
+        "helper": "toolu_2", "role": "Explore", "title": "Find the tests", "end": null,
+    });
+    assert_eq!(page.body["helpers"], json!([told]), "{}", page.body);
+    assert_eq!(read(&world, &browser, "?session=3").await, (ok, vec![]));
 }
 
 #[tokio::test]
@@ -276,6 +310,7 @@ async fn a_page_nobody_can_name_is_refused_naming_the_field() {
         (format!("after={too_high}"), "after"),
         (format!("before={too_high}"), "before"),
         ("after=1&before=3".to_owned(), "after"),
+        ("session=101".to_owned(), "session"),
     ] {
         let path = format!("/ui/api/runs/r-0123456789ab/steps?{query}");
         let answer = browser.script(&world, Method::GET, &path, None).await;

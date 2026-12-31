@@ -23,9 +23,15 @@ toml = "1.1.8"
 toml_edit = "0.25.21"
 tracing = "0.1.44"
 unicode-normalization = "0.1.26"
+yw-candidate = { path = "../candidate" }
+yw-comparison = { path = "../comparison" }
+yw-discovery = { path = "../discovery" }
 yw-domain = { path = "../domain" }
+yw-extension = { path = "../extension" }
+yw-extension-host = { path = "../extension-host" }
 yw-run = { path = "../run" }
 yw-settings-text = { path = "../settings-text" }
+yw-supervise = { path = "../supervise" }
 
 [target."cfg(unix)".dev-dependencies]
 tempfile = "3.27.0"

@@ -110,7 +110,7 @@ impl Sender<'_> {
             manifest: snapshot.manifest().clone(),
         };
         let client = &self.team.connection.client;
-        let begun = patiently(|| client.begin_publication(repository, &new));
+        let begun = patiently(|| client.begin_code_publication(repository, &new));
         let publication = match self.team.answer(begun) {
             Ok(publication) => publication,
             Err(error) if is_moved(&error) => return Ok(Attempt::Moved),

@@ -9,6 +9,7 @@
 
 import { ROLES } from './machine-roles.js';
 import { UNKNOWN_PROGRAM } from './machine-setup.js';
+import { tr } from './translate.js';
 
 /** @typedef {import('./machine-setup.js').SetAgent} SetAgent */
 /** @typedef {import('./machine-setup.js').AgentRest} AgentRest */
@@ -274,7 +275,7 @@ export function stopOf({ standing: { setup }, typed: raw }) {
   const lost = changed.find(({ agent, set }) => agent?.program === UNKNOWN_PROGRAM && !isAlike(agent, set));
   return lost === undefined
     ? null
-    : { place: `${lost.place}.program`, why: 'Choose the program: yw does not know the one that the file names, so it cannot be told anything new.' };
+    : { place: `${lost.place}.program`, why: tr('Choose the program: yw does not know the one that the file names, so it cannot be told anything new.') };
 }
 
 /** The place in the form of a field of the request that was made of it. @param {Typed} typed @param {string} field @returns {string} */

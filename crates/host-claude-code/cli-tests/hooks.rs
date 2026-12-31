@@ -1106,7 +1106,12 @@ fn upkeep_does_not_write_free_a_worktree_an_agent_left_until_its_silence_ran_out
     assert_eq!(created.status.code(), Some(0), "{}", text(&created.stderr));
     let worktree = setup.pool_worktree("worktree1");
     agent_works(&setup, &worktree, "a");
-    agent_stops(&setup, &worktree, "a");
+    // A hook gives the server two seconds, and a hold that it could not end in them stays.
+    let left = (0..5).any(|_| {
+        agent_stops(&setup, &worktree, "a");
+        held(&setup, &widgets, "worktree1").is_null()
+    });
+    assert!(left, "the hold ends with the agent");
     let free_since = setup.worktree_state("bob", "worktree1", "free-since");
 
     let upkeep = || -> Value {

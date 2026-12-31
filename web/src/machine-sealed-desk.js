@@ -1,19 +1,10 @@
 // @ts-check
-/**
- * Where a person reads and changes what a machine shows to whoever has the code of its terminal, so the
- * person types that first. The code goes to nobody: everything asked of the machine is sealed with it. Once
- * it opened something it is kept while the page is; one that opened nothing goes with the form.
- */
+/** Where a person reads and changes what a machine shows to whoever has the code of its terminal. */
 
-import { NO_CODE } from './machine-codes.js';
 import { formDesk } from './machine-form-desk.js';
-import { askSealed } from './machine-sealed.js';
+import { askingWithCode } from './machine-with-code.js';
 
-/**
- * Why there is nothing to show, whatever was asked for: the browser seals nothing on this page; the person
- * typed no code yet; or the machine opened nothing, or was understood in no way.
- * @typedef {'insecure' | 'no_code' | import('./machine-sealed.js').Unread['why']} Locked
- */
+/** @typedef {import('./machine-with-code.js').Locked} Locked */
 
 /** Runs that are in the way of a change, each with why. @typedef {{ is: 'runs_at_work', runs: readonly { run: string, why: string }[] }} RunsInTheWay */
 
@@ -42,27 +33,19 @@ const ALIKE = Object.freeze({
 /**
  * What a page gives every sealed form.
  * @template H
- * @typedef {object} SealedDeskDeps
- * @property {import('./kanban-gateway.js').KanbanGateway['send']} send
- * @property {import('./kanban-gateway.js').KanbanGateway['sealed']} sealed
- * @property {ReturnType<typeof import('./machine-seal.js').sealing> | null} sealing `null` where the browser seals nothing
- * @property {import('./machine-codes.js').MachineCodes} codes
- * @property {import('./coalesce.js').Timer<H>} timer
- * @property {() => string} newKey a name nobody else gives to a change
- * @property {() => void} onChange
- * @property {() => void} onSaved
- * @property {() => void} onSignedOut
+ * @typedef {import('./machine-with-code.js').CodeDeps<H> & {
+ *   newKey: () => string,
+ *   onSaved: () => void,
+ *   onSignedOut: () => void,
+ * }} SealedDeskDeps `newKey` makes a name nobody else gives to a change
  */
 
 /**
  * What the elements of a sealed form ask of its desk.
- * @typedef {object} SealedActs
- * @property {(listener: string) => Pick<import('./machine-codes.js').Code, 'typed' | 'refused'>} code
- * @property {(listener: string, typed: string) => void} typeCode
- * @property {(listener: string) => Promise<void>} again
- * @property {(listener: string) => Promise<void>} save
- * @property {(listener: string) => Promise<void>} saveAnyway
- * @property {(listener: string) => void} close
+ * @typedef {import('./machine-with-code.js').CodeActs & {
+ *   save: (listener: string) => Promise<void>,
+ *   saveAnyway: (listener: string) => Promise<void>,
+ * }} SealedActs
  */
 
 /**
@@ -81,38 +64,7 @@ const ALIKE = Object.freeze({
  *   form does
  */
 export function sealedDesk({ about, parse, rules, onStanding = () => {}, send, sealed, sealing, codes, timer, onChange, ...kept }) {
-  /** Takes what the person typed for a code; whether it is one. @param {string} listener */
-  const enter = (listener) => {
-    const signs = sealing?.codeOf(codes.of(listener).typed.trim()) ?? null;
-    codes.set(listener, { signs, refused: signs === null ? { why: 'no_code' } : null });
-    if (signs === null) {
-      onChange();
-    }
-    return signs !== null;
-  };
-
-  /** Keeps what an answer tells of the code it was asked with. @param {string} listener @param {C | Locked | null} why why the machine showed nothing */
-  const learn = (listener, why) => {
-    if (why === 'not_opened') {
-      codes.set(listener, codes.of(listener).opens ? { ...NO_CODE, refused: { why: 'restarted' } } : { refused: { why: 'not_opened' } });
-    } else if (why !== 'commands' && why !== 'no_code') {
-      codes.set(listener, { opens: true });
-    }
-  };
-
-  /**
-   * Asks a machine with its code, and judges that code by nothing.
-   * @param {string} listener
-   * @param {Readonly<Record<string, unknown>>} wants
-   * @param {AbortSignal} signal
-   * @returns {Promise<import('./machine-ask.js').Heard<import('./machine-form-desk.js').Answer<S, C | Locked, R>>>}
-   */
-  const ask = async (listener, wants, signal) => {
-    const { signs } = codes.of(listener);
-    return sealing === null || signs === null
-      ? { kind: 'answered', answer: { kind: 'closed', why: 'no_code' } }
-      : askSealed({ send, sealed, timer, open: () => sealing.open(signs, listener), parse }, listener, { about, ...wants }, signal);
-  };
+  const { stopOf, enter, learn, leave, ask, code, typeCode } = askingWithCode({ about, parse, send, sealed, sealing, codes, timer, onChange });
 
   /** @param {{ is: 'changed', standing: S } | R} refusal @returns {refusal is { is: 'changed', standing: S }} */
   const isMoved = (refusal) => refusal.is === 'changed';
@@ -148,20 +100,12 @@ export function sealedDesk({ about, parse, rules, onStanding = () => {}, send, s
     /** How what a machine shows stands, for whoever does not wait at its form. @param {string} listener @param {AbortSignal} signal */
     look: (listener, signal) => ask(listener, { want: 'read' }, signal),
 
-    /** The code of a machine as it is typed, and why it opened nothing. @type {SealedActs['code']} */
-    code: (listener) => {
-      const { typed, refused } = codes.of(listener);
-      return { typed, refused };
-    },
+    code,
 
-    /** @type {SealedActs['typeCode']} */
-    typeCode(listener, typed) {
-      codes.set(listener, { typed });
-      onChange();
-    },
+    typeCode,
 
     /** Opens the form of a machine, or what the person has to do first. @param {import('./kanban-control.js').Machine} machine */
-    open: (machine) => desk.open(machine, sealing === null ? 'insecure' : codes.of(machine.listener).opens ? null : 'no_code'),
+    open: (machine) => desk.open(machine, stopOf(machine.listener)),
 
     /** Asks a machine with the code that is typed. @type {SealedActs['again']} */
     async again(listener) {
@@ -173,9 +117,7 @@ export function sealedDesk({ about, parse, rules, onStanding = () => {}, send, s
 
     /** @type {SealedActs['close']} */
     close(listener) {
-      if (!codes.of(listener).opens) {
-        codes.forget(listener);
-      }
+      leave(listener);
       desk.close(listener);
     },
 

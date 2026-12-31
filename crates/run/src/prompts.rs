@@ -1,5 +1,4 @@
-//! What the agents of a run are told: the parts that several prompts share, and the prompt of the
-//! implementer.
+//! What the agents of a run are told: the parts that several prompts share.
 
 use std::fmt::Write as _;
 use std::path::PathBuf;
@@ -11,19 +10,22 @@ use yw_domain::run::words::SaidToRun;
 
 use crate::outcome::{Checks, Review};
 use crate::pipeline::Expect;
-use crate::run::{Bringing, Exchange, StepAnswer, Verdict};
-use crate::state::Assignment;
+use crate::run::{Bringing, Exchange, FilesSince, StepAnswer, Verdict};
 
+mod already_there;
 mod answering;
 mod handing_over;
+mod implementing;
 mod pictures;
 mod reviewing;
 mod word_pictures;
 
+pub use already_there::{PullBrief, WorkThere};
 pub use answering::after_a_cut_in_words;
 pub use handing_over::{HandingOver, LastAccount};
+pub use implementing::{after_a_cut, implementer_prompt};
 pub use pictures::{PicturesAtHand, ViewAtHand};
-pub use reviewing::{AskedFor, reviewer_prompt};
+pub use reviewing::{AskedFor, Requested, requested_review_prompt, reviewer_prompt};
 pub use word_pictures::WordPicturesAtHand;
 use word_pictures::{BEFORE_THE_WORK, words_with_pictures};
 
@@ -164,22 +166,6 @@ impl Template<'_> {
     }
 }
 
-/// How a round that mends the work ends. The session can have begun before the closing answer had all
-/// of its fields, so those it may not know are explained again.
-fn closing_again() -> String {
-    format!(
-        "\nEnd with the closing answer as before. Two of its fields may be new to you: {}. Like \
-         `summary` and `assumptions`, both tell the whole change as it is now and say nothing of this \
-         round; `reply` says what you did about each point above.",
-        story_fields()
-    )
-}
-
-/// What the closing answer of a later step is of: the pull request is told by the last answer alone.
-const OF_THE_WHOLE_CHANGE: &str = "In the closing answer `title`, `changes`, `summary`, \
-`assumptions` and `why` are of the whole change, the steps before this one included, and not of this \
-step alone. Where you were given a template for `summary`, it still follows that.";
-
 /// The instructions of the step a run is in, and how its work is told by them. In a run whose work is
 /// the whole of the item there are none, and nothing is said of a step.
 struct StepOfWork<'a>(Option<&'a str>);
@@ -212,32 +198,6 @@ impl StepOfWork<'_> {
             None => "",
         }
     }
-}
-
-/// What a command that did not end as it had to asks of the agent. One that had to fail shows by
-/// passing that the work does not do yet what it is for.
-const fn failed_checks(expect: Expect) -> &'static str {
-    match expect {
-        Expect::Pass => {
-            "The project's checks failed on your work. Fix the work so that they pass; do not \
-             change a check to make it pass. The end of what each failed check printed:\n"
-        }
-        Expect::Fail => {
-            "The commands below had to fail on your work, as a new test does before the work it is \
-             for, and they passed. So your work does not show yet what this step is about. Change it \
-             until each of them fails for that reason; do not change a command, and break nothing \
-             else, to make one fail. The end of what each of them printed:\n"
-        }
-    }
-}
-
-/// What an implementer whose last turn ended before its answer is told, in the same session: `prompt`
-/// is what it was asked then.
-pub fn after_a_cut(prompt: &str) -> String {
-    format!(
-        "Your last turn broke off before its closing answer. What you changed is still in the files. \
-         Look at it, and go on where you stopped. This is what you were asked:\n\n{prompt}"
-    )
 }
 
 /// What the agent that is told this asked itself, and what the person who runs the work answered.
@@ -281,58 +241,8 @@ fn words_block(said: &[SaidToRun], pictures: Option<&WordPicturesAtHand>) -> Str
     )
 }
 
-/// What comes into the branch and the files that conflict with it, those with marks apart from those
-/// that git could put none into: an untouched file shows nobody that it was thought of.
-fn conflicts_block(bringing: &Bringing) -> String {
-    let (changed, brought) = if bringing.is_of_base() {
-        ("The base of your work changed meanwhile", "the base")
-    } else {
-        (
-            "The branch of your pull request got commits that your work here lacks",
-            "the pull request",
-        )
-    };
-    let mut block = format!(
-        "{changed}, and git could not bring the two together by itself. The merge is under way in \
-         this repository. Settle each conflict so that both what your work does and what {brought} \
-         got still hold.\n"
-    );
-    let (marked, unmarked): (Vec<_>, Vec<_>) = bringing
-        .conflicts
-        .iter()
-        .partition(|conflict| conflict.left_as.is_none());
-    for (files, says) in [
-        (
-            marked,
-            format!(
-                "These files have conflict marks. The part after `<<<<<<<` is your work and the part \
-                 before `>>>>>>>` is what {brought} got; leave no mark:"
-            ),
-        ),
-        (
-            unmarked,
-            "These files have no marks, because one side removed or replaced them. Decide for each \
-             whether it stays and as what, and say it in `reply`, naming the file by its path as it \
-             stands here:"
-                .to_owned(),
-        ),
-    ] {
-        if !files.is_empty() {
-            let _ = writeln!(block, "\n{says}\n");
-            for conflict in files {
-                let _ = writeln!(block, "- `{}`", conflict.file);
-            }
-        }
-    }
-    block.push_str(
-        "\nChange other files only where the two need it. Do not end the merge and do not commit: yw \
-         does.\n",
-    );
-    block
-}
-
 /// What an agent that works is told of the commands it may run, and of all that yw does itself.
-fn rules_of_work(commands: &[String], unreviewed: bool) -> String {
+fn rules_of_work(commands: &[String], given: &Given<'_>) -> String {
     let mut rules = String::new();
     if !commands.is_empty() {
         rules.push_str("You may run these commands, with any arguments:\n\n");
@@ -341,7 +251,7 @@ fn rules_of_work(commands: &[String], unreviewed: bool) -> String {
         }
         rules.push('\n');
     }
-    let review = if unreviewed {
+    let review = if given.unreviewed {
         ""
     } else {
         "has another agent review it, "
@@ -351,11 +261,18 @@ fn rules_of_work(commands: &[String], unreviewed: bool) -> String {
         "Do not commit and do not push: yw commits your work, runs the project's checks on it, \
          {review}and opens the pull request.",
     );
+    if !given.beyond_reach.is_empty() {
+        let _ = write!(
+            rules,
+            " You cannot run these checks from here; yw makes them itself: {}.",
+            given.beyond_reach.join(", ")
+        );
+    }
     rules
 }
 
 /// What a run has for its implementer beside the item.
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Default)]
 pub struct Given<'a> {
     /// What the step of the pipeline asks for.
     pub instructions: Option<&'a str>,
@@ -365,6 +282,8 @@ pub struct Given<'a> {
     pub answers: &'a [StepAnswer],
     /// Whether no other agent reviews the work before it is published.
     pub unreviewed: bool,
+    /// The names of the checks that the agent has no command for.
+    pub beyond_reach: &'a [String],
     /// What the checks said of the work.
     pub checks: Option<&'a Checks>,
     /// How the commands of those checks had to end.
@@ -380,6 +299,11 @@ pub struct Given<'a> {
     /// What the work before this is to an agent that heard nothing of it; `None` in a session that
     /// was told already.
     pub handing_over: Option<HandingOver<'a>>,
+    /// What the files are to the turn that the run went back to; `None` when no agent goes on from a
+    /// return.
+    pub went_back: Option<FilesSince>,
+    /// The work that the branch held before that of the run; `None` where the run began from the base.
+    pub work_there: Option<WorkThere<'a>>,
     /// What comes into the branch, with the files that conflict with it.
     pub bringing: Option<&'a Bringing>,
     /// The template for the text of the pull request, where one is to be filled.
@@ -397,177 +321,4 @@ fn asked_and_answered(exchange: &Exchange, given: &Given<'_>) -> String {
         Some(_) => handing_over::asked_before(exchange),
         None => exchange_block(exchange),
     }
-}
-
-/// What `assignment` asks for, without how the turn ends.
-fn asks(assignment: Assignment, step: &StepOfWork<'_>, given: &Given<'_>) -> String {
-    let exchange = given
-        .exchange
-        .map(|exchange| asked_and_answered(exchange, given));
-    match assignment {
-        Assignment::Item => format!(
-            "{}Change the files of this repository so that {} is done.",
-            step.after("Do now what this step of the work asks for, and no more of the item:"),
-            step.work()
-        ),
-        Assignment::NextStep => format!(
-            "The step before this one is done. {}",
-            step.after("Do now what the next one asks for, and no more of the item:")
-        ),
-        Assignment::FailedChecks | Assignment::RefusedOnForge => {
-            let mut asks = step.again();
-            asks.push_str(if assignment == Assignment::FailedChecks {
-                failed_checks(given.expect)
-            } else {
-                "Your work is on a pull request, and checks there refuse it, though the same work \
-                 passed the checks here. Fix the work so that they pass; do not change a check to \
-                 make it pass. Where the cause is not in your work, leave the files as they are \
-                 and say so in `reply`. The end of what each refusing check printed:\n"
-            });
-            for check in given.checks.into_iter().flat_map(Checks::all) {
-                if !check.passed {
-                    let _ = write!(
-                        asks,
-                        "\n## {}\n\n{}\n",
-                        check.name,
-                        fenced(&check.output, "")
-                    );
-                }
-            }
-            asks
-        }
-        Assignment::Findings => {
-            let mut asks = step.again();
-            asks.push_str(
-                "A reviewer who did not write your work asks for changes. Fix what each finding \
-                 names. Where a finding is wrong, leave the code and say why in `reply`.\n\n",
-            );
-            for finding in given.review.into_iter().flat_map(Review::findings) {
-                let _ = writeln!(asks, "- {finding}");
-            }
-            asks
-        }
-        Assignment::Answers => format!(
-            "{}{}\n\nGo on with {} as they answered.{}",
-            step.again(),
-            exchange.unwrap_or_default(),
-            step.work(),
-            step.beside_words(),
-        ),
-        // Work on the words may have been cut short when the agent had its answer to go on from.
-        Assignment::Words => format!(
-            "{}{}{}\nChange the work as they say. Where they only ask, answer in `reply` and leave \
-             the files as they are.{}\n",
-            step.again(),
-            exchange
-                .map(|told| format!("{told}\n\n"))
-                .unwrap_or_default(),
-            words_block(given.said, given.word_pictures),
-            step.beside_words(),
-        ),
-        // Only an answer in words is changed as the person who read it asks.
-        Assignment::Changes => step.again(),
-        Assignment::Conflicts => format!(
-            "{}{}",
-            exchange
-                .map(|told| format!("{told}\n\n"))
-                .unwrap_or_default(),
-            given.bringing.map(conflicts_block).unwrap_or_default(),
-        ),
-    }
-}
-
-/// What the implementer is told in the session that heard of the item, or hears of it now.
-fn in_its_session(
-    item: &ItemBrief<'_>,
-    assignment: Assignment,
-    commands: &[String],
-    given: &Given<'_>,
-    step: &StepOfWork<'_>,
-) -> String {
-    let asks = asks(assignment, step, given);
-    match assignment {
-        Assignment::Item => {
-            let mut prompt = format!(
-                "{}\n\n{}{asks}{}{}\n\n{}",
-                item_block(item, ITEM_IS_DATA),
-                agreed_block(given.answers),
-                if commands.is_empty() { "\n" } else { " " },
-                rules_of_work(commands, given.unreviewed),
-                closing(),
-            );
-            if let Some(template) = given.template {
-                let _ = write!(prompt, "\n\n{}", template.block());
-            }
-            prompt
-        }
-        Assignment::NextStep => format!("{asks}{}\n\n{OF_THE_WHOLE_CHANGE}", closing()),
-        Assignment::Answers => format!("{asks}\n\n{}", closing()),
-        Assignment::FailedChecks
-        | Assignment::RefusedOnForge
-        | Assignment::Findings
-        | Assignment::Words
-        | Assignment::Changes
-        | Assignment::Conflicts => format!("{asks}{}", closing_again()),
-    }
-}
-
-/// What the implementer is told for `assignment`: the item at first, then what failed in the
-/// checks, what the review found, the answer to its questions, what the person who runs the work
-/// says or what conflicts with it, in the same session. What they said meanwhile goes with any of
-/// these. The instructions of a step stand in place of the whole item, and again with all work of the
-/// step but conflicts, which are of the whole change; what a person says comes after them and counts
-/// for more. `commands` are the commands it may run. The views it can name and the pictures it is given
-/// come after its work, whichever that is. In a step that only answers it is told to change nothing,
-/// and of no command, no template and no view.
-///
-/// In a session that was told nothing, any assignment comes with all that the first one does, and with
-/// the work before it, which is handed over. The first work with nothing before it is as ever.
-pub fn implementer_prompt(
-    item: &ItemBrief<'_>,
-    assignment: Assignment,
-    commands: &[String],
-    given: Given<'_>,
-) -> String {
-    let handing_over = given
-        .handing_over
-        .filter(|before| assignment != Assignment::Item || before.tells_something(&given));
-    let given = Given {
-        handing_over,
-        ..given
-    };
-    if given.in_words {
-        return answering::prompt(item, assignment, given);
-    }
-    let step = StepOfWork(
-        given
-            .instructions
-            .filter(|_| assignment != Assignment::Conflicts),
-    );
-    let mut prompt = match &given.handing_over {
-        Some(before) => handing_over::prompt(
-            item,
-            assignment,
-            commands,
-            &given,
-            before,
-            &asks(assignment, &step, &given),
-        ),
-        None => in_its_session(item, assignment, commands, &given, &step),
-    };
-    if let Some(pictures) = given.pictures {
-        let _ = write!(prompt, "\n\n{}", pictures.for_the_implementer());
-    }
-    if !given.views.is_empty() {
-        let _ = write!(prompt, "\n\n{}", pictures::naming(given.views));
-    }
-    if assignment != Assignment::Words && !given.said.is_empty() {
-        let _ = write!(
-            prompt,
-            "\n\n{}\nDo the work above as they say.{}",
-            words_block(given.said, given.word_pictures),
-            step.beside_words()
-        );
-    }
-    prompt
 }

@@ -2,23 +2,26 @@
 
 use std::sync::Arc;
 
-use yw_domain::ids::MemberId;
+use time::OffsetDateTime;
+
+use yw_domain::ids::{MemberId, ProjectId};
 use yw_domain::integration::{CallKind, call_due, signals_integration};
 
 use crate::actor::Actor;
 use crate::dependencies::Dependencies;
 use crate::error::AppError;
-use crate::ports::{Clock, Store, TokenHasher, Tx};
+use crate::ports::{Clock, Store, StoreResult, TokenHasher, Tx};
 use crate::records::MemberRecord;
 use crate::token::{SecretToken, TokenHash};
 use crate::work::Work;
 
-/// Finds the member a token authenticates. A malformed, unknown or revoked token, and a token whose
-/// member is gone or was removed from the project, are all refused the same way. The calls that are
-/// an integration's sign of life — every call of an integration's token, and an admin's calls that
-/// only an integration's job makes — are recorded, at most one a minute, so the project can tell
-/// when its integrations fall silent without a write on every request of a worker that polls. A
-/// project that moved to another server records none, and its tokens authenticate all the same.
+/// Finds the member a token authenticates. A malformed, unknown or revoked token, a token whose
+/// member is gone or was removed from the project, and one of a project whose time ran out, are all
+/// refused the same way. The calls that are an integration's sign of life — every call of an
+/// integration's token, and an admin's calls that only an integration's job makes — are recorded,
+/// at most one a minute, so the project can tell when its integrations fall silent without a write
+/// on every request of a worker that polls. A project that takes no changes records none, and its
+/// tokens authenticate until its time runs out.
 pub struct Authenticate {
     store: Arc<dyn Store>,
     hasher: Arc<dyn TokenHasher>,
@@ -50,10 +53,10 @@ impl Authenticate {
     /// [`AppError::Unauthorized`] for every way the token can fail; [`AppError::Store`] when the
     /// store fails.
     pub async fn execute_for(&self, token: &str, call: CallKind) -> Result<Actor, AppError> {
+        let now = self.clock.now();
         let mut tx = self.store.begin().await?;
-        let actor = authenticate_in(&mut *tx, &*self.hasher, token).await?;
+        let actor = authenticate_in(&mut *tx, &*self.hasher, token, now).await?;
         if signals_integration(actor.role, call) {
-            let now = self.clock.now();
             let last = tx.last_call(actor.project, actor.member).await?;
             if call_due(last, now) {
                 let mut work = Work::adopt(tx, actor.project);
@@ -79,14 +82,49 @@ pub(crate) async fn is_in_use(
     }))
 }
 
+/// Refuses an actor whose token no longer authenticates them in a project that is there at `now`.
+pub(crate) async fn still_signed_in(
+    work: &mut Work,
+    actor: &Actor,
+    now: OffsetDateTime,
+) -> Result<(), AppError> {
+    if is_in_use(work, actor.member, &actor.token).await?
+        && is_there(&mut **work, actor.project, now).await?
+    {
+        Ok(())
+    } else {
+        Err(AppError::Unauthorized)
+    }
+}
+
+/// Whether whoever comes to the project at `now` finds it: once the time of one that is to be deleted
+/// ran out, it is as if it had never been, though its rows may go later.
+pub(crate) async fn is_there(
+    tx: &mut dyn Tx,
+    project: ProjectId,
+    now: OffsetDateTime,
+) -> StoreResult<bool> {
+    let project = tx.project(project).await?;
+    Ok(project.is_some_and(|project| project.ends.is_none_or(|ends| !ends.is_over(now))))
+}
+
 /// Authenticates a token inside an open transaction.
 pub(crate) async fn authenticate_in(
     tx: &mut dyn Tx,
     hasher: &dyn TokenHasher,
     token: &str,
+    now: OffsetDateTime,
 ) -> Result<Actor, AppError> {
     let token = SecretToken::parse(token).map_err(|_| AppError::Unauthorized)?;
-    let hash = hasher.hash(&token);
+    authenticate_hash_in(tx, hasher.hash(&token), now).await
+}
+
+/// Authenticates the token of this hash inside an open transaction.
+pub(crate) async fn authenticate_hash_in(
+    tx: &mut dyn Tx,
+    hash: TokenHash,
+    now: OffsetDateTime,
+) -> Result<Actor, AppError> {
     let found = tx
         .token_by_hash(&hash)
         .await?
@@ -97,6 +135,9 @@ pub(crate) async fn authenticate_in(
         .await?
         .filter(MemberRecord::is_present)
         .ok_or(AppError::Unauthorized)?;
+    if !is_there(tx, found.project, now).await? {
+        return Err(AppError::Unauthorized);
+    }
     Ok(Actor {
         project: found.project,
         member: member.id,

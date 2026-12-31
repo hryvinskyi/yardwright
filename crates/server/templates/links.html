@@ -1,4 +1,4 @@
-{% macro out(link, title, name) %}<a class="ext" href="{{ link.href }}" target="_blank" rel="noopener noreferrer" title="{{ title }} on {{ name }}" aria-label="{{ title }} on {{ name }}">↗</a>{% endmacro %}
+{% macro out(link, title, name) %}<a class="ext" href="{{ link.href }}" target="_blank" rel="noopener noreferrer" {% let words = crate::ui::links::titled_on(title, name) %}title="{{ words }}" aria-label="{{ words }}">↗</a>{% endmacro %}
 
 {% macro ticket(t) %}<span class="ref"><a href="{{ t.main.href }}" title="{{ t.title }}"{% if t.main.outside %} target="_blank" rel="noopener noreferrer"{% endif %}>{{ t.label }}</a>{% if let Some(o) = t.out %}{% call out(o, t.title, t.out_name) %}{% endcall %}{% endif %}</span>{% endmacro %}
 

@@ -68,6 +68,21 @@ pub struct CheckoutConfig {
     pub ignored: Vec<IgnoredTable>,
 }
 
+impl CheckoutConfig {
+    /// The text of a file that says so, without the tables that are ignored.
+    pub fn text(&self) -> String {
+        // None of the three can hold a character that such a text would have to escape.
+        let mut text = format!(
+            "server = \"{}\"\nproject = \"{}\"\n",
+            self.server, self.project
+        );
+        if let Some(repo) = &self.repo {
+            text.push_str(&format!("repo = \"{repo}\"\n"));
+        }
+        text
+    }
+}
+
 /// A table about a pool of worktrees found in a `.yw.toml`, where yw never reads one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum IgnoredTable {

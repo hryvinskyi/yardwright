@@ -28,6 +28,7 @@ const GROUP_OF = Object.freeze({
   state: null,
   said: 'messages',
   review: 'messages',
+  not_reviewed: 'messages',
   thought: 'messages',
   plan: 'messages',
   edit: 'files',
@@ -37,12 +38,13 @@ const GROUP_OF = Object.freeze({
   check: 'commands',
   asked: 'messages',
   told: 'messages',
+  went_back: null,
   cut: null,
   lost: null,
 });
 
 /** The kinds that divide the others, so they stay in sight whatever group is asked for. @type {ReadonlySet<What['kind']>} */
-const DIVIDERS = new Set(/** @type {const} */ (['state', 'cut', 'lost']));
+const DIVIDERS = new Set(/** @type {const} */ (['state', 'went_back', 'cut', 'lost']));
 
 /** @param {What} what @returns {Group | null} */
 const groupOf = (what) => (what.kind === 'call' ? GROUP_OF_TOOL[what.does] : GROUP_OF[what.kind]);
@@ -61,6 +63,7 @@ const WORDS = {
   state: () => [],
   said: ({ text }) => wordsOf(text),
   review: ({ review }) => review.findings.flatMap(({ path, line, text }) => [`${path}:${line}`, ...wordsOf(text)]),
+  not_reviewed: () => [],
   thought: ({ text }) => wordsOf(text),
   plan: ({ entries }) => entries.map(({ text }) => text),
   call: ({ tool, title, input, answer, edits }) => [tool, title, ...wordsOf(input), ...wordsOf(answer?.output), ...edits.flatMap(wordsOfEdit)],
@@ -71,6 +74,7 @@ const WORDS = {
   check: ({ name, output }) => [name, ...wordsOf(output)],
   asked: ({ text }) => wordsOf(text),
   told: ({ text }) => wordsOf(text),
+  went_back: ({ reply }) => wordsOf(reply),
   cut: () => [],
   lost: () => [],
 };

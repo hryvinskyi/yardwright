@@ -179,7 +179,7 @@ impl WorktreeRows for SqliteTx {
         let statement = sqlx::query(concat!(
             "SELECT DISTINCT project_id, member_id, machine, pool FROM worktree_holds \
              WHERE project_id NOT IN ",
-            moved_projects!(),
+            closed_projects!(),
             " ORDER BY project_id, member_id, machine, pool"
         ));
         self.all(statement)

@@ -1,7 +1,8 @@
 //! What a member asks of the machine of a run of theirs while they look at the run: what its programs
-//! printed, the trees in which its work can be looked at, and the names of the files it is in. The member
-//! asks in the browser (`/ui/api/runs/{run}/asks`) and reads the answer there, which the machine gives
-//! with `PUT /v1/runs/{run}/asks/{ask}` once a listening checkout on it was given the ask.
+//! printed, the trees in which its work can be looked at, the names of the files it is in, those that
+//! conflict with its base, and that the work it left is deleted. The member asks in the browser
+//! (`/ui/api/runs/{run}/asks`) and reads the answer there, which the machine gives with
+//! `PUT /v1/runs/{run}/asks/{ask}` once a listening checkout on it was given the ask.
 
 use axum::Json;
 use axum::extract::rejection::{JsonRejection, PathRejection};
@@ -11,6 +12,7 @@ use axum::response::Response;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use yw_domain::commit::CommitSha;
 use yw_domain::ids::RunAskId;
 use yw_domain::run::ask::{MachineAnswer, RunWant};
 use yw_domain::run::tree_files::SoughtName;
@@ -22,7 +24,8 @@ use crate::http::AppState;
 use crate::views::{Done, reply};
 
 /// What can be asked.
-const WANTS: &str = "it is 'outputs', 'trees', 'open_tree', 'close_tree' or 'files'";
+const WANTS: &str =
+    "it is 'outputs', 'trees', 'open_tree', 'close_tree', 'files', 'conflicts' or 'delete_work'";
 
 /// What names a part of an output.
 const WANTED: &str = "it has the 'number' of an output, from 1, and a 'place': 'end', or 'before' or 'after' a number of bytes from its beginning";
@@ -39,6 +42,12 @@ const TREES: &str = "they are the path of the run's 'own', if it has one, and th
 /// What the files of a run are.
 const FILES: &str = "it has the 'names' of 5000 files at most, 262144 bytes together, each a path inside the repository, and whether that is the 'whole' list";
 
+/// What conflicts between the branch of a run and its base.
+const CONFLICTS: &str = "its 'standing' is 'reckoning', 'none', 'in_files' with the 'files' as a run's files are told, 'unnamed', or 'unknown' with why";
+
+/// What became of the work of a run.
+const DELETION: &str = "its 'standing' is 'deleting', 'deleted', 'only_here' with the 'tip' of the branch, the first 'commits' and how many 'more', or 'kept' with why";
+
 /// The body of `POST /ui/api/runs/{run}/asks`.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -48,6 +57,8 @@ pub struct AskBody {
     part: Option<Value>,
     /// What the names of the files are to hold, for `files`.
     sought: Option<String>,
+    /// The commit whose loss the member agreed to, for `delete_work`.
+    loses: Option<String>,
 }
 
 impl AskBody {
@@ -57,13 +68,18 @@ impl AskBody {
         let sought = self.sought.as_deref();
         let sought = sought.map(|sought| parse("sought", sought, SoughtName::parse));
         let sought = sought.transpose()?;
-        let (has_part, has_sought) = (part.is_some(), sought.is_some());
+        let loses = self.loses.as_deref();
+        let loses = loses.map(|commit| parse("loses", commit, CommitSha::parse));
+        let loses = loses.transpose()?;
+        let (has_part, has_sought, has_loses) = (part.is_some(), sought.is_some(), loses.is_some());
         let want = parse_required("want", self.want.as_deref(), |want| match want {
             "outputs" => Ok(RunWant::Outputs { part }),
             "trees" => Ok(RunWant::Trees),
             "open_tree" => Ok(RunWant::OpenTree),
             "close_tree" => Ok(RunWant::CloseTree),
             "files" => Ok(RunWant::Files { sought }),
+            "conflicts" => Ok(RunWant::Conflicts),
+            "delete_work" => Ok(RunWant::DeleteWork { loses }),
             _ => Err(WANTS),
         })?;
         if has_part && !matches!(want, RunWant::Outputs { .. }) {
@@ -78,6 +94,12 @@ impl AskBody {
                 &"only an ask for 'files' has one",
             ));
         }
+        if has_loses && !matches!(want, RunWant::DeleteWork { .. }) {
+            return Err(ApiError::invalid_field(
+                "loses",
+                &"only an ask for 'delete_work' has one",
+            ));
+        }
         Ok(want)
     }
 }
@@ -89,13 +111,16 @@ struct Asked {
     ask: RunAskId,
 }
 
-/// The body of `PUT /v1/runs/{run}/asks/{ask}`: the outputs, the trees or the files.
+/// The body of `PUT /v1/runs/{run}/asks/{ask}`: the outputs, the trees, the files, what conflicts or
+/// what became of the work.
 #[derive(Deserialize)]
 pub struct AnswerBody {
     outputs: Option<Value>,
     part: Option<Value>,
     trees: Option<Value>,
     files: Option<Value>,
+    conflicts: Option<Value>,
+    deletion: Option<Value>,
 }
 
 impl AnswerBody {
@@ -107,6 +132,14 @@ impl AnswerBody {
         if let Some(files) = self.files {
             let files = shaped("files", files, FILES)?;
             return Ok(MachineAnswer::Files { files });
+        }
+        if let Some(conflicts) = self.conflicts {
+            let conflicts = shaped("conflicts", conflicts, CONFLICTS)?;
+            return Ok(MachineAnswer::Conflicts { conflicts });
+        }
+        if let Some(deletion) = self.deletion {
+            let deletion = shaped("deletion", deletion, DELETION)?;
+            return Ok(MachineAnswer::Deletion { deletion });
         }
         let part = self.part.map(|part| shaped("part", part, PART));
         Ok(MachineAnswer::Outputs {
@@ -128,7 +161,9 @@ struct Read {
 /// # Errors
 /// `invalid_request` for a key yw does not make and for what cannot be asked; `not_found` for a run
 /// nobody reported and for another member's; `nobody_listens` when no checkout listens on the run's
-/// machine; `files_unsupported` when none of those that do can name its files.
+/// machine; `files_unsupported` when none of those that do can name its files, and `starts_unsupported`
+/// when none can tell its conflicts or delete its work; `run_not_over` and `run_pull_open` for work that is
+/// still needed.
 pub async fn ask(
     State(state): State<AppState>,
     Authed(actor): Authed,

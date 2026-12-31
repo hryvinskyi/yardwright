@@ -100,6 +100,7 @@ impl Standing {
             | State::Reviewing
             | State::Publishing
             | State::Rechecking
+            | State::LookingOver
             | State::WaitingForCi(_) => {
                 if run.held_up().is_some() {
                     Self::HeldUp
@@ -139,8 +140,11 @@ pub(super) fn is_done(wanted: &Wanted, run: Option<&RunHere>) -> bool {
             Standing::Works | Standing::HeldUp | Standing::Unreadable => run.driven,
             Standing::Asks | Standing::Unasked | Standing::Waits | Standing::Over => true,
         },
-        // It waited for its person before as well, so that shows nothing of the base.
-        Wanted::BringInBase { .. } => match run.standing {
+        // It waited for its person before as well, so that shows nothing of what was asked for.
+        Wanted::BringInBase { .. }
+        | Wanted::Publish { .. }
+        | Wanted::Retarget { .. }
+        | Wanted::GoOnFrom { .. } => match run.standing {
             Standing::Works | Standing::HeldUp | Standing::Unreadable | Standing::Waits => {
                 run.driven
             }
@@ -171,7 +175,7 @@ pub(super) enum Step {
     /// Clear away what is written of an order the server no longer has.
     Forget(RunOrderId),
     /// Take the order and begin its process.
-    CarryOut(GivenRunOrder),
+    CarryOut(Box<GivenRunOrder>),
     /// Put the run's question on its item.
     Ask(RunKey),
     /// Have the run go on with its answer.
@@ -233,7 +237,7 @@ impl Here {
         let (stops, others): (Vec<_>, Vec<_>) = orders
             .into_iter()
             .partition(|order| matches!(order.work, RunOrderWork::Stop { .. }));
-        steps.extend(stops.into_iter().cloned().map(Step::CarryOut));
+        steps.extend(stops.into_iter().cloned().map(carry_out));
         // To ask takes a moment and no work, so a full machine does it too.
         steps.extend(self.unasked(given).map(Step::Ask));
 
@@ -251,10 +255,10 @@ impl Here {
             };
             // An order whose taking the server did not answer has its place already.
             if occupied.contains(&place) {
-                steps.push(Step::CarryOut(order.clone()));
+                steps.push(carry_out(order.clone()));
             } else if self.left(&occupied) > 0 {
                 occupied.insert(place);
-                steps.push(Step::CarryOut(order.clone()));
+                steps.push(carry_out(order.clone()));
             }
         }
         // One at a time and last: it may take a while, and what was asked does not wait for it.
@@ -353,7 +357,12 @@ impl Here {
         let driven = self.runs.iter().filter(|(_, here)| here.driven);
         let ordered = self.orders.values().filter(|here| {
             let begins = match here.wanted {
-                Wanted::Start { .. } | Wanted::Resume { .. } | Wanted::BringInBase { .. } => true,
+                Wanted::Start { .. }
+                | Wanted::Resume { .. }
+                | Wanted::BringInBase { .. }
+                | Wanted::Publish { .. }
+                | Wanted::Retarget { .. }
+                | Wanted::GoOnFrom { .. } => true,
                 Wanted::Stop { .. } => false,
             };
             begins && matches!(here.stage, Stage::Asking | Stage::Carried)
@@ -381,13 +390,20 @@ enum Place<'a> {
     Order(RunOrderId),
 }
 
+fn carry_out(order: GivenRunOrder) -> Step {
+    Step::CarryOut(Box::new(order))
+}
+
 /// The run an order names.
 fn about(order: &GivenRunOrder) -> Option<RunKey> {
     match &order.work {
         RunOrderWork::Start { run, .. } => run.clone(),
         RunOrderWork::Stop { run }
         | RunOrderWork::Resume { run }
-        | RunOrderWork::BringInBase { run } => Some(run.clone()),
+        | RunOrderWork::BringInBase { run }
+        | RunOrderWork::Publish { run }
+        | RunOrderWork::Retarget { run, .. }
+        | RunOrderWork::GoOnFrom { run, .. } => Some(run.clone()),
     }
 }
 

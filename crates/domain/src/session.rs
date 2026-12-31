@@ -6,7 +6,7 @@ use thiserror::Error;
 use time::OffsetDateTime;
 
 use crate::ids::{MemberId, SessionId};
-use crate::text::{has_control, string_value};
+use crate::text::{has_control, hides_or_breaks, string_value};
 
 /// The name of the machine a session runs on, as the session reported it: 1 to 255 characters with
 /// no whitespace or control characters. It is a field of its own and never parsed out of a label.
@@ -20,6 +20,9 @@ pub enum HostNameError {
     /// The text is empty, longer than 255 characters, or contains whitespace or control characters.
     #[error("a host name is 1 to 255 characters with no spaces or control characters")]
     Malformed,
+    /// Other people are to read the name, and it holds a character that they would not see.
+    #[error("a host name that other people read holds no hidden character")]
+    Hidden,
 }
 
 impl HostName {
@@ -37,6 +40,18 @@ impl HostName {
         } else {
             Err(HostNameError::Malformed)
         }
+    }
+
+    /// Parses the name of a machine by which other people decide something: they see every character of it.
+    ///
+    /// # Errors
+    /// [`HostNameError`] when the text is no host name, or holds a hidden character.
+    pub fn parse_seen(value: &str) -> Result<Self, HostNameError> {
+        let name = Self::parse(value)?;
+        if value.contains(hides_or_breaks) {
+            return Err(HostNameError::Hidden);
+        }
+        Ok(name)
     }
 }
 

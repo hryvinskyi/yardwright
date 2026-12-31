@@ -7,6 +7,7 @@ use yw_domain::radar::BranchName;
 use yw_run::{Limits, Pipeline, Questions, RunKey, Spent, Step, Workplace};
 
 use super::*;
+use crate::commands::run::journal::record::RemoteAnswer;
 use crate::commands::run::sample::record;
 
 /// A run of a plan that its person approves, after its plan or the question it asks `instead`.
@@ -23,6 +24,7 @@ fn waiting(instead: Option<&str>) -> Run {
         tree: "tree".into(),
         branch: BranchName::parse("alice/1-work").unwrap(),
         base: CommitSha::parse(&"a".repeat(40)).unwrap(),
+        from: None,
     });
     let said = match instead {
         Some(question) => Step::Asked(Questions::new(vec![question.to_owned()]).unwrap()),
@@ -56,6 +58,20 @@ fn a_person_is_told_how_to_approve_an_answer_and_how_to_answer_a_question() {
     ] {
         assert_eq!(how_to_answer(&waiting(instead)), says);
     }
+}
+
+#[test]
+fn a_person_whose_answer_the_run_has_is_not_asked_again() {
+    let mut record = record(vec![], true);
+    record.progress.run = waiting(Some("Which rate?"));
+    record.told = true;
+    let asked = what_is_asked(&record).unwrap();
+    assert!(asked.contains("Which rate?"), "{asked}");
+    record.remote_answer = Some(RemoteAnswer {
+        turn: record.progress.run.asked(),
+        text: "A zero rate.".to_owned(),
+    });
+    assert_eq!(what_is_asked(&record), None);
 }
 
 #[test]

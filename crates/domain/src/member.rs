@@ -2,6 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
+use time::Duration;
 
 use crate::text::{has_control, string_value};
 
@@ -21,7 +22,16 @@ pub enum Role {
 impl Role {
     /// Whether the role belongs to a person rather than an integration.
     pub const fn is_person(self) -> bool {
-        matches!(self, Self::Admin | Self::Member)
+        self.person().is_some()
+    }
+
+    /// The role as a person has it; `None` for an integration's.
+    pub const fn person(self) -> Option<PersonRole> {
+        match self {
+            Self::Admin => Some(PersonRole::Admin),
+            Self::Member => Some(PersonRole::Member),
+            Self::Importer => None,
+        }
     }
 
     /// Whether the role may manage the project.
@@ -34,6 +44,86 @@ impl Role {
     pub const fn may_import(self) -> bool {
         matches!(self, Self::Admin | Self::Importer)
     }
+}
+
+/// The role of a person: what an integration never has, and a person never leaves for another kind of
+/// role.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PersonRole {
+    /// Also manages the project.
+    Admin,
+    /// Works in the project.
+    Member,
+}
+
+impl From<PersonRole> for Role {
+    fn from(role: PersonRole) -> Self {
+        match role {
+            PersonRole::Admin => Self::Admin,
+            PersonRole::Member => Self::Member,
+        }
+    }
+}
+
+/// How long after somebody became a member the same request, sent again because its answer was lost,
+/// gets them a new token.
+pub const SENT_AGAIN_WITHIN: Duration = Duration::minutes(10);
+
+/// Whether a project that has `other_admins` is left with no admin once a member with this role is an
+/// admin no more, or no member at all.
+pub const fn leaves_no_admin(leaving: Role, other_admins: usize) -> bool {
+    leaving.is_admin() && other_admins == 0
+}
+
+/// A person's role that becomes another one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RoleChange {
+    /// The role until then.
+    pub from: PersonRole,
+    /// The role since.
+    pub to: PersonRole,
+}
+
+/// Why a member keeps the role they have.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+pub enum RoleRefused {
+    /// The member is an integration.
+    #[error("an integration is not a person, and its role never changes")]
+    Fixed,
+    /// The role is not the one that whoever asked had seen.
+    #[error("somebody else changed the role meanwhile")]
+    ChangedMeanwhile {
+        /// The role now.
+        now: Role,
+    },
+    /// Nobody would be left to manage the project.
+    #[error("the project would have no admin: make another member an admin first")]
+    LastAdmin,
+}
+
+/// What giving a member who `is` one role, and was seen as `was`, the role `to` comes to in a project
+/// with `other_admins`: the change to make, none when they have that role.
+///
+/// # Errors
+/// [`RoleRefused`] with what is in the way.
+pub fn decide_role(
+    is: Role,
+    was: Role,
+    to: PersonRole,
+    other_admins: usize,
+) -> Result<Option<RoleChange>, RoleRefused> {
+    let from = is.person().ok_or(RoleRefused::Fixed)?;
+    if from == to {
+        return Ok(None);
+    }
+    if is != was {
+        return Err(RoleRefused::ChangedMeanwhile { now: is });
+    }
+    if leaves_no_admin(is, other_admins) {
+        return Err(RoleRefused::LastAdmin);
+    }
+    Ok(Some(RoleChange { from, to }))
 }
 
 /// The name a member is shown by: 1 to 100 characters after trimming, with no control characters.
@@ -121,6 +211,43 @@ mod tests {
         assert!(Role::Admin.may_import());
         assert!(Role::Importer.may_import());
         assert!(!Role::Member.may_import());
+    }
+
+    #[test]
+    fn a_role_changes_only_for_a_person_as_long_as_somebody_manages_the_project() {
+        use PersonRole::{Admin, Member};
+        use RoleRefused::{ChangedMeanwhile, Fixed, LastAdmin};
+        let change = |from, to| Ok(Some(RoleChange { from, to }));
+        for (is, to, other_admins, comes_to) in [
+            (Role::Member, Admin, 1, change(Member, Admin)),
+            (Role::Member, Member, 1, Ok(None)),
+            (Role::Admin, Member, 1, change(Admin, Member)),
+            (Role::Admin, Member, 0, Err(LastAdmin)),
+            (Role::Admin, Admin, 0, Ok(None)),
+            (Role::Importer, Admin, 1, Err(Fixed)),
+            (Role::Importer, Member, 1, Err(Fixed)),
+        ] {
+            assert_eq!(
+                decide_role(is, is, to, other_admins),
+                comes_to,
+                "{is:?} to {to:?} beside {other_admins}"
+            );
+        }
+        for (is, was, to, comes_to) in [
+            (
+                Role::Admin,
+                Role::Member,
+                Member,
+                Err(ChangedMeanwhile { now: Role::Admin }),
+            ),
+            (Role::Member, Role::Admin, Member, Ok(None)),
+        ] {
+            assert_eq!(
+                decide_role(is, was, to, 1),
+                comes_to,
+                "{is:?} seen as {was:?}"
+            );
+        }
     }
 
     #[test]

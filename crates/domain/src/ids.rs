@@ -38,6 +38,10 @@ id_type!(
     MemberId
 );
 id_type!(
+    /// An invitation into a project.
+    InvitationId
+);
+id_type!(
     /// One running agent process (or browser or MCP server) of a member.
     SessionId
 );
@@ -68,6 +72,10 @@ id_type!(
 id_type!(
     /// An ask of a checkout that listens how its runs work.
     SetupAskId
+);
+id_type!(
+    /// A candidate put before those who may approve it.
+    ProposalId
 );
 id_type!(
     /// A conversation.

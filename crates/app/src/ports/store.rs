@@ -8,37 +8,48 @@
 //!
 //! Every method takes the project first, so tenancy is in the signature. The only exceptions find a
 //! record by a key unique across projects and return the project with it ([`TokenRows::token_by_hash`],
-//! [`UiSessionRows::ui_session`]), create, look up or list projects themselves ([`ProjectRows`]),
-//! sweep expired browser sessions of every project ([`UiSessionRows::delete_expired_ui_sessions`]),
+//! [`InvitationRows::invitation_by_secret`], [`UiSessionRows::ui_session`]), create, look up or list
+//! projects themselves ([`ProjectRows`]), sweep expired browser sessions of every project ([`UiSessionRows::delete_expired_ui_sessions`]),
 //! or find the projects whose slots are in use ([`SlotRows::busy_slot_projects`]), the worktree
 //! pools with a hold ([`WorktreeRows::busy_worktree_pools`]), the projects whose claims wait for
 //! areas ([`ClaimRows::pending_projects`]) or the projects with a confirmed channel
-//! ([`NotifyRows::notify_projects`]). Three more cross projects and say so in their names: the
-//! Telegram link a code was sent for ([`NotifyRows::pending_link_by_code_any_project`]), whether
-//! any link waits for its code ([`NotifyRows::unexpired_link_pending_any_project`]), and the sends
-//! that are due ([`NotifyRows::due_send_groups_any_project`]).
+//! ([`ChannelRows::notify_projects`]). Four more cross projects and say so in their names: the
+//! Telegram link a code was sent for ([`ChannelRows::pending_link_by_code_any_project`]), whether
+//! any link waits for its code ([`ChannelRows::unexpired_link_pending_any_project`]), whether any
+//! question of a run waits for a reply
+//! ([`RunQuestionRows::run_question_telegram_pending_any_project`]), and the sends that are due
+//! ([`NotifyRows::due_send_groups_any_project`]).
 //!
-//! A project that moved to another server ([`ProjectRecord::moved`]) is left out of each of these
-//! that finds work to do, so nothing yw does on its own reaches it:
-//! [`ProjectRows::live_project_ids`], the four listings of projects and pools, and the three named
-//! for crossing projects. What finds one record by its key still finds that project's: it is read
-//! here as it was. [`ProjectRows::project_ids`] names it too, for what stays here until its date.
+//! A project that takes no changes ([`ProjectRecord::closed`]) is left out of each of these that
+//! finds work to do, so nothing yw does on its own reaches it: [`ProjectRows::live_project_ids`],
+//! the four listings of projects and pools, and the three named for crossing projects. What finds
+//! one record by its key still finds that project's: it is read here as it was.
+//! [`ProjectRows::project_ids`] names it too, for what stays here until its date, and
+//! [`ProjectRows::ended_project_ids`] names the ones whose time ran out, to erase them.
 //!
-//! [`ProjectRecord::moved`]: crate::records::ProjectRecord::moved
+//! [`ProjectRecord::closed`]: crate::records::ProjectRecord::closed
 
 use async_trait::async_trait;
 use thiserror::Error;
 
+use super::channel_rows::ChannelRows;
 use super::claims::ClaimRows;
 use super::deliveries::DeliveryRows;
 use super::dependencies::DependencyRows;
 use super::escalations::EscalationRows;
 use super::events::EventRows;
+use super::evidence::EvidenceRows;
 use super::files::FileRows;
+use super::first_steps::FirstStepRows;
 use super::forge_rows::ForgeRows;
 use super::grants::{AskedGrantRows, GrantRows};
+use super::holds::HoldRows;
 use super::ingest_rows::TrackerIngestRows;
-use super::items::{ItemAggregateRows, ItemFacts, ItemRows};
+use super::invitations::InvitationRows;
+use super::item_keys::ItemKeyRows;
+use super::item_links::ItemLinkRows;
+use super::item_states::ItemStateRows;
+use super::items::{ItemFacts, ItemRows};
 use super::labels::LabelRows;
 use super::members::{MemberRows, TokenRows, UiSessionRows};
 use super::news::NewsRows;
@@ -46,6 +57,8 @@ use super::notes::NoteRows;
 use super::notify_rows::NotifyRows;
 use super::outbox::{TrackerActionRows, TrackerStateRows};
 use super::projects::{ProjectRows, SettingsRows};
+use super::proposals::ProposalRows;
+use super::queue::QueueRows;
 use super::radar::RadarRows;
 use super::reports::ReportRows;
 use super::run_changes::RunChangeRows;
@@ -53,6 +66,7 @@ use super::run_list::RunListRows;
 use super::run_marks::RunMarkRows;
 use super::run_orders::RunOrderRows;
 use super::run_pictures::RunPictureRows;
+use super::run_question_rows::RunQuestionRows;
 use super::run_rows::RunRows;
 use super::run_steps::RunStepRows;
 use super::run_words::RunWordRows;
@@ -114,9 +128,16 @@ pub trait Tx:
     ProjectRows
     + MemberRows
     + TokenRows
+    + InvitationRows
+    + ProposalRows
     + SessionRows
     + ItemRows
-    + ItemAggregateRows
+    + ItemStateRows
+    + ItemKeyRows
+    + ItemLinkRows
+    + QueueRows
+    + HoldRows
+    + EvidenceRows
     + ItemFacts
     + ItemIndexRows
     + NewsRows
@@ -146,11 +167,14 @@ pub trait Tx:
     + RunOrderRows
     + DeliveryRows
     + RaisedRows
+    + ChannelRows
     + NotifyRows
+    + RunQuestionRows
     + EventRows
     + ReportRows
     + SettingsRows
     + SavedTextRows
+    + FirstStepRows
     + LabelRows
     + UiSessionRows
     + TrackerTokenRows

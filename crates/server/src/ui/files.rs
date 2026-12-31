@@ -2,7 +2,8 @@
 //! /ui/api/items/{id}/files` takes one in, `GET /ui/files/{item}/{file}` is the address the pages show
 //! and save it at, and `GET /ui/runs/{run}/pictures/{sha256}` that of a picture of a run's story. `PUT
 //! /ui/api/runs/{run}/words/pictures/{key}` takes a picture for the agent of a run, `DELETE` takes it
-//! back, and `GET /ui/runs/{run}/words/pictures/{key}` is its address.
+//! back, and `GET /ui/runs/{run}/words/pictures/{key}` is its address. `GET /ui/api/project/items.csv` and
+//! `items.json` give every item of the project as one file.
 //!
 //! They stand apart from the pages' routes: a file takes longer than a page may, and it is served
 //! under the headers of [`crate::file_answer`], never under a page's, whose policy lets a script of
@@ -22,6 +23,7 @@ use yw_domain::run::view::PictureDigest;
 use crate::error::ApiError;
 use crate::http::AppState;
 use crate::routes::files::{attach, file_of, serve_file};
+use crate::routes::project_items;
 use crate::routes::run_pictures::{picture_of, serve_picture};
 use crate::routes::word_pictures::{remove, send, serve_word_picture, word_picture_of};
 use crate::ui::api::admit;
@@ -35,6 +37,8 @@ pub fn routes(state: AppState) -> Router<AppState> {
             "/ui/api/runs/{run}/words/pictures/{key}",
             put(send).delete(remove),
         )
+        .route("/ui/api/project/items.csv", get(project_items::table))
+        .route("/ui/api/project/items.json", get(project_items::document))
         .route_layer(middleware::from_fn_with_state(state, admit))
         .route("/ui/files/{item}/{file}", get(open))
         .route("/ui/runs/{run}/pictures/{sha256}", get(open_picture))

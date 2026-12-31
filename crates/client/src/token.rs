@@ -2,6 +2,8 @@
 
 use std::fmt;
 
+use base64::Engine as _;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
@@ -34,6 +36,11 @@ impl Token {
             return Err(TokenError::Malformed);
         }
         Ok(Self(text.to_owned()))
+    }
+
+    /// A secret in the shape a server gives its tokens, spelled by bytes that nobody can guess.
+    pub fn from_random(bytes: [u8; 32]) -> Self {
+        Self(format!("yw_{}", URL_SAFE_NO_PAD.encode(bytes)))
     }
 
     /// The secret itself, for the `Authorization` header and the credential stores only.

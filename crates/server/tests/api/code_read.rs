@@ -460,7 +460,6 @@ async fn no_word_of_a_question_reaches_the_log_or_a_refusal() {
     let captured = Captured::default();
     let _log = captured.listen();
     let team = Team::new().await;
-    captured.begin();
     let publisher = team.publisher();
     publisher
         .publish(&library('a', "1.2.0", &LIBRARY), None)

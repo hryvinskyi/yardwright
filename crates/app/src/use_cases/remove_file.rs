@@ -9,7 +9,7 @@ use crate::actor::Actor;
 use crate::dependencies::Dependencies;
 use crate::error::{AppError, Missing};
 use crate::ports::{Clock, EventNotifier, Store};
-use crate::use_cases::common::existing_item;
+use crate::use_cases::lookups::existing_item;
 use crate::work::Work;
 
 /// Removes a file of an item, or of a note on it, for the member who attached it and for an admin;

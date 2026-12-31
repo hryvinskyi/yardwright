@@ -8,7 +8,8 @@ use axum::http::StatusCode;
 use axum::response::Response;
 use serde::{Deserialize, Serialize};
 
-use yw_domain::label::{LabelColour, LabelName};
+use yw_domain::colour::Colour;
+use yw_domain::label::LabelName;
 
 use crate::auth::Authed;
 use crate::error::ApiError;
@@ -63,7 +64,7 @@ pub async fn save(
     let colour = body
         .colour
         .as_deref()
-        .map(|text| parse("colour", text, LabelColour::parse))
+        .map(|text| parse("colour", text, Colour::parse))
         .transpose()?;
     let instead_of = body
         .instead_of

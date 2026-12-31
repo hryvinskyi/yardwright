@@ -89,7 +89,7 @@ impl TickNotifications {
                     report.created += created;
                     report.withdrawn += withdrawn;
                 }
-                Err(error) if error.is_project_moved() => {}
+                Err(error) if error.takes_no_changes() => {}
                 Err(error) => report.failed.push((project, error)),
             }
         }

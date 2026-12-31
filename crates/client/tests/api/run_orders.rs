@@ -10,12 +10,15 @@ use yw_client::api::{
     TakeRunOrder,
 };
 use yw_domain::area::QualifiedArea;
-use yw_domain::ids::{RunAskId, RunOrderId, SetupAskId};
+use yw_domain::ids::{ItemId, RunAskId, RunOrderId, SetupAskId};
 use yw_domain::report::MachineId;
 use yw_domain::run::ask::RunWant;
 use yw_domain::run::listener::{MachineLack, RestingRuns, RunMachine};
+use yw_domain::run::order::ItemDigest;
 use yw_domain::run::output::{OutputNumber, OutputPlace, WantedOutput};
+use yw_domain::run::pipeline::AnswerOnly;
 use yw_domain::run::setup::{SealedText, SetupWant};
+use yw_domain::run::start_point::{OpensAs, StartsFrom};
 use yw_domain::run::{RunKey, RunReason};
 use yw_domain::session::CheckoutToken;
 
@@ -41,9 +44,12 @@ fn listening() -> ListenRequest {
         lacks: BTreeSet::from([MachineLack::ForgeSignIn]),
         agents: None,
         pipelines: None,
+        answer_only: AnswerOnly::default(),
         shows_setup: true,
         takes_commands: true,
         names_files: true,
+        begins_from: false,
+        ends_and_checks: false,
     }
 }
 
@@ -88,6 +94,9 @@ fn a_listener_is_given_an_order_takes_it_twice_and_ends_it_once() {
                 base: None,
                 profile: None,
                 pipeline: None,
+                from: None,
+                branch: None,
+                opens: None,
                 run: run.map(key),
             },
         };
@@ -212,17 +221,110 @@ fn what_this_client_cannot_read_of_what_is_asked_is_left_out_and_the_rest_is_giv
     assert_eq!(heard.setup_asks, setup_asks);
 }
 
+/// What names a run by a key yw did not make, a branch as git does not or a commit by a short name, or has
+/// a base beside the place it begins from, is left out.
 #[test]
-fn a_listener_says_that_it_takes_commands_and_names_files_only_when_it_does() {
-    let said = |takes_commands, names_files| {
-        let listening = ListenRequest {
-            takes_commands,
-            names_files,
+fn a_run_is_given_to_begin_from_elsewhere_and_to_work_at_its_pull_request() {
+    let url = yw_test_server::fixed_answer(
+        200,
+        "application/json",
+        r#"{
+            "waiting": [
+                {"id": 1, "kind": "start_from", "item": 42, "areas": [],
+                 "seen": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                 "from": {"run": "r-ba9876543210"}, "branch": "alice/42-round", "opens": "draft"},
+                {"id": 2, "kind": "start_from", "item": 42, "areas": [], "base": "main",
+                 "seen": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                 "from": {"run": "r-ba9876543210"}},
+                {"id": 3, "kind": "start_from", "item": 42, "areas": [], "branch": "refs/heads/x",
+                 "seen": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},
+                {"id": 4, "kind": "publish", "run": "r-0123456789ab"},
+                {"id": 5, "kind": "retarget", "run": "r-0123456789ab", "base": "main",
+                 "moved": true},
+                {"id": 6, "kind": "go_on_from", "run": "r-0123456789ab",
+                 "head": "cccccccccccccccccccccccccccccccccccccccc"},
+                {"id": 7, "kind": "publish", "run": "r-question"},
+                {"id": 8, "kind": "retarget", "run": "r-question", "base": "main", "moved": true},
+                {"id": 9, "kind": "go_on_from", "run": "r-question",
+                 "head": "cccccccccccccccccccccccccccccccccccccccc"},
+                {"id": 10, "kind": "go_on_from", "run": "r-0123456789ab", "head": "cccccccc"}
+            ],
+            "taken": [], "answered": []
+        }"#,
+    )
+    .unwrap();
+    let heard = run(client(&url, "yw_token").listen_for_runs(&checkout(), &listening())).unwrap();
+    let run = key("r-0123456789ab");
+    let given = [
+        (
+            1,
+            RunOrderWork::Start {
+                item: ItemId(42),
+                areas: BTreeSet::new(),
+                seen: ItemDigest::parse(&"a".repeat(64)).unwrap(),
+                base: None,
+                profile: None,
+                pipeline: None,
+                from: Some(StartsFrom::Run(key("r-ba9876543210"))),
+                branch: Some("alice/42-round".parse().unwrap()),
+                opens: Some(OpensAs::Draft),
+                run: None,
+            },
+        ),
+        (4, RunOrderWork::Publish { run: run.clone() }),
+        (
+            5,
+            RunOrderWork::Retarget {
+                run: run.clone(),
+                base: "main".parse().unwrap(),
+                moved: true,
+            },
+        ),
+        (
+            6,
+            RunOrderWork::GoOnFrom {
+                run,
+                head: "c".repeat(40).parse().unwrap(),
+            },
+        ),
+    ]
+    .map(|(id, work)| GivenRunOrder {
+        id: RunOrderId(id),
+        work,
+    });
+    assert_eq!(heard.waiting, given);
+}
+
+/// A field of the request, and what makes a listener say it.
+type Said = (&'static str, fn(&mut ListenRequest));
+
+#[test]
+fn a_listener_says_what_an_older_server_does_not_know_only_when_it_does_it() {
+    let does: [Said; 5] = [
+        ("takes_commands", |listening| {
+            listening.takes_commands = true
+        }),
+        ("names_files", |listening| listening.names_files = true),
+        ("begins_from", |listening| listening.begins_from = true),
+        ("ends_and_checks", |listening| {
+            listening.ends_and_checks = true;
+        }),
+        ("answer_only", |listening| {
+            let names = ["research".parse().unwrap()].into();
+            listening.answer_only = AnswerOnly::new(names).unwrap();
+        }),
+    ];
+    for (done, change) in does {
+        let mut listening = ListenRequest {
+            takes_commands: false,
+            names_files: false,
             ..listening()
         };
+        change(&mut listening);
         let said = serde_json::to_value(listening).unwrap();
-        ["takes_commands", "names_files"].map(|what| said.get(what).cloned())
-    };
-    assert_eq!(said(true, false), [Some(true.into()), None]);
-    assert_eq!(said(false, true), [None, Some(true.into())]);
+        for (what, _) in does {
+            let is_said = said.get(what).is_some();
+            assert_eq!(is_said, what == done, "{what} of one that does {done}");
+        }
+    }
 }

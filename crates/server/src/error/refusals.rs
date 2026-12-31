@@ -1,5 +1,6 @@
 //! The table of refusals: the HTTP status of each one, and what it names that the caller can act on.
 
+mod candidates;
 mod code;
 #[cfg(test)]
 mod code_tests;
@@ -8,16 +9,16 @@ mod tracker;
 
 use axum::http::StatusCode;
 use serde::Serialize;
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 
-use yw_app::error::Duplicate;
+use yw_app::error::{Duplicate, SignInRefused};
 use yw_app::named::Refusal;
 use yw_app::ports::StoreError;
 use yw_app::{
-    AppError, LabelRefused, RunOrderRefused, RunPictureRefused, SavedTextRefused,
-    TrackerTokenRefused, WordPictureRefused,
+    AppError, LabelRefused, MembershipRefused, ProjectRefused, RunOrderRefused, RunPictureRefused,
+    SavedTextRefused, TrackerTokenRefused, WordPictureRefused,
 };
 use yw_domain::claim::{ClaimRefused, ForceReleaseRefused, HolderOnly, TakeoverRefused};
 use yw_domain::delivery::DeliveryRefused;
@@ -26,12 +27,16 @@ use yw_domain::edit::EditCheckRefused;
 use yw_domain::escalation::EscalationRefused;
 use yw_domain::grant::{AskRefused, GrantRefused, RevokeRefused};
 use yw_domain::handle::Handle;
+use yw_domain::ids::ItemId;
 use yw_domain::import::BatchRefused;
+use yw_domain::invitation::{Invitation, InvitationRefused};
 use yw_domain::item::{
-    AttachedFile, CreateRefused, FileRefused, ItemError, NoteRefused, ParentRefused,
+    AttachedFile, CreateRefused, ExternalRef, FileRefused, ItemError, NoteRefused, ParentRefused,
 };
 use yw_domain::label::{LabellingRefused, MOST_LABELS};
+use yw_domain::member::RoleRefused;
 use yw_domain::message::{AckRefused, RecipientsError};
+use yw_domain::project::{LookChangedMeanwhile, ProjectName};
 use yw_domain::review::{DropRefused, ReviewRefused};
 use yw_domain::run::words::WordPictures;
 use yw_domain::saved_text::MOST_TEXTS;
@@ -43,9 +48,23 @@ use yw_domain::worktree::WorktreeRefused;
 use crate::views::items::SimilarItemView;
 use crate::views::tracker::IssueView;
 
+use candidates::{candidate_details, candidate_status};
 pub(super) use code::told;
 use items::{file_status, item_status};
 use tracker::{tracker_details, tracker_status, tracker_token_status};
+
+const fn membership_status(refused: &MembershipRefused) -> StatusCode {
+    match refused {
+        MembershipRefused::Role(_)
+        | MembershipRefused::OnlyAdmin { .. }
+        | MembershipRefused::MailOff
+        | MembershipRefused::Invitation(InvitationRefused::Full) => StatusCode::CONFLICT,
+        MembershipRefused::Invitation(InvitationRefused::MailsLimited) => {
+            StatusCode::TOO_MANY_REQUESTS
+        }
+        MembershipRefused::InvitationGone => StatusCode::NOT_FOUND,
+    }
+}
 
 const fn picture_status(refused: RunPictureRefused) -> StatusCode {
     match refused {
@@ -68,6 +87,7 @@ pub(super) fn status_of(error: &AppError) -> StatusCode {
     match error {
         AppError::Unauthorized => StatusCode::UNAUTHORIZED,
         AppError::Forbidden
+        | AppError::Project(ProjectRefused::LeftToOperator)
         | AppError::HolderOnly(Refusal {
             reason: HolderOnly::NotHolder { .. },
             ..
@@ -96,7 +116,7 @@ pub(super) fn status_of(error: &AppError) -> StatusCode {
             reason: SlotRefused::UnknownSlot { .. },
             ..
         }) => StatusCode::NOT_FOUND,
-        AppError::Duplicate(Duplicate::Project(_) | Duplicate::Handle(_))
+        AppError::Duplicate(Duplicate::Project(_) | Duplicate::Handle(_) | Duplicate::Login(_))
         | AppError::ItemClosed { .. }
         | AppError::Claim(Refusal {
             reason:
@@ -126,19 +146,28 @@ pub(super) fn status_of(error: &AppError) -> StatusCode {
         | AppError::ForceRelease(ForceReleaseRefused::NoClaim)
         | AppError::RunSessionMismatch
         | AppError::RunWorktreeRequired
+        | AppError::RunClaimChanged
         | AppError::RunOrder(
             RunOrderRefused::NobodyListens { .. }
             | RunOrderRefused::SetupUnsupported { .. }
             | RunOrderRefused::FilesUnsupported { .. }
+            | RunOrderRefused::StartsUnsupported { .. }
+            | RunOrderRefused::EndUnsupported { .. }
             | RunOrderRefused::ProfileUnknown { .. }
             | RunOrderRefused::PipelineUnknown { .. }
             | RunOrderRefused::Open { .. }
             | RunOrderRefused::RunOver { .. }
+            | RunOrderRefused::NotWaiting { .. }
+            | RunOrderRefused::NotOver { .. }
+            | RunOrderRefused::PullOpen { .. }
             | RunOrderRefused::Taken { .. }
             | RunOrderRefused::Gone
             | RunOrderRefused::Held { .. }
             | RunOrderRefused::OwnClaim
+            | RunOrderRefused::InReview { .. }
             | RunOrderRefused::AtWork { .. }
+            | RunOrderRefused::WorksThere { .. }
+            | RunOrderRefused::WaitsThere { .. }
             | RunOrderRefused::Changed,
         )
         | AppError::RunWords(_)
@@ -165,6 +194,13 @@ pub(super) fn status_of(error: &AppError) -> StatusCode {
         | AppError::Parent(ParentRefused::Cycle)
         | AppError::Note(NoteRefused::Stays(_) | NoteRefused::EditedMeanwhile)
         | AppError::ProjectMoved { .. }
+        | AppError::ProjectEnds { .. }
+        | AppError::Project(
+            ProjectRefused::Look(_)
+            | ProjectRefused::SlugDiffers { .. }
+            | ProjectRefused::BeingErased { .. }
+            | ProjectRefused::InUse { .. },
+        )
         | AppError::Ack(AckRefused::NotRequired)
         | AppError::Slot(Refusal {
             reason:
@@ -188,6 +224,15 @@ pub(super) fn status_of(error: &AppError) -> StatusCode {
         | AppError::SelfRemoval => StatusCode::CONFLICT,
         AppError::CursorExpired { .. } => StatusCode::GONE,
         AppError::Item(refused) => item_status(refused),
+        AppError::Candidate(refused) => candidate_status(refused),
+        AppError::Membership(refused) => membership_status(refused),
+        AppError::SignIn(refused) => match refused {
+            SignInRefused::TicketGone => StatusCode::NOT_FOUND,
+            SignInRefused::SignInAgain => StatusCode::FORBIDDEN,
+            SignInRefused::SignedInAlready
+            | SignInRefused::NoAddress
+            | SignInRefused::AddressChanged => StatusCode::CONFLICT,
+        },
         AppError::File(refused) => file_status(refused),
         AppError::RunPicture(refused) => picture_status(*refused),
         AppError::WordPicture(refused) => word_picture_status(refused),
@@ -265,7 +310,17 @@ pub(super) fn details_of(error: &AppError) -> Map<String, Value> {
             details.put("issue", IssueView::opened(issue));
         }
         AppError::Tracker(refused) => tracker_details(refused, &mut details),
+        AppError::Candidate(refused) => candidate_details(refused, &mut details),
         AppError::ProjectMoved { to: Some(to) } => details.put("moved_to", to.as_str()),
+        AppError::ProjectEnds { at, by } => {
+            details.time("at", *at);
+            details.put("by", by.as_ref().map(Handle::as_str));
+        }
+        AppError::Project(ProjectRefused::Look(LookChangedMeanwhile { now })) => {
+            let name = now.name.as_ref().map(ProjectName::as_str);
+            let look = json!({ "name": name, "colour": now.colour.as_str() });
+            details.put("now", look);
+        }
         AppError::SimilarItems { similar } => {
             let similar: Vec<SimilarItemView> =
                 similar.iter().cloned().map(SimilarItemView::of).collect();
@@ -310,10 +365,7 @@ pub(super) fn details_of(error: &AppError) -> Map<String, Value> {
         }) => {
             details.put("area", area);
             details.holder(member.as_ref());
-            details.put("item", item);
-            if let Some(reference) = item_ref {
-                details.put("item_ref", reference);
-            }
+            details.item(*item, item_ref.as_deref());
         }
         AppError::Claim(Refusal {
             reason: ClaimRefused::AreaWaited {
@@ -331,10 +383,7 @@ pub(super) fn details_of(error: &AppError) -> Map<String, Value> {
         }) => {
             details.put("area", area);
             details.holder(member.as_ref());
-            details.put("item", item);
-            if let Some(reference) = item_ref {
-                details.put("item_ref", reference);
-            }
+            details.item(*item, item_ref.as_deref());
             details.put("waiting", true);
             details.put("own", own);
         }
@@ -397,6 +446,13 @@ pub(super) fn details_of(error: &AppError) -> Map<String, Value> {
         AppError::WordPicture(refused) => word_picture_details(refused, &mut details),
         AppError::SavedText(SavedTextRefused::Full) => details.put("limit", MOST_TEXTS),
         AppError::Label(refused) => label_details(refused, &mut details),
+        AppError::Duplicate(Duplicate::Login(login)) => details.put("login", login),
+        AppError::Membership(MembershipRefused::Role(RoleRefused::ChangedMeanwhile { now })) => {
+            details.put("now", now);
+        }
+        AppError::Membership(MembershipRefused::Invitation(InvitationRefused::Full)) => {
+            details.put("limit", Invitation::MOST_OPEN);
+        }
         AppError::Area(AreaLookupError::Ambiguous { candidates, .. }) => {
             details.put("candidates", candidates);
         }
@@ -444,11 +500,8 @@ pub(super) fn details_of(error: &AppError) -> Map<String, Value> {
             member,
             item_ref,
         }) => {
-            details.put("item", item);
+            details.item(*item, item_ref.as_deref());
             details.holder(member.as_ref());
-            if let Some(reference) = item_ref {
-                details.put("item_ref", reference);
-            }
         }
         AppError::Review(Refusal {
             reason: ReviewRefused::HolderOnly(HolderOnly::NotHolder { .. }),
@@ -475,7 +528,9 @@ pub(super) fn details_of(error: &AppError) -> Map<String, Value> {
         AppError::Unauthorized
         | AppError::Forbidden
         | AppError::NotFound(_)
-        | AppError::Duplicate(_)
+        | AppError::Duplicate(Duplicate::Project(_) | Duplicate::Handle(_))
+        | AppError::Membership(_)
+        | AppError::SignIn(_)
         | AppError::NotARecipient(_)
         | AppError::NotAuthor
         | AppError::Ack(_)
@@ -490,6 +545,7 @@ pub(super) fn details_of(error: &AppError) -> Map<String, Value> {
         | AppError::RunPicture(_)
         | AppError::SavedText(_)
         | AppError::RunWorktreeRequired
+        | AppError::RunClaimChanged
         | AppError::Takeover(Refusal { .. })
         | AppError::HolderOnly(Refusal { .. })
         | AppError::ForceRelease(_)
@@ -515,6 +571,12 @@ pub(super) fn details_of(error: &AppError) -> Map<String, Value> {
         | AppError::Recipients(_)
         | AppError::Escalation(_)
         | AppError::ProjectMoved { to: None }
+        | AppError::Project(
+            ProjectRefused::SlugDiffers { .. }
+            | ProjectRefused::BeingErased { .. }
+            | ProjectRefused::InUse { .. }
+            | ProjectRefused::LeftToOperator,
+        )
         | AppError::SelfRemoval
         | AppError::ChannelUnavailable
         | AppError::ChannelUnreachable
@@ -577,6 +639,13 @@ impl Details {
         }
     }
 
+    fn item(&mut self, item: ItemId, reference: Option<&ExternalRef>) {
+        self.put("item", item);
+        if let Some(reference) = reference {
+            self.put("item_ref", reference);
+        }
+    }
+
     fn time(&mut self, key: &str, at: OffsetDateTime) {
         if let Ok(text) = at.format(&Rfc3339) {
             self.put(key, text);
@@ -592,8 +661,9 @@ mod tests {
 
     use yw_app::error::Missing;
     use yw_domain::area::QualifiedArea;
-    use yw_domain::ids::{FileId, ItemId, MemberId, SessionId};
+    use yw_domain::ids::{FileId, MemberId, SessionId};
     use yw_domain::item::SendingKey;
+    use yw_domain::member::{ExternalLogin, Role};
     use yw_domain::saved_text::TextName;
 
     use super::super::ApiError;
@@ -780,6 +850,26 @@ mod tests {
             ),
             (AppError::SelfRemoval, StatusCode::CONFLICT, "self_removal"),
             (
+                AppError::Membership(RoleRefused::Fixed.into()),
+                StatusCode::CONFLICT,
+                "role_fixed",
+            ),
+            (
+                AppError::Membership(RoleRefused::LastAdmin.into()),
+                StatusCode::CONFLICT,
+                "last_admin",
+            ),
+            (
+                AppError::Membership(InvitationRefused::MailsLimited.into()),
+                StatusCode::TOO_MANY_REQUESTS,
+                "invitations_limited",
+            ),
+            (
+                AppError::Membership(MembershipRefused::InvitationGone),
+                StatusCode::NOT_FOUND,
+                "invitation_gone",
+            ),
+            (
                 AppError::NothingToConfirm,
                 StatusCode::NOT_FOUND,
                 "nothing_to_confirm",
@@ -871,6 +961,36 @@ mod tests {
         let key = ApiError::from(AppError::RunOrder(RunOrderRefused::Key));
         assert_eq!(key.status(), StatusCode::UNPROCESSABLE_ENTITY);
         assert_eq!(key.details()["field"], "run");
+    }
+
+    #[test]
+    fn whoever_changes_the_people_of_a_project_is_told_what_stands_in_the_way() {
+        let changed = RoleRefused::ChangedMeanwhile { now: Role::Admin };
+        let login = ExternalLogin::parse("octo-carol").unwrap();
+        for (refused, code, details) in [
+            (
+                AppError::Membership(changed.into()),
+                "role_changed_meanwhile",
+                json!({"now": "admin"}),
+            ),
+            (
+                AppError::Membership(InvitationRefused::Full.into()),
+                "invitations_full",
+                json!({"limit": 50}),
+            ),
+            (
+                AppError::Duplicate(Duplicate::Login(login)),
+                "login_taken",
+                json!({"login": "octo-carol"}),
+            ),
+        ] {
+            let answer = ApiError::from(refused);
+            assert_eq!(
+                (answer.status(), answer.code()),
+                (StatusCode::CONFLICT, code)
+            );
+            assert_eq!(Value::Object(answer.details().clone()), details);
+        }
     }
 
     #[test]

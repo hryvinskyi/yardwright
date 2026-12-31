@@ -153,6 +153,27 @@ impl Source {
     }
 }
 
+/// Opens the file at `path` of the folder `top` to be read; none when it is no ordinary file, or when a link
+/// is on the way to it.
+pub(crate) fn opened_in(top: &Path, path: &Path) -> io::Result<Option<File>> {
+    match Source::open(top, path) {
+        Ok(source) => Ok(Some(source.file)),
+        Err(Why::Unread(error) | Why::Unwritten(error)) => Err(error),
+        Err(
+            Why::Absent
+            | Why::Link(_)
+            | Why::NeitherFileNorFolder
+            | Why::GitsOwn
+            | Why::NotIgnored
+            | Why::Tracked
+            | Why::InSubmodule(_)
+            | Why::LinkInTree(_)
+            | Why::NoFolderInTree(_)
+            | Why::NoFileInTree,
+        ) => Ok(None),
+    }
+}
+
 /// The rights of the open `folder`.
 fn rights_of(folder: &File) -> Result<Mode, Why> {
     let standing = fstat(folder).map_err(|error| Why::Unread(error.into()))?;

@@ -8,6 +8,7 @@ use yw_domain::commit::CommitSha;
 
 use yw_run_local::Closed;
 
+use crate::copied_files::paths;
 use crate::trees::{Bench, branch, git, key};
 
 /// A run's work of one commit whose own tree is gone, and a tree opened at it.
@@ -150,6 +151,34 @@ fn work_in_a_submodule_that_is_not_checked_out_any_more_counts_as_a_change() {
     opened.git(&put_away);
     assert_eq!(git(&opened.path, &["status", "--porcelain"]), "");
     assert!(opened.holds_changes(), "a commit on no branch");
+}
+
+#[test]
+fn what_was_copied_into_the_tree_of_a_run_is_none_of_its_work_and_all_else_that_would_be_gone_is() {
+    let opened = with_submodule();
+    let trees = opened.bench.trees.clone();
+    let trees = trees.with_copied(paths(&["local.toml"]));
+    let holds_work = || trees.holds_work(&opened.path, &opened.at).unwrap();
+    for file in ["local.toml", "second.toml"] {
+        fs::write(opened.path.join(file), "key = 1\n").unwrap();
+    }
+    assert!(!holds_work());
+
+    let new = opened.path.join("tried.rs");
+    fs::write(&new, "fn tried() {}\n").unwrap();
+    assert!(holds_work(), "a new file");
+    fs::remove_file(new).unwrap();
+    opened.git(&["submodule", "--quiet", "deinit", "--force", "--all"]);
+    assert!(!holds_work());
+    opened.git(&["submodule", "--quiet", "update", "--init"]);
+    let tried = ["commit", "-q", "--allow-empty", "-m", "Tried"];
+    let submodule = opened.path.join("vendor/refunds");
+    git(&submodule, &[&IDENTITY[..], &tried].concat());
+    opened.git(&["submodule", "--quiet", "deinit", "--force", "--all"]);
+    assert!(
+        holds_work(),
+        "a commit of a submodule that its remote does not have"
+    );
 }
 
 /// The same with a submodule of its own in that submodule. Their remotes have the commits that the two

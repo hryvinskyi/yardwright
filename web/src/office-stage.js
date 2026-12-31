@@ -11,6 +11,7 @@ import { paintsOf } from './office-pixels.js';
 import { TILE, planFor } from './office-plan.js';
 import { openOffice } from './office-walk.js';
 import { pageColours } from './page-colours.js';
+import { tr } from './translate.js';
 
 /** @typedef {import('./office-plan.js').Room} Room */
 
@@ -120,13 +121,13 @@ export function openStage(root, { window, onPoint }) {
   const nameRooms = () => {
     const { plan } = office;
     const you = document.createElement('i');
-    you.textContent = 'you';
+    you.textContent = tr('you');
     put(you, plan.viewer.x, plan.viewer.y + 1);
     signs.replaceChildren(you, ...shown.rooms.map(({ room, name, count }) => {
       const sign = document.createElement('span');
       const number = document.createElement('b');
       const here = office.figures().filter(({ guest, leaves }) => !leaves && guest.reviews === null && guest.place === room).length;
-      number.textContent = here < count ? `${here} of ${count}` : String(count);
+      number.textContent = here < count ? tr('{here} of {count}', { here, count }) : String(count);
       sign.append(name, number);
       put(sign, plan.rooms[room].x * TILE + 1, plan.rooms[room].y * TILE - 9);
       return sign;

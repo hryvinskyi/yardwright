@@ -13,8 +13,8 @@ const fn word(status: Status) -> &'static str {
     }
 }
 
-/// Writes why `finding` stops a run under its line, which begins with `indent`: every line of the
-/// reason further in than what else stands under there.
+/// Writes what `finding` says is in the way under its line, which begins with `indent`: every line of
+/// that further in than what else stands under there.
 fn write_why(out: &mut String, indent: &str, finding: &Finding) {
     for line in finding.why.iter().flat_map(|why| why.lines()) {
         if line.is_empty() {
@@ -37,7 +37,8 @@ fn write_roles(out: &mut String, indent: &str, roles: &Roles) {
     for (role, profile) in roles {
         let _ = writeln!(
             out,
-            "{indent}{role} {} ({}), hooks {} ({})",
+            "{indent}{} {} ({}), hooks {} ({})",
+            role.as_str(),
             profile.host.unwrap_or("unavailable"),
             standing(&profile.profile),
             word(profile.hooks.status),
@@ -101,6 +102,7 @@ impl Report {
             self.checks.views,
             self.checks.clean_up
         );
+        write_why(&mut out, "  ", &self.checks.finding);
         for (stage, names) in &self.checks.stages {
             if !names.is_empty() {
                 let shown = names.join(", ");

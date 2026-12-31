@@ -1,0 +1,118 @@
+{
+  "$defs": {
+    "Finding": {
+      "description": "A place where the work breaks a rule.",
+      "properties": {
+        "file": {
+          "description": "The file, from the top of the folder with the work.",
+          "type": "string"
+        },
+        "line": {
+          "description": "The line in it, counted from 1.",
+          "format": "uint32",
+          "minimum": 1,
+          "type": "integer"
+        },
+        "rule": {
+          "description": "The rule, by the name that the program gives it.",
+          "type": "string"
+        },
+        "text": {
+          "description": "What is wrong there.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "file",
+        "rule",
+        "text"
+      ],
+      "type": "object"
+    },
+    "Outcome": {
+      "oneOf": [
+        {
+          "const": "passed",
+          "description": "The work keeps the rules.",
+          "type": "string"
+        },
+        {
+          "const": "violated",
+          "description": "The work breaks a rule in each of the `findings`.",
+          "type": "string"
+        },
+        {
+          "const": "incomplete",
+          "description": "What there is does not suffice for a judgement.",
+          "type": "string"
+        },
+        {
+          "const": "broken",
+          "description": "The program itself failed.",
+          "type": "string"
+        },
+        {
+          "const": "asks",
+          "description": "A person has to decide something first.",
+          "type": "string"
+        }
+      ]
+    },
+    "Said": {
+      "description": "The result as it is written.",
+      "properties": {
+        "covered": {
+          "description": "What the program looked at. `passed` and `violated` need it.",
+          "type": "string"
+        },
+        "findings": {
+          "description": "The places where a rule is broken. `violated` needs one at least, and nothing else has any.",
+          "items": {
+            "$ref": "#/$defs/Finding"
+          },
+          "type": "array"
+        },
+        "outcome": {
+          "$ref": "#/$defs/Outcome",
+          "description": "The verdict, in one word."
+        },
+        "question": {
+          "description": "What a person has to decide. `asks` needs it.",
+          "type": "string"
+        },
+        "reason": {
+          "description": "Why there is no verdict. `incomplete` and `broken` need it.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "outcome"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "The line that a program prints on its standard output: an answer of JSON-RPC 2.0, of 1 MiB at most and with nothing after it. One with `error` in place of `result` is taken for a failure of the program itself.",
+  "properties": {
+    "id": {
+      "description": "The `id` of the request.",
+      "type": "string"
+    },
+    "jsonrpc": {
+      "const": "2.0",
+      "description": "The version of JSON-RPC.",
+      "type": "string"
+    },
+    "result": {
+      "$ref": "#/$defs/Said",
+      "description": "The answer itself."
+    }
+  },
+  "required": [
+    "jsonrpc",
+    "id",
+    "result"
+  ],
+  "title": "Answer of a check",
+  "type": "object"
+}

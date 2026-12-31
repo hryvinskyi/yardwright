@@ -19,6 +19,9 @@ export const ticket = (id) => ({ label: `#${id}`, title: `#${id}`, main: inside(
 /** A pull request by its short name and its full one. @param {string} label @param {string} title @returns {import('../src/kanban-references.js').Named} */
 export const named = (label, title) => ({ label, title, main: { href: 'https://github.com/acme/widgets/pull/7', outside: true }, out: null });
 
+/** An open pull request of a card. @param {string} title its full name @param {Partial<import('../src/kanban-pulls.js').Pull>} [over] @returns {import('../src/kanban-pulls.js').Pull} */
+export const pullOf = (title, over = {}) => ({ pr: named(title.slice(title.lastIndexOf('/') + 1), title), state: 'open', ...over });
+
 /** @param {Partial<import('../src/kanban-cards.js').Card>} [over] @returns {import('../src/kanban-cards.js').Card} */
 export const card = (over = {}) => ({
   id: 7,
@@ -80,12 +83,12 @@ export const pair = (profile, model = null) => ({
 
 /** A machine that listens, with room. @param {Partial<import('../src/kanban-control.js').Machine>} [over] @returns {import('../src/kanban-control.js').Machine} */
 export const machine = (over = {}) => ({
-  listener: 'a11ce000a11ce000a11ce000a11ce000', id: MAC.id, host: MAC.host, repository: 'api', room: 2, resting: [], lacks: [], agents: [], pipelines: [], showsSetup: true, takesCommands: true, namesFiles: false, ...over,
+  listener: 'a11ce000a11ce000a11ce000a11ce000', id: MAC.id, host: MAC.host, repository: 'api', room: 2, resting: [], lacks: [], agents: [], pipelines: [], showsSetup: true, takesCommands: true, namesFiles: false, beginsFrom: false, endsAndChecks: false, version: null, newerVersion: null, ...over,
 });
 
 /** What the viewer asked the machine above to do with item 7. @param {Partial<import('../src/kanban-control.js').Order>} [over] @returns {import('../src/kanban-control.js').Order} */
 export const order = (over = {}) => ({
-  id: 6, kind: 'start', item: 7, run: null, listener: machine().listener, host: MAC.host, standing: 'waiting', why: null, ...over,
+  id: 6, kind: 'start', item: 7, run: null, listener: machine().listener, host: MAC.host, standing: 'waiting', why: null, asked: null, ...over,
 });
 
 /**
@@ -201,13 +204,36 @@ export const itemRun = (over = {}) => ({
   machine: MAC,
   spending: null,
   agentSession: null,
+  sessions: [],
+  sessionNames: new Map(),
+  wishes: null,
+  turns: [],
+  returns: [],
   reason: null,
   story: null,
   started: new Date('2026-03-01T09:30:00Z'),
   ended: null,
   steps: 'none',
+  began: null,
+  drift: null,
+  pipeline: null,
   ...over,
 });
+
+/** A turn of a run, in its first session and in force, unless told otherwise. @param {number} number @param {Partial<import('../src/kanban-turns.js').Turn>} [over] @returns {import('../src/kanban-turns.js').Turn} */
+export const turn = (number, over = {}) => ({
+  number, session: 1, at: new Date(Date.UTC(2026, 2, 1, 10, number)), canBring: true, leftTalk: false, leftWork: false, ...over,
+});
+
+/**
+ * That a run went back, after this turn had ended.
+ * @param {number} number
+ * @param {import('../src/kanban-turns.js').Place} to
+ * @param {number} after
+ * @param {boolean} [canBring]
+ * @returns {import('../src/kanban-turns.js').Return}
+ */
+export const goneBack = (number, to, after, canBring = true) => ({ number, at: new Date(Date.UTC(2026, 2, 1, 10, after, number)), to, canBring });
 
 /** A text of a step that is told whole. @param {string} start @returns {import('../src/kanban-steps.js').StepText} */
 export const text = (start) => ({ start, leftOut: 0, end: '' });
@@ -220,5 +246,6 @@ export const text = (start) => ({ start, leftOut: 0, end: '' });
 export const stepsOf = (...bodies) => bodies.map((body, at) => ({
   seq: at + 1,
   at: new Date(Date.UTC(2026, 2, 1, 10, 0, at + 1)),
+  turn: null,
   body: /** @type {import('../src/kanban-steps.js').StepBody} */ (body),
 }));

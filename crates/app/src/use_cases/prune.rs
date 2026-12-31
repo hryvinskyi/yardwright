@@ -58,16 +58,19 @@ pub struct PruneReport {
 /// [`yw_domain::notify::NOTIFY_LOOKBACK`] after it was made is withdrawn, its waiting sends with
 /// it, whether or not its project has a channel left to send on; and the notifications settled
 /// longer ago than [`NOTIFICATIONS_KEPT`] go, with their sends, as do the channels whose
-/// confirmation code expired. The writes to the tracker made before the hour each token's writes
-/// are counted over go, and so do the commit statuses the forge wrote on commits no open pull
-/// request it keeps has as its head; both count in the `pruned` event.
+/// confirmation code expired. The writes to the tracker made before the hour
+/// each token's writes are counted over go, and so do the commit statuses the forge wrote on
+/// commits no open pull request it keeps has as its head; both count in the `pruned` event, and so do the
+/// proposals of candidates that closed long ago ([`yw_domain::retention::PROPOSALS_KEPT`]).
 /// The steps of managed runs past their date ([`yw_domain::retention::StepsPast`]) go too, with what
 /// the pictures of their stories hold, a few runs at a time and without counting in that event: only
 /// the run's own member could read the steps, and the story still says that there were pictures. What
 /// that member said to the agent goes with the steps, and so do the pictures they added to it. One
 /// they added and named in no words goes after a day, as a file sent ahead of a note does.
 /// So do the orders members placed for their machines and the listeners on those, past their own
-/// date ([`yw_domain::retention::RunOrdersPast`]). None of these moves with a project, so those of
+/// date ([`yw_domain::retention::RunOrdersPast`]). The address an invitation was mailed to goes with
+/// its time, and the invitation itself once it has been closed for long
+/// ([`yw_domain::invitation::Invitation::KEPT`]). None of these moves with a project, so those of
 /// one that moved to another server go as well.
 /// The files members sent ahead of a note they never wrote go after a day
 /// ([`yw_domain::retention::DRAFTS_KEPT`]), without counting in that event: nobody else saw them.
@@ -109,8 +112,8 @@ impl Prune {
         for project in served_here {
             match self.prune_drafts(project, &cutoffs).await {
                 Ok(()) => {}
-                Err(error) if error.is_project_moved() => {
-                    tracing::debug!(%project, "the project moved, so the files of its unwritten notes stay");
+                Err(error) if error.takes_no_changes() => {
+                    tracing::debug!(%project, "the project takes no changes, so the files of its unwritten notes stay");
                 }
                 Err(error) => report.failed.push((project, error)),
             }
@@ -120,8 +123,8 @@ impl Prune {
                         report.pruned.push((project, counts));
                     }
                 }
-                Err(error) if error.is_project_moved() => {
-                    tracing::debug!(%project, "the project moved, so what is past its date stays");
+                Err(error) if error.takes_no_changes() => {
+                    tracing::debug!(%project, "the project takes no changes, so what is past its date stays");
                 }
                 Err(error) => report.failed.push((project, error)),
             }
@@ -130,7 +133,8 @@ impl Prune {
             let steps = self.prune_run_steps(project, &cutoffs).await;
             let orders = self.prune_run_orders(project, &cutoffs).await;
             let pictures = self.prune_word_pictures(project, &cutoffs).await;
-            if let Err(error) = steps.and(orders).and(pictures) {
+            let invitations = self.prune_invitations(project).await;
+            if let Err(error) = steps.and(orders).and(pictures).and(invitations) {
                 report.failed.push((project, error));
             }
         }
@@ -191,6 +195,13 @@ impl Prune {
         work.commit_despite_move().await
     }
 
+    async fn prune_invitations(&self, project: ProjectId) -> Result<(), AppError> {
+        let now = self.clock.now();
+        let mut work = Work::begin_unattended(&*self.store, project).await?;
+        work.clear_old_invitations(project, now).await?;
+        work.commit_despite_move().await
+    }
+
     async fn prune(&self, project: ProjectId, cutoffs: &Cutoffs) -> Result<PruneCounts, AppError> {
         let now = self.clock.now();
         let mut work = Work::begin_unattended(&*self.store, project).await?;
@@ -226,6 +237,9 @@ impl Prune {
             .prune_tracker_writes(project, cutoffs.tracker_writes)
             .await?;
         counts.forge_statuses = outlived_statuses(&mut work, project).await?;
+        counts.proposals = work
+            .delete_old_proposals(project, cutoffs.proposals)
+            .await?;
         work.delete_hook_reports_before(project, ReportDay::of(cutoffs.events))
             .await?;
         work.delete_pr_states_before(project, cutoffs.events)
@@ -284,14 +298,20 @@ mod tests {
     use time::Duration;
 
     use yw_domain::handle::Handle;
-    use yw_domain::ids::{EventId, ItemId, SessionId, ThreadId};
+    use yw_domain::ids::{EventId, ItemId, ProposalId, SessionId, ThreadId};
+    use yw_domain::member::PersonRole;
     use yw_domain::message::{Body, Importance, SessionLabel, Subject};
+    use yw_domain::notify::MailAddress;
+    use yw_domain::proposal::{Closing, Proposal, ProposalEnd, ProposalState};
 
     use super::*;
+    use crate::fakes::FakeMailer;
+    use crate::public_url::PublicUrl;
+    use crate::use_cases::testing::proposals::candidate;
     use crate::use_cases::testing::{Env, Person};
     use crate::use_cases::{
-        Addressees, ClaimItem, ClaimItemInput, Complete, EventCursor, ListEvents, ListThreads,
-        PostMessage, PostMessageInput, StartThread, StartThreadInput,
+        Addressees, ClaimItem, ClaimItemInput, Complete, EventCursor, Invitations, InviteInput,
+        ListEvents, ListThreads, PostMessage, PostMessageInput, StartThread, StartThreadInput,
     };
 
     async fn thread(env: &Env, subject: &str, item: Option<ItemId>) -> ThreadId {
@@ -397,6 +417,7 @@ mod tests {
             pull: crate::ports::ForgePull {
                 repo: widgets(),
                 number: yw_domain::tracker::IssueNumber::new(4).unwrap(),
+                title: None,
                 end: None,
                 draft: false,
                 merged_at: None,
@@ -421,6 +442,63 @@ mod tests {
             tx.put_forge_status(env.project, &written).await.unwrap();
         }
         tx.commit().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn the_address_an_invitation_went_to_goes_with_its_time_and_the_invitation_a_month_later()
+    {
+        let env = Env::new().await;
+        let deps = Dependencies {
+            mailer: Some(Arc::new(FakeMailer::default())),
+            public_url: Some(PublicUrl::parse("https://yw.example.com").unwrap()),
+            ..env.deps.clone()
+        };
+        let input = InviteInput {
+            role: PersonRole::Member,
+            mail_to: Some(MailAddress::parse("carol@example.com").unwrap()),
+        };
+        let invitations = Invitations::new(&deps);
+        invitations.make(&env.alice.actor, input).await.unwrap();
+        let left = async |after: Duration| {
+            env.advance(after);
+            let report = Prune::new(&deps).execute().await.unwrap();
+            assert!(report.failed.is_empty(), "{report:?}");
+            let mut tx = env.deps.store.read().await.unwrap();
+            let left = tx.invitations(env.project).await.unwrap();
+            let addresses = left
+                .iter()
+                .map(|one| one.mailed.as_ref().unwrap().to.clone());
+            addresses.map(|to| to.is_some()).collect::<Vec<bool>>()
+        };
+        assert_eq!(left(Duration::days(6)).await, [true]);
+        env.move_away(None).await;
+        assert_eq!(left(Duration::days(1)).await, [false], "it moved since");
+        assert_eq!(left(Duration::days(31)).await, Vec::<bool>::new());
+    }
+
+    #[tokio::test]
+    async fn a_proposal_goes_half_a_year_after_it_closed_and_is_counted() {
+        let env = Env::new().await;
+        let alice = env.alice.actor.member;
+        let mut proposal = Proposal::new(ProposalId(1), candidate('1'), alice, env.now()).unwrap();
+        proposal.state = ProposalState::Closed(Closing {
+            by: alice,
+            at: env.now(),
+            approval: None,
+            taken: None,
+            end: ProposalEnd::Withdrawn { why: None },
+        });
+        let mut tx = env.deps.store.begin().await.unwrap();
+        tx.insert_proposal(env.project, &proposal).await.unwrap();
+        tx.commit().await.unwrap();
+
+        env.advance(Duration::days(180));
+        for (later, expected) in [(Duration::ZERO, 0), (Duration::SECOND, 1)] {
+            env.advance(later);
+            let report = Prune::new(&env.deps).execute().await.unwrap();
+            let gone = report.pruned.iter().map(|(_, counts)| counts.proposals);
+            assert_eq!(gone.sum::<u64>(), expected, "{report:?}");
+        }
     }
 
     #[tokio::test]

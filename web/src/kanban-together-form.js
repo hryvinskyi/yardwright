@@ -5,7 +5,6 @@
  * closing it only stops it. What was not done stays in it with its reason, and can be sent again.
  */
 
-import { plural } from './amount-text.js';
 import { filledWith } from './kanban-filled.js';
 import { FormDialog } from './kanban-form-dialog.js';
 import { Choice, PriorityChoice, Stops, Why } from './kanban-form-parts.js';
@@ -13,6 +12,7 @@ import { Lock, Refusal, entriesOf } from './kanban-form-sending.js';
 import { HoldFields } from './kanban-queue-forms.js';
 import { actOf, markedCards, sorted } from './kanban-together.js';
 import { h, useState } from './preact.js';
+import { tr, trCount } from './translate.js';
 
 /** @typedef {import('./kanban-cards.js').Card} Card */
 /** @typedef {import('./kanban-parts.js').Children} Children */
@@ -41,20 +41,20 @@ const explained = (words) => () => [h('p', { class: 'dim' }, words), h(Why, { id
 const FIELDS = Object.freeze({
   priority: PriorityFields,
   label: ({ board: { choices } }) => [
-    h(Choice, { id: 'kb-label', name: 'label', label: 'Label', names: choices.labels.map(({ name }) => name), value: '', none: 'Choose…', required: true }),
+    h(Choice, { id: 'kb-label', name: 'label', label: tr('Label'), names: choices.labels.map(({ name }) => name), value: '', none: tr('Choose…'), required: true }),
     h(Why, { id: 'kb-reason' }),
   ],
   hold: ({ board, cards }) => h(HoldFields, { board, items: cards.map(({ id }) => id) }),
   lift: () => h(Why, { id: 'kb-reason' }),
-  release: () => h('p', { class: 'dim' }, 'Others can take the items and their areas. Work you have not pushed stays in your checkout.'),
-  'to-qa': explained('Their areas become free. Whoever holds an item keeps it until it is checked.'),
-  'from-qa': explained('They hold no areas any more. Their holders take them again before changing files.'),
+  release: () => h('p', { class: 'dim' }, tr('Others can take the items and their areas. Work you have not pushed stays in your checkout.')),
+  'to-qa': explained(tr('Their areas become free. Whoever holds an item keeps it until it is checked.')),
+  'from-qa': explained(tr('They hold no areas any more. Their holders take them again before changing files.')),
   drop: ({ board: { choices } }) => [
     h(
       'p',
       { class: 'dim' },
-      'Nobody will do them. The items and their history stay readable.',
-      choices.tracker === null ? null : ' If one has an issue in the tracker, the issue closes as not planned.',
+      tr('Nobody will do them. The items and their history stay readable.'),
+      choices.tracker === null ? null : ` ${tr('If one has an issue in the tracker, the issue closes as not planned.')}`,
     ),
     h(Why, { id: 'kb-reason' }),
   ],
@@ -83,13 +83,13 @@ function standing({ sending, said }) {
     return said;
   }
   const { at, takes, stopping } = sending;
-  return stopping ? `Stopping after ${at} of ${takes.length}…` : `Sending ${at} of ${takes.length}…`;
+  return stopping ? tr('Stopping after {at} of {count}…', { at, count: takes.length }) : tr('Sending {at} of {count}…', { at, count: takes.length });
 }
 
 /**
  * @param {{
  *   kanban: import('./kanban-store.js').Kanban,
- *   state: import('./kanban-store.js').KanbanState,
+ *   state: import('./kanban-state.js').KanbanState,
  *   board: import('./kanban-cards.js').Board,
  *   together: import('./kanban-together-sending.js').Together,
  * }} props
@@ -102,10 +102,10 @@ export function TogetherForm({ kanban, state, board, together }) {
   // An item that was not done for certain may have left the board since: it is named all the same.
   const others = [...takes, ...leaves.map(({ card }) => card)];
   const gone = undone.filter(({ card }) => others.every(({ id }) => id !== card.id));
-  const stops = takes.length === 0 ? 'Nothing is left to do this with.' : null;
+  const stops = takes.length === 0 ? tr('Nothing is left to do this with.') : null;
   const busy = sending !== null;
   return h(FormDialog, {
-    title: act.title(plural(takes.length, 'item')),
+    title: act.title(trCount('1 item', '{count} items', takes.length)),
     send: act.send,
     ends: act.ends,
     ofMarked: true,
@@ -113,7 +113,7 @@ export function TogetherForm({ kanban, state, board, together }) {
     stops,
     stays: busy,
     close: kanban.endTogether,
-    putAway: { words: busy ? 'Stop' : 'Cancel', run: kanban.endTogether },
+    putAway: { words: busy ? tr('Stop') : tr('Cancel'), run: kanban.endTogether },
     submit: ({ currentTarget }) => {
       if (currentTarget instanceof HTMLFormElement) {
         kanban.sendTogether(filledWith(entriesOf(currentTarget)))
@@ -123,15 +123,15 @@ export function TogetherForm({ kanban, state, board, together }) {
     children: [
       h(Lock, { busy, children: h(FIELDS[together.act], { board, cards: takes }) }),
       takes.length === 0 ? null : h(Items, {
-        label: 'Done with',
+        label: tr('Done with'),
         children: takes.map((card) => h(Item, { key: card.id, card, words: act.tells?.(card, picks.get(card.id) ?? ''), why: whyOf.get(card.id) })),
       }),
-      gone.length === 0 ? null : h(Items, { label: 'Not marked any more', children: gone.map(({ card, why }) => h(Item, { key: card.id, card, why })) }),
+      gone.length === 0 ? null : h(Items, { label: tr('Not marked any more'), children: gone.map(({ card, why }) => h(Item, { key: card.id, card, why })) }),
       leaves.length === 0 ? null : h(
         'div',
         { class: 'items__part' },
-        h('p', { class: 'items__head' }, `${plural(leaves.length, 'marked item')} left out`),
-        h(Items, { label: 'Left out', children: leaves.map(({ card, why }) => h(Item, { key: card.id, card, words: whyOf.get(card.id) ?? why })) }),
+        h('p', { class: 'items__head' }, trCount('1 marked item left out', '{count} marked items left out', leaves.length)),
+        h(Items, { label: tr('Left out'), children: leaves.map(({ card, why }) => h(Item, { key: card.id, card, words: whyOf.get(card.id) ?? why })) }),
       ),
       h(Stops, { why: stops }),
       h('p', { class: 'form-stops', role: 'status' }, standing(together)),

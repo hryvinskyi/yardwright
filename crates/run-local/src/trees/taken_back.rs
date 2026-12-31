@@ -5,8 +5,10 @@ use std::os::unix::ffi::OsStrExt as _;
 use std::path::Path;
 
 use yw_domain::commit::CommitSha;
+use yw_domain::radar::BranchName;
 
-use super::{TreeError, Trees, answered, git, run};
+use super::git::{answered, git, run};
+use super::{TreeError, Trees};
 
 /// Where a tree stands all of whose work is in a commit.
 #[derive(Debug)]
@@ -60,6 +62,28 @@ impl Trees {
         git(tree, ["reset", "--quiet", "--hard", at])?;
         // Once more forced, it removes a repository too that was made within the tree.
         git(tree, ["clean", "--quiet", "-ffd"]).map(drop)
+    }
+
+    /// Takes `tree` and the `branch` in it back to the commit `at`. The commit they stood at until then;
+    /// none when the tree holds what no commit does, which changes nothing.
+    ///
+    /// # Errors
+    /// [`TreeError`] when git cannot.
+    pub fn put_branch_back(
+        &self,
+        tree: &Path,
+        branch: &BranchName,
+        at: &CommitSha,
+    ) -> Result<Option<CommitSha>, TreeError> {
+        let Some(stands) = self.saved_at(tree)? else {
+            return Ok(None);
+        };
+        let back = Saved {
+            at: at.clone(),
+            branch: Some(format!("refs/heads/{branch}").into_bytes()),
+        };
+        self.take_back(tree, &back)?;
+        Ok(Some(stands.at))
     }
 }
 

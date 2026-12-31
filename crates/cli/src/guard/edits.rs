@@ -26,7 +26,7 @@ use yw_domain::area::QualifiedArea;
 use yw_domain::edit::ReportedEdits;
 
 /// The name of the spool in the project's state.
-const NAME: &str = "edits";
+pub const NAME: &str = "edits";
 
 /// The file that says an edit was made outside every area.
 const OUTSIDE: &str = "outside";

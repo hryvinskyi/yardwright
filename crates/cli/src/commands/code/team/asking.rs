@@ -15,10 +15,10 @@ use super::repository::read_as;
 use crate::cli::Walk;
 use crate::commands::check::settings_of;
 use crate::commands::code::telling;
-use crate::commands::work::quoted;
 use crate::context::Connection;
 use crate::failure::{Failure, sentence};
 use crate::output::Printer;
+use crate::shell_words::quoted;
 
 /// Which published code a question is about.
 pub struct Whole {

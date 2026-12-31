@@ -114,6 +114,7 @@ pub fn use_cases(store: Arc<SqliteStore>, notifier: Arc<BroadcastNotifier>) -> U
             tracker: TrackerTokens::Off(TrackerOff::NoKey),
             github: None,
             files_limit: AttachedFile::MOST_IN_PROJECT,
+            mail_sign_in: true,
         },
     )
 }
@@ -133,6 +134,8 @@ pub struct Outside {
     pub github: Option<Arc<GitHubTracker>>,
     /// The most bytes the files of one project hold together.
     pub files_limit: u64,
+    /// Whether members may sign in by a link sent to their address.
+    pub mail_sign_in: bool,
 }
 
 /// The use cases over a store, with the production adapters of every other port, configured as
@@ -158,9 +161,11 @@ fn dependencies(
         tracker,
         github,
         files_limit,
+        mail_sign_in,
     } = outside;
     Dependencies {
         similarity: Arc::new(StoredSimilarity::new(store.clone(), meaning)),
+        erasing: store.clone(),
         store,
         clock: Arc::new(SystemClock),
         ids: Arc::new(TimeIds::default()),
@@ -171,6 +176,8 @@ fn dependencies(
         ref_schemes,
         channels: notify.channels,
         link_inbox: notify.link_inbox,
+        mailer: notify.mailer,
+        mail_sign_in,
         public_url: notify.public_url,
         tracker_tokens: tracker,
         tracker: github
@@ -257,6 +264,7 @@ pub async fn serve(
             tracker,
             github: Some(github),
             files_limit: config.files_limit,
+            mail_sign_in: config.mail_sign_in,
         },
     );
     let app = Arc::new(UseCases::new(&deps));
@@ -338,6 +346,8 @@ pub async fn serve(
     let options = HttpOptions {
         client_ip: ClientIpPolicy::new(config.proxy),
         versions: config.versions,
+        new_projects: config.new_projects,
+        support_url: config.support_url,
         ref_schemes,
         code,
         ..HttpOptions::default()

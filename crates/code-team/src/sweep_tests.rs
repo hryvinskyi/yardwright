@@ -48,12 +48,8 @@ impl Store for Late {
     async fn read(&self) -> StoreResult<Box<dyn Tx>> {
         self.1.advance(Duration::seconds(5));
         let mut tx = self.0.begin().await?;
-        let late = ProjectRecord {
-            id: ProjectId(77),
-            slug: ProjectSlug::parse("late").unwrap(),
-            created_at: self.1.now(),
-            moved: None,
-        };
+        let slug = ProjectSlug::parse("late").unwrap();
+        let late = ProjectRecord::new(ProjectId(77), slug, self.1.now());
         if tx.project(late.id).await?.is_none() {
             tx.insert_project(&late).await?;
         }

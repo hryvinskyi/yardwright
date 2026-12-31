@@ -6,7 +6,7 @@ use std::fmt::Display;
 use time::Duration;
 
 use yw_domain::commit::CommitSha;
-use yw_domain::radar::BranchName;
+use yw_domain::radar::{BranchName, is_no_branch};
 use yw_domain::run::agents::AgentWord;
 use yw_domain::run::setup::{
     OwnTemplate, RunSetup, SetAgent, SetBase, SetProfile, SetProgram, SetPullRequest, SetupDigest,
@@ -16,7 +16,7 @@ use yw_settings_text::sha256_of;
 
 use super::Catalogue;
 use crate::settings::{RunFile, SettingsError};
-use crate::trees::{Remotes, is_no_branch};
+use crate::trees::Remotes;
 
 /// What `file` says, with the template the person keeps beside it.
 pub(super) fn setup(file: &RunFile, own_template: OwnTemplate, catalogue: &Catalogue) -> RunSetup {

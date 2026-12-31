@@ -28,6 +28,8 @@ mod deliveries;
 #[cfg(test)]
 mod edit_check;
 #[cfg(test)]
+mod enter;
+#[cfg(test)]
 mod events;
 #[cfg(test)]
 mod files;
@@ -36,13 +38,19 @@ mod grants;
 #[cfg(test)]
 mod handover;
 #[cfg(test)]
+mod invitations;
+#[cfg(test)]
 mod item_contract;
 #[cfg(test)]
 mod item_qa;
 #[cfg(test)]
 mod items;
 #[cfg(test)]
+mod join;
+#[cfg(test)]
 mod labels;
+#[cfg(test)]
+mod mail_sign_in;
 #[cfg(test)]
 mod moved_projects;
 #[cfg(test)]
@@ -55,6 +63,12 @@ mod notify;
 mod older_callers;
 #[cfg(test)]
 mod people;
+#[cfg(test)]
+mod project;
+#[cfg(test)]
+mod project_items;
+#[cfg(test)]
+mod proposals;
 #[cfg(test)]
 mod radar;
 #[cfg(test)]
@@ -115,6 +129,8 @@ mod transport;
 mod ui;
 #[cfg(test)]
 mod ui_areas;
+#[cfg(test)]
+mod ui_candidates;
 #[cfg(test)]
 mod ui_claims;
 #[cfg(test)]

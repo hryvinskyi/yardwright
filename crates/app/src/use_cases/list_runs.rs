@@ -3,6 +3,7 @@
 use std::sync::Arc;
 
 use yw_domain::handle::Handle;
+use yw_domain::run::listener::RunMachine;
 use yw_domain::run::listing::{RunBrief, RunLine, RunList, RunQuery};
 
 use crate::actor::Actor;
@@ -32,6 +33,8 @@ pub struct ListedRuns {
     pub more: bool,
     /// How many of the reader's own runs are new to them, whatever they asked for.
     pub new: usize,
+    /// The machine they asked for, when a run of theirs works there.
+    pub machine: Option<RunMachine>,
 }
 
 /// Lists the runs of the reader, or of every member. What a run did, changed and told of its change is
@@ -63,7 +66,12 @@ impl ListRuns {
                 line.items = items.remove(&line.run).unwrap_or_default();
             }
         }
-        let RunList { runs, more, new } = RunList::of(actor.member, lines, query);
+        let RunList {
+            runs,
+            more,
+            new,
+            machine,
+        } = RunList::of(actor.member, lines, query);
         let shown = runs.iter().map(|line| line.run.clone()).collect();
         let mut briefs = work.run_briefs(actor.project, &shown).await?;
         let names = Names::load(&mut work).await?;
@@ -79,6 +87,7 @@ impl ListRuns {
             runs: runs.collect::<Result<_, _>>()?,
             more,
             new,
+            machine,
         })
     }
 }

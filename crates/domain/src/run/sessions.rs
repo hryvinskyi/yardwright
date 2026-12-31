@@ -7,8 +7,12 @@ use time::OffsetDateTime;
 
 use super::agents::{ProfileName, RunAgent};
 use super::spending::Amount;
+use super::turns::RunTurns;
 use super::wishes::WishKinds;
-use crate::item::SendingKey;
+
+mod put_off;
+
+pub use put_off::{PutOff, WhyPutOff};
 
 /// The number of a session in its run: 1 for the first, and one more for each that began after it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -142,36 +146,31 @@ pub struct RunSession {
     pub shortened: u32,
 }
 
+impl RunSession {
+    /// One that begins `at` this moment, of which its agent's program told nothing yet.
+    const fn begun(
+        number: SessionNumber,
+        agents: Option<ProfileName>,
+        agent: RunAgent,
+        at: OffsetDateTime,
+    ) -> Self {
+        Self {
+            number,
+            agents,
+            agent,
+            began_at: at,
+            context: None,
+            shortened: 0,
+        }
+    }
+}
+
 const fn is_never(times: &u32) -> bool {
     *times == 0
 }
 
-/// Words said to a run that its machine saw and did not take. They go on waiting.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct PutOff {
-    /// The key of their sending.
-    pub key: SendingKey,
-    /// Why it did not take them.
-    pub why: WhyPutOff,
-}
-
-/// Why a machine does not take words.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum WhyPutOff {
-    /// It names no profile that the words choose.
-    NoAgents,
-    /// It names the profile, and the agent's program cannot work there.
-    NotReady,
-    /// The run has as many sessions as it can have.
-    TooManySessions,
-    /// A reason not known here, which a newer yw may tell.
-    #[serde(other)]
-    Other,
-}
-
 /// The sessions of a run: one at least, numbered from 1 with none missing, which of them the run works
-/// in, and what its machine does with words that ask for another.
+/// in, the turns of its agents, and what its machine does with words that ask for something.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "SessionsFields", into = "SessionsFields")]
 pub struct RunSessions {
@@ -179,6 +178,7 @@ pub struct RunSessions {
     list: Vec<RunSession>,
     takes: WishKinds,
     put_off: Option<PutOff>,
+    turns: RunTurns,
 }
 
 /// Why a list is not the sessions of a run.
@@ -207,6 +207,7 @@ impl RunSessions {
                 list,
                 takes: WishKinds::default(),
                 put_off: None,
+                turns: RunTurns::default(),
             })
         } else {
             Err(RunSessionsError)
@@ -216,18 +217,41 @@ impl RunSessions {
     /// Those of a run whose first session begins `at` this moment, with the `agent` that the profile
     /// `agents` names.
     pub fn begun(agents: Option<ProfileName>, agent: RunAgent, at: OffsetDateTime) -> Self {
+        let number = SessionNumber::FIRST;
         Self {
-            current: SessionNumber::FIRST,
-            list: vec![RunSession {
-                number: SessionNumber::FIRST,
-                agents,
-                agent,
-                began_at: at,
-                context: None,
-                shortened: 0,
-            }],
+            current: number,
+            list: vec![RunSession::begun(number, agents, agent, at)],
             takes: WishKinds::default(),
             put_off: None,
+            turns: RunTurns::default(),
+        }
+    }
+
+    /// Has the run go on in a new session, which begins `at` this moment with the `agent` that the
+    /// profile `agents` names. The ones before stay as they are.
+    ///
+    /// # Errors
+    /// [`SessionNumberError`] for a run that can have no more of them, whose sessions stay as they are.
+    pub fn begin_next(
+        &mut self,
+        agents: Option<ProfileName>,
+        agent: RunAgent,
+        at: OffsetDateTime,
+    ) -> Result<(), SessionNumberError> {
+        let last = self.list.last().map_or(0, |session| session.number.get());
+        let number = SessionNumber::new(last + 1)?;
+        self.list.push(RunSession::begun(number, agents, agent, at));
+        self.current = number;
+        Ok(())
+    }
+
+    /// Has the `agent` that the profile `agents` names lead the session the run works in from now on: the
+    /// conversation is the same, and so is how large it is.
+    pub fn led_by(&mut self, agents: Option<ProfileName>, agent: RunAgent) {
+        let mut sessions = self.list.iter_mut();
+        if let Some(session) = sessions.find(|session| session.number == self.current) {
+            session.agents = agents;
+            session.agent = agent;
         }
     }
 
@@ -243,6 +267,12 @@ impl RunSessions {
         Self { put_off, ..self }
     }
 
+    /// These, with the `turns` that the agents of the run ended and the returns between them.
+    #[must_use]
+    pub fn with_turns(self, turns: RunTurns) -> Self {
+        Self { turns, ..self }
+    }
+
     /// Takes over what a command of the agent's program told at its end of the session the run works
     /// in: how large it is, and how many times it was shortened meanwhile. One of no told size is as
     /// large as before, unless it was shortened: then nobody knows how large it is.
@@ -254,6 +284,21 @@ impl RunSessions {
             }
             session.shortened = session.shortened.saturating_add(shortened);
         }
+    }
+
+    /// Whether these say more than `before` to who reads them, beside how large a session is: that
+    /// changes with each turn of its agent.
+    pub fn are_news_after(&self, before: &Self) -> bool {
+        self.without_sizes() != before.without_sizes()
+    }
+
+    fn without_sizes(&self) -> Self {
+        let mut bare = self.clone();
+        for session in &mut bare.list {
+            session.context = None;
+            session.shortened = 0;
+        }
+        bare
     }
 
     /// The number of the session the run works in.
@@ -286,6 +331,11 @@ impl RunSessions {
     pub const fn put_off(&self) -> Option<&PutOff> {
         self.put_off.as_ref()
     }
+
+    /// The last turns of the run's agents and the last returns; none from a machine that tells of none.
+    pub const fn turns(&self) -> &RunTurns {
+        &self.turns
+    }
 }
 
 /// The sessions as they travel.
@@ -297,6 +347,8 @@ struct SessionsFields {
     takes: WishKinds,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     put_off: Option<PutOff>,
+    #[serde(flatten)]
+    turns: RunTurns,
 }
 
 impl TryFrom<SessionsFields> for RunSessions {
@@ -304,7 +356,10 @@ impl TryFrom<SessionsFields> for RunSessions {
 
     fn try_from(fields: SessionsFields) -> Result<Self, Self::Error> {
         let sessions = Self::new(fields.current, fields.list)?;
-        Ok(sessions.taking(fields.takes).putting_off(fields.put_off))
+        Ok(sessions
+            .taking(fields.takes)
+            .putting_off(fields.put_off)
+            .with_turns(fields.turns))
     }
 }
 
@@ -315,6 +370,7 @@ impl From<RunSessions> for SessionsFields {
             list: sessions.list,
             takes: sessions.takes,
             put_off: sessions.put_off,
+            turns: sessions.turns,
         }
     }
 }

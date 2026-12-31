@@ -97,12 +97,7 @@ pub(super) async fn confirm_slot(
         if Some(lease.session) != record.claim_session {
             return Err(missing_lease());
         }
-        if let Some(place) = record
-            .progress
-            .run
-            .workplace()
-            .or(record.preparing_tree.as_ref())
-        {
+        if let Some(place) = record.place() {
             owned_tree(record, &place.tree, ctx)?;
         }
         lease.confirm(connection, ctx).await?;
@@ -143,15 +138,11 @@ pub(super) async fn release_tree(
     if record.claim_session != Some(lease.session) {
         return Err(missing_lease());
     }
-    let run = &record.progress.run;
     // Work that is not taken up after all may have been brought into another slot than the run's last.
-    let held = run
-        .workplace()
-        .or(record.preparing_tree.as_ref())
-        .map(|place| Workplace {
-            tree: lease.path.clone(),
-            ..place.clone()
-        });
+    let held = record.place().map(|place| Workplace {
+        tree: lease.path.clone(),
+        ..place.clone()
+    });
     if let Some(held) = held {
         clean_up_after(&held.tree, connection, trees, journal, record, ctx).await;
         if let Err(error) = trees.let_go_of_branch(&held) {
@@ -184,9 +175,8 @@ async fn remove_tree(
     ctx: &Context,
 ) -> Result<(), Failure> {
     let run = &record.progress.run;
-    if let Some(path) = run
-        .workplace()
-        .or(record.preparing_tree.as_ref())
+    if let Some(path) = record
+        .place()
         .filter(|place| !keep_worktree(run) && place.tree.exists())
         .map(|place| place.tree.clone())
     {

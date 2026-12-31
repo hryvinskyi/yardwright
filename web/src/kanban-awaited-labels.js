@@ -8,6 +8,7 @@
 
 import { isOnItsWay } from './kanban-form-sending.js';
 import { h, useLayoutEffect, useRef, useState } from './preact.js';
+import { tr } from './translate.js';
 
 /** @typedef {import('./kanban-store.js').Kanban} Kanban */
 /** @typedef {import('./kanban-filled.js').Entries} Entries */
@@ -16,7 +17,7 @@ import { h, useLayoutEffect, useRef, useState } from './preact.js';
 const AWAITED = 'new-label';
 
 /** Why a label was not made, where its name does not stand beside it. @param {string} name @param {string} why */
-export const notMade = (name, why) => `Label “${name}”: ${why}`;
+export const notMade = (name, why) => tr('Label “{name}”: {why}', { name, why });
 
 /** Whether the project is being asked for a label of this name. @param {Kanban} kanban @param {string} name */
 const isBeingMade = (kanban, name) => isOnItsWay({ kanban, ask: 'make-label', subject: null, pick: name });

@@ -102,7 +102,7 @@ impl TrackerActionRows for MemoryTx {
             key: action.key.clone(),
             author: action.author,
             payload: action.payload.clone(),
-            login: action.login.clone(),
+            logins: action.login.iter().cloned().collect(),
             state: action.state(),
             attempts: 0,
             not_before: None,

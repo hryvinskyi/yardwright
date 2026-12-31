@@ -10,6 +10,8 @@ export default defineConfig({
   reporter: process.env.CI ? [['github'], ['list']] : 'list',
   use: {
     browserName: 'chromium',
+    // The pages come in the language the browser asks for.
+    locale: 'en-US',
     trace: 'retain-on-failure',
   },
 });

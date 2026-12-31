@@ -5,7 +5,6 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use askama::Template;
 use time::OffsetDateTime;
 
 use yw_app::named::NamedSummary;
@@ -21,13 +20,13 @@ use yw_domain::settings::ProjectSettings;
 
 use crate::percent::query_value;
 use crate::ui::areas::held_by;
-use crate::ui::claims::view::{Activity, ClaimView, Scene};
+use crate::ui::claims::view::{ClaimView, Scene};
 use crate::ui::inbox::summary::ConversationSummary;
 use crate::ui::links::{
-    AreaView, BranchView, LinkContext, LinkedText, PersonView, PullRequestView, TicketView,
+    AreaView, BranchView, LinkContext, PersonView, PullRequestView, TicketView,
 };
 use crate::ui::matching::number;
-use crate::ui::moments::{Ago, moment};
+use crate::ui::moments::moment;
 use crate::ui::queue::view::queue_items;
 use crate::ui::slots::SlotRow;
 
@@ -66,16 +65,16 @@ impl Kind {
     ];
 
     /// The heading the kind's hits are listed under.
-    pub(crate) const fn heading(self) -> &'static str {
+    pub(crate) fn heading(self) -> &'static str {
         match self {
-            Self::Claims => "Claims",
-            Self::PullRequests => "Pull requests",
-            Self::QueueTickets => "Tickets in the queue",
-            Self::Branches => "Branches",
-            Self::Areas => "Areas",
-            Self::People => "People",
-            Self::Conversations => "Conversations",
-            Self::Slots => "Slots",
+            Self::Claims => tr!("Claims"),
+            Self::PullRequests => tr!("Pull requests"),
+            Self::QueueTickets => tr!("Tickets in the queue"),
+            Self::Branches => tr!("Branches"),
+            Self::Areas => tr!("Areas"),
+            Self::People => tr!("People"),
+            Self::Conversations => tr!("Conversations"),
+            Self::Slots => tr!("Slots"),
         }
     }
 
@@ -177,38 +176,6 @@ pub(crate) fn entries(sources: &Sources<'_>) -> Vec<Entry> {
     BUILDERS.iter().flat_map(|build| build(&corpus)).collect()
 }
 
-/// How long ago something was, in the words the pages use for it.
-#[derive(Template)]
-#[template(
-    source = r#"{% import "moments.html" as moments %}{% call moments::ago(ago) %}{% endcall %}"#,
-    ext = "txt"
-)]
-struct AgoText {
-    ago: Ago,
-}
-
-/// `ago` in the words the pages use for it; empty in the unlikely case the words cannot be made.
-fn ago_text(ago: Ago) -> String {
-    AgoText { ago }.render().unwrap_or_default()
-}
-
-/// `1 {one}`, or `{n} {one}s`.
-fn counted(n: usize, one: &str) -> String {
-    if n == 1 {
-        format!("1 {one}")
-    } else {
-        format!("{n} {one}s")
-    }
-}
-
-/// The text of a linked text.
-fn plain(text: &LinkedText) -> String {
-    text.pieces
-        .iter()
-        .map(|piece| piece.text.as_str())
-        .collect()
-}
-
 /// The number a ticket's full name ends in, after its last `#`.
 fn ticket_number(ticket: &TicketView) -> Option<u64> {
     ticket
@@ -232,15 +199,6 @@ fn forge_page(pr: &PullRequestView) -> Option<(String, &'static str)> {
         .map(|beside| (beside.link.href.clone(), beside.name))
 }
 
-/// The words of what a claim's holder is doing.
-const fn doing(activity: Activity) -> &'static str {
-    match activity {
-        Activity::Working => "working",
-        Activity::Review => "in review",
-        Activity::Silent => "silent",
-    }
-}
-
 /// One entry per live or stale claim.
 fn claims(corpus: &Corpus<'_>) -> Vec<Entry> {
     corpus
@@ -248,12 +206,12 @@ fn claims(corpus: &Corpus<'_>) -> Vec<Entry> {
         .iter()
         .map(|claim| Entry {
             kind: Kind::Claims,
-            title: format!("{}  {}", claim.ticket.title, plain(&claim.title)),
+            title: format!("{}  {}", claim.ticket.title, claim.title.plain()),
             sub: format!(
-                "{} · {} · held {}",
+                "{} · {} · {}",
                 claim.holder.handle,
-                doing(claim.activity),
-                ago_text(claim.claimed.ago)
+                claim.activity.words(),
+                tr!("held {ago}", ago = claim.claimed.ago.words())
             ),
             text: claim.text(),
             number: ticket_number(&claim.ticket),
@@ -273,14 +231,15 @@ fn pull_requests_in_review(corpus: &Corpus<'_>) -> Vec<Entry> {
                 kind: Kind::PullRequests,
                 title: format!("PR {}", pr.title),
                 sub: format!(
-                    "in review for {} · {}",
-                    claim.ticket.title, claim.holder.handle
+                    "{} · {}",
+                    tr!("in review for {ticket}", ticket = claim.ticket.title),
+                    claim.holder.handle
                 ),
                 text: format!(
                     "pr pull {} {} {}",
                     pr.title,
                     claim.ticket.title,
-                    plain(&claim.title)
+                    claim.title.plain()
                 ),
                 number: pr.title.rsplit_once('#').and_then(|(_, tail)| number(tail)),
                 here: format!("/ui/claims/{}", claim.id),
@@ -324,9 +283,10 @@ fn merged_pull_requests(corpus: &Corpus<'_>) -> Vec<Entry> {
             Some(Entry {
                 kind: Kind::PullRequests,
                 title: format!("PR {}", view.title),
-                sub: format!(
-                    "merged · moved the base under {}",
-                    counted(claims.len(), "claim")
+                sub: tr_count!(
+                    "merged · moved the base under 1 claim",
+                    "merged · moved the base under {count} claims",
+                    claims.len()
                 ),
                 text: format!("pr pull merged {}", view.title),
                 number: Some(pr.number()),
@@ -343,16 +303,16 @@ fn queue_tickets(corpus: &Corpus<'_>) -> Vec<Entry> {
     queue_items(sources.status, sources.links)
         .iter()
         .map(|item| {
-            let title = plain(&item.title);
+            let title = item.title.plain();
             Entry {
                 kind: Kind::QueueTickets,
                 title: format!("{}  {title}", item.ticket.title),
                 sub: format!(
                     "{} · P{}",
                     if item.is_ready() {
-                        "ready"
+                        tr!("ready")
                     } else {
-                        "not ready"
+                        tr!("not ready")
                     },
                     item.priority
                 ),
@@ -399,7 +359,7 @@ fn branches(corpus: &Corpus<'_>) -> Vec<Entry> {
                 .map(|forge| forge.name());
             Entry {
                 kind: Kind::Branches,
-                sub: format!("recorded on {}", tickets.join(", ")),
+                sub: tr!("recorded on {tickets}", tickets = tickets.join(", ")),
                 text: format!("branch {repo} {}", view.label),
                 number: None,
                 here: format!("/ui/claims?q={}", query_value(&view.label)),
@@ -443,7 +403,10 @@ fn areas(corpus: &Corpus<'_>) -> Vec<Entry> {
                         .iter()
                         .map(|(holder, ticket)| (*holder, ticket.as_str())),
                 )
-                .map_or_else(|| "free".to_owned(), |who| format!("held by {who}"));
+                .map_or_else(
+                    || tr!("free").to_owned(),
+                    |who| tr!("held by {holders}", holders = who),
+                );
                 Entry {
                     kind: Kind::Areas,
                     sub,
@@ -478,7 +441,7 @@ fn people(corpus: &Corpus<'_>) -> Vec<Entry> {
                 .count();
             Entry {
                 kind: Kind::People,
-                sub: counted(held, "claim"),
+                sub: tr_count!("1 claim", "{count} claims", held),
                 text: format!("person {}", person.handle),
                 number: None,
                 here: person.href,
@@ -499,7 +462,7 @@ fn conversations(corpus: &Corpus<'_>) -> Vec<Entry> {
             let conversation = ConversationSummary::of(summary, sources.links);
             let author = conversation.sender().to_string();
             let to = conversation.recipients.as_ref().map_or_else(
-                || "everyone".to_owned(),
+                || tr!("everyone").to_owned(),
                 |people| {
                     people
                         .iter()
@@ -510,9 +473,10 @@ fn conversations(corpus: &Corpus<'_>) -> Vec<Entry> {
             );
             Entry {
                 kind: Kind::Conversations,
-                title: plain(&conversation.subject.subject),
+                title: conversation.subject.subject.plain(),
                 sub: format!(
-                    "{author} to {to} · {}",
+                    "{} · {}",
+                    tr!("{author} to {people}", author = author, people = to),
                     moment(conversation.last_at, sources.now).clock
                 ),
                 text: conversation.text(),
@@ -535,9 +499,10 @@ fn slots(corpus: &Corpus<'_>) -> Vec<Entry> {
             let row = SlotRow::of(line);
             Entry {
                 kind: Kind::Slots,
-                sub: row
-                    .holder
-                    .map_or_else(|| "free".to_owned(), |holder| format!("held by {holder}")),
+                sub: row.holder.map_or_else(
+                    || tr!("free").to_owned(),
+                    |holder| tr!("held by {holders}", holders = holder),
+                ),
                 text: format!("slot {} {}", row.name, row.note.unwrap_or_default()),
                 number: None,
                 here: format!("/ui/?slot={}", query_value(&row.name)),
@@ -574,20 +539,5 @@ mod tests {
         let codes: std::collections::BTreeSet<&str> =
             Kind::ALL.iter().map(|kind| kind.code()).collect();
         assert_eq!(codes.len(), Kind::ALL.len());
-    }
-
-    #[test]
-    fn a_count_reads_one_or_many() {
-        assert_eq!(counted(0, "claim"), "0 claims");
-        assert_eq!(counted(1, "claim"), "1 claim");
-        assert_eq!(counted(3, "claim"), "3 claims");
-    }
-
-    #[test]
-    fn an_age_reads_as_the_pages_write_it() {
-        assert_eq!(ago_text(Ago::JustNow), "just now");
-        assert_eq!(ago_text(Ago::Minutes(4)), "4 min");
-        assert_eq!(ago_text(Ago::Hours(2)), "2 h");
-        assert_eq!(ago_text(Ago::Days(9)), "9 d");
     }
 }

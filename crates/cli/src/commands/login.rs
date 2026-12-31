@@ -63,14 +63,10 @@ pub async fn login(args: LoginArgs, ctx: &Context) -> Result<(), Failure> {
         project: me.project.slug.clone(),
     };
     let stored_in = if args.keychain {
-        credentials
-            .save_in_store(&key, &token)
-            .map_err(|error| Failure::config("credentials", sentence(&error.to_string())))?;
+        credentials.save_in_store(&key, &token)?;
         "the operating system's credential store".to_owned()
     } else {
-        credentials
-            .save_in_file(&key, &token)
-            .map_err(|error| Failure::config("credentials", sentence(&error.to_string())))?;
+        credentials.save_in_file(&key, &token)?;
         credentials.path().display().to_string()
     };
     let answer = SignedIn {
@@ -85,6 +81,10 @@ pub async fn login(args: LoginArgs, ctx: &Context) -> Result<(), Failure> {
             answer.project, answer.server, answer.member.handle, answer.stored_in
         )
     });
+    if answer.member.role.is_person() {
+        ctx.printer
+            .tell("Run yw open to see the board in your browser, signed in.");
+    }
     Ok(())
 }
 

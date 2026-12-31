@@ -1,8 +1,9 @@
 // @ts-check
 /**
  * What the machine of a run answers its owner (`GET /ui/api/runs/{run}/asks/{ask}`), parsed: what the
- * programs of the run printed, with a part of one of them, or the trees in which its work can be looked
- * at. Pure: nothing here reads or draws.
+ * programs of the run printed, with a part of one of them; the trees in which its work can be looked at;
+ * which files of its pull request conflict; or what became of its work that was to be deleted. Pure: nothing
+ * here reads or draws.
  */
 
 import { count, flag, id, instant, list, nullable, oneOf, record, text } from './shape.js';
@@ -49,7 +50,26 @@ import { count, flag, id, instant, list, nullable, oneOf, record, text } from '.
 /** Where the work of a run is on its machine. @typedef {{ own: string | null, opened: OpenedTree }} Trees */
 
 /**
- * @typedef {{ kind: 'outputs', outputs: readonly Output[], part: OutputPart | null } | { kind: 'trees', trees: Trees }} MachineAnswer
+ * Whether the pull request of a run conflicts with its base: the machine still reckons that; nothing
+ * conflicts; these files do, `whole` when they are all; something does, and git named no files; or it
+ * cannot be told, with why.
+ * @typedef {{ standing: 'reckoning' | 'none' | 'unnamed' } | { standing: 'in_files', names: readonly string[], whole: boolean }
+ *   | { standing: 'unknown', why: string }} Conflicts
+ */
+
+/** A commit that a deletion would lose. @typedef {{ commit: string, title: string }} LostCommit */
+
+/**
+ * What became of the work of a run that was to be deleted: the machine is at it; it is gone; it holds
+ * commits that are nowhere else, `more` of them not named, and goes only once its owner agrees to lose those
+ * up to `tip`; or it was kept, with why.
+ * @typedef {{ standing: 'deleting' | 'deleted' } | { standing: 'only_here', tip: string, commits: readonly LostCommit[], more: number }
+ *   | { standing: 'kept', why: string }} Deletion
+ */
+
+/**
+ * @typedef {{ kind: 'outputs', outputs: readonly Output[], part: OutputPart | null } | { kind: 'trees', trees: Trees }
+ *   | { kind: 'conflicts', conflicts: Conflicts } | { kind: 'deletion', deletion: Deletion }} MachineAnswer
  */
 
 /** @type {readonly OutputStage[]} */
@@ -120,6 +140,75 @@ const trees = (value, path) => {
 };
 
 /**
+ * How each standing of the conflicts is parsed.
+ * @type {{ [S in Conflicts['standing']]: (raw: Record<string, unknown>, path: string) => Conflicts }}
+ */
+const CONFLICTS = {
+  reckoning: () => ({ standing: 'reckoning' }),
+  none: () => ({ standing: 'none' }),
+  unnamed: () => ({ standing: 'unnamed' }),
+  in_files: (raw, path) => {
+    const files = record(raw.files, `${path}.files`);
+    return { standing: 'in_files', names: list(text)(files.names, `${path}.files.names`), whole: flag(files.whole, `${path}.files.whole`) };
+  },
+  unknown: (raw, path) => ({ standing: 'unknown', why: text(raw.why, `${path}.why`) }),
+};
+
+/** @type {readonly Conflicts['standing'][]} */
+const CONFLICT_STANDINGS = ['reckoning', 'none', 'unnamed', 'in_files', 'unknown'];
+
+/** @type {import('./shape.js').Parse<Conflicts>} */
+const conflicts = (value, path) => {
+  const raw = record(value, path);
+  return CONFLICTS[oneOf(CONFLICT_STANDINGS)(raw.standing, `${path}.standing`)](raw, path);
+};
+
+/** @type {import('./shape.js').Parse<LostCommit>} */
+const lostCommit = (value, path) => {
+  const raw = record(value, path);
+  return { commit: text(raw.commit, `${path}.commit`), title: text(raw.title, `${path}.title`) };
+};
+
+/**
+ * How each standing of a deletion is parsed.
+ * @type {{ [S in Deletion['standing']]: (raw: Record<string, unknown>, path: string) => Deletion }}
+ */
+const DELETIONS = {
+  deleting: () => ({ standing: 'deleting' }),
+  deleted: () => ({ standing: 'deleted' }),
+  only_here: (raw, path) => ({
+    standing: 'only_here',
+    tip: text(raw.tip, `${path}.tip`),
+    commits: list(lostCommit)(raw.commits, `${path}.commits`),
+    more: count(raw.more, `${path}.more`),
+  }),
+  kept: (raw, path) => ({ standing: 'kept', why: text(raw.why, `${path}.why`) }),
+};
+
+/** @type {readonly Deletion['standing'][]} */
+const DELETION_STANDINGS = ['deleting', 'deleted', 'only_here', 'kept'];
+
+/** @type {import('./shape.js').Parse<Deletion>} */
+const deletion = (value, path) => {
+  const raw = record(value, path);
+  return DELETIONS[oneOf(DELETION_STANDINGS)(raw.standing, `${path}.standing`)](raw, path);
+};
+
+/**
+ * How each kind of answer is parsed.
+ * @type {{ [K in MachineAnswer['kind']]: (raw: Record<string, unknown>, path: string) => MachineAnswer }}
+ */
+const ANSWERS = {
+  outputs: (raw, path) => ({ kind: 'outputs', outputs: list(output)(raw.outputs, `${path}.outputs`), part: nullable(part)(raw.part, `${path}.part`) }),
+  trees: (raw, path) => ({ kind: 'trees', trees: trees(raw.trees, `${path}.trees`) }),
+  conflicts: (raw, path) => ({ kind: 'conflicts', conflicts: conflicts(raw.conflicts, `${path}.conflicts`) }),
+  deletion: (raw, path) => ({ kind: 'deletion', deletion: deletion(raw.deletion, `${path}.deletion`) }),
+};
+
+/** The kinds of answers that name themselves; one that names none is of outputs. */
+const NAMED = Object.freeze(/** @type {const} */ (['trees', 'conflicts', 'deletion']));
+
+/**
  * What the machine answered; `null` while it did not.
  * @param {unknown} body the parsed JSON
  * @returns {MachineAnswer | null}
@@ -128,8 +217,6 @@ const trees = (value, path) => {
 export function parseAnswer(body) {
   return nullable((/** @type {unknown} */ value, /** @type {string} */ path) => {
     const raw = record(value, path);
-    return raw.trees === undefined
-      ? /** @type {const} */ ({ kind: 'outputs', outputs: list(output)(raw.outputs, `${path}.outputs`), part: nullable(part)(raw.part, `${path}.part`) })
-      : /** @type {const} */ ({ kind: 'trees', trees: trees(raw.trees, `${path}.trees`) });
+    return ANSWERS[NAMED.find((kind) => raw[kind] !== undefined) ?? 'outputs'](raw, path);
   })(record(body, '$').answer, '$.answer');
 }

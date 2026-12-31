@@ -8,14 +8,15 @@ import { Notes, told } from './machine-setup-fields.js';
 import { MOST } from './machine-tools-bounds.js';
 import { Cell, Pair, called, whole } from './machine-tools-fields.js';
 import { inFile, ticksOf, withGiven, withVariable, withVariableWords, withoutVariable } from './machine-tools-form.js';
-import { FULL, lineSaid, longerThanForm } from './machine-tools-words.js';
+import { FULL, LONGER_THAN_FORM, lineSaid } from './machine-tools-words.js';
 import { h } from './preact.js';
+import { tr } from './translate.js';
 
 /** @typedef {import('./machine-tools-fields.js').Filling} Filling */
 /** @typedef {import('./machine-tools-form.js').TypedAgent} TypedAgent */
 
-/** What is said of a program that takes none of something. @param {string} program @param {string} what @param {boolean} hasSome whether the file gives it some all the same */
-const takesNone = (program, what, hasSome) => `${program} takes no ${what}.${hasSome ? ' What it is given here can only be removed.' : ''}`;
+/** What is said of a program that takes none of something. @param {string} none that it takes none @param {boolean} hasSome whether the file gives it some all the same */
+const takesNone = (none, hasSome) => (hasSome ? `${none} ${tr('What it is given here can only be removed.')}` : none);
 
 /** What an agent is given: its variables, and which of the tool servers. @param {{ filling: Filling, agent: TypedAgent }} props */
 function AgentGets({ filling, agent }) {
@@ -39,9 +40,9 @@ function AgentGets({ filling, agent }) {
     h('p', { class: 'setup__does' }, DOES[role]),
     h(
       'div',
-      { class: 'setup__part', role: 'group', 'aria-label': 'Variables', ...whole(filling, list) },
-      its !== null && its.variables === null ? h('p', { class: 'setup__closed' }, longerThanForm('variables')) : null,
-      noVariables === null ? null : h('p', { class: 'hint' }, takesNone(noVariables, 'variables', rows.length > 0)),
+      { class: 'setup__part', role: 'group', 'aria-label': tr('Variables'), ...whole(filling, list) },
+      its !== null && its.variables === null ? h('p', { class: 'setup__closed' }, LONGER_THAN_FORM.variables) : null,
+      noVariables === null ? null : h('p', { class: 'hint' }, takesNone(tr('{program} takes no variables.', { program: noVariables }), rows.length > 0)),
       rows.length === 0 ? null : h('ul', { class: 'setup__rows' }, rows.map(({ key: row, name, value }, at) => h(
         Pair,
         {
@@ -49,7 +50,7 @@ function AgentGets({ filling, agent }) {
           remove: {
             filling,
             place: `${list}.${row}.remove`,
-            words: `Remove ${called(name, `variable ${at + 1}`)}`,
+            words: tr('Remove {called}', { called: called(name, tr('variable {at}', { at: at + 1 })) }),
             act: () => {
               goTo(afterRow(list, rows, row, 'name'));
               type((now) => withoutVariable(now, key, row));
@@ -59,7 +60,7 @@ function AgentGets({ filling, agent }) {
         h(Cell, {
           filling,
           place: `${list}.${row}.name`,
-          label: `Name of variable ${at + 1}`,
+          label: tr('Name of variable {at}', { at: at + 1 }),
           value: name,
           placeholder: 'LOG_LEVEL',
           isLong: false,
@@ -69,25 +70,25 @@ function AgentGets({ filling, agent }) {
         h(Cell, {
           filling,
           place: `${list}.${row}.value`,
-          label: `Value of variable ${at + 1}`,
+          label: tr('Value of variable {at}', { at: at + 1 }),
           value,
-          placeholder: 'Its value, which can be empty',
+          placeholder: tr('Its value, which can be empty'),
           isLong: true,
           isFixed: noVariables !== null,
           type: (text) => type((now) => withVariableWords(now, key, row, { value: text })),
         }),
       ))),
       h(Notes, { filling, place: list }),
-      variables === null || noVariables !== null ? null : h(AddRow, { filling, list, words: 'Add a variable', full: rows.length >= MOST.variables ? FULL.variables : null, add }),
+      variables === null || noVariables !== null ? null : h(AddRow, { filling, list, words: tr('Add a variable'), full: rows.length >= MOST.variables ? FULL.variables : null, add }),
     ),
-    given === null ? h('p', { class: 'hint' }, 'An agent that reviews is given no tool servers.') : h(
+    given === null ? h('p', { class: 'hint' }, tr('An agent that reviews is given no tool servers.')) : h(
       'div',
-      { class: 'setup__part', role: 'group', 'aria-label': 'Tool servers', ...whole(filling, `${place}.servers`) },
-      noServers === null ? null : h('p', { class: 'hint' }, takesNone(noServers, 'tool servers', ticks.length > 0)),
+      { class: 'setup__part', role: 'group', 'aria-label': tr('Tool servers'), ...whole(filling, `${place}.servers`) },
+      noServers === null ? null : h('p', { class: 'hint' }, takesNone(tr('{program} takes no tool servers.', { program: noServers }), ticks.length > 0)),
       ticks.length === 0 ? null : h(
         'div',
         { class: 'setup__ticks' },
-        h('span', { class: 'hint' }, 'Tool servers:'),
+        h('span', { class: 'hint' }, tr('Tool servers:')),
         ticks.map(({ id, name, isGiven }) => h('label', { key: id, class: 'check' }, h('input', {
           ...told(filling, `${place}.servers.${id}`),
           type: 'checkbox',
@@ -135,11 +136,11 @@ export const Agents = ({ filling }) => {
   return h(
     'fieldset',
     { class: 'setup__part setup__agents', ...spot },
-    h('legend', {}, 'What each agent gets'),
+    h('legend', {}, tr('What each agent gets')),
     h(
       'p',
       { class: 'hint', id: `${spot.id}-hint` },
-      'The agent sees its variables, and so does everything it starts. The preparation, the checks and the other agent of a run do not. Better leave a password in the terminal and name it under “Variables passed on” in “Commands…”.',
+      tr('The agent sees its variables, and so does everything it starts. The preparation, the checks and the other agent of a run do not. Better leave a password in the terminal and name it under “Variables passed on” in “Commands…”.'),
     ),
     h(Notes, { filling, place: 'agents' }),
     agents.filter(({ profile }) => profile === null).map((agent) => h(AgentGets, { key: agent.key, filling, agent })),

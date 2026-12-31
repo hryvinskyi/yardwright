@@ -2,6 +2,8 @@
 //! the steps, the changes and the pictures.
 
 use std::io;
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
@@ -9,11 +11,12 @@ use tokio::sync::watch;
 use yw_client::{Client, ClientError, ClientOptions};
 use yw_domain::run::listener::RunMachine;
 
+use super::super::closed::Closed;
 use super::super::journal::record::Record;
 use super::super::journal::{Journal, LastReport, ReportFate};
 use super::LastWord;
 use super::changes::ToldChanges;
-use super::content::news;
+use super::content::{news, places_of};
 use super::pictures::ToldPictures;
 use super::steps::ToldSteps;
 use crate::context::Connection;
@@ -33,6 +36,8 @@ pub(super) struct Teller {
     leave: watch::Sender<Option<Instant>>,
     /// The same while the server still waits for pictures, said before `leave` is.
     pictures: watch::Sender<Option<PicturesTime>>,
+    /// What the work at the run heeds; none while this process only tells of the run.
+    stop: watch::Sender<Option<Arc<AtomicBool>>>,
     /// Ends with whether the server takes reports from here at all.
     thread: Option<JoinHandle<bool>>,
 }
@@ -68,9 +73,11 @@ impl Teller {
             .build()?;
         let (leave, leaving) = watch::channel(None);
         let (pictures, for_pictures) = watch::channel(None);
+        let (stop, stops) = watch::channel(None);
         let telling = Telling {
             machine,
             for_pictures: for_pictures.clone(),
+            stops,
             ..Telling::new(client, files, journal, leaving.clone())
         };
         let ends = all_over(leaving, for_pictures, journal.clone());
@@ -91,8 +98,13 @@ impl Teller {
         Ok(Self {
             leave,
             pictures,
+            stop,
             thread: Some(thread),
         })
+    }
+
+    pub(super) fn stops_by(&self, stop: &Arc<AtomicBool>) {
+        self.stop.send_replace(Some(Arc::clone(stop)));
     }
 
     pub(super) fn finish(&mut self, patience: LastWord) -> LastWord {
@@ -184,10 +196,12 @@ struct Telling {
     pictures: ToldPictures,
     /// How the end of the work goes on for them, once it is over.
     for_pictures: watch::Receiver<Option<PicturesTime>>,
+    /// What the work at the run heeds, once this process is at it.
+    stops: watch::Receiver<Option<Arc<AtomicBool>>>,
 }
 
 /// What came of telling the server what the run did.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum Told {
     /// There is nothing to tell now.
     All,
@@ -195,6 +209,8 @@ pub(super) enum Told {
     Part,
     /// It did not hear.
     Unheard,
+    /// It takes nothing in the run's project, and has yet to hear the rest should that end.
+    Closed(Closed),
 }
 
 impl Telling {
@@ -214,6 +230,7 @@ impl Telling {
             changes: ToldChanges::new(),
             pictures: ToldPictures::new(files),
             for_pictures: watch::channel(None).1,
+            stops: watch::channel(None).1,
         }
     }
 
@@ -227,10 +244,10 @@ impl Telling {
             let record = self.written.borrow_and_update().clone();
             // Before this process writes the run, what an earlier one left of it is the news.
             let record = record.or_else(|| self.journal.read().ok());
-            if let Some(news) = record
-                .as_ref()
-                .and_then(|record| news(last.as_ref(), record, self.machine.as_ref()))
-            {
+            if let Some(news) = record.as_ref().and_then(|record| {
+                let hidden = places_of(&self.journal.records(), record);
+                news(last.as_ref(), record, self.machine.as_ref(), &hidden)
+            }) {
                 keep(&self.journal, &news);
                 last = Some(news);
             }
@@ -244,6 +261,10 @@ impl Telling {
                     .await;
                 if told == Told::All {
                     told = self.tell_pictures(last.as_mut().filter(|_| known)).await;
+                }
+                if let Told::Closed(closed) = told {
+                    self.stop_for(&closed).await;
+                    return false;
                 }
                 if told == Told::All && self.nothing_more(is_leaving).await {
                     if let Err(error) = self.journal.steps().all_heard() {
@@ -300,10 +321,28 @@ impl Telling {
                             .note(&format!("report_unsupported {}", error.code()));
                         return false;
                     }
+                    Deaf::Closed(closed) => {
+                        self.stop_for(&closed).await;
+                        return false;
+                    }
                 },
             }
             unheard = 0;
             keep(&self.journal, unsent);
+        }
+    }
+
+    /// Has the work at the run stop for `closed`: at once, or as soon as this process is at it. A process
+    /// that only tells of the run stops nothing.
+    async fn stop_for(&mut self, closed: &Closed) {
+        tokio::select! {
+            biased;
+            stop = self.stops.wait_for(Option::is_some) => {
+                if let Some(stop) = stop.ok().as_deref().and_then(Option::as_deref) {
+                    closed.stops(stop, &self.journal);
+                }
+            }
+            _ = self.leaving.wait_for(Option::is_some) => {}
         }
     }
 
@@ -333,7 +372,7 @@ impl Telling {
                     .tell(client, journal, record, is_leaving, leaving)
                     .await
             }
-            told @ (Told::Part | Told::Unheard) => told,
+            told @ (Told::Part | Told::Unheard | Told::Closed(_)) => told,
         }
     }
 
@@ -402,10 +441,15 @@ pub(super) enum Deaf {
     /// The server takes none from this machine as it is: it keeps no runs, or serves neither this
     /// client nor its sign-in.
     ToThisMachine,
+    /// It takes nothing in the run's project, which can end.
+    Closed(Closed),
 }
 
 impl Deaf {
     pub(super) fn of(error: &ClientError) -> Self {
+        if let Some(closed) = Closed::of(error) {
+            return Self::Closed(closed);
+        }
         match error {
             ClientError::Network { .. } | ClientError::Timeout { .. } => Self::ForNow,
             ClientError::Refused { status, .. } | ClientError::Unexpected { status, .. }
@@ -590,7 +634,7 @@ mod tests {
             telling.tell_work(Some(&record), false).await;
         }
         let refused = LastReport {
-            report: report(&record, 1, telling.machine.as_ref()).unwrap(),
+            report: report(&record, 1, telling.machine.as_ref(), &[]).unwrap(),
             fate: ReportFate::Refused,
             wanted: Vec::new(),
         };
@@ -753,6 +797,70 @@ mod tests {
         assert!(telling.tell().await);
         assert_eq!(told_of(&server), ["r-0123456789ab"]);
         assert!(journal.wants_pictures());
+    }
+
+    /// A server that takes all of a run but the requests with `refused` in their path, because the run's
+    /// project is to be deleted.
+    fn deleting(refused: &'static str) -> FakeHttp {
+        let after = known_by("after");
+        FakeHttp::responding(Arc::new(move |request: &HttpRequest| {
+            if request.path.contains(refused) {
+                let details = json!({"at": "2026-03-09T09:00:00Z", "by": "alice"});
+                let error =
+                    json!({"code": "project_ends", "message": "It ends.", "details": details});
+                return HttpAnswer::new(409, &json!({"error": error}).to_string());
+            }
+            if request.path.contains("/pictures/") {
+                return HttpAnswer::new(204, "");
+            }
+            let answer =
+                json!({"seq": 1, "taken": true, "after": 0, "full": false, "wanted": [after]});
+            HttpAnswer::new(200, &answer.to_string())
+        }))
+        .unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_run_whose_project_is_to_be_deleted_stops_and_is_told_the_rest_once_it_is_kept() {
+        for refused in ["/r-0123456789ab", "/steps", "/changes", "/pictures/"] {
+            let repository = Repository::new();
+            repository.git(&["switch", "-q", "-c", "alice/1-work"]);
+            repository.commit("Second");
+            let dir = tempfile::tempdir().unwrap();
+            let journal = journal_in(dir.path());
+            let _driving = journal.drive().unwrap().unwrap();
+            let record = pictured(&repository, &journal);
+            journal.write(&record).unwrap();
+            let telling = |server: &FakeHttp, leaving, stops| Telling {
+                machine: Some(RunMachine {
+                    id: MachineId::from_bits(7),
+                    host: "alice-mac".parse().unwrap(),
+                }),
+                stops,
+                ..Telling::new(client_of(server), client_of(server), &journal, leaving)
+            };
+
+            let stop = Arc::new(AtomicBool::new(false));
+            let (_work, stops) = watch::channel(Some(Arc::clone(&stop)));
+            let (_goes_on, leaving) = watch::channel(None);
+            let told = telling(&deleting(refused), leaving, stops).tell();
+            let told = tokio::time::timeout(Duration::from_secs(20), told).await;
+            assert_eq!(told, Ok(false), "{refused}");
+            assert!(stop.load(Ordering::Acquire), "{refused}");
+            let log = journal.log().unwrap();
+            let why =
+                "stop_project its project is to be deleted on 2026-03-09 09:00 UTC, as alice asked";
+            assert!(log.trim_end().ends_with(why), "{refused}: {log}");
+            assert!(is_due(&journal, &record), "{refused}");
+
+            let kept = deleting("nothing is refused");
+            let (_over, leaving) = watch::channel(Some(Instant::now() + Duration::from_secs(20)));
+            let told = telling(&kept, leaving, watch::channel(None).1).tell();
+            assert!(told.await, "{refused}");
+            let heard = |request: &HttpRequest| request.path.contains(refused);
+            assert!(kept.requests().iter().any(heard), "{refused}");
+            assert!(!is_due(&journal, &record), "{refused}");
+        }
     }
 
     #[test]

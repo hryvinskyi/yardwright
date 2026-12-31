@@ -20,6 +20,9 @@ fn start(run: &str) -> Wanted {
         base: None,
         profile: None,
         pipeline: None,
+        from: None,
+        branch: None,
+        opens: None,
         run: key(run),
     }
 }
@@ -30,6 +33,24 @@ fn stop(run: &str) -> Wanted {
 
 fn resume(run: &str) -> Wanted {
     Wanted::Resume { run: key(run) }
+}
+
+fn publish(run: &str) -> Wanted {
+    Wanted::Publish { run: key(run) }
+}
+
+fn retarget(run: &str) -> Wanted {
+    Wanted::Retarget {
+        run: key(run),
+        base: "release/2".parse().unwrap(),
+    }
+}
+
+fn go_on_from(run: &str) -> Wanted {
+    Wanted::GoOnFrom {
+        run: key(run),
+        head: "b".repeat(40).parse().unwrap(),
+    }
 }
 
 fn bring_in_base(run: &str) -> Wanted {
@@ -46,6 +67,9 @@ fn given(id: u64, wanted: &Wanted) -> GivenRunOrder {
             base,
             profile,
             pipeline,
+            from,
+            branch,
+            opens,
             run: _,
         } => RunOrderWork::Start {
             item,
@@ -54,11 +78,21 @@ fn given(id: u64, wanted: &Wanted) -> GivenRunOrder {
             base,
             profile,
             pipeline,
+            from: from.map(|from| *from),
+            branch,
+            opens,
             run: None,
         },
         Wanted::Stop { run } => RunOrderWork::Stop { run },
         Wanted::Resume { run } => RunOrderWork::Resume { run },
         Wanted::BringInBase { run } => RunOrderWork::BringInBase { run },
+        Wanted::Publish { run } => RunOrderWork::Publish { run },
+        Wanted::Retarget { run, base } => RunOrderWork::Retarget {
+            run,
+            base,
+            moved: false,
+        },
+        Wanted::GoOnFrom { run, head } => RunOrderWork::GoOnFrom { run, head },
     };
     GivenRunOrder {
         id: RunOrderId(id),
@@ -104,7 +138,7 @@ fn an_order_begins_no_second_process_wherever_the_last_listener_ended() {
     let waiting = told(std::slice::from_ref(&order), &[], &[]);
     let taken = told(&[], std::slice::from_ref(&order), &[]);
     let nothing = told(&[], &[], &[]);
-    let begins = vec![Step::CarryOut(order.clone())];
+    let begins = vec![carry_out(order.clone())];
     for (what, stage, given, steps) in [
         ("nothing written, not taken", None, &waiting, begins.clone()),
         (
@@ -248,7 +282,7 @@ fn a_full_machine_begins_nothing_but_a_stop_and_answers_go_before_new_runs() {
             .run(OTHER, Standing::HeldUp, false)
             .next(&given)
     };
-    let [first, second, stops] = orders.clone().map(Step::CarryOut);
+    let [first, second, stops] = orders.clone().map(carry_out);
     let answer = Step::Answer(key("r-00000000000d"));
     assert_eq!(at(0), std::slice::from_ref(&stops));
     assert_eq!(at(1), [stops.clone(), answer.clone()]);
@@ -391,6 +425,9 @@ fn a_process_gone_without_a_word_did_what_its_run_shows_and_is_doubted_otherwise
         (resume(RUN), run(Standing::Unasked, false), true),
         (resume(RUN), run(Standing::Waits, false), true),
         (resume(RUN), run(Standing::Over, false), true),
+        (publish(RUN), run(Standing::Waits, false), false),
+        (retarget(RUN), run(Standing::Waits, false), false),
+        (go_on_from(RUN), run(Standing::Waits, false), false),
         (bring_in_base(RUN), None, false),
         (bring_in_base(RUN), run(Standing::Works, false), false),
         (bring_in_base(RUN), run(Standing::HeldUp, false), false),
@@ -424,6 +461,7 @@ fn how_a_run_stands_follows_from_its_state_and_from_what_holds_it_up() {
         tree: "worktree".into(),
         branch: yw_domain::radar::BranchName::parse("alice/work").unwrap(),
         base: yw_domain::commit::CommitSha::parse(&"0".repeat(40)).unwrap(),
+        from: None,
     };
     let works = next(&new, RunStep::Prepared(place));
     assert_eq!(Standing::of(&new), Standing::Works);

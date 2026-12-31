@@ -6,11 +6,12 @@ use std::num::NonZeroUsize;
 use std::path::PathBuf;
 use std::time::Duration;
 
-use axum::http::HeaderName;
+use axum::http::{HeaderName, Uri};
 use thiserror::Error;
 use tracing::level_filters::LevelFilter;
 
 use semver::Version;
+use yw_app::use_cases::NewProjects;
 use yw_domain::config_names::Ignored;
 use yw_domain::item::AttachedFile;
 
@@ -92,9 +93,16 @@ pub struct Config {
     pub token_key: Option<PathBuf>,
     /// The base address of GitHub's API, without a trailing slash (`YW_GITHUB_API_URL`).
     pub github_api: String,
+    /// Who makes projects on this server (`YW_NEW_PROJECTS`).
+    pub new_projects: NewProjects,
+    /// Whether members may sign in by a link sent to their address (`YW_MAIL_SIGN_IN`).
+    pub mail_sign_in: bool,
     /// The most bytes the files attached in one project hold together (`YW_FILES_LIMIT`); `0` takes
     /// no files.
     pub files_limit: u64,
+    /// Where the operator takes reports of problems with yw, when they take them themselves
+    /// (`YW_SUPPORT_URL`).
+    pub support_url: Option<String>,
 }
 
 /// Where snapshots of the database are written, how often, and how many are kept.
@@ -233,10 +241,36 @@ impl Config {
         let embed = embed::parse_embed(&get)?;
         let token_key = get("YW_TOKEN_KEY_FILE").map(|text| PathBuf::from(text.trim()));
         let github_api = parse_github_api(get("YW_GITHUB_API_URL"))?;
+        let new_projects = match get("YW_NEW_PROJECTS").as_deref().map(str::trim) {
+            None | Some("operator") => NewProjects::Operator,
+            Some("admins") => NewProjects::Admins,
+            Some(_) => {
+                return Err(ConfigError::Invalid {
+                    var: "YW_NEW_PROJECTS",
+                    reason:
+                        "it is operator, or admins to let the admin of any project here make one"
+                            .to_owned(),
+                });
+            }
+        };
+        let mail_sign_in = match get("YW_MAIL_SIGN_IN").as_deref().map(str::trim) {
+            None | Some("on") => true,
+            Some("off") => false,
+            Some(_) => {
+                return Err(ConfigError::Invalid {
+                    var: "YW_MAIL_SIGN_IN",
+                    reason: "it is on, or off to let nobody sign in by a link sent by mail"
+                        .to_owned(),
+                });
+            }
+        };
         let files_limit = match get("YW_FILES_LIMIT") {
             Some(text) => parse_files_limit(&text)?,
             None => AttachedFile::MOST_IN_PROJECT,
         };
+        let support_url = get("YW_SUPPORT_URL")
+            .map(|text| parse_support_url(&text))
+            .transpose()?;
         Ok(Self {
             database,
             code_database,
@@ -249,7 +283,10 @@ impl Config {
             embed,
             token_key,
             github_api,
+            new_projects,
+            mail_sign_in,
             files_limit,
+            support_url,
         })
     }
 }
@@ -283,11 +320,7 @@ fn parse_github_api(text: Option<String>) -> Result<String, ConfigError> {
         return Ok(DEFAULT_GITHUB_API.to_owned());
     };
     let api = text.trim().trim_end_matches('/');
-    let uri = api.parse::<axum::http::Uri>().ok();
-    let web = uri.as_ref().is_some_and(|uri| {
-        matches!(uri.scheme_str(), Some("http" | "https")) && uri.authority().is_some()
-    });
-    if web {
+    if web_address(api, &["http", "https"]).is_some() {
         Ok(api.to_owned())
     } else {
         Err(ConfigError::Invalid {
@@ -296,6 +329,34 @@ fn parse_github_api(text: Option<String>) -> Result<String, ConfigError> {
                 .to_owned(),
         })
     }
+}
+
+/// The address of the page where the operator takes reports. Every member's browser is sent there, so
+/// it holds no user name or password.
+fn parse_support_url(text: &str) -> Result<String, ConfigError> {
+    let address = text.trim();
+    let names_nobody = |uri: &Uri| {
+        uri.authority()
+            .is_some_and(|authority| !authority.as_str().contains('@'))
+    };
+    if web_address(address, &["https"]).is_some_and(|uri| names_nobody(&uri)) {
+        Ok(address.to_owned())
+    } else {
+        Err(ConfigError::Invalid {
+            var: "YW_SUPPORT_URL",
+            reason: "it is the https:// address of a page, without a user name or a password, such as https://support.example.com/yw"
+                .to_owned(),
+        })
+    }
+}
+
+/// The whole web address `text` is, with one of these schemes; `None` for any other text.
+fn web_address(text: &str, schemes: &[&str]) -> Option<Uri> {
+    let uri = text.parse::<Uri>().ok()?;
+    let named = uri
+        .scheme_str()
+        .is_some_and(|scheme| schemes.contains(&scheme));
+    (named && uri.authority().is_some()).then_some(uri)
 }
 
 fn parse_versions(get: &impl Fn(&str) -> Option<String>) -> Result<ClientVersions, ConfigError> {
@@ -473,6 +534,61 @@ mod tests {
         ] {
             let refused = limit(text).unwrap_err().to_string();
             assert!(refused.contains("YW_FILES_LIMIT"), "{text}: {refused}");
+        }
+    }
+
+    #[test]
+    fn the_operator_makes_the_projects_unless_admins_are_let_to() {
+        let allowed = |text| {
+            let config = parse(&[("YW_DATABASE", "yw.db"), ("YW_NEW_PROJECTS", text)]);
+            config.map(|config| config.new_projects)
+        };
+        for (text, who) in [
+            ("", NewProjects::Operator),
+            ("operator", NewProjects::Operator),
+            (" admins ", NewProjects::Admins),
+        ] {
+            assert_eq!(allowed(text), Ok(who), "{text}");
+        }
+        let refused = allowed("everybody").unwrap_err().to_string();
+        for named in ["YW_NEW_PROJECTS", "operator", "admins"] {
+            assert!(refused.contains(named), "{named}: {refused}");
+        }
+    }
+
+    #[test]
+    fn members_may_sign_in_by_mail_unless_the_operator_turns_it_off() {
+        let allowed = |text| {
+            let config = parse(&[("YW_DATABASE", "yw.db"), ("YW_MAIL_SIGN_IN", text)]);
+            config.map(|config| config.mail_sign_in)
+        };
+        for (text, may) in [("", true), ("on", true), (" off ", false)] {
+            assert_eq!(allowed(text), Ok(may), "{text}");
+        }
+        let refused = allowed("no").unwrap_err().to_string();
+        for named in ["YW_MAIL_SIGN_IN", "on", "off"] {
+            assert!(refused.contains(named), "{named}: {refused}");
+        }
+    }
+
+    #[test]
+    fn reports_go_to_the_operator_only_at_an_https_address_without_a_password() {
+        let taken = |text: &str| {
+            let config = parse(&[("YW_DATABASE", "yw.db"), ("YW_SUPPORT_URL", text)]);
+            config.map(|config| config.support_url)
+        };
+        assert_eq!(taken(""), Ok(None));
+        let page = "https://support.example.com/new?about=yw";
+        assert_eq!(taken(&format!(" {page} ")), Ok(Some(page.to_owned())));
+        for refused in [
+            "http://support.example.com",
+            "javascript:alert(1)",
+            "support.example.com",
+            "https://alice:secret@support.example.com",
+        ] {
+            let why = taken(refused).unwrap_err().to_string();
+            assert!(why.contains("YW_SUPPORT_URL"), "{refused}: {why}");
+            assert!(!why.contains("secret"), "{why}");
         }
     }
 

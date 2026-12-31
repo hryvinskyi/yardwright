@@ -84,7 +84,7 @@ impl Step {
         let view = ProjectView::now(deps, actor.project).await?;
         let access = view.access(actor.member)?;
         let shelf = view.shelf(access.require_publisher(repo)?);
-        view.require_served()?;
+        view.require_here()?;
         Ok(Self {
             now: view.moment(),
             deps: deps.clone(),

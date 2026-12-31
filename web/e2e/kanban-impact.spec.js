@@ -9,10 +9,10 @@
 
 import { expect, test } from './fixtures.js';
 import { openItem, part, windowOf } from './item-window.js';
+import { runOn, sendSteps, tellChanges } from './machine-api.js';
 import { publishCode } from './publish-code.js';
 import { seedWidgets } from './seed.js';
 import { signIn } from './sign-in.js';
-import { runOn, sendSteps, tellChanges } from './yw-api.js';
 
 /** @typedef {import('@playwright/test').Locator} Locator */
 

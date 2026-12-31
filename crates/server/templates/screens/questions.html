@@ -1,40 +1,41 @@
 {% extends "shell.html" %}
-{% block title %}Questions{% endblock %}
+{% block title %}{{ tr!("Questions") }}{% endblock %}
 {% block list %}
-<div class="bar-top"><h1 tabindex="-1">Questions</h1>
-<button type="button" class="btn" data-question-notifications hidden>Enable browser notifications</button>
+<div class="bar-top"><h1 tabindex="-1">{{ tr!("Questions") }}</h1>
+<button type="button" class="btn" data-question-notifications hidden>{{ tr!("Enable browser notifications") }}</button>
 <span class="faint" role="status" data-question-notification-status></span></div>
 <div class="questions">
-{% if shell.moved.is_none() %}
+{% if shell.is_writable() %}
 <section class="question-alerts" aria-labelledby="question-alerts">
-  <h2 id="question-alerts">Question alerts</h2>
+  <h2 id="question-alerts">{{ tr!("Question alerts") }}</h2>
   {% if channels.is_empty() %}
-  <p class="dim">Telegram and email alerts are unavailable on this server. You can still answer here.</p>
+  <p class="dim">{{ tr!("Telegram and email alerts are unavailable on this server. You can still answer here.") }}</p>
   {% else %}
-  <p class="dim">Each channel you enable receives up to 500 characters of the question and a link to this page.</p>
+  <p class="dim">{{ tr!("Each channel you enable receives up to 500 characters of the question and a link to this page.") }}</p>
   {% endif %}
   {% for channel in channels %}
   <form method="post" action="/ui/questions/alerts/{{ channel.kind.key() }}">
     <input type="hidden" name="csrf" value="{{ shell.csrf }}">
     <div>
-      <label><input type="checkbox" name="enabled" value="true"{% if channel.enabled %} checked{% endif %}{% if !channel.confirmed && !channel.enabled %} disabled{% endif %} aria-describedby="hint-{{ channel.kind.key() }}"> {% if channel.kind.key() == "telegram" %}Telegram{% else %}Email{% endif %}</label>
-      <p class="dim" id="hint-{{ channel.kind.key() }}">{% if channel.enabled && !channel.confirmed %}This channel is unavailable. Uncheck and save to turn it off.{% else if !channel.confirmed %}Connect with <code>yw notify {{ channel.kind.key() }}{% if channel.kind.key() == "email" %} you@example.com{% endif %}</code> and confirm your channel.{% else if channel.kind.key() == "telegram" %}Reply to the bot’s message or open the question in yw.{% else %}Open the link in your email to answer in yw.{% endif %}</p>
+      <label><input type="checkbox" name="enabled" value="true"{% if channel.enabled %} checked{% endif %}{% if !channel.confirmed && !channel.enabled %} disabled{% endif %} aria-describedby="hint-{{ channel.kind.key() }}"> {% if channel.kind.key() == "telegram" %}Telegram{% else %}{{ tr!("Email") }}{% endif %}</label>
+      <p class="dim" id="hint-{{ channel.kind.key() }}">{% if channel.enabled && !channel.confirmed %}{{ tr!("This channel is unavailable. Uncheck and save to turn it off.") }}{% else if !channel.confirmed && offers_mail && channel.kind.key() == "email" %}<a class="lnk lnk--named" href="/ui/settings#settings-mail">{{ tr!("Confirm your mail address in Settings") }}</a>{% else if !channel.confirmed %}{% for piece in tr_pieces!("Connect with {command} and confirm your channel.", command) %}{% if piece.is("command") %}<code>yw notify {{ channel.kind.key() }}{% if channel.kind.key() == "email" %} you@example.com{% endif %}</code>{% else %}{{ piece }}{% endif %}{% endfor %}{% else if channel.kind.key() == "telegram" %}{{ tr!("Reply to the bot’s message or open the question in yw.") }}{% else %}{{ tr!("Open the link in your email to answer in yw.") }}{% endif %}</p>
     </div>
-    {% if channel.confirmed || channel.enabled %}<button class="btn" type="submit" aria-label="Save {{ channel.kind.key() }} alerts">Save</button>{% endif %}
+    {% if channel.confirmed || channel.enabled %}<button class="btn" type="submit" aria-label="{{ tr!("Save {channel} alerts", channel = channel.kind.key()) }}">{{ tr!("Save") }}</button>{% endif %}
   </form>
   {% endfor %}
 </section>
 {% endif %}
-{% for q in questions %}
+{% for asked_of in questions %}
+{% let q = asked_of.question %}
 <section class="question" aria-labelledby="turn-{{ q.item }}-{{ q.run }}-{{ q.turn }}">
-  <h2 id="turn-{{ q.item }}-{{ q.run }}-{{ q.turn }}"><a href="/ui/items/{{ q.item }}">Item #{{ q.item }}</a> <span class="mono">{{ q.run }} · Turn {{ q.turn }}</span></h2>
+  <h2 id="turn-{{ q.item }}-{{ q.run }}-{{ q.turn }}"><span><a href="/ui/items/{{ q.item }}">{{ asked_of.ticket.label }}</a>{% if let Some(title) = asked_of.title %} {{ title }}{% endif %}</span> <span class="mono">{{ q.run }} · {{ tr!("Turn {number}", number = q.turn) }}</span></h2>
   {% let choosing = q.to_choose_from() %}
-  {% if choosing.is_none() || shell.moved.is_some() %}<div class="fmt question__text" data-formatted>{{ q.question }}</div>{% endif %}
+  {% if choosing.is_none() || !shell.is_writable() %}<div class="fmt question__text" data-formatted>{{ q.question }}</div>{% endif %}
   {% if let Some(reply) = q.answer %}
-  <div class="question__reply"><strong>Answer saved</strong><p class="question__text">{{ reply }}</p>
-    <p class="faint">Waiting for the local runner to pick it up. Your answer stays here while that machine is offline.</p>
-    <details><summary>Still waiting?</summary><p>On the machine that started this run, start the watcher with <code>yw run watch {{ q.run }}</code>.</p></details></div>
-  {% else if shell.moved.is_none() %}
+  <div class="question__reply"><strong>{{ tr!("Answer saved") }}</strong><p class="question__text">{{ reply }}</p>
+    <p class="faint">{{ tr!("Waiting for the local runner to pick it up. Your answer stays here while that machine is offline.") }}</p>
+    <details><summary>{{ tr!("Still waiting?") }}</summary><p>{% for piece in tr_pieces!("On the machine that started this run, start the watcher with {command}.", command) %}{% if piece.is("command") %}<code>yw run watch {{ q.run }}</code>{% else %}{{ piece }}{% endif %}{% endfor %}</p></details></div>
+  {% else if shell.is_writable() %}
   <form method="post" action="/ui/questions/{{ q.item }}/{{ q.run }}/{{ q.turn }}/answer">
     <input type="hidden" name="csrf" value="{{ shell.csrf }}">
     {% if let Some(asked) = choosing %}
@@ -48,21 +49,22 @@
       {% for choice in question.choices() %}
       <label class="choice"><input type="radio" name="choice-{{ number }}" value="{{ loop.index }}" required><span>{{ choice }}</span></label>
       {% endfor %}
-      <label class="choice"><input type="radio" name="choice-{{ number }}" value="" required><span>In my own words, below</span></label>
+      <label class="choice"><input type="radio" name="choice-{{ number }}" value="" required><span>{{ tr!("In my own words, below") }}</span></label>
     </fieldset>
     {% endif %}
     {% endfor %}
-    <label>In your own words<textarea name="answer" data-sends data-own-words{% if asked.need_words() %} required{% endif %} rows="3" placeholder="{% if asked.need_words() %}Tell the agent how to proceed{% else %}What the choices leave out{% endif %}"></textarea></label>
+    <label>{{ tr!("In your own words") }}<textarea name="answer" data-sends data-own-words{% if asked.need_words() %} required{% endif %} rows="3" placeholder="{% if asked.need_words() %}{{ tr!("Tell the agent how to proceed") }}{% else %}{{ tr!("What the choices leave out") }}{% endif %}"></textarea></label>
     {% else %}
-    <label>Your answer<textarea name="answer" data-sends required rows="3" placeholder="Tell the agent how to proceed"></textarea></label>
+    <label>{{ tr!("Your answer") }}<textarea name="answer" data-sends required rows="3" placeholder="{{ tr!("Tell the agent how to proceed") }}"></textarea></label>
     {% endif %}
-    <div class="question__foot"><span>Saved in the item's notes. Leave out passwords and tokens.</span>
-      <button class="btn btn--pri" type="submit">Send answer</button></div>
+    <div class="question__foot"><span>{{ tr!("Saved in the item's notes. Leave out passwords and tokens.") }}</span>
+      <button class="btn btn--pri" type="submit">{{ tr!("Send answer") }}</button></div>
   </form>
   {% endif %}
 </section>
 {% else %}
-<p class="faint">No questions are waiting. When a run needs your input, its question will appear here.</p>
+<p class="faint">{{ tr!("No questions are waiting. When a run needs your input, its question will appear here.") }}</p>
+<p><a class="lnk lnk--help" href="/ui/help/questions">{{ tr!("How to answer an agent") }}</a></p>
 {% endfor %}
 </div>
 {% endblock %}

@@ -22,16 +22,16 @@ test('a listener that throws is reported and does not keep the others from their
   const broken = new Error('broken listener');
   let reached = false;
   listeners.subscribe({
-    onState: () => {
+    onEnded: () => {
       throw broken;
     },
   });
   listeners.subscribe({
-    onState: () => {
+    onEnded: () => {
       reached = true;
     },
   });
-  listeners.each((listener) => listener.onState?.('live'));
+  listeners.each((listener) => listener.onEnded?.());
   assert.equal(reached, true);
   assert.deepEqual(reported, [broken]);
 });

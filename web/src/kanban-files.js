@@ -9,6 +9,7 @@ import { ChosenFiles, PickFiles } from './kanban-attach-view.js';
 import { Block, Icon, When } from './kanban-parts.js';
 import { LargePicture, Viewer } from './kanban-viewer.js';
 import { h, useEffect, useRef, useState } from './preact.js';
+import { tr } from './translate.js';
 
 /** @typedef {import('./kanban-item.js').ItemFile} ItemFile */
 /** @typedef {import('./kanban-store.js').Kanban} Kanban */
@@ -51,10 +52,10 @@ function TextFile({ kanban, file: { href, name } }) {
     return () => given.abort();
   }, [href]);
   if (read === null) {
-    return h('p', { class: 'dim', role: 'status' }, 'Reading the file…');
+    return h('p', { class: 'dim', role: 'status' }, tr('Reading the file…'));
   }
   return read.text === null
-    ? h('p', { class: 'dim', role: 'alert' }, 'The file could not be read. Download it, or open it again.')
+    ? h('p', { class: 'dim', role: 'alert' }, tr('The file could not be read. Download it, or open it again.'))
     : h('pre', { class: 'mono', tabIndex: 0, 'aria-label': name }, read.text);
 }
 
@@ -64,10 +65,10 @@ function Content({ kanban, file }) {
     return h(LargePicture, { href: file.href, name: file.name });
   }
   if (file.kind !== 'text') {
-    return h('p', { class: 'dim' }, 'This kind of file is not shown here. Download it to look inside.');
+    return h('p', { class: 'dim' }, tr('This kind of file is not shown here. Download it to look inside.'));
   }
   return file.size > MOST_READ
-    ? h('p', { class: 'dim' }, 'This text is too long to show here. Download it to read it.')
+    ? h('p', { class: 'dim' }, tr('This text is too long to show here. Download it to read it.'))
     : h(TextFile, { kanban, file });
 }
 
@@ -100,11 +101,11 @@ function FileViewer({ kanban, item, files, first, writable, now, close }) {
           close();
           kanban.ask('remove-file', item, String(file.id));
         },
-      }, 'Remove…')
+      }, tr('Remove…'))
       : null,
     content: h(Content, { key: file.id, kanban, file }),
   });
-  return h(Viewer, { all: files.map(large), first: large(first), kind: 'file', goneWords: 'This file was removed.', close });
+  return h(Viewer, { all: files.map(large), first: large(first), ways: { before: tr('Previous file'), after: tr('Next file') }, goneWords: tr('This file was removed.'), close });
 }
 
 /**
@@ -167,16 +168,16 @@ export function Files({ kanban, item, attaching, writable, now }) {
     return null;
   }
   return h(Block, {
-    title: 'Files',
+    title: tr('Files'),
     count: files.length === 0 ? null : String(files.length),
-    action: writable ? h(PickFiles, { attaching, words: 'Add files', button }) : null,
+    action: writable ? h(PickFiles, { attaching, words: tr('Add files'), button }) : null,
     children: [
       h(FileRow, { kanban, item: item.id, files, writable, now }),
       writable ? h(ChosenFiles, { attaching, button, repeats: true }) : null,
       writable
         ? h('p', { class: 'hint' }, files.length === 0
-          ? 'Drop or paste files here, up to 10 MB each. Agents that work on the item read them too.'
-          : 'Drop or paste more here. Agents that work on the item read them too.')
+          ? tr('Drop or paste files here, up to 10 MB each. Agents that work on the item read them too.')
+          : tr('Drop or paste more here. Agents that work on the item read them too.'))
         : null,
     ],
   });
@@ -189,10 +190,10 @@ export function Files({ kanban, item, attaching, writable, now }) {
 export const RemoveFile = ({ item, pick }) => {
   const file = [...(item?.files ?? []), ...(item?.notes.flatMap((note) => note.files) ?? [])].find(({ id }) => String(id) === pick);
   return file === undefined
-    ? h('p', { class: 'dim' }, 'It is gone already.')
+    ? h('p', { class: 'dim' }, tr('It is gone already.'))
     : [
       h('p', { class: 'dlg__item' }, file.name),
-      h('p', { class: 'dim' }, 'It goes for everybody. The history keeps its name, and who removed it and when.'),
+      h('p', { class: 'dim' }, tr('It goes for everybody. The history keeps its name, and who removed it and when.')),
       h('input', { type: 'hidden', name: 'file', value: pick }),
     ];
 };

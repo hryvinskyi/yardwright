@@ -18,6 +18,10 @@ impl Rounds<'_> {
         progress: &Progress,
     ) -> (Step, Spent) {
         let run = &progress.run;
+        let Some(publisher) = self.publisher else {
+            let why = "there is nothing to publish the work with".to_owned();
+            return (broken(why), Spent::default());
+        };
         let (Some(checks), Some(head)) = (run.checks(), run.checked_head()) else {
             return (Step::Recheck, Spent::default());
         };
@@ -65,10 +69,7 @@ impl Rounds<'_> {
             head,
             expected_remote: self.began_at,
         };
-        let step = match self
-            .publisher
-            .publish(place, &self.settings.base, evidence, &title, &body)
-        {
+        let step = match publisher.publish(place, &self.settings.base, evidence, &title, &body) {
             Ok(Publication::Rebased(onto)) => Step::Rebased(onto),
             Ok(Publication::Opened(pull_request)) => Step::Published(pull_request),
             Err(PublishError::Tree(error)) => tree_failure(error),

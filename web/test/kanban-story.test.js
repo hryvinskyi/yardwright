@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { newestStory, picturesOf, pullState, sidesOf, story, tells } from '../src/kanban-story.js';
+import { newestTold, picturesOf, pullState, sidesOf, story, tells } from '../src/kanban-story.js';
 import { ContractError } from '../src/shape.js';
 import { itemRun, named } from './kanban-sample.js';
 
@@ -22,9 +22,9 @@ const told = (over = {}) => story({ ...ANSWER, ...over }, '$.story');
 /** @typedef {import('../src/kanban-story.js').Part} Part */
 
 /** @type {Part} */
-const WHY = { name: 'Why', kind: 'lead', holds: ['Cents get lost.'] };
+const WHY = { part: 'why', kind: 'lead', holds: ['Cents get lost.'] };
 /** @type {Part} */
-const CHANGES = { name: 'What changed', kind: 'list', holds: ANSWER.changes };
+const CHANGES = { part: 'changes', kind: 'list', holds: ANSWER.changes };
 
 /** A picture as the server answers it. @param {string} name @param {Record<string, unknown>} [over] */
 const shot = (name, over = {}) => ({ address: `/ui/runs/r-1/pictures/${name}`, width: 1280, height: 3600, commit: 'abc1234', ...over });
@@ -35,11 +35,11 @@ const CART = { name: 'cart', caption: 'The total', before: shot('old'), after: s
 
 /** @type {[string, Parameters<typeof told>[0], ReturnType<typeof tells>][]} */
 const PARTS = [
-  ['everything', { views: [CART] }, [WHY, CHANGES, { name: 'How it looks', kind: 'views', holds: told({ views: [CART] }).views }, { name: 'Checked', kind: 'line', holds: ['tests, lint'] }]],
+  ['everything', { views: [CART] }, [WHY, CHANGES, { part: 'looks', kind: 'views', holds: told({ views: [CART] }).views }, { part: 'checks', kind: 'line', holds: ['tests, lint'] }]],
   ['only why', { changes: [], checks: [] }, [WHY]],
   ['only what changed', { why: null, checks: [] }, [CHANGES]],
-  ['why nothing looks different', { why: null, changes: [], checks: [], no_views: 'Only a log line changed.' }, [{ name: 'How it looks', kind: 'line', holds: ['Only a log line changed.'] }]],
-  ['more checks than it names', { why: null, changes: [], more_checks: 2 }, [{ name: 'Checked', kind: 'line', holds: ['tests, lint and 2 more'] }]],
+  ['why nothing looks different', { why: null, changes: [], checks: [], no_views: 'Only a log line changed.' }, [{ part: 'looks', kind: 'line', holds: ['Only a log line changed.'] }]],
+  ['more checks than it names', { why: null, changes: [], more_checks: 2 }, [{ part: 'checks', kind: 'line', holds: ['tests, lint and 2 more'] }]],
 ];
 
 for (const [what, over, parts] of PARTS) {
@@ -85,13 +85,13 @@ test('the pictures of a story are those that are there, view by view, each under
 test('the story of an item is the newest one its reader is told, and there is none when no run has one', () => {
   const [newer, older] = [told({ title: 'Round once' }), told({ title: 'Round each line' })];
   /** @param {(import('../src/kanban-story.js').Story | null)[]} stories from the run started last */
-  const titleOf = (...stories) => newestStory(stories.map((one) => itemRun({ story: one })))?.title ?? null;
+  const titleOf = (...stories) => newestTold(stories.map((one) => itemRun({ story: one })))?.story.title ?? null;
   assert.equal(titleOf(null, newer, older), 'Round once');
   assert.equal(titleOf(null, null), null);
 });
 
 test('the pull request of a story stands as the item says of the one with the same full name', () => {
-  /** @param {string} title @param {string} state */
+  /** @param {string} title @param {import('../src/kanban-pulls.js').Pull['state']} state */
   const listed = (title, state) => ({ pr: named('widgets#7', title), state, deployedTo: [], conflicts: false });
   const elsewhere = listed('bob/widgets#7', 'closed');
   assert.equal(pullState(told(), [elsewhere, listed('acme/widgets#7', 'merged')]), 'merged');

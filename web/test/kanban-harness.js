@@ -85,7 +85,7 @@ export function harness({ href = 'https://yw.example.com/ui/kanban', change = { 
   /** The files sent, in order. @type {SentFile[]} */
   const uploaded = [];
   let keys = keysAfter;
-  /** The runs whose steps were asked for, with the helper. @type {string[]} */
+  /** The runs whose steps were asked for, with the session and the helper. @type {string[]} */
   const read = [];
   /** @type {((answer: ReadOutcome<import('../src/kanban-steps.js').StepPage>) => void)[]} */
   const steps = [];
@@ -108,12 +108,14 @@ export function harness({ href = 'https://yw.example.com/ui/kanban', change = { 
     bar.steps += 1;
   };
   let signedOut = 0;
+  /** Whether each read of the board shown came, as the page was told. @type {boolean[]} */
+  const told = [];
   const kanban = createKanban({
     gateway: {
       board: () => new Promise((resolve) => boards.push(resolve)),
       item: (id) => new Promise((resolve) => items.push({ id, answer: resolve })),
-      steps: ({ run, helper }) => {
-        read.push(helper === null ? run : `${run} ${helper}`);
+      steps: ({ run, session, helper }) => {
+        read.push([run, ...(session === undefined ? [] : [`session ${session}`]), ...(helper === null ? [] : [helper])].join(' '));
         return new Promise((resolve) => steps.push(resolve));
       },
       changes: (run) => new Promise((resolve) => changes.push({ run, answer: resolve })),
@@ -127,7 +129,9 @@ export function harness({ href = 'https://yw.example.com/ui/kanban', change = { 
       answer: () => new Promise(() => {}),
       setup: () => new Promise(() => {}),
       sealed: () => new Promise(() => {}),
+      ending: () => new Promise(() => {}),
       files: () => new Promise(() => {}),
+      starts: () => new Promise(() => {}),
       send: async (one) => {
         sent.push(one);
         return typeof change === 'function' ? change() : change;
@@ -138,6 +142,7 @@ export function harness({ href = 'https://yw.example.com/ui/kanban', change = { 
         return upload(file);
       },
       savedTexts: async () => ({ kind: 'failed' }),
+      mail: async () => ({ kind: 'failed' }),
       labels: async () => ({ kind: 'failed' }),
       runs: async () => ({ kind: 'failed' }),
       text: async () => ({ kind: 'failed' }),
@@ -154,11 +159,12 @@ export function harness({ href = 'https://yw.example.com/ui/kanban', change = { 
     },
     storage,
     now: () => new Date(2026, 2, 1, 10, 1, 5),
+    onRead: (isRead) => told.push(isRead),
     onSignedOut: () => {
       signedOut += 1;
     },
   });
-  return { kanban, boards, items, sent, uploaded, read, steps, changes, reviewers, controls, reads, timers, bar, signedOut: () => signedOut };
+  return { kanban, boards, items, sent, uploaded, read, steps, changes, reviewers, controls, reads, timers, bar, told, signedOut: () => signedOut };
 }
 
 /**

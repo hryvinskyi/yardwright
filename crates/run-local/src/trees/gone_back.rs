@@ -12,9 +12,10 @@ use yw_run::Workplace;
 
 use super::compared::{Change, Held, changes};
 use super::found_before::{composed, gits_own_of, take_away};
+use super::git::{answered, git, git_command};
 use super::kept_out::{fed, in_words, listed};
-use super::obstacles::Disk;
-use super::{TreeError, Trees, answered, git, git_command};
+use super::obstacles::{Disk, Obstacle, locked};
+use super::{TreeError, Trees};
 
 /// An index of its own, in the directory that git keeps for the tree, by which files are compared.
 const COMPARED: &str = "yw-going-back";
@@ -81,7 +82,7 @@ impl Trees {
 
         let way = Way::between(tree, from, to)?;
         let reached = way.reached()?;
-        let obstacles = self.obstacles_beside(tree, to, &reached.known)?;
+        let obstacles = self.obstacles_on(&way, &reached)?;
         if !obstacles.is_empty() {
             return Err(TreeError::InTheWay(obstacles));
         }
@@ -115,6 +116,27 @@ impl Trees {
                 error: Box::new(error),
             },
         })
+    }
+
+    /// What keeps [`Self::go_back_to`] from bringing the files of `to` into the tree of `place`, whose work
+    /// is saved as `from`: nothing that an earlier call brought there already. Changes nothing.
+    ///
+    /// # Errors
+    /// [`TreeError`] when git cannot say, or the tree cannot be read.
+    pub fn obstacles_between(
+        &self,
+        place: &Workplace,
+        from: &CommitSha,
+        to: &CommitSha,
+    ) -> Result<Vec<Obstacle>, TreeError> {
+        let way = Way::between(&place.tree, from, to)?;
+        self.obstacles_on(&way, &way.reached()?)
+    }
+
+    fn obstacles_on(&self, way: &Way<'_>, reached: &Reached) -> Result<Vec<Obstacle>, TreeError> {
+        let mut obstacles = self.obstacles_beside(way.tree, way.goal, &reached.known)?;
+        obstacles.extend(locked(way.tree)?);
+        Ok(obstacles)
     }
 
     /// Takes the tree of `place` and its branch from `commit`, or from the middle of the way there, back

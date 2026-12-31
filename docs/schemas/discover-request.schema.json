@@ -1,0 +1,70 @@
+{
+  "$defs": {
+    "DiscoverRequest": {
+      "description": "What a program is asked to look at.",
+      "properties": {
+        "files": {
+          "description": "The file with the names of the project's files, as a full path: each by its path from the top of the folder, ended by a byte of zero. New files are among them, and what git ignores is not. A file can be gone or be a link by the time that it is opened.",
+          "type": "string"
+        },
+        "protocol": {
+          "$ref": "#/$defs/Protocol",
+          "description": "The version of the calls that the rest is written by."
+        },
+        "seconds_left": {
+          "description": "How many seconds are left. The program is stopped after them.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "tree": {
+          "description": "The folder with the project, as a full path.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "protocol",
+        "tree",
+        "files",
+        "seconds_left"
+      ],
+      "type": "object"
+    },
+    "Protocol": {
+      "description": "A version of the calls that this side speaks.",
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "The line that a program reads on its standard input: a request of JSON-RPC 2.0. It passes over keys that it does not know, as more of them can be added.",
+  "properties": {
+    "id": {
+      "description": "What the answer names.",
+      "type": "string"
+    },
+    "jsonrpc": {
+      "const": "2.0",
+      "description": "The version of JSON-RPC.",
+      "type": "string"
+    },
+    "method": {
+      "const": "discover",
+      "description": "What the program is asked to do.",
+      "type": "string"
+    },
+    "params": {
+      "$ref": "#/$defs/DiscoverRequest",
+      "description": "The request itself."
+    }
+  },
+  "required": [
+    "jsonrpc",
+    "id",
+    "method",
+    "params"
+  ],
+  "title": "Request to look at a project",
+  "type": "object"
+}

@@ -4,17 +4,17 @@
  * on lines, which go to the agent together as one message.
  */
 
-import { plural } from './amount-text.js';
 import { byDirectory, filesLike, foldsWith, shortCommit } from './kanban-changes.js';
 import { FileChange, TalkApart } from './kanban-changes-file.js';
 import { Impact } from './kanban-impact-view.js';
 import { Amount } from './kanban-parts.js';
 import { RemarkBar } from './kanban-remark-bar.js';
 import { RemarkView, shownOf } from './kanban-remark-view.js';
-import { lineKey } from './kanban-remarks.js';
+import { isOnLine, isOnStory, placeCalled, placeKey } from './kanban-remarks.js';
 import { ReviewersLine, talkKey, unsettled } from './kanban-reviewers-view.js';
 import { isTooLate, roomToSay } from './kanban-words.js';
 import { h, useLayoutEffect, useMemo, useRef, useState } from './preact.js';
+import { tr, trCount, trWith } from './translate.js';
 
 /** @typedef {import('./kanban-changes.js').Changes} Changes */
 /** @typedef {import('./kanban-item.js').Run} Run */
@@ -54,12 +54,12 @@ function byFile(talks) {
  */
 const Tree = ({ files, find, look, go, remarks, talks }) => h(
   'nav',
-  { class: 'tree', 'aria-label': 'Changed files' },
+  { class: 'tree', 'aria-label': tr('Changed files') },
   h('input', {
     class: 'input',
     type: 'search',
-    placeholder: 'Find a file',
-    'aria-label': 'Find a file',
+    placeholder: tr('Find a file'),
+    'aria-label': tr('Find a file'),
     value: find,
     onInput: (/** @type {Event} */ { currentTarget }) => {
       if (currentTarget instanceof HTMLInputElement) {
@@ -67,20 +67,20 @@ const Tree = ({ files, find, look, go, remarks, talks }) => h(
       }
     },
   }),
-  files.length === 0 && find !== '' ? h('p', { class: 'dim', role: 'status' }, 'No file matches.') : null,
+  files.length === 0 && find !== '' ? h('p', { class: 'dim', role: 'status' }, tr('No file matches.')) : null,
   [...byDirectory(files)].map(([directory, inside]) => h(
     'div',
     { key: directory },
     directory === '' ? null : h('p', { class: 'tree__dir' }, directory),
     h('ul', {}, inside.map(({ name, file }) => {
-      const written = remarks.filter(({ path }) => path === file.path).length;
+      const written = remarks.filter(isOnLine).filter(({ path }) => path === file.path).length;
       const said = unsettled(talks.get(file.path) ?? NONE).length;
       return h('li', { key: name }, h(
         'button',
         { type: 'button', onClick: () => go(file.path) },
         h('span', { class: 'tree__name' }, name),
-        said === 0 ? null : h('span', { class: 'k k--said', title: `${plural(said, 'open conversation')} of reviewers` }, said),
-        written === 0 ? null : h('span', { class: 'k', title: plural(written, 'remark') }, written),
+        said === 0 ? null : h('span', { class: 'k k--said', title: trCount('1 open conversation of reviewers', '{count} open conversations of reviewers', said) }, said),
+        written === 0 ? null : h('span', { class: 'k', title: trCount('1 remark', '{count} remarks', written) }, written),
         h(Amount, file),
       ));
     })),
@@ -93,11 +93,11 @@ const Instead = ({ title, text, again = null }) => h(
   { class: 'notice-page' },
   h('h2', {}, title),
   h('p', {}, text),
-  again === null ? null : h('button', { type: 'button', class: 'btn', onClick: again }, 'Read them again'),
+  again === null ? null : h('button', { type: 'button', class: 'btn', onClick: again }, tr('Read them again')),
 );
 
 /** What is said until the changes are read. */
-const Wait = () => h('p', { class: 'dim changes__wait', role: 'status' }, 'Reading what changed…');
+const Wait = () => h('p', { class: 'dim changes__wait', role: 'status' }, tr('Reading what changed…'));
 
 /**
  * What a run changed, or why there is nothing to show.
@@ -126,21 +126,21 @@ export function ChangesView({ changes: { status, value: changes }, ...props }) {
   }
   if (feed.changed !== null) {
     return status === 'failed'
-      ? h(Instead, { title: 'The changes could not be read', text: 'The server did not answer.', again: kanban.readChanges })
+      ? h(Instead, { title: tr('The changes could not be read'), text: tr('The server did not answer.'), again: kanban.readChanges })
       : h(Wait, {});
   }
   if (feed.status === 'reading') {
     return h(Wait, {});
   }
   if (feed.status === 'failed') {
-    return h(Instead, { title: 'The changes could not be read', text: 'The server did not answer.', again: kanban.readNewSteps });
+    return h(Instead, { title: tr('The changes could not be read'), text: tr('The server did not answer.'), again: kanban.readNewSteps });
   }
   if (feed.status === 'missing') {
-    return h(Instead, { title: 'There is nothing to show', text: 'The server has no such run of yours.' });
+    return h(Instead, { title: tr('There is nothing to show'), text: tr('The server has no such run of yours.') });
   }
   return h(Instead, run.ended === null
-    ? { title: 'Nothing is committed yet', text: 'The files are here once the agent is done with a piece of its work. A machine whose yw is older does not send them.' }
-    : { title: 'Nothing is kept of what this run changed', text: 'It committed nothing, its machine did not send it, or it was removed with the steps of old runs.' });
+    ? { title: tr('Nothing is committed yet'), text: tr('The files are here once the agent is done with a piece of its work. A machine whose yw is older does not send them.') }
+    : { title: tr('Nothing is kept of what this run changed'), text: tr('It committed nothing, its machine did not send it, or it was removed with the steps of old runs.') });
 }
 
 /**
@@ -150,8 +150,8 @@ export function ChangesView({ changes: { status, value: changes }, ...props }) {
 const NotAmong = ({ path, unnamed }) => {
   const name = h('span', { class: 'mono' }, path);
   return h('p', { class: 'dim', role: 'status' }, unnamed === 0
-    ? ['What the run committed leaves ', name, ' as it was.']
-    : [name, ' is not among the files named here. It may be one of those that are not.']);
+    ? trWith('What the run committed leaves {path} as it was.', { path: name })
+    : trWith('{path} is not among the files named here. It may be one of those that are not.', { path: name }));
 };
 
 /** @param {Omit<Parameters<typeof ChangesView>[0], 'changes'> & { changes: Changes, status: import('./kanban-changes-feed.js').Latest<Changes>['status'] }} props */
@@ -167,7 +167,7 @@ function Read({ kanban, item, run, feed, changes, reviewers, status, claim, writ
   const paths = useMemo(() => changes.files.map(({ path }) => path), [changes]);
   const talks = useMemo(() => byFile(reviewers.value?.talks ?? []), [reviewers.value]);
   const talksElsewhere = [...talks].flatMap(([path, some]) => (paths.includes(path) ? [] : some));
-  /** @type {import('./kanban-remark-view.js').Writing} */
+  /** @type {import('./kanban-changes-file.js').LineWriting} */
   const writing = {
     commit: changes.head,
     may: writable && !isTooLate(roomToSay(run, claim)),
@@ -178,7 +178,9 @@ function Read({ kanban, item, run, feed, changes, reviewers, status, claim, writ
     machine: run.machine?.id ?? null,
   };
   const seen = filesLike(changes.files, find);
-  const elsewhere = shownOf(writing, ({ path }) => !paths.includes(path));
+  const written = shownOf(writing);
+  const elsewhere = written.filter(isOnLine).filter(({ path }) => !paths.includes(path));
+  const onStory = written.filter(isOnStory);
   const unnamed = changes.tally.files - changes.files.length;
   /** @param {string} path */
   const isFolded = (path) => folds.get(path) === true;
@@ -224,18 +226,22 @@ function Read({ kanban, item, run, feed, changes, reviewers, status, claim, writ
     h(
       'div',
       { class: 'changes__bar' },
-      h('p', { role: 'status' }, plural(changes.tally.files, 'file'), ' ', h(Amount, changes.tally), ' up to ', h('span', { class: 'mono' }, shortCommit(changes.head)), status === 'reading' ? ' · reading newer ones…' : ''),
+      h('p', { role: 'status' }, trWith('{files} {amount} up to {commit}', {
+        files: h('span', {}, trCount('1 file', '{count} files', changes.tally.files)),
+        amount: h(Amount, changes.tally),
+        commit: h('span', { class: 'mono' }, shortCommit(changes.head)),
+      }), status === 'reading' ? ` · ${tr('reading newer ones…')}` : ''),
       status === 'failed' || feed.status === 'failed'
-        ? h('button', { type: 'button', class: 'mini', onClick: feed.status === 'failed' ? kanban.readNewSteps : kanban.readChanges }, 'Newer ones could not be read. Read them again')
+        ? h('button', { type: 'button', class: 'mini', onClick: feed.status === 'failed' ? kanban.readNewSteps : kanban.readChanges }, tr('Newer ones could not be read. Read them again'))
         : null,
-      treeElsewhere === null ? null : h('p', { class: 'dim' }, 'The tree opened for you is at ', h('span', { class: 'mono' }, shortCommit(treeElsewhere)), ', so no file is opened from here.'),
+      treeElsewhere === null ? null : h('p', { class: 'dim' }, trWith('The tree opened for you is at {commit}, so no file is opened from here.', { commit: h('span', { class: 'mono' }, shortCommit(treeElsewhere)) })),
       paths.length === 0 ? null : h(
         'div',
         { class: 'changes__opts' },
-        choice('split', 'Side by side'),
-        choice('wrap', 'Wrap lines'),
-        choice('spaces', 'Hide spaces'),
-        h('button', { type: 'button', class: 'mini', onClick: () => fold(paths, !allFolded) }, allFolded ? 'Open all' : 'Fold all'),
+        choice('split', tr('Side by side')),
+        choice('wrap', tr('Wrap lines')),
+        choice('spaces', tr('Hide spaces')),
+        h('button', { type: 'button', class: 'mini', onClick: () => fold(paths, !allFolded) }, allFolded ? tr('Open all') : tr('Fold all')),
       ),
     ),
     h(Tree, { files: seen, find, look, go, remarks: writing.remarks, talks }),
@@ -247,22 +253,28 @@ function Read({ kanban, item, run, feed, changes, reviewers, status, claim, writ
       h(ReviewersLine, { reviewers, again: kanban.readReviewers }),
       talksElsewhere.length === 0 ? null : h(
         'section',
-        { class: 'dfile', 'aria-label': 'Reviewers on other files' },
-        h('p', { class: 'dfile__none' }, 'Reviewers said this on files that the run does not change any more.'),
+        { class: 'dfile', 'aria-label': tr('Reviewers on other files') },
+        h('p', { class: 'dfile__none' }, tr('Reviewers said this on files that the run does not change any more.')),
         talksElsewhere.map((talk) => h(TalkApart, { key: talkKey(talk), talk, writing, now })),
       ),
       elsewhere.length === 0 ? null : h(
         'section',
-        { class: 'dfile', 'aria-label': 'Remarks on other files' },
-        h('p', { class: 'dfile__none' }, 'These remarks are on files that the run does not change any more.'),
-        elsewhere.map((remark) => h(RemarkView, { key: lineKey(remark), remark, writing, where: `${remark.path}, line ${remark.line}` })),
+        { class: 'dfile', 'aria-label': tr('Remarks on other files') },
+        h('p', { class: 'dfile__none' }, tr('These remarks are on files that the run does not change any more.')),
+        elsewhere.map((remark) => h(RemarkView, { key: placeKey(remark), remark, writing, where: tr('{path}, line {line}', { path: remark.path, line: remark.line }) })),
+      ),
+      onStory.length === 0 ? null : h(
+        'section',
+        { class: 'dfile', 'aria-label': tr('Remarks on the story') },
+        h('p', { class: 'dfile__none' }, tr('These remarks are on the story of the change. They go to the agent with the others.')),
+        onStory.map((remark) => h(RemarkView, { key: placeKey(remark), remark, writing, where: placeCalled(remark) })),
       ),
       seen.map((file) => h(FileChange, {
         key: file.path, id: idOf(file.path), file, folded: isFolded(file.path), fold: () => fold([file.path], !isFolded(file.path)), reading: view, writing, talks: talks.get(file.path) ?? NONE, desk, now,
       })),
-      changes.tally.files === 0 ? h('p', { class: 'dim' }, 'What the run committed leaves every file as it was.') : null,
-      unnamed > 0 ? h('p', { class: 'dim' }, `${plural(unnamed, 'more file')} changed. Read the rest in the repository.`) : null,
-      writing.may && seen.length > 0 ? h('p', { class: 'faint changes__hint' }, 'Press the number of a line to write a remark. From the keyboard: Tab into a file, arrows to the line, Enter.') : null,
+      changes.tally.files === 0 ? h('p', { class: 'dim' }, tr('What the run committed leaves every file as it was.')) : null,
+      unnamed > 0 ? h('p', { class: 'dim' }, trCount('1 more file changed. Read the rest in the repository.', '{count} more files changed. Read the rest in the repository.', unnamed)) : null,
+      writing.may && seen.length > 0 ? h('p', { class: 'faint changes__hint' }, tr('Press the number of a line to write a remark. From the keyboard: Tab into a file, arrows to the line, Enter.')) : null,
     ),
     h(RemarkBar, { kanban, item, run, words: feed.words, paths, claim, writable }),
   );

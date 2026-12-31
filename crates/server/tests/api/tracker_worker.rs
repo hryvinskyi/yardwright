@@ -6,7 +6,7 @@
 //! that is missing or refused holds back only its own member's writes; and a project whose
 //! tracker writes its items refuses an importer's batch.
 
-use axum::http::StatusCode;
+use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
 use time::Duration;
 
@@ -133,6 +133,22 @@ impl Hub {
             .await;
         assert_eq!(published.status, StatusCode::OK, "{}", published.body);
         self.pass().await;
+        item
+    }
+
+    /// Creates an item as `who`, whose issue the worker is to open at its next pass.
+    async fn asked_for(&self, who: &Person, title: &str) -> u64 {
+        let item = self.create(who, title, json!({"severity": "S4"})).await;
+        let edited = self
+            .world
+            .call(
+                Method::PATCH,
+                &format!("/v1/items/{item}"),
+                Some(&who.token),
+                Some(json!({"severity": "S1", "reason": "Every invoice is wrong."})),
+            )
+            .await;
+        assert_eq!(edited.status, StatusCode::OK, "{}", edited.body);
         item
     }
 
@@ -693,6 +709,59 @@ async fn a_comment_whose_first_post_landed_but_lost_its_answer_is_found_on_the_r
 }
 
 #[tokio::test]
+async fn a_comment_that_landed_as_its_attempts_ran_out_is_found_when_its_author_tries_it_again() {
+    let hub = Hub::new(&claimed_or_severity()).await;
+    let item = hub.published("Refund rounding").await;
+    hub.note(&hub.bob, item, "Seen again in production.").await;
+    for _ in 0..4 {
+        hub.github
+            .fail_next_post("/repos/acme/widgets/issues/1/comments", 502);
+    }
+    for wait in [30, 60, 120, 240] {
+        hub.pass().await;
+        hub.world.fakes.clock.advance(Duration::seconds(wait));
+    }
+    hub.github.lose_next_write_answer();
+    hub.pass().await;
+    let failed = hub.of_kind(item, ActionKind::Comment).await.remove(0);
+    assert_eq!(failed.state, ActionState::Failed, "{failed:?}");
+    assert_eq!(hub.github.comments("acme/widgets", 1).len(), 1);
+
+    let retry = format!("/v1/admin/tracker/actions/{}/retry", failed.id);
+    hub.ok(&hub.bob, &retry, json!({})).await;
+    hub.pass().await;
+
+    assert_eq!(hub.github.comments("acme/widgets", 1).len(), 1);
+    let done = hub.of_kind(item, ActionKind::Comment).await.remove(0);
+    assert_eq!(done.state, ActionState::Done);
+}
+
+#[tokio::test]
+async fn the_comment_of_a_close_that_github_put_off_is_not_posted_again_with_the_close() {
+    let hub = Hub::new(&claimed_or_severity()).await;
+    let kept = hub
+        .create(&hub.alice, "Rounding of totals", json!({}))
+        .await;
+    let item = hub.published("Refund rounding").await;
+    let links = format!("/v1/items/{item}/links");
+    let linked = hub
+        .ok(&hub.alice, &links, json!({"to": kept, "kind": "same"}))
+        .await;
+    assert_eq!(linked["dropped"], item);
+    hub.github
+        .fail_next_patch("/repos/acme/widgets/issues/1", 429);
+    hub.pass().await;
+    assert_eq!(hub.github.comments("acme/widgets", 1).len(), 1);
+    assert_eq!(hub.github.issues("acme/widgets")[0].state, "open");
+
+    hub.world.fakes.clock.advance(Duration::minutes(10));
+    hub.pass().await;
+
+    assert_eq!(hub.github.issues("acme/widgets")[0].state, "closed");
+    assert_eq!(hub.github.comments("acme/widgets", 1).len(), 1);
+}
+
+#[tokio::test]
 async fn a_claim_whose_issue_was_opened_without_an_answer_gets_that_issue_from_the_worker_and_no_second()
  {
     let hub = Hub::new(&claimed_or_severity()).await;
@@ -920,6 +989,139 @@ async fn an_admin_retries_a_removed_members_blocked_comment_under_their_own_toke
     assert_eq!(hub.status(&hub.alice).await["needs_attention"], json!([]));
     let again = hub.world.post(&hub.alice, &retry, json!({})).await;
     assert_error(&again, StatusCode::CONFLICT, "tracker_action_state");
+}
+
+#[tokio::test]
+async fn an_admin_who_retries_a_departed_members_writes_finds_what_these_already_made_on_github() {
+    let hub = Hub::new(&claimed_or_severity()).await;
+    let noted = hub.published("Refund rounding").await;
+    hub.note(&hub.bob, noted, "Seen again in production.").await;
+    hub.github.lose_next_write_answer();
+    hub.pass().await;
+    let opened = hub.asked_for(&hub.bob, "Totals are wrong").await;
+    hub.github.lose_next_write_answer();
+    hub.pass().await;
+    let comment = hub.of_kind(noted, ActionKind::Comment).await.remove(0);
+    let opening = hub.of_kind(opened, ActionKind::CreateIssue).await.remove(0);
+    for lost in [&comment, &opening] {
+        assert_eq!(lost.state, ActionState::Unknown, "{lost:?}");
+    }
+    let removed = hub.world.delete(&hub.alice, "/v1/admin/members/bob").await;
+    assert!(removed.status.is_success(), "{}", removed.body);
+
+    for blocked in [&comment, &opening] {
+        let retry = format!("/v1/admin/tracker/actions/{}/retry", blocked.id);
+        let retried = hub.ok(&hub.alice, &retry, json!({})).await;
+        assert_eq!(
+            retried["action"]["reason"],
+            Value::Null,
+            "nothing stopped it yet"
+        );
+    }
+    hub.pass().await;
+
+    assert_eq!(hub.github.comments("acme/widgets", 1).len(), 1);
+    assert_eq!(hub.github.issues("acme/widgets").len(), 2);
+    assert_eq!(hub.reference(opened).await, "gh:acme/widgets#2");
+}
+
+#[tokio::test]
+async fn an_opening_that_an_admin_took_over_is_theirs_and_is_found_when_its_answer_is_lost_again() {
+    let hub = Hub::new(&claimed_or_severity()).await;
+    let item = hub
+        .create(&hub.bob, "Refund rounding", json!({"severity": "S4"}))
+        .await;
+    hub.github.fail_next_post("/repos/acme/widgets/issues", 502);
+    let claimed = hub.claim(&hub.bob, hub.bob_session, item).await;
+    assert!(!claimed.status.is_success(), "{}", claimed.body);
+    assert!(hub.github.issues("acme/widgets").is_empty());
+    let removed = hub.world.delete(&hub.alice, "/v1/admin/members/bob").await;
+    assert!(removed.status.is_success(), "{}", removed.body);
+    let opening = hub.of_kind(item, ActionKind::CreateIssue).await.remove(0);
+    assert_eq!(opening.state, ActionState::Blocked, "{opening:?}");
+    let retry = format!("/v1/admin/tracker/actions/{}/retry", opening.id);
+    hub.ok(&hub.alice, &retry, json!({})).await;
+    hub.github.lose_next_write_answer();
+    hub.pass().await;
+
+    hub.world.fakes.clock.advance(Duration::seconds(30));
+    hub.pass().await;
+
+    let issues = hub.github.issues("acme/widgets");
+    assert_eq!(issues.len(), 1);
+    assert_eq!(issues[0].assignees, ["alice-gh"]);
+    assert_eq!(hub.reference(item).await, "gh:acme/widgets#1");
+}
+
+#[tokio::test]
+async fn an_opening_is_found_on_github_when_the_admin_who_took_it_over_has_left_as_well() {
+    let hub = Hub::new(&claimed_or_severity()).await;
+    let item = hub.asked_for(&hub.bob, "Refund rounding").await;
+    hub.github.fail_next_post("/repos/acme/widgets/issues", 502);
+    hub.pass().await;
+    hub.store_token(&hub.carol, CAROL_TOKEN).await;
+    let role = json!({"role": "admin", "was": "member"});
+    let promoted = hub.world.call(
+        Method::PATCH,
+        "/v1/admin/members/carol",
+        Some(&hub.alice.token),
+        Some(role),
+    );
+    assert!(promoted.await.status.is_success());
+    for (leaves, by) in [("bob", &hub.alice), ("alice", &hub.carol)] {
+        let removed = hub
+            .world
+            .delete(by, &format!("/v1/admin/members/{leaves}"))
+            .await;
+        assert!(removed.status.is_success(), "{}", removed.body);
+        let opening = hub.of_kind(item, ActionKind::CreateIssue).await.remove(0);
+        assert_eq!(opening.state, ActionState::Blocked, "{opening:?}");
+        let retry = format!("/v1/admin/tracker/actions/{}/retry", opening.id);
+        hub.ok(by, &retry, json!({})).await;
+        // The first of the two opens the issue and never hears of it.
+        hub.github.lose_next_write_answer();
+        hub.pass().await;
+    }
+
+    let issues = hub.github.issues("acme/widgets");
+    assert_eq!(issues.len(), 1);
+    assert_eq!(issues[0].assignees, ["alice-gh"]);
+    let shown = hub
+        .world
+        .get(&hub.carol, &format!("/v1/items/{item}"))
+        .await;
+    assert_eq!(shown.body["item"]["ref"], "gh:acme/widgets#1");
+}
+
+#[tokio::test]
+async fn an_opening_tried_again_is_found_on_github_while_its_authors_token_is_refused() {
+    let hub = Hub::new(&claimed_or_severity()).await;
+    let noted = hub.published("Refund rounding").await;
+    let item = hub.asked_for(&hub.bob, "Totals are wrong").await;
+    hub.github.lose_next_write_answer();
+    hub.pass().await;
+    for wait in [30, 60, 120, 240] {
+        hub.github.fail_next_get("/repos/acme/widgets/issues", 502);
+        hub.world.fakes.clock.advance(Duration::seconds(wait));
+        hub.pass().await;
+    }
+    let opening = hub.of_kind(item, ActionKind::CreateIssue).await.remove(0);
+    assert_eq!(opening.state, ActionState::Failed, "{opening:?}");
+    hub.github.forget_user(BOB_TOKEN);
+    hub.note(&hub.bob, noted, "Seen again in production.").await;
+    hub.pass().await;
+    let comment = hub.of_kind(noted, ActionKind::Comment).await.remove(0);
+    assert_eq!(comment.state, ActionState::WaitingForToken);
+
+    let retry = format!("/v1/admin/tracker/actions/{}/retry", opening.id);
+    hub.ok(&hub.bob, &retry, json!({})).await;
+    // The first look is refused, and the next one is made all the same.
+    hub.github.fail_next_get("/repos/acme/widgets/issues", 502);
+    hub.pass().await;
+    hub.world.fakes.clock.advance(Duration::seconds(30));
+    hub.pass().await;
+
+    assert_eq!(hub.reference(item).await, "gh:acme/widgets#2");
 }
 
 #[tokio::test]

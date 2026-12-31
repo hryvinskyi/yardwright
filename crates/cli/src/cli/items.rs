@@ -63,6 +63,19 @@ pub struct ItemsArgs {
     /// items with no label.
     #[arg(long = "label", value_name = "LABEL", value_parser = parse_label, value_delimiter = ',')]
     pub labels: Vec<OrNone<LabelName>>,
+    /// Every item of the project, the closed ones too, in place of a page of them. Needs `--csv`.
+    #[arg(
+        long,
+        requires = "csv",
+        conflicts_with_all = [
+            "mine", "holder", "status", "stage", "published", "unpublished", "parent", "labels",
+            "limit", "cursor",
+        ]
+    )]
+    pub all: bool,
+    /// Print them as a table in CSV, a row for each. Needs `--all`.
+    #[arg(long, requires = "all")]
+    pub csv: bool,
     /// The page.
     #[command(flatten)]
     pub page: PageArgs,

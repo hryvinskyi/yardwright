@@ -12,6 +12,7 @@ import { LABELS, hintOf, placeholderOf, standsSaid } from './machine-pool-words.
 import { NotOpen, ReadFirst, SealedForm, SealedWhy, obstacleOf, obstaclesOf } from './machine-sealed-view.js';
 import { Group, Notes, TextBox, idAt, told } from './machine-setup-fields.js';
 import { h } from './preact.js';
+import { tr, trWith } from './translate.js';
 
 /** @typedef {import('./machine-pool.js').Field} PoolField */
 /** @typedef {import('./machine-pool.js').Held} Held */
@@ -20,12 +21,12 @@ import { h } from './preact.js';
 /** @typedef {import('./machine-pool-desk.js').Card} Card */
 
 const OBSTACLES = obstaclesOf({
-  what: 'worktrees',
+  what: tr('worktrees'),
   file: '.git/yw/worktrees.toml',
   own: {
     unusable: {
-      words: 'What .git/yw/worktrees.toml says there cannot be used, so it is put right on the machine first.',
-      remedy: { words: 'This says what is wrong with it:', command: 'yw worktree list' },
+      words: tr('What .git/yw/worktrees.toml says there cannot be used, so it is put right on the machine first.'),
+      remedy: { words: tr('This says what is wrong with it:'), command: 'yw worktree list' },
     },
   },
 });
@@ -33,22 +34,22 @@ const OBSTACLES = obstaclesOf({
 /** What is said of the runs in the way of a pool. @type {Readonly<Record<import('./machine-pool.js').RunInTheWay['why'], import('./machine-sealed-view.js').WhyInTheWay>>} */
 const IN_THE_WAY = Object.freeze({
   own_tree: {
-    which: 'These runs work in trees of their own:',
-    becomes: 'With a pool every run works in a worktree of it. A run at work that comes to publish then ends without a pull request: its work stays on its branch. A run that was interrupted or waits for a person cannot go on while there is a pool.',
+    which: tr('These runs work in trees of their own:'),
+    becomes: tr('With a pool every run works in a worktree of it. A run at work that comes to publish then ends without a pull request: its work stays on its branch. A run that was interrupted or waits for a person cannot go on while there is a pool.'),
   },
 });
 
 /** Why a change takes worktrees from who holds them. @type {Readonly<Record<Held['field'], string>>} */
 const TAKES = Object.freeze({
-  root: 'With another folder this is another pool, and the worktrees of this one are left. Somebody holds these:',
-  prefix: 'With another name this is another pool, and the worktrees of this one are left. Somebody holds these:',
-  count: 'A smaller pool loses its last worktrees. Somebody holds these:',
+  root: tr('With another folder this is another pool, and the worktrees of this one are left. Somebody holds these:'),
+  prefix: tr('With another name this is another pool, and the worktrees of this one are left. Somebody holds these:'),
+  count: tr('A smaller pool loses its last worktrees. Somebody holds these:'),
 });
 
 /** The worktrees that somebody holds, and what lets go of each. @param {{ worktrees: readonly Held[] }} props */
 const StillHeld = ({ worktrees }) => h(
   ReadFirst,
-  { of: worktrees, says: 'Not saved. Worktrees are in use.' },
+  { of: worktrees, says: tr('Not saved. Worktrees are in use.') },
   /** @type {Held['field'][]} */ (Object.keys(TAKES)).map((field) => ({ field, of: worktrees.filter((one) => one.field === field) })).filter(({ of }) => of.length > 0).map(({ field, of }) => [
     h('p', { key: field }, TAKES[field]),
     of.map(({ name, holder }) => h(
@@ -56,10 +57,10 @@ const StillHeld = ({ worktrees }) => h(
       { key: name },
       h('span', { class: 'mono' }, name),
       `: ${holder}.`,
-      h(ToRun, { remedy: { words: 'To release it, run there:', command: `yw worktree release ${name}` } }),
+      h(ToRun, { remedy: { words: tr('To release it, run there:'), command: `yw worktree release ${name}` } }),
     )),
   ]),
-  h('p', {}, 'Wait until they are free, or release those in which nobody works any more. Then save again.'),
+  h('p', {}, tr('Wait until they are free, or release those in which nobody works any more. Then save again.')),
 );
 
 /** How far the worktrees of a machine are, and where the last change left those there were before. @param {{ pool: Pool }} props */
@@ -67,7 +68,9 @@ export const PoolStands = ({ pool }) => {
   const { words, remedy } = standsSaid(pool);
   return [
     h('p', { key: 'far', role: 'status' }, words, h(ToRun, { remedy })),
-    pool.leftIn === null ? null : h('p', { key: 'left' }, 'The worktrees there were before are not deleted. They stay in ', h('span', { class: 'mono' }, pool.leftIn)),
+    pool.leftIn === null ? null : h('p', { key: 'left' }, trWith('The worktrees there were before are not deleted. They stay in {folder}', {
+      folder: h('span', { class: 'mono' }, pool.leftIn),
+    })),
   ];
 };
 
@@ -101,9 +104,9 @@ const PoolSpot = ({ filling, form: { standing, typed }, place, type }) => {
 
 /** The fields that belong together. @type {readonly { title: string, places: readonly PoolField[] }[]} */
 const GROUPS = Object.freeze([
-  { title: 'The worktrees', places: ['count', 'prepare', 'reset'] },
-  { title: 'While one is free', places: ['idle', 'idle_after'] },
-  { title: 'Where and what they are', places: ['root', 'prefix', 'base'] },
+  { title: tr('The worktrees'), places: ['count', 'prepare', 'reset'] },
+  { title: tr('While one is free'), places: ['idle', 'idle_after'] },
+  { title: tr('Where and what they are'), places: ['root', 'prefix', 'base'] },
 ]);
 
 /** The form. @param {{ id: string, listener: string, card: Extract<Card, { kind: 'form' }>, desk: PoolDesk }} props */
@@ -119,14 +122,14 @@ const PoolForm = ({ id, listener, card, desk }) => {
     id,
     listener,
     desk,
-    label: 'The pool of worktrees there',
-    says: 'Kept in .git/yw/worktrees.toml of that checkout. The commands run there as you.',
+    label: tr('The pool of worktrees there'),
+    says: tr('Kept in .git/yw/worktrees.toml of that checkout. The commands run there as you.'),
     card,
     refused,
     isNewToOlder: false,
     why,
     children: [
-      form.standing.fields === null ? h('p', { key: 'none' }, 'This checkout has no pool yet, so each run makes a tree of its own. Once you save one here, runs work in its worktrees instead. The machine prepares those after you save, and that can take long.') : null,
+      form.standing.fields === null ? h('p', { key: 'none' }, tr('This checkout has no pool yet, so each run makes a tree of its own. Once you save one here, runs work in its worktrees instead. The machine prepares those after you save, and that can take long.')) : null,
       pool === null ? null : h(PoolStands, { key: 'stands', pool }),
       GROUPS.map(({ title, places }) => h(Group, { key: title, title }, places.map((place) => h(PoolSpot, {
         key: place,
@@ -149,5 +152,5 @@ export const MachinePool = ({ id, listener, card, desk }) => (card.kind === 'for
   desk,
   card,
   obstacle: card.kind === 'reading' ? null : OBSTACLES.now[card.why],
-  waits: 'Asking the machine for its worktrees…',
+  waits: tr('Asking the machine for its worktrees…'),
 }));

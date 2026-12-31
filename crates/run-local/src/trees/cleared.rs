@@ -10,13 +10,18 @@ use std::os::unix::fs::MetadataExt as _;
 use std::path::Path;
 
 use super::copied::shown;
-use super::found_before::{EVERY_FILE_GIT_DOES_NOT_TRACK, Note};
+use super::elsewhere::{all_in, place_of};
+use super::found_before::{EVERY_FILE_GIT_DOES_NOT_TRACK, Note, not_tracked, take_away};
+use super::git::git;
 use super::kept_out::{among, listed, untracked};
-use super::{TreeError, Trees, git};
+use super::{TreeError, Trees};
 
 impl Trees {
-    /// Removes what was copied into `tree`, with all else that stands there and no commit holds, and the
-    /// copies of it elsewhere, for a tree that goes on to another holder. A file is such a copy when it holds
+    /// Removes what was copied into `tree` since it was last cleared, by this run or by one before it that was
+    /// killed, with all else that stands there and no commit holds, and the copies of it elsewhere, for a tree
+    /// that goes on to another holder. A tree that nothing is copied into by these stays as it is.
+    ///
+    /// A file is such a copy when it holds
     /// just what a copied file holds and
     ///
     /// - git would take it for new, unless the commit of the tree holds those bytes too, which makes it
@@ -36,13 +41,57 @@ impl Trees {
     /// # Errors
     /// [`TreeError`] when some of it is still there.
     pub fn clear_copied(&self, tree: &Path) -> Result<(), TreeError> {
-        let places = self.places_in(tree)?;
-        if places.is_empty() {
+        if self.copied.is_empty() {
             return Ok(());
         }
-        let note = Note::of(tree)?;
-        self.clear(tree, &places, note.as_ref())?;
-        note.map_or(Ok(()), Note::remove)
+        let Some(note) = Note::of(tree)? else {
+            return self.clear(tree, &self.places_in(tree)?, None);
+        };
+        let all = self.copying_also(&note);
+        all.clear(tree, &all.places_in(tree)?, Some(&note))?;
+        note.remove()
+    }
+
+    /// Removes from `tree` what was copied there since it was last cleared, with all else that stands in the
+    /// same places and no commit holds, and all that git does not track and that came since the first copying,
+    /// and then the note of both. It is for the tree of a pool that a run which copies nothing is to work in:
+    /// a run that was killed there left its copies. A tree without a note stays as it is, and so does every
+    /// one where files are copied into these trees.
+    ///
+    /// What somebody else brought into a folder that was found there and that git ignores as a whole cannot be
+    /// told from what stood in it, and stays: a copy that an agent made there too. Where something that is no
+    /// note stands at the note's name, all that git does not track counts as new.
+    ///
+    /// # Errors
+    /// [`TreeError`] when some of it is still there; the note is then too.
+    pub fn clear_since_copying(&self, tree: &Path) -> Result<(), TreeError> {
+        if !self.copied.is_empty() {
+            return Ok(());
+        }
+        let Some(note) = Note::of(tree)? else {
+            return Ok(());
+        };
+        let killed = self.copying_also(&note);
+        let places = killed.places_in(tree)?;
+        if !places.is_empty() {
+            killed.unstage(tree, &places)?;
+            killed.clear_places(tree, &places)?;
+        }
+        let entries = listed(tree, "status", &EVERY_FILE_GIT_DOES_NOT_TRACK)?;
+        let mut left = not_tracked(&entries);
+        while let Some(entry) = left.pop() {
+            if note.has(&entry) {
+                continue;
+            }
+            let cleared = if note.reaches_into(&entry) {
+                all_in(tree, &entry).map(|entries| left.extend(entries))
+            } else {
+                take_away(&place_of(tree, &entry))
+            };
+            let path = Path::new(OsStr::from_bytes(&entry));
+            cleared.map_err(|error| not_cleared(path, &error))?;
+        }
+        note.remove()
     }
 
     /// Removes what was copied into `tree`, with all else that stands there and no commit holds, and the
@@ -77,15 +126,29 @@ impl Trees {
             let path = Path::new(OsStr::from_bytes(&copy));
             fs::remove_file(tree.join(path)).map_err(|error| not_cleared(path, &error))?;
         }
+        self.clear_places(tree, places)
+    }
+
+    /// Removes what stands at the copied `places` of `tree` and no commit holds.
+    fn clear_places(&self, tree: &Path, places: &[String]) -> Result<(), TreeError> {
         let clean = ["clean", "--quiet", "-ffdx", "--"];
         git(tree, among(&clean, places))?;
         // Git skips what lies in a repository within the tree, and says nothing of it.
         let held = Held::at(tree, places)?;
-        for path in self.copied.iter() {
+        for path in &self.copied {
             let path = Path::new(path.as_str());
             clear_place(tree, path, &held).map_err(|error| not_cleared(path, &error))?;
         }
         Ok(())
+    }
+
+    /// These trees with what the `note` of one says was copied there beside what they get themselves.
+    fn copying_also(&self, note: &Note) -> Self {
+        let mut all = self.clone();
+        let others = note.copied().iter();
+        let others = others.filter(|path| !self.copied.contains(path)).cloned();
+        all.copied.extend(others);
+        all
     }
 
     /// Whether `file` is what was copied, or in a folder that was.

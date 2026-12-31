@@ -11,6 +11,7 @@ import {
 } from './kanban-card-work.js';
 import { columnName } from './kanban-columns.js';
 import { isWithPeople } from './kanban-runs.js';
+import { tr } from './translate.js';
 
 /** @typedef {import('./kanban-cards.js').Card} Card */
 /** @typedef {import('./kanban-cards.js').ColumnId} ColumnId */
@@ -18,7 +19,7 @@ import { isWithPeople } from './kanban-runs.js';
 /**
  * A request a person can make about a card, by name.
  * @typedef {'claim' | 'hold' | 'lift' | 'release' | 'reorder' | 'to-qa' | 'from-qa' | 'to-work' | 'drop'
- *   | 'stop' | 'resume' | 'bring-in-base' | 'record-pr' | 'write'} Request
+ *   | 'stop' | 'resume' | 'bring-in-base' | 'publish' | 'retarget' | 'go-on-from' | 'record-pr' | 'write'} Request
  */
 
 /**
@@ -47,22 +48,22 @@ const allow = (request, label) => ({ ok: true, request, label });
 const refuse = (why, next = null) => ({ ok: false, why, next });
 
 /** @type {{ label: string, request: Request }} */
-const CLAIM_IT = { label: 'Claim it…', request: 'claim' };
+const CLAIM_IT = { label: tr('Claim it…'), request: 'claim' };
 
 /** @type {{ label: string, request: Request }} */
-export const STOP_IT = { label: 'Stop the run…', request: 'stop' };
+export const STOP_IT = { label: tr('Stop the run…'), request: 'stop' };
 
 /** @type {{ label: string, request: Request }} */
-export const GO_ON = { label: 'Have it go on…', request: 'resume' };
+export const GO_ON = { label: tr('Have it go on…'), request: 'resume' };
 
 /** @type {{ label: string, request: Request }} */
-export const DROP_IT = { label: 'Drop it…', request: 'drop' };
+export const DROP_IT = { label: tr('Drop it…'), request: 'drop' };
 
 /** @type {{ label: string, request: Request }} */
-export const LIFT_IT = { label: 'Lift the hold…', request: 'lift' };
+export const LIFT_IT = { label: tr('Lift the hold…'), request: 'lift' };
 
 /** @type {{ label: string, request: Request }} */
-const RECORD_PR = { label: 'Record a pull request…', request: 'record-pr' };
+const RECORD_PR = { label: tr('Record a pull request…'), request: 'record-pr' };
 
 /**
  * The way on with an item nobody holds: claiming it, or stopping the viewer's run that is being made
@@ -86,18 +87,18 @@ function wayIn(card) {
 function notYet(card) {
   const [first] = card.reasons;
   if (first === undefined) {
-    return refuse('It cannot be claimed now.');
+    return refuse(tr('It cannot be claimed now.'));
   }
   if (claimable(card)) {
-    return refuse(`It ${reasonText(first)}. Claim it, and the claim waits for the area.`, CLAIM_IT);
+    return refuse(tr('It {why}. Claim it, and the claim waits for the area.', { why: reasonText(first) }), CLAIM_IT);
   }
   if (first.kind !== 'hold') {
-    return refuse(`It ${reasonText(first)}.`, { label: `Open ${first.ticket.label}`, link: first.ticket.main });
+    return refuse(tr('It {why}.', { why: reasonText(first) }), { label: tr('Open {label}', { label: first.ticket.label }), link: first.ticket.main });
   }
   const hold = holdToLift(card);
   return hold === null
-    ? refuse(`It ${reasonText(first)}.`)
-    : refuse(`It ${reasonText({ kind: 'hold', hold, question: false })}.`, LIFT_IT);
+    ? refuse(tr('It {why}.', { why: reasonText(first) }))
+    : refuse(tr('It {why}.', { why: reasonText({ kind: 'hold', hold, question: false }) }), LIFT_IT);
 }
 
 /**
@@ -111,18 +112,18 @@ function notYet(card) {
  */
 const OPEN = {
   ready: (card) => (card.reasons[0]?.kind === 'hold' ? allow(LIFT_IT.request, LIFT_IT.label) : notYet(card)),
-  waiting: () => allow('hold', 'Hold it…'),
+  waiting: () => allow('hold', tr('Hold it…')),
   working: (card) => {
     if (runToAsk(card) !== null) {
-      return refuse('A run of yours is being prepared for this item, and claims it by itself.', wayIn(card));
+      return refuse(tr('A run of yours is being prepared for this item, and claims it by itself.'), wayIn(card));
     }
     return claimable(card) ? allow(CLAIM_IT.request, CLAIM_IT.label) : notYet(card);
   },
-  review: (card) => refuse('Nobody has claimed this item, so there is no pull request to review.', wayIn(card)),
-  needs_you: () => refuse('yw puts a card here when work somebody claimed waits for a person.'),
-  qa: (card) => refuse('QA checks finished work, and nobody has claimed this item.', wayIn(card)),
+  review: (card) => refuse(tr('Nobody has claimed this item, so there is no pull request to review.'), wayIn(card)),
+  needs_you: () => refuse(tr('yw puts a card here when work somebody claimed waits for a person.')),
+  qa: (card) => refuse(tr('QA checks finished work, and nobody has claimed this item.'), wayIn(card)),
   history: () => refuse(
-    'Only a merge, a completion or a drop ends work, and yw never merges for you.',
+    tr('Only a merge, a completion or a drop ends work, and yw never merges for you.'),
     DROP_IT,
   ),
 };
@@ -134,9 +135,9 @@ const OPEN = {
  */
 const ANSWERED = {
   ...OPEN,
-  working: () => refuse('Its run answered. Lift the hold to have the item worked on again.', LIFT_IT),
-  review: () => refuse('Its run gave an answer and opened no pull request, so there is none to review.', LIFT_IT),
-  qa: () => refuse('QA checks finished work, and the run on this item only gave an answer.', LIFT_IT),
+  working: () => refuse(tr('Its run answered. Lift the hold to have the item worked on again.'), LIFT_IT),
+  review: () => refuse(tr('Its run gave an answer and opened no pull request, so there is none to review.'), LIFT_IT),
+  qa: () => refuse(tr('QA checks finished work, and the run on this item only gave an answer.'), LIFT_IT),
 };
 
 /**
@@ -151,10 +152,10 @@ function backToWork({ column, claim, run }) {
   }
   return claim?.silent === true && run !== null
     ? refuse(
-      'Its run went silent, and the card stands where the run last was.',
-      { label: 'Release it…', request: 'release' },
+      tr('Its run went silent, and the card stands where the run last was.'),
+      { label: tr('Release it…'), request: 'release' },
     )
-    : allow('to-work', 'Take it back to work…');
+    : allow('to-work', tr('Take it back to work…'));
 }
 
 /**
@@ -162,16 +163,16 @@ function backToWork({ column, claim, run }) {
  * @type {{ [C in Goal]: (card: Card) => Plan }}
  */
 const OWN = {
-  ready: () => allow('release', 'Release it…'),
+  ready: () => allow('release', tr('Release it…')),
   waiting: (card) => refuse(
-    `You hold ${card.ticket.label}. Release it first, then put it on hold.`,
-    { label: 'Release it…', request: 'release' },
+    tr('You hold {label}. Release it first, then put it on hold.', { label: card.ticket.label }),
+    { label: tr('Release it…'), request: 'release' },
   ),
   working: backToWork,
   review: () => allow(RECORD_PR.request, RECORD_PR.label),
-  needs_you: () => refuse('yw puts a card here when the work waits for a person.'),
-  qa: () => allow('to-qa', 'Hand it to QA…'),
-  history: () => refuse('Only a merge, a completion or a drop ends work, and yw never merges for you.'),
+  needs_you: () => refuse(tr('yw puts a card here when the work waits for a person.')),
+  qa: () => allow('to-qa', tr('Hand it to QA…')),
+  history: () => refuse(tr('Only a merge, a completion or a drop ends work, and yw never merges for you.')),
 };
 
 /**
@@ -183,13 +184,13 @@ const OWN = {
  */
 function ofAnother(card, claim, to) {
   if (to === 'qa') {
-    return allow('to-qa', 'Hand it to QA…');
+    return allow('to-qa', tr('Hand it to QA…'));
   }
   const { handle } = claim.holder;
   const why = claim.silent
-    ? `${handle} holds ${card.ticket.label}, but its work went silent.`
-    : `${handle} holds ${card.ticket.label}. Ask ${handle} to release it.`;
-  return refuse(why, { label: 'See the claim', link: claimPage(card) });
+    ? tr('{handle} holds {label}, but its work went silent.', { handle, label: card.ticket.label })
+    : tr('{handle} holds {label}. Ask {handle} to release it.', { handle, label: card.ticket.label });
+  return refuse(why, { label: tr('See the claim'), link: claimPage(card) });
 }
 
 /**
@@ -200,20 +201,20 @@ function ofAnother(card, claim, to) {
  */
 function byItself(card) {
   if (card.run === null) {
-    return refuse('A run is at work on this item and moves it by itself. Stop it on its machine first: yw run stop <run>.');
+    return refuse(tr('A run is at work on this item and moves it by itself. Stop it on its machine first: {command}.', { command: 'yw run stop <run>' }));
   }
   if (isWithPeople(card.run.standing)) {
     return refuse(
-      'Its run left its pull request to you, and the card moves once that is merged or closed.',
-      { label: 'Hand it to QA…', request: 'to-qa' },
+      tr('Its run left its pull request to you, and the card moves once that is merged or closed.'),
+      { label: tr('Hand it to QA…'), request: 'to-qa' },
     );
   }
   if (standsStill(card)) {
-    return refuse('Its run stands still, and the card stays with it until it goes on or is stopped.', stoppable(card) ? STOP_IT : GO_ON);
+    return refuse(tr('Its run stands still, and the card stays with it until it goes on or is stopped.'), stoppable(card) ? STOP_IT : GO_ON);
   }
   return stoppable(card)
-    ? refuse('A run is at work on this item and moves it by itself.', STOP_IT)
-    : refuse('Its run opens the pull request now and cannot be stopped. The card moves by itself.');
+    ? refuse(tr('A run is at work on this item and moves it by itself.'), STOP_IT)
+    : refuse(tr('Its run opens the pull request now and cannot be stopped. The card moves by itself.'));
 }
 
 /**
@@ -227,8 +228,8 @@ function byItself(card) {
 function ofRun(card, claim, to) {
   if (to === 'qa') {
     return handedOver(card)
-      ? allow('to-qa', 'Hand it to QA…')
-      : refuse('QA checks finished work, and a run is still at work on this item.');
+      ? allow('to-qa', tr('Hand it to QA…'))
+      : refuse(tr('QA checks finished work, and a run is still at work on this item.'));
   }
   if (claim.mine && to === 'working' && decision(card) !== null) {
     return allow(LIFT_IT.request, LIFT_IT.label);
@@ -243,8 +244,8 @@ function ofRun(card, claim, to) {
  */
 function ofQa(to) {
   return to === 'working'
-    ? allow('from-qa', 'Take it back from QA…')
-    : refuse('QA has this work. From here it goes back to Working.', { label: 'Take it back…', request: 'from-qa' });
+    ? allow('from-qa', tr('Take it back from QA…'))
+    : refuse(tr('QA has this work. From here it goes back to Working.'), { label: tr('Take it back…'), request: 'from-qa' });
 }
 
 /**
@@ -256,14 +257,14 @@ function ofQa(to) {
 export function planMove(card, to) {
   if (card.column === to) {
     return to === 'ready'
-      ? allow('reorder', 'Move it in the queue…')
-      : refuse(`Only Ready has an order you can change. ${columnName(to)} has the order of the work.`);
+      ? allow('reorder', tr('Move it in the queue…'))
+      : refuse(tr('Only Ready has an order you can change. {column} has the order of the work.', { column: columnName(to) }));
   }
   if (to === 'checks') {
-    return refuse('Checks are results: a card stands here while the checks of its run are at work, and nobody puts it here by hand.');
+    return refuse(tr('Checks are results: a card stands here while the checks of its run are at work, and nobody puts it here by hand.'));
   }
   if (card.done !== null) {
-    return refuse('Completed work does not come back. Create a new item that follows it up.');
+    return refuse(tr('Completed work does not come back. Create a new item that follows it up.'));
   }
   if (card.claim === null) {
     return (waitsWithAnswer(card) ? ANSWERED : OPEN)[to](card);
@@ -272,8 +273,8 @@ export function planMove(card, to) {
     return ofQa(to);
   }
   if (card.question) {
-    return refuse('A run waits for your answer on this item.', {
-      label: 'Answer it',
+    return refuse(tr('A run waits for your answer on this item.'), {
+      label: tr('Answer it'),
       link: { href: '/ui/questions', outside: false },
     });
   }

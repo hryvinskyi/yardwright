@@ -8,8 +8,6 @@ import { MAC, RUN, bob, card, claim, machine, run } from './kanban-sample.js';
 /** @typedef {import('../src/kanban-cards.js').Card} Card */
 /** @typedef {import('../src/kanban-gateway.js').KanbanGateway} Gateway */
 
-const NOW = new Date('2026-03-01T12:00:00Z');
-
 /** Lets every answer that is due arrive. */
 const settle = () => new Promise((resolve) => {
   setImmediate(resolve);
@@ -36,18 +34,20 @@ function page(first) {
   /** @type {string[]} */
   const asked = [];
   let signedOut = 0;
+  /** Whether each read of the agents shown came, as the page was told. @type {boolean[]} */
+  const told = [];
   const agents = createAgents({
     gateway: {
       board: async () => (answers === 'ok' ? { kind: 'ok', value: boardOf(cards) } : { kind: answers }),
       steps: async ({ run: key }) => {
         asked.push(key);
-        return { kind: 'ok', value: { steps: [], more: false, helpers: [{ helper: 'h-1', role: 'tester', title: 'Write the tests', end: null }], ended: false, full: false, removed: false, words: null, changed: null } };
+        return { kind: 'ok', value: { steps: [], more: false, helpers: [{ helper: 'h-1', role: 'tester', title: 'Write the tests', end: null, left: false }], ended: false, full: false, removed: false, words: null, changed: null } };
       },
       control: async () => (answers === 'signed-out' ? { kind: answers } : { kind: 'ok', value: { machines, orders: [] } }),
     },
     timer: { set: () => 0, clear: () => {} },
     hidden: () => false,
-    now: () => NOW,
+    onRead: (isRead) => told.push(isRead),
     onSignedOut: () => {
       signedOut += 1;
     },
@@ -55,6 +55,7 @@ function page(first) {
   return {
     agents,
     asked,
+    told,
     signedOut: () => signedOut,
     /** @param {{ cards?: readonly Card[], machines?: import('../src/kanban-control.js').Machine[], answers?: typeof answers }} now */
     async becomes(now) {
@@ -110,14 +111,13 @@ test('an agent keeps its colour from one read to the next, whoever leaves', asyn
   agents.stop();
 });
 
-test('a read that fails leaves the agents as they were and says from when they are', async () => {
-  const { agents, becomes } = page([mine]);
-  await becomes({});
+test('a read that fails leaves the agents as they were, and the page is told', async () => {
+  const { agents, becomes, told } = page([mine]);
   await becomes({ answers: 'failed' });
-  const { failed, readAt, crew } = agents.state();
-  assert.deepEqual([failed, readAt, crew.length], [true, NOW, 1]);
+  assert.deepEqual([agents.state().failed, told], [true, []], 'nothing is shown yet');
   await becomes({ answers: 'ok' });
-  assert.equal(agents.state().failed, false);
+  await becomes({ answers: 'failed' });
+  assert.deepEqual([agents.state().crew.length, told], [1, [true, false]]);
   agents.stop();
 });
 
@@ -125,11 +125,11 @@ test('a session that the event stream finds ended leaves no steps on the page, a
   const { agents, asked, becomes, signedOut } = page([mine]);
   await becomes({});
   const before = asked.length;
-  agents.follow('ended');
-  agents.follow('live');
+  agents.end();
+  agents.end();
   agents.seenAgain();
   await settle();
-  assert.deepEqual([signedOut(), agents.state().stream, agents.state().feeds.size, asked.length], [1, 'ended', 0, before]);
+  assert.deepEqual([signedOut(), agents.state().isOver, agents.state().feeds.size, asked.length], [1, true, 0, before]);
 });
 
 test('an ended session is told once and nothing is read any more', async () => {
@@ -139,5 +139,5 @@ test('an ended session is told once and nothing is read any more', async () => {
   const before = asked.length;
   agents.seenAgain();
   await settle();
-  assert.deepEqual([signedOut(), agents.state().stream, agents.state().feeds.size, asked.length], [1, 'ended', 0, before]);
+  assert.deepEqual([signedOut(), agents.state().isOver, agents.state().feeds.size, asked.length], [1, true, 0, before]);
 });

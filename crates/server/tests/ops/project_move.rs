@@ -472,9 +472,23 @@ fn a_reopened_project_is_written_again_and_its_file_is_not_to_be_imported_any_mo
     let (status, refused) = create_item(&server, &alice, "Round the totals");
     assert_eq!(status, 409, "{refused}");
 
+    let delete = heard.run(&place, &["admin", "project", "delete", "widgets"], env);
+    assert_said(&delete, &["is to be deleted"]);
     let reopen = ["admin", "project", "reopen", "widgets"];
+    let keep = "yw-server admin project keep widgets";
     let reopened = heard.run(&place, &reopen, env);
-    assert_said(&reopened, &["'widgets'", "must not be imported any more"]);
+    let said = [
+        "'widgets'",
+        "still to be deleted",
+        keep,
+        "must not be imported any more",
+        "Delete them once the project is kept",
+    ];
+    assert_said(&reopened, &said);
+    let (status, refused) = create_item(&server, &alice, "Round the totals");
+    assert_eq!(status, 409, "{refused}");
+    let kept = heard.run(&place, &["admin", "project", "keep", "widgets"], env);
+    assert_said(&kept, &["'widgets'"]);
     let (status, created) = create_item(&server, &alice, "Round the totals");
     assert_eq!(status, 201, "{created}");
 

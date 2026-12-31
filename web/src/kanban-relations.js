@@ -6,6 +6,7 @@
  */
 
 import { closedAsSame, offered } from './kanban-find-item.js';
+import { tr } from './translate.js';
 
 /** @typedef {import('./kanban-cards.js').Card} Card */
 /** @typedef {import('./kanban-item.js').Item} Item */
@@ -49,16 +50,18 @@ export function isPartOf(seen, parent) {
 export function sameWork(cards, id, named) {
   const closed = id === null || named === null ? null : closedAsSame(cards, id, named);
   if (closed === null) {
-    return { words: 'This closes the one of the two that was written down last.', stops: null };
+    return { words: tr('This closes the one of the two that was written down last.'), stops: null };
   }
   const name = offered(closed);
   if (closed.done !== null) {
-    return { words: `${name} is completed already, so this closes nothing. It cannot be taken back.`, stops: null };
+    return { words: tr('{name} is completed already, so this closes nothing. It cannot be taken back.', { name }), stops: null };
   }
   const { claim } = closed;
   return {
-    words: `This closes ${name}. What waits for it and its subtasks go to the other item, and it cannot be taken back.`,
-    stops: claim === null ? null : `${claim.mine ? 'You hold it' : `${claim.holder.handle} holds it`} now. It can be closed once it is released.`,
+    words: tr('This closes {name}. What waits for it and its subtasks go to the other item, and it cannot be taken back.', { name }),
+    stops: claim === null ? null : claim.mine
+      ? tr('You hold it now. It can be closed once it is released.')
+      : tr('{handle} holds it now. It can be closed once it is released.', { handle: claim.holder.handle }),
   };
 }
 
@@ -68,16 +71,16 @@ export function sameWork(cards, id, named) {
  * @returns {string}
  */
 export function waitingMeans(card) {
-  const shown = 'Both windows show that it waits.';
+  const shown = tr('Both windows show that it waits.');
   if (card === null) {
     return shown;
   }
   const { claim } = card;
   if (claim === null) {
     const wait = card.column === 'ready'
-      ? 'It leaves Ready until the other item is done.'
-      : 'It waits already. The other item is one more thing to wait for.';
+      ? tr('It leaves Ready until the other item is done.')
+      : tr('It waits already. The other item is one more thing to wait for.');
     return `${wait} ${shown}`;
   }
-  return `${claim.mine ? 'You hold it already, so it stays with you.' : 'Somebody holds it already, so it stays with them.'} ${shown}`;
+  return `${claim.mine ? tr('You hold it already, so it stays with you.') : tr('Somebody holds it already, so it stays with them.')} ${shown}`;
 }

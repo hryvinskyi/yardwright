@@ -2,7 +2,7 @@
 //! hearing the signals that ask it of this process.
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::AtomicBool;
 use std::time::{Duration, Instant};
 
 use yw_run::{RunKey, State, Step};
@@ -15,6 +15,7 @@ use super::end_here;
 use super::refusals::driven;
 use super::saved::{lock_run, principal, read};
 use super::telling::{at_rest, line, newer_line};
+use crate::commands::stop_signals::{Signals, signals};
 use crate::context::Context;
 use crate::failure::{Failure, sentence};
 
@@ -134,34 +135,6 @@ async fn waited_for<T>(look: impl Fn() -> Option<T>, patience: impl Fn() -> Dura
     }
 }
 
-/// The signals that ask this process to end, heard until this is dropped. Their handlers only set
-/// atomics.
-pub(super) struct Signals {
-    received: Arc<std::sync::atomic::AtomicUsize>,
-    registrations: Vec<signal_hook::SigId>,
-}
-
-impl Signals {
-    /// The name of the last one that came; none when none did.
-    fn name(&self) -> Option<&'static str> {
-        use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM};
-        match i32::try_from(self.received.load(Ordering::SeqCst)) {
-            Ok(SIGTERM) => Some("SIGTERM"),
-            Ok(SIGINT) => Some("SIGINT"),
-            Ok(SIGHUP) => Some("SIGHUP"),
-            _ => None,
-        }
-    }
-}
-
-impl Drop for Signals {
-    fn drop(&mut self) {
-        for id in self.registrations.drain(..) {
-            signal_hook::low_level::unregister(id);
-        }
-    }
-}
-
 /// Notes in a run's journal which signal asked its driver to end: on the driver's thread, also when it
 /// returns early.
 pub(super) struct SignalLog<'a> {
@@ -181,32 +154,6 @@ impl Drop for SignalLog<'_> {
 pub(super) fn stop_on_signals(journal: &Journal) -> (Arc<AtomicBool>, SignalLog<'_>) {
     let (stop, signals) = signals();
     (stop, SignalLog { journal, signals })
-}
-
-/// Sets the flag it answers once a signal asks this process to end.
-pub(super) fn signals() -> (Arc<AtomicBool>, Signals) {
-    use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM};
-    use signal_hook::flag;
-    let stop = Arc::new(AtomicBool::new(false));
-    let mut signals = Signals {
-        received: Arc::default(),
-        registrations: Vec::new(),
-    };
-    for signal in [SIGTERM, SIGINT, SIGHUP] {
-        let value = usize::try_from(signal).unwrap_or_default();
-        for registration in [
-            flag::register(signal, Arc::clone(&stop)),
-            flag::register_usize(signal, Arc::clone(&signals.received), value),
-        ] {
-            match registration {
-                Ok(id) => signals.registrations.push(id),
-                Err(error) => {
-                    tracing::debug!(error = %error, "could not register run signal handler")
-                }
-            }
-        }
-    }
-    (stop, signals)
 }
 
 #[cfg(test)]

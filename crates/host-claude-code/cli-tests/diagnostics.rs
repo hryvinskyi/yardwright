@@ -6,7 +6,7 @@ use time::{Duration as Span, OffsetDateTime};
 use yw_client::checkout::Checkout;
 use yw_client::credentials::CredentialKey;
 use yw_client::git_dirs::GitDirs;
-use yw_client::state::{StateDir, WorktreeState};
+use yw_client::state::{BrokenWorktree, StateDir, WorktreeState};
 use yw_client::worktree_pool::{PoolWorktree, pool_id, write_marker};
 use yw_domain::worktree::WorktreeName;
 
@@ -140,10 +140,16 @@ pub(super) fn pool_files(lab: &Lab, root: &Path) -> WorktreeState {
 #[test]
 fn a_ready_pool_marker_and_local_heartbeat_are_observed_without_refreshing_them() {
     let lab = lab(true);
+    settings(&lab, "worktree = 'pool'");
     let pool = lab.root.path().join("api-worktrees");
     let tree = pool.join("worktree1");
     let requests = project_requests(&lab);
     let status = || json(&lab.yw(&["run", "preflight", "--json"]))["pool"].clone();
+    let for_a_run = |pool: &Value| {
+        let found = &pool["use_for_run"];
+        let why = found["why"].as_str().unwrap_or_default().to_owned();
+        (found["status"].as_str().unwrap().to_owned(), why)
+    };
     let declaration = lab.api.join(".git/yw/worktrees.toml");
     fs::write(&declaration, "[worktrees]\ncount = 0").unwrap();
     assert_eq!(status()["local"], "invalid");
@@ -152,7 +158,11 @@ fn a_ready_pool_marker_and_local_heartbeat_are_observed_without_refreshing_them(
         "[worktrees]\ncount = 1\nprepare = 'false'\nreset = 'false'\n",
     )
     .unwrap();
-    assert_eq!(status()["local"], "unprepared");
+    let unprepared = status();
+    assert_eq!(unprepared["local"], "unprepared");
+    let (standing, why) = for_a_run(&unprepared);
+    assert_eq!(standing, "blocked");
+    assert!(why.contains("yw worktree prepare"), "{why}");
     git(
         &lab.api,
         &[
@@ -177,17 +187,39 @@ fn a_ready_pool_marker_and_local_heartbeat_are_observed_without_refreshing_them(
     let ready = status();
     assert_eq!(ready["local"], "ready");
     assert_eq!(ready["availability"]["status"], "live_only");
+    assert_eq!(for_a_run(&ready), ("live_only".to_owned(), String::new()));
     assert!(!files.dir().exists());
     let now = OffsetDateTime::now_utc();
     files.touch_beat(&name, now, None).unwrap();
     let last_beat = files.beat_at(&name);
-    assert_eq!(status()["local"], "exhausted");
+    let exhausted = status();
+    assert_eq!(exhausted["local"], "exhausted");
+    let (standing, why) = for_a_run(&exhausted);
+    assert_eq!(standing, "blocked");
+    assert!(why.contains("in use"), "{why}");
     assert_eq!(files.beat_at(&name), last_beat);
     files.touch_beat(&name, now - Span::hours(2), None).unwrap();
     let last_beat = files.beat_at(&name);
-    assert_eq!(status()["local"], "stale");
+    let stale = status();
+    assert_eq!(stale["local"], "stale");
+    let (standing, why) = for_a_run(&stale);
+    assert_eq!(standing, "live_only", "the server may still hand it out");
+    assert!(why.contains("yw worktree release"), "{why}");
     assert_eq!(files.beat_at(&name), last_beat);
     assert_eq!(fs::read_dir(files.dir()).unwrap().count(), 1);
+    let broken = BrokenWorktree {
+        at: now,
+        reason: "It could not be reset.".to_owned(),
+    };
+    files.mark_broken(&name, &broken).unwrap();
+    let (standing, why) = for_a_run(&status());
+    assert_eq!(standing, "blocked", "no run gets one that is set aside");
+    assert!(why.contains("set aside as broken"), "{why}");
+    files.clear_broken(&name).unwrap();
+    assert_eq!(status()["local"], "stale");
+    fs::remove_dir_all(&tree).unwrap();
+    let (standing, _) = for_a_run(&status());
+    assert_eq!(standing, "blocked", "no run prepares one");
     assert_eq!(project_requests(&lab), requests);
 }
 
@@ -506,12 +538,14 @@ fn an_interrupted_run_reuses_its_tree_without_resetting_it() {
 }
 
 #[test]
-fn answering_a_pooled_question_continues_in_the_same_tree() {
+fn answering_a_pooled_question_continues_in_the_same_tree_after_a_fresh_start_too() {
     let lab = lab(true);
     let slot = prepared_slot(&lab);
     write(&lab.bin, "ask-implement", "");
     let item = lab.item(54, "Skip refunds of zero");
     let key = Lab::key(&lab.yw(&["run", &item]));
+    let cleared = lab.yw(&["doctor", "--reset-state", "--yes"]);
+    assert!(cleared.status.success(), "{}", text(&cleared.stderr));
     let answered = lab.yw(&["run", "answer", &key, "No fee: skip it."]);
     assert!(answered.status.success(), "{}", text(&answered.stderr));
     assert_eq!(lab.creates(), 1, "{}", text(&answered.stdout));

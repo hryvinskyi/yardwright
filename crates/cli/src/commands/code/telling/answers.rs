@@ -17,7 +17,7 @@ use yw_secret::model::shown;
 
 use super::team::over;
 use super::{Parts, at, count, definition, gap, named, safe_lines, view};
-use crate::commands::work::quoted;
+use crate::shell_words::quoted;
 
 /// The most gaps that are told one by one.
 const MOST_GAPS: usize = 20;

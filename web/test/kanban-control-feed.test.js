@@ -131,8 +131,8 @@ test('one read is under way at a time, and word of news meanwhile is waited for 
   const { feed, asked, answer } = watching();
   feed.news();
   let heard = false;
-  feed.news().then(() => {
-    heard = true;
+  feed.news().then((isMade) => {
+    heard = isMade;
   });
   assert.equal(asked.length, 1);
   await answer(told([]));
@@ -143,13 +143,37 @@ test('one read is under way at a time, and word of news meanwhile is waited for 
   assert.deepEqual(feed.state().orders, OPEN);
 });
 
+test('a list newer than the call is told once one was read, without a read for it alone, and that there is none once the feed ended', async () => {
+  const { feed, asked, answer, ring, wait } = watching();
+  /** @type {boolean[]} */
+  const heard = [];
+  feed.news();
+  const newer = feed.newer().then((isRead) => heard.push(isRead));
+  await answer(told(OPEN));
+  assert.deepEqual([heard, asked.length, wait()], [[], 1, 3000], 'that read began before');
+  ring();
+  await answer({ kind: 'failed' });
+  assert.deepEqual([heard, wait()], [[], 4500], 'that one gave no list');
+  ring();
+  await answer(told(OPEN));
+  await newer;
+  assert.deepEqual([heard, asked.length], [[true], 3]);
+
+  const left = feed.newer();
+  ring();
+  const meanwhile = feed.newer();
+  feed.stop();
+  await answer(told(OPEN));
+  assert.deepEqual(await Promise.all([left, meanwhile, feed.newer()]), [false, false, false]);
+});
+
 test('nothing is asked while the page is hidden, and at once when it shows', async () => {
   const { feed, asked, answer, ring, seen } = watching();
   feed.news();
   await answer(told(OPEN));
   seen.hidden = true;
   ring();
-  await feed.news();
+  assert.equal(await feed.news(), false, 'it says that nothing was read');
   assert.equal(asked.length, 1);
   seen.hidden = false;
   feed.news();

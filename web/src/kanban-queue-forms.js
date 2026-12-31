@@ -9,6 +9,7 @@ import { placePicked } from './kanban-filled.js';
 import { Field, Why } from './kanban-form-parts.js';
 import { plain } from './kanban-references.js';
 import { h, useState } from './preact.js';
+import { tr, trOf } from './translate.js';
 
 /** @typedef {import('./kanban-dialog.js').BodyProps} BodyProps */
 
@@ -46,13 +47,13 @@ export function HoldFields({ board, items }) {
     h('span', {}, h('b', {}, title), h('small', {}, note)),
   );
   return [
-    h('p', { class: 'dim' }, 'A held item leaves Ready.'),
+    h('p', { class: 'dim' }, tr('A held item leaves Ready.')),
     h(
       'fieldset',
       { class: 'choices' },
-      h('legend', {}, 'Until when'),
-      mode({ value: 'needs_person', title: 'A person decides', note: 'It waits until somebody lifts the hold.' }),
-      mode({ value: 'until_item', title: 'Another item gets there', note: 'The hold lifts by itself.' }),
+      h('legend', {}, tr('Until when')),
+      mode({ value: 'needs_person', title: tr('A person decides'), note: tr('It waits until somebody lifts the hold.') }),
+      mode({ value: 'until_item', title: tr('Another item gets there'), note: tr('The hold lifts by itself.') }),
     ),
     until === 'until_item'
       ? h(
@@ -60,11 +61,11 @@ export function HoldFields({ board, items }) {
         { class: 'fields' },
         h(Field, {
           id: 'kb-item',
-          label: 'Which item',
+          label: tr('Which item'),
           children: h(
             'select',
             { class: 'input', id: 'kb-item', name: 'item', required: true },
-            h('option', { value: '' }, 'Choose…'),
+            h('option', { value: '' }, tr('Choose…')),
             board.cards
               .filter((one) => one.done === null && !items.includes(one.id))
               .map((one) => h('option', { key: one.id, value: one.id }, `${one.ticket.label} ${one.title}`)),
@@ -72,22 +73,24 @@ export function HoldFields({ board, items }) {
         }),
         h(Field, {
           id: 'kb-reaches',
-          label: 'Until it is',
+          label: tr('Until it is'),
           children: h(
             'select',
             { class: 'input', id: 'kb-reaches', name: 'reaches', value: reaches, onInput: picking(setReaches) },
-            h('option', { value: 'done' }, 'done'),
-            h('option', { value: 'merged' }, 'merged'),
-            board.choices.environments.map((name) => h('option', { key: name, value: `deployed:${name}` }, `deployed to ${name}`)),
+            h('option', { value: 'done' }, trOf('an item', 'done')),
+            h('option', { value: 'merged' }, trOf('an item', 'merged')),
+            board.choices.environments.map((name) => h('option', { key: name, value: `deployed:${name}` }, tr('deployed to {name}', { name }))),
           ),
         }),
       )
       : null,
     depends
-      ? h('p', { class: 'hint' }, `The card names the item it waits for. To say why, comment on ${items.length === 1 ? 'this item' : 'the items'}.`)
+      ? h('p', { class: 'hint' }, items.length === 1
+        ? tr('The card names the item it waits for. To say why, comment on this item.')
+        : tr('The card names the item it waits for. To say why, comment on the items.'))
       : h(Field, {
         id: 'kb-text',
-        label: 'What it waits for',
+        label: tr('What it waits for'),
         children: h('input', { class: 'input', id: 'kb-text', name: 'text', required: true, autocomplete: 'off' }),
       }),
   ];
@@ -101,7 +104,7 @@ export function LiftHold({ card, pick }) {
   const hold = card?.reasons.flatMap((reason) => (reason.kind === 'hold' ? [reason.hold] : []))
     .find((one) => String(one.id) === pick);
   return hold === undefined
-    ? h('p', { class: 'dim' }, 'That hold is gone already.')
+    ? h('p', { class: 'dim' }, tr('That hold is gone already.'))
     : [
       h('p', { class: 'dim' }, `${hold.label}: ${plain(hold.text)}`),
       h('input', { type: 'hidden', name: 'hold', value: String(hold.id) }),
@@ -119,16 +122,16 @@ export function Reorder({ board, card, pick }) {
   const others = board.cards.filter((one) => one.column === 'ready' && one.id !== card?.id);
   const last = others.at(-1);
   const places = [
-    { value: 'top', words: 'First in the queue' },
-    ...others.map((one) => ({ value: `before:${one.id}`, words: `Before ${one.ticket.label} ${one.title}` })),
-    ...(last === undefined ? [] : [{ value: `after:${last.id}`, words: 'Last of those that are ready' }]),
+    { value: 'top', words: tr('First in the queue') },
+    ...others.map((one) => ({ value: `before:${one.id}`, words: tr('Before {label} {title}', { label: one.ticket.label, title: one.title }) })),
+    ...(last === undefined ? [] : [{ value: `after:${last.id}`, words: tr('Last of those that are ready') }]),
   ];
   const wanted = place === 'end' ? places.at(-1) : places.find(({ value }) => value === place);
   const chosen = wanted?.value ?? '';
   return [
     h(Field, {
       id: 'kb-place',
-      label: 'Place',
+      label: tr('Place'),
       children: h(
         'select',
         {
@@ -139,7 +142,7 @@ export function Reorder({ board, card, pick }) {
           value: chosen,
           onInput: picking((value) => setPlace(placePicked(value))),
         },
-        chosen === '' ? h('option', { value: '' }, place === TO_CHOOSE ? 'Choose a place…' : 'Choose again: that item is not ready any more') : null,
+        chosen === '' ? h('option', { value: '' }, place === TO_CHOOSE ? tr('Choose a place…') : tr('Choose again: that item is not ready any more')) : null,
         places.map(({ value, words }) => h('option', { key: value, value }, words)),
       ),
     }),

@@ -3,26 +3,27 @@
 
 use std::fs;
 use std::process::Stdio;
+use std::thread;
 use std::time::{Duration, Instant};
 
-use serde_json::json;
+use serde_json::{Value, json};
 
-use yw_client::server_url::ServerUrl;
-use yw_client::token::Token;
-use yw_client::{Client, ClientOptions};
-use yw_domain::run::RunKey;
+use yw_domain::run::RunState;
+use yw_domain::run::agents::ProfileName;
+use yw_domain::run::sessions::{PutOff, WhyPutOff};
 use yw_domain::run::step::{RunStepBody, StepText};
-use yw_domain::run::wishes::WishKind;
 
 use super::super::diagnostics::{prepared_slot, prepared_slots};
+use super::super::profiles::configured;
 use super::super::run_reports::kept;
 use super::super::{Lab, git, text, tree};
+use super::went_apart::merged_on_the_forge;
 use super::{
     key_of_the_run, mend_the_base, mended_on_the_base, published, said, tell_of_the_button,
     waiting, watched,
 };
 
-fn tell(lab: &Lab, key: &str, words: &str) {
+pub(super) fn tell(lab: &Lab, key: &str, words: &str) {
     let told = lab.yw(&["run", "tell", key, words]);
     assert!(told.status.success(), "{}", text(&told.stderr));
 }
@@ -43,15 +44,24 @@ fn wait_for(lab: &Lab, file: &str) {
 
 /// Has run `key` go on with what it was told and stops it while an agent is at `piece` of the work:
 /// `implement`, once something is written, or `review`.
-fn cut_short(lab: &Lab, key: &str, piece: &str) -> String {
+pub(in super::super) fn cut_short(lab: &Lab, key: &str, piece: &str) -> String {
     cut_short_at(lab, &["run", "resume", key], piece)
 }
 
 /// Stops the run that `command` has go on, while an agent is at `piece` of the work. What that command
 /// printed.
-fn cut_short_at(lab: &Lab, command: &[&str; 3], piece: &str) -> String {
+pub(in super::super) fn cut_short_at(lab: &Lab, command: &[&str], piece: &str) -> String {
+    let out = stopped_at(lab, command, piece);
+    assert!(out.contains("its work was stopped"), "{out}");
+    out
+}
+
+/// The same, whatever becomes of the work by that.
+pub(super) fn stopped_at(lab: &Lab, command: &[&str], piece: &str) -> String {
     let hangs = lab.bin.join(format!("hang-{piece}"));
     fs::write(&hangs, "").unwrap();
+    // An agent that was stopped before left it.
+    let _ = fs::remove_file(lab.bin.join("agent"));
     let again = lab
         .process(command)
         .stdout(Stdio::piped())
@@ -62,7 +72,6 @@ fn cut_short_at(lab: &Lab, command: &[&str; 3], piece: &str) -> String {
     let stopped = lab.yw(&["run", "stop", command[2]]);
     assert!(stopped.status.success(), "{}", text(&stopped.stderr));
     let out = text(&again.wait_with_output().unwrap().stdout);
-    assert!(out.contains("its work was stopped"), "{out}");
     fs::remove_file(hangs).unwrap();
     out
 }
@@ -248,7 +257,7 @@ fn a_run_that_gave_up_goes_on_from_the_work_it_left_once_it_is_told_how() {
 /// A run that gave up on its work, with the base merged into its pull request on the forge since:
 /// its key, the commit it left and the one the pull request shows. An agent that writes what
 /// `writes-3` and `writes-4` hold changes nothing.
-fn left_beside_the_forges_merge(lab: &Lab, item: &str) -> (String, String, String) {
+pub(super) fn left_beside_the_forges_merge(lab: &Lab, item: &str) -> (String, String, String) {
     fs::write(lab.bin.join("ci-wants"), "receipt").unwrap();
     for call in ["writes-2", "writes-3", "writes-4"] {
         fs::write(lab.bin.join(call), "fn refund() { receipt() }\n").unwrap();
@@ -256,7 +265,11 @@ fn left_beside_the_forges_merge(lab: &Lab, item: &str) -> (String, String, Strin
     let key = Lab::key(&lab.yw(&["run", item]));
     let left = git(&lab.api, &["rev-parse", &lab.branch(item)]);
     mend_the_base(lab);
-    (key, left.trim().to_owned(), merged_on_the_forge(lab, item))
+    (
+        key,
+        left.trim().to_owned(),
+        merged_on_the_forge(lab, item, "main"),
+    )
 }
 
 #[test]
@@ -324,19 +337,6 @@ fn work_left_before_a_base_whose_conflicts_were_cut_short_stays_off_the_pull_req
     assert_eq!(lab.calls("review"), reviews);
 }
 
-/// Has the forge merge the base into the pull request of `item`, and answers what that shows then.
-fn merged_on_the_forge(lab: &Lab, item: &str) -> String {
-    let branch = lab.branch(item);
-    let forge = lab.root.path().join("forge");
-    let add = ["worktree", "add", "-q", "--detach", forge.to_str().unwrap()];
-    git(&lab.api, &[&add[..], &[&published(lab, item)]].concat());
-    let by_the_forge = ["-c", "user.email=noreply@github.com"];
-    let merge = ["merge", "-q", "--no-edit", "main"];
-    git(&forge, &[&by_the_forge[..], &merge].concat());
-    git(&forge, &["push", "-q", "origin", &format!("HEAD:{branch}")]);
-    published(lab, item)
-}
-
 /// Puts `text` in `file` of the base on the forge.
 fn base_gets(lab: &Lab, file: &str, text: &str) -> String {
     fs::write(lab.api.join(file), text).unwrap();
@@ -402,7 +402,7 @@ fn a_newer_base_comes_in_after_what_the_forge_put_beside_the_work_that_was_left(
     cut_short(&lab, &key, "review");
     let left = git(&lab.api, &["rev-parse", &lab.branch(&item)]);
     mend_the_base(&lab);
-    let merge = merged_on_the_forge(&lab, &item);
+    let merge = merged_on_the_forge(&lab, &item, "main");
     let base = base_gets(&lab, "other.rs", "fn other() {}\n");
     let reviews = lab.calls("review");
 
@@ -580,37 +580,195 @@ fn what_waits_is_said_anew_or_taken_back_by_its_person_and_by_no_agent() {
 }
 
 #[test]
-fn words_that_ask_for_what_this_yw_cannot_do_wait_and_are_not_worked_on_without_it() {
+fn words_said_instead_while_the_run_made_its_tree_are_worked_on_in_the_new_session_asked_for() {
+    let lab = watched("", "");
+    fs::write(lab.bin.join("replies-2"), "Both buttons stay.").unwrap();
+    let item = lab.item(99, "Skip refunds of zero");
+    let key = Lab::key(&lab.yw(&["run", &item]));
+    let pull = lab.item_json(&item)["claim"]["review"]["prs"].clone();
+    let tell = ["--json", "run", "tell", &key, "Keep the old button."];
+    let told = lab.yw(&[&tell[..], &["--new-session"]].concat());
+    assert!(told.status.success(), "{}", text(&told.stdout));
+    let told: Value = serde_json::from_slice(&told.stdout).unwrap();
+    fs::write(
+        lab.bin.join("writes-2"),
+        "fn refund() { skip_zero(); keep_buttons() }\n",
+    )
+    .unwrap();
+    let page = lab.server.browser(&lab.alice).unwrap();
+    let words = format!("/ui/api/runs/{key}/words");
+    let instead = json!({"key": "w-2", "text": "Keep both buttons.", "instead_of": told["key"]});
+    lab.server
+        .meanwhile("GET", &format!("/v1/runs/{key}/words"), move || {
+            page.put(&words, &instead).unwrap();
+        });
+
+    resume(&lab, &key);
+    let args = fs::read_to_string(lab.bin.join("implement-args-2")).unwrap();
+    assert!(!args.contains("--resume"), "{args}");
+    let heard = prompt(&lab, 2);
+    assert!(
+        heard.contains("Keep both buttons.") && !heard.contains("Keep the old button."),
+        "{heard}"
+    );
+    assert!(heard.contains("Skipped refunds of zero."), "{heard}");
+    assert_eq!(lab.calls("implement"), 2);
+    assert_eq!(lab.item_json(&item)["claim"]["review"]["prs"], pull);
+    let shown = git(
+        &lab.remote(),
+        &["show", &format!("{}:refund.rs", published(&lab, &item))],
+    );
+    assert!(shown.contains("keep_buttons"), "{shown}");
+    let sessions = kept(&lab, &item, &key).sessions.unwrap();
+    assert_eq!((sessions.current().get(), sessions.all().len()), (2, 2));
+    let answered = RunStepBody::Said {
+        text: StepText::of("Both buttons stay."),
+        review: None,
+    };
+    let steps = lab.server.run_steps(&lab.alice, &key).unwrap();
+    let answered = steps.iter().find(|step| step.body == answered).unwrap();
+    assert_eq!(answered.session, Some(sessions.current()));
+}
+
+/// The numbers of the run's current session and of all it had, and whether its words were put off.
+pub(super) fn sessions_of(lab: &Lab, item: &str, key: &str) -> (u32, usize, Option<PutOff>) {
+    let sessions = kept(lab, item, key).sessions.unwrap();
+    let put_off = sessions.put_off().cloned();
+    (sessions.current().get(), sessions.all().len(), put_off)
+}
+
+#[test]
+fn words_for_an_agent_this_machine_does_not_have_wait_with_the_reason_and_are_still_to_be_changed()
+{
     let lab = watched("", "");
     let item = lab.item(98, "Skip refunds of zero");
     let key = Lab::key(&lab.yw(&["run", &item]));
-    // The run was in the hands of another yw, which could do it.
-    let mut report = kept(&lab, &item, &key);
-    report.seq += 1;
-    report.sessions = report
-        .sessions
-        .map(|sessions| sessions.taking(WishKind::all().collect()));
-    let client = Client::new(
-        ServerUrl::parse(&lab.server.url()).unwrap(),
-        Token::parse(&lab.alice.token).unwrap(),
-        ClientOptions::default(),
+    let words = ["--json", "run", "tell", &key, "Keep the old button."];
+    let told = lab.yw(&[&words[..], &["--profile", "fast"]].concat());
+    assert!(told.status.success(), "{}", text(&told.stdout));
+    let told: Value = serde_json::from_slice(&told.stdout).unwrap();
+
+    let refused = lab.yw(&["run", "resume", &key]);
+    assert!(!refused.status.success(), "{}", text(&refused.stdout));
+    let why = text(&refused.stderr);
+    for part in [
+        "no profile fast",
+        "wait",
+        "--instead --as-now",
+        "--take-back",
+    ] {
+        assert!(why.contains(part), "no {part}: {why}");
+    }
+    assert_eq!(lab.calls("implement"), 1);
+    let put_off = PutOff {
+        key: told["key"].as_str().unwrap().parse().unwrap(),
+        why: WhyPutOff::NoAgents,
+    };
+    assert_eq!(sessions_of(&lab, &item, &key), (1, 1, Some(put_off)));
+
+    let instead = lab.yw(&[&words[..], &["--instead", "--as-now"]].concat());
+    assert!(instead.status.success(), "{}", text(&instead.stdout));
+    resume(&lab, &key);
+    assert!(prompt(&lab, 2).contains("Keep the old button."));
+    assert_eq!(sessions_of(&lab, &item, &key), (1, 1, None));
+}
+
+#[test]
+fn a_run_under_way_leaves_words_for_an_agent_it_cannot_have_to_be_changed_and_then_takes_them() {
+    let lab = watched("", "");
+    let fast = "[run.profiles.fast.implementer_profile]\nmodel = 'example-fast'\n";
+    configured(&lab, fast);
+    let item = lab.item(102, "Skip refunds of zero");
+    let run = waiting(&lab, &item);
+    let key = key_of_the_run(&lab);
+    let says = |more: &[&str]| {
+        let words = ["run", "tell", &key, "Keep the old button."];
+        let told = lab.yw(&[&words[..], more].concat());
+        assert!(told.status.success(), "{}", text(&told.stderr));
+    };
+    says(&["--profile", "gone"]);
+    let started = Instant::now();
+    while sessions_of(&lab, &item, &key).2.is_none() {
+        assert!(started.elapsed() < Duration::from_secs(60), "never told");
+        thread::sleep(Duration::from_millis(50));
+    }
+    says(&["--instead", "--profile", "fast"]);
+    wait_for(&lab, "implement-args-2");
+    fs::remove_file(lab.bin.join("ci-slow")).unwrap();
+    let ran = run.wait_with_output().unwrap();
+    assert!(ran.status.success(), "{}", text(&ran.stderr));
+
+    let args = fs::read_to_string(lab.bin.join("implement-args-2")).unwrap();
+    assert!(args.contains("--model example-fast"), "{args}");
+    assert_eq!(sessions_of(&lab, &item, &key), (1, 1, None));
+    assert_eq!(said(&lab), [format!("/deploy {}", published(&lab, &item))]);
+}
+
+#[test]
+fn a_chosen_agent_that_goes_before_it_has_the_work_is_waited_for_and_then_goes_on_with_the_conversation()
+ {
+    let lab = watched("", "");
+    let settings = lab.api.join(".git/yw/run.toml");
+    let gone = lab.bin.join("gone");
+    let forget = format!(
+        "[[run.prepare]]\nname = 'forget'\ncommand = \"[ ! -f '{0}' ] || mv '{0}' '{1}'\"\n",
+        gone.display(),
+        settings.display()
+    );
+    let fast = "[run.profiles.fast.implementer_profile]\nmodel = 'example-fast'\n";
+    configured(&lab, &format!("{fast}{forget}"));
+    let item = lab.item(101, "Skip refunds of zero");
+    let ran = lab.yw(&["run", &item]);
+    assert!(ran.status.success(), "{}", text(&ran.stderr));
+    let key = Lab::key(&ran);
+    let words = [
+        "run",
+        "tell",
+        &key,
+        "Keep the old button.",
+        "--profile",
+        "fast",
+    ];
+    let told = lab.yw(&words);
+    assert!(told.status.success(), "{}", text(&told.stderr));
+    fs::write(
+        lab.bin.join("writes-2"),
+        "fn refund() { skip_zero(); keep_button() }\n",
     )
     .unwrap();
-    tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .unwrap()
-        .block_on(client.report_run(&RunKey::parse(&key).unwrap(), &report))
-        .unwrap();
-    let page = lab.server.browser(&lab.alice).unwrap();
-    let of_run = format!("/ui/api/runs/{key}");
-    let wish = json!({"new_session": true});
-    let said = json!({"key": "w-1", "text": "Start over.", "wish": wish});
-    page.put(&format!("{of_run}/words"), &said).unwrap();
 
-    assert!(resume(&lab, &key).contains("nothing to go on with"));
+    // The profile goes once the run has the words and before anybody works on them.
+    let with_it = fs::read_to_string(&settings).unwrap();
+    fs::write(&gone, with_it.replace(fast, "")).unwrap();
+    let held_up = resume(&lab, &key);
+    assert!(held_up.contains("no profile fast"), "{held_up}");
+    assert!(held_up.contains("yw run resume"), "{held_up}");
     assert_eq!(lab.calls("implement"), 1);
-    let waits = page.read(&format!("{of_run}/steps")).unwrap()["words"].clone();
-    assert_eq!(waits["wish"], wish, "{waits}");
-    assert_eq!(waits["pictures_not_taken"], true, "{waits}");
+    let standing = kept(&lab, &item, &key).standing;
+    assert_eq!(
+        (standing.state, standing.held_up),
+        (RunState::Implementing, true)
+    );
+
+    fs::write(&settings, with_it).unwrap();
+    resume(&lab, &key);
+    let args = |call: u32| fs::read_to_string(lab.bin.join(format!("implement-args-{call}")));
+    let again = args(2).unwrap();
+    for part in ["--model example-fast", "--resume s-1"] {
+        assert!(again.contains(part), "no {part}: {again}");
+    }
+    assert_eq!(prompt(&lab, 2).matches("Keep the old button.").count(), 1);
+    let head = published(&lab, &item);
+    assert!(git(&lab.remote(), &["show", &format!("{head}:refund.rs")]).contains("keep_button"));
+    let sessions = kept(&lab, &item, &key).sessions.unwrap();
+    assert_eq!(sessions.all().len(), 1);
+    let leads = &sessions.all()[0];
+    assert_eq!(leads.agents.as_ref().map(ProfileName::as_str), Some("fast"));
+
+    tell(&lab, &key, "And the label.");
+    resume(&lab, &key);
+    assert!(
+        args(3).unwrap().contains("--model example-fast"),
+        "it stays"
+    );
 }

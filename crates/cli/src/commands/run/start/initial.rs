@@ -4,22 +4,30 @@ use std::collections::BTreeSet;
 use std::path::PathBuf;
 
 use yw_client::api::ItemFile;
+use yw_domain::run::agents::ProfileName;
+use yw_domain::run::start_point::NewBranchName;
 use yw_run::Run;
-use yw_run_local::{Pictures, Progress};
+use yw_run_local::Progress;
 
-use super::super::super::journal::record::{Destination, LinkedClaim, Policy, Record};
+use super::super::super::journal::record::{
+    AgreedCode, Beginning, LinkedClaim, Policy, Record, SeenApart,
+};
+use super::super::destination::Goes;
 
-// A new run always has a destination. Only a journal from an older client can lack one.
 pub(in crate::commands::run::work) struct InitialRun {
-    pub(super) title: String,
-    pub(super) text: String,
-    pub(super) files: Vec<ItemFile>,
-    pub(super) checkout: PathBuf,
-    pub(super) areas: Vec<String>,
-    pub(super) run: Run,
-    pub(super) policy: Policy,
-    pub(super) related: Vec<LinkedClaim>,
-    pub(super) destination: Destination,
+    pub(in crate::commands::run::work) title: String,
+    pub(in crate::commands::run::work) text: String,
+    pub(in crate::commands::run::work) files: Vec<ItemFile>,
+    pub(in crate::commands::run::work) checkout: PathBuf,
+    pub(in crate::commands::run::work) areas: Vec<String>,
+    pub(in crate::commands::run::work) run: Run,
+    pub(in crate::commands::run::work) policy: Policy,
+    pub(in crate::commands::run::work) related: Vec<LinkedClaim>,
+    pub(in crate::commands::run::work) goes: Goes,
+    pub(in crate::commands::run::work) beginning: Option<Beginning>,
+    pub(in crate::commands::run::work) agreed_fork_code: Option<AgreedCode>,
+    pub(in crate::commands::run::work) branch: Option<NewBranchName>,
+    pub(in crate::commands::run::work) profile: Option<ProfileName>,
 }
 
 impl InitialRun {
@@ -27,30 +35,23 @@ impl InitialRun {
         self,
         write: impl FnOnce(&Record) -> std::io::Result<()>,
     ) -> std::io::Result<Record> {
+        let (destination, base_here) = match self.goes {
+            Goes::To(to) => (Some(to), None),
+            Goes::Nowhere { base, .. } => (None, Some(base)),
+        };
         let record = Record {
             title: self.title,
             text: self.text,
             files: self.files,
             checkout: self.checkout,
             areas: self.areas,
-            progress: Progress {
-                run: self.run,
-                session: None,
-                sessions: None,
-                title: String::new(),
-                summary: String::new(),
-                assumptions: Vec::new(),
-                reply: String::new(),
-                replies: 0,
-                reviews: 0,
-                why: String::new(),
-                changes: Vec::new(),
-                by_template: None,
-                pictures: Pictures::default(),
-                views: Vec::new(),
-                no_views: String::new(),
-            },
+            beginning: self.beginning,
+            agreed_fork_code: self.agreed_fork_code,
+            branch: self.branch,
+            profile: self.profile,
+            progress: Progress::of(self.run),
             preparing_tree: None,
+            named_at: None,
             lease: None,
             policy: Some(self.policy),
             keeps_its_own: true,
@@ -63,24 +64,32 @@ impl InitialRun {
             remote_answer: None,
             related: self.related,
             primary: None,
+            taken_on: None,
             claim_session: None,
             claim_in_flight: false,
             primary_ownership: None,
-            destination: Some(self.destination),
+            destination,
+            base_here,
             publication: None,
             standing: None,
             shown: None,
+            look: None,
             kept: None,
+            left: None,
+            new_base: None,
+            apart: SeenApart::default(),
             text_of: Vec::new(),
             ci: None,
             acknowledged: BTreeSet::new(),
             settled: BTreeSet::new(),
+            opened_pull: false,
             labeled: false,
             pending: None,
             status_read_failure: None,
             stages: Vec::new(),
             safe_diagnostics: true,
             cleanup_pending: false,
+            branch_deletion: None,
         };
         write(&record)?;
         Ok(record)
@@ -89,6 +98,8 @@ impl InitialRun {
 
 #[cfg(test)]
 pub(in crate::commands::run::work) mod initial_journal {
+    use super::super::super::super::journal::record::Destination;
+    use super::super::super::super::sample::asked_for_in_a_pull;
     use super::*;
     use yw_run::RunKey;
     use yw_run_local::RunFile;
@@ -113,16 +124,27 @@ pub(in crate::commands::run::work) mod initial_journal {
                 implementer: "worker".into(),
                 reviewer: "reviewer".into(),
                 isolations: Default::default(),
+                extensions: Vec::new(),
             },
             related: Vec::new(),
-            destination: Destination::new("acme/api", "release"),
+            goes: Goes::To(Destination::new("acme/api", "release")),
+            beginning: None,
+            agreed_fork_code: None,
+            branch: None,
+            profile: None,
         }
     }
 
     #[test]
-    fn the_first_write_includes_the_destination_even_if_startup_ends_there() {
+    fn the_first_write_includes_all_that_was_asked_even_if_startup_ends_there() {
         let mut first = Vec::new();
-        let result = initial().persist(|record| {
+        let asked = InitialRun {
+            beginning: Some(asked_for_in_a_pull()),
+            branch: Some("alice/rates".parse().unwrap()),
+            profile: Some("quick".parse().unwrap()),
+            ..initial()
+        };
+        let result = asked.persist(|record| {
             first = serde_json::to_vec(record).unwrap();
             Err(std::io::ErrorKind::Interrupted.into())
         });
@@ -132,6 +154,9 @@ pub(in crate::commands::run::work) mod initial_journal {
             saved.destination,
             Some(Destination::new("acme/api", "release"))
         );
+        assert_eq!(saved.beginning, Some(asked_for_in_a_pull()));
+        assert_eq!(saved.branch, Some("alice/rates".parse().unwrap()));
+        assert_eq!(saved.profile, Some("quick".parse().unwrap()));
         assert!(saved.stages.is_empty());
         assert!(saved.primary.is_none());
     }

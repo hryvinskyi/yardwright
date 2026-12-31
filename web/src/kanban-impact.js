@@ -33,7 +33,6 @@ import { ContractError, count, flag, list, nullable, oneOf, oneWay, record, text
  * @property {'before' | 'after'} side
  * @property {boolean} broken whether it led to a definition before the change and leads to none after it
  * @property {string} relation the server's name for it
- * @property {string} words the same for a person
  * @property {string} confidence
  * @property {number} distance
  * @property {Spot} spot
@@ -152,7 +151,6 @@ const use = (known) => (value, path) => {
     side: oneOf(/** @type {const} */ (['before', 'after']))(raw.side, `${path}.side`),
     broken: flag(raw.broken, `${path}.broken`),
     relation: text(raw.relation, `${path}.relation`),
-    words: text(raw.words, `${path}.words`),
     confidence: text(raw.confidence, `${path}.confidence`),
     distance: count(raw.distance, `${path}.distance`),
     spot: spot(raw.spot, `${path}.spot`),

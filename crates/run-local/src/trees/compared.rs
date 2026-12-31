@@ -1,9 +1,16 @@
 //! Two states of a tree compared by git, path by path.
 
+use std::collections::BTreeSet;
 use std::path::Path;
 
-use super::TreeError;
-use super::kept_out::listed;
+use yw_domain::commit::CommitSha;
+use yw_run::Workplace;
+
+use super::kept_out::{in_words, listed, untracked};
+use super::{TreeError, Trees};
+
+/// Asks git for the paths that differ. A file that moved has both its paths.
+const NAMED: [&str; 5] = ["diff", "--name-only", "-z", "--no-renames", "--no-ext-diff"];
 
 /// What one state has at a path: a mode and an id, both zeros where it has nothing.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -62,4 +69,52 @@ pub(super) fn changes(
         });
     }
     Ok(changes)
+}
+
+impl Trees {
+    /// The paths of all that the run at `place` changed: what differs from the base that its branch holds, and
+    /// also from the commit that the run `began` from where that is not the base. It is what stands at the
+    /// commit `until`, or in the tree now. A new file counts there also before a commit holds it, unless
+    /// git ignores it. A file that moved has both its paths. One that others changed both in the commit where
+    /// the run began and in a base that came in since is named too: it differs from either.
+    ///
+    /// # Errors
+    /// [`TreeError`] when git cannot say.
+    pub(crate) fn changed_files(
+        &self,
+        place: &Workplace,
+        began: Option<&CommitSha>,
+        until: Option<&CommitSha>,
+    ) -> Result<Vec<String>, TreeError> {
+        let since = |commit: &CommitSha| {
+            let mut compare = NAMED.to_vec();
+            compare.push(commit.as_str());
+            compare.extend(until.map(CommitSha::as_str));
+            compare.push("--");
+            Ok::<_, TreeError>(BTreeSet::from_iter(listed(&place.tree, "diff", &compare)?))
+        };
+        let mut files = since(&place.base)?;
+        if let Some(began) = began {
+            let since_it_began = since(began)?;
+            files.retain(|file| since_it_began.contains(file));
+        }
+        if until.is_none() {
+            files.extend(untracked(&place.tree, &[])?);
+        }
+        Ok(files.iter().map(|file| in_words(file)).collect())
+    }
+
+    /// The paths at which the two commits differ. A file that moved has both its paths.
+    ///
+    /// # Errors
+    /// [`TreeError`] when git cannot say.
+    pub(crate) fn differing(
+        &self,
+        one: &CommitSha,
+        other: &CommitSha,
+    ) -> Result<BTreeSet<String>, TreeError> {
+        let commits = [one.as_str(), other.as_str(), "--"];
+        let files = listed(self.checkout(), "diff", &[&NAMED[..], &commits].concat())?;
+        Ok(files.iter().map(|file| in_words(file)).collect())
+    }
 }

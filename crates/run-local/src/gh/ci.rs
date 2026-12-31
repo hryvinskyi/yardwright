@@ -19,6 +19,17 @@ pub struct CiJob {
     pub workflow: Option<u64>,
 }
 
+/// What GitHub made of a request to run jobs again.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Rerun {
+    /// It took it.
+    Taken,
+    /// It did not, or was never asked.
+    Refused,
+    /// It may have: the request left, and no answer says so.
+    Unknown,
+}
+
 #[derive(Deserialize)]
 struct CheckRuns {
     check_runs: Vec<CheckRun>,
@@ -156,24 +167,48 @@ impl GhForge {
     }
 
     /// Runs the failed and the cancelled jobs of a workflow run again, on the same commit.
-    ///
-    /// # Errors
-    /// A forge error when GitHub does not accept the request.
-    pub fn rerun_failed(
-        &self,
-        target: &PublicationTarget,
-        workflow: u64,
-    ) -> Result<(), ForgeError> {
+    pub fn rerun_failed(&self, target: &PublicationTarget, workflow: u64) -> Rerun {
         let endpoint = format!(
             "repos/{}/actions/runs/{workflow}/rerun-failed-jobs",
             target.repository
         );
-        let output = self.answer(self.budget(), "POST", &endpoint, &[], None)?;
-        let reply = Response::parse(&output.stdout);
-        match reply {
-            Some(reply) if output.success && reply.status == 201 => Ok(()),
-            reply => Err(self.failed(reply.as_ref())),
+        let status = self
+            .answer(self.budget(), "POST", &endpoint, &[], None)
+            .map(|output| Response::parse(&output.stdout).map(|reply| reply.status));
+        let answer = match &status {
+            Ok(Some(201)) => Rerun::Taken,
+            // GitHub refuses jobs that run already with 403, and with 408 it ran out of time over them.
+            Ok(Some(403 | 408)) => Rerun::Unknown,
+            Ok(Some(400..=499)) | Err(ForgeError::NotDispatched(_)) => Rerun::Refused,
+            Ok(Some(_) | None)
+            | Err(
+                ForgeError::NotRun { .. }
+                | ForgeError::OutOfTime(_)
+                | ForgeError::RetryAfter { .. }
+                | ForgeError::CreateRefused { .. }
+                | ForgeError::Refused { .. }
+                | ForgeError::Retargeted { .. }
+                | ForgeError::Unreadable { .. },
+            ) => Rerun::Unknown,
+        };
+        if answer != Rerun::Taken {
+            tracing::debug!(?status, workflow, "the jobs may not run again");
         }
+        answer
+    }
+
+    /// Whether every job of a workflow run has ended.
+    ///
+    /// # Errors
+    /// A forge error when GitHub does not say.
+    pub fn is_over(&self, target: &PublicationTarget, workflow: u64) -> Result<bool, ForgeError> {
+        #[derive(Deserialize)]
+        struct WorkflowRun {
+            status: String,
+        }
+        let endpoint = format!("repos/{}/actions/runs/{workflow}", target.repository);
+        let (run, _): (WorkflowRun, _) = self.get(self.budget(), &endpoint)?;
+        Ok(run.status == "completed")
     }
 
     /// Says `text` on the open pull request, unless the person signed in has said exactly that
@@ -205,13 +240,13 @@ impl GhForge {
             return Err(self.refused("the pull request is a draft"));
         }
         let budget = self.budget();
-        let (me, _): (User, _) = self.get(budget, "user")?;
+        let me = self.signed_in(budget)?;
         let said = |comment: &Comment| {
             comment.body.as_deref().map(str::trim) == Some(text)
                 && comment
                     .user
                     .as_ref()
-                    .is_some_and(|user| user.login == me.login)
+                    .is_some_and(|user| user.login == me.as_str())
         };
         let comments = format!(
             "repos/{}/issues/{}/comments",

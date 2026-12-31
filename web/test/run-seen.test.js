@@ -19,7 +19,7 @@ const turned = (turned, run = RUN) => itemRun({ run, marks: { turned, isNew: tru
  */
 const window = (runs, { run = null, writable = true } = {}) => ({
   board: { ...board([]), writable },
-  opened: { id: 1, session: run === null ? null : { run, helper: null }, status: /** @type {const} */ ('shown'), item: item({ runs }) },
+  opened: { id: 1, part: run === null ? null : { run, helper: null }, status: /** @type {const} */ ('shown'), item: item({ runs }) },
 });
 
 /** What tells the server, over one that answers so. @param {{ answer?: () => ChangeOutcome, hidden?: () => boolean }} [given] */
@@ -75,11 +75,13 @@ test('nothing is told where nobody sees it, where it is nothing new, and where i
   assert.equal(told.length, 1, 'the page is in sight again');
 });
 
-test('what got no answer is told again with the next read, and a refusal is not', async () => {
+test('what got no answer, or was refused before anybody looked at it, is told again with the next read, and another refusal is not', async () => {
+  /** @param {string} code @returns {ChangeOutcome} */
+  const refused = (code) => ({ kind: 'refused', code, message: 'Not now.', details: {} });
   /** @type {ChangeOutcome[]} */
-  const answers = [{ kind: 'unknown' }, { kind: 'refused', code: 'not_found', message: 'There is no such run.', details: {} }];
+  const answers = [{ kind: 'unknown' }, refused('not_sent'), refused('store_busy'), refused('not_found')];
   const { seen, told } = telling({ answer: () => answers.shift() ?? { kind: 'ok', body: {} } });
-  for (const count of [1, 2, 2]) {
+  for (const count of [1, 2, 3, 4, 4]) {
     seen.look(window([turned(5)]));
     await settle();
     assert.equal(told.length, count);

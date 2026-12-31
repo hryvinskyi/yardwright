@@ -21,12 +21,12 @@ use crate::member::{ExternalLogin, Role};
 use crate::review::PrRef;
 
 /// What blocks a member's unfinished actions once the member is removed from the project.
-pub const MEMBER_REMOVED: &str = "member_removed";
+const MEMBER_REMOVED: &str = "member_removed";
 
 /// Why a write is unknown that a refused request sent.
 const UNASKED: &str = "asking_request_refused";
 
-/// Why a write waits for a token that nobody knew had landed or not when it started to wait.
+/// Why a write that waits is looked for before it is made: nobody knows whether it landed.
 const LANDED_UNKNOWN: &str = "may_have_landed";
 
 /// What an action writes on.
@@ -300,8 +300,9 @@ pub struct Action {
     pub author: Option<MemberId>,
     /// What it writes.
     pub payload: ActionPayload,
-    /// The tracker login it was filed under, when it was filed by a member's own request.
-    pub login: Option<ExternalLogin>,
+    /// The tracker logins a write of it may already have been made under, as far as yw knows them:
+    /// that of the member whose own request filed it, and those of authors who left the project.
+    pub logins: Vec<ExternalLogin>,
     /// Where it stands.
     pub state: ActionState,
     /// How many times a write was tried.
@@ -387,15 +388,39 @@ impl Action {
     }
 
     /// Whether its write may already have landed, `from` being the state it was started from: it
-    /// was unknown, tried before, or sent once for a member's request, under the login it keeps.
+    /// was unknown, tried before, or sent once under a login it keeps.
     /// Such a write is looked for before it is made again.
-    pub const fn may_have_landed(&self, from: ActionState) -> bool {
-        matches!(from, ActionState::Unknown) || self.attempts > 0 || self.login.is_some()
+    pub fn may_have_landed(&self, from: ActionState) -> bool {
+        from == ActionState::Unknown
+            || self.attempts > 0
+            || !self.logins.is_empty()
+            || self.waits_in_doubt()
+    }
+
+    /// Whether it started to wait while nobody knew whether it had landed.
+    fn waits_in_doubt(&self) -> bool {
+        self.last_error.as_deref() == Some(LANDED_UNKNOWN)
+    }
+
+    /// Whether it may run and nobody knows whether an earlier attempt landed: that is found out
+    /// before anything else is written.
+    pub fn is_in_doubt(&self) -> bool {
+        self.state == ActionState::Unknown
+            || (self.state == ActionState::Queued && self.waits_in_doubt())
+    }
+
+    /// What went wrong with it, or why it is blocked; `None` when nothing did. Not knowing whether
+    /// it landed is no such reason.
+    pub fn trouble(&self) -> Option<&str> {
+        self.last_error
+            .as_deref()
+            .filter(|reason| *reason != LANDED_UNKNOWN)
     }
 
     /// The running write missed, for `reason`: it spends an attempt and waits longer after each
     /// one, and gives up once its attempts run out. One that may have landed (its answer never
-    /// came, or it started out unknown) is found out before it is written again.
+    /// came, or an earlier attempt was in doubt when it started) is found out before it is written
+    /// again.
     ///
     /// # Errors
     /// [`ActionTransitionError`] unless it is running.
@@ -407,9 +432,10 @@ impl Action {
         may_have_landed: bool,
     ) -> Result<(), ActionTransitionError> {
         let attempts = self.attempts + 1;
+        let in_doubt = from == ActionState::Unknown || self.waits_in_doubt();
         let to = if attempts >= MOST_ATTEMPTS {
             ActionState::Failed
-        } else if may_have_landed || from == ActionState::Unknown {
+        } else if may_have_landed || in_doubt {
             ActionState::Unknown
         } else {
             ActionState::Queued
@@ -466,9 +492,9 @@ impl Action {
         role.is_admin() || self.author == Some(member)
     }
 
-    /// `by` tries a blocked or failed action again, with every attempt back. One blocked because
-    /// its author left the project uses the token of `by` only if transferable. Returns whether
-    /// it is.
+    /// `by` tries a blocked or failed action again, with every attempt back. An earlier attempt may
+    /// have landed all the same, so its write is looked for first. One blocked because its author
+    /// left the project uses the token of `by` only if transferable. Returns whether it is.
     ///
     /// # Errors
     /// [`ActionTransitionError`] unless it is blocked or failed and any required transfer is allowed.
@@ -494,7 +520,7 @@ impl Action {
         }
         self.attempts = 0;
         self.not_before = None;
-        self.last_error = None;
+        self.last_error = Some(LANDED_UNKNOWN.to_owned());
         self.moved(at, ActionState::Queued);
         Ok(taken_over)
     }
@@ -512,6 +538,25 @@ impl Action {
         }
         self.last_error = Some(reason.to_owned());
         self.moved(at, ActionState::Blocked);
+        Ok(())
+    }
+
+    /// Its author left the project, and nothing is written in their name any more. `login` is
+    /// theirs, under which an attempt may have landed as under those of the authors before them.
+    ///
+    /// # Errors
+    /// [`ActionTransitionError`] when it is already finished.
+    pub fn lose_author(
+        &mut self,
+        at: OffsetDateTime,
+        login: Option<&ExternalLogin>,
+    ) -> Result<(), ActionTransitionError> {
+        self.block(at, MEMBER_REMOVED)?;
+        if let Some(login) = login
+            && !self.logins.iter().any(|kept| kept.is_same_as(login))
+        {
+            self.logins.push(login.clone());
+        }
         Ok(())
     }
 
@@ -544,14 +589,14 @@ impl Action {
     /// # Errors
     /// [`ActionTransitionError`] unless it waits for a token.
     pub fn requeue(&mut self, at: OffsetDateTime) -> Result<(), ActionTransitionError> {
-        let landed_unknown = self.last_error.as_deref() == Some(LANDED_UNKNOWN);
-        let to = if landed_unknown || self.was_unasked() {
+        let in_doubt = self.waits_in_doubt();
+        let to = if in_doubt || self.was_unasked() {
             ActionState::Unknown
         } else {
             ActionState::Queued
         };
         self.only_from(&[ActionState::WaitingForToken], to)?;
-        if landed_unknown {
+        if in_doubt {
             self.last_error = None;
         }
         self.moved(at, to);

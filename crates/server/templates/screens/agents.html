@@ -1,4 +1,4 @@
 {% extends "shell.html" %}
-{% block title %}Agents{% endblock %}
-{% block list %}<div class="agents-page" data-agents><div class="bar-top"><h1 tabindex="-1">Agents</h1></div>
-<noscript><p class="note">The office needs scripts. Without them, <a class="lnk" href="/ui/claims">Claims</a> shows who works on what.</p></noscript></div>{% endblock %}
+{% block title %}{{ tr!("Agents") }}{% endblock %}
+{% block list %}<div class="agents-page" data-agents><div class="bar-top"><h1 tabindex="-1">{{ tr!("Agents") }}</h1></div>
+<noscript><p class="note">{% for piece in tr_pieces!("The office needs scripts. Without them, {claims} shows who works on what.", claims) %}{% if piece.is("claims") %}<a class="lnk" href="/ui/claims">{{ tr!("Claims") }}</a>{% else %}{{ piece }}{% endif %}{% endfor %}</p></noscript></div>{% endblock %}

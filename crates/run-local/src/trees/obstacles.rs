@@ -16,10 +16,11 @@ use yw_run::Workplace;
 use super::cleared::{id, standing_at};
 use super::compared::changes;
 use super::copied::the_first;
-use super::found_before::composed;
+use super::found_before::{composed, gits_own_of};
+use super::git::{answered, run};
 use super::kept_out::{in_words, listed, untracked};
 use super::known_to_git::Index;
-use super::{TreeError, Trees, answered, run};
+use super::{TreeError, Trees};
 
 /// Why the files of a commit cannot come into a tree, with the paths where it is so.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -32,6 +33,8 @@ pub enum Obstacle {
     /// These submodules are at another commit or hold changes of their own, or would become submodules
     /// with the work that is saved.
     Submodules(Vec<String>),
+    /// A git that is at work in the tree, or one that was killed there, holds the index by this file.
+    Locked(String),
 }
 
 impl fmt::Display for Obstacle {
@@ -52,6 +55,10 @@ impl fmt::Display for Obstacle {
                 "git does not bring back the files of a submodule, and these are not as they were: {}",
                 the_first(paths, ", ")
             ),
+            Self::Locked(file) => write!(
+                f,
+                "a git that works in the worktree, or one that was killed there, holds {file}, which is to be removed once no git works there"
+            ),
         }
     }
 }
@@ -70,6 +77,14 @@ impl Trees {
         to: &CommitSha,
     ) -> Result<Vec<Obstacle>, TreeError> {
         self.obstacles_beside(&place.tree, to, &BTreeSet::new())
+    }
+
+    /// What keeps every commit from being made in the tree of `place`: the lock of another git.
+    ///
+    /// # Errors
+    /// [`TreeError`] when git does not say where it would be, or it cannot be looked for.
+    pub fn lock_in(&self, place: &Workplace) -> Result<Option<Obstacle>, TreeError> {
+        locked(&place.tree)
     }
 
     /// What keeps the files of `to` from coming into `tree`, but for the files at the `known` paths, each
@@ -116,9 +131,17 @@ impl Trees {
             Obstacle::NotInGit(paths) | Obstacle::Copied(paths) | Obstacle::Submodules(paths) => {
                 !paths.is_empty()
             }
+            Obstacle::Locked(_) => true,
         };
         Ok(obstacles.into_iter().filter(is_there).collect())
     }
+}
+
+/// That git cannot write the index of `tree`, while a file there keeps it for another git.
+pub(super) fn locked(tree: &Path) -> Result<Option<Obstacle>, TreeError> {
+    let lock = gits_own_of(tree)?.join("index.lock");
+    let is_there = standing_at(&lock)?.is_some();
+    Ok(is_there.then(|| Obstacle::Locked(lock.display().to_string())))
 }
 
 /// The files and links that `commit` holds.

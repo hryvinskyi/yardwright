@@ -217,7 +217,7 @@ impl SlotRows for SqliteTx {
             "SELECT project_id FROM (SELECT project_id FROM slot_holds \
              UNION SELECT project_id FROM slot_waiters UNION SELECT project_id FROM slot_offers) \
              WHERE project_id NOT IN ",
-            moved_projects!(),
+            closed_projects!(),
             " ORDER BY project_id"
         ));
         self.all(statement)

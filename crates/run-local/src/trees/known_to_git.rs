@@ -8,11 +8,12 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::time::{Duration, Instant};
 
+use yw_supervise::{CaptureError, capture_into};
+
 use super::cleared::standing_at;
 use super::copied::{CopyError, TimeGiven, Why};
 use super::found_before::composed;
-use super::git_command;
-use crate::supervise::{CaptureError, capture_into};
+use super::git::git_command;
 
 /// How long git may take for one answer, when the run has longer.
 const PATIENCE: Duration = Duration::from_secs(120);

@@ -5,6 +5,9 @@
 
 mod place;
 mod sealed;
+mod setup_ask;
+#[cfg(test)]
+mod setup_ask_tests;
 mod wanted;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -15,18 +18,16 @@ use thiserror::Error;
 use super::RunKey;
 use super::agents::{AgentProgramName, AgentWord, ProfileName};
 use super::pipeline::{MachinePipelines, PipelineName};
-use super::tree_files::{SoughtName, TreeFiles};
-use crate::ids::SetupAskId;
 use crate::item::SendingKey;
 use crate::radar::BranchName;
-use crate::session::CheckoutToken;
 use crate::text::{is_sha256, is_slug, string_value, written};
 
 pub use place::{AgentField, FieldRefused, RunRole, SetupPlace, SetupPlaceError};
 pub use sealed::{SealedText, SealedTextError};
+pub use setup_ask::{SetupAnswer, SetupAsk, SetupWant};
 pub use wanted::{
-    AgentDraft, ProfileDraft, PullRequestDraft, RoleDraft, SetupDraft, WantedAgent, WantedProfile,
-    WantedPullRequest, WantedRole, WantedSetup,
+    AgentDraft, ProfileDraft, PullRequestDraft, RoleDraft, SetupDraft, SetupError, WantedAgent,
+    WantedProfile, WantedPullRequest, WantedRole, WantedSetup,
 };
 
 /// What the run settings of a machine call an agent's program.
@@ -85,14 +86,6 @@ impl BranchPrefix {
         begins
             .then(|| Self(text.to_owned()))
             .ok_or(BranchPrefixError)
-    }
-
-    /// The prefix, and each shorter one that ends before a `/`. Git keeps no branch of these names
-    /// beside one that begins with the prefix.
-    pub fn stems(&self) -> impl Iterator<Item = &str> {
-        let ends = self.0.match_indices('/').map(|(at, _)| at);
-        ends.chain([self.0.len()])
-            .filter_map(|end| self.0.get(..end))
     }
 }
 
@@ -392,89 +385,4 @@ pub enum SetupRefusal {
     Linked,
     /// The file could not be written. Only the machine's own terminal says why.
     NotWritten,
-}
-
-/// What is asked of a checkout that listens.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "want", rename_all = "snake_case")]
-pub enum SetupWant {
-    /// To be told how its runs work.
-    Read,
-    /// To have them work so from now on.
-    Change {
-        /// The name the page gave to this change, by which the machine makes it once.
-        key: SendingKey,
-        /// The setup the person was shown.
-        seen: SetupDigest,
-        /// What they want of it.
-        wanted: Box<WantedSetup>,
-    },
-    /// Something that only the machine can open.
-    Sealed {
-        /// What it is.
-        sealed: SealedText,
-    },
-    /// To be told the names of its files.
-    Files {
-        /// What the names are to hold; `None` for all of them.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        sought: Option<SoughtName>,
-    },
-}
-
-/// One thing a member asks of a checkout of theirs that listens.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SetupAsk {
-    /// Its id, never given to another ask.
-    pub id: SetupAskId,
-    /// The checkout.
-    pub checkout: CheckoutToken,
-    /// What is asked.
-    pub want: SetupWant,
-}
-
-/// What the checkout answers.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum SetupAnswer {
-    /// Its runs work so now: as they did, or as they were asked to.
-    Stands(Box<StandingSetup>),
-    /// There is nothing to show or change.
-    Closed(SetupClosed),
-    /// Nothing was changed, and why.
-    Refused(SetupRefusal),
-    /// What only the browser that asked can open.
-    Sealed(SealedText),
-    /// It takes commands from the browser, and does nothing for what was sealed now: that does not open
-    /// with its code, was answered too long ago, or is a change that the page gave up.
-    NotOpened,
-    /// Files of the checkout.
-    Files(TreeFiles),
-}
-
-impl SetupWant {
-    /// Whether `answer` is one to this.
-    pub const fn is_answered_by(&self, answer: &SetupAnswer) -> bool {
-        match answer {
-            SetupAnswer::Stands(_)
-            | SetupAnswer::Closed(SetupClosed::NoFile | SetupClosed::Unusable) => match self {
-                Self::Read | Self::Change { .. } => true,
-                Self::Sealed { .. } | Self::Files { .. } => false,
-            },
-            SetupAnswer::Refused(_) => match self {
-                Self::Change { .. } => true,
-                Self::Read | Self::Sealed { .. } | Self::Files { .. } => false,
-            },
-            SetupAnswer::Closed(SetupClosed::Commands)
-            | SetupAnswer::Sealed(_)
-            | SetupAnswer::NotOpened => match self {
-                Self::Sealed { .. } => true,
-                Self::Read | Self::Change { .. } | Self::Files { .. } => false,
-            },
-            SetupAnswer::Files(_) => match self {
-                Self::Files { .. } => true,
-                Self::Read | Self::Change { .. } | Self::Sealed { .. } => false,
-            },
-        }
-    }
 }

@@ -2,31 +2,46 @@
 //! implement them and the composition roots inject them; no use case names an adapter.
 
 mod archive;
+mod channel_rows;
 mod claims;
 mod deliveries;
 mod dependencies;
+mod erasing;
 mod escalations;
 mod events;
+mod evidence;
 mod files;
+mod first_steps;
 mod forge_rows;
 mod grants;
+mod holds;
 mod ingest_rows;
+mod invitations;
+mod item_keys;
+mod item_links;
+mod item_states;
 mod items;
 mod labels;
+mod mailer;
 mod members;
 mod news;
 mod notes;
 mod notify;
 mod notify_rows;
 mod outbox;
+mod pacer;
 mod projects;
+mod proposals;
+mod queue;
 mod radar;
 mod reports;
+mod review_talks;
 mod run_changes;
 mod run_list;
 mod run_marks;
 mod run_orders;
 mod run_pictures;
+mod run_question_rows;
 mod run_rows;
 mod run_steps;
 mod run_words;
@@ -38,6 +53,7 @@ mod store;
 mod subtasks;
 mod threads;
 mod tracker;
+mod tracker_forge;
 mod tracker_reads;
 mod tracker_writes;
 mod wide_asks;
@@ -47,19 +63,29 @@ mod worktrees;
 pub use archive::{
     ArchiveError, ArrivalTx, ArrivingProject, DepartingProject, ProjectArchives, Written,
 };
+pub use channel_rows::ChannelRows;
 pub use claims::ClaimRows;
 pub use deliveries::DeliveryRows;
 pub use dependencies::DependencyRows;
+pub use erasing::{Erased, ProjectErasing};
 pub use escalations::EscalationRows;
 pub use events::EventRows;
+pub use evidence::EvidenceRows;
 pub use files::FileRows;
+pub use first_steps::FirstStepRows;
 pub use forge_rows::{
     ComparedBranch, DefaultBranch, ForgeRows, ResolvedCommit, SeenPull, WrittenStatus,
 };
 pub use grants::{AskedGrantRows, GrantRows};
+pub use holds::HoldRows;
 pub use ingest_rows::{DeploymentProgress, MergedPull, SeenDeployment, TrackerIngestRows};
-pub use items::{ItemAggregateRows, ItemFacts, ItemRows};
+pub use invitations::InvitationRows;
+pub use item_keys::ItemKeyRows;
+pub use item_links::ItemLinkRows;
+pub use item_states::ItemStateRows;
+pub use items::{ItemFacts, ItemRows};
 pub use labels::LabelRows;
+pub use mailer::{Letter, Mailer};
 pub use members::{MemberRows, TokenRows, UiSessionRows};
 pub use news::NewsRows;
 pub use notes::NoteRows;
@@ -69,14 +95,22 @@ pub use notify::{
 };
 pub use notify_rows::NotifyRows;
 pub use outbox::{PULLS_CURSOR, PassRecord, TrackerActionRows, TrackerStateRows};
+pub use pacer::Pacer;
 pub use projects::{ProjectRows, SettingsRows};
+pub use proposals::{OpenProposal, ProposalRows, ProposalsListed, PublicationEnd};
+pub use queue::QueueRows;
 pub use radar::RadarRows;
 pub use reports::ReportRows;
+pub use review_talks::{
+    LineSide, MOST_TALK_CHARS, MOST_TALK_COMMENTS, MOST_TALKS, ReviewReader, ReviewTalk,
+    ReviewTalks, TalkComment,
+};
 pub use run_changes::RunChangeRows;
 pub use run_list::RunListRows;
 pub use run_marks::RunMarkRows;
 pub use run_orders::RunOrderRows;
 pub use run_pictures::{PictureStand, PictureStands, RunPictureRows};
+pub use run_question_rows::RunQuestionRows;
 pub use run_rows::RunRows;
 pub use run_steps::{RunStepRows, StepPage, StepsOf};
 pub use run_words::RunWordRows;
@@ -95,15 +129,16 @@ pub use tracker::{
     TokenRefusal, TokenSealer, TokenStamp, TokenTools, TokenVerifier, TrackerCredentials,
     TrackerOff, TrackerTokenRows, TrackerTokens, UsableToken, Verified, VerifyError,
 };
+pub use tracker_forge::{
+    BranchMeasure, ForgePull, MOST_PULL_FILES, MOST_RUNS, PullRead, TrackerForge,
+};
 pub use tracker_reads::{
-    Allowance, BoardRow, BranchMeasure, Conditional, ConditionalRead, Deployment, DeploymentState,
-    DeploymentStatus, Etag, EtagError, ForgePull, IssueListing, IssueState, LineSide, ListedState,
-    MOST_PULL_FILES, MOST_RUNS, MOST_TALK_CHARS, MOST_TALK_COMMENTS, MOST_TALKS, PullRead, Read,
-    ReviewReader, ReviewTalk, ReviewTalks, TalkComment, TrackedComment, TrackedIssue, TrackerForge,
-    TrackerIngest,
+    Allowance, BoardRow, Conditional, ConditionalRead, Deployment, DeploymentState,
+    DeploymentStatus, Etag, EtagError, IssueListing, IssueState, ListedState, Read, TrackedComment,
+    TrackedIssue, TrackerIngest,
 };
 pub use tracker_writes::{
-    BoardCatalog, BoardField, BoardShape, IssueAt, NewIssue, Pacer, Tracker, TrackerError,
+    BoardCatalog, BoardField, BoardShape, IssueAt, NewIssue, Tracker, TrackerError,
 };
 pub use wide_asks::WideAskRows;
 pub use word_pictures::{KeptWordPicture, WordPictureRows};

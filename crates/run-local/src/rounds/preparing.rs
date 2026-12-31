@@ -4,22 +4,27 @@ use std::time::Instant;
 
 use yw_run::{Limit, Run, Spent, Step, Workplace};
 
-use super::Rounds;
 use super::ends::{broken, brought, elapsed, limit, time_left, tree_failure};
+use super::{Progress, Rounds};
 use crate::trees::{CopyError, Unfit};
 
 impl Rounds<'_> {
     /// Makes the tree ready for its work. What comes into the branch comes first, so that the tree is
     /// ready for what it holds then; a tree with conflicts in it is made ready before they are.
-    pub(super) fn prepare(&self, place: &Workplace, run: &Run, issues: &[u64]) -> (Step, Spent) {
+    pub(super) fn prepare(
+        &self,
+        place: &Workplace,
+        progress: &Progress,
+        issues: &[u64],
+    ) -> (Step, Spent) {
         // What an earlier copying that was cut off left would count as work nobody committed.
         if !self.settings.copy.is_empty()
             && let Err(error) = self.trees.clear_unfinished_copy(&place.tree)
         {
             return (tree_failure(error), Spent::default());
         }
-        let Some(bringing) = run.bringing() else {
-            let (failure, spent) = self.make_ready(place, run);
+        let Some(bringing) = progress.run.bringing() else {
+            let (failure, spent) = self.make_ready(place, progress);
             return (
                 failure.unwrap_or_else(|| Step::Prepared(place.clone())),
                 spent,
@@ -36,17 +41,20 @@ impl Rounds<'_> {
         if conflicts && let Err(error) = self.trees.undo_merge(place) {
             return (tree_failure(error), Spent::default());
         }
-        let (failure, spent) = self.make_ready(place, run);
+        let (failure, spent) = self.make_ready(place, progress);
         (failure.unwrap_or_else(|| brought(bring_in())), spent)
     }
 
-    fn make_ready(&self, place: &Workplace, run: &Run) -> (Option<Step>, Spent) {
-        // Work taken up again starts from what the pull request holds, and any other from the base.
+    fn make_ready(&self, place: &Workplace, progress: &Progress) -> (Option<Step>, Spent) {
+        let run = &progress.run;
+        // Work taken up again starts from what the pull request holds, work that went back from where that
+        // left it, and any other from where its tree was made.
         let start = if run.published().is_some() {
             self.trees.clean_head(place)
         } else {
-            let base = place.base.clone();
-            self.trees.require_at(place, &base).map(|()| base)
+            let landed = progress.landed.as_ref();
+            let start = landed.map_or(place.start(), |landed| &landed.commit);
+            self.trees.require_at(place, start).map(|()| start.clone())
         };
         let start = match start {
             Ok(start) => start,

@@ -9,13 +9,23 @@ yw-app = ["yw-domain"]
 yw-run = ["yw-domain"]
 
 # Blocks that know nothing of yw.
+yw-candidate = []
+yw-check-headers = ["yw-extension-kit"]
 yw-code-graph = ["yw-code-engine", "yw-code-languages", "yw-code-model", "yw-code-store"]
 yw-code-model = []
 yw-code-engine = ["yw-code-model"]
 yw-code-languages = ["yw-code-model"]
 yw-code-store = ["yw-code-model"]
+yw-comparison = []
+yw-discovery = []
+yw-extension = []
+yw-extension-host = ["yw-extension", "yw-supervise"]
+yw-extension-kit = ["yw-extension"]
+yw-extension-module = []
+yw-extension-stand = ["yw-extension", "yw-extension-host"]
 yw-ratchet = []
 yw-settings-text = []
+yw-supervise = []
 
 # What a team does with the code graphs its server keeps.
 yw-code-team = ["yw-app", "yw-code-engine", "yw-code-model", "yw-domain"]
@@ -33,7 +43,7 @@ yw-agent-host = ["yw-domain"]
 yw-client = ["yw-code-model", "yw-domain", "yw-settings-text"]
 yw-host-claude-code = ["yw-agent-host", "yw-run"]
 yw-host-codex = ["yw-agent-host", "yw-run"]
-yw-run-local = ["yw-domain", "yw-run", "yw-settings-text"]
+yw-run-local = ["yw-candidate", "yw-comparison", "yw-discovery", "yw-domain", "yw-extension", "yw-extension-host", "yw-run", "yw-settings-text", "yw-supervise"]
 
 # The secrets of a person's own machine, which stand by themselves.
 yw-secret = []
@@ -43,16 +53,26 @@ yw-secret-host = ["yw-secret", "yw-secret-macos"]
 # The programs, which put the others together.
 yw = [
     "yw-agent-host",
+    "yw-candidate",
+    "yw-check-headers",
     "yw-client",
     "yw-code-graph",
     "yw-code-model",
+    "yw-comparison",
+    "yw-discovery",
     "yw-domain",
+    "yw-extension",
+    "yw-extension-host",
+    "yw-extension-kit",
+    "yw-extension-module",
+    "yw-extension-stand",
     "yw-host-claude-code",
     "yw-host-codex",
     "yw-ratchet",
     "yw-run",
     "yw-run-local",
     "yw-secret",
+    "yw-supervise",
 ]
 yw-server = [
     "yw-app",
@@ -81,4 +101,4 @@ yw-test-server = [
     "yw-store-sqlite",
     "yw-token-cipher",
 ]
-xtask = ["yw-agent-host"]
+xtask = ["yw-agent-host", "yw-extension", "yw-extension-stand"]

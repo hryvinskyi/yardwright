@@ -112,6 +112,7 @@ fn any_work_in_a_new_session_comes_with_all_that_the_first_work_was_told_once_an
             passed: false,
             output: "refund_of_zero FAILED".to_owned(),
             whole: None,
+            by: None,
         }])
         .unwrap(),
     );

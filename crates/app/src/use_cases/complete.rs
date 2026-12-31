@@ -16,9 +16,9 @@ use crate::error::AppError;
 use crate::named::{EndedClaim, ItemName, Names, refuse};
 use crate::ports::{Clock, EventNotifier, IdGen, Store};
 use crate::use_cases::claim_ending::{Ending, end_claim};
-use crate::use_cases::common::existing_item;
 use crate::use_cases::give_evidence::take_evidence;
 use crate::use_cases::handover::Handovers;
+use crate::use_cases::lookups::existing_item;
 use crate::work::Work;
 
 /// The claim to complete, with the evidence of its work when there is some.

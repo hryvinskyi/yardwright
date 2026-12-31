@@ -1,10 +1,12 @@
-//! The email channel: a plain-text mail through the server's SMTP account.
+//! Plain-text mails through the server's SMTP account: the email channel, and the letters yw writes to
+//! an address that is no member's channel.
 //!
 //! The exchange is driven command by command, so a refusal is told by the command it answered: a
 //! recipient the server does not know breaks the member's channel, while a refusal of the
 //! server's own sender or login breaks nothing.
 
 use std::fmt;
+use std::time::Duration;
 
 use async_trait::async_trait;
 use lettre::Message;
@@ -16,13 +18,17 @@ use lettre::transport::smtp::authentication::{Credentials, Mechanism};
 use lettre::transport::smtp::client::{AsyncSmtpConnection, TlsParameters};
 use lettre::transport::smtp::commands::{Data, Mail, Rcpt};
 use lettre::transport::smtp::extension::ClientId;
+use tokio::time::{Instant, timeout, timeout_at};
 
-use yw_app::ports::{ChannelSender, FailureReason, Outgoing, SendFailure};
+use yw_app::ports::{ChannelSender, FailureReason, Letter, Mailer, Outgoing, SendFailure};
 use yw_app::public_url::PublicUrl;
 use yw_domain::notify::{ChannelAddress, ChannelKind, NoticeText};
 
 use crate::http::{CONNECT_TIMEOUT, TOTAL_TIMEOUT};
 use crate::{NotifyError, Secret, address_gone, install_crypto_provider, permanent, transient};
+
+/// How long the mail server is waited for to say goodbye.
+const GOODBYE: Duration = Duration::from_secs(1);
 
 /// The subject of a mail that carries a text of yw other than a notice.
 const PLAIN_SUBJECT: &str = "A message from yw";
@@ -119,23 +125,26 @@ impl EmailSender {
         })
     }
 
-    /// The mail that carries `what` to `to`.
-    fn mail(&self, to: &ChannelAddress, what: &Outgoing) -> Result<Message, SendFailure> {
-        let (subject, body) = match what {
-            Outgoing::Notice { text, base } => (one_line(&text.title), notice_body(text, base)),
-            Outgoing::Plain(text) => (PLAIN_SUBJECT.to_owned(), text.clone()),
-        };
-        let to: Mailbox = to
-            .as_str()
-            .parse()
-            .map_err(|_| permanent(FailureReason::Refused))?;
-        Message::builder()
+    /// Mails `body` to `to`, under one line of `subject`.
+    async fn mail(&self, to: &str, subject: &str, body: String) -> Result<(), SendFailure> {
+        let to: Mailbox = to.parse().map_err(|_| permanent(FailureReason::Refused))?;
+        let mail = Message::builder()
             .from(self.from.clone())
             .to(to)
-            .subject(subject)
+            .subject(one_line(subject))
             .header(ContentType::TEXT_PLAIN)
             .body(body)
-            .map_err(|_| permanent(FailureReason::Refused))
+            .map_err(|_| permanent(FailureReason::Refused))?;
+        let data = mail.formatted();
+        let until = Instant::now() + TOTAL_TIMEOUT;
+        let mut connection = timeout_at(until, self.announce(mail.envelope()))
+            .await
+            .unwrap_or(Err(transient(FailureReason::Timeout)))?;
+        let Ok(answer) = timeout_at(until, connection.message(&data)).await else {
+            return Err(transient(FailureReason::Unanswered));
+        };
+        leave(connection).await;
+        answer.map(drop).map_err(failed_at(Step::Answer))
     }
 
     /// Opens a connection, protected as configured, and logs in when an account is set.
@@ -174,16 +183,17 @@ impl EmailSender {
         match opened {
             Ok(()) => Ok(connection),
             Err(failure) => {
-                connection.abort().await;
+                leave(connection).await;
                 Err(failure)
             }
         }
     }
 
-    /// Sends the mail of `envelope` and `data` over a new connection, command by command.
-    async fn deliver(&self, envelope: &Envelope, data: &[u8]) -> Result<(), SendFailure> {
+    /// Tells the mail server over a new connection, command by command, from whom and to whom a mail goes.
+    /// The connection, once the mail server waits for the mail itself.
+    async fn announce(&self, envelope: &Envelope) -> Result<AsyncSmtpConnection, SendFailure> {
         let mut connection = self.connect().await?;
-        let sent = async {
+        let announced = async {
             connection
                 .command(Mail::new(envelope.from().cloned(), Vec::new()))
                 .await
@@ -198,24 +208,22 @@ impl EmailSender {
                 .command(Data)
                 .await
                 .map_err(failed_at(Step::Content))?;
-            connection
-                .message(data)
-                .await
-                .map_err(failed_at(Step::Content))?;
             Ok(())
         }
         .await;
-        match sent {
-            Ok(()) => {
-                let _ = connection.quit().await;
-                Ok(())
-            }
+        match announced {
+            Ok(()) => Ok(connection),
             Err(failure) => {
-                connection.abort().await;
+                leave(connection).await;
                 Err(failure)
             }
         }
     }
+}
+
+/// Ends a connection. What the mail server said of the mail stands, however it parts.
+async fn leave(mut connection: AsyncSmtpConnection) {
+    let _ = timeout(GOODBYE, connection.abort()).await;
 }
 
 impl fmt::Debug for EmailSender {
@@ -231,11 +239,19 @@ impl ChannelSender for EmailSender {
     }
 
     async fn send(&self, to: &ChannelAddress, what: &Outgoing) -> Result<(), SendFailure> {
-        let mail = self.mail(to, what)?;
-        let data = mail.formatted();
-        tokio::time::timeout(TOTAL_TIMEOUT, self.deliver(mail.envelope(), &data))
-            .await
-            .unwrap_or(Err(transient(FailureReason::Timeout)))
+        let (subject, body) = match what {
+            Outgoing::Notice { text, base } => (text.title.as_str(), notice_body(text, base)),
+            Outgoing::Plain(text) => (PLAIN_SUBJECT, text.clone()),
+        };
+        self.mail(to.as_str(), subject, body).await
+    }
+}
+
+#[async_trait]
+impl Mailer for EmailSender {
+    async fn send(&self, letter: &Letter) -> Result<(), SendFailure> {
+        let body = letter.body.clone();
+        self.mail(letter.to.as_str(), &letter.subject, body).await
     }
 }
 
@@ -247,6 +263,8 @@ enum Step {
     Sender,
     Recipient,
     Content,
+    /// The mail server has the content, and says whether it takes the mail.
+    Answer,
 }
 
 /// The failure an error of the mail client is at `step`. The error itself is dropped here, as its
@@ -254,6 +272,7 @@ enum Step {
 fn failed_at(step: Step) -> impl Fn(SmtpError) -> SendFailure {
     move |error| match error.status() {
         Some(code) => reply_failure(step, u16::from(code)),
+        None if matches!(step, Step::Answer) => transient(FailureReason::Unanswered),
         None if error.is_timeout() => transient(FailureReason::Timeout),
         None if error.is_client() => permanent(FailureReason::Refused),
         None => transient(FailureReason::Refused),

@@ -29,6 +29,11 @@ fn a_refusal_leaves_the_machine_as_one_sentence_that_names_no_place_on_it() {
             "The checkout of run r-1, web, is gone.",
         ),
         (
+            "a file beside the checkout",
+            "Look at /Users/alice/My Work/web-runs/r-1/composer.lock.",
+            "Look at composer.lock.",
+        ),
+        (
             "a place no one named",
             "The agent '/opt/tools/bin/worker' (from /etc/agents.toml) is missing.",
             "The agent 'worker' (from agents.toml) is missing.",

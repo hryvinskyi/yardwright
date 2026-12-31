@@ -9,6 +9,7 @@ use regex::Regex;
 use serde::{Deserialize, Serialize, Serializer};
 use thiserror::Error;
 
+use crate::colour::Colour;
 pub use crate::text::as_it_reads;
 use crate::text::{hides_or_breaks, string_value};
 
@@ -129,83 +130,13 @@ impl Serialize for LabelFilter {
     }
 }
 
-/// The colour of a label. The list is closed: each of them can be told apart on a light page and on a
-/// dark one.
-#[derive(
-    Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
-)]
-#[serde(rename_all = "snake_case")]
-pub enum LabelColour {
-    /// Gray, for a label nobody chose a colour for.
-    #[default]
-    Gray,
-    /// Red.
-    Red,
-    /// Orange.
-    Orange,
-    /// Green.
-    Green,
-    /// Teal.
-    Teal,
-    /// Blue.
-    Blue,
-    /// Violet.
-    Violet,
-    /// Pink.
-    Pink,
-}
-
-/// Why a text is not the name of a label's colour.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
-#[error("the colour of a label is gray, red, orange, green, teal, blue, violet or pink")]
-pub struct LabelColourError;
-
-impl LabelColour {
-    /// Every colour, in the order they are shown.
-    pub const ALL: [Self; 8] = [
-        Self::Gray,
-        Self::Red,
-        Self::Orange,
-        Self::Green,
-        Self::Teal,
-        Self::Blue,
-        Self::Violet,
-        Self::Pink,
-    ];
-
-    /// The stable name (`gray`, `red`, …).
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Gray => "gray",
-            Self::Red => "red",
-            Self::Orange => "orange",
-            Self::Green => "green",
-            Self::Teal => "teal",
-            Self::Blue => "blue",
-            Self::Violet => "violet",
-            Self::Pink => "pink",
-        }
-    }
-
-    /// Parses a colour by its stable name.
-    ///
-    /// # Errors
-    /// [`LabelColourError`] for any other text.
-    pub fn parse(text: &str) -> Result<Self, LabelColourError> {
-        Self::ALL
-            .into_iter()
-            .find(|colour| colour.as_str() == text)
-            .ok_or(LabelColourError)
-    }
-}
-
 /// A label of a project.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Label {
     /// What it is known by.
     pub name: LabelName,
     /// Its colour.
-    pub colour: LabelColour,
+    pub colour: Colour,
 }
 
 /// The most labels a project has.
@@ -221,7 +152,7 @@ pub enum LabelChange {
     /// It was made.
     Created {
         /// Its colour.
-        colour: LabelColour,
+        colour: Colour,
     },
     /// It got another name, and so did it on every item that has it.
     Renamed {
@@ -231,9 +162,9 @@ pub enum LabelChange {
     /// It got another colour.
     Recoloured {
         /// Its colour until then.
-        before: LabelColour,
+        before: Colour,
         /// Its colour since.
-        after: LabelColour,
+        after: Colour,
     },
     /// It was deleted, and taken off every item that had it.
     Deleted {
@@ -256,7 +187,7 @@ pub enum SavingRefused {
 /// What saving a label called `name` comes to in a project that has `kept`: the changes to make, in
 /// their order, none when it is kept just so. With `instead_of` it is the label of that name that is
 /// saved, under `name` from then on; without it, a new one. A `colour` that is not given is
-/// [`LabelColour::Gray`] for a new label, and the one it has for any other. The same saving again,
+/// [`Colour::Gray`] for a new label, and the one it has for any other. The same saving again,
 /// after an answer that was lost, finds what the first one left.
 ///
 /// # Errors
@@ -264,11 +195,11 @@ pub enum SavingRefused {
 pub fn decide_saving(
     kept: &[Label],
     name: &LabelName,
-    colour: Option<LabelColour>,
+    colour: Option<Colour>,
     instead_of: Option<&LabelName>,
 ) -> Result<Vec<LabelChange>, SavingRefused> {
     let of = |name: &LabelName| kept.iter().find(|label| label.name == *name);
-    let recoloured = |before: LabelColour| {
+    let recoloured = |before: Colour| {
         let after = colour.filter(|after| *after != before);
         after.map(|after| LabelChange::Recoloured { before, after })
     };
@@ -373,20 +304,8 @@ mod tests {
     }
 
     #[test]
-    fn each_colour_is_written_and_read_by_its_name() {
-        let names = [
-            "gray", "red", "orange", "green", "teal", "blue", "violet", "pink",
-        ];
-        for (colour, name) in LabelColour::ALL.into_iter().zip(names) {
-            assert_eq!(LabelColour::parse(name), Ok(colour));
-            assert_eq!(serde_json::to_value(colour).unwrap(), name);
-        }
-        assert_eq!(LabelColour::parse("#ff0000"), Err(LabelColourError));
-    }
-
-    #[test]
     fn a_label_is_saved_as_a_new_one_or_over_the_one_it_names_and_over_no_other() {
-        use LabelColour::{Blue, Gray, Red};
+        use Colour::{Blue, Gray, Red};
         let label = |called: &str, colour| Label {
             name: name(called),
             colour,

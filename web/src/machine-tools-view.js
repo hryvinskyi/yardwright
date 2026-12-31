@@ -9,17 +9,18 @@ import { isNewToOlder, isShown } from './machine-tools-form.js';
 import { fileSays } from './machine-tools-moved.js';
 import { Servers } from './machine-tools-servers.js';
 import { h } from './preact.js';
+import { tr } from './translate.js';
 
 /** @typedef {import('./machine-tools-desk.js').ToolsDesk} ToolsDesk */
 /** @typedef {import('./machine-tools-desk.js').Card} Card */
 
 const OBSTACLES = obstaclesOf({
-  what: 'agent tools',
+  what: tr('agent tools'),
   file: '.git/yw/run.toml',
   own: {
     no_file: WITHOUT_FILE.no_file,
     unusable: {
-      words: `What .git/yw/run.toml says there cannot be used, or is more than this form holds. The terminal where ${LISTEN_FOR_COMMANDS} runs says which.`,
+      words: tr('What .git/yw/run.toml says there cannot be used, or is more than this form holds. The terminal where {command} runs says which.', { command: LISTEN_FOR_COMMANDS }),
       remedy: null,
     },
   },
@@ -28,12 +29,12 @@ const OBSTACLES = obstaclesOf({
 /** What is said of the runs in the way of a change. @type {Readonly<Record<import('./machine-tools.js').WhyInTheWay, import('./machine-sealed-view.js').WhyInTheWay>>} */
 const IN_THE_WAY = Object.freeze({
   holds_variable: {
-    which: 'An agent of these runs has a variable that this change takes away, or empties while a header is sent with it:',
-    becomes: 'A run at work ends and publishes as ever. One that was interrupted or waits for a person does not go on until the variable is back in the file, with a value where a header is sent with it.',
+    which: tr('An agent of these runs has a variable that this change takes away, or empties while a header is sent with it:'),
+    becomes: tr('A run at work ends and publishes as ever. One that was interrupted or waits for a person does not go on until the variable is back in the file, with a value where a header is sent with it.'),
   },
   holds_server: {
-    which: 'An agent of these runs sends a header to a tool server that this change removes, or gives another address or other headers:',
-    becomes: 'A run at work ends and publishes as ever. One that was interrupted or waits for a person does not go on until that address and those headers are back in the file.',
+    which: tr('An agent of these runs sends a header to a tool server that this change removes, or gives another address or other headers:'),
+    becomes: tr('A run at work ends and publishes as ever. One that was interrupted or waits for a person does not go on until that address and those headers are back in the file.'),
   },
   led_by_an_older_yw: LED_BY_AN_OLDER_YW,
 });
@@ -54,8 +55,8 @@ const ToolsForm = ({ id, listener, card, desk }) => {
     id,
     listener,
     desk,
-    label: 'What the agents get there',
-    says: 'Kept in .git/yw/run.toml of that checkout. A change holds for the runs that begin next, also for those started in its terminal.',
+    label: tr('What the agents get there'),
+    says: tr('Kept in .git/yw/run.toml of that checkout. A change holds for the runs that begin next, also for those started in its terminal.'),
     card,
     refused,
     isNewToOlder: isNewToOlder(form),
@@ -74,5 +75,5 @@ export const MachineTools = ({ id, listener, card, desk }) => (card.kind === 'fo
   desk,
   card,
   obstacle: card.kind === 'reading' ? null : OBSTACLES.now[card.why],
-  waits: 'Asking the machine what its agents get…',
+  waits: tr('Asking the machine what its agents get…'),
 }));

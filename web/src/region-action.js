@@ -1,7 +1,7 @@
 // @ts-check
 /**
  * What a refresh does with a region of the screen: a region its own script keeps current is left
- * as it is, one the person is using a form in is held, and any other is swapped; and whether a
+ * to it, one the person is using a form in is held, and any other is swapped; and whether a
  * select's choice differs from the one it was rendered with, which marks a region in use. Pure,
  * over what the page reports, so a test reaches it without a page.
  */

@@ -10,12 +10,16 @@ use std::thread;
 use std::time::Duration;
 
 use yw_domain::commit::CommitSha;
-use yw_run::Workplace;
-use yw_run_local::{CopyError, PublishError, Publisher, TreeError, Trees, Unfit};
+use yw_domain::radar::BranchName;
+use yw_run::{StartCommit, Workplace};
+use yw_run_local::{
+    CopyError, PublishError, Publisher, StartBranch, TreeError, TreeStart, Trees, Unfit,
+};
 
 use crate::copied_files::{copy, paths};
 use crate::opened_trees::SUBMODULE;
 use crate::publish::fixture_forge;
+use crate::started_trees::{bob_pushes, bring};
 use crate::trees::{Bench, branch, git, key};
 
 /// The tree of a run that `rows` are copied into, and what works with it.
@@ -190,6 +194,76 @@ fn work_is_not_pushed_while_a_commit_holds_what_a_copied_file_holds_under_anothe
             panic!("{script}: {refused:?}");
         };
         assert_eq!((named.as_str(), commit.as_str()), (file, at.as_str()));
+    }
+}
+
+#[test]
+fn what_the_commit_a_run_began_from_holds_is_no_copy_under_another_name_either() {
+    let bench = Bench::new();
+    let (name, bobs) = (branch(), BranchName::parse("bob/7-zero").unwrap());
+    let shown = bob_pushes(&bench, bobs.as_str(), "zero.toml", "Zero");
+    bring(&bench, &bobs, &shown);
+    let start = TreeStart {
+        base: "origin/main",
+        branch: StartBranch::Free {
+            name: &name,
+            from: Some(&StartCommit::Shown(shown)),
+        },
+        is_pushed: true,
+    };
+    let place = bench.trees.reserve(&key("r-1"), &start).unwrap();
+    bench.trees.materialize(&place, &start).unwrap();
+    let trees = bench.trees.clone();
+    let trees = trees.with_copied(paths(&["config/local.toml"]));
+    let bobs = fs::read_to_string(place.tree.join("zero.toml")).unwrap();
+    copied(&bench, &place.tree, &bobs);
+    does(&place.tree, "git mv zero.toml none.toml");
+    commit_past_yw(&place.tree);
+    prepared(&bench, &trees, &place).unwrap();
+}
+
+/// The run that made the commit was kept from pushing it, and another begins from its branch.
+#[test]
+fn a_copy_in_a_commit_that_a_run_began_from_is_pushed_only_where_others_have_that_commit() {
+    let (bench, trees, first) = bench(&["config/local.toml"]);
+    copied(&bench, &first.tree, "key = 1\n");
+    does(
+        &first.tree,
+        "cp config/local.toml new.toml; git add new.toml",
+    );
+    commit_past_yw(&first.tree);
+    let holds_it = CommitSha::parse(&git(&first.tree, &["rev-parse", "HEAD"])).unwrap();
+    write(&first.tree, "work.rs", "fn work() {}\n");
+    let commit = trees.commit(&first.tree, "Round").unwrap();
+
+    let name = branch();
+    for (run, shown) in [("r-2", None), ("r-3", Some(holds_it.clone()))] {
+        let is_shown = shown.is_some();
+        let from = StartCommit::OnlyHere {
+            commit: commit.clone(),
+            shown: shown.map(Box::new),
+        };
+        let start = TreeStart {
+            base: "origin/main",
+            branch: StartBranch::Free {
+                name: &name,
+                from: Some(&from),
+            },
+            is_pushed: true,
+        };
+        let place = bench.trees.reserve(&key(run), &start).unwrap();
+        bench.trees.materialize(&place, &start).unwrap();
+        // It has the file by its own copy, whatever the run before it left.
+        copied(&bench, &place.tree, "key = 1\n");
+        let pushed = prepared(&bench, &trees, &place);
+        if is_shown {
+            pushed.unwrap();
+            continue;
+        }
+        let Err(PublishError::Tree(TreeError::Committed { file, commit })) = pushed else {
+            panic!("{pushed:?}");
+        };
+        assert_eq!((file.as_str(), commit), ("new.toml", holds_it.clone()));
     }
 }
 
@@ -725,6 +799,118 @@ fn a_copy_made_between_two_copyings_does_not_count_as_there_before() {
     copy_into(&bench, tree);
     trees.clear_copied(tree).unwrap();
     assert!(!tree.join("api/local.toml").exists());
+}
+
+/// The one that had the tree before was killed, so nobody cleared it. The settings of the run that has it
+/// now name no file, so what was copied is known by the time it came alone.
+#[test]
+fn a_tree_that_a_run_which_copies_nothing_gets_holds_nothing_that_came_since_the_first_copying() {
+    let (bench, _trees, place) = ignoring_bench();
+    let tree = &place.tree;
+    write(tree, "built/shared.rs", "fn shared() {}\n");
+    git(tree, &["add", "--force", "built/shared.rs"]);
+    commit_past_yw(tree);
+    let before = [
+        "web/local.toml",
+        "cache/deep/local.toml",
+        "built/local.toml",
+        "notes.txt",
+    ];
+    for file in before {
+        write(tree, file, "key = 1\n");
+    }
+    copy_into(&bench, tree);
+    // Another run's commit may ignore more than the one before.
+    let ignored = "local.toml\nbuilt/\ncache/\nweb/\nmoved/\n";
+    fs::write(bench.checkout.join(".git/info/exclude"), ignored).unwrap();
+    let came = [
+        "new.toml",
+        "web/second.toml",
+        "built/second.toml",
+        "moved/deep/second.toml",
+    ];
+    for file in came {
+        write(tree, file, "key = 1, on a line of its own\n");
+    }
+    git(tree, &["init", "-q", "moved/theirs"]);
+    write(tree, "moved/theirs/local.toml", "key = 1\n");
+    let outside = bench.dir.path().join("outside");
+    write(&outside, "local.toml", "theirs\n");
+    symlink(&outside, tree.join("moved/link")).unwrap();
+
+    bench.trees.clear_since_copying(tree).unwrap();
+    let gone = came
+        .into_iter()
+        .chain(["config/local.toml", "moved/theirs/local.toml"]);
+    let is_there = |file: &&str| tree.join(file).exists();
+    assert_eq!(gone.filter(is_there).collect::<Vec<_>>(), [""; 0]);
+    let stays = before.into_iter().chain(["built/shared.rs", "refund.rs"]);
+    let is_gone = |file: &&str| !tree.join(file).exists();
+    assert_eq!(stays.filter(is_gone).collect::<Vec<_>>(), [""; 0]);
+    assert!(outside.join("local.toml").exists());
+    assert!(fs::symlink_metadata(gits_own_of(tree).join(NOTE)).is_err());
+
+    // Without a note nothing says that anything was copied there.
+    write(tree, "api/local.toml", "key = 2\n");
+    bench.trees.clear_since_copying(tree).unwrap();
+    assert!(tree.join("api/local.toml").exists());
+}
+
+/// What the note names as there before covers them: the folder that they were put into, or the file whose
+/// place one took.
+#[test]
+fn the_copies_of_a_killed_run_go_from_a_tree_that_held_their_folder_or_their_file_before() {
+    for (ignored, before) in [
+        ("config/\n", "config/mine.toml"),
+        ("local.toml\n", "config/local.toml"),
+    ] {
+        let (bench, _trees, place) = ignoring_bench();
+        let tree = &place.tree;
+        fs::write(bench.checkout.join(".git/info/exclude"), ignored).unwrap();
+        write(tree, before, "mine\n");
+        copy_into(&bench, tree);
+        // The note is taken once, and another copying adds to it.
+        copy_into(&bench, tree);
+
+        bench.trees.clear_since_copying(tree).unwrap();
+        assert!(!tree.join("config/local.toml").exists(), "{before}");
+        assert_eq!(
+            tree.join("config/mine.toml").exists(),
+            before == "config/mine.toml"
+        );
+    }
+}
+
+/// What the agent of the killed one copied on goes as well, and a file of the same content stays that was there
+/// before the first of them.
+#[test]
+fn a_run_that_copies_other_files_leaves_none_of_those_that_a_killed_one_left_in_its_tree() {
+    let (bench, _trees, place) = ignoring_bench();
+    let tree = &place.tree;
+    let ignored = "config/\nlocal.toml\n";
+    fs::write(bench.checkout.join(".git/info/exclude"), ignored).unwrap();
+    write(tree, "config/mine.toml", "mine\n");
+    write(tree, "web/local.toml", "key = 1\n");
+    copy_into(&bench, tree);
+    write(tree, "api/local.toml", "key = 1\n");
+
+    write(&bench.checkout, "config/other.toml", "key = 3\n");
+    let others = ["config/other.toml"];
+    copy(&bench, tree, &others, Unfit::StopsAll).unwrap();
+    let next = bench.trees.clone().with_copied(paths(&others));
+    next.clear_copied(tree).unwrap();
+    let left = [
+        "config/local.toml",
+        "config/other.toml",
+        "api/local.toml",
+        "config/mine.toml",
+        "web/local.toml",
+    ];
+    let left = left.into_iter().filter(|file| tree.join(file).exists());
+    assert_eq!(
+        left.collect::<Vec<_>>(),
+        ["config/mine.toml", "web/local.toml"]
+    );
 }
 
 /// Neither guess is right then: one leaves a private file there, and the other takes one away that is not

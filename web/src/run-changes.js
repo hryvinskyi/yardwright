@@ -7,12 +7,13 @@
 import { SESSION_ENDED, refusalText } from './kanban-outcomes.js';
 import { titleOf } from './run-list.js';
 import { marksPath, nameSaid } from './run-marks.js';
+import { tr } from './translate.js';
 
 /** @typedef {import('./run-list.js').ListedRun} ListedRun */
 /** @typedef {import('./kanban-gateway.js').ChangeOutcome} ChangeOutcome */
 
 /** What a person reads when a change got no answer. */
-const UNHEARD = 'No answer came. The list shows how it stands now.';
+const UNHEARD = tr('No answer came. The list shows how it stands now.');
 
 /**
  * What the viewer changes of what they keep of a run.
@@ -30,9 +31,9 @@ function saidOf(change, title) {
     return nameSaid(change.name);
   }
   if ('pinned' in change) {
-    return change.pinned ? `“${title}” stays at the top.` : `“${title}” is not pinned any more.`;
+    return change.pinned ? tr('“{title}” stays at the top.', { title }) : tr('“{title}” is not pinned any more.', { title });
   }
-  return change.archived ? `“${title}” is in the archive.` : `“${title}” is out of the archive.`;
+  return change.archived ? tr('“{title}” is in the archive.', { title }) : tr('“{title}” is out of the archive.', { title });
 }
 
 /**
@@ -96,7 +97,7 @@ export function createRunChanges({ send, form, say, read, onSignedOut, onError }
       return;
     }
     const why = answer === null
-      ? 'Another change of this run is on its way. Try again.'
+      ? tr('Another change of this run is on its way. Try again.')
       : answer.kind === 'signed-out' ? SESSION_ENDED : answer.kind === 'refused' ? refusalText(answer) : UNHEARD;
     if (isOpen) {
       form.set({ ...sent, sending: false, why });

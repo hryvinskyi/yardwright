@@ -8,7 +8,8 @@ use std::path::Path;
 use yw_domain::commit::CommitSha;
 use yw_run::{Bringing, Conflict, Workplace, commit_message};
 
-use super::{TreeError, Trees, git, run};
+use super::git::{git, is_within, run};
+use super::{TreeError, Trees};
 
 /// How this machine settled the same conflict before is no part of a run: its agent settles it, and
 /// the checks and the review see how.
@@ -34,13 +35,7 @@ impl Trees {
     ) -> Result<Vec<Conflict>, TreeError> {
         let head = self.clean_head(place)?;
         let (tree, commit) = (&place.tree, &bringing.commit);
-        let held = [
-            "merge-base",
-            "--is-ancestor",
-            commit.as_str(),
-            head.as_str(),
-        ];
-        if run(tree, held)?.status.success() {
+        if is_within(tree, commit, &head)? {
             return Ok(Vec::new());
         }
         git(tree, ["update-ref", OWN_MERGE, commit.as_str()])?;

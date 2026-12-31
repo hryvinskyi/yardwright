@@ -5,9 +5,9 @@
  * still shows.
  */
 
-import { plural } from './amount-text.js';
 import { needsViewer } from './kanban-next-steps.js';
 import { keptText } from './kept-choice.js';
+import { tr, trCount } from './translate.js';
 
 /** @typedef {import('./kanban-cards.js').Card} Card */
 /** @typedef {'subtasks' | 'runs'} Part */
@@ -15,8 +15,8 @@ import { keptText } from './kept-choice.js';
 
 /** What can be hidden, each with the words a person picks it with. @type {readonly { id: Part, name: string }[]} */
 export const PARTS = Object.freeze([
-  { id: 'subtasks', name: 'Subtasks' },
-  { id: 'runs', name: 'Run details' },
+  { id: 'subtasks', name: tr('Subtasks') },
+  { id: 'runs', name: tr('Run details') },
 ]);
 
 /**
@@ -51,4 +51,4 @@ export const withoutHidden = (cards, filter, parts) => (!parts.has('subtasks') |
   : cards.filter((card) => card.parent === null || needsViewer(card)));
 
 /** What stands where subtasks alone would, once they are hidden. @param {number} count */
-export const hiddenHere = (count) => `${plural(count, 'subtask')} ${count === 1 ? 'is' : 'are'} hidden here.`;
+export const hiddenHere = (count) => trCount('1 subtask is hidden here.', '{count} subtasks are hidden here.', count);

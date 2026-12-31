@@ -22,8 +22,8 @@ use super::settings::{self, Entry, Kind};
 use crate::cli::AllowAdapter;
 use crate::commands::code::telling::laid_out;
 use crate::commands::secret_input::{TokenInput, is_yes};
-use crate::commands::work::quoted;
 use crate::failure::Failure;
+use crate::shell_words::quoted;
 
 /// Where a program is allowed.
 pub(super) struct Place<'a> {

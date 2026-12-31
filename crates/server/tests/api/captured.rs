@@ -1,4 +1,4 @@
-//! What the program logs while a test runs.
+//! What this program logs while a test runs, as text.
 
 use std::io::{self, Write};
 use std::sync::{Arc, LazyLock, Mutex, PoisonError};
@@ -17,24 +17,20 @@ static BESIDE: LazyLock<Dispatch> = LazyLock::new(|| Dispatch::new(tracing_subsc
 
 /// Everything the log wrote, shared with the writer the log is given.
 #[derive(Clone, Default)]
-pub struct Captured(Arc<Mutex<Vec<u8>>>);
+pub(crate) struct Captured(Arc<Mutex<Vec<u8>>>);
 
 impl Captured {
-    /// Starts the capture of what this thread logs, for as long as the guard lives.
-    pub fn listen(&self) -> DefaultGuard {
+    /// Starts the capture of what this thread logs, for as long as the guard lives. A line another
+    /// thread was reaching meanwhile may have asked no log; it asks again once the capture listens.
+    pub(crate) fn listen(&self) -> DefaultGuard {
         LazyLock::force(&BESIDE);
         let writer = self.clone();
-        logger(LevelFilter::TRACE, move || writer.clone()).set_default()
-    }
-
-    /// Asks every line again which logs there are. One that another thread was reaching while the
-    /// capture started may have asked no log.
-    pub fn begin(&self) {
+        let guard = logger(LevelFilter::TRACE, move || writer.clone()).set_default();
         tracing::callsite::rebuild_interest_cache();
+        guard
     }
 
-    /// What was logged so far.
-    pub fn text(&self) -> String {
+    pub(crate) fn text(&self) -> String {
         let bytes = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         String::from_utf8_lossy(&bytes).into_owned()
     }

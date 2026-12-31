@@ -20,12 +20,21 @@ fn asks(browser: &Browser) -> String {
 
 /// What the machine answers to `ask`.
 pub(super) fn answer(browser: &Browser, ask: &Value) -> Value {
+    answer_to(browser, &placed(browser, ask))
+}
+
+/// Has the machine asked: where its answer will be.
+pub(super) fn placed(browser: &Browser, ask: &Value) -> String {
     let path = asks(browser);
     let asked = browser.change(&path, ask).unwrap();
-    let path = format!("{path}/{}", asked["ask"]);
+    format!("{path}/{}", asked["ask"])
+}
+
+/// What the machine answers to the ask that was `placed`.
+pub(super) fn answer_to(browser: &Browser, placed: &str) -> Value {
     let mut answer = Value::Null;
     until("the machine answers", || {
-        answer = browser.read(&path).unwrap()["answer"].clone();
+        answer = browser.read(placed).unwrap()["answer"].clone();
         !answer.is_null()
     });
     answer
@@ -158,7 +167,10 @@ fn a_machine_shows_how_its_runs_work_and_changes_nothing_it_cannot_put_right() {
     );
     assert_eq!(told["programs"][0]["id"], "claude-code", "{told}");
     let pipelines = told["pipelines"].as_object().unwrap().keys();
-    assert_eq!(pipelines.collect::<Vec<_>>(), ["feature", "quick"]);
+    assert_eq!(
+        pipelines.collect::<Vec<_>>(),
+        ["feature", "plan-first", "quick"]
+    );
     for kept in ["alice", "deploy", "NPM_HOME", "20m", ".git"] {
         assert!(!told.to_string().contains(kept), "{kept}: {told}");
     }
@@ -334,7 +346,7 @@ fn a_profile_whose_variable_an_unfinished_run_holds_stays_and_the_run_is_named()
     let agent = &changed["stands"]["setup"]["profiles"]["careful"]["implementer"];
     assert_eq!(agent["has_variables"], true, "{changed}");
     let told = lab.server.request_log();
-    for part in ["LOG_LEVEL", "5417"] {
+    for part in ["LOG_LEVEL", "debug-5417"] {
         assert!(!told.iter().any(|request| request.contains(part)), "{part}");
     }
 }

@@ -1,4 +1,5 @@
 use super::*;
+use crate::runs::listen::bob_holds_billing;
 
 #[test]
 fn a_question_hold_can_be_recorded_and_lifted_when_item_holds_are_truncated() {
@@ -88,6 +89,63 @@ fn an_answer_is_recorded_before_lifting_the_hold() {
     assert_eq!(lab.calls("implement"), 1);
     succeeded(lab.yw(&["run", "answer", &key, "Use a zero rate."]));
     assert_eq!(lab.calls("implement"), 2);
+}
+
+/// The question leaves the board as it is answered, so nobody can answer it there any more.
+#[test]
+fn a_typed_answer_is_kept_when_what_follows_it_fails() {
+    let lab = lab(true);
+    let (item, key) = waiting(&lab, 85);
+    let detail = lab.item_json(&item);
+    let id = detail["item"]["id"].as_u64().unwrap();
+    let hold = detail["context"]["holds"][0]["id"].as_u64().unwrap();
+    lab.server
+        .refuse_response_once("DELETE", &format!("/v1/items/{id}/holds/{hold}"));
+    let cut_off = lab.yw(&["run", "answer", &key, "Use a zero rate."]);
+    assert!(!cut_off.status.success());
+    let goes_on = format!("yw run resume {key}");
+    assert!(
+        text(&cut_off.stderr).contains(&goes_on),
+        "{}",
+        text(&cut_off.stderr)
+    );
+    assert_eq!(lab.item_json(&item)["context"]["holds"], json!([]));
+    assert_eq!(lab.calls("implement"), 1);
+
+    let resumed = succeeded(lab.yw(&["run", "resume", &key]));
+    assert_eq!(lab.calls("implement"), 2, "{}", text(&resumed.stdout));
+    let prompt = fs::read_to_string(lab.bin.join("implement-prompt-2")).unwrap();
+    assert!(prompt.contains("Use a zero rate."), "{prompt}");
+}
+
+#[test]
+fn an_answered_run_waits_with_its_answer_while_somebody_else_holds_an_area_of_it() {
+    let lab = lab(true);
+    let item = lab.item(118, "Wait for a refund decision");
+    write(&lab.bin, "ask-implement", "");
+    let key = Lab::key(&succeeded(lab.yw(&["run", &item, "--area", "api:billing"])));
+    succeeded(lab.yw(&["release", &item]));
+    bob_holds_billing(&lab);
+    let goes_on = format!("yw run resume {key}");
+    let ends = format!("yw run stop {key}");
+    for tries in [
+        ["run", "answer", &key, "Use a zero rate."].as_slice(),
+        &["run", "resume", &key],
+    ] {
+        let refused = lab.yw(tries);
+        let said = text(&refused.stderr);
+        assert!(!refused.status.success(), "{said}");
+        for part in ["bob", "The answer is saved", &goes_on, &ends] {
+            assert!(said.contains(part), "{part}: {said}");
+        }
+        assert_eq!(lab.calls("implement"), 1);
+    }
+
+    // His claim goes stale.
+    lab.server.advance(time::Duration::days(1));
+    succeeded(lab.yw(&["run", "resume", &key]));
+    let prompt = fs::read_to_string(lab.bin.join("implement-prompt-2")).unwrap();
+    assert!(prompt.contains("Use a zero rate."), "{prompt}");
 }
 
 #[test]
@@ -403,7 +461,10 @@ fn an_answer_waits_while_a_related_claim_is_stale() {
     lab.server.advance(time::Duration::hours(2));
 
     let refused = wait_for_watcher(remote_watcher(&lab, &["run", "watch", &key]));
-    assert!(text(&refused.stderr).contains("The recorded claim"));
+    let why = text(&refused.stderr);
+    let id = lab.item_json(&related)["item"]["id"].clone();
+    let renew = format!("Renew it by yw claim {id}, then use yw run watch {key}.");
+    assert!(why.contains(&renew), "{why}");
     assert_eq!(lab.calls("implement"), 1);
 
     succeeded(lab.yw(&["claim", &related]));
@@ -481,11 +542,25 @@ fn remote_watch_refuses_a_replacement_claim_from_the_same_member() {
 
     let result = wait_for_watcher(remote_watcher(&lab, &["run", "watch", &key]));
     assert!(!result.status.success());
-    assert!(text(&result.stderr).contains("The recorded claim"));
+    let why = text(&result.stderr);
+    let id = replacement["item"]["id"].to_string();
+    for command in [
+        format!("yw run stop {key}"),
+        format!("yw release {id}"),
+        format!("yw run {id} --from {key}"),
+    ] {
+        assert!(why.contains(&command), "{command}: {why}");
+    }
     assert_eq!(
         (lab.calls("implement"), lab.calls("review"), lab.creates()),
         (1, 0, 0)
     );
+
+    // It left no commit to begin from.
+    succeeded(lab.yw(&["run", "stop", &key]));
+    succeeded(lab.yw(&["release", &id]));
+    succeeded(lab.yw(&["run", &id]));
+    assert_eq!(lab.calls("implement"), 2);
 }
 
 fn waiting_after_an_interrupted_reclaim(lab: &Lab, number: u32, applied: bool) -> (String, String) {
@@ -537,7 +612,41 @@ fn check_resumed_web_answer(number: u32, applied: bool) {
 }
 
 #[test]
-fn web_answer_still_refuses_a_replacement_claim_after_an_interrupted_reclaim() {
+fn a_resumed_run_claims_an_item_that_nobody_holds_any_more_and_goes_on_with_its_saved_answer() {
+    let lab = lab(true);
+    let (item, key) = waiting_after_an_interrupted_reclaim(&lab, 117, false);
+    let id = lab.item_json(&item)["item"]["id"].as_u64().unwrap();
+    let watched = || {
+        let watched = wait_for_watcher(remote_watcher(&lab, &["run", "watch", &key]));
+        let said = text(&watched.stderr);
+        assert!(!watched.status.success(), "{said}");
+        assert!(said.contains(&format!("yw run resume {key}")), "{said}");
+        assert!(!said.contains("yw run stop"), "{said}");
+    };
+    succeeded(lab.yw(&["release", &item]));
+    lab.server.advance(time::Duration::seconds(1));
+    watched();
+    // Its new claim is made, and the run does not hear of it.
+    lab.server
+        .refuse_response_once("POST", &format!("/v1/items/{id}/claim"));
+    let resume = || wait_for_watcher(remote_watcher(&lab, &["run", "resume", &key]));
+    let unheard = resume();
+    let said = text(&unheard.stderr);
+    assert!(!unheard.status.success(), "{said}");
+    assert!(said.contains("The answer is saved"), "{said}");
+    assert_eq!(lab.calls("implement"), 1);
+    watched();
+
+    let result = resume();
+    assert!(result.status.success(), "{}", text(&result.stderr));
+    assert_eq!(
+        (lab.calls("implement"), lab.calls("review"), lab.creates()),
+        (2, 1, 1)
+    );
+}
+
+#[test]
+fn a_saved_answer_does_not_take_over_a_claim_that_replaced_the_runs_own() {
     let lab = lab(true);
     let (item, key) = waiting_after_an_interrupted_reclaim(&lab, 116, false);
     let original = lab.item_json(&item)["claim"]["claimed_at"].clone();
@@ -546,10 +655,13 @@ fn web_answer_still_refuses_a_replacement_claim_after_an_interrupted_reclaim() {
     succeeded(lab.yw(&["claim", &item]));
     let replacement = lab.item_json(&item);
     assert_ne!(replacement["claim"]["claimed_at"], original);
-    let result = wait_for_watcher(remote_watcher(&lab, &["run", "watch", &key]));
-    assert!(!result.status.success());
-    assert!(text(&result.stderr).contains("The recorded claim"));
-    assert_eq!(lab.item_json(&item)["claim"], replacement["claim"]);
+    for goes_on in ["watch", "resume"] {
+        let result = wait_for_watcher(remote_watcher(&lab, &["run", goes_on, &key]));
+        let said = text(&result.stderr);
+        assert!(!result.status.success(), "{goes_on}: {said}");
+        assert!(said.contains("a newer one"), "{goes_on}: {said}");
+        assert_eq!(lab.item_json(&item)["claim"], replacement["claim"]);
+    }
     assert_eq!(
         (lab.calls("implement"), lab.calls("review"), lab.creates()),
         (1, 0, 0)

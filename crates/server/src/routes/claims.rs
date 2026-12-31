@@ -1,5 +1,6 @@
-//! `POST /v1/items/{id}/claim`, `/claim/narrow`, `/takeover`, `/release` and `/done`: taking,
-//! narrowing, taking over and ending a claim on a work item.
+//! `POST /v1/items/{id}/claim`, `/claim/narrow`, `/claim/take-on`, `/claim/pass-back`, `/takeover`,
+//! `/release` and `/done`: taking, narrowing, passing to a run and back, taking over and ending a
+//! claim on a work item.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -11,21 +12,24 @@ use axum::response::Response;
 use serde::de::IgnoredAny;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use time::OffsetDateTime;
 
 use yw_app::named::{EndedClaim, NamedClaim};
 use yw_app::use_cases::{
-    Announced, ClaimItemInput, CompleteInput, NarrowClaimInput, PendingNote, SimilarClosed,
-    TakeOverInput, WideInput, WideNote,
+    Announced, ClaimItemInput, CompleteInput, NarrowClaimInput, PassBackInput, PassedClaim,
+    PendingNote, SimilarClosed, TakeOnInput, TakeOverInput, WideInput, WideNote,
 };
 use yw_domain::area::QualifiedArea;
-use yw_domain::claim::ClaimOutcome;
+use yw_domain::claim::{ClaimOutcome, TakeOn};
 use yw_domain::grant::GrantDecision;
 use yw_domain::handle::Handle;
 use yw_domain::handover::ClaimKind;
-use yw_domain::ids::{ItemId, MessageId, ThreadId};
+use yw_domain::ids::{ItemId, MessageId, SessionId, ThreadId};
 use yw_domain::item::Evidence;
 use yw_domain::message::Body;
 use yw_domain::radar::BranchName;
+use yw_domain::review::PrRef;
+use yw_domain::run::RunKey;
 use yw_domain::wide::WideReason;
 
 use crate::auth::Authed;
@@ -508,9 +512,9 @@ pub async fn release(
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct OwnedReleaseBody {
-    session_id: yw_domain::ids::SessionId,
+    session_id: SessionId,
     #[serde(default, with = "time::serde::rfc3339::option")]
-    claimed_at: Option<time::OffsetDateTime>,
+    claimed_at: Option<OffsetDateTime>,
 }
 
 /// Releases a working claim only if its ownership still matches.
@@ -539,6 +543,99 @@ pub async fn release_owned(
         }
     };
     Ok(answer_ended(ended))
+}
+
+/// The body of `POST /v1/items/{id}/claim/take-on`: the run and the claim as its member saw it.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TakeOnBody {
+    session_id: SessionId,
+    run: RunKey,
+    in_pool: bool,
+    #[serde(with = "time::serde::rfc3339")]
+    claimed_at: OffsetDateTime,
+    #[serde(with = "time::serde::rfc3339")]
+    renewed_at: OffsetDateTime,
+    pr: PrRef,
+}
+
+/// Passes the caller's claim, in review, to a run of theirs that goes on in its pull request.
+/// Sending it again changes nothing.
+///
+/// # Errors
+/// `forbidden` for an integration; `not_holder` (`403`, naming the holder); `not_found`; and with
+/// `409`: `no_claim`, `run_session_mismatch`, `run_worktree_required`, `run_claim_conflict` when a
+/// run owns the claim, `pr_not_recorded`, `run_claim_changed` when it was renewed or made anew
+/// since, `run_at_work` when another run of the caller works on the item or in that pull request,
+/// `run_waits_there` when one waits with the pull request.
+pub async fn take_on(
+    State(state): State<AppState>,
+    Authed(actor): Authed,
+    path: Result<Path<String>, PathRejection>,
+    body: Result<Json<TakeOnBody>, JsonRejection>,
+) -> Result<Response, ApiError> {
+    actor.require_person()?;
+    let Json(body) = body?;
+    let input = TakeOnInput {
+        item: path_item(path)?,
+        run: body.run,
+        session: body.session_id,
+        in_pool: body.in_pool,
+        seen: TakeOn {
+            claimed_at: body.claimed_at,
+            renewed_at: body.renewed_at,
+            pull: body.pr,
+        },
+    };
+    let passed = state.app.claim_passing.take_on(&actor, input).await?;
+    Ok(answer_passed(passed))
+}
+
+/// The body of `POST /v1/items/{id}/claim/pass-back`: the run and when the claim it took on began.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PassBackBody {
+    run: RunKey,
+    #[serde(with = "time::serde::rfc3339")]
+    claimed_at: OffsetDateTime,
+}
+
+/// Gives the claim a run took on back to the caller. A claim that run owns no more stays as it is.
+///
+/// # Errors
+/// `forbidden` for an integration; `not_holder` (`403`, naming the holder); `no_claim` (`409`) when
+/// that claim is no longer held; `not_found`.
+pub async fn pass_back(
+    State(state): State<AppState>,
+    Authed(actor): Authed,
+    path: Result<Path<String>, PathRejection>,
+    body: Result<Json<PassBackBody>, JsonRejection>,
+) -> Result<Response, ApiError> {
+    actor.require_person()?;
+    let Json(body) = body?;
+    let input = PassBackInput {
+        item: path_item(path)?,
+        run: body.run,
+        claimed_at: body.claimed_at,
+    };
+    let passed = state.app.claim_passing.pass_back(&actor, input).await?;
+    Ok(answer_passed(passed))
+}
+
+#[derive(Serialize)]
+struct PassedAnswer {
+    /// The claim as it stands now.
+    claim: ClaimView,
+    /// The item it is on.
+    item: ItemNameView,
+}
+
+fn answer_passed(passed: PassedClaim) -> Response {
+    let answer = PassedAnswer {
+        claim: ClaimView::of(passed.claim),
+        item: ItemNameView::of(passed.item),
+    };
+    reply(StatusCode::OK, &answer)
 }
 
 /// The body of `POST /v1/items/{id}/done`, which may be left out. `session_id`, which callers

@@ -9,8 +9,9 @@
  * a slot taken shows as held in the rail; an overlap reported shows as a card on Now; a feature
  * claim's wait for an area debt work holds shows on the claim, and goes once the area is handed over;
  * a reply in an existing conversation raises the rail's Inbox count on Claims; a branch a heartbeat
- * records replaces the claim's branch on an open Claims page; and a page drawn for one member takes
- * nothing in for another who signed in since.
+ * records replaces the claim's branch on an open Claims page; a page drawn for one member takes
+ * nothing in for another who signed in since; and the notice of a project that is to be deleted comes
+ * and goes on the board, whose own script draws the rest of it.
  */
 
 import { ageClaim } from './claim-age.js';
@@ -21,6 +22,7 @@ import {
   claimItem,
   heartbeatOn,
   importItems,
+  keepProject,
   narrowClaim,
   openSession,
   postMessage,
@@ -29,6 +31,7 @@ import {
   takeSlot,
   widgetsSettings,
 } from './yw-api.js';
+import { deleteProject } from './delete-project.js';
 import { expect, test } from './fixtures.js';
 import { expectKept, expectReplaced, expectSameDocument, markDocument, markElement } from './same-document.js';
 import { signIn } from './sign-in.js';
@@ -111,6 +114,28 @@ test('a page drawn for one member says that its session ended once another signe
   await expect(page.getByRole('alert').filter({ hasText: 'Your session ended.' })).toBeVisible();
   await expect(page.getByText('Signed in as bob')).toBeAttached();
   await expect(list(page)).not.toContainText('Round the invoice totals');
+});
+
+test('the notice of a project that is to be deleted comes and goes on the open board', async ({ page, browser, yw }) => {
+  await signIn(page, yw.url, yw.memberToken);
+  await page.goto(`${yw.url}/ui/kanban`);
+  const notice = page.getByRole('note').filter({ hasText: 'alice asked to delete this project' });
+  await expect(page.getByRole('button', { name: 'New item' }).first()).toBeVisible();
+  await expect(notice).toHaveCount(0);
+  await markDocument(page);
+
+  const elsewhere = await browser.newContext();
+  const admins = await elsewhere.newPage();
+  await signIn(admins, yw.url, yw.adminToken);
+  await deleteProject(admins, 'widgets');
+  await expect(notice).toBeVisible();
+  await expect(page.getByRole('button', { name: 'New item' })).toHaveCount(0);
+
+  await keepProject(yw.url, yw.adminToken);
+  await expect(notice).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'New item' }).first()).toBeVisible();
+  await expectSameDocument(page);
+  await elsewhere.close();
 });
 
 test('a half-typed take-over reason survives an event while the list follows, and the inspector catches up once the form is left', async ({

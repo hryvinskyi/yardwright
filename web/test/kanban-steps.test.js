@@ -2,16 +2,22 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { parseSteps } from '../src/kanban-steps.js';
+import { NO_WISH } from '../src/kanban-wishes.js';
 
 const page = (/** @type {object} */ body) => ({
   steps: [{ seq: 1, at: '2026-03-01T10:00:00.123456789Z', agent: null, ...body }],
   more: false,
-  helpers: [{ helper: 'h-1', role: 'Explore', title: 'Find it', end: null }],
+  helpers: [{ helper: 'h-1', role: 'Explore', title: 'Find it', end: null, left: true }, { helper: 'h-2', role: 'Explore', title: 'Read it', end: 'done' }],
   ended: false,
   full: false,
   removed: false,
   words: null,
   changed: null,
+});
+
+test('a helper whose agent went on in another session before it told how it ended is left', () => {
+  const { helpers } = parseSteps(page({ kind: 'lost' }));
+  assert.deepEqual(helpers.map(({ helper, end, left }) => [helper, end, left]), [['h-1', null, true], ['h-2', 'done', false]]);
 });
 
 test('a step says when it was written down, and a text what is missing from it', () => {
@@ -39,9 +45,9 @@ test('what a reviewer said comes with the decision, each finding at its line, an
   };
   const found = { path: 'src/round.rs', line: 12, text: { start: 'It rounds', left_out: 9, end: 'twice.' } };
   assert.deepEqual(said({ decision: 'revise', findings: [found], left_out: 2 }), {
-    decision: 'revise', findings: [{ path: 'src/round.rs', line: 12, text: { start: 'It rounds', leftOut: 9, end: 'twice.' } }], leftOut: 2,
+    decision: 'revise', findings: [{ path: 'src/round.rs', line: 12, text: { start: 'It rounds', leftOut: 9, end: 'twice.' } }], leftOut: 2, onRequest: null,
   });
-  assert.deepEqual(said({ decision: 'approve', findings: [] }), { decision: 'approve', findings: [], leftOut: 0 });
+  assert.deepEqual(said({ decision: 'approve', findings: [] }), { decision: 'approve', findings: [], leftOut: 0, onRequest: null });
 });
 
 const CART = { key: 'p-1', name: 'cart.png', kind: 'png', size: 2048 };
@@ -51,7 +57,7 @@ test('what waits to be heard comes with the steps, and says whether it can still
   const words = { key: 'w-1', text: 'Keep it', said_at: '2026-03-01T10:00:00Z', taken: true };
   const waiting = parseSteps({ ...page({ kind: 'lost' }), words }).words;
   assert.deepEqual(waiting, {
-    key: 'w-1', text: 'Keep it', saidAt: new Date('2026-03-01T10:00:00Z'), taken: true, pictures: [], picturesNotTaken: false,
+    key: 'w-1', text: 'Keep it', saidAt: new Date('2026-03-01T10:00:00Z'), taken: true, pictures: [], wish: NO_WISH, forReviewer: null, back: null, picturesNotTaken: false,
   });
 });
 
@@ -60,10 +66,23 @@ test('words to an agent come with their pictures, while they wait and once it he
   const { words: waiting, steps } = parseSteps({ ...page({ kind: 'told', text: { start: 'Like this' }, pictures: [CART] }), words });
   const pictures = [{ key: 'p-1', name: 'cart.png', size: 2048 }];
   assert.deepEqual([waiting?.pictures, waiting?.picturesNotTaken], [pictures, true]);
-  assert.deepEqual(steps[0]?.body, { kind: 'told', text: { start: 'Like this', leftOut: 0, end: '' }, pictures });
+  assert.deepEqual(steps[0]?.body, { kind: 'told', text: { start: 'Like this', leftOut: 0, end: '' }, pictures, wish: NO_WISH, forReviewer: null, back: null });
   assert.deepEqual(parseSteps(page({ kind: 'told', text: { start: 'Keep it' } })).steps[0]?.body, {
-    kind: 'told', text: { start: 'Keep it', leftOut: 0, end: '' }, pictures: [],
+    kind: 'told', text: { start: 'Keep it', leftOut: 0, end: '' }, pictures: [], wish: NO_WISH, forReviewer: null, back: null,
   });
+});
+
+test('words to an agent come with what was asked for with them, while they wait and once it heard them', () => {
+  /** @param {unknown} wish */
+  const read = (wish) => {
+    const words = { key: 'w-1', text: 'Go on', said_at: '2026-03-01T10:00:00Z', taken: false, wish };
+    const { words: waiting, steps: [step] } = parseSteps({ ...page({ kind: 'told', text: { start: 'Go on' }, wish }), words });
+    assert.deepEqual(step?.body.kind === 'told' && step.body.wish, waiting?.wish);
+    return waiting?.wish;
+  };
+  assert.deepEqual(read({ new_session: true }), { newSession: true, agents: null });
+  assert.deepEqual(read({ agents: { profile: 'fast' } }), { newSession: false, agents: { profile: 'fast' } });
+  assert.deepEqual(read({ agents: { profile: null } }), { newSession: false, agents: { profile: null } }, 'the usual agents are asked for too');
 });
 
 test('a step of another shape is refused with the place it broke at', () => {

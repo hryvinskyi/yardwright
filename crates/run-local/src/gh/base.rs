@@ -20,20 +20,21 @@ impl GhForge {
     /// # Errors
     /// A forge error when either commit cannot be read.
     pub fn newer_base(&self, target: &PublicationTarget) -> Result<Option<CommitSha>, ForgeError> {
-        let base = self.base_head(target)?;
+        let base = self.base_head(target)?.ok_or_else(|| self.no_access(404))?;
         let held = self.contains(&target.repository, &base, target.head.as_str())?;
         Ok((!held).then_some(base))
     }
 
-    /// The commit the branch `target.base` is at. Its name alone can also be a tag's.
-    fn base_head(&self, target: &PublicationTarget) -> Result<CommitSha, ForgeError> {
+    /// The commit the branch `target.base` is at; none where there is no such branch any more. Its name alone
+    /// can also be a tag's.
+    fn base_head(&self, target: &PublicationTarget) -> Result<Option<CommitSha>, ForgeError> {
         #[derive(Deserialize)]
         struct Reference {
             object: Object,
         }
         let endpoint = format!("repos/{}/git/ref/heads/{}", target.repository, target.base);
-        let (base, _): (Reference, _) = self.get(self.budget(), &endpoint)?;
-        Ok(base.object.sha)
+        let base: Option<(Reference, _)> = self.get_known(self.budget(), &endpoint)?;
+        Ok(base.map(|(base, _)| base.object.sha))
     }
 
     /// Asks GitHub to merge the base into the pull request's branch while that is at the published
@@ -63,8 +64,9 @@ impl GhForge {
     }
 
     /// The commit of the base that `head` brings into the published one, when `head` is a merge of
-    /// the two that GitHub made and signed. GitHub signs what a person types into its editor the
-    /// same way, so this says nothing of what the merge holds: `Trees::is_plain_merge` does.
+    /// the two that GitHub made and signed, and the base is still there. GitHub signs what a person
+    /// types into its editor the same way, so this says nothing of what the merge holds:
+    /// `Trees::is_plain_merge` does.
     ///
     /// # Errors
     /// A forge error when the commit cannot be read.
@@ -95,12 +97,13 @@ impl GhForge {
         let [own, brought] = commit.parents.as_slice() else {
             return Ok(None);
         };
-        let of_the_two = own.sha == target.head
-            && self.contains(
-                &target.repository,
-                &brought.sha,
-                self.base_head(target)?.as_str(),
-            )?;
-        Ok(of_the_two.then(|| brought.sha.clone()))
+        if own.sha != target.head {
+            return Ok(None);
+        }
+        let Some(base) = self.base_head(target)? else {
+            return Ok(None);
+        };
+        let is_of_it = self.contains(&target.repository, &brought.sha, base.as_str())?;
+        Ok(is_of_it.then(|| brought.sha.clone()))
     }
 }

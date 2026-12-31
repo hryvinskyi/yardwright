@@ -10,10 +10,10 @@ use time::OffsetDateTime;
 
 use yw_run::output::{OutputEnd, OutputNumber, OutputStage, OutputStream};
 use yw_run::step::StepLine;
+use yw_supervise::Ended;
 
 use super::{Began, EndedOutput, LIST, Line, add, private_list, programs};
 use crate::launch::private_record;
-use crate::supervise::Ended;
 
 /// Where one piece of a run's work keeps what its programs read and print.
 #[derive(Debug)]

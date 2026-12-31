@@ -210,7 +210,7 @@ impl Desk {
     fn session(&self, state: &StateDir, caller: Option<&str>) -> Option<SessionId> {
         if Binding::requested(&self.env) {
             let binding = Binding::find(&self.env, &self.directory).ok()?;
-            return binding?.session;
+            return binding?.session.map(|run| run.id);
         }
         state.session(&label_on(&host_name().ok()?, caller.unwrap_or(AGENT))?)
     }

@@ -4,7 +4,7 @@
 
 use serde::Serialize;
 
-pub use crate::client::{Followed, PackedPack};
+pub use crate::client::{Followed, ItemsTable, PackedPack};
 
 mod claims;
 mod code;
@@ -15,6 +15,7 @@ mod feedback;
 mod files;
 mod grants;
 mod history;
+mod invitations;
 mod item_changes;
 mod item_context;
 mod items;
@@ -24,10 +25,12 @@ mod news;
 mod notes;
 mod notify;
 mod project;
+mod proposals;
 mod run_orders;
 mod run_words;
 mod runs;
 mod sessions;
+mod sign_in_tickets;
 mod slots;
 mod status;
 mod threads;
@@ -37,9 +40,9 @@ mod worktrees;
 pub use claims::{
     Announcement, BranchSource, Claim, ClaimKind, ClaimOutcome, ClaimRequest, Claimed,
     DropPrRequest, Ended, EvidenceGiven, EvidenceRequest, Finished, HandedOver, HeldItem, Hold,
-    InsideWide, NarrowRequest, Narrowed, OwnedClaim, PendingArea, PendingNote, ReviewInfo,
-    ReviewRequest, Reviewed, TakeOverRequest, TakenOver, WideArea, WideAreaState, WideClaim,
-    WideRequest, WideScope, WorkState,
+    InsideWide, NarrowRequest, Narrowed, OwnedClaim, PassBackRequest, PassedClaim, PendingArea,
+    PendingNote, ReviewInfo, ReviewRequest, Reviewed, TakeOnRequest, TakeOverRequest, TakenOver,
+    WideArea, WideAreaState, WideClaim, WideRequest, WideScope, WorkState,
 };
 pub use code::{
     BeforeBranch, BranchGround, BranchImpact, CodeCatalogue, CodeMove, CodePublication,
@@ -60,6 +63,10 @@ pub use grants::{
     decided_by,
 };
 pub use history::{HistoryEvent, NewerEvent};
+pub use invitations::{
+    Invitation, InvitationMail, InvitationState, InvitationWithdrawn, Invitations, Invited,
+    NewInvitation, NotMailed,
+};
 pub use item_changes::{
     Dropped, EditRequest, Edited, EditedFields, History, HoldRecorded, HoldRequest, HoldUntil,
     Lifted, LinkRequest, Linked, MadeNote, MoveRequest, Moved, NoteRequest, Noted, QaRecorded,
@@ -76,13 +83,24 @@ pub use items::{
     SimilarAnswerRequest, SimilarClosed,
 };
 pub use labels::{LabelDeleted, Labels, ProjectLabel, SaveLabelRequest};
-pub use members::{Enrolled, LeftSlots, Member, MemberRemoved, NewMember, TokenInfo, TokenRevoked};
+pub use members::{
+    ChangeRole, Enrolled, LeftSlots, Member, MemberRemoved, NewMember, RoleChanged, TokenInfo,
+    TokenRevoked,
+};
 pub use news::{Following, News, NewsEntry};
 pub use notes::{ChangeNoteRequest, ChangedNote, ItemReaction, NoteRemoved, Reacted};
 pub use notify::{
     ConfirmAnswer, ConfirmChannel, NotifyChannel, NotifyChannels, SetChannel, SetChannelAnswer,
 };
-pub use project::{Me, ProjectRef, RepoRef, SettingsApplied, Versions};
+pub use project::{
+    ChangeLook, KeptProject, Look, MadeProject, Me, NewProject, ProjectClosed, ProjectRef, RepoRef,
+    SettingsApplied, Versions,
+};
+pub use proposals::{
+    CandidateProposal, CandidateProposals, DecidedProposal, DoneBy, FactRecorded, LeadRequest,
+    ListedProposal, LiveVersion, Overtaken, ProposalStage, PublicationLeader, RecordFactRequest,
+    ShownProposal,
+};
 pub use run_orders::{
     EndRunOrder, GivenRunAsk, GivenRunOrder, GivenSetupAsk, ListenRequest, RunOrderWork,
     RunOrdersGiven, TakeRunOrder,
@@ -93,6 +111,7 @@ pub use runs::{
     RunReviewIdentity, RunReviewRequest, RunSettled, RunSettlementRequest, RunStepsTaken,
 };
 pub use sessions::{Heartbeat, RegisterSession, Session};
+pub use sign_in_tickets::SignInTicket;
 pub use slots::{
     ForceReleaseSlotRequest, HoldMode, PendingOffer, ReleaseSlotRequest, Slot, SlotAnswer,
     SlotForced, SlotHold, SlotOffer, SlotReleased, SlotTakenOver, SlotWaiter, Slots, TakeOutcome,

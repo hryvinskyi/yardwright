@@ -4,13 +4,13 @@ use super::runs::{key, over, save};
 use super::*;
 
 use yw_domain::run::listing::{NamedItem, RunBrief, RunLine};
-use yw_domain::run::marks::{RunMarks, RunName, RunNote};
+use yw_domain::run::marks::{RunMarks, RunName, RunNote, SessionNames};
 use yw_domain::run::turn::{RunStands, RunTurn};
 use yw_domain::run::{KeptRun, RunKey};
 
 contract!(
     what_a_member_keeps_of_a_run_is_replaced_whole_and_outlives_the_reports_of_the_run,
-    a_members_notes_go_and_nothing_else_of_what_is_kept,
+    a_members_notes_and_the_names_of_their_sessions_go_and_nothing_else_of_what_is_kept,
     marks_of_a_run_the_project_does_not_have_fail_the_commit,
     the_runs_of_a_member_or_of_everybody_are_listed_with_what_is_kept_of_them_but_the_notes,
     the_items_of_listed_runs_are_named_in_the_order_of_the_run,
@@ -70,21 +70,34 @@ async fn what_a_member_keeps_of_a_run_is_replaced_whole_and_outlives_the_reports
     assert_eq!(kept_of(&store, A, &["r-1"]).await, bare);
 }
 
-async fn a_members_notes_go_and_nothing_else_of_what_is_kept(store: Arc<dyn Store>) {
+async fn a_members_notes_and_the_names_of_their_sessions_go_and_nothing_else_of_what_is_kept(
+    store: Arc<dyn Store>,
+) {
     seed(&store).await;
     save(&store, A, &over("r-1", &[FIRST], 10)).await;
     save(&store, A, &of_bob(over("r-2", &[FIRST], 10))).await;
+    save(&store, A, &over("r-3", &[FIRST], 10)).await;
     mark(&store, "r-1", &marks("Alice's")).await;
     mark(&store, "r-2", &marks("Bob's")).await;
+    let no_note = RunMarks {
+        note: None,
+        ..marks("Alice's without a note")
+    };
+    mark(&store, "r-3", &no_note).await;
     let mut tx = store.begin().await.unwrap();
     tx.delete_run_notes_of(A, ALICE).await.unwrap();
     tx.commit().await.unwrap();
-    let without = RunMarks {
+    let without = |name| RunMarks {
         note: None,
-        ..marks("Alice's")
+        session_names: SessionNames::default(),
+        ..marks(name)
     };
-    let left = BTreeMap::from([(key("r-1"), without), (key("r-2"), marks("Bob's"))]);
-    assert_eq!(kept_of(&store, A, &["r-1", "r-2"]).await, left);
+    let left = BTreeMap::from([
+        (key("r-1"), without("Alice's")),
+        (key("r-2"), marks("Bob's")),
+        (key("r-3"), without("Alice's without a note")),
+    ]);
+    assert_eq!(kept_of(&store, A, &["r-1", "r-2", "r-3"]).await, left);
 }
 
 async fn marks_of_a_run_the_project_does_not_have_fail_the_commit(store: Arc<dyn Store>) {
@@ -117,6 +130,7 @@ async fn the_runs_of_a_member_or_of_everybody_are_listed_with_what_is_kept_of_th
         },
         started_at: run.started_at,
         reported_at: run.reported_at,
+        machine: run.report.machine.clone(),
         marks,
         items: Vec::new(),
     };

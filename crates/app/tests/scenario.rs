@@ -462,6 +462,7 @@ mod scenario {
             team.event_names().await,
             [
                 "settings_changed",
+                "member_joined",
                 "item_created",
                 "item_created",
                 "claimed",

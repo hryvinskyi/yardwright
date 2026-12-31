@@ -6,13 +6,10 @@ use std::collections::BTreeSet;
 use yw_client::git_dirs::GitDirs;
 use yw_domain::run::agents::{AgentProgramName, AgentWord};
 use yw_domain::run::setup::ReportedModel;
-use yw_domain::run::tools::HeldByRun;
 use yw_run::RunKey;
-use yw_run_local::Stage;
 
-use super::super::super::journal::record::{Policy, Record};
-use super::super::super::setup::{AtWork, OpenRuns};
-use super::super::super::work::is_reviewed;
+use super::super::super::journal::record::Record;
+use super::super::super::setup::{AtWork, OpenRuns, held, is_of};
 use super::super::decide::{Here, Standing};
 use super::super::runs::{Runs, standing, written};
 
@@ -104,66 +101,23 @@ impl ProjectRuns {
         let mut found = OpenRuns::default();
         for (run, record) in self.open(dirs) {
             let is_driven = self.is_driven(&run);
-            if is_driven && !record.knows_copy_and_clean_up {
-                found.led_by_an_older_yw.insert(run.clone());
-            }
-            if is_driven && !record.knows_environment_and_tool_servers {
-                found.agents.led_by_an_older_yw.insert(run.clone());
-            }
-            if let Some(held) = held(&record) {
-                found.agents.holding.insert(run.clone(), held);
-            }
-            let settings = record.policy.map(|policy| policy.settings);
-            found.began_with.insert(run, settings);
+            found.add(run, record, is_driven);
         }
         found
     }
 }
 
-/// Whether a run works for the repository of `dirs`.
-fn is_of(record: &Record, dirs: &GitDirs) -> bool {
-    let here = GitDirs::at(&record.checkout);
-    here.is_some_and(|here| here.same_repository(dirs))
-}
-
-/// The models that the programs of a run reported, the latest first; none where nothing written of it says
-/// which programs it works with.
+/// The models that programs reported in a run, the latest first. A stage that names no program tells none: a
+/// run can be handed over, so the programs it works with now say nothing of its earlier stages.
 fn reported_in(record: &Record) -> Vec<ReportedModel> {
-    let Some(policy) = &record.policy else {
-        return Vec::new();
-    };
     let stages = record.stages.iter().rev();
     let models = stages.filter_map(|stage| {
-        let program = program_at(stage.stage, policy)?;
         Some(ReportedModel {
-            program: AgentProgramName::parse(program).ok()?,
+            program: AgentProgramName::parse(stage.program.as_deref()?).ok()?,
             model: AgentWord::parse(stage.reported_model.as_deref()?).ok()?,
         })
     });
     models.collect()
-}
-
-/// The program whose agent works at `stage`; `None` where none does.
-fn program_at(stage: Stage, policy: &Policy) -> Option<&str> {
-    match stage {
-        Stage::Implementing => Some(&policy.implementer),
-        Stage::Reviewing => Some(&policy.reviewer),
-        Stage::Workspace
-        | Stage::Preparing
-        | Stage::Checking
-        | Stage::Rechecking
-        | Stage::BeforePush
-        | Stage::Publishing
-        | Stage::Ci
-        | Stage::Rescuing
-        | Stage::Cleanup => None,
-    }
-}
-
-/// What the agents of a run began with; `None` where nothing written of it says that.
-fn held(record: &Record) -> Option<HeldByRun> {
-    let policy = record.policy.as_ref()?;
-    Some(policy.settings.held(is_reviewed(record)))
 }
 
 #[cfg(test)]

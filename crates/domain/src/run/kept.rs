@@ -4,9 +4,11 @@
 use time::{Duration, OffsetDateTime};
 
 use super::changes::ChangedSoFar;
+use super::start_point::{BeganFrom, PullWay};
 use super::{KeptSteps, RunKey, RunReport, RunState};
 use crate::claim::{Claim, ClaimInstance};
 use crate::ids::MemberId;
+use crate::review::PrRef;
 
 /// A run as the server keeps it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -76,9 +78,27 @@ impl KeptRun {
         self.turned_seq != before.map_or(0, |kept| kept.turned_seq)
     }
 
+    /// Whether its latest report tells the member who runs it something of its sessions that what was
+    /// kept `before` that came does not.
+    pub fn tells_of_sessions_since(&self, before: Option<&Self>) -> bool {
+        let told = before.and_then(|kept| kept.report.sessions.as_ref());
+        match (told, &self.report.sessions) {
+            (Some(before), Some(now)) => now.are_news_after(before),
+            (None, None) => false,
+            (Some(_), None) | (None, Some(_)) => true,
+        }
+    }
+
+    /// Whether its latest report tells the member who runs it something else of how its pull request went
+    /// apart from it than what was kept `before` that came.
+    pub fn tells_of_drift_since(&self, before: Option<&Self>) -> bool {
+        let told = before.and_then(|kept| kept.report.drift.as_ref());
+        told != self.report.drift.as_ref()
+    }
+
     /// The run as `viewer` may read it: why it stopped, which machine it works on, what it took, its
-    /// sessions, how far its steps go, since when it waits and a story that is not shared are for the
-    /// member who runs it alone.
+    /// sessions, what it was started with, how its pull request went apart from it, how far its steps go,
+    /// since when it waits and a story that is not shared are for the member who runs it alone.
     #[must_use]
     pub fn as_read_by(mut self, viewer: MemberId) -> Self {
         if viewer != self.member {
@@ -86,6 +106,8 @@ impl KeptRun {
             self.report.machine = None;
             self.report.spending = None;
             self.report.sessions = None;
+            self.report.began = None;
+            self.report.drift = None;
             self.report.story = self.report.shared_story().cloned();
             self.steps = KeptSteps::default();
             self.turned_seq = 0;
@@ -118,6 +140,25 @@ impl KeptRun {
             | RunState::Answered
             | RunState::Failed
             | RunState::Stopped => false,
+        }
+    }
+
+    /// The pull request the run works in: the one that shows its work, or, before it published any, the
+    /// one it went on in. `None` for a run that has none yet.
+    pub fn pull(&self) -> Option<&PrRef> {
+        if let Some(story) = &self.report.story {
+            return Some(&story.pull);
+        }
+        match self.report.began.as_ref()?.from.as_ref()? {
+            BeganFrom::Pull {
+                pr,
+                way: PullWay::GoOn,
+            } => Some(pr),
+            BeganFrom::Pull {
+                way: PullWay::Beside,
+                ..
+            }
+            | BeganFrom::Run(_) => None,
         }
     }
 }
