@@ -15,8 +15,24 @@ import { tr } from './translate.js';
 /** @typedef {import('./kanban-control.js').Machine} Machine */
 /** @typedef {import('./kanban-control.js').Order} Order */
 
-/** How long a machine that said it ends has to tell the server that it left, in milliseconds. */
+/** How long after a machine said that it ends, and after each look, it is looked whether it left, in milliseconds. */
 const LEAVES_MS = 1000;
+
+/**
+ * How often that is looked for. One that left without a word counts as listening for 45 seconds more, so a machine
+ * that is still there after the last look has come back.
+ */
+const LOOKS = 50;
+
+/** What is asked of a run and only a machine that knows of other places to begin from does. @type {readonly Order['kind'][]} */
+const NEED_BEGINS_FROM = ['publish', 'retarget', 'go_on_from'];
+
+/**
+ * Whether a checkout carries out what was asked of another one on its machine. A start waits for the one chosen.
+ * @param {Machine} machine
+ * @param {Order['kind']} kind
+ */
+const takesOver = ({ beginsFrom }, kind) => kind !== 'start' && (beginsFrom || !NEED_BEGINS_FROM.includes(kind));
 
 /**
  * What a card is at: how many runs are at work on the machine, `null` while or where that is not known; whether
@@ -72,14 +88,10 @@ export function endDesk({ gateway, known, look, timer, onChange, onSignedOut }) 
   /** The other checkouts of the same machine that listen. @param {Machine} machine */
   const beside = ({ id, listener }) => known().machines.filter((other) => other.id === id && other.listener !== listener);
 
-  /**
-   * What waits for this checkout and for no other: a request about a run goes to the next one that listens on its
-   * machine, and a start waits for the one that was chosen.
-   * @param {Machine} machine
-   */
+  /** What waits for this checkout, and for no other that would take it over. @param {Machine} machine */
   const waiting = (machine) => {
-    const isAlone = beside(machine).length === 0;
-    return known().orders.filter(({ listener, standing, kind }) => listener === machine.listener && standing === 'waiting' && (isAlone || kind === 'start'));
+    const others = beside(machine);
+    return known().orders.filter(({ listener, standing, kind }) => listener === machine.listener && standing === 'waiting' && !others.some((other) => takesOver(other, kind)));
   };
 
   /** What the items of the requests that wait are called. @param {Machine} machine @param {AbortSignal} signal */
@@ -91,32 +103,47 @@ export function endDesk({ gateway, known, look, timer, onChange, onSignedOut }) 
       : [])));
   };
 
+  /** Whether a checkout listens, as far as is known. @param {string} listener */
+  const isThere = (listener) => known().machines.some((machine) => machine.listener === listener);
+
+  /** Opens the window of a machine, unless it is open. @param {Machine} machine */
+  const open = async (machine) => {
+    const { listener } = machine;
+    if (opened.has(listener)) {
+      return;
+    }
+    const asking = new AbortController();
+    ended.delete(listener);
+    opened.set(listener, { machine, card: { atWork: null, items: new Map(), isAsked: asked.has(listener), unheard: null, kept: null }, asking });
+    onChange();
+    const [atWork, items] = await Promise.all([countAtWork(machine, asking.signal), nameItems(machine, asking.signal)]);
+    if (!asking.signal.aborted) {
+      set(listener, { atWork, items });
+    }
+  };
+
+  /** Waits until a machine that said it ends has left. @param {string} listener @param {AbortSignal} signal */
+  const left = async (listener, signal) => {
+    for (let looks = 0; looks < LOOKS && !signal.aborted && (looks === 0 || isThere(listener)); looks += 1) {
+      await pause(timer, LEAVES_MS, signal);
+      if (!signal.aborted) {
+        await look();
+      }
+    }
+  };
+
   return {
     /** What is open, in the order it was opened. @returns {readonly { machine: Machine, card: Card }[]} */
     opened: () => [...opened.values()],
 
     /** The machines that said they end, each with whether it listens again. */
-    ended: () => [...ended.values()].map((machine) => ({ machine, isBack: known().machines.some(({ listener }) => listener === machine.listener) })),
+    ended: () => [...ended.values()].map((machine) => ({ machine, isBack: isThere(machine.listener) })),
 
     waiting,
 
     beside,
 
-    /** @param {Machine} machine */
-    async open(machine) {
-      const { listener } = machine;
-      if (opened.has(listener)) {
-        return;
-      }
-      const asking = new AbortController();
-      ended.delete(listener);
-      opened.set(listener, { machine, card: { atWork: null, items: new Map(), isAsked: asked.has(listener), unheard: null, kept: null }, asking });
-      onChange();
-      const [atWork, items] = await Promise.all([countAtWork(machine, asking.signal), nameItems(machine, asking.signal)]);
-      if (!asking.signal.aborted) {
-        set(listener, { atWork, items });
-      }
-    },
+    open,
 
     /** Has a machine listen no more. @param {string} listener */
     async agree(listener) {
@@ -133,21 +160,22 @@ export function endDesk({ gateway, known, look, timer, onChange, onSignedOut }) 
         timer,
         leaves: () => false,
       }, signal);
+      if (heard.kind === 'answered') {
+        await left(listener, signal);
+      }
       asked.delete(listener);
-      if (heard.kind === 'given-up') {
+      if (signal.aborted || heard.kind === 'given-up') {
         return;
       }
-      if (heard.kind !== 'answered') {
-        set(listener, { isAsked: false, unheard: unheardOf(heard) });
-        await (heard.kind === 'signed-out' ? onSignedOut() : look());
-        return;
-      }
-      await pause(timer, LEAVES_MS, signal);
-      if (!signal.aborted) {
-        await look();
+      if (heard.kind === 'answered') {
         ended.set(listener, machine);
         close(listener);
+        return;
       }
+      // Whoever closed the window takes it that the machine stops.
+      const reopened = open(machine);
+      set(listener, { isAsked: false, unheard: unheardOf(heard) });
+      await Promise.all([reopened, heard.kind === 'signed-out' ? onSignedOut() : look()]);
     },
 
     /** Takes back a request that waits for a machine. @param {string} listener @param {Order} order */

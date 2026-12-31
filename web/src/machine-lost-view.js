@@ -21,7 +21,7 @@ const operators = ({ project, handle }) => `yw-server admin token rotate ${proje
 
 /** @param {{ account: import('./account.js').Account, close: () => void }} props */
 const Lost = ({ account, close }) => [
-  h('p', { key: 'one' }, tr('All your machines have one token, so one of them is cut off by a new token for you. The old one works nowhere from then on.')),
+  h('p', { key: 'one' }, tr('All your machines have one token for this project, so one of them is cut off by a new token for you. The old one works nowhere from then on.')),
   account.role === 'admin'
     ? h('p', { key: 'how' }, h(ToRun, { remedy: ownToken(account) }))
     : h('p', { key: 'how' }, tr('An admin makes it, on the page of the project or in a terminal.'), h(ToRun, { remedy: newToken(account) })),
@@ -30,6 +30,7 @@ const Lost = ({ account, close }) => [
   h(
     'ul',
     { key: 'list', class: 'settings__goes' },
+    h('li', {}, tr('Every other project that the lost computer was signed in to, on this server or another, has a token of its own. You do the same there.')),
     h('li', {}, tr('You sign in again with the new token, here and on each machine you still have.')),
     h('li', {}, tr('You link your notification channels again.')),
     h('li', {}, tr('What you asked of your machines and has not begun is forgotten.')),

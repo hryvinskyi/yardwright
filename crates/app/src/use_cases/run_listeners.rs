@@ -14,7 +14,7 @@ use yw_domain::run::ask::RunAsk;
 use yw_domain::run::listener::{MachineLack, RestingRuns, RunListener, RunMachine};
 use yw_domain::run::order::{OrderState, RunOrder, Wanted};
 use yw_domain::run::pipeline::MachinePipelines;
-use yw_domain::run::setup::SetupAsk;
+use yw_domain::run::setup::{SetupAnswer, SetupAsk, SetupWant};
 use yw_domain::run::{RunKey, RunReason};
 use yw_domain::session::CheckoutToken;
 
@@ -192,7 +192,8 @@ impl RunListeners {
         Ok(told)
     }
 
-    /// Forgets that a checkout of the caller listens. What was asked of it stays.
+    /// Forgets that a checkout of the caller listens. Who asked it to end and got no answer is told that
+    /// it did, so that the next one to listen there is not asked for it. Whatever else was asked stays.
     ///
     /// # Errors
     /// [`AppError::Forbidden`] for an integration; [`AppError::Unauthorized`] when the caller is no
@@ -202,7 +203,15 @@ impl RunListeners {
         let mut work = Work::begin_for(&*self.store, actor).await?;
         work.delete_run_listener(actor.project, actor.member, checkout)
             .await?;
-        work.commit_despite_move().await
+        work.commit_despite_move().await?;
+        let (asker, now) = (asker(actor), self.clock.now());
+        for Asked { ask, .. } in self.setup_asks.waiting_for(asker, checkout, now) {
+            if ask.want == SetupWant::End {
+                self.setup_asks
+                    .answer(asker, checkout, ask.id, SetupAnswer::Ends, now);
+            }
+        }
+        Ok(())
     }
 
     /// Gives an order to the checkout it was placed for, which begins `run` for it when it is a

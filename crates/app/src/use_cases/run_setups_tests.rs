@@ -97,6 +97,34 @@ async fn a_machine_whose_yw_shows_no_setup_or_does_not_end_when_asked_is_named_a
 }
 
 #[tokio::test]
+async fn whoever_asked_a_checkout_to_end_hears_that_it_left_and_the_next_one_there_is_not_asked() {
+    let scene = Scene::new().await;
+    let alice = &scene.env.alice;
+    let listens = async || {
+        let said = ListenInput {
+            ends_and_checks: true,
+            ..says('a', "alice-mac")
+        };
+        let heard = scene.listeners.listen(&alice.actor, said).await;
+        heard.unwrap().setup_asks
+    };
+    listens().await;
+    let end = scene
+        .setups
+        .ask(&alice.actor, checkout('a'), SetupWant::End);
+    let end = end.await.unwrap();
+    let read = scene.asks_setup(alice, 'a').await.unwrap();
+    let left = scene.listeners.leave(&alice.actor, &checkout('a')).await;
+    left.unwrap();
+    assert_eq!(
+        scene.reads_setup(alice, end).unwrap(),
+        Some(SetupAnswer::Ends)
+    );
+    let given = listens().await.into_iter().map(|asked| asked.id);
+    assert_eq!(given.collect::<Vec<_>>(), [read]);
+}
+
+#[tokio::test]
 async fn a_checkout_is_asked_for_files_when_it_names_them_whether_or_not_it_shows_its_setup() {
     let scene = Scene::new().await;
     let alice = &scene.env.alice;

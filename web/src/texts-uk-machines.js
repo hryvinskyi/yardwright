@@ -115,7 +115,7 @@ export const TEXTS = Object.freeze({
   // A computer that was lost or stolen
   'A computer was lost or stolen…': 'Комп’ютер загублено або вкрадено…',
   'A computer was lost or stolen': 'Комп’ютер загублено або вкрадено',
-  'All your machines have one token, so one of them is cut off by a new token for you. The old one works nowhere from then on.': 'Токен у всіх ваших машин один, тому відрізати одну з них можна лише новим токеном для вас. Старий відтоді ніде не діє.',
+  'All your machines have one token for this project, so one of them is cut off by a new token for you. The old one works nowhere from then on.': 'Токен цього проєкту в усіх ваших машин один, тому відрізати одну з них можна лише новим токеном для вас. Старий відтоді ніде не діє.',
   'Make it on a computer you still have, in a checkout of this project. The command shows it once, so copy it:': 'Створіть його на комп’ютері, який у вас лишився, в робочій копії цього проєкту. Команда покаже його один раз, тож скопіюйте:',
   'Another admin can make it too, on the page of the project.': 'Створити його може й інший адміністратор, на сторінці проєкту.',
   'An admin makes it, on the page of the project or in a terminal.': 'Його створює адміністратор: на сторінці проєкту або в терміналі.',
@@ -124,6 +124,7 @@ export const TEXTS = Object.freeze({
   'You sign in again with the new token, here and on each machine you still have.': 'Ви входите знову з новим токеном: тут і на кожній машині, яка у вас лишилася.',
   'You link your notification channels again.': 'Ви знову під’єднуєте свої канали сповіщень.',
   'What you asked of your machines and has not begun is forgotten.': 'Те, про що ви просили свої машини і що ще не почалося, забувається.',
+  'Every other project that the lost computer was signed in to, on this server or another, has a token of its own. You do the same there.': 'Кожен інший проєкт, у який загублений комп’ютер було ввійдено, на цьому чи на іншому сервері, має свій токен. Там зробіть те саме.',
   'The invitations you made that nobody used yet are withdrawn.': 'Ваші запрошення, якими ще ніхто не скористався, відкликаються.',
   'What stands on the lost computer stays there: code, settings and the sign-ins of other programs. Cut those off where they were made, GitHub first.': 'Те, що є на загубленому комп’ютері, там і лишається: код, налаштування та входи інших програм. Скасуйте ці входи там, де їх створено, насамперед на GitHub.',
 

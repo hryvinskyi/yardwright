@@ -77,12 +77,13 @@ test('before the person agrees they see the runs at work without those that rest
   assert.deepEqual(at.sent, []);
 });
 
-test('beside another checkout of the machine only a start waits for this one: the other takes what is asked of a run', () => {
-  const orders = [order({ id: 6 }), order({ id: 7, kind: 'stop' })];
+test('beside another checkout of the machine a start waits for this one, and what is asked of a run where the other cannot do it', () => {
+  const orders = [order({ id: 6 }), order({ id: 7, kind: 'stop' }), order({ id: 8, kind: 'publish' })];
   const other = machine({ listener: 'b0b00000b0b00000b0b00000b0b00000' });
   const waiting = (/** @type {readonly import('../src/kanban-control.js').Machine[]} */ machines) => desk({ now: known(machines, orders) }).one.waiting(MACHINE).map(({ id }) => id);
-  assert.deepEqual(waiting([MACHINE]), [6, 7]);
-  assert.deepEqual(waiting([MACHINE, other]), [6]);
+  assert.deepEqual(waiting([MACHINE]), [6, 7, 8]);
+  assert.deepEqual(waiting([MACHINE, other]), [6, 8]);
+  assert.deepEqual(waiting([MACHINE, { ...other, beginsFrom: true }]), [6]);
 });
 
 test('a machine that says it ends listens no more, and one that a service started is said to be back', async () => {
@@ -96,6 +97,13 @@ test('a machine that says it ends listens no more, and one that a service starte
   await back.one.open(MACHINE);
   await back.one.agree(LISTENER);
   assert.deepEqual(back.one.ended(), [{ machine: MACHINE, isBack: true }]);
+});
+
+test('a machine that said it ends is not taken for one that is back before it left', async () => {
+  const at = desk({ looks: [known([MACHINE]), known([MACHINE]), known([])] });
+  await at.one.open(MACHINE);
+  await at.one.agree(LISTENER);
+  assert.deepEqual([at.one.ended(), at.seen.looks], [[{ machine: MACHINE, isBack: false }], 3]);
 });
 
 test('a machine that was asked is waited for though its window is closed, and is not asked twice', async () => {
@@ -128,6 +136,15 @@ test('why a machine was not asked is said in its window, which stays', async () 
     const card = at.card();
     assert.deepEqual([card?.isAsked, card?.unheard, at.one.ended()], [false, why, []]);
   }
+});
+
+test('whoever closed the window meanwhile sees it again when the machine did not stop', async () => {
+  const at = desk({ made: refused('nobody_listens') });
+  await at.one.open(MACHINE);
+  const asked = at.one.agree(LISTENER);
+  at.one.close(LISTENER);
+  await asked;
+  assert.deepEqual([at.card()?.isAsked, at.card()?.unheard], [false, 'nobody']);
 });
 
 test('a request that waits is taken back there, and one that was not says why', async () => {

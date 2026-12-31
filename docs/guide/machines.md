@@ -69,14 +69,15 @@ missing](trouble.md#a-button-of-a-machine-is-missing).
 
 ## Cut off a computer that was lost or stolen
 
-All your computers are signed in with one token. A new one for you cuts off the lost computer, and signs you out
-everywhere else too.
+All your computers are signed in to a project with one token. A new one for you cuts off the lost computer, and signs
+you out of that project everywhere else too.
 
 1. In **Settings**, under **My machines**, press **A computer was lost or stolen…**, and read what else goes with the
    old token.
 2. Get the new token. If you are an admin, run the command that the page shows, on a computer you still have, in the
    folder with the code. It shows the token once, so copy it. If you are not, ask an admin of your project for one.
 3. Sign in with the new token in your browser, and with `yw login` on each computer you still have.
+4. Do the same in every other project that the lost computer was signed in to. Each has a token of its own.
 
 The code on the lost computer stays there, and so do the sign-ins of other programs. Cut those off where you made them,
 GitHub first.

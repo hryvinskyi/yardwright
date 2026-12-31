@@ -307,6 +307,9 @@ test('a browser forgets what it keeps once the person agrees, and they stay sign
   const beside = await context.newPage();
   await beside.goto(`${yw.url}/ui/settings`);
   await expect(beside.getByRole('radio', { name: 'Zed' })).toBeChecked();
+  const kept = async () => (await context.cookies()).filter(({ name }) => name === 'yw_language').map(({ value }) => value);
+  await page.getByRole('radio', { name: 'Українська' }).check();
+  await expect.poll(kept).toEqual(['uk']);
 
   const asks = page.getByRole('button', { name: 'Forget it…' });
   const question = page.getByRole('group', { name: 'Forget what this browser keeps?' });
@@ -324,10 +327,12 @@ test('a browser forgets what it keeps once the person agrees, and they stay sign
   for (const tab of [page, beside]) {
     await expect(tab.getByRole('group', { name: 'What opens the files of a run' }).getByRole('radio', { name: 'None' })).toBeChecked();
     await expect(tab.getByRole('radio', { name: 'As the system is' })).toBeChecked();
+    await expect(tab.getByRole('radio', { name: 'As the browser asks' })).toBeChecked();
     await expect(tab.locator('html')).not.toHaveAttribute('data-rail');
   }
   expect(await ground(page)).toBe(light);
   expect(await page.evaluate(() => [...Object.keys(localStorage), ...Object.keys(sessionStorage)])).toEqual([]);
+  expect(await kept()).toEqual([]);
 
   await page.goto(`${yw.url}/ui/kanban/items/${queued}`);
   await expect(field, 'the person is signed in').toHaveValue('');

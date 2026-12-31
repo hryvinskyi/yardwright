@@ -1456,6 +1456,8 @@ On macOS, write `~/Library/LaunchAgents/com.example.yw-listen.plist`. A path in 
 ```
 
 `SuccessfulExit` with `false` starts the listener again after any failure, and leaves it alone after *Stop listening…*.
+launchd cannot tell one failure from another, so it also starts a listener again whose token was revoked, every 10
+seconds. After a token change, take the service away with the second command below, run `yw login`, and start it again.
 Without `ProcessType`, macOS slows the runs down as work in the background. To start the service, and to take it away:
 
 ```sh
