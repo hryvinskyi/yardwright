@@ -10,7 +10,8 @@
  * and label an item; escalate a work item to the
  * project's arbiters; ask a member something on behalf of their run; run on an item as a member's
  * machine does, reporting where the run stands and what its agents did, step by step, and sending the
- * pictures its story names; and listen for what the board asks of that machine, take it and answer it.
+ * pictures its story names; listen for what the board asks of that machine, take it and answer it; and
+ * propose a candidate for approval and decline one.
  * Answers are parsed into the few values a case needs; a body of another shape is an error.
  */
 
@@ -114,6 +115,42 @@ async function send(baseUrl, token, method, path, payload, expected, program = n
  */
 function post(baseUrl, token, path, payload) {
   return send(baseUrl, token, 'POST', path, payload, 201);
+}
+
+/**
+ * Proposes a candidate of one change for approval, to be published to `production`.
+ * @param {string} baseUrl
+ * @param {string} token the bearer token of whoever proposes it
+ * @param {string} digit the hexadecimal digit its name consists of
+ * @returns {Promise<number>} the proposal
+ */
+export async function proposeCandidate(baseUrl, token, digit) {
+  const proposed = {
+    candidate: digit.repeat(64),
+    name: 'release',
+    recipient: 'production',
+    base: { name: 'main', commit: 'b'.repeat(40) },
+    commit: 'c'.repeat(40),
+    changes: [{ name: 'round-the-totals', revision: 'a'.repeat(40), title: 'Round the totals', item: 'gh:acme/widgets#1', adds: 1 }],
+    check: { by: ['tests'], at: '2026-03-02T09:00:00Z', host: 'bob-mac' },
+    way: { program: 'deploy', version: '1.0.0', settings: {}, variables: [], digest: 'd'.repeat(64) },
+    way_back: null,
+    by_hand: [],
+    leaves_out: null,
+  };
+  return idUnder(await post(baseUrl, token, '/v1/proposals', { proposed }), 'proposal');
+}
+
+/**
+ * Declines a candidate that was proposed.
+ * @param {string} baseUrl
+ * @param {string} token the bearer token of somebody who may approve it
+ * @param {number} proposal
+ * @param {string} why
+ * @returns {Promise<void>}
+ */
+export async function declineCandidate(baseUrl, token, proposal, why) {
+  await send(baseUrl, token, 'POST', `/v1/proposals/${proposal}/decline`, { why }, 200);
 }
 
 /**

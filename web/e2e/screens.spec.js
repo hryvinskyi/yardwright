@@ -13,6 +13,7 @@
 import { expect, test } from './fixtures.js';
 import { seedWidgets } from './seed.js';
 import { signIn } from './sign-in.js';
+import { proposeCandidate } from './yw-api.js';
 
 /**
  * A screen as a case looks at it: where it is, the address of its list in the navigation (none on
@@ -22,7 +23,7 @@ import { signIn } from './sign-in.js';
  * @property {string} name
  * @property {string} address
  * @property {string | null} nav the path of its navigation entry
- * @property {((seeded: import('./seed.js').Seeded) => string) | null} inspect
+ * @property {((seeded: import('./seed.js').Seeded, yw: import('./server-process.js').RunningServer) => string | Promise<string>) | null} inspect
  */
 
 /** @type {readonly ScreenCase[]} */
@@ -33,6 +34,12 @@ const SCREENS = [
   { name: 'Claims', address: '/ui/claims', nav: '/ui/claims', inspect: (seeded) => `/ui/claims/${seeded.review}` },
   { name: 'Queue', address: '/ui/queue', nav: '/ui/queue', inspect: (seeded) => `/ui/queue/${seeded.queued}` },
   { name: 'Areas', address: '/ui/areas', nav: '/ui/areas', inspect: () => '/ui/areas/api:billing' },
+  {
+    name: 'Candidates',
+    address: '/ui/candidates',
+    nav: '/ui/candidates',
+    inspect: async (_, yw) => `/ui/candidates/${await proposeCandidate(yw.url, yw.memberToken, '1')}`,
+  },
   { name: 'Inbox', address: '/ui/inbox', nav: '/ui/inbox', inspect: (seeded) => `/ui/inbox/${seeded.thread}` },
   { name: 'Questions', address: '/ui/questions', nav: '/ui/questions', inspect: null },
   { name: 'Search', address: '/ui/search?q=widgets', nav: null, inspect: null },
@@ -42,7 +49,7 @@ const SCREENS = [
 ];
 
 /** The screens whose header holds no field to narrow the list with. */
-const WITHOUT_FILTER = new Set(['Now', 'Agents', 'Questions', 'Settings', 'What is new', 'Help']);
+const WITHOUT_FILTER = new Set(['Now', 'Agents', 'Candidates', 'Questions', 'Settings', 'What is new', 'Help']);
 
 /** @type {readonly ('light' | 'dark')[]} */
 const THEMES = ['light', 'dark'];
@@ -169,7 +176,7 @@ for (const theme of THEMES) {
           }
 
           if (width === NARROW_SPLIT && screen.inspect !== null) {
-            await page.goto(`${yw.url}${screen.inspect(seeded)}`);
+            await page.goto(`${yw.url}${await screen.inspect(seeded, yw)}`);
             expect(await scrollsSideways(page)).toBe(false);
             const inspector = page.locator('[data-region="inspector"]');
             await expect(inspector).toHaveAttribute('data-selected', 'true');
