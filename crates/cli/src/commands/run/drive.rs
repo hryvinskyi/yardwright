@@ -74,8 +74,7 @@ pub(super) async fn drive(
                     team.settings.base.clone_from(&policy.settings.base);
                 }
                 let settings = &team.settings;
-                let pipeline = record.progress.run.pipeline();
-                let programs = RunPrograms::of(pipeline, settings, &record.checkout, ctx)?;
+                let programs = RunPrograms::of_begun(&record, settings, ctx)?;
                 pin_policy(journal, &mut record, settings, Some(&programs))?;
                 team.crew = Some(match team.crew {
                     Some(before) => Crew {

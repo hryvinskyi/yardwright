@@ -96,8 +96,7 @@ impl Taking<'_> {
     /// Who works for the run, by the settings it began with.
     pub fn team(&self, record: &mut Record) -> Result<Team, Failure> {
         let settings = saved_settings(record, &checkout_of(record)?)?;
-        let pipeline = record.progress.run.pipeline();
-        let programs = RunPrograms::of(pipeline, &settings, &record.checkout, self.ctx)?;
+        let programs = RunPrograms::of_begun(record, &settings, self.ctx)?;
         pin_policy(self.journal, record, &settings, Some(&programs))?;
         let crew = Crew::now(programs, record, &settings, self.ctx)?;
         Ok(Team::new(settings, Some(crew)))

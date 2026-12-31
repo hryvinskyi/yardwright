@@ -108,10 +108,7 @@ pub(super) async fn answer_record(
         record.progress.run.limit_before_agent()
     };
     let programs = (!ends && reached.is_none())
-        .then(|| {
-            let pipeline = record.progress.run.pipeline();
-            RunPrograms::of(pipeline, &settings, &record.checkout, ctx)
-        })
+        .then(|| RunPrograms::of_begun(&record, &settings, ctx))
         .transpose()?;
     pin_policy(journal, &mut record, &settings, programs.as_ref())?;
     let crew = programs

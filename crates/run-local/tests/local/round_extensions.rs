@@ -136,25 +136,25 @@ fn a_program_is_told_which_work_it_judges_and_gets_only_the_variables_given_to_i
 }
 
 #[test]
-fn a_program_that_is_another_one_by_the_time_of_the_check_is_not_asked() {
-    let (factory, folder) = judged_by(RIGHT, 0, "passes");
-    let progress = factory.work_with(|progress| {
-        if *progress.run.state() == State::Checking {
-            let program = folder.join("judge");
-            fs::write(
-                &program,
-                format!("#!/bin/sh\n{ASKED}passes # as it likes\n"),
-            )
-            .unwrap();
+fn a_program_that_is_another_one_or_unusable_by_the_time_of_the_check_is_not_asked() {
+    let changed = format!("#!/bin/sh\n{ASKED}passes # as it likes\n");
+    for (file, text) in [("judge", changed.as_str()), ("extension.toml", "")] {
+        let (factory, folder) = judged_by(RIGHT, 0, "passes");
+        let progress = factory.work_with(|progress| {
+            if *progress.run.state() == State::Checking {
+                fs::write(folder.join(file), text).unwrap();
+            }
+        });
+        assert_eq!(*progress.run.state(), State::Checking);
+        let why = progress.run.held_up().unwrap();
+        for told in [
+            "'example.licences' is not the one any more",
+            "version 1.4.0",
+        ] {
+            assert!(why.contains(told), "{why}");
         }
-    });
-    assert_eq!(*progress.run.state(), State::Checking);
-    let why = progress.run.held_up().unwrap();
-    assert!(
-        why.contains("not the one any more") && why.contains("1.4.0"),
-        "{why}"
-    );
-    assert_eq!(asked(&folder), Vec::<Value>::new());
+        assert_eq!(asked(&folder), Vec::<Value>::new());
+    }
 }
 
 #[test]

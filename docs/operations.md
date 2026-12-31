@@ -2006,13 +2006,14 @@ little to judge by, or that a person has to decide first. Then the run waits for
    line of the checks says `blocked`, and the reason stands below it.
 
 When such a program cannot be used, no run that changes the code begins, and nothing is claimed for one. `yw run listen`
-refuses to start then, unless its settings lead to a pipeline that
-[only answers](#end-a-run-with-an-answer): runs by that one begin all the same.
+refuses to start then, unless the checkout has a pipeline that [only answers](#end-a-run-with-an-answer). With one it
+starts and says what cannot begin: whoever chooses that pipeline gets a run all the same.
 
 **What the program may do.** It works as you, with your rights.
 
 - It gets the variables that every run passes on, and of the others only those that its manifest names **and** you list
-  in `variables`. Neither `variables` of `[run]` nor what `environment` gives an agent reaches it.
+  in `variables`. No run that changes the code begins while the two lists differ. Neither `variables` of `[run]` nor
+  what `environment` gives an agent reaches it.
 - It lies outside the checkout, so an agent does not change the one that judges it by changing the files of its tree. yw
   refuses a manifest or a program in the checkout or in one of its worktrees, also through a link.
 - A program that changes the work ends the run.
@@ -2030,8 +2031,8 @@ refuses to start then, unless its settings lead to a pipeline that
 | It failed itself, or its answer cannot be read | Calls it twice more, as after [status 75](#tell-a-failure-of-the-machine-from-a-failure-of-the-work), and is `held up` then. |
 
 Once the cause is settled, `yw run resume <run>` makes all checks of that step again. The agent does not work again for
-that, and no fix round is spent. The reason and the question are told on the server, so the members of the project read
-them.
+that, and no fix round is spent. The server keeps the reason and the question, without the paths of your machine. Only
+you read them there: the other members see that the run is `held up`, and not why.
 
 **A run keeps the program that it began with.** yw notes the SHA-256 of the manifest and of the program's file. When one
 of them is another by the time of a check, the run is held up. When it changed after the check and before the push, the

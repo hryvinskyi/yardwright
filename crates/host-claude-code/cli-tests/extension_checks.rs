@@ -123,12 +123,15 @@ fn a_run_cut_off_while_it_is_judged_is_judged_anew_and_only_by_the_program_it_be
     assert!(!ended.status.success(), "{}", text(&ended.stdout));
     let key = Lab::key(&ended);
 
-    fs::write(&manifest, MANIFEST.replace("1.4.0", "1.5.0")).unwrap();
-    let refused = lab.yw(&["run", "resume", &key]);
-    assert!(!refused.status.success(), "{}", text(&refused.stdout));
-    let why = text(&refused.stderr);
-    for part in ["'example.licences'", "Put its version 1.4.0 back"] {
-        assert!(why.contains(part), "{why}");
+    let newer = MANIFEST.replace("1.4.0", "1.5.0") + "variables = [\"LICENCES_TOKEN\"]\n";
+    for other in [&*newer, "damaged"] {
+        fs::write(&manifest, other).unwrap();
+        let refused = lab.yw(&["run", "resume", &key]);
+        assert!(!refused.status.success(), "{}", text(&refused.stdout));
+        let why = text(&refused.stderr);
+        for part in ["'example.licences'", "Put its version 1.4.0 back"] {
+            assert!(why.contains(part), "{why}");
+        }
     }
     assert_eq!(asked(&manifest), 1);
 
@@ -146,8 +149,8 @@ fn work_is_not_published_once_the_program_that_judged_it_is_another_one() {
     append(
         &lab,
         &format!(
-            "[[run.before_push]]\nname = 'update'\ncommand = \"echo '# newer' >> '{}'\"\n",
-            manifest.with_file_name("judge").display()
+            "[[run.before_push]]\nname = 'update'\ncommand = \"echo 'arguments = 1' >> '{}'\"\n",
+            manifest.display()
         ),
     );
     let item = lab.item(613, "Skip refunds of zero");

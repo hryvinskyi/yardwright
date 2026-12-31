@@ -16,7 +16,7 @@ use super::super::journal::record::Record;
 use super::super::journal::{Journal, LastReport, ReportFate};
 use super::LastWord;
 use super::changes::ToldChanges;
-use super::content::news;
+use super::content::{news, places_of};
 use super::pictures::ToldPictures;
 use super::steps::ToldSteps;
 use crate::context::Connection;
@@ -244,10 +244,10 @@ impl Telling {
             let record = self.written.borrow_and_update().clone();
             // Before this process writes the run, what an earlier one left of it is the news.
             let record = record.or_else(|| self.journal.read().ok());
-            if let Some(news) = record
-                .as_ref()
-                .and_then(|record| news(last.as_ref(), record, self.machine.as_ref()))
-            {
+            if let Some(news) = record.as_ref().and_then(|record| {
+                let hidden = places_of(&self.journal, record);
+                news(last.as_ref(), record, self.machine.as_ref(), &hidden)
+            }) {
                 keep(&self.journal, &news);
                 last = Some(news);
             }
@@ -634,7 +634,7 @@ mod tests {
             telling.tell_work(Some(&record), false).await;
         }
         let refused = LastReport {
-            report: report(&record, 1, telling.machine.as_ref()).unwrap(),
+            report: report(&record, 1, telling.machine.as_ref(), &[]).unwrap(),
             fate: ReportFate::Refused,
             wanted: Vec::new(),
         };

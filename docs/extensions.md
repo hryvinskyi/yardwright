@@ -11,7 +11,7 @@ any language: it reads one line of JSON and prints one. Whoever runs yw plugs it
 ## Your first check
 
 This one judges whether each source file names an allowed licence in its first line. It takes Python 3.8 or newer and
-nothing else.
+git.
 
 1. Make a folder **outside** the checkout, and put the program in it as `headers`:
 
@@ -20,6 +20,7 @@ nothing else.
    """Judges whether each source file names an allowed licence in its first line."""
    import json
    import os
+   import subprocess
    import sys
 
    request = json.loads(sys.stdin.readline())
@@ -27,23 +28,26 @@ nothing else.
    tree, settings = work["tree"], work["settings"]
    endings = tuple(settings["endings"])
 
+   # Git names the files of the work. The folder holds others too, such as installed libraries.
+   git = ["git", "-c", "core.fsmonitor=false", "-C", tree, "ls-files", "-z"]
+   names = subprocess.run(git, stdout=subprocess.PIPE, check=True).stdout.split(b"\0")
+
    covered, findings = 0, []
-   for folder, folders, files in os.walk(tree):
-       folders[:] = [name for name in folders if name != ".git"]
-       for name in files:
-           if not name.endswith(endings):
-               continue
-           covered += 1
-           path = os.path.join(folder, name)
-           with open(path, encoding="utf-8", errors="replace") as file:
-               named = file.readline().partition("SPDX-License-Identifier:")[2].split()
-           if not named or named[0] not in settings["allow"]:
-               findings.append({
-                   "file": os.path.relpath(path, tree),
-                   "line": 1,
-                   "rule": "licence-header",
-                   "text": "The first line names no allowed licence. Allowed: " + ", ".join(settings["allow"]),
-               })
+   for name in names:
+       file, path = name.decode("utf-8", "replace"), os.path.join(os.fsencode(tree), name)
+       # A link can lead out of the work, or to nothing.
+       if not file.endswith(endings) or os.path.islink(path):
+           continue
+       covered += 1
+       with open(path, encoding="utf-8", errors="replace") as opened:
+           named = opened.readline().partition("SPDX-License-Identifier:")[2].split()
+       if not named or named[0] not in settings["allow"]:
+           findings.append({
+               "file": file,
+               "line": 1,
+               "rule": "licence-header",
+               "text": "The first line names no allowed licence. Allowed: " + ", ".join(settings["allow"]),
+           })
 
    if covered == 0:
        result = {"outcome": "incomplete", "reason": "No file ends with " + " or ".join(endings) + "."}
@@ -69,14 +73,14 @@ nothing else.
    endings = { type = "texts", required = true }
    ```
 
-3. In that folder, call the program as yw does, with a folder that holds some code as `tree`:
+3. In that folder, call the program as yw does, with the checkout of a repository as `tree`:
 
    ```sh
    chmod +x headers
-   echo '{"jsonrpc": "2.0", "id": "1", "method": "check", "params": {"protocol": 1, "check": "headers", "tree": "<folder>", "commit": "0", "settings": {"allow": ["MIT"], "endings": [".py"]}, "seconds_left": 60, "context": {}}}' | ./headers
+   echo '{"jsonrpc": "2.0", "id": "1", "method": "check", "params": {"protocol": 1, "check": "headers", "tree": "<checkout>", "commit": "0", "settings": {"allow": ["MIT"], "endings": [".py"]}, "seconds_left": 60, "context": {}}}' | ./headers
    ```
 
-   For a folder with one file `hello.py` that names no licence, it prints this line:
+   For a repository in which `hello.py` is the only file with that ending and names no licence, it prints this line:
 
    ```json
    {"jsonrpc": "2.0", "id": "1", "result": {"outcome": "violated", "covered": "1 files", "findings": [{"file": "hello.py", "line": 1, "rule": "licence-header", "text": "The first line names no allowed licence. Allowed: MIT"}]}}
@@ -111,11 +115,15 @@ From then on every run of the checkout is judged by the program too. What it fin
   from its standard output. Then the program ends with status 0. It keeps nothing between two calls.
 - **It is called after the agent committed.** The folder with the work stands at that commit, and `commit` names it.
   The work is judged again after each change, so a program is called several times for one run.
+- **The folder also holds files that git ignores**, such as what `[[run.prepare]]` made there and what `copy` put
+  there. They are no part of the work. `git ls-files` names those that are.
 - **It works in the folder of its manifest**, not in the one with the work. A path in an answer is one from the top of
   the work.
 - **It changes nothing in the work.** yw looks at the tree after each call. A changed one ends the run.
 - **It has the time that the run has left.** `seconds_left` says how much that is. When the time is up, yw ends the
   program with everything it started, and the run fails.
+- **It leaves nothing behind.** When the program ends, yw ends what still works in its process group. A process that
+  the program gave a session of its own goes on: end that one yourself.
 - **It finds out what is so, and the run decides what follows.** A program does not send anything back to the agent,
   open a pull request or end a run.
 
@@ -139,7 +147,8 @@ Answer with one of five outcomes:
 - **Write a finding for the agent that puts it right.** It sees the file, the line, the text and the name of the rule,
   and nothing else of your program. The findings of one check reach it up to 8 KiB, and then as a number of those left.
 - **`incomplete`, `asks` and `broken` cost the agent nothing.** It is not asked to change anything.
-- **The reason and the question are read by everybody in the project.** Name no secret and no path of the machine there.
+- **The reason and the question are kept on the server**, where the person whose run it is reads them. Name no secret
+  and no path of the machine there.
 
 A program that answers nothing usable counts as `broken`: one that ends with another status than 0, prints no JSON or
 more than one answer, or breaks a rule of [the answer](#the-answer).
@@ -154,7 +163,7 @@ A TOML file of 64 KiB at most. It takes no other keys than these.
 | `id` | a text, required | What tells the program from every other: two words or more of lowercase letters, digits and `-`, with dots between them, 100 characters at most. A check names it as its `extension`. |
 | `version` | a text, required | The version of the program: 1 to 50 letters, digits, `.`, `-` and `+`. |
 | `protocols` | a list of whole numbers, required | The versions of the request and the answer that the program understands. yw speaks `1`. |
-| `program` | a text, required | The file to start, by its path from the folder of the manifest, in it or below it. It is executable. yw does not look for it in `PATH`. |
+| `program` | a text, required | The file to start, by its path from the folder of the manifest, in it or below it. It is executable and no link. yw does not look for it in `PATH`. |
 | `arguments` | a list of texts | What the program is started with. |
 | `operations` | a list of texts, required | What the program can do. yw asks for `check`. |
 | `variables` | a list of texts | The names of the environment variables that the program needs. |
@@ -218,7 +227,8 @@ The program gets few variables of the terminal that yw was started in: `HOME`, `
 that keep `git` from signing in to a remote. In `PATH` only the folders outside the checkout and its worktrees stay.
 
 A token or another variable has to be named twice: in `variables` of the manifest by you, and in `variables` of
-`[[run.extensions]]` by whoever runs yw. When one of the two is missing, or the terminal has no value, no run begins.
+`[[run.extensions]]` by whoever runs yw. When it is named in one of them only, or the terminal has no value, no run
+that changes the code begins.
 Settings are no place for a secret: yw keeps them with the run.
 
 ## Treat the work as something a stranger wrote
@@ -249,12 +259,14 @@ the network or from other files of that person.
 | `… is not there`, `… is no regular file` | Correct the path in `[[run.extensions]]`, or `program` in the manifest. |
 | `… is not executable` | `chmod +x` the program. |
 | `… lies in …, with the work that it is to judge: put it in a folder outside` | Move the program and its manifest out of the checkout and its worktrees. A link into them does not help. |
+| `the program is a link; …` | Name the file itself. When the program needs the link, as the interpreter of a virtual environment does, name a script that starts it. |
 | `it understands the protocols …, and only 1 is spoken here` | Name `1` in `protocols` and speak it. |
 | `The check '…' names the extension '…', and no manifest in run.extensions is of it` | Compare `extension` in the check with `id` in the manifest. |
 | `The extension '…' does not take the settings of the check '…': …` | Correct `settings` in the check, or `[settings]` in the manifest. |
 | `The extension '…' asks for the variable …` | Name it in `variables` of `[[run.extensions]]`. |
+| `The extension '…' does not ask for the variable …, which run.extensions gives it` | Name it in `variables` of the manifest, or take it out of `[[run.extensions]]`. |
 | `The extension '…' gets the variable …, and the terminal that yw was started in has none or an empty one` | Export it in that terminal and start yw again. |
-| `the manifest cannot be used: …` | The rest names the key and what it has to be. [The manifest](#the-manifest) has them all. |
+| `the manifest cannot be used: …` | The rest names the line or the key, and what is wrong there. [The manifest](#the-manifest) has every key. |
 
 A run that is held up says why in `yw run status`:
 
@@ -263,4 +275,4 @@ A run that is held up says why in `yw run status`:
 | `the extension '…' failed each time: it could not be run: …`, or `(exit status: 127)` in its place | The first line of a script names a program that is not on the machine, or that stands in the checkout. |
 | `the extension '…' says each time that it failed itself` | It answered `broken`. The file that the message names holds the reason. |
 | `the extension '…' failed each time: …` | The message names the files with what the program printed. Call the program by hand with the line of [the first check](#your-first-check). |
-| `the extension '…' is not the one any more that the run works with` | Put the version back that the message names, then use `yw run resume <run>`. |
+| `the extension '…' is not the one any more that the run works with` | Its manifest or its program changed, or is gone. Put the version back that the message names, then use `yw run resume <run>`. |

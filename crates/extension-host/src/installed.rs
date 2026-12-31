@@ -1,5 +1,6 @@
 //! A program that is plugged in, as it lies on the machine.
 
+use std::fs;
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
@@ -56,6 +57,13 @@ pub enum NotInstalled {
     /// The program cannot be taken.
     #[error("the program cannot be used: {0}")]
     Program(#[source] FileRefused),
+    /// The program is a link. It would be started as the file that the link leads to, by the name and in the
+    /// place of that one.
+    #[error(
+        "the program is a link; have 'program' name a file that is none, such as a script that starts \
+         what the link leads to"
+    )]
+    Linked,
     /// It does not do what is asked of it.
     #[error("it does not do a '{0}': its manifest names what it does under operations")]
     DoesNot(Operation),
@@ -100,8 +108,11 @@ impl Installed {
             understood: manifest.protocols().iter().copied().collect(),
         };
         let protocol = manifest.protocol().ok_or_else(other)?;
-        let program = OutsideFile::program(&file.folder().join(manifest.program()), barred)
-            .map_err(NotInstalled::Program)?;
+        let path = file.folder().join(manifest.program());
+        let program = OutsideFile::program(&path, barred).map_err(NotInstalled::Program)?;
+        if fs::symlink_metadata(&path).is_ok_and(|entry| entry.is_symlink()) {
+            return Err(NotInstalled::Linked);
+        }
         Ok(Self {
             manifest,
             program,

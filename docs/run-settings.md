@@ -107,12 +107,12 @@ What judges the work in one check: either a `command` or an `extension`.
 
 ## `[[run.extensions]]`
 
-A program that is plugged in. It is used when a check names it.
+A program that is plugged in. It is used when a check names it. Once a check names one of them, every manifest listed has to be there and in order.
 
 | Key | Takes | What it says |
 |---|---|---|
 | `manifest` | a text, required | The full path of its manifest. The manifest and the program lie outside the checkout and its worktrees. |
-| `variables` | a list of texts | The names of the variables of your terminal that it gets, beside those that all runs pass on. Its manifest names those it asks for, and it gets no other. |
+| `variables` | a list of texts | The names of the variables of your terminal that it gets, beside those that all runs pass on: the same ones that its manifest asks for. |
 
 ## `[[run.views]]`
 

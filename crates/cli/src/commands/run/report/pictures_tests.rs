@@ -65,7 +65,7 @@ pub(in super::super) fn taken(record: &Record, wanted: &[&str]) -> LastReport {
     LastReport {
         fate: ReportFate::Taken,
         wanted: wanted.iter().map(|content| known_by(content)).collect(),
-        ..news(None, record, None).unwrap()
+        ..news(None, record, None, &[]).unwrap()
     }
 }
 

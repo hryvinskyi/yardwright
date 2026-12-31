@@ -4,15 +4,17 @@ use std::cell::RefCell;
 use std::path::Path;
 
 use yw_run::Pipeline;
-use yw_run_local::{AgentEnvironments, Extensions, Programs, RunSettings};
+use yw_run_local::{
+    AgentEnvironments, ExtensionPin, ExtensionRefused, Extensions, Programs, RunSettings,
+};
 
 use super::super::agents::{Proofs, environments, programs};
 use super::super::journal::record::Record;
-use super::super::plugged_in::plugged_in;
+use super::super::plugged_in::{plugged_in_again, unusable};
 use super::super::settings::run_file;
 use super::super::takeover::Looker;
 use super::layout::checkout_of;
-use super::policy::is_reviewed;
+use super::policy::{extension_changed, is_reviewed};
 use crate::context::Context;
 use crate::failure::Failure;
 
@@ -37,13 +39,52 @@ impl RunPrograms<'static> {
         ctx: &Context,
     ) -> Result<Self, Failure> {
         let agents = programs(settings, pipeline.has_review(), ctx)?;
-        let extensions = if pipeline.has_work() {
-            plugged_in(settings, checkout, &|name| ctx.var(name))?
-        } else {
-            Extensions::default()
-        };
+        let judges = judges(pipeline, settings, checkout, &[], ctx);
+        let extensions = judges.map_err(|refused| unusable(&refused))?;
         Ok(Self { agents, extensions })
     }
+
+    /// Those of the run in `record`, which began with them and goes on by these `settings`.
+    ///
+    /// # Errors
+    /// A [`Failure`] when one of them cannot be used here, or judges as another program now.
+    pub(super) fn of_begun(
+        record: &Record,
+        settings: &RunSettings,
+        ctx: &Context,
+    ) -> Result<Self, Failure> {
+        let pipeline = record.progress.run.pipeline();
+        let agents = programs(settings, pipeline.has_review(), ctx)?;
+        let pins = record.policy.as_ref().map(|policy| &*policy.extensions);
+        let pins = pins.unwrap_or_default();
+        let judges = judges(pipeline, settings, &record.checkout, pins, ctx);
+        let extensions = judges.map_err(|refused| {
+            if let ExtensionRefused::Changed { pin, why } = &refused {
+                extension_changed(record, pin, why.as_deref())
+            } else {
+                unusable(&refused)
+            }
+        })?;
+        Ok(Self { agents, extensions })
+    }
+}
+
+/// The programs that judge the work of a run by the `pipeline`. One that began already did so with those of
+/// these `pins`. A run that makes no change has nothing judged.
+///
+/// # Errors
+/// [`ExtensionRefused`] when one of them cannot be used here, or is another one now.
+pub(super) fn judges(
+    pipeline: &Pipeline,
+    settings: &RunSettings,
+    checkout: &Path,
+    pins: &[ExtensionPin],
+    ctx: &Context,
+) -> Result<Extensions, ExtensionRefused> {
+    if !pipeline.has_work() {
+        return Ok(Extensions::default());
+    }
+    plugged_in_again(settings, checkout, pins, &|name| ctx.var(name))
 }
 
 /// The programs the agents work in and what their variables hold, and the programs that judge the work.

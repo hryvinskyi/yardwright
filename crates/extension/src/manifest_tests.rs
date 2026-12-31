@@ -43,16 +43,29 @@ fn a_manifest_of_a_later_contract_is_told_from_a_damaged_one() {
     let later = with("contract = 1", "contract = 2\nsandbox = true");
     assert_eq!(later, Err(ManifestError::Contract(2)));
     assert_eq!(with("contract = 1\n", ""), Err(ManifestError::NoContract));
-    for (old, new) in [
-        ("contract = 1", "contract = 1\nsandbox = true"),
-        (r#"version = "1.4.0""#, ""),
-        (r#"type = "text" "#, r#"type = "date" "#),
+}
+
+#[test]
+fn a_manifest_of_another_form_is_refused_by_the_line_that_is_wrong() {
+    for (old, new, why) in [
+        (
+            "contract = 1",
+            "contract = 1\nsandbox = true",
+            "line 2: unknown field `sandbox`",
+        ),
+        (
+            r#"version = "1.4.0""#,
+            "version = 1",
+            "line 3: invalid type: integer `1`",
+        ),
+        (r#""1.4.0""#, r#""1.4 beta""#, "line 3: 'version' has to be"),
+        (r#"type = "text" "#, r#"type = "date" "#, "line 14: "),
+        ("protocols = [1, 7]", "protocols = [1, 7", "line 5: "),
+        (r#"version = "1.4.0""#, "", "missing field `version`"),
     ] {
-        let refused = with(old, new);
-        assert!(
-            matches!(refused, Err(ManifestError::Form(_))),
-            "{new}: {refused:?}"
-        );
+        let refused = with(old, new).unwrap_err();
+        assert!(matches!(refused, ManifestError::Form(_)), "{refused:?}");
+        assert!(refused.to_string().starts_with(why), "{new}: {refused}");
     }
 }
 

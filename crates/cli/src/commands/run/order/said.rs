@@ -100,7 +100,9 @@ fn for_the_server(message: &str, hidden: &[PathBuf]) -> String {
     said
 }
 
-fn without_paths(text: &str, hidden: &[PathBuf]) -> String {
+/// The `text` without the directories in `hidden` or any other absolute path, each told by the name of its
+/// last part.
+pub(in crate::commands::run) fn without_paths(text: &str, hidden: &[PathBuf]) -> String {
     let mut roots: Vec<&str> = hidden.iter().filter_map(|root| root.to_str()).collect();
     roots.retain(|root| root.len() > 1);
     roots.sort_by_key(|root| std::cmp::Reverse(root.len()));

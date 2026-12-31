@@ -222,10 +222,7 @@ pub async fn resume(
     let dirs = checkout_of(&record)?;
     let settings = saved_settings(&mut record, &dirs)?;
     let programs = (state.is_open() && record.progress.run.limit_before_work().is_none())
-        .then(|| {
-            let pipeline = record.progress.run.pipeline();
-            RunPrograms::of(pipeline, &settings, &record.checkout, ctx)
-        })
+        .then(|| RunPrograms::of_begun(&record, &settings, ctx))
         .transpose()?;
     pin_policy(&journal, &mut record, &settings, programs.as_ref())?;
     if matches!(record.progress.run.state(), State::WaitingForAnswer(_)) && record.told {

@@ -2,6 +2,7 @@
 //! grows with each report.
 
 use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
 
 use yw_domain::run::listener::RunMachine;
 use yw_domain::run::sessions::RunSessions;
@@ -11,6 +12,7 @@ use yw_run_local::wishes_done;
 
 use super::super::journal::record::Record;
 use super::super::journal::{Journal, LastReport, ReportFate};
+use super::super::order::without_paths;
 use super::super::wording::why;
 
 /// Whether the server has yet to hear of the run or to get a picture of its story.
@@ -28,7 +30,7 @@ pub(in crate::commands::run) fn is_unheard(journal: &Journal, record: &Record) -
             let machine = last.report.machine.as_ref();
             last.fate == ReportFate::Unheard
                 || (machine.is_none() && goes_on())
-                || news(Some(&last), record, machine).is_some()
+                || news(Some(&last), record, machine, &places_of(journal, record)).is_some()
                 || journal.steps().is_due()
                 || journal.unheard_changes().is_some()
         }
@@ -40,13 +42,15 @@ pub(in crate::commands::run) fn is_unheard(journal: &Journal, record: &Record) -
 /// pictures until it answers this one. What the run took goes with it and is no news alone; how
 /// large its session is changes once a turn of its agent, and is. The machine alone is no news of a
 /// run that is over, as nobody asks anything more of it there, and neither is what it was started with.
+/// The reason names no path of the machine; the names of the `hidden` directories can hold a space.
 pub(super) fn news(
     last: Option<&LastReport>,
     record: &Record,
     machine: Option<&RunMachine>,
+    hidden: &[PathBuf],
 ) -> Option<LastReport> {
     let said = last.map(|last| &last.report);
-    let mut report = report(record, said.map_or(0, |said| said.seq), machine)?;
+    let mut report = report(record, said.map_or(0, |said| said.seq), machine, hidden)?;
     let heard = said.is_some_and(|said| {
         let mut said = said.clone();
         said.spending = report.spending;
@@ -67,8 +71,22 @@ pub(super) fn news(
     })
 }
 
+/// The directories that the reason of the run in `record` can name.
+pub(super) fn places_of(journal: &Journal, record: &Record) -> Vec<PathBuf> {
+    // The tree of the run lies beside its checkout.
+    let beside = record.checkout.parent().map(Path::to_owned);
+    let mut places = vec![journal.records(), record.checkout.clone()];
+    places.extend(beside);
+    places
+}
+
 /// What `machine`, when it can be named, says of the run under the number `seq`.
-pub(super) fn report(record: &Record, seq: u64, machine: Option<&RunMachine>) -> Option<RunReport> {
+pub(super) fn report(
+    record: &Record,
+    seq: u64,
+    machine: Option<&RunMachine>,
+    hidden: &[PathBuf],
+) -> Option<RunReport> {
     let run = &record.progress.run;
     let first = RunItem {
         item: run.item(),
@@ -97,7 +115,7 @@ pub(super) fn report(record: &Record, seq: u64, machine: Option<&RunMachine>) ->
             round: run.fixes().saturating_add(1),
             checks,
         },
-        reason: why(record).as_deref().and_then(RunReason::of),
+        reason: why(record).and_then(|why| RunReason::of(&without_paths(&why, hidden))),
         items: RunItems::new(items).ok()?,
         machine: machine.cloned(),
         spending: Some(spending(record)),
@@ -187,7 +205,7 @@ mod tests {
     #[test]
     fn work_the_checks_sent_back_is_on_its_second_round_with_the_tally_that_sent_it_back() {
         let sent_back = record(vec![Step::Implemented, checked(&[true, false, true])], true);
-        let report = report(&sent_back, 4, None).unwrap();
+        let report = report(&sent_back, 4, None, &[]).unwrap();
         assert_eq!(report.seq, 4);
         assert_eq!(report.standing.state, RunState::Implementing);
         assert_eq!(report.standing.round, 2);
@@ -219,11 +237,11 @@ mod tests {
             let record = record(vec![step], true);
             let unnamed = LastReport {
                 fate: ReportFate::Taken,
-                ..news(None, &record, None).unwrap()
+                ..news(None, &record, None, &[]).unwrap()
             };
             journal.write_report(&unnamed).unwrap();
             assert_eq!(is_due(&journal, &record), goes_on);
-            let named = news(Some(&unnamed), &record, Some(&machine));
+            let named = news(Some(&unnamed), &record, Some(&machine), &[]);
             let named = named.map(|news| (news.report.seq, news.report.machine));
             assert_eq!(named, goes_on.then(|| (2, Some(machine.clone()))));
         }
@@ -245,11 +263,11 @@ mod tests {
     fn a_story_the_server_was_not_told_is_news_by_itself() {
         let mut record = record(vec![], true);
         record.publication = Some(attempt("Bills were a cent off.", found()));
-        let mut told = news(None, &record, None).unwrap();
-        assert!(news(Some(&told), &record, None).is_none());
+        let mut told = news(None, &record, None, &[]).unwrap();
+        assert!(news(Some(&told), &record, None, &[]).is_none());
         let story = told.report.story.take();
         assert!(story.is_some());
-        let again = news(Some(&told), &record, None);
+        let again = news(Some(&told), &record, None, &[]);
         assert_eq!(again.map(|news| news.report.story), Some(story));
     }
 
@@ -303,7 +321,7 @@ mod tests {
             ("work it goes on with by itself", leaves(true), json!(null)),
             ("all of it, at work", at_work, json!(null)),
         ] {
-            let drift = report(&record, 1, None).unwrap().drift;
+            let drift = report(&record, 1, None, &[]).unwrap().drift;
             assert_eq!(json!(drift), told, "{what}");
         }
     }
@@ -312,7 +330,7 @@ mod tests {
     #[test]
     fn a_run_tells_what_was_chosen_for_it_when_it_started() {
         let began = |record: &Record| {
-            let began = report(record, 1, None).unwrap().began;
+            let began = report(record, 1, None, &[]).unwrap().began;
             serde_json::to_value(began).unwrap()
         };
         let mut record = with_settings(record(vec![], true), "");
@@ -346,9 +364,9 @@ mod tests {
         let broken = Step::Failed(Failure::Broken("the disk is full".to_owned()));
         for (steps, is_news) in [(vec![], true), (vec![broken], false)] {
             let record = record(steps, true);
-            let mut told = news(None, &record, None).unwrap();
+            let mut told = news(None, &record, None, &[]).unwrap();
             assert!(told.report.began.take().is_some());
-            assert_eq!(news(Some(&told), &record, None).is_some(), is_news);
+            assert_eq!(news(Some(&told), &record, None, &[]).is_some(), is_news);
         }
     }
 
@@ -364,7 +382,7 @@ mod tests {
             let took = Spent::agent(time::Duration::MINUTE, cost.map(Money::from_micros), tokens);
             let run = &record.progress.run;
             record.progress.run = run.after(Step::Implemented, took).unwrap();
-            let mut told = news(None, &record, None).unwrap();
+            let mut told = news(None, &record, None, &[]).unwrap();
             let spending = RunSpending {
                 time_ms: measure(60_000, false, Some(3_600_000)),
                 cost_micros: measure(cost.unwrap_or_default(), cost.is_none(), None),
@@ -374,10 +392,10 @@ mod tests {
             assert_eq!(told.report.spending, Some(spending));
 
             told.report.spending = None;
-            assert!(news(Some(&told), &record, None).is_none());
+            assert!(news(Some(&told), &record, None, &[]).is_none());
 
             record.progress.run.mark_agent_in_flight();
-            let at_work = news(None, &record, None).unwrap().report.spending;
+            let at_work = news(None, &record, None, &[]).unwrap().report.spending;
             assert_eq!(
                 at_work,
                 Some(spending),
@@ -388,8 +406,14 @@ mod tests {
 
     #[test]
     fn how_large_a_session_grew_is_news_by_itself_and_that_none_was_kept_is_no_news() {
-        let told = news(None, &in_session(record(vec![], true), 2, 40), None).unwrap();
-        let grown = news(Some(&told), &in_session(record(vec![], true), 2, 50), None).unwrap();
+        let told = news(None, &in_session(record(vec![], true), 2, 40), None, &[]).unwrap();
+        let grown = news(
+            Some(&told),
+            &in_session(record(vec![], true), 2, 50),
+            None,
+            &[],
+        )
+        .unwrap();
         let sessions = grown.report.sessions.unwrap();
         assert_eq!((sessions.current().get(), sessions.all().len()), (2, 2));
         let used = sessions.all()[1].context.map(|context| context.used());
@@ -398,9 +422,9 @@ mod tests {
         // A yw that kept no sessions told of this one before it ended.
         let broken = Step::Failed(Failure::Broken("the disk is full".to_owned()));
         let over = record(vec![broken], true);
-        let told = news(None, &over, None).unwrap();
+        let told = news(None, &over, None, &[]).unwrap();
         assert_eq!(told.report.sessions, None);
-        assert!(news(Some(&told), &over, None).is_none());
+        assert!(news(Some(&told), &over, None, &[]).is_none());
     }
 
     #[test]
@@ -419,7 +443,7 @@ mod tests {
             let mut record = in_session(record(steps, true), 2, 40);
             let sessions = record.progress.sessions.take().unwrap();
             record.progress.sessions = Some(sessions.putting_off(Some(put_off.clone())));
-            let sessions = report(&record, 1, None).unwrap().sessions.unwrap();
+            let sessions = report(&record, 1, None, &[]).unwrap().sessions.unwrap();
             assert_eq!((sessions.takes(), sessions.put_off()), (&does, waits));
         }
     }
@@ -429,15 +453,15 @@ mod tests {
         let turns = |accounts: &[(u32, &str)]| {
             after_turns(in_session(record(vec![], true), 1, 40), accounts)
         };
-        let told = news(None, &turns(&[(1, "Did one.")]), None).unwrap();
+        let told = news(None, &turns(&[(1, "Did one.")]), None, &[]).unwrap();
         let two = turns(&[(1, "Did one."), (1, "Did two.")]);
-        assert!(news(Some(&told), &two, None).is_some());
+        assert!(news(Some(&told), &two, None, &[]).is_some());
         let to = GoBackTo::After(TurnNumber::new(1).unwrap());
         let went = went_back(
             to_go_back(two, GoBack { to, files: true }),
             FilesWentBack::Brought,
         );
-        let sessions = report(&went, 1, None).unwrap().sessions;
+        let sessions = report(&went, 1, None, &[]).unwrap().sessions;
         let told = json!(sessions);
         let left: Vec<_> = told["turns"]
             .as_array()
@@ -476,10 +500,21 @@ mod tests {
                 "see its private records",
             ),
         ] {
-            let report = report(&record(vec![Step::Implemented, step], safe), 1, None).unwrap();
+            let report =
+                report(&record(vec![Step::Implemented, step], safe), 1, None, &[]).unwrap();
             assert_eq!(report.standing.state, state);
             assert_eq!(report.standing.held_up, held_up);
             assert_eq!(report.reason, RunReason::of(reason));
         }
+    }
+
+    #[test]
+    fn a_reason_names_no_path_of_the_machine() {
+        let folder = "/Users/alice/Library/Application Support/yw/records";
+        let why = format!("What it printed is in {folder}/check-3 and {folder}/check-errors-3");
+        let record = record(vec![Step::Implemented, Step::HeldUp(why)], true);
+        let told = news(None, &record, None, &[PathBuf::from(folder)]).unwrap();
+        let reason = RunReason::of("What it printed is in check-3 and check-errors-3");
+        assert_eq!(told.report.reason, reason);
     }
 }

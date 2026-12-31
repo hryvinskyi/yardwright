@@ -5,16 +5,17 @@ use std::path::Path;
 use yw_client::git_dirs::GitDirs;
 use yw_run::{Pipeline, RunKey, State, Step};
 use yw_run_local::{
-    AgentEnvironments, ExtensionPin, Extensions, Programs, RunFile, RunSettings, WorktreeMode,
+    AgentEnvironments, ExtensionPin, ExtensionRefused, Extensions, Programs, RunFile, RunSettings,
+    WorktreeMode,
 };
 
-use super::super::agents::environments;
+use super::super::agents::{environments, programs};
 use super::super::journal::Journal;
 use super::super::journal::envelope::Unread;
 use super::super::journal::record::{Policy, Record};
 use super::super::settings::{require_pool, run_file, usable_file};
 use super::super::wording::{a_run_from_its_work, by_hand, released_for_a_run_beside};
-use super::crew::RunPrograms;
+use super::crew::{RunPrograms, judges};
 use super::refusals::unwritable;
 use super::saved::principal;
 use super::stepping::settle;
@@ -65,9 +66,6 @@ pub(super) fn pin_policy(
     check_selected_isolations(agents)?;
     let selected = policy(settings, agents, extensions, is_base_chosen(record));
     if let Some(saved) = &record.policy {
-        if let Some(extension) = changed_extension(saved, &selected) {
-            return Err(extension_changed(record, extension));
-        }
         if *saved != selected {
             return Err(changed_policy(record));
         }
@@ -89,12 +87,6 @@ pub(super) fn keeps_what_was_proven(pinned: &Policy, next: &Policy, reviewed: bo
             let now = next.isolations.get(command);
             now.is_none_or(|now| now == identity)
         })
-}
-
-/// The first program plugged in that a run is `pinned` to and that is another one `now`.
-fn changed_extension<'p>(pinned: &'p Policy, now: &Policy) -> Option<&'p ExtensionPin> {
-    let mut pins = pinned.extensions.iter();
-    pins.find(|pin| !now.extensions.contains(pin))
 }
 
 pub(super) fn check_selected_isolations(programs: &Programs<'_>) -> Result<(), Failure> {
@@ -123,16 +115,19 @@ pub(super) fn verify_active_policy(
     if current != pinned.settings {
         return Err(changed());
     }
-    let programs = RunPrograms::of(pipeline, &current, checkout, ctx).map_err(|_| changed())?;
-    let RunPrograms { agents, extensions } = &programs;
-    let selected = policy(&current, agents, extensions, pinned.base_chosen);
-    if let Some(extension) = changed_extension(pinned, &selected) {
-        return Err(format!(
-            "the extension '{}' changed after it judged the work; start a new run with the intended one",
-            extension.id
-        ));
-    }
-    if selected != *pinned {
+    let agents = programs(&current, pipeline.has_review(), ctx).map_err(|_| changed())?;
+    let judges = judges(pipeline, &current, checkout, &pinned.extensions, ctx);
+    let extensions = judges.map_err(|refused| {
+        if let ExtensionRefused::Changed { pin, .. } = refused {
+            format!(
+                "the extension '{}' changed after it judged the work; start a new run with the intended one",
+                pin.id
+            )
+        } else {
+            changed()
+        }
+    })?;
+    if policy(&current, &agents, &extensions, pinned.base_chosen) != *pinned {
         return Err(changed());
     }
     Ok(())
@@ -282,15 +277,21 @@ pub(super) fn changed_policy(record: &Record) -> Failure {
     )
 }
 
-/// The same where this `extension`, which the run began with, is another program now.
-fn extension_changed(record: &Record, extension: &ExtensionPin) -> Failure {
-    let ExtensionPin { id, version, .. } = extension;
+/// The same where the extension of this `pin`, which the run began with, is another program now, or cannot be
+/// used any more for the reason `why`.
+pub(super) fn extension_changed(
+    record: &Record,
+    pin: &ExtensionPin,
+    why: Option<&ExtensionRefused>,
+) -> Failure {
+    let ExtensionPin { id, version, .. } = pin;
     let key = record.progress.run.key();
     let instead = without_what_it_began_with(record);
+    let why = why.map(|why| format!(" ({why})")).unwrap_or_default();
     Failure::refused(
         "run_policy_changed",
         format!(
-            "The extension '{id}' is not the one any more that run {key} works with. Put its version {version} back as it was to continue{instead}"
+            "The extension '{id}' is not the one any more that run {key} works with{why}. Put its version {version} back as it was to continue{instead}"
         ),
     )
 }

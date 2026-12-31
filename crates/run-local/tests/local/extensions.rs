@@ -78,6 +78,7 @@ fn a_program_that_cannot_judge_the_work_is_refused_and_the_refusal_says_what_is_
             "does not take the settings of the check 'licences'",
         ),
         (by(&[&asking], ""), Some("t-1"), "name it in variables"),
+        (by(&[&usual], given), Some("t-1"), "does not ask for"),
         (by(&[&asking], given), None, "has none or an empty one"),
         (by(&[&asking], given), empty, "has none or an empty one"),
     ] {
@@ -85,11 +86,11 @@ fn a_program_that_cannot_judge_the_work_is_refused_and_the_refusal_says_what_is_
             let token = token.filter(|_| name == "LICENCES_TOKEN");
             token.map(OsString::from)
         };
-        let refused = Extensions::find(&settings, &bench.trees, &terminal).unwrap_err();
+        let refused = Extensions::find(&settings, &bench.trees, &[], &terminal).unwrap_err();
         assert!(refused.to_string().contains(why), "{refused}");
         let leaves = refused.diagnostic();
         let place = bench.dir.path().display().to_string();
-        for kept in [&*place, "LICENCES_TOKEN"] {
+        for kept in [&*place, "LICENCES_TOKEN", "limit", "licences", "style"] {
             assert!(!leaves.contains(kept), "{leaves}");
         }
     }
@@ -112,7 +113,7 @@ fn a_program_among_the_work_does_not_judge_it() {
     for folder in [&*bench.checkout, runs, &*elsewhere] {
         let manifest = plugged_in(&folder.join("tools"), "", "");
         let settings = licences("example.licences", "", &[&manifest], "");
-        let refused = Extensions::find(&settings, &bench.trees, &|_| None).unwrap_err();
+        let refused = Extensions::find(&settings, &bench.trees, &[], &|_| None).unwrap_err();
         let refused = refused.to_string();
         let place = manifest.display().to_string();
         assert!(refused.contains(&place), "{refused}");
@@ -120,12 +121,12 @@ fn a_program_among_the_work_does_not_judge_it() {
 }
 
 #[test]
-fn a_manifest_that_no_check_needs_is_not_looked_at() {
+fn no_manifest_is_looked_at_while_no_check_names_a_program() {
     let bench = Bench::new();
     let settings = RunFile::parse(
         "[[run.extensions]]\nmanifest = \"/opt/none/extension.toml\"\n\
          [[run.checks]]\nname = \"tests\"\ncommand = \"true\"\n",
     );
-    let found = Extensions::find(&settings.unwrap().settings, &bench.trees, &|_| None);
+    let found = Extensions::find(&settings.unwrap().settings, &bench.trees, &[], &|_| None);
     assert_eq!(found.unwrap(), Extensions::default());
 }

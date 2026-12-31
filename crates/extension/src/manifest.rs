@@ -2,9 +2,11 @@
 
 use std::collections::BTreeSet;
 use std::fmt;
+use std::ops::Range;
 
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
+use toml::de::{DeTable, Deserializer, ValueDeserializer};
 
 use crate::path::lies_below;
 use crate::protocol::{Operation, Protocol};
@@ -32,7 +34,7 @@ pub enum ManifestError {
     /// It is written for rules that this side does not know.
     #[error("it is written for contract {0}, and only contract {CONTRACT} is known here")]
     Contract(i64),
-    /// It is not the table it should be.
+    /// It is not the table it should be. The text says in which line, when it is one of them.
     #[error("{0}")]
     Form(String),
     /// One of its values is not what it has to be.
@@ -90,16 +92,18 @@ impl Manifest {
     /// [`ManifestError`] naming the first rule broken. That a file is written for other rules comes before
     /// everything else that is wrong with it.
     pub fn parse(text: &str) -> Result<Self, ManifestError> {
-        let form = |error: toml::de::Error| ManifestError::Form(error.message().to_owned());
-        let mut file: toml::Table = toml::from_str(text).map_err(form)?;
+        let mut file = DeTable::parse(text).map_err(|error| placed(text, None, &error))?;
+        let whole = file.span();
         let contract = file
+            .get_mut()
             .remove("contract")
-            .and_then(|contract| contract.as_integer())
+            .and_then(|contract| i64::deserialize(ValueDeserializer::from(contract)).ok())
             .ok_or(ManifestError::NoContract)?;
         if contract != CONTRACT {
             return Err(ManifestError::Contract(contract));
         }
-        let table: Described = file.try_into().map_err(form)?;
+        let table = Described::deserialize(Deserializer::from(file))
+            .map_err(|error| placed(text, Some(whole), &error))?;
         let holds = |holds: bool, key, wanted| {
             holds
                 .then_some(())
@@ -177,6 +181,21 @@ impl Manifest {
     pub const fn settings(&self) -> &SettingsSchema {
         &self.settings
     }
+}
+
+/// The `error` in a manifest with this `text`, with the line that it is about. One about the `whole` of it,
+/// such as a key that is missing, is in no line.
+fn placed(text: &str, whole: Option<Range<usize>>, error: &toml::de::Error) -> ManifestError {
+    let why = error.message();
+    let span = error.span().filter(|span| Some(span) != whole.as_ref());
+    ManifestError::Form(span.map_or_else(
+        || why.to_owned(),
+        |span| {
+            let before = text.bytes().take(span.start);
+            let line = before.filter(|byte| *byte == b'\n').count() + 1;
+            format!("line {line}: {why}")
+        },
+    ))
 }
 
 /// Whether `name` can be the name of a variable of the environment in every shell.

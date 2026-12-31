@@ -205,7 +205,7 @@ fn a_program_is_not_started_once_its_time_is_up_or_it_was_stopped() {
 }
 
 #[test]
-fn what_a_program_leaves_behind_neither_holds_up_its_answer_nor_lives_on() {
+fn what_a_program_leaves_in_its_process_group_neither_holds_up_its_answer_nor_lives_on() {
     let plugged = Plugged::new(&format!(
         "sh -c 'sleep 2; echo late > ../records/late; sleep 60' &\n{PASSED}"
     ));

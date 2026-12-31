@@ -160,6 +160,16 @@ fn a_program_that_could_not_be_called_is_told_before_it_is() {
         "it understands the protocols 7, and only 1 is spoken here"
     );
 
+    symlink(
+        machine.at("plugged/bin/licences"),
+        machine.at("plugged/bin/other-name"),
+    )
+    .unwrap();
+    machine.manifest("plugged/named.toml", "bin/other-name", "check", 1);
+    assert!(matches!(
+        refused("plugged/named.toml"),
+        NotInstalled::Linked
+    ));
     machine.manifest("plugged/gone.toml", "bin/gone", "check", 1);
     let gone = refused("plugged/gone.toml");
     assert!(
