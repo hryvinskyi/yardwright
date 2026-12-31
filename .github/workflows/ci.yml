@@ -161,6 +161,14 @@ jobs:
       - name: The pages in a browser
         working-directory: web
         run: npx playwright test
+      - name: What a failed test of the pages recorded
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: failed-page-tests
+          path: web/test-results/
+          if-no-files-found: ignore
+          retention-days: 14
 
   clean:
     runs-on: ubuntu-latest
