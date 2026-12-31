@@ -1,4 +1,5 @@
 use super::*;
+use crate::runs::listen::bob_holds_billing;
 
 #[test]
 fn a_question_hold_can_be_recorded_and_lifted_when_item_holds_are_truncated() {
@@ -113,6 +114,35 @@ fn a_typed_answer_is_kept_when_what_follows_it_fails() {
 
     let resumed = succeeded(lab.yw(&["run", "resume", &key]));
     assert_eq!(lab.calls("implement"), 2, "{}", text(&resumed.stdout));
+    let prompt = fs::read_to_string(lab.bin.join("implement-prompt-2")).unwrap();
+    assert!(prompt.contains("Use a zero rate."), "{prompt}");
+}
+
+#[test]
+fn an_answered_run_waits_with_its_answer_while_somebody_else_holds_an_area_of_it() {
+    let lab = lab(true);
+    let item = lab.item(118, "Wait for a refund decision");
+    write(&lab.bin, "ask-implement", "");
+    let key = Lab::key(&succeeded(lab.yw(&["run", &item, "--area", "api:billing"])));
+    succeeded(lab.yw(&["release", &item]));
+    bob_holds_billing(&lab);
+    let goes_on = format!("yw run resume {key}");
+    for tries in [
+        ["run", "answer", &key, "Use a zero rate."].as_slice(),
+        &["run", "resume", &key],
+    ] {
+        let refused = lab.yw(tries);
+        let said = text(&refused.stderr);
+        assert!(!refused.status.success(), "{said}");
+        for part in ["bob", "The answer is saved", &goes_on] {
+            assert!(said.contains(part), "{part}: {said}");
+        }
+        assert_eq!(lab.calls("implement"), 1);
+    }
+
+    // His claim goes stale.
+    lab.server.advance(time::Duration::days(1));
+    succeeded(lab.yw(&["run", "resume", &key]));
     let prompt = fs::read_to_string(lab.bin.join("implement-prompt-2")).unwrap();
     assert!(prompt.contains("Use a zero rate."), "{prompt}");
 }
@@ -585,8 +615,16 @@ fn a_resumed_run_claims_an_item_that_nobody_holds_any_more_and_goes_on_with_its_
     let lab = lab(true);
     let (item, key) = waiting_after_an_interrupted_reclaim(&lab, 117, false);
     let id = lab.item_json(&item)["item"]["id"].as_u64().unwrap();
+    let watched = || {
+        let watched = wait_for_watcher(remote_watcher(&lab, &["run", "watch", &key]));
+        let said = text(&watched.stderr);
+        assert!(!watched.status.success(), "{said}");
+        assert!(said.contains(&format!("yw run resume {key}")), "{said}");
+        assert!(!said.contains("yw run stop"), "{said}");
+    };
     succeeded(lab.yw(&["release", &item]));
     lab.server.advance(time::Duration::seconds(1));
+    watched();
     // Its new claim is made, and the run does not hear of it.
     lab.server
         .refuse_response_once("POST", &format!("/v1/items/{id}/claim"));
@@ -596,6 +634,7 @@ fn a_resumed_run_claims_an_item_that_nobody_holds_any_more_and_goes_on_with_its_
     assert!(!unheard.status.success(), "{said}");
     assert!(said.contains("The answer is saved"), "{said}");
     assert_eq!(lab.calls("implement"), 1);
+    watched();
 
     let result = resume();
     assert!(result.status.success(), "{}", text(&result.stderr));

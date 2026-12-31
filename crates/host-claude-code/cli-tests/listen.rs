@@ -1029,7 +1029,7 @@ fn a_run_that_could_not_learn_what_it_was_told_does_not_count_as_going_on() {
 }
 
 /// Has bob hold the area `api:billing` with an item of his own.
-fn bob_holds_billing(lab: &Lab) {
+pub(super) fn bob_holds_billing(lab: &Lab) {
     let item = "gh:acme/api#900";
     let new = &["new", item, "--title", "Round fees"];
     bob(lab, &[new, &["claim", item, "--area", "api:billing"]]);

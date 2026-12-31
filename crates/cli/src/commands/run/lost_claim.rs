@@ -8,6 +8,8 @@ use yw_domain::review::PrRef;
 
 use super::super::journal::record::{LinkedClaim, Record};
 use super::super::wording::{a_run_beside, a_run_from_its_work, by_hand};
+use super::claims::managed_owner;
+use super::resume::Aim;
 use crate::failure::Failure;
 
 /// The claims that the server has, as the member `me` sees them.
@@ -99,6 +101,13 @@ impl Claims<'_> {
     ) -> Failure {
         let key = record.progress.run.key();
         let (what, way) = match lost {
+            Lost::Gone | Lost::Newer if self.is_free(record, item) => (
+                format!("its claim on #{item} is gone"),
+                format!(
+                    "Its answer is saved: {} claims the item again and goes on with it.",
+                    Aim::GoOn.command(key)
+                ),
+            ),
             Lost::Unwritten => (
                 format!("it wrote down no claim on #{item}"),
                 self.anew(record),
@@ -141,6 +150,18 @@ impl Claims<'_> {
             "run_claim_changed",
             format!("Run {key} does not go on: {what}. {way}"),
         )
+    }
+
+    /// Whether the run in `record` has the answer it waited for, and `item` is its own and free for it to
+    /// claim again.
+    fn is_free(&self, record: &Record, item: ItemId) -> bool {
+        let needs = Needs::Free(record.claim_session);
+        let own = record.primary.as_ref().filter(|link| link.item == item);
+        record.saved_answer().is_some()
+            && own.is_some_and(|link| {
+                self.lost(link, managed_owner(record, item), needs)
+                    .is_none()
+            })
     }
 
     /// How another run takes up the work of the one in `record`, which does not go on: beside its pull

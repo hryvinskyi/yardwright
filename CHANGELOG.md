@@ -80,6 +80,8 @@ takes its description from here.
 - An answer typed with `yw run answer` is not lost when the command fails or is cut off after the answer became a note.
   `yw run resume` goes on with it, and `yw run status` says that the run has it. The question was off the board, and
   the run went on waiting.
+- A run whose answer is there goes on waiting while the server refuses its claim, because another member holds an area
+  of it for example. It failed then.
 - A run that ends after its commit reached GitHub, and before its pull request is there, says which branch it left.
 
 ### Upgrading

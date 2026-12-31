@@ -1259,9 +1259,10 @@ reject a handoff after the agent has worked. Keep the journal and resume after u
 
 An answer that is a note on the item is kept, whatever fails after it. When the server cannot be reached then, or the
 process is cut off, use `yw run resume <run>`: the run goes on with that answer. When nobody holds the item any more,
-the run claims it again first. If the process was cut off before it heard that the note was made, the run says that it
-still waits. Type the same answer again then: no second note is made. A different answer to the same question is
-refused.
+the run claims it again first. While the server refuses the claim, because another member holds an area of the run for
+example, the run goes on waiting: resume it once nothing is in its way. If the process was cut off before it heard that
+the note was made, the run says that it still waits. Type the same answer again then: no second note is made. A
+different answer to the same question is refused.
 
 For browser replies, upgrade the server and the local runner together. Run
 `yw run --wait-for-answers <item>` on the machine that owns the checkout. The signed-in

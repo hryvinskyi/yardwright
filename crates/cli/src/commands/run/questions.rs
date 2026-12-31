@@ -21,7 +21,7 @@ use super::policy::{
 use super::refusals::unwritable;
 use super::resume::Aim;
 use super::saved::{checkpoint, lock_run, principal, read};
-use super::stepping::{broken, limit_reached, settle};
+use super::stepping::{limit_reached, settle};
 use super::stop::stop_on_signals;
 use super::tree::confirm_slot;
 use crate::context::{Connection, Context};
@@ -183,11 +183,13 @@ async fn taken(
 /// The `failure` of run `key` after its answer was saved, with the command that goes on with it.
 fn kept(key: &RunKey, failure: Failure) -> Failure {
     let again = Aim::GoOn.command(key);
+    let way = if failure.kind == Kind::Unreachable {
+        format!("{again} goes on with it.")
+    } else {
+        format!("once nothing is in its way, {again} goes on with it.")
+    };
     Failure {
-        message: format!(
-            "{} The answer is saved: {again} goes on with it.",
-            sentence(&failure.message)
-        ),
+        message: format!("{} The answer is saved: {way}", sentence(&failure.message)),
         ..failure
     }
 }
@@ -201,7 +203,8 @@ pub(super) fn is_the_end(run: &Run, answer: &str) -> bool {
 /// The step that takes `answer` to the agent of the run, once the item is claimed for its work again.
 ///
 /// # Errors
-/// The failure of a server that gave no decision. The run goes on waiting.
+/// The failure to claim it, also when the server refused: whatever is in the way can go. The run goes on
+/// waiting.
 async fn claimed_again(
     connection: &Connection,
     journal: &Journal,
@@ -209,17 +212,9 @@ async fn claimed_again(
     answer: String,
 ) -> Result<Step, Failure> {
     let session = begin_claim(connection, journal, record).await?;
-    match claim(connection, record, session).await {
-        Ok(claimed) => {
-            remember_claim(connection, record, claimed).await?;
-            Ok(Step::Answered(answer))
-        }
-        Err(failure) if failure.kind == Kind::Unreachable => Err(failure),
-        Err(failure) => {
-            tracing::debug!(code = failure.code, "the item could not be claimed again");
-            Ok(broken("the item could not be claimed again".to_owned()))
-        }
-    }
+    let claimed = claim(connection, record, session).await?;
+    remember_claim(connection, record, claimed).await?;
+    Ok(Step::Answered(answer))
 }
 
 /// Puts the agent's questions on the item, as a note, and holds the item for a person meanwhile,

@@ -255,11 +255,7 @@ async fn continue_answer(
     require_recorded_worktree(&record)?;
     // The inbox no longer lists a question once its hold is lifted. Keep the
     // selected reply in the private journal until the transition is recorded.
-    let answer = record
-        .remote_answer
-        .take()
-        .filter(|saved| saved.turn == answer.turn)
-        .unwrap_or(answer);
+    let answer = record.saved_answer().cloned().unwrap_or(answer);
     // Only work after the answer needs what the run holds.
     if !is_the_end(&record.progress.run, answer.text.trim()) {
         let again = format!("yw run watch {key}");
