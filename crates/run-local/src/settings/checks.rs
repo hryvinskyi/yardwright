@@ -38,8 +38,8 @@ pub(super) struct CheckTable {
     name: String,
     /// The command, run by `sh` at the top of the tree. The work passes when it exits with status 0.
     command: Option<String>,
-    /// The program that judges the work, by the `id` in its manifest. The manifest stands in
-    /// `[[run.extensions]]`.
+    /// The extension that judges the work, by its `id`: one of yw itself, such as `yw.headers`, or one whose
+    /// manifest stands in `[[run.extensions]]`.
     extension: Option<String>,
     /// What the program is set to. Its manifest says which settings it takes. They go with an `extension`.
     settings: Option<Settings>,

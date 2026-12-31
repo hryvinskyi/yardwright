@@ -2008,10 +2008,17 @@ A required check is a command, or a program that is plugged in. A command says b
 program says which rule is broken and where, and the agent gets that to put right. It can also say that it had too
 little to judge by, or that a person has to decide first. Then the run waits for you instead of passing.
 
-[Write a program that judges the work of a run](extensions.md) tells its author how to make one. To plug it in:
+One is built into yw, which [checks the licences of the files](#check-the-licences-of-the-files).
+[Write a program that judges the work of a run](extensions.md) tells its author how to make another. To plug it in:
 
-1. Install it in a folder outside the checkout and its worktrees. Its manifest, `extension.toml`, names its `id`, the
-   settings that it takes and the variables that it needs.
+1. Install it in a folder outside the checkout and its worktrees. Then ask what it is:
+
+   ```sh
+   yw extension check /opt/widgets/licences/1.4.0/extension.toml
+   ```
+
+   This starts nothing of it. It prints its `id`, the settings that it takes, the variables that it needs, and whether
+   it is a program or a module.
 2. Add it to `.git/yw/run.toml`, and a check that names it. `extension` stands in the place of `command`:
 
    ```toml
@@ -2042,6 +2049,9 @@ starts and says what cannot begin: whoever chooses that pipeline gets a run all 
   refuses a manifest or a program in the checkout or in one of its worktrees, also through a link.
 - A program that changes the work ends the run.
 - yw does not keep it from the network or from your other files. Plug in only a program that you would start yourself.
+- A WebAssembly module can do less, and `yw extension check` says when it is one. It reads the folder with the work,
+  files that git ignores included, and gets the variables that you give it. It cannot write, reach the network or start
+  a program.
 - The other checks execute the agent's code as you, too. What that code does to files outside the tree, yw does not see
   unless it changes the manifest or the program's file.
 
@@ -2059,9 +2069,20 @@ that, and no fix round is spent. The server keeps the reason and the question. A
 tree or in your checkout is told there by its name, without the folders. Only you read them there: the other members see
 that the run is `held up`, and not why.
 
-**A run keeps the program that it began with.** yw notes the SHA-256 of the manifest and of the program's file. When one
-of them is another by the time of a check, the run is held up. When it changed after the check and before the push, the
-run ends without a pull request, and the work stays on its branch. `yw run resume` names the program and its version.
+To see what a program says without a run, call it in a checkout whose changes are committed. `settings.toml` holds what
+`settings` of the check would, one key to a line:
+
+```sh
+yw extension call /opt/widgets/licences/1.4.0/extension.toml --settings settings.toml
+```
+
+It ends with status 0 when the work passes and 1 when it breaks a rule. [Call it on a
+checkout](extensions.md#call-it-on-a-checkout) tells the rest.
+
+**A run keeps the program that it began with.** yw notes the SHA-256 of the manifest and of the file of the program or
+the module. When one of them is another by the time of a check, the run is held up. When it changed after the check and
+before the push, the run ends without a pull request, and the work stays on its branch. `yw run resume` names the
+program and its version.
 
 - Install each version into a folder of its own, and change `manifest` when you want new runs to use it. As with
   every other change of the checks, let the runs under way end first.
@@ -2072,6 +2093,40 @@ of them is made by a program: change them in the file.
 
 yw 0.9.1 and older refuses a `run.toml` with `[[run.extensions]]` or `extension`, and does not read a run with such a
 check. Update every yw that works in the checkout before you add the first.
+
+### Check the licences of the files
+
+The check `yw.headers` is a part of yw. It looks whether each source file names an allowed licence in one of its first
+ten lines, after `SPDX-License-Identifier:`. Every yw that works in the checkout has to be newer than 0.9.1, because an
+older one refuses a check with `extension`. The check needs no manifest and no `[[run.extensions]]`:
+
+```toml
+[[run.checks]]
+name = "licences"
+extension = "yw.headers"
+settings = { allow = ["MIT", "Apache-2.0"], endings = [".rs", ".php"] }
+```
+
+Both settings are required:
+
+- **`endings`** says which files it looks at, by the ends of their names. It looks at the files of the commit, and at no
+  others in the folder, such as installed libraries.
+- **`allow`** names the licences. `MIT OR Apache-2.0` in a file is allowed when `allow` holds just that.
+
+A file that names no licence, or one that is not in `allow`, goes back to the agent. When the work has no file with one
+of the endings, the run is `held up`, because nothing was looked at.
+
+See what it says of your files before a run is judged by it. In a checkout whose changes are committed, with the two
+settings in `settings.toml`:
+
+```sh
+yw extension call yw.headers --settings settings.toml
+```
+
+The check has a version of its own, which `yw extension check yw.headers` prints. A run is judged to its end by the one
+that it began with. When you update yw to one with another version of the check, a run that began before cannot go on:
+`yw was updated since the run began, …`. So let the runs of the checkout end before you update yw. Otherwise put the
+earlier yw back until they are over, or stop them and start new ones.
 
 ### Give an agent variables and tool servers
 

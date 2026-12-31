@@ -204,7 +204,7 @@ made the difference.
 
 A tool server or an extension can write outside the attempt, to a shared database for example. So yw refuses a
 configuration that uses one until you name it in `allow_outside`. What it changes there stays, and the next attempt
-finds it.
+finds it. This holds for every extension, also for a module and for the checks of yw itself, which write nowhere.
 
 ### Say how often and for how much
 

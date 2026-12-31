@@ -15,7 +15,8 @@ So does `yw ratchet`, which [keeps a count from growing](docs/ratchet.md): silen
 Before a release, `yw candidate` [checks changes that go out together](docs/releases.md) and finds the ones that break
 each other. Once a person approved the result, it has your own program [publish it](docs/publishing.md). To choose a
 model or an instruction, `yw compare` [has agents do tasks again](docs/comparisons.md) that your team solved before, and
-shows what each got right, what it broke and what it cost.
+shows what each got right, what it broke and what it cost. When a rule of yours is more than a command can tell,
+[write a check](docs/extensions.md) that names the file and the line, and try it with `yw extension test`.
 
 > Status: early development. The interfaces may still change before a first stable release.
 

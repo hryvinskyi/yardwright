@@ -103,6 +103,9 @@ npm --prefix web run e2e
   the `e2e` job; `cargo test --workspace` also runs the first.
 - The scripts have tests of their own under `scripts/tests/`, run in CI. The install script's test signs its
   releases with a key it makes, so it needs [minisign](https://jedisct1.github.io/minisign/) installed.
+  `extension-guide.test.sh <yw>` takes the samples of "Your first check" and "Write it in Rust" out of
+  `docs/extensions.md`, runs them and compares what they print with the guide. It needs `python3` and
+  `rustup target add wasm32-wasip1`, and on macOS a `TMPDIR` that is not on a RAM disk.
 - `deploy/` is validated in CI: every Caddyfile with `caddy validate` in the `caddy:2` image, the compose file with
   `docker compose config`, and the image by building it and starting it. `actionlint` checks the workflows.
 - `cargo bench -p yw` measures a hook on a warm cache, process start included. CI reports it and does not gate on it.

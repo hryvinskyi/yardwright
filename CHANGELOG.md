@@ -33,7 +33,11 @@ takes its description from here.
   *Stop listening…* shows what goes on and what waits before the machine listens no more. The settings show which yw
   each machine has, and what to do when a computer was lost.
 - **A program that judges the work.** A required check can be a program that is plugged in. It names the rule that is
-  broken, the file and the line, and the agent puts that right.
+  broken, the file and the line, and the agent puts that right. It can also be a WebAssembly module, which reads the
+  files of the work and reaches nothing else.
+- **A check of the licences.** `yw.headers` is built in. It finds source files that name no allowed licence.
+- **Tools for whoever writes a check.** `yw extension` looks at one, calls it on a checkout and tries it on cases of its
+  author. A crate for Rust does the reading and the printing.
 - **What git does not keep.** A run copies private files into its worktree and cleans up after itself, as `copy` and
   `[[run.clean_up]]` in `run.toml` say.
 - **Marks in what you write.** Bold, italic, code and lists have buttons and keys, and a description is looked at before

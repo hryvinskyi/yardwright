@@ -60,6 +60,10 @@ jobs:
         run: cargo xtask release-notes
       - name: No count that may only go down is raised, by the program the tests built
         run: target/debug/yw ratchet --base origin/main
+      - name: The samples of the guide for extensions do what it says
+        run: |
+          rustup target add wasm32-wasip1
+          scripts/tests/extension-guide.test.sh target/debug/yw
 
   client:
     name: client (${{ matrix.os }})

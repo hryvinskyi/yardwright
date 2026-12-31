@@ -60,7 +60,7 @@
             "type": "string"
           },
           "default": {},
-          "description": "What the variables hold that the manifest asks for. The extension gets none of the terminal's.",
+          "description": "What the variables hold that the manifest asks for. None of these is taken from the terminal.",
           "type": "object"
         }
       },

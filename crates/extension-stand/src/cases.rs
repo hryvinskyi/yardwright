@@ -59,7 +59,7 @@ pub struct Case {
     /// What the check is set to.
     #[serde(default)]
     pub settings: Settings,
-    /// What the variables hold that the manifest asks for. The extension gets none of the terminal's.
+    /// What the variables hold that the manifest asks for. None of these is taken from the terminal.
     #[serde(default)]
     pub variables: BTreeMap<String, String>,
     /// What stands in for the services that the extension asks.
