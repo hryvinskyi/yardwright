@@ -69,12 +69,15 @@ impl Shown<'_> {
         if marked.count() == 0 && !self.proposals.iter().any(is_new) {
             return String::new();
         }
-        let mut legend =
-            "[x] is a good first choice, [ ] is up to you, and [?] is open.".to_owned();
+        let mut legend = "\
+[x]: yw init takes it, unless you say --leave <id>.
+[ ]: --take <id> takes it too.
+[?]: --set <id>='<command>' says which one is right. It changes the command of any other too."
+            .to_owned();
         if self.without_room > 0 {
             let more = counted(self.without_room, "more command");
             legend.push_str(&format!(
-                " There would be {more} with [x], but a part of the run settings holds only so many."
+                "\nThere would be {more} with [x], but a part of the run settings holds no more rows."
             ));
         }
         legend
@@ -196,7 +199,11 @@ impl Shown<'_> {
         let is_check = |offer: &ShownOffer<'_>| offer.part == CommandsPart::Checks;
         let mut said = Vec::new();
         if !self.proposals.iter().any(is_check) {
-            said.push("Nothing in the project says how the work is judged.".to_owned());
+            said.push(
+                "Nothing in the project says how the work is judged. Name a check of your own: \
+                 --check tests='<command>'."
+                    .to_owned(),
+            );
         }
         if let Some(settings) = &self.settings {
             let settings = plain_line(settings);
@@ -206,7 +213,6 @@ impl Shown<'_> {
                 format!("There are no run settings yet; they would be {settings}.")
             });
         }
-        said.push("Nothing was written.".to_owned());
         said.join(" ")
     }
 }

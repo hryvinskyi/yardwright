@@ -1,14 +1,22 @@
-//! A project beside what the run settings of its checkout say and what was answered here before.
+//! A project beside what the run settings of its checkout say and what was answered here before, and what
+//! a person makes of it.
 
+use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use yw_client::git_dirs::GitDirs;
 use yw_client::private_file::{self, Principal};
-use yw_run_local::{Answers, CommandsFile, Offers, ProjectLook, look_at_project};
+use yw_domain::run::commands::{CommandsChange, RunsInTheWay};
+use yw_run::RunKey;
+use yw_run_local::{Answers, CommandsFile, Decided, Offers, ProjectLook, look_at_project};
 
-use super::super::settings::{commands_file, path_of_settings};
+use super::super::pipelines::is_link;
+use super::super::settings::{commands_file, path_of_settings, text_of};
+use super::at_work::OpenRuns;
+use super::turn::SettingsTurn;
+use crate::commands::kept::private_dir;
 use crate::failure::{Failure, sentence};
 
 /// The file with what was answered. It lies beside the settings.
@@ -19,20 +27,45 @@ pub(in crate::commands) struct Surveyed {
     /// Its folder.
     pub(in crate::commands) top: PathBuf,
     pub(in crate::commands) look: ProjectLook,
-    /// Where the run settings are, or would be; `None` outside a repository.
-    pub(in crate::commands) settings: Option<PathBuf>,
+    /// `None` outside a repository.
+    pub(in crate::commands) place: Option<Place>,
     pub(in crate::commands) file: Option<CommandsFile>,
     answers: Answers,
     /// Why the earlier answers are not known.
     pub(in crate::commands) unread: Option<String>,
 }
 
-/// What the file `path` keeps of earlier answers; nothing where there is none.
-fn answered(path: &Path, principal: &Principal) -> Result<Answers, String> {
-    let text = private_file::read(path, principal).map_err(|error| error.to_string())?;
-    let answers = text.map(|text| Answers::read(&text)).transpose();
-    let answers = answers.map_err(|why| format!("{} {why}", path.display()))?;
-    Ok(answers.unwrap_or_default())
+/// Where a repository keeps how its runs work here.
+pub(in crate::commands) struct Place {
+    dirs: GitDirs,
+    /// The file of the run settings, or where it would be.
+    pub(in crate::commands) settings: PathBuf,
+}
+
+/// Why nothing was written.
+pub(in crate::commands) enum NotPut {
+    /// The settings, or the answers, were changed since the project was looked at.
+    Changed,
+    /// A file that it goes into is a link, which yw does not write through.
+    Linked,
+    /// Runs that are not over began with other commands.
+    InTheWay(RunsInTheWay),
+    Failed(String),
+}
+
+impl Place {
+    fn answers(&self) -> PathBuf {
+        self.settings.with_file_name(ANSWERS)
+    }
+
+    /// What was answered before; nothing where no file says so.
+    fn answered(&self, principal: &Principal) -> Result<Answers, String> {
+        let path = self.answers();
+        let text = private_file::read(&path, principal).map_err(|error| error.to_string())?;
+        let answers = text.map(|text| Answers::read(&text)).transpose();
+        let answers = answers.map_err(|why| format!("{} {why}", path.display()))?;
+        Ok(answers.unwrap_or_default())
+    }
 }
 
 impl Surveyed {
@@ -57,19 +90,20 @@ impl Surveyed {
         let mut surveyed = Self {
             top: top.to_owned(),
             look,
-            settings: None,
+            place: None,
             file: None,
             answers: Answers::default(),
             unread: None,
         };
         if let Some(dirs) = repository.and_then(GitDirs::at) {
+            surveyed.file = commands_file(&dirs)?;
             let settings = path_of_settings(&dirs);
-            match answered(&settings.with_file_name(ANSWERS), principal) {
+            let place = Place { dirs, settings };
+            match place.answered(principal) {
                 Ok(answers) => surveyed.answers = answers,
                 Err(why) => surveyed.unread = Some(why),
             }
-            surveyed.file = commands_file(&dirs)?;
-            surveyed.settings = Some(settings);
+            surveyed.place = Some(place);
         }
         Ok(surveyed)
     }
@@ -79,4 +113,61 @@ impl Surveyed {
         let proposals = self.look.found.proposals.clone();
         Offers::of(proposals, self.file.as_ref(), &self.answers)
     }
+
+    /// Writes what was `decided` to the `place` during the turn at the run settings, which have to be still
+    /// what they were. The runs in its way, if it is made although they are: the open ones are those that
+    /// the state directory `state` knows.
+    ///
+    /// # Errors
+    /// [`NotPut`], and everything is as it was.
+    pub(in crate::commands) fn put(
+        &self,
+        place: &Place,
+        decided: &Decided,
+        is_despite_runs: bool,
+        state: &Path,
+        principal: &Principal,
+    ) -> Result<BTreeSet<RunKey>, NotPut> {
+        let settings = &place.settings;
+        let failed = |why: &dyn std::fmt::Display| NotPut::Failed(why.to_string());
+        if let Some(dir) = settings.parent() {
+            private_dir(dir).map_err(|error| failed(&error))?;
+        }
+        let _turn = SettingsTurn::to_change(settings).map_err(|why| failed(&why))?;
+        let answers = place.answers();
+        if [settings, &answers].into_iter().any(|path| is_link(path)) {
+            return Err(NotPut::Linked);
+        }
+        let now = text_of(settings).map_err(|why| NotPut::Failed(why.message))?;
+        let answered = place.answered(principal).map_err(NotPut::Failed)?;
+        if now.as_deref() != self.file.as_ref().map(CommandsFile::text) || answered != self.answers
+        {
+            return Err(NotPut::Changed);
+        }
+        let mut in_the_way = BTreeSet::new();
+        if let (Some(before), Some(after)) = (&self.file, &decided.settings) {
+            let runs = OpenRuns::on_this_machine(state, &place.dirs, principal).beside(after);
+            let despite = runs.all.keys().filter(|_| is_despite_runs).cloned();
+            let change = CommandsChange {
+                parts: before.differs_in(after),
+                new_keys: before.lacks_keys_of(after),
+            };
+            in_the_way = change
+                .made_despite(&runs, &despite.collect())
+                .map_err(NotPut::InTheWay)?;
+        }
+        let mut files: Vec<(&Path, String)> = Vec::new();
+        if let Some(after) = &decided.settings {
+            files.push((settings, after.text().to_owned()));
+        }
+        if let Some(given) = &decided.answers {
+            files.push((&answers, given.text().map_err(|error| failed(&error))?));
+        }
+        private_file::write_all(&files, principal).map_err(|error| failed(&error))?;
+        Ok(in_the_way)
+    }
 }
+
+#[cfg(test)]
+#[path = "first_tests.rs"]
+mod tests;

@@ -26,6 +26,9 @@ takes its description from here.
 - **Begin from work that is there.** A run begins from an open pull request or from another run.
 - **Answers without a remote.** A run that only answers starts also where the checkout has no remote and `gh` is not
   installed, from the terminal and from the board.
+- **Run settings made for you.** `yw init` looks at a project, shows which of its own commands would judge the work of a
+  run, and writes those you take into the run settings. Run it again when the project changed: it proposes the change
+  alone.
 - **A plan first.** Every machine has a pipeline in which a person approves the plan before the work begins.
 - **More of a machine from the browser.** With a code of its terminal you change its commands, its pool of worktrees,
   and the variables and tool servers its agents are given. The models of an agent are offered from those it knows.

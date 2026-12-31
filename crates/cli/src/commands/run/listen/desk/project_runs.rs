@@ -6,12 +6,10 @@ use std::collections::BTreeSet;
 use yw_client::git_dirs::GitDirs;
 use yw_domain::run::agents::{AgentProgramName, AgentWord};
 use yw_domain::run::setup::ReportedModel;
-use yw_domain::run::tools::HeldByRun;
 use yw_run::RunKey;
 
 use super::super::super::journal::record::Record;
-use super::super::super::setup::{AtWork, OpenRuns};
-use super::super::super::work::is_reviewed;
+use super::super::super::setup::{AtWork, OpenRuns, held, is_of};
 use super::super::decide::{Here, Standing};
 use super::super::runs::{Runs, standing, written};
 
@@ -103,26 +101,10 @@ impl ProjectRuns {
         let mut found = OpenRuns::default();
         for (run, record) in self.open(dirs) {
             let is_driven = self.is_driven(&run);
-            if is_driven && !record.knows_copy_and_clean_up {
-                found.led_by_an_older_yw.insert(run.clone());
-            }
-            if is_driven && !record.knows_environment_and_tool_servers {
-                found.agents.led_by_an_older_yw.insert(run.clone());
-            }
-            if let Some(held) = held(&record) {
-                found.agents.holding.insert(run.clone(), held);
-            }
-            let settings = record.policy.map(|policy| policy.settings);
-            found.began_with.insert(run, settings);
+            found.add(run, record, is_driven);
         }
         found
     }
-}
-
-/// Whether a run works for the repository of `dirs`.
-fn is_of(record: &Record, dirs: &GitDirs) -> bool {
-    let here = GitDirs::at(&record.checkout);
-    here.is_some_and(|here| here.same_repository(dirs))
 }
 
 /// The models that programs reported in a run, the latest first. A stage that names no program tells none: a
@@ -136,12 +118,6 @@ fn reported_in(record: &Record) -> Vec<ReportedModel> {
         })
     });
     models.collect()
-}
-
-/// What the agents of a run began with; `None` where nothing written of it says that.
-fn held(record: &Record) -> Option<HeldByRun> {
-    let policy = record.policy.as_ref()?;
-    Some(policy.settings.held(is_reviewed(record)))
 }
 
 #[cfg(test)]

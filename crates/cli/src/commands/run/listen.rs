@@ -44,6 +44,7 @@ pub(super) use decide::Standing;
 use decide::{Here, Step, is_fresh};
 use desk::{AtHand, Desk, Place};
 use equipment::Equipment;
+pub(super) use runs::{standing, written};
 use screen::{StandardOutput, for_a_person};
 use sealed_asks::SealedAsks;
 use turn::Turn;

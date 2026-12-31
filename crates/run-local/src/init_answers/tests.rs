@@ -329,7 +329,7 @@ fn a_part_gets_no_more_rows_than_the_form_of_commands_can_change() {
     let one_more = choices([("check:p20/a:npm:t20", Choice::Take)]);
     let refused = offers.decide(&one_more, None).unwrap_err();
     assert!(
-        matches!(refused, ChoiceRefused::Field(field) if field.why == CommandsFault::Many),
+        matches!(refused, ChoiceRefused::Field { refused, .. } if refused.why == CommandsFault::Many),
         "{refused:?}"
     );
     kept.decide(&proposals, &Choices::default());

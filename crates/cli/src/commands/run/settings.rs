@@ -109,7 +109,10 @@ pub(super) fn commands_file(dirs: &GitDirs) -> Result<Option<CommandsFile>, Fail
 }
 
 /// The text of the run settings at `path`; `None` where there are none.
-fn text_of(path: &Path) -> Result<Option<String>, Failure> {
+///
+/// # Errors
+/// A [`Failure`] when they are there and cannot be read.
+pub(super) fn text_of(path: &Path) -> Result<Option<String>, Failure> {
     match fs::read_to_string(path) {
         Ok(text) => Ok(Some(text)),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
@@ -128,7 +131,8 @@ pub(super) fn run_file(dirs: &GitDirs) -> Result<RunFile, Failure> {
         Failure::config(
             "no_run_settings",
             format!(
-                "{} does not exist. Name at least the check that says whether the work holds:\n\n\
+                "{} does not exist. Run yw init in the checkout to have it written for you. Or name at least \
+                 the check that says whether the work holds yourself:\n\n\
                  [[run.checks]]\nname = \"tests\"\ncommand = \"<what tests this project>\"",
                 path.display()
             ),

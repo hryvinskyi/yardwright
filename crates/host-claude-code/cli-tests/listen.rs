@@ -1208,8 +1208,8 @@ fn a_checkout_whose_run_settings_cannot_be_used_says_so_and_not_where_it_is_or_w
         (
             210,
             None,
-            "The file run.toml does not exist.",
-            "The file run.toml does not exist.",
+            "The file run.toml does not exist. Run yw init in the checkout to have it written for you.",
+            "The file run.toml does not exist. Run yw init in the checkout to have it written for you.",
         ),
         (
             221,

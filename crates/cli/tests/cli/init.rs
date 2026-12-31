@@ -2,6 +2,7 @@
 
 use std::collections::BTreeMap;
 use std::fs;
+use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::time::SystemTime;
@@ -253,4 +254,146 @@ fn no_name_in_a_project_reaches_the_terminal_with_what_a_terminal_obeys() {
     let said = desk.said(&[]);
     assert!(said.contains("another repository"));
     assert!(!said.contains(['\u{1b}', '\u{202e}']));
+}
+
+/// A file that only the user who has it can read or change.
+fn is_private(path: &Path) -> bool {
+    fs::metadata(path).unwrap().permissions().mode() & 0o077 == 0
+}
+
+#[test]
+fn what_a_person_agrees_to_is_written_once() {
+    let desk = Desk::repository(&[RUST, WEB]);
+    let project = desk.project();
+    git(&project, &["config", "user.name", "Alice"]);
+    git(&project, &["config", "user.email", "alice@example.com"]);
+    git(
+        &project,
+        &["commit", "--quiet", "--allow-empty", "-m", "Begin"],
+    );
+    git(
+        &project,
+        &["update-ref", "refs/remotes/origin/trunk", "HEAD"],
+    );
+    let trunk = [
+        "symbolic-ref",
+        "refs/remotes/origin/HEAD",
+        "refs/remotes/origin/trunk",
+    ];
+    git(&project, &trunk);
+    let before = all_in(&desk.at("home"));
+    let unasked = desk.init(&[]);
+    assert_eq!(status(&unasked), 2);
+    assert!(text(&unasked.stderr).contains("+ checks, web-test: cd web && npm run test"));
+    assert!(before == all_in(&desk.at("home")));
+
+    let made = desk.init(&["--yes", "--json"]);
+    assert_eq!(status(&made), 0, "{}", text(&made.stderr));
+    let made = json(&made);
+    assert_eq!(made["is_written"], true);
+    assert_eq!(made["base"], "origin/trunk");
+    let rows = each(&made["changes"], "row");
+    assert!(rows.contains(&&json!("web-test")));
+    let kept = ["run.toml", "init.toml"].map(|name| project.join(".git/yw").join(name));
+    assert!(kept.iter().all(|path| is_private(path)));
+    let found = desk.found();
+    assert_eq!(found["has_settings"], true);
+    let there = each(&found["proposals"], "stands");
+    let there = there.iter().filter(|stands| **stands == "there").count();
+    assert_eq!(there, rows.len());
+
+    // The same command is named in another place too.
+    write(
+        &project,
+        ".github/workflows/ci.yml",
+        "jobs:\n  tests:\n    steps:\n      - run: cargo test\n",
+    );
+    let texts = || kept.each_ref().map(|path| fs::read(path).unwrap());
+    let written = texts();
+    let again = desk.init(&["--yes", "--json"]);
+    assert_eq!(status(&again), 0);
+    assert_eq!(json(&again)["is_written"], false);
+    assert!(written == texts());
+}
+
+#[test]
+fn the_settings_that_are_there_follow_the_project_only_where_it_changed() {
+    let desk = Desk::repository(&[WEB]);
+    let settings = desk.project().join(".git/yw");
+    let own = "# Mine.\n[run]\nbase = \"main\"\n";
+    let checks = |command: &str| {
+        format!("{own}[[run.checks]]\nname = \"web-test\" # Fast.\ncommand = \"{command}\"\n")
+    };
+    write(&settings, "run.toml", &checks("cd web && npm run test"));
+    let id = "check:web:npm:test";
+    assert_eq!(status(&desk.init(&["--take", id, "--yes"])), 0);
+    write(&desk.project(), "web/yarn.lock", "");
+    let said = desk.init(&["--yes"]);
+    assert_eq!(status(&said), 0, "{}", text(&said.stderr));
+    let text_now = fs::read_to_string(settings.join("run.toml")).unwrap();
+    assert_eq!(text_now, checks("cd web && yarn run test"));
+}
+
+#[test]
+fn a_command_that_the_project_leaves_open_is_written_as_the_person_says_it() {
+    let desk = Desk::repository(&[
+        (
+            "a=b/package.json",
+            "{\"scripts\": {\"test\": \"node --test\"}}",
+        ),
+        ("a=b/package-lock.json", "{}"),
+        ("a=b/yarn.lock", ""),
+    ]);
+    let settings = desk.project().join(".git/yw/run.toml");
+    let unsaid = desk.init(&["--yes", "--json"]);
+    assert_eq!(status(&unsaid), 1);
+    assert_eq!(json(&unsaid)["error"]["code"], "no_check");
+    assert!(!settings.exists());
+
+    let id = "check:a=b:npm:test";
+    let taken = desk.init(&["--take", id, "--yes", "--json"]);
+    assert_eq!(status(&taken), 2);
+    let why = json(&taken)["error"]["message"].clone();
+    assert!(why.as_str().unwrap().contains("yarn run test"), "{why}");
+
+    let set = format!("{id}=cd a=b && yarn run test");
+    let own = "--check=lines=wc -l README.md";
+    let made = desk.init(&["--set", &set, own, "--yes", "--json"]);
+    assert_eq!(status(&made), 0, "{}", text(&made.stderr));
+    let made = json(&made);
+    assert_eq!(made["base"], Value::Null);
+    assert_eq!(
+        each(&made["changes"], "command"),
+        ["cd a=b && yarn run test", "wc -l README.md"]
+    );
+}
+
+#[test]
+fn what_cannot_be_followed_is_refused_before_anything_is_written() {
+    let desk = Desk::repository(&[WEB]);
+    let id = "check:web:npm:test";
+    let code = |arguments: &[&str]| {
+        let refused = desk.init(&[arguments, &["--yes", "--json"]].concat());
+        assert_ne!(status(&refused), 0);
+        json(&refused)["error"]["code"].as_str().unwrap().to_owned()
+    };
+    for (arguments, expected) in [
+        (["--take", "check:web:npm:tset"], "unknown_proposal"),
+        (["--set", "check:web:npm:tset=true"], "unknown_proposal"),
+        (["--check", "true"], "no_pair"),
+        (["--check", "web-test=true"], "name_taken"),
+        (["--check", "own="], "unfit_command"),
+    ] {
+        assert_eq!(code(&arguments), expected, "{arguments:?}");
+    }
+    assert_eq!(code(&["--take", id, "--leave", id]), "named_twice");
+    let kept = desk.project().join(".git/yw");
+    assert!(!kept.exists());
+    write(&kept, "init.toml", "version = 2\n");
+    assert_eq!(code(&[]), "unread_answers");
+    assert!(!kept.join("run.toml").exists());
+
+    let desk = Desk::new(&[WEB]);
+    let refused = desk.init(&["--yes", "--json"]);
+    assert_eq!(json(&refused)["error"]["code"], "not_a_repository");
 }

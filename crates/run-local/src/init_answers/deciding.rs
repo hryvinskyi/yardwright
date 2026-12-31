@@ -4,7 +4,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use thiserror::Error;
 
-use yw_domain::run::commands::{CommandsDraft, CommandsFieldRefused, CommandsPart, RowDraft};
+use yw_domain::run::commands::{
+    CommandsDraft, CommandsFieldRefused, CommandsPart, CommandsPlace, RowDraft, WantedCommands,
+};
 use yw_settings_text::value_of;
 
 use super::kept::{Answer, Answers, Taken};
@@ -80,8 +82,12 @@ pub enum ChoiceRefused {
     NameTaken(String),
     #[error("a run needs one check at least")]
     NoCheck,
-    #[error("{0}")]
-    Field(CommandsFieldRefused),
+    /// A part of the settings, or a row of it, cannot be as it was wanted.
+    #[error("{place}: {refused}")]
+    Field {
+        place: String,
+        refused: CommandsFieldRefused,
+    },
     /// The person can write the lines into the settings on their own.
     #[error("{why}")]
     ByHand {
@@ -228,10 +234,7 @@ fn rows_of(draft: &mut CommandsDraft, part: CommandsPart) -> Option<&mut Option<
 
 /// What the form of commands would be told to have the `lines` in the settings beside the rows that
 /// `stand` there.
-fn drafted(
-    lines: &[Line],
-    stand: impl Fn(CommandsPart) -> Vec<RowDraft>,
-) -> Result<CommandsDraft, ChoiceRefused> {
+fn drafted(lines: &[Line], stand: impl Fn(CommandsPart) -> Vec<RowDraft>) -> CommandsDraft {
     let mut draft = CommandsDraft::default();
     for line in lines {
         let Some(rows) = rows_of(&mut draft, line.part) else {
@@ -247,7 +250,25 @@ fn drafted(
             }),
         }
     }
-    Ok(draft)
+    draft
+}
+
+/// What the `draft` asks for.
+fn wanted(mut draft: CommandsDraft) -> Result<WantedCommands, ChoiceRefused> {
+    draft.parse().map_err(|refused| {
+        let CommandsPlace {
+            part,
+            row,
+            field: _,
+        } = refused.place;
+        let rows = rows_of(&mut draft, part).and_then(Option::take);
+        let row = row.and_then(|row| rows.unwrap_or_default().into_iter().nth(row));
+        let part = part.as_str();
+        ChoiceRefused::Field {
+            place: row.map_or_else(|| part.to_owned(), |row| format!("{part}, {}", row.name)),
+            refused,
+        }
+    })
 }
 
 /// Settings that hold just the `lines`.
@@ -256,8 +277,7 @@ fn new_settings(lines: &[Line], base: Option<&str>) -> Result<CommandsFile, Choi
         return Err(ChoiceRefused::NoCheck);
     }
     // What the form of commands refuses it could not change later either.
-    let draft = drafted(lines, |_| Vec::new())?;
-    draft.parse().map_err(ChoiceRefused::Field)?;
+    wanted(drafted(lines, |_| Vec::new()))?;
     let mut text = HEAD.to_owned();
     if let Some(base) = base.and_then(|base| value_of(base, false)) {
         text.push_str(&format!("[run]\nbase = {base}\n"));
@@ -287,7 +307,7 @@ fn changed(file: &CommandsFile, lines: &[Line]) -> Result<CommandsFile, ChoiceRe
             command: command.unwrap_or_default().to_owned(),
         });
         rows.collect()
-    })?;
-    let wanted = draft.parse().map_err(ChoiceRefused::Field)?;
-    file.changed(file.digest(), &wanted).map_err(by_hand)
+    });
+    file.changed(file.digest(), &wanted(draft)?)
+        .map_err(by_hand)
 }

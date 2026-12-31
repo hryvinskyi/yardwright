@@ -64,7 +64,12 @@ mod words;
 mod work;
 
 #[cfg(unix)]
-pub(super) use self::{pipelines::Descriptions, setup::Surveyed, wording::cause, work::attempt};
+pub(super) use self::{
+    pipelines::Descriptions,
+    setup::{COMPARES, NotPut, Place, Surveyed, price_for},
+    wording::cause,
+    work::attempt,
+};
 
 #[cfg(unix)]
 use {

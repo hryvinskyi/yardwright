@@ -51,6 +51,7 @@ mod started;
 mod taken_along;
 mod taken_back;
 mod turned;
+mod usual_base;
 
 pub(crate) use as_it_stands::AsItStands;
 pub(crate) use assembled::Added;
@@ -77,6 +78,7 @@ pub use started::{StartBranch, TreeStart};
 pub use taken_along::Leaves;
 pub use taken_back::Saved;
 pub use turned::{NewFiles, Parts};
+pub use usual_base::usual_base;
 
 /// The trees of one checkout's runs.
 #[derive(Debug, Clone)]

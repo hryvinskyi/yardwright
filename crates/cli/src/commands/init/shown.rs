@@ -2,7 +2,6 @@
 
 use std::collections::BTreeMap;
 use std::env::split_paths;
-use std::path::Path;
 
 use serde::Serialize;
 use yw_discovery::{Certainty, Component, Holds, Proposal, Question, Source, Uncovered};
@@ -187,12 +186,12 @@ impl<'a> Shown<'a> {
             *looked_for.entry(program).or_insert_with(is_in)
         };
         let proposals = offers.all.iter().map(|one| offer(one, &mut is_here));
-        let settings = surveyed.settings.as_deref().map(Path::display);
+        let place = surveyed.place.as_ref();
         Self {
             folder: surveyed.top.display().to_string(),
-            is_repository: surveyed.settings.is_some(),
+            is_repository: place.is_some(),
             files: look.files,
-            settings: settings.map(|path| path.to_string()),
+            settings: place.map(|place| place.settings.display().to_string()),
             has_settings: surveyed.file.is_some(),
             components: found.components.iter().map(component).collect(),
             proposals: proposals.collect(),
