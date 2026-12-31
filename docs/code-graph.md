@@ -122,14 +122,26 @@ is told once for each import, with all of its requirements and locked versions.
 
 - **`signature changed`** is also told of a definition that more or less of the code may name than before, such as one
   that its file does not export any more.
+- **A definition counts as changed though its text did not** when an import or a module gives a name in it another
+  meaning. For a type that it states this is `signature changed`, for a name inside it `body changed`. The answer names
+  the first such name: "Order leads elsewhere now". A name that is imported by another way and still means the same
+  definition does not count. For a package that is not in the repository, that is the same name in the same module. A
+  name that stands for a whole module counts when the module has moved.
 - **A use leads nowhere** only when nothing that was not read or is not known could still hold its target. Otherwise the
   use is listed without that, and "Not known" names the reason with its place. These count:
   - a file that is new or has another text and was not read whole, wherever it stands, when it may hold code of the
     language. A text file that nothing reads counts when it has the name of the target in it. Files of formats without
     code, such as `.md`, `.json`, `.yaml` and `.sql`, do not count;
-  - a directory that yw may not open, and a macro in a new or changed file that is given the name of the target or of
-    its type;
-  - a file that did not change, only when the name leads to its place;
+  - a directory that yw may not open;
+  - a macro that is called outside of functions, when the file with the call or the one that declares the macro is new
+    or has another text. The macro has to be given the name of the target or of its type, also under another name that
+    an import gives the type;
+  - for a method of a Rust type, an attribute or a `derive` that neither the type nor the block had before. One of the
+    standard library, such as `derive(Clone)`, counts only for the methods of its own trait. An attribute that stood
+    there before does not count, also when its arguments or the code of its macro changed;
+  - for a member of a class in Python, TypeScript or JavaScript, a new or changed file that names the class and may give
+    it the member from outside, as in `Queue.run = other`. A decorator of the class does not count;
+  - a file that nothing reads and that did not change, only when the name leads to its place and it may hold code;
   - a manifest or a `tsconfig.json` that gives a name its meaning.
 
   Two published graphs do not tell whether a file that neither of them read is the same. Such a file counts there.
@@ -213,7 +225,7 @@ A use is proven when the code leaves nothing else that could run there. In these
 | Language | What the code does |
 |---|---|
 | Rust | A type and a trait of it both have a method of the name, and it is called on a value. Both are told. `<Type as Trait>::method` means the one of the trait |
-| Rust | `lib.rs` and `main.rs` stand in one directory, and a file is declared with `mod` by both or by neither. A name of the crate root may then be of either. A file that only one of them declares belongs to that one |
+| Rust | `lib.rs` and `main.rs` stand in one directory, and a file is declared with `mod` by both or by neither. A name of the crate root may then be of either. A file that only one of them declares belongs to that one. The same holds when `Cargo.toml` gives the library a file of another name |
 | Rust | Several programs declare one file with `mod`, as tests do with `tests/common/mod.rs`. `crate::` and `super::` in it may mean each of them |
 | Rust | A file in `tests`, `examples` or `benches` below `src`, or a `build.rs` there, may be a program or a module. yw looks for its modules at both places, and tells both when both hold a file |
 | Rust | A block for every type (`impl<T> Trait for T`) has a method of the name, and the type has one itself, called on a value, or by another trait. Both are told where the package of the call is that of the trait or depends on it, directly or through other packages. yw does not look at whether a `use` in the file brings the trait in, nor at whether the type fits the bounds of the block |
@@ -223,9 +235,12 @@ A use is proven when the code leaves nothing else that could run there. In these
 | Python | A value of a tuple is taken after a star, or with a number that is not written out. It may be any of the values. Otherwise a part of a tuple has the type of its place. A tuple type with a star in it, as `tuple[A, *tuple[B, ...]]`, tells no place apart |
 | Python | A name is given by `from x import *` under a condition, or only under a condition after such an import. Without a condition, a later `from x import *` replaces a name that the module had before, but not one that a function gives it. When the module behind the star has the name only under a condition, what the file had before stays possible too. Where the module also gives the name another value, the name stays possible |
 | Python | A name is imported and then given another value, by an assignment, a loop, `del`, or a function with `global`, which may also import or declare it. `None` under a condition, as after `except ImportError`, does not count |
-| Python | An attribute of the object is checked, as in `if self.store is not None`, and other code may run before the use: a call, `await`, `yield`, `with`, a loop, an import, `del`, or an assignment to an attribute or an item. A call of `isinstance`, `len`, `id`, `type`, `hasattr` or `callable` does not count. A local variable keeps what the check says |
-| Python | A variable or an attribute that holds a class is used as a type, as in `Late = Store` and `def save(own: Late)` |
+| Python | A method checks an attribute of its object, as in `if isinstance(self.store, Shelf)`. From there on the attribute may be a `Shelf`, or whatever its class gives it, and so may what the method assigns to it after a check. When the class itself says that it is a `Shelf` and nothing else, the use stays proven. `if self.store` and `if self.store is not None` change nothing. A local variable keeps what the check says |
+| Python | A module defines or imports a name only under a condition, in a loop, in `try` or `except`, or in `match`, and another file uses it. In the same file a use under the same condition stays proven, and so does the use of a name that is imported this way, as under `if TYPE_CHECKING` |
+| Python | A variable or an attribute that holds a class is used as a type or as the base of a class, as in `Late = Store` and `class Special(Late)`. What such a class has may run in place of what the base has, and is told there as possible |
+| Python, TypeScript, JavaScript, PHP | A class has a base that yw could not follow for certain, and a member is found behind that base |
 | TypeScript, JavaScript | A member of an object is written before something that is spread in the object, which may replace it. This also holds for a whole module that is spread |
+| TypeScript, JavaScript | A value is taken by its place from a list that is written out, as in `const [a, b] = [...given, new Store()]`, and an empty place or a list that is spread stands before it. It may be any of the values |
 | JavaScript | A file passes a default on with `Object.assign(exports, require(…))` or `...require(…)` |
 | JavaScript | A file passes on a module that it takes in with `require`, as in `module.exports = { make: require('./make') }`. The name may stand for the default of that module or for all of its names |
 | TypeScript, JavaScript | A namespace with the name of a class or an enum adds values to it, and another file uses one of them. "Not known" then says that it may be registered or replaced at run time. A type of such a namespace is found |
@@ -233,13 +248,21 @@ A use is proven when the code leaves nothing else that could run there. In these
 **Names of packages.** A name inside an npm package leads only to what its `exports` offers. Without `exports` it is the
 path of a file. The aliases of a `tsconfig.json` hold only for the files of its own package. Of several entries or
 aliases, only the one that says the most of a name counts, also when nothing stands where it points. Names of a pattern
-that takes a name apart, such as `./*-icon`, lead nowhere, and "Not known" says so. `export *` does not pass on
-`default`.
+that takes a name apart, such as `./*-icon`, lead nowhere, and "Not known" says so. An entry with an ending, such as
+`./icons/*.js`, speaks only of names that are written with it. When another entry leads the same names without the
+ending to another place, they lead nowhere. `export *` does not pass on `default`.
+
+**Types inside another type.** The type of a value may stand in a namespace, a class or an enum of another file, as in
+`options: Api.Options` after `import { Api } from './api'`. The type is found. The members of the value are not, and
+"Not known" says so. A name that such a namespace gives, as in `import Order = Api.Order`, leads nowhere, and that is
+told too. `import('./api').Order[]` and `import('./api').Page<Order>` cannot be read. The rest of the file is then told
+as not read.
 
 The name of a Rust package means its library. A `main.rs` beside `lib.rs` is not reached by that name, from a test or
-from another package. A Python directory is a package when `pyproject.toml` or `setup.cfg` names it or lists what it
-needs, or when a requirements file stands in it. Without a name it is called as its directory. Requirements that
-`setup.cfg` takes from another file are told as not known.
+from another package. When a manifest puts the library into a file of another name, such as `src/engine.rs`, the name of
+the package does not lead there, and "Not known" says so. A Python directory is a package when `pyproject.toml` or
+`setup.cfg` names it or lists what it needs, or when a requirements file stands in it. Without a name it is called as
+its directory. Requirements that `setup.cfg` takes from another file are told as not known.
 
 ### What the graph does not see
 
@@ -253,7 +276,7 @@ A use is shown as proven, although something else may run in its place:
 | All | One module replaces a function of another while the program runs, for example with `require('./mail').send = other`. The graph still shows the original function as the one that is called |
 | TypeScript, JavaScript | An object gets a method from `Object.assign(this, options)`, or a class gets one from an object that is copied onto its prototype |
 | Python | An attribute whose type is stated is set through `self.__dict__` |
-| Python | An attribute is checked, and then an operator, a property or a pattern of `match` runs code that changes it. The check is taken to hold |
+| Python | A method gives an attribute an object of another type than its class states, and has not checked the attribute before. The graph shows the stated type |
 | Python | A module makes its `__all__` while it runs, and lists a name that begins with `_`. Another file takes that name from elsewhere and then has `from x import *`. The graph shows the first one |
 | Python | A `with` block sets a variable and swallows an error that comes before that. The graph takes the variable for what the block sets |
 | Rust | A type has a method, and a trait from another package that it fulfils has one of the same name that takes the value itself, as `Iterator::count` does. The graph does not read that trait, so it shows the method of the type |
@@ -413,8 +436,9 @@ yw code restore
 This takes the last published commit of the default branch that `HEAD` contains, and puts your files over it. Only files
 that differ are read here, and those of which [only the words are known](#what-is-kept-of-files-that-nothing-reads). The
 words of builds that came with the commit count as they would for [a build of your own](#bindings-and-local-changes).
-`--target <branch>` looks among the commits of another branch, and `--rev <commit>` begins at another commit than
-`HEAD`.
+What a build or a report told your machine of the commit at `HEAD` comes before them. What only a program said of it
+does not. `--target <branch>` looks among the commits of another branch, and `--rev <commit>` begins at another commit
+than `HEAD`.
 
 After that, every answer from your files names the published commit, how `HEAD` stands to it, and how many files differ.
 The restored commit stays until you restore another one. When no published commit is one that your checkout lies on, the
@@ -541,9 +565,11 @@ a 2 MiB file. Use an exact path from the Git root and a function name or a quali
 The command reports each entry in input order. For automation, read `all_unchanged` in the JSON report.
 A successful exit means the comparison ran. Review each paragraph with a changed, missing or uncertain entry.
 The comparison is of what the code says, in every language: comments and the spacing between tokens do not count. What
-stands in a literal does, and so does the indentation of a block in Python. A `;` in PHP, TypeScript and JavaScript
-counts where leaving it out could change where a statement ends. This check covers the local declaration. Imports,
-dispatch, dependencies and configuration can change behavior while the declaration stays the same.
+stands in a literal does, and so does the indentation of a block in Python. A statement of Python that is only a text,
+such as a docstring, does not count, neither here nor for `yw impact`, also where the program reads it through
+`__doc__`. A `;` in PHP, TypeScript and JavaScript counts where leaving it out could change where a statement ends. This
+check covers the local declaration. Imports, dispatch, dependencies and configuration can change behavior while the
+declaration stays the same.
 
 ## Keep the index small
 
@@ -595,8 +621,10 @@ though it does not store full source files. Keep sensitive source outside any ch
 
 Files whose names keys and passwords are kept under are never read, such as `.env`, `production.env`, `auth.json`,
 `*.pem`, `*.tfvars`, `*.tfstate`, `secrets.yml` and `credentials.yml`. The same holds for a copy or a template of such a
-file, as `server.pem.bak` and `secrets.yml.erb`. A program is not left out because its name begins with `secret`,
-`credentials` or `id_`, as `SecretStore.java` does.
+file, as `server.pem.bak` and `secrets.yml.erb`: endings such as `bak`, `old`, `dist`, `example`, `tmpl`, `j2` and `erb`
+are taken off first, and the name in front of them decides. A program, a page, a template of pages, a style or a schema
+is not left out because its name begins with `secret`, `credentials`, `id_` or `auth.json`, as `SecretStore.java`,
+`credentials.html` and `auth.json.ts` do.
 
 A directory that yw may not open is named as a gap, because new files in it are not known. A directory that is left out
 anyway, such as `vendor`, is not named.
@@ -939,6 +967,9 @@ answer that yw is waiting for at that moment may still take its `timeout_ms`.
 A program that is missing, has another SHA-256 or version, speaks another version of the contract, breaks off or gives
 no answer in time is named under "Not known", with the reason. It is not asked again until the next command, or for as
 long as `yw mcp` or `yw code mcp` runs under the same hold. Files that it was to read are read without it.
+
+What such a program wrote to its standard error is told when you allow it, and when `--verify` asks it. It may hold text
+of your files, so the graph does not keep it, and it is not published.
 
 Programs run in a process group of their own. yw ends them, and what they started, at the end of the command, when they
 take too long, and when yw itself is interrupted. A process that puts itself into another group can escape when the
