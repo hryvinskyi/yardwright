@@ -40,6 +40,7 @@ yw-secret-host = ["yw-secret", "yw-secret-macos"]
 # The programs, which put the others together.
 yw = [
     "yw-agent-host",
+    "yw-candidate",
     "yw-client",
     "yw-code-graph",
     "yw-domain",

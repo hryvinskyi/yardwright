@@ -1,0 +1,178 @@
+//! Where changes stand in the history, with real git.
+
+use yw_candidate::{ChangeName, Need, Needed, Revision};
+use yw_domain::commit::CommitSha;
+use yw_run_local::{
+    ListedChange, Misplaced, PlacedChanges, PlacingError, ReleaseBase, named_changes,
+    place_changes, title_of,
+};
+
+use crate::assembled_commits::{bench, change, commit};
+use crate::trees::{Bench, git};
+
+fn name(text: &str) -> ChangeName {
+    ChangeName::parse(text).unwrap()
+}
+
+fn listed(id: &str, at: &str, needs: &[&str]) -> ListedChange {
+    ListedChange {
+        name: name(id),
+        revision: Revision::parse(at).unwrap(),
+        needs: needs.iter().map(|one| name(one)).collect(),
+        item: None,
+        title: None,
+    }
+}
+
+fn place(
+    bench: &Bench,
+    base: &str,
+    changes: &[ListedChange],
+) -> Result<PlacedChanges, Vec<Misplaced>> {
+    let base = match base.strip_prefix("tag ") {
+        Some(pattern) => ReleaseBase::Tag(pattern.to_owned()),
+        None => ReleaseBase::Ref(base.to_owned()),
+    };
+    match place_changes(&bench.trees, &base, changes) {
+        Ok(placed) => Ok(placed),
+        Err(PlacingError::Misplaced(wrong)) => Err(wrong),
+        Err(PlacingError::Git(error)) => panic!("{error}"),
+    }
+}
+
+/// What each change needs, with where that is known from.
+fn needs(placed: &PlacedChanges) -> Vec<(&str, Vec<String>)> {
+    let told = |need: &Need| match &need.of {
+        Needed::Change(other) => format!("{other}: {}", need.known_from),
+        Needed::Outside(what) => panic!("{what}"),
+    };
+    let changes = placed.changes.iter();
+    changes
+        .map(|one| (one.name.as_str(), one.needs.iter().map(told).collect()))
+        .collect()
+}
+
+#[test]
+fn a_change_needs_those_whose_commits_it_holds_and_those_the_project_names() {
+    let bench = bench();
+    let old = commit(&bench.checkout, "origin/main~1");
+    let one = change(&bench, "one", "main", "one.txt", "one\n");
+    let two = change(&bench, "two", "one", "two.txt", "two\n");
+    let list = [
+        listed("#2", two.as_str(), &["#4"]),
+        listed("#1", one.as_str(), &[]),
+        // The same commit under another name comes before neither.
+        listed("#1 again", one.as_str(), &[]),
+        listed("#4", old.as_str(), &[]),
+    ];
+    let placed = place(&bench, "origin/main", &list).unwrap();
+    let by_git = |other: &str| format!("{other}: git: its history holds the other");
+    assert_eq!(
+        needs(&placed),
+        [
+            (
+                "#2",
+                vec![
+                    by_git("#1"),
+                    by_git("#1 again"),
+                    "#4: the list of changes says so".to_owned()
+                ]
+            ),
+            ("#1", vec![]),
+            ("#1 again", vec![]),
+            ("#4", vec![]),
+        ]
+    );
+    let in_base = placed.changes.iter().map(|one| one.is_in_base);
+    assert_eq!(in_base.collect::<Vec<_>>(), [false, false, false, true]);
+    assert_eq!(placed.base.name, "origin/main");
+    let main = commit(&bench.remote, "main");
+    assert_eq!(placed.base.revision.as_str(), main.as_str());
+}
+
+#[test]
+fn the_base_is_the_nearest_tag_that_all_changes_come_from() {
+    let bench = bench();
+    let one = change(&bench, "one", "main", "one.txt", "one\n");
+    let dir = &bench.checkout;
+    git(dir, &["update-ref", "refs/tags/v1", "origin/main~1"]);
+    git(dir, &["update-ref", "refs/tags/v2", "origin/main"]);
+    git(dir, &["update-ref", "refs/tags/v3", one.as_str()]);
+    let from_old = change(&bench, "old", "main~1", "old.txt", "old\n");
+    let of_one = listed("#1", one.as_str(), &[]);
+    let of_old = listed("#2", from_old.as_str(), &[]);
+    let base = |list: &[ListedChange]| place(&bench, "tag v*", list).unwrap().base;
+    // A tag of the change itself leaves nothing to join.
+    assert_eq!(base(std::slice::from_ref(&of_one)).name, "v3");
+    let both = base(&[of_one.clone(), of_old]);
+    assert_eq!(both.name, "v1");
+    assert_eq!(
+        both.revision.as_str(),
+        commit(dir, "origin/main~1").as_str()
+    );
+    let none = place(&bench, "tag w*", &[of_one]).unwrap_err();
+    assert_eq!(none, [Misplaced::NoTag("w*".to_owned())]);
+}
+
+#[test]
+fn all_changes_that_are_nowhere_are_named_at_once() {
+    let bench = bench();
+    let gone = "0123456789abcdef0123456789abcdef01234567";
+    let list = [listed("#1", gone, &[]), listed("#2", gone, &[])];
+    let wrong = place(&bench, "origin/main", &list).unwrap_err();
+    let nowhere = |id| Misplaced::NoSuchRevision {
+        change: name(id),
+        revision: Revision::parse(gone).unwrap(),
+    };
+    assert_eq!(wrong, [nowhere("#1"), nowhere("#2")]);
+
+    let one = change(&bench, "one", "main", "one.txt", "one\n");
+    let list = [listed("#1", one.as_str(), &[])];
+    let wrong = |base: &str| place(&bench, base, &list).unwrap_err();
+    assert_eq!(wrong("gone"), [Misplaced::NoBase("gone".to_owned())]);
+    let not_fetched = [Misplaced::NotFetched("origin/gone".to_owned())];
+    assert_eq!(wrong("origin/gone"), not_fetched);
+
+    git(&bench.remote, &["checkout", "-q", "--orphan", "alone"]);
+    git(
+        &bench.remote,
+        &["commit", "-q", "--allow-empty", "-m", "Alone"],
+    );
+    let alone = commit(&bench.remote, "alone");
+    let wrong = place(&bench, "origin/main", &[listed("#3", alone.as_str(), &[])]);
+    let unrelated = Misplaced::Unrelated {
+        change: name("#3"),
+        base: "origin/main".to_owned(),
+    };
+    assert_eq!(wrong.unwrap_err(), [unrelated]);
+}
+
+#[test]
+fn a_person_names_changes_by_anything_that_git_understands() {
+    let bench = bench();
+    let one = change(&bench, "one", "main", "one.txt", "one\n");
+    // The remote has a newer commit than the checkout knows of.
+    git(&bench.remote, &["checkout", "-q", "one"]);
+    git(
+        &bench.remote,
+        &["commit", "-q", "--allow-empty", "-m", "Newer\n\nMore."],
+    );
+    let newer = commit(&bench.remote, "one");
+    let short: String = one.as_str().chars().take(10).collect();
+    let found =
+        |names: &[&str]| named_changes(&bench.trees, names.iter().map(|one| name(one)).collect());
+    let changes = found(&[&short, "origin/one"]).unwrap();
+    let at: Vec<&str> = changes.iter().map(|one| one.revision.as_str()).collect();
+    let expected: [&CommitSha; 2] = [&one, &newer];
+    assert_eq!(at, expected.map(CommitSha::as_str));
+    assert_eq!(title_of(&bench.trees, &changes[1]).unwrap(), "Newer");
+    let mut titled = changes[1].clone();
+    titled.title = Some("Totals of a cart".to_owned());
+    assert_eq!(title_of(&bench.trees, &titled).unwrap(), "Totals of a cart");
+    let wrong = found(&["one-more", "--all", &short]).unwrap_err();
+    let PlacingError::Misplaced(wrong) = wrong else {
+        panic!("{wrong}");
+    };
+    let nothing = ["one-more", "--all"].map(|one| Misplaced::NoSuchChange(name(one)));
+    assert_eq!(wrong, nothing);
+}

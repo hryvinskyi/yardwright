@@ -25,8 +25,8 @@ use super::cleaning::run_commands_after;
 use super::found::Found;
 use super::layout::runs_root;
 use super::reviewed::{settle_a_review, waits_for_a_review};
-use super::stop::signals;
 use super::tree::{linked_tree, pooled};
+use crate::commands::stop_signals::signals;
 use crate::context::Context;
 use crate::failure::{Failure, sentence};
 

@@ -5245,6 +5245,7 @@ dependencies = [
  "tracing-subscriber",
  "url",
  "yw-agent-host",
+ "yw-candidate",
  "yw-client",
  "yw-code-graph",
  "yw-domain",

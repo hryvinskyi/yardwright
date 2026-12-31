@@ -20,6 +20,7 @@ yw-client = { path = "../client" }
 yw-agent-host = { path = "../agent-host" }
 yw-host-claude-code = { path = "../host-claude-code" }
 yw-host-codex = { path = "../host-codex" }
+yw-candidate = { path = "../candidate" }
 yw-run = { path = "../run" }
 yw-run-local = { path = "../run-local" }
 yw-domain = { path = "../domain" }

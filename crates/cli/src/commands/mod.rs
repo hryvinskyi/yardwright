@@ -3,6 +3,7 @@
 
 pub mod admin;
 mod at_rest;
+pub mod candidate;
 pub mod check;
 pub mod code;
 mod consent;
@@ -27,8 +28,12 @@ pub mod secret;
 mod secret_input;
 pub mod self_update;
 pub mod slot;
+#[cfg(unix)]
+mod stop_signals;
 pub mod sync;
 pub mod tracker;
+#[cfg(unix)]
+mod trees_root;
 pub mod try_out;
 pub mod work;
 pub mod worktree;
@@ -92,6 +97,7 @@ pub async fn run(command: Command, ctx: &Context) -> Result<(), Failure> {
         Command::Tracker(command) => tracker::run(command, ctx).await,
         Command::Worktree(command) => worktree::run(command, ctx).await,
         Command::Run(args) => run::run(*args, ctx).await,
+        Command::Candidate(command) => candidate::run(command, ctx).await,
         Command::Sync(args) => sync::sync(args, ctx).await,
         Command::Mcp(args) => crate::mcp::serve(args, ctx).await,
         Command::SelfUpdate(args) => self_update::self_update(args, ctx).await,

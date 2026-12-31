@@ -48,6 +48,9 @@ mod listed_changes;
 #[cfg(test)]
 #[cfg(unix)]
 mod opened_trees;
+#[cfg(test)]
+#[cfg(unix)]
+mod placed_changes;
 #[cfg(all(test, unix))]
 mod prepared_tree;
 #[cfg(test)]

@@ -13,8 +13,8 @@ use yw_run_local::{
 
 use super::super::super::agents::run_variable;
 use super::super::found::Found;
-use super::super::stop::signals;
 use super::{trees, unready};
+use crate::commands::stop_signals::signals;
 use crate::context::Context;
 use crate::failure::{Failure, sentence};
 

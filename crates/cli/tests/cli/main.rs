@@ -9,6 +9,9 @@ mod support;
 #[cfg(test)]
 mod admin;
 #[cfg(test)]
+#[cfg(unix)]
+mod candidate;
+#[cfg(test)]
 mod check;
 #[cfg(test)]
 mod checkouts;
