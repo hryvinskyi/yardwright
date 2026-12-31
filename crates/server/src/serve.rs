@@ -348,6 +348,7 @@ pub async fn serve(
         versions: config.versions,
         new_projects: config.new_projects,
         support_url: config.support_url,
+        trial_knowledge: config.trial_knowledge,
         ref_schemes,
         code,
         ..HttpOptions::default()

@@ -1,7 +1,7 @@
 //! The settings with what an older client cannot read left out.
 
 use super::{
-    CodeSettings, DEFAULT_GRANT_AFTER, DEFAULT_IDLE_AREA_AFTER, ProjectSettings,
+    CodeSettings, DEFAULT_GRANT_AFTER, DEFAULT_IDLE_AREA_AFTER, KnowledgeSettings, ProjectSettings,
     default_release_after,
 };
 use crate::hot_rule::HotRuleSpec;
@@ -45,6 +45,15 @@ impl ProjectSettings {
             repo.code = CodeSettings::default();
         }
         kept
+    }
+
+    /// The same settings with nothing said of the knowledge base: what a reader that knows none can parse.
+    #[must_use]
+    pub fn without_knowledge(&self) -> Self {
+        Self {
+            knowledge: KnowledgeSettings::default(),
+            ..self.clone()
+        }
     }
 
     /// The same settings with every branch pattern left out — each protected ref that covers

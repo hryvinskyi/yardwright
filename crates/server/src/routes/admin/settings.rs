@@ -49,7 +49,8 @@ pub(super) fn settings_warnings(settings: &ProjectSettings) -> Vec<String> {
 ///
 /// # Errors
 /// `forbidden` unless the caller is an admin; `invalid_settings` naming the first setting at fault;
-/// `invalid_json` for a body that is no settings document.
+/// `invalid_json` for a body that is no settings document, or that names the knowledge base on a server that
+/// does not try it.
 pub async fn apply_settings(
     State(state): State<AppState>,
     Authed(actor): Authed,
@@ -57,6 +58,9 @@ pub async fn apply_settings(
 ) -> Result<Response, ApiError> {
     actor.require_admin()?;
     let Json(document) = body?;
+    if document.knowledge.is_some() && !state.trial_knowledge {
+        return Err(ApiError::wrong_shape());
+    }
     let applied = state.app.apply_settings.execute(&actor, document).await?;
     Ok(reply(
         StatusCode::OK,

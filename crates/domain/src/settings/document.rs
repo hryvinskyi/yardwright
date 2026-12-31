@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use super::EditPolicy;
+use crate::document::DocumentRole;
 
 /// A project's settings as written.
 ///
@@ -95,6 +96,40 @@ pub struct SettingsDocument {
     /// The outside tracker the project's items are written to, if any.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tracker: Option<TrackerDocument>,
+    /// The project's knowledge base.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub knowledge: Option<KnowledgeDocument>,
+}
+
+/// What a project says of its knowledge base, as written (`[knowledge]`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct KnowledgeDocument {
+    /// Whether the project keeps its documents on the server (default false).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub enabled: bool,
+    /// Which documents have a role, at most 100 rules; the first one that fits tells, and a document that none
+    /// fits is `living`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub roles: Vec<KnowledgeRoleDocument>,
+}
+
+/// Which documents have a role, as written (`[[knowledge.roles]]`): those in a folder, or those with a value
+/// in a field of their metadata.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct KnowledgeRoleDocument {
+    /// The folder they lie in, or below (`Decisions`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folder: Option<String>,
+    /// The field of the metadata (`type`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub field: Option<String>,
+    /// The value it has, alone or in a list (`journal`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub value: Option<String>,
+    /// The role: `living`, `decision` or `journal`.
+    pub role: DocumentRole,
 }
 
 /// One recipient as written (`[[recipients]]`).

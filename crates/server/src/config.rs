@@ -103,6 +103,8 @@ pub struct Config {
     /// Where the operator takes reports of problems with yw, when they take them themselves
     /// (`YW_SUPPORT_URL`).
     pub support_url: Option<String>,
+    /// Whether projects may turn a knowledge base on, which is not finished (`YW_TRIAL_KNOWLEDGE`).
+    pub trial_knowledge: bool,
 }
 
 /// Where snapshots of the database are written, how often, and how many are kept.
@@ -271,6 +273,16 @@ impl Config {
         let support_url = get("YW_SUPPORT_URL")
             .map(|text| parse_support_url(&text))
             .transpose()?;
+        let trial_knowledge = match get("YW_TRIAL_KNOWLEDGE").as_deref().map(str::trim) {
+            None | Some("0") => false,
+            Some("1") => true,
+            Some(_) => {
+                return Err(ConfigError::Invalid {
+                    var: "YW_TRIAL_KNOWLEDGE",
+                    reason: "it is 1 to try what is not finished, or 0".to_owned(),
+                });
+            }
+        };
         Ok(Self {
             database,
             code_database,
@@ -287,6 +299,7 @@ impl Config {
             mail_sign_in,
             files_limit,
             support_url,
+            trial_knowledge,
         })
     }
 }
@@ -554,6 +567,19 @@ mod tests {
         for named in ["YW_NEW_PROJECTS", "operator", "admins"] {
             assert!(refused.contains(named), "{named}: {refused}");
         }
+    }
+
+    #[test]
+    fn a_knowledge_base_is_tried_only_where_the_operator_says_so() {
+        let tried = |text| {
+            let config = parse(&[("YW_DATABASE", "yw.db"), ("YW_TRIAL_KNOWLEDGE", text)]);
+            config.map(|config| config.trial_knowledge)
+        };
+        for (text, is_tried) in [("", false), ("0", false), (" 1 ", true)] {
+            assert_eq!(tried(text), Ok(is_tried), "{text}");
+        }
+        let refused = tried("yes").unwrap_err().to_string();
+        assert!(refused.contains("YW_TRIAL_KNOWLEDGE"), "{refused}");
     }
 
     #[test]

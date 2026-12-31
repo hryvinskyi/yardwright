@@ -22,6 +22,7 @@ pub mod commit;
 pub mod config_names;
 pub mod delivery;
 pub mod dependency;
+pub mod document;
 pub mod edit;
 pub mod escalation;
 pub mod event;

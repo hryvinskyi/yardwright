@@ -44,6 +44,8 @@ pub struct HttpOptions {
     pub new_projects: NewProjects,
     /// Where the operator takes reports of problems with yw, when they take them themselves.
     pub support_url: Option<String>,
+    /// Whether projects may turn on a knowledge base.
+    pub trial_knowledge: bool,
     /// The reference schemes the pages name tickets and trackers' pages by: the same registry the
     /// use cases hold, so a page and an answer of the API read a reference alike.
     pub ref_schemes: Arc<RefSchemeRegistry>,
@@ -67,6 +69,7 @@ impl Default for HttpOptions {
             versions: ClientVersions::default(),
             new_projects: NewProjects::Operator,
             support_url: None,
+            trial_knowledge: false,
             ref_schemes: Arc::new(RefSchemeRegistry::standard()),
             forges: Arc::new(ForgeRegistry::standard()),
             code: CodeGraphs::default(),
@@ -85,6 +88,7 @@ impl fmt::Debug for HttpOptions {
             .field("versions", &self.versions)
             .field("new_projects", &self.new_projects)
             .field("support_url", &self.support_url)
+            .field("trial_knowledge", &self.trial_knowledge)
             .finish_non_exhaustive()
     }
 }
@@ -114,6 +118,8 @@ pub struct AppState {
     pub(crate) new_projects: NewProjects,
     /// Where the operator takes reports of problems with yw, when they take them themselves.
     pub(crate) support_url: Option<Arc<str>>,
+    /// Whether projects may turn on a knowledge base.
+    pub(crate) trial_knowledge: bool,
     /// The reference schemes the pages read references by.
     pub(crate) ref_schemes: Arc<RefSchemeRegistry>,
     /// The forges the pages link a repository's pages to.
@@ -144,6 +150,7 @@ impl AppState {
             versions: Arc::new(options.versions),
             new_projects: options.new_projects,
             support_url: options.support_url.map(Arc::from),
+            trial_knowledge: options.trial_knowledge,
             ref_schemes: options.ref_schemes,
             forges: options.forges,
             files: Arc::new(FileTraffic::new(options.files)),

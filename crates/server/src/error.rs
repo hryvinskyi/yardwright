@@ -267,12 +267,17 @@ impl ApiError {
                 "unsupported_media_type",
                 "send the request body as JSON, with the header 'Content-Type: application/json'",
             ),
-            _ => Self::new(
-                StatusCode::BAD_REQUEST,
-                "invalid_json",
-                "the request body is not JSON of the shape this route expects",
-            ),
+            _ => Self::wrong_shape(),
         }
+    }
+
+    /// The body of a request is not of the shape that its route takes.
+    pub fn wrong_shape() -> Self {
+        Self::new(
+            StatusCode::BAD_REQUEST,
+            "invalid_json",
+            "the request body is not JSON of the shape this route expects",
+        )
     }
 }
 

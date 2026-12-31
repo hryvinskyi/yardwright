@@ -62,6 +62,14 @@ id_type!(
     FileId
 );
 id_type!(
+    /// A document of a project's knowledge base.
+    DocumentId
+);
+id_type!(
+    /// One version of a document. Of two versions of a project the later one has the greater number.
+    VersionId
+);
+id_type!(
     /// Something a member asked of their own machine from the browser.
     RunOrderId
 );

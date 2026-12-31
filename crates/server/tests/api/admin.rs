@@ -10,6 +10,7 @@ use yw_app::fakes::CountingTokens;
 use yw_app::ports::TokenGenerator;
 use yw_app::token::SecretToken;
 use yw_domain::member::Role;
+use yw_server::http::HttpOptions;
 
 use crate::support::{Person, World, assert_error, request, two_repositories};
 
@@ -259,6 +260,30 @@ async fn settings_are_applied_once_and_answered_in_their_normal_form() {
         .put(&alice, "/v1/admin/settings", json!("not settings"))
         .await;
     assert_error(&not_a_document, StatusCode::BAD_REQUEST, "invalid_json");
+}
+
+#[tokio::test]
+async fn a_knowledge_base_is_turned_on_only_on_a_server_that_tries_it() {
+    let knowledge =
+        json!({"enabled": true, "roles": [{"folder": "Decisions", "role": "decision"}]});
+    let turned_on = json!({"knowledge": knowledge});
+    let world = World::new().await;
+    let alice = world.project("acme", "alice").await;
+    let refused = world
+        .put(&alice, "/v1/admin/settings", turned_on.clone())
+        .await;
+    assert_error(&refused, StatusCode::BAD_REQUEST, "invalid_json");
+
+    let world = World::with_options(HttpOptions {
+        trial_knowledge: true,
+        ..HttpOptions::default()
+    })
+    .await;
+    let alice = world.project("acme", "alice").await;
+    let applied = world.put(&alice, "/v1/admin/settings", turned_on).await;
+    assert_eq!(applied.status, StatusCode::OK, "{}", applied.body);
+    let me = world.get(&alice, "/v1/me").await;
+    assert_eq!(me.body["settings"]["knowledge"], knowledge);
 }
 
 #[tokio::test]

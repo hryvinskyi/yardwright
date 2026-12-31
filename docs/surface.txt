@@ -954,6 +954,13 @@ PUT /v1/admin/settings hot[].note
 PUT /v1/admin/settings hot[].paths[]
 PUT /v1/admin/settings hot[].recipe
 PUT /v1/admin/settings idle_area_after
+PUT /v1/admin/settings knowledge
+PUT /v1/admin/settings knowledge.enabled
+PUT /v1/admin/settings knowledge.roles[]
+PUT /v1/admin/settings knowledge.roles[].field
+PUT /v1/admin/settings knowledge.roles[].folder
+PUT /v1/admin/settings knowledge.roles[].role = living | decision | journal (required)
+PUT /v1/admin/settings knowledge.roles[].value
 PUT /v1/admin/settings lists
 PUT /v1/admin/settings lists.environments[]
 PUT /v1/admin/settings lists.modules[]
@@ -1542,6 +1549,12 @@ document::HotRuleDocument.kind
 document::HotRuleDocument.note (may be absent)
 document::HotRuleDocument.paths[]
 document::HotRuleDocument.recipe (may be absent)
+document::KnowledgeDocument.enabled (may be absent)
+document::KnowledgeDocument.roles[]: document::KnowledgeRoleDocument (may be absent)
+document::KnowledgeRoleDocument.field (may be absent)
+document::KnowledgeRoleDocument.folder (may be absent)
+document::KnowledgeRoleDocument.role = living | decision | journal
+document::KnowledgeRoleDocument.value (may be absent)
 document::ListsDocument.environments[] (may be absent)
 document::ListsDocument.modules[] (may be absent)
 document::ListsDocument.work_types[] (may be absent)
@@ -1576,6 +1589,7 @@ document::SettingsDocument.grant_after (may be absent)
 document::SettingsDocument.heartbeat_every (may be absent)
 document::SettingsDocument.hot[]: document::HotRuleDocument (may be absent)
 document::SettingsDocument.idle_area_after (may be absent)
+document::SettingsDocument.knowledge: document::KnowledgeDocument (may be absent)
 document::SettingsDocument.lists: document::ListsDocument (may be absent)
 document::SettingsDocument.pr_status: document::PrStatusDocument (may be absent)
 document::SettingsDocument.protected_refs[]: document::ProtectedRefDocument (may be absent)

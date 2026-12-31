@@ -3,6 +3,7 @@
 mod code;
 mod document;
 mod duration;
+mod knowledge;
 mod lists;
 mod older_clients;
 mod radar;
@@ -21,11 +22,12 @@ use time::Duration;
 pub use code::CodeSettings;
 pub use document::{
     AreaDocument, BoardDocument, CloseDocument, CodeDocument, ColumnsDocument, CommandDocument,
-    ContractDocument, FieldsDocument, HotRuleDocument, ListsDocument, PrStatusDocument,
-    ProtectedRefDocument, PublishDocument, RecipientDocument, RepoDocument, SettingsDocument,
-    SlotDocument, TrackerDocument,
+    ContractDocument, FieldsDocument, HotRuleDocument, KnowledgeDocument, KnowledgeRoleDocument,
+    ListsDocument, PrStatusDocument, ProtectedRefDocument, PublishDocument, RecipientDocument,
+    RepoDocument, SettingsDocument, SlotDocument, TrackerDocument,
 };
 pub use duration::{DurationError, format_duration, parse_duration};
+pub use knowledge::KnowledgeSettings;
 pub(crate) use lists::is_list_name;
 pub use lists::{ItemLists, ListKind};
 pub use recipients::{RecipientRule, Recipients, RecipientsError, UnknownRecipient};
@@ -38,6 +40,7 @@ pub use tracker::{
 };
 
 use crate::area::{Area, AreaName, AreaNameError, QualifiedArea};
+use crate::document::RoleRuleError;
 use crate::handle::Handle;
 use crate::hot_rule::{HotRuleRefused, HotRuleRegistry, NoteError, RecipeError};
 use crate::item::{SourceStatus, SourceStatusError};
@@ -79,6 +82,7 @@ pub struct ProjectSettings {
     recipients: Recipients,
     lists: ItemLists,
     tracker: Option<TrackerSettings>,
+    knowledge: KnowledgeSettings,
 }
 
 /// Why a settings document is refused. Each message names the setting at fault.
@@ -316,6 +320,21 @@ pub enum SettingsError {
         #[source]
         error: SlotError,
     },
+    /// A rule of the knowledge base that gives documents a role is none.
+    #[error("knowledge role {number}: {error}")]
+    KnowledgeRole {
+        /// The rule's position, counting from 1.
+        number: usize,
+        /// What is wrong with it.
+        #[source]
+        error: RoleRuleError,
+    },
+    /// The knowledge base has more rules of roles than it may.
+    #[error("knowledge names more than {most} roles")]
+    KnowledgeRoles {
+        /// How many it may have.
+        most: usize,
+    },
     /// A name of a list is not 1 to 40 lowercase letters, digits or dashes.
     #[error("lists.{list}: '{text}' is not 1 to 40 lowercase letters, digits or dashes")]
     ListName {
@@ -517,7 +536,8 @@ impl ProjectSettings {
     /// 1 and 50 generations (default 5) and no texts by default; under `lists`,
     /// the modules, environments and work types items may name, each 1 to 40 lowercase letters,
     /// digits or dashes and each once in its list (default none); under `tracker`, the rules of
-    /// [`TrackerSettings`] (default none). Whether an arbiter, a pusher, an approver, a reader of a
+    /// [`TrackerSettings`] (default none); under `knowledge`, whether the project keeps documents (default
+    /// no) and at most 100 rules of their roles. Whether an arbiter, a pusher, an approver, a reader of a
     /// code graph or the tracker's reader is a member is for the project to say, not the document.
     ///
     /// # Errors
@@ -652,6 +672,7 @@ impl ProjectSettings {
             .collect();
         let tracker = tracker::parse_tracker(document.tracker.as_ref(), &listed)
             .map_err(SettingsError::Tracker)?;
+        let knowledge = knowledge::parse_knowledge(document.knowledge.as_ref())?;
         Ok(Self {
             stale_after,
             release_after,
@@ -669,7 +690,13 @@ impl ProjectSettings {
             recipients,
             lists,
             tracker,
+            knowledge,
         })
+    }
+
+    /// What the project says of its knowledge base.
+    pub const fn knowledge(&self) -> &KnowledgeSettings {
+        &self.knowledge
     }
 
     /// The outside tracker the project's items are written to, if it names one.
@@ -918,6 +945,7 @@ impl ProjectSettings {
             recipients: self.recipients.to_documents(),
             lists: self.lists.to_document(),
             tracker: self.tracker.as_ref().map(TrackerSettings::to_document),
+            knowledge: knowledge::knowledge_document(&self.knowledge),
             ..SettingsDocument::default()
         };
         if self.lists_repositories {
@@ -1000,6 +1028,8 @@ fn parse_in_range(
 
 #[cfg(test)]
 mod code_tests;
+#[cfg(test)]
+mod knowledge_tests;
 #[cfg(test)]
 mod lists_tests;
 #[cfg(test)]
