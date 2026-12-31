@@ -39,7 +39,7 @@ import { tr, trOf } from './translate.js';
  * @property {Pick<import('./browser-alerts.js').BrowserAlerts, 'state' | 'toggle' | 'toggleSound'>} alerts
  * @property {import('./settings-browser.js').Kept} kept
  * @property {import('./problem-report.js').ProblemReport} report
- * @property {import('./mail-desk.js').MailDesk} mail
+ * @property {import('./mail-desk.js').MailDesk | null} mail `null` where the server signs nobody in by mail
  * @property {import('./text-desk.js').TextDesk} texts
  * @property {import('./label-desk.js').LabelDesk} labels
  * @property {import('./machine-setup-desk.js').SetupDesk} setups
@@ -159,7 +159,7 @@ export const SettingsView = ({ ports, account, known, commandKey }) => [
     h(Browser, { kept: ports.kept }),
     h(Release, { releases: ports.releases }),
     h(Problems, { report: ports.report }),
-    h(Mail, { desk: ports.mail }),
+    ports.mail === null ? null : h(Mail, { desk: ports.mail }),
     h(SavedTexts, { desk: ports.texts }),
     h(Labels, { desk: ports.labels }),
     h(Machines, { known, account, desks: ports, places: ports.places }),

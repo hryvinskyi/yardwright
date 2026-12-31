@@ -1,4 +1,4 @@
 {% extends "shell.html" %}
 {% block title %}{{ tr!("Settings") }}{% endblock %}
-{% block list %}<div class="settings" data-name="{{ you.name }}" data-handle="{{ you.handle }}" data-role="{{ you.role }}" data-project="{{ you.project }}"{% if let Some(login) = you.github %} data-github="{{ login }}"{% endif %} data-since="{{ you.since }}"{% if let Some(address) = support %} data-support="{{ address }}"{% endif %} data-settings><div class="bar-top"><h1 tabindex="-1">{{ tr!("Settings") }}</h1></div>
+{% block list %}<div class="settings" data-name="{{ you.name }}" data-handle="{{ you.handle }}" data-role="{{ you.role }}" data-project="{{ you.project }}"{% if let Some(login) = you.github %} data-github="{{ login }}"{% endif %} data-since="{{ you.since }}"{% if let Some(address) = support %} data-support="{{ address }}"{% endif %}{% if offers_mail %} data-offers-mail{% endif %} data-settings><div class="bar-top"><h1 tabindex="-1">{{ tr!("Settings") }}</h1></div>
 <noscript><p class="note">{{ tr!("The settings are kept by your browser, and need its scripts.") }}</p></noscript></div>{% endblock %}

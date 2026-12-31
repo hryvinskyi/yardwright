@@ -15,7 +15,7 @@
   <div class="login__card">
     <h1>{{ tr!("Sign in") }}</h1>
     {% if let Some(problem) = said.problem %}<div class="banner banner--danger" role="alert"><span class="banner__icon" aria-hidden="true">▲</span><p class="banner__text">{% match problem %}{% when SignInProblem::BadToken %}{{ tr!("That token wasn't recognised; check it was copied in full and try again.") }}{% when SignInProblem::Integration %}{{ tr!("That token belongs to an integration, and integrations can't sign in here; use your own token.") }}{% when SignInProblem::FormExpired %}{{ tr!("This sign-in form expired; fill it in again.") }}{% when SignInProblem::TooManyAttempts(minutes) %}{{ tr!("Too many attempts with an unknown token from this address; try again in {minutes} min.", minutes = minutes) }}{% when SignInProblem::NoAddress %}{{ tr!("That is no mail address; check it and try again.") }}{% when SignInProblem::TooManyLinks(minutes) %}{{ tr!("Too many links were asked for from your network; try again in {minutes} min.", minutes = minutes) }}{% endmatch %}</p></div>{% endif %}
-    {% if let Some(address) = said.asked %}<div class="banner" role="status"><p class="banner__text">{{ tr!("If a member here signs in with {address}, a link is on its way there. It works once and for 15 minutes.", address = address) }}</p></div>{% endif %}
+    {% if let Some(address) = said.asked %}<div class="banner" role="status"><p class="banner__text">{{ tr!("If a member here signs in with {address}, a link is on its way there. It works once and for 15 minutes. If none comes, ask again in a minute.", address = address) }}</p></div>{% endif %}
     <form class="login__way" method="post">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <div class="field">

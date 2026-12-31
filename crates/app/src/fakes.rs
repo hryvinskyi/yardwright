@@ -32,15 +32,15 @@ use yw_domain::hot_rule::HotRuleRegistry;
 use yw_domain::ids::{EventId, ProjectId};
 use yw_domain::item::AttachedFile;
 use yw_domain::member::ExternalLogin;
-use yw_domain::notify::{ChannelAddress, ChannelKind, ConfirmCode};
+use yw_domain::notify::{ChannelAddress, ChannelKind, ConfirmCode, SendFailureKind};
 use yw_domain::ref_scheme::RefSchemeRegistry;
 
 use crate::dependencies::Dependencies;
 use crate::ports::{
-    ChannelRegistry, ChannelSender, Clock, EmbedError, Embedder, EventNotifier, IdGen, ItemScope,
-    ItemSimilarity, Letter, LinkInbox, LinkUpdate, Mailer, ModelId, Outgoing, Pacer, SendFailure,
-    SimilarItem, SimilarTo, SimilarityError, TextRole, TokenGenerator, TokenHasher, TokenVerifier,
-    TrackerOff, TrackerTokens, Vector, Verified, VerifyError,
+    ChannelRegistry, ChannelSender, Clock, EmbedError, Embedder, EventNotifier, FailureReason,
+    IdGen, ItemScope, ItemSimilarity, Letter, LinkInbox, LinkUpdate, Mailer, ModelId, Outgoing,
+    Pacer, SendFailure, SimilarItem, SimilarTo, SimilarityError, TextRole, TokenGenerator,
+    TokenHasher, TokenVerifier, TrackerOff, TrackerTokens, Vector, Verified, VerifyError,
 };
 use crate::token::{SecretToken, TokenHash};
 use crate::tracker_token::TrackerToken;
@@ -488,9 +488,15 @@ impl ItemSimilarity for ScriptedSimilarity {
 pub struct FakeMailer {
     sent: Mutex<Vec<Letter>>,
     refuses: Mutex<Option<SendFailure>>,
+    busy_for: Mutex<u32>,
 }
 
 impl FakeMailer {
+    /// Cannot take the next letters, this many of them, and takes the ones after.
+    pub fn be_busy_for(&self, letters: u32) {
+        *self.busy_for.lock().unwrap_or_else(PoisonError::into_inner) = letters;
+    }
+
     /// Refuses every letter from now on, with this failure; takes them again on `None`.
     pub fn refuse(&self, failure: Option<SendFailure>) {
         *self.refuses.lock().unwrap_or_else(PoisonError::into_inner) = failure;
@@ -511,6 +517,14 @@ impl Mailer for FakeMailer {
         let refuses = *self.refuses.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some(failure) = refuses {
             return Err(failure);
+        }
+        let mut busy_for = self.busy_for.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(left) = busy_for.checked_sub(1) {
+            *busy_for = left;
+            return Err(SendFailure {
+                kind: SendFailureKind::Transient,
+                reason: FailureReason::Timeout,
+            });
         }
         self.sent
             .lock()

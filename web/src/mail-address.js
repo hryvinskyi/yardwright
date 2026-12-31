@@ -10,7 +10,6 @@ import { flag, instant, nullable, oneOf, record, text } from './shape.js';
 
 /**
  * @typedef {object} MailAddress
- * @property {boolean} offered whether a link sent by mail signs anybody in on this server
  * @property {Standing} state
  * @property {string} address `''` where there is none
  * @property {Date | null} until when the code sent there is of no use any more; `null` where none is awaited
@@ -24,7 +23,6 @@ const standing = oneOf(/** @type {const} */ (['none', 'pending', 'confirmed', 'b
 export const parseMail = (body) => {
   const raw = record(body, 'mail');
   return {
-    offered: flag(raw.offered, 'mail.offered'),
     state: standing(raw.state, 'mail.state'),
     address: nullable(text)(raw.address, 'mail.address') ?? '',
     until: nullable(instant)(raw.expires_at, 'mail.expires_at'),

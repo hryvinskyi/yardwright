@@ -21,26 +21,24 @@ pub fn is_recent(proved_at: OffsetDateTime, now: OffsetDateTime) -> bool {
     now - proved_at < RECENT_FOR
 }
 
+/// How long after each time that the mail server could not take a letter with a link it is tried again.
+pub const LETTER_AGAIN_AFTER: [Duration; 2] = [Duration::seconds(5), Duration::seconds(25)];
+
 /// The letters that went to one mailbox lately. Anybody can ask for one, so there are bounds; yet nobody
 /// can keep the owner out by asking: once the letters of an hour are spent, the next one goes as soon as
-/// the link of the last one ends.
+/// no link in the mailbox works.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct MailPace {
     sent: Vec<OffsetDateTime>,
 }
 
 impl MailPace {
-    /// Whether another letter may go to the mailbox at `now`.
-    pub fn allows(&self, now: OffsetDateTime) -> bool {
-        let Some(last) = self.sent.last() else {
-            return true;
-        };
-        let apart = if self.counted(now) < FREELY {
-            APART
-        } else {
-            LINK_LIFETIME
-        };
-        now - *last >= apart
+    /// Whether another letter may go to the mailbox at `now`. `has_link` says whether a link that went there
+    /// still works.
+    pub fn allows(&self, now: OffsetDateTime, has_link: bool) -> bool {
+        let is_spent = self.counted(now) >= FREELY;
+        let is_apart = self.sent.last().is_none_or(|last| now - *last >= APART);
+        is_apart && !(is_spent && has_link)
     }
 
     /// Counts a letter that goes at `now`.

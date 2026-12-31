@@ -111,9 +111,10 @@ pub struct ConfirmedChannel {
 /// channel was removed, confirmed, ended by wrong codes or broken since; a code that did not go
 /// out does not count.
 ///
-/// A code is entered within [`CONFIRM_FOR`]. One that matches a pending channel decides that
-/// channel alone. One that matches none counts a wrong try on every pending channel of the member
-/// still valid, ends each one left with no try, and answers the fewest tries left.
+/// A code is entered within [`CONFIRM_FOR`], for one kind of channel or for whichever waits for it.
+/// One that matches a pending channel it is entered for decides that channel alone. One that matches
+/// none counts a wrong try on each of them still valid, ends each one left with no try, and answers
+/// the fewest tries left.
 pub struct ManageChannels {
     store: Arc<dyn Store>,
     clock: Arc<dyn Clock>,
@@ -436,6 +437,29 @@ impl ManageChannels {
     /// [`AppError::ConfirmExhausted`] when that wrong code used a channel's last try;
     /// [`AppError::Store`] when the store fails.
     pub async fn confirm(&self, actor: &Actor, text: &str) -> Result<ConfirmedChannel, AppError> {
+        self.confirm_waiting(actor, None, text).await
+    }
+
+    /// Confirms the caller's pending channel of this kind with the code sent there.
+    ///
+    /// # Errors
+    /// As [`Self::confirm`], of that channel alone.
+    pub async fn confirm_kind(
+        &self,
+        actor: &Actor,
+        kind: ChannelKind,
+        text: &str,
+    ) -> Result<ConfirmedChannel, AppError> {
+        self.confirm_waiting(actor, Some(kind), text).await
+    }
+
+    /// Confirms the pending channel whose code this is, of those of the kind `only` where it names one.
+    async fn confirm_waiting(
+        &self,
+        actor: &Actor,
+        only: Option<ChannelKind>,
+        text: &str,
+    ) -> Result<ConfirmedChannel, AppError> {
         actor.require_person()?;
         let now = self.clock.now();
         let hash = ConfirmCode::parse(text)
@@ -446,6 +470,7 @@ impl ManageChannels {
             .channels_of(actor.project, actor.member)
             .await?
             .into_iter()
+            .filter(|channel| only.is_none_or(|kind| channel.kind == kind))
             .filter_map(Waiting::of)
             .collect();
         if waiting.is_empty() {

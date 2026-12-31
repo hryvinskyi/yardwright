@@ -3,7 +3,10 @@
 
 use std::sync::Arc;
 
-use yw_domain::notify::ChannelKind;
+use time::OffsetDateTime;
+
+use yw_domain::ids::MemberId;
+use yw_domain::notify::{ChannelAddress, ChannelKind};
 use yw_domain::sign_in::is_recent;
 
 use crate::actor::Actor;
@@ -93,48 +96,49 @@ impl MailOfMember {
     /// Confirms the address with the code sent there.
     ///
     /// # Errors
-    /// As [`ManageChannels::confirm`].
+    /// As [`ManageChannels::confirm_kind`].
     pub async fn confirm(&self, actor: &Actor, code: &str) -> Result<ConfirmedChannel, AppError> {
-        self.channels.confirm(actor, code).await
+        self.channels
+            .confirm_kind(actor, ChannelKind::Email, code)
+            .await
     }
 
-    /// Lets a link sent to the caller's address sign a browser in as them, or no longer. Whoever is signed
-    /// in stays so.
+    /// Lets a link sent to the caller's address sign a browser in as them. `address` is the one they were
+    /// shown: it may have become another one since, which somebody else may read.
     ///
     /// # Errors
-    /// To allow it: [`AppError::ChannelUnavailable`] where members cannot sign in by mail;
-    /// [`AppError::SignIn`] when the person signed in too long ago or has no confirmed address;
-    /// [`AppError::ProjectMoved`] or [`AppError::ProjectEnds`] when the project takes no changes. For both:
+    /// [`AppError::ChannelUnavailable`] where members cannot sign in by mail; [`AppError::SignIn`] when the
+    /// person signed in too long ago, has no confirmed address or has another one than this;
+    /// [`AppError::ProjectMoved`] or [`AppError::ProjectEnds`] when the project takes no changes;
     /// [`AppError::Forbidden`] for an integration; [`AppError::Store`] when the store fails.
-    pub async fn allow(
-        &self,
-        actor: &Actor,
-        session: &str,
-        signs_in: bool,
-    ) -> Result<(), AppError> {
+    pub async fn allow(&self, actor: &Actor, session: &str, address: &str) -> Result<(), AppError> {
         actor.require_person()?;
-        if signs_in {
-            self.require_offered()?;
-        }
+        self.require_offered()?;
         let mut work = Work::begin_for(&*self.store, actor).await?;
-        if signs_in {
-            self.require_lately(&mut work, actor, session).await?;
+        self.require_lately(&mut work, actor, session).await?;
+        let confirmed = confirmed_mail(&mut work, actor).await?;
+        let confirmed = confirmed.ok_or(SignInRefused::NoAddress)?;
+        if confirmed.address.as_str() != address {
+            return Err(SignInRefused::AddressChanged.into());
         }
-        let channels = work.channels_of(actor.project, actor.member).await?;
-        let changed = channels
-            .into_iter()
-            .filter(|channel| channel.kind == ChannelKind::Email)
-            .find_map(|channel| allowing(channel, signs_in));
-        match changed {
-            Some(channel) => work.put_channel(actor.project, &channel).await?,
-            None if signs_in => return Err(SignInRefused::NoAddress.into()),
-            None => return Ok(()),
-        }
-        if signs_in {
-            work.commit_quietly().await
-        } else {
-            work.commit_despite_move().await
-        }
+        let channel = confirmed.signing_in(true);
+        work.put_channel(actor.project, &channel).await?;
+        work.commit_quietly().await
+    }
+
+    /// Has a link sent to the caller's address sign nobody in any more. Whoever is signed in stays so.
+    ///
+    /// # Errors
+    /// [`AppError::Forbidden`] for an integration; [`AppError::Store`] when the store fails.
+    pub async fn disallow(&self, actor: &Actor) -> Result<(), AppError> {
+        actor.require_person()?;
+        let mut work = Work::begin_for(&*self.store, actor).await?;
+        let Some(confirmed) = confirmed_mail(&mut work, actor).await? else {
+            return Ok(());
+        };
+        let channel = confirmed.signing_in(false);
+        work.put_channel(actor.project, &channel).await?;
+        work.commit_despite_move().await
     }
 
     /// Removes the caller's address; answers whether there was one.
@@ -182,19 +186,45 @@ impl MailOfMember {
     }
 }
 
-/// The confirmed channel with this wish of its member; `None` for one that is not confirmed.
-fn allowing(channel: ChannelRecord, signs_in: bool) -> Option<ChannelRecord> {
-    let ChannelState::Confirmed { address, at, .. } = channel.state else {
-        return None;
-    };
-    Some(ChannelRecord {
-        state: ChannelState::Confirmed {
+/// A member's confirmed mail address.
+struct ConfirmedMail {
+    member: MemberId,
+    address: ChannelAddress,
+    at: OffsetDateTime,
+    created_at: OffsetDateTime,
+}
+
+impl ConfirmedMail {
+    /// Its channel, with whether a link sent there signs its member in.
+    fn signing_in(self, signs_in: bool) -> ChannelRecord {
+        ChannelRecord {
+            member: self.member,
+            kind: ChannelKind::Email,
+            state: ChannelState::Confirmed {
+                address: self.address,
+                at: self.at,
+                signs_in,
+            },
+            created_at: self.created_at,
+        }
+    }
+}
+
+/// The caller's address, if they confirmed one.
+async fn confirmed_mail(work: &mut Work, actor: &Actor) -> Result<Option<ConfirmedMail>, AppError> {
+    let channels = work.channels_of(actor.project, actor.member).await?;
+    let mail = channels
+        .into_iter()
+        .find(|channel| channel.kind == ChannelKind::Email);
+    Ok(mail.and_then(|channel| match channel.state {
+        ChannelState::Confirmed { address, at, .. } => Some(ConfirmedMail {
+            member: channel.member,
             address,
             at,
-            signs_in,
-        },
-        ..channel
-    })
+            created_at: channel.created_at,
+        }),
+        ChannelState::Pending { .. } | ChannelState::Broken { .. } => None,
+    }))
 }
 
 #[cfg(test)]

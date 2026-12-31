@@ -104,8 +104,6 @@ Take an address whose mail only you read: whoever reads it can sign in as you. F
 
 yw also writes to the address when something waits for you. Keep your token: `yw` on your computers needs it.
 
-When **Signing in by mail** is not in **Settings**, the server sends no such links. Go on with your token.
-
 ## Suit the pages to yourself
 
 All of it is in **Settings**, and acts at once, except the language:

@@ -6,9 +6,9 @@ fn after(minutes: i64, seconds: i64) -> OffsetDateTime {
     START + Duration::minutes(minutes) + Duration::seconds(seconds)
 }
 
-/// The minutes at which letters went, the minute and second at which another is asked for, whether it
-/// goes, and why.
-type Asked = (&'static [i64], (i64, i64), bool, &'static str);
+/// The minutes at which letters went, the minute and second at which another is asked for, whether a link
+/// there still works then, whether the letter goes, and why.
+type Asked = (&'static [i64], (i64, i64), bool, bool, &'static str);
 
 /// The pace of a mailbox that got a letter at each of these minutes.
 fn written_at(minutes: &[i64]) -> MailPace {
@@ -22,33 +22,50 @@ fn written_at(minutes: &[i64]) -> MailPace {
 #[test]
 fn letters_to_one_mailbox_keep_their_distance() {
     let cases: &[Asked] = &[
-        (&[], (0, 0), true, "the first letter"),
-        (&[0], (0, 59), false, "the second within a minute"),
-        (&[0], (1, 0), true, "the second after a minute"),
-        (&[0, 1, 2, 3], (4, 0), true, "the fifth of an hour"),
+        (&[], (0, 0), false, true, "the first letter"),
+        (&[0], (0, 59), true, false, "the second within a minute"),
+        (&[0], (1, 0), true, true, "the second after a minute"),
+        (&[0, 1, 2, 3], (4, 0), true, true, "the fifth of an hour"),
         (
             &[0, 1, 2, 3, 4],
-            (18, 59),
-            false,
-            "the sixth while the last link works",
-        ),
-        (
-            &[0, 1, 2, 3, 4],
-            (19, 0),
+            (5, 0),
             true,
-            "the sixth once the last link ended",
+            false,
+            "the sixth while a link works",
         ),
-        (&[0, 50, 51, 52, 53], (54, 0), false, "five within the hour"),
+        (
+            &[0, 1, 2, 3, 4],
+            (5, 0),
+            false,
+            true,
+            "the sixth once no link works",
+        ),
+        (
+            &[0, 1, 2, 3, 4],
+            (4, 59),
+            false,
+            false,
+            "the sixth within a minute though no link works",
+        ),
+        (
+            &[0, 50, 51, 52, 53],
+            (59, 59),
+            true,
+            false,
+            "five within the hour",
+        ),
         (
             &[0, 50, 51, 52, 53],
             (60, 0),
             true,
+            true,
             "the first of the five is an hour old",
         ),
     ];
-    for (written, (minutes, seconds), allowed, why) in cases {
+    for (written, (minutes, seconds), has_link, allowed, why) in cases {
         let now = after(*minutes, *seconds);
-        assert_eq!(written_at(written).allows(now), *allowed, "{why}");
+        let pace = written_at(written);
+        assert_eq!(pace.allows(now, *has_link), *allowed, "{why}");
     }
 }
 

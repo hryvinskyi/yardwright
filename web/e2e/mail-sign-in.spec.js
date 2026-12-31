@@ -57,6 +57,12 @@ test('a member confirms their address, lets it sign them in, and signs in with t
     await page.getByRole('button', { name: 'Sign in' }).click();
     await page.waitForURL(`${yw.url}/ui/kanban?new=1`);
     await expect(page.getByText('Signed in as bob')).toBeVisible();
+
+    // The link works once. In a browser that is signed in, the way to another one is the page to sign in.
+    await page.goto(link.replace(SENDS_MAIL.YW_PUBLIC_URL, yw.url));
+    await page.getByRole('link', { name: 'Go to the page to sign in' }).click();
+    await expect(page.getByLabel('Your mail address')).toBeVisible();
+    expect(new URL(page.url()).searchParams.get('next')).toBe('/ui/kanban?new=1');
   } finally {
     await yw.stop();
     await mail.stop();
@@ -67,13 +73,20 @@ test('whoever signed in long ago is led to sign in again before they set an addr
   const yw = await startServer(serverBinary(), SENDS_MAIL);
   try {
     await signIn(page, yw.url, yw.memberToken);
+    await page.goto(`${yw.url}/ui/settings#settings-mail`);
+    await address(page).fill('bob@example.com');
     await page.route('**/ui/api/me/mail', async (route) => {
+      if (route.request().method() === 'PUT') {
+        await route.fulfill({ status: 403, json: { error: { code: 'sign_in_again', message: 'You signed in too long ago.', details: {} } } });
+        return;
+      }
       const answer = await route.fetch();
       await route.fulfill({ response: answer, json: { ...await answer.json(), may_change: false } });
     });
-    await page.goto(`${yw.url}/ui/settings#settings-mail`);
+    await part(page).getByRole('button', { name: 'Send me a code' }).click();
     await expect(part(page)).toContainText('only within 15 minutes after you signed in');
     await expect(address(page)).toHaveCount(0);
+    await expect(part(page).getByRole('group', { name: 'Signing in by mail' })).toBeFocused();
     await page.unroute('**/ui/api/me/mail');
     await part(page).getByRole('link', { name: 'Sign in again' }).click();
     await pasteToken(page, yw.memberToken);
@@ -84,11 +97,22 @@ test('whoever signed in long ago is led to sign in again before they set an addr
   }
 });
 
-test('where a server sends no mail the settings say nothing of signing in by it', async ({ page, yw }) => {
-  await signIn(page, yw.url, yw.memberToken);
-  const read = page.waitForResponse('**/ui/api/me/mail');
-  await page.goto(`${yw.url}/ui/settings`);
-  expect(await (await read).json()).toMatchObject({ offered: false });
-  await expect(page.getByRole('region', { name: 'Labels' })).toBeVisible();
-  await expect(part(page)).toHaveCount(0);
+test('where nobody signs in by mail no page speaks of it: neither without a mail server nor where the operator turned it off', async ({ page }) => {
+  for (const settings of [{}, { ...SENDS_MAIL, YW_MAIL_SIGN_IN: 'off' }]) {
+    const yw = await startServer(serverBinary(), settings);
+    try {
+      await page.goto(`${yw.url}/ui/login`);
+      await expect(page.getByLabel('Paste your token')).toBeVisible();
+      await expect(page.getByLabel('Your mail address')).toHaveCount(0);
+      await signIn(page, yw.url, yw.memberToken);
+      await page.route('**/ui/api/me/mail', (route) => route.abort());
+      await page.goto(`${yw.url}/ui/settings`);
+      await expect(page.getByRole('region', { name: 'Labels' })).toBeVisible();
+      await expect(part(page)).toHaveCount(0);
+      await page.unroute('**/ui/api/me/mail');
+      expect(await (await page.request.get(`${yw.url}/ui/api/me/mail`)).json()).toMatchObject({ offered: false });
+    } finally {
+      await yw.stop();
+    }
+  }
 });

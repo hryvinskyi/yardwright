@@ -100,6 +100,9 @@ pub fn not_signed_in(refused: SignInRefused) -> String {
         SignInRefused::NoAddress => {
             "у вас немає підтвердженої адреси пошти; спершу вкажіть її та введіть код, який туди надійде"
         }
+        SignInRefused::AddressChanged => {
+            "ваша адреса пошти тепер інша; погляньте на неї та дозвольте вхід ще раз"
+        }
     }
     .to_owned()
 }

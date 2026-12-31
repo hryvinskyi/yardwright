@@ -5,12 +5,12 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use time::OffsetDateTime;
 
-use yw_domain::notify::MailAddress;
-use yw_domain::sign_in::MailPace;
+use yw_domain::notify::{MailAddress, SendFailureKind};
+use yw_domain::sign_in::{LETTER_AGAIN_AFTER, MailPace};
 
 use crate::dependencies::Dependencies;
 use crate::error::AppError;
-use crate::ports::{Clock, Letter, Mailer, Store};
+use crate::ports::{Clock, Letter, Mailer, Pacer, Store};
 use crate::public_url::PublicUrl;
 use crate::records::ChannelState;
 use crate::use_cases::SignInTickets;
@@ -28,6 +28,7 @@ struct Post {
 pub struct SignInByMail {
     store: Arc<dyn Store>,
     clock: Arc<dyn Clock>,
+    pacer: Arc<dyn Pacer>,
     tickets: Arc<SignInTickets>,
     /// `None` where nobody signs in by mail.
     post: Option<Post>,
@@ -42,6 +43,7 @@ impl SignInByMail {
         Self {
             store: deps.store.clone(),
             clock: deps.clock.clone(),
+            pacer: deps.pacer.clone(),
             tickets,
             post: post
                 .filter(|_| deps.mail_sign_in)
@@ -67,17 +69,39 @@ impl SignInByMail {
             return Ok(());
         };
         let now = self.clock.now();
+        let mut letters = Vec::new();
         for mailbox in self.signing_in(address, now).await? {
-            if !self.may_go(&mailbox, now) {
-                continue;
-            }
-            let ticket = self.tickets.issue_to(mailbox.clone());
-            let letter = letter(&post.base, page, mailbox, &ticket);
-            if let Err(failure) = post.mailer.send(&letter).await {
-                tracing::warn!(reason = %failure.reason, "a link to sign in was not sent");
+            if self.may_go(&mailbox, now) {
+                let ticket = self.tickets.issue_to(mailbox.clone());
+                letters.push((letter(&post.base, page, mailbox, &ticket), ticket));
             }
         }
+        self.send(&*post.mailer, letters).await;
         Ok(())
+    }
+
+    /// Sends the letters, and again a little later those that the mail server could not take just then. The
+    /// link of a letter that does not go in the end works no more.
+    async fn send(&self, mailer: &dyn Mailer, mut letters: Vec<(Letter, IssuedTicket)>) {
+        for again_after in LETTER_AGAIN_AFTER.map(Some).into_iter().chain([None]) {
+            let mut unsent = Vec::new();
+            for (letter, ticket) in letters {
+                let Err(failure) = mailer.send(&letter).await else {
+                    continue;
+                };
+                if failure.kind == SendFailureKind::Transient && again_after.is_some() {
+                    unsent.push((letter, ticket));
+                    continue;
+                }
+                tracing::warn!(reason = %failure.reason, "a link to sign in was not sent");
+                self.tickets.withdraw(&ticket);
+            }
+            letters = unsent;
+            let Some(wait) = again_after.filter(|_| !letters.is_empty()) else {
+                return;
+            };
+            self.pacer.wait(wait).await;
+        }
     }
 
     /// Forgets the letters of long ago. Of how many addresses that was.
@@ -117,9 +141,10 @@ impl SignInByMail {
 
     /// Whether a letter may go to this address now, which counts it, one that the mail server then refuses too.
     fn may_go(&self, mailbox: &MailAddress, now: OffsetDateTime) -> bool {
+        let has_link = self.tickets.has_link_to(mailbox);
         let mut paces = self.lock();
         let pace = paces.entry(mailbox.clone()).or_default();
-        let allowed = pace.allows(now);
+        let allowed = pace.allows(now, has_link);
         if allowed {
             pace.count(now);
         }

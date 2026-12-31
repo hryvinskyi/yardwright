@@ -1,13 +1,14 @@
 use time::Duration;
 
 use yw_domain::notify::{ChannelKind, SendFailureKind};
+use yw_domain::project::ProjectSlug;
 
 use super::*;
 use crate::fakes::FakeMailer;
 use crate::ports::{FailureReason, SendFailure};
 use crate::use_cases::testing::Env;
 use crate::use_cases::testing::log::Log;
-use crate::use_cases::{ChannelStanding, ManageChannels};
+use crate::use_cases::{ChannelStanding, Chosen, ManageChannels};
 
 const PAGE: &str = "/ui/enter?by=mail";
 
@@ -148,6 +149,53 @@ async fn an_address_that_was_just_written_to_gets_no_second_letter_and_others_ge
     assert_eq!(world.by_mail.forget(), 1, "alice's letter is an hour old");
     world.env.advance(Duration::seconds(1));
     assert_eq!(world.by_mail.forget(), 1);
+}
+
+#[tokio::test]
+async fn a_letter_the_mail_server_is_too_busy_for_goes_a_little_later() {
+    let world = World::new().await;
+    let bob = &world.env.bob.actor;
+    world.env.signs_in_by(bob, "bob@example.com").await;
+    world.mailer.be_busy_for(2);
+    world.ask("bob@example.com").await;
+    let [letter] = world.mailer.sent().try_into().unwrap();
+    let let_in = world.tickets.look(&ticket_in(&letter)).await.unwrap();
+    assert_eq!(let_in.members, std::slice::from_ref(bob));
+}
+
+#[tokio::test]
+async fn after_the_letters_of_an_hour_the_next_goes_as_soon_as_no_link_to_the_address_works() {
+    let five = async |world: &World| {
+        let bob = &world.env.bob.actor;
+        world.env.signs_in_by(bob, "bob@example.com").await;
+        for _ in 0..5 {
+            world.ask("bob@example.com").await;
+            world.env.advance(Duration::minutes(1));
+        }
+    };
+    let world = World::new().await;
+    five(&world).await;
+    world.ask("bob@example.com").await;
+    assert_eq!(world.went_to().len(), 5, "the last link works");
+    let last = ticket_in(world.mailer.sent().last().unwrap());
+    let bob = Chosen {
+        member: world.env.bob.actor.member,
+        project: ProjectSlug::parse("widgets").unwrap(),
+    };
+    let signed_in = world.tickets.exchange(&last, &bob, None, None).await;
+    signed_in.unwrap();
+    world.ask("bob@example.com").await;
+    assert_eq!(world.went_to().len(), 6, "signing in ended every link");
+
+    let world = World::new().await;
+    world.mailer.refuse(Some(SendFailure {
+        kind: SendFailureKind::Permanent,
+        reason: FailureReason::Refused,
+    }));
+    five(&world).await;
+    world.mailer.refuse(None);
+    world.ask("bob@example.com").await;
+    assert_eq!(world.went_to(), ["bob@example.com"], "no link arrived");
 }
 
 #[tokio::test]

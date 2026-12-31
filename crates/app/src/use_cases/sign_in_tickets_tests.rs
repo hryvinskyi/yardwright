@@ -1,3 +1,6 @@
+use std::sync::Barrier;
+use std::thread;
+
 use tokio::join;
 use yw_domain::handle::Handle;
 use yw_domain::member::Role;
@@ -58,6 +61,24 @@ async fn a_ticket_signs_a_browser_in_once_as_the_member_and_under_the_token_it_w
     let rotate = RotateToken::new(&env.deps);
     rotate.execute(&env.alice.actor, &handle).await.unwrap();
     assert!(!is_live(&env, &opened.secret).await);
+}
+
+#[tokio::test]
+async fn of_the_tickets_a_member_asks_for_at_one_moment_one_is_left() {
+    let env = Env::new().await;
+    let tickets = SignInTickets::new(&env.deps);
+    for _ in 0..500 {
+        let at_once = Barrier::new(4);
+        thread::scope(|threads| {
+            for _ in 0..4 {
+                threads.spawn(|| {
+                    at_once.wait();
+                    tickets.issue(&env.bob.actor).unwrap();
+                });
+            }
+        });
+        assert_eq!(tickets.lock().len(), 1);
+    }
 }
 
 #[tokio::test]

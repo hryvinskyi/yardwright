@@ -108,23 +108,30 @@ pub(super) async fn confirm(
 #[derive(Deserialize)]
 pub(super) struct SignsInBody {
     signs_in: Option<bool>,
+    /// The address the person was shown when they allowed it.
+    address: Option<String>,
 }
 
 /// Lets a link sent to the caller's address sign a browser in as them, or no longer.
 ///
 /// # Errors
 /// To allow it: `sign_in_again` (`403`) when the person signed in more than 15 minutes ago;
-/// `no_confirmed_address` and `channel_unavailable` (`409`).
+/// `no_confirmed_address`, `address_changed` when their address is another one than `address`, and
+/// `channel_unavailable` (`409`).
 pub(super) async fn allow(
     state: State<AppState>,
     session: Extension<UiSession>,
     body: Result<Json<SignsInBody>, JsonRejection>,
 ) -> Result<Response, ApiError> {
     let Json(body) = body?;
-    let signs_in = required("signs_in", body.signs_in)?;
     let mail = &state.app.mail_of_member;
-    mail.allow(session.actor(), session.secret(), signs_in)
-        .await?;
+    if required("signs_in", body.signs_in)? {
+        let address = required("address", body.address)?;
+        mail.allow(session.actor(), session.secret(), &address)
+            .await?;
+    } else {
+        mail.disallow(session.actor()).await?;
+    }
     read(state, session).await
 }
 

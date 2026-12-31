@@ -2,7 +2,7 @@
 //! typed and what calls the viewer, all of it kept by their browser; and what their machines that listen
 //! are set to. A script draws it, as the browser alone knows the second and the machines tell the last
 //! (`GET /ui/api/run-control`). The first it reads from the page, and with it where the operator takes
-//! reports of problems with yw.
+//! reports of problems with yw and whether members sign in by mail.
 
 use std::sync::Arc;
 
@@ -62,6 +62,8 @@ struct SettingsPage {
     you: You,
     /// Where the operator takes reports of problems with yw, when they do.
     support: Option<Arc<str>>,
+    /// Whether members can sign in by mail here.
+    offers_mail: bool,
 }
 
 /// `GET /ui/settings`: the settings.
@@ -80,6 +82,7 @@ pub async fn page(
         shell,
         you,
         support,
+        offers_mail: state.app.sign_in_by_mail.is_offered(),
     };
     Ok(signed_page(&session, html(StatusCode::OK, &page)))
 }

@@ -8,10 +8,10 @@ import { mailDesk } from '../src/mail-desk.js';
 /** @typedef {import('../src/server-door.js').ChangeOutcome} ChangeOutcome */
 /** @typedef {import('../src/server-door.js').ReadOutcome<import('../src/mail-address.js').MailAddress>} Read */
 
-const NONE = parseMail({ kind: 'email', offered: true, state: 'none', signs_in: false, may_change: true });
+const NONE = parseMail({ kind: 'email', state: 'none', signs_in: false, may_change: true });
 
 const PENDING = parseMail({
-  kind: 'email', offered: true, state: 'pending', address: 'bob@example.com', expires_at: '2026-03-02T09:15:00Z', signs_in: false, may_change: true,
+  kind: 'email', state: 'pending', address: 'bob@example.com', expires_at: '2026-03-02T09:15:00Z', signs_in: false, may_change: true,
 });
 
 /** @param {string} code @param {Record<string, unknown>} [details] @returns {ChangeOutcome} */
@@ -57,7 +57,7 @@ test('what a change came to is said beside the address as the server has it afte
 
 test('an address that cannot be read stays as it was known, and says so', async () => {
   const { desk } = await deskWith({ kind: 'ok', body: {} }, { kind: 'failed' });
-  assert.equal(await desk.allow(true), '');
+  assert.equal(await desk.disallow(), '');
   assert.deepEqual(desk.known(), { isFailed: true, mail: PENDING });
 });
 

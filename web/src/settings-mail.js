@@ -120,13 +120,13 @@ const Remove = ({ desk, mail: { address }, changing: { busy, change } }) => h(Op
 });
 
 /** Whether a link sent to the address signs the person in. @param {Given} props */
-function SignsIn({ desk, mail: { signsIn, mayChange }, changing: { busy, change } }) {
+function SignsIn({ desk, mail: { address, signsIn, mayChange }, changing: { busy, change } }) {
   // What the person chose, until the server has answered.
   const [chosen, setChosen] = useState(/** @type {boolean | null} */ (null));
   const choose = async () => {
     setChosen(!signsIn);
     try {
-      return await desk.allow(!signsIn);
+      return await (signsIn ? desk.disallow() : desk.allow(address));
     } finally {
       setChosen(null);
     }
@@ -186,17 +186,19 @@ function Stands({ desk, mail }) {
   const { busy, why, make } = useMaking(() => {});
   const box = useRef(/** @type {HTMLDivElement | null} */ (null));
   const stands = `${mail.state} ${mail.address} ${mail.until?.getTime()}`;
-  const before = useRef(stands);
-  // What the person pressed is gone once the address stands otherwise.
+  const offers = `${stands} ${mail.mayChange}`;
+  const before = useRef(offers);
+  // What the person pressed is gone once the address stands otherwise, or may be changed no more.
   useLayoutEffect(() => {
-    if (busy || before.current === stands) {
+    if (busy || before.current === offers) {
       return;
     }
-    before.current = stands;
+    before.current = offers;
     if (isFocusLost()) {
-      (box.current?.querySelector('input') ?? box.current)?.focus();
+      const inputs = Array.from(box.current?.querySelectorAll('input') ?? []);
+      (inputs.find((input) => !input.disabled) ?? box.current)?.focus();
     }
-  }, [busy, stands]);
+  }, [busy, offers]);
   const changing = {
     busy,
     change: (/** @type {() => Promise<string>} */ change) => {
@@ -213,10 +215,10 @@ function Stands({ desk, mail }) {
   );
 }
 
-/** The part, where the server lets members sign in by mail. @param {{ desk: MailDesk }} props */
+/** The part, once something is known of the address. @param {{ desk: MailDesk }} props */
 export function Mail({ desk }) {
   const { isFailed, mail } = desk.known();
-  if (mail?.offered === false || (mail === null && !isFailed)) {
+  if (mail === null && !isFailed) {
     return null;
   }
   return h(

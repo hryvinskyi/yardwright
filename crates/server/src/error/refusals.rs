@@ -222,7 +222,9 @@ pub(super) fn status_of(error: &AppError) -> StatusCode {
         AppError::SignIn(refused) => match refused {
             SignInRefused::TicketGone => StatusCode::NOT_FOUND,
             SignInRefused::SignInAgain => StatusCode::FORBIDDEN,
-            SignInRefused::SignedInAlready | SignInRefused::NoAddress => StatusCode::CONFLICT,
+            SignInRefused::SignedInAlready
+            | SignInRefused::NoAddress
+            | SignInRefused::AddressChanged => StatusCode::CONFLICT,
         },
         AppError::File(refused) => file_status(refused),
         AppError::RunPicture(refused) => picture_status(*refused),

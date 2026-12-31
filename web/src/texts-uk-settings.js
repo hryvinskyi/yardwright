@@ -200,7 +200,7 @@ export const TEXTS = Object.freeze({
   'Remove the address?': 'Прибрати адресу?',
   'Nothing more is sent to {address}: no link to sign in, and no message of yw.': 'На {address} більше нічого не прийде: ні посилання для входу, ні повідомлень yw.',
   'How your address stands could not be read.': 'Не вдалося прочитати, що з вашою адресою.',
-  'Mail does not reach that address. Check it and try again.': 'Листи не доходять на цю адресу. Перевірте її та спробуйте знову.',
+  'The mail with the code could not be sent. Check the address and try again. If it is right, tell whoever runs your server.': 'Лист із кодом не вдалося надіслати. Перевірте адресу та спробуйте ще раз. Якщо вона правильна, скажіть тому, хто тримає ваш сервер.',
   'A code was sent less than a minute ago. Wait a little and ask again.': 'Код надіслано менш ніж хвилину тому. Зачекайте трохи й попросіть знову.',
   'That code is wrong. You can try {count} more times.': {
     one: 'Код неправильний. Лишилася {count} спроба.',

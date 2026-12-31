@@ -2562,6 +2562,7 @@ worktrees::TakeAnswer.worktree (may be null)
 [the codes of refusals]
 ack_not_required
 already_escalated
+address_changed
 ambiguous_area
 area_held
 batch_too_large

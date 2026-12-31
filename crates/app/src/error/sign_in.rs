@@ -24,6 +24,9 @@ pub enum SignInRefused {
     /// No address of the member is confirmed, so there is none to send a link to.
     #[error("you have no confirmed mail address; set one and enter the code sent there first")]
     NoAddress,
+    /// The confirmed address of the member is another one than they were shown.
+    #[error("your mail address is another one by now; look at it, and allow the sign-in again")]
+    AddressChanged,
 }
 
 impl SignInRefused {
@@ -34,6 +37,7 @@ impl SignInRefused {
             Self::SignedInAlready => "signed_in_already",
             Self::SignInAgain => "sign_in_again",
             Self::NoAddress => "no_confirmed_address",
+            Self::AddressChanged => "address_changed",
         }
     }
 }

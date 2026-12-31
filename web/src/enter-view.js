@@ -97,7 +97,16 @@ const actText = (by, mayBeIn) => {
 };
 
 /**
- * Why nobody signs in from here. The page that the link leads to asks whoever is not signed in to do so.
+ * Where the way out leads: to `next`, which asks whoever is not signed in to do so, and to the page to sign in
+ * itself where the person needs another link from there, as they may be signed in here already.
+ * @param {Source} by
+ * @param {boolean} mayBeIn
+ * @param {string} next
+ */
+const wayOut = (by, mayBeIn, next) => (by === 'mail' && !mayBeIn ? `/ui/login?next=${encodeURIComponent(next)}` : next);
+
+/**
+ * Why nobody signs in from here.
  * @param {{ state: Extract<EnterState, { at: 'over' }>, next: string, isUsed: boolean }} props
  */
 const Over = ({ state: { by, why, warning, mayBeIn }, next, isUsed }) => h(
@@ -106,7 +115,7 @@ const Over = ({ state: { by, why, warning, mayBeIn }, next, isUsed }) => h(
   h(Title, { isUsed, children: tr('Sign in') }),
   h('p', { role: 'status' }, why, by === 'mail' ? null : [' ', trWith('For another link, run {command} again.', { command: h(Command, {}) })]),
   warning === null ? null : h('p', {}, warning),
-  h('a', { class: 'btn', href: next }, actText(by, mayBeIn)),
+  h('a', { class: 'btn', href: wayOut(by, mayBeIn, next) }, actText(by, mayBeIn)),
 );
 
 /** What stands in the card. @param {{ desk: EnterDesk, next: string, keepsWords: KeepsWords, isUsed: boolean }} props */

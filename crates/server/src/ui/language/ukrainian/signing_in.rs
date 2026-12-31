@@ -26,8 +26,8 @@ pub const TEXTS: &[(&str, &str)] = &[
         "Із вашої мережі просили забагато посилань. Спробуйте знову через {minutes} хв.",
     ),
     (
-        "If a member here signs in with {address}, a link is on its way there. It works once and for 15 minutes.",
-        "Якщо хтось із учасників входить за адресою {address}, посилання вже надсилається туди. Воно працює один раз і 15 хвилин.",
+        "If a member here signs in with {address}, a link is on its way there. It works once and for 15 minutes. If none comes, ask again in a minute.",
+        "Якщо хтось із учасників входить за адресою {address}, посилання вже надсилається туди. Воно працює один раз і 15 хвилин. Якщо нічого не прийде, попросіть ще раз за хвилину.",
     ),
     ("or", "або"),
     ("Your mail address", "Ваша адреса пошти"),

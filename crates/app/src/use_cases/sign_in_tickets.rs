@@ -100,6 +100,15 @@ struct Kept {
     expires_at: OffsetDateTime,
 }
 
+impl Kept {
+    const fn of(proof: Proof, issued: &IssuedTicket) -> Self {
+        Self {
+            proof,
+            expires_at: issued.expires_at,
+        }
+    }
+}
+
 /// Issues tickets and signs browsers in with them. A ticket works once.
 ///
 /// One asked for with a token works for a minute, and a newer one of the same member ends it. It is as good
@@ -143,13 +152,37 @@ impl SignInTickets {
             holder: (actor.project, actor.member),
             token: actor.token.clone(),
         };
-        self.lock().retain(|_, one| !proof.ends(&one.proof));
-        Ok(self.keep(proof, TICKET_LIFETIME))
+        let (issued, hash) = self.draw(TICKET_LIFETIME);
+        let mut kept = self.lock();
+        kept.retain(|_, one| !proof.ends(&one.proof));
+        kept.insert(hash, Kept::of(proof, &issued));
+        Ok(issued)
     }
 
     /// Issues a ticket for a link that goes to this mailbox and nowhere else.
     pub(crate) fn issue_to(&self, mailbox: MailAddress) -> IssuedTicket {
-        self.keep(Proof::Mailbox(mailbox), LINK_LIFETIME)
+        let (issued, hash) = self.draw(LINK_LIFETIME);
+        let kept = Kept::of(Proof::Mailbox(mailbox), &issued);
+        self.lock().insert(hash, kept);
+        issued
+    }
+
+    /// Whether a link that went to this mailbox still works.
+    pub(crate) fn has_link_to(&self, mailbox: &MailAddress) -> bool {
+        let now = self.clock.now();
+        let went_there = |one: &Kept| match &one.proof {
+            Proof::Mailbox(address) => address == mailbox,
+            Proof::Token { .. } => false,
+        };
+        let kept = self.lock();
+        kept.values()
+            .any(|one| now < one.expires_at && went_there(one))
+    }
+
+    /// Ends a ticket whose link reached nobody.
+    pub(crate) fn withdraw(&self, issued: &IssuedTicket) {
+        let hash = self.hasher.hash(&issued.ticket);
+        self.lock().remove(&hash);
     }
 
     /// Whom the ticket of this text signs in. Looking uses nothing up.
@@ -207,12 +240,12 @@ impl SignInTickets {
         before - kept.len()
     }
 
-    fn keep(&self, proof: Proof, lifetime: Duration) -> IssuedTicket {
+    /// A new ticket, which nobody keeps yet, and its hash.
+    fn draw(&self, lifetime: Duration) -> (IssuedTicket, TokenHash) {
         let expires_at = self.clock.now() + lifetime;
         let ticket = self.tokens.generate();
-        let kept = Kept { proof, expires_at };
-        self.lock().insert(self.hasher.hash(&ticket), kept);
-        IssuedTicket { ticket, expires_at }
+        let hash = self.hasher.hash(&ticket);
+        (IssuedTicket { ticket, expires_at }, hash)
     }
 
     fn hash(&self, ticket: &str) -> Result<TokenHash, AppError> {

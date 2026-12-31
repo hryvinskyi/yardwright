@@ -338,13 +338,15 @@ left open, as you keep their token.
 | No links on the whole server | Set `YW_MAIL_SIGN_IN=off` and restart. Browsers that are signed in stay so. |
 
 **Its limits.** A link works once and for 15 minutes, and a restart of the server ends it. One address gets a link a
-minute at most, and after five in an hour the next only 15 minutes after the last. One client address may ask five
-times in a row, then once every two minutes. That needs the visitor's address: behind a proxy, set `YW_TRUST_PROXY` and
-`YW_TRUSTED_PROXIES`, or all visitors share the five.
+minute at most, and after five in an hour the next only once no link there works any more: 15 minutes after the last, or
+as soon as somebody signed in with one. One client address may ask five times in a row, then once every two minutes.
+That needs the visitor's address: behind a proxy, set `YW_TRUST_PROXY` and `YW_TRUSTED_PROXIES`, or all visitors share
+the five.
 
 **What you can see.** The page says the same for every address, so that nobody learns who is a member. The log has a
-`WARN` *a link to sign in was not sent* with the `reason` when the mail server did not take the mail. It names no
-address. A request for an address that signs nobody in leaves nothing in the log.
+`WARN` *a link to sign in was not sent* with the `reason` when the mail server refused the mail, or could not take it
+three times within half a minute. It names no address. A request for an address that signs nobody in leaves nothing in
+the log.
 
 ## GitHub tokens of members
 

@@ -69,14 +69,20 @@ pub enum SignInProblem {
     TooManyLinks(u64),
 }
 
+/// A field of the page.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Field {
+    Token,
+    Mail,
+}
+
 impl SignInProblem {
-    /// Whether it is about the address for a link and not about the token.
-    fn is_of_mail(self) -> bool {
+    /// The field with what it is about; `None` when whatever was typed is not at fault.
+    fn field(self) -> Option<Field> {
         match self {
-            Self::NoAddress | Self::TooManyLinks(_) => true,
-            Self::BadToken | Self::Integration | Self::FormExpired | Self::TooManyAttempts(_) => {
-                false
-            }
+            Self::NoAddress | Self::TooManyLinks(_) => Some(Field::Mail),
+            Self::BadToken | Self::Integration | Self::TooManyAttempts(_) => Some(Field::Token),
+            Self::FormExpired => None,
         }
     }
 }
@@ -92,12 +98,24 @@ struct Said {
 }
 
 impl Said {
+    /// That a request for a link came to nothing, with the address as it was typed.
+    fn of_mail(problem: SignInProblem, typed: String) -> Self {
+        Self {
+            typed,
+            ..Self::from(problem)
+        }
+    }
+
     fn is_token_refused(&self) -> bool {
-        self.problem.is_some_and(|problem| !problem.is_of_mail())
+        self.refused_field() == Some(Field::Token)
     }
 
     fn is_mail_refused(&self) -> bool {
-        self.problem.is_some_and(SignInProblem::is_of_mail)
+        self.refused_field() == Some(Field::Mail)
+    }
+
+    fn refused_field(&self) -> Option<Field> {
+        self.problem.and_then(SignInProblem::field)
     }
 }
 
@@ -191,7 +209,7 @@ pub async fn sign_in(
             &state,
             look,
             StatusCode::FORBIDDEN,
-            SignInProblem::FormExpired.into(),
+            Said::of_mail(SignInProblem::FormExpired, form.mail.unwrap_or_default()),
         );
     }
     let next = query.ok().and_then(|Query(query)| query.next);
@@ -245,16 +263,15 @@ fn ask_for_link(
     if !state.app.sign_in_by_mail.is_offered() {
         return (StatusCode::OK, Said::default());
     }
-    let refused = |problem, typed| Said {
-        typed,
-        ..Said::from(problem)
-    };
     let Ok(address) = MailAddress::parse(typed.trim()) else {
-        return (StatusCode::OK, refused(SignInProblem::NoAddress, typed));
+        return (
+            StatusCode::OK,
+            Said::of_mail(SignInProblem::NoAddress, typed),
+        );
     };
     if let Err(wait) = state.link_limiter.take(client, Instant::now()) {
         let problem = SignInProblem::TooManyLinks(minutes_of(wait));
-        return (StatusCode::TOO_MANY_REQUESTS, refused(problem, typed));
+        return (StatusCode::TOO_MANY_REQUESTS, Said::of_mail(problem, typed));
     }
     let app = state.app.clone();
     let (mailbox, page) = (address.clone(), mailed_address(next));

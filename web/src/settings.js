@@ -83,7 +83,7 @@ export function mountSettings(root, app, { window, subscribe, connection, door, 
   const asking = { send: gateway.send, onChange: () => draw(), onSignedOut };
   const texts = textDesk({ ask: gateway.savedTexts, ...asking });
   const labels = labelDesk({ ask: gateway.labels, ...asking });
-  const mail = mailDesk({ ask: gateway.mail, ...asking });
+  const mail = root.dataset.offersMail === undefined ? null : mailDesk({ ask: gateway.mail, ...asking });
   let stands = true;
   const machines = openControlFeed({
     read: gateway.control,
@@ -130,7 +130,7 @@ export function mountSettings(root, app, { window, subscribe, connection, door, 
       labels.read().catch(labelsUnread),
       readMachines(),
       texts.read().catch((error) => console.error('yw: the saved texts could not be read', error)),
-      mail.read().catch((error) => console.error('yw: the mail address could not be read', error)),
+      mail?.read().catch((error) => console.error('yw: the mail address could not be read', error)),
     ]);
   };
   const seen = () => {

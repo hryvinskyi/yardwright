@@ -128,7 +128,12 @@ async fn a_member_who_confirmed_their_address_and_allowed_it_signs_in_with_a_lin
     let code = code_in(sent[0].data.split("\r\n\r\n").nth(1).unwrap());
     let steps = [
         (Method::POST, "/confirm", json!({"code": code}), false),
-        (Method::PUT, "/signs-in", json!({"signs_in": true}), true),
+        (
+            Method::PUT,
+            "/signs-in",
+            json!({"signs_in": true, "address": BOBS}),
+            true,
+        ),
     ];
     for (method, path, body, signs_in) in steps {
         let path = format!("/ui/api/me/mail{path}");
@@ -266,6 +271,18 @@ async fn too_many_requests_from_one_place_wait_and_a_text_that_is_no_address_cou
 }
 
 #[tokio::test]
+async fn an_address_typed_into_a_page_that_stood_open_too_long_stays_in_its_field() {
+    let (world, _endpoints) = World::with_channels().await;
+    let filled = form(&[("csrf", "another"), ("mail", BOBS)]);
+    let late = fetch(&world, Method::POST, "/ui/login", None, Some(filled)).await;
+    assert_eq!(late.status, StatusCode::FORBIDDEN);
+    for said in ["This sign-in form expired", &format!(r#"value="{BOBS}""#)] {
+        assert!(late.text.contains(said), "{said}: {}", late.text);
+    }
+    assert!(!late.text.contains("aria-invalid"), "{}", late.text);
+}
+
+#[tokio::test]
 async fn a_server_without_mail_says_nothing_of_it_and_takes_no_address() {
     let world = World::new().await;
     let alice = world.project("acme", "alice").await;
@@ -292,18 +309,25 @@ async fn whoever_signed_in_long_ago_takes_the_sign_in_back_but_does_not_allow_it
     lets_in(&world, &alice, "alice@example.com").await;
     let settings = sign_in(&world, &alice).await;
     world.fakes.clock.advance(Duration::minutes(15));
-    let signs_in = async |allowed: bool| {
-        let body = json!({"signs_in": allowed});
+    let signs_in = async |body: Value| {
         settings
             .script(&world, Method::PUT, "/ui/api/me/mail/signs-in", Some(body))
             .await
     };
-    let taken_back = signs_in(false).await;
+    let taken_back = signs_in(json!({"signs_in": false})).await;
     assert_eq!(taken_back.status, StatusCode::OK, "{}", taken_back.body);
     assert_eq!(taken_back.body["signs_in"], false);
     assert_eq!(taken_back.body["may_change"], false);
-    let refused = signs_in(true).await;
+    let allows = json!({"signs_in": true, "address": "alice@example.com"});
+    let refused = signs_in(allows).await;
     assert_error(&refused, StatusCode::FORBIDDEN, "sign_in_again");
+    // Whoever allows it says for which address.
+    let unnamed = signs_in(json!({"signs_in": true})).await;
+    assert_error(
+        &unnamed,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "invalid_request",
+    );
     let removed = mail_of(&world, &settings, Method::DELETE, None).await;
     assert_eq!(removed.status, StatusCode::OK, "{}", removed.body);
     assert_eq!(removed.body["state"], "none");

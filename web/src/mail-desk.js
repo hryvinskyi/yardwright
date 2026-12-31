@@ -17,7 +17,7 @@ import { tr, trCount } from './translate.js';
 
 /** What a refusal says to somebody who has one address and no other channel in sight. @type {Readonly<Record<string, (details: Readonly<Record<string, unknown>>) => string>>} */
 const REFUSALS = Object.freeze({
-  channel_unreachable: () => tr('Mail does not reach that address. Check it and try again.'),
+  channel_unreachable: () => tr('The mail with the code could not be sent. Check the address and try again. If it is right, tell whoever runs your server.'),
   code_too_soon: () => tr('A code was sent less than a minute ago. Wait a little and ask again.'),
   confirm_wrong: ({ left }) => trCount('That code is wrong. You can try once more.', 'That code is wrong. You can try {count} more times.', Number(left)),
   confirm_expired: () => tr('That code is too old. Ask for another one.'),
@@ -72,8 +72,9 @@ export function mailDesk({ ask, send, onChange, onSignedOut }) {
     set: (address) => make({ method: 'PUT', path: '/me/mail', body: { address } }),
     /** Confirms the address. @param {string} code */
     confirm: (code) => make({ method: 'POST', path: '/me/mail/confirm', body: { code } }),
-    /** @param {boolean} signsIn whether a link sent to the address signs the person in */
-    allow: (signsIn) => make({ method: 'PUT', path: '/me/mail/signs-in', body: { signs_in: signsIn } }),
+    /** Lets a link sent to the address sign the person in. @param {string} address as they were shown it */
+    allow: (address) => make({ method: 'PUT', path: '/me/mail/signs-in', body: { signs_in: true, address } }),
+    disallow: () => make({ method: 'PUT', path: '/me/mail/signs-in', body: { signs_in: false } }),
     remove: () => make({ method: 'DELETE', path: '/me/mail' }),
   };
 }
