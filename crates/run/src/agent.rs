@@ -38,6 +38,11 @@ pub trait AgentKind: Send + Sync {
         Takes::default()
     }
 
+    /// Whether it tells what the work of its agents cost. No budget stops one that does not.
+    fn tells_cost(&self) -> bool {
+        true
+    }
+
     /// Validates a profile for this program before any work is started.
     ///
     /// # Errors

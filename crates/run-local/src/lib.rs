@@ -21,6 +21,7 @@ mod checks;
 mod cleaning;
 mod commands;
 mod commands_file;
+mod comparison;
 mod environment;
 mod extensions;
 mod gh;
@@ -63,6 +64,10 @@ pub use changes::changes;
 pub use checks::{Checked, CheckedOutcome, Checker};
 pub use cleaning::{NotCleaned, WhyNotCleaned};
 pub use commands_file::CommandsFile;
+pub use comparison::{
+    Acceptance, Compared, ComparisonError, ComparisonFile, ConfigurationFault, ConfiguredRun, Difference,
+    KnownTask,
+};
 pub use environment::{Environment, Owner, RUN_VAR};
 pub use extensions::{ExtensionRefused, Extensions};
 pub use gh::{CheckedPrStatus, CiJob, GhForge, ObservedPull, Rerun};
