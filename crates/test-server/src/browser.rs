@@ -99,7 +99,16 @@ impl TestServer {
     pub fn enter(&self, link: &str) -> Setup<Entered> {
         let (page, shown, ticket) = self.opened(link, ENTER_COOKIE)?;
         let named = page.change("/ui/api/enter/look", &json!({"ticket": ticket}))?;
-        let body = json!({"ticket": ticket, "signs_out": null}).to_string();
+        let [who] = named["members"].as_array().map_or(&[][..], Vec::as_slice) else {
+            return Err(SetupError(format!(
+                "{link} signs in not one member: {named}"
+            )));
+        };
+        let body = json!({
+            "ticket": ticket, "member": who["member"], "project": who["project"]["slug"],
+            "signs_out": null,
+        })
+        .to_string();
         let body = ("application/json", body.into_bytes());
         let answer = page.send("POST", "/ui/api/enter", Some(body))?;
         accepted(&answer)?;
@@ -114,7 +123,7 @@ impl TestServer {
             return Err(SetupError(format!("{next} answers {}", landed.status)));
         }
         Ok(Entered {
-            handle: named["handle"].as_str().unwrap_or_default().to_owned(),
+            handle: who["handle"].as_str().unwrap_or_default().to_owned(),
             page: next,
         })
     }

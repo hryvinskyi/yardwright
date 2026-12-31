@@ -11,7 +11,7 @@
 //!
 //! A browser goes on as the member of another token through `/ui/api/session`.
 //!
-//! Three things have no route under `/v1`, because a bearer token lies in files and environments that
+//! Four things have no route under `/v1`, because a bearer token lies in files and environments that
 //! agents read, so only somebody signed in to the browser may ask for them:
 //!
 //! - What a member asks of their own machine (`/ui/api/run-orders`, `/ui/api/runs/{run}/asks`,
@@ -20,6 +20,8 @@
 //!   agents its runs work with. What that machine says comes back under `/v1`.
 //! - What a member keeps of their runs (`/ui/api/runs`, `/ui/api/runs/{run}`,
 //!   `/ui/api/runs/{run}/seen`). An agent could rename its run, put it away or say it was seen.
+//! - Letting a link sent by mail sign a browser in as the member (`/ui/api/me/mail`). An agent could have
+//!   its own mailbox let it in for good.
 //! - Deleting the project (`/ui/api/project/end`, and `/ui/api/project/ending` with what goes with it).
 //!   Taking the deletion back is behind both doors.
 //!
@@ -55,6 +57,7 @@ use crate::ui::run_marks;
 use crate::ui::session::{ScriptSession, UiSession};
 
 mod claim;
+mod mail;
 mod message;
 mod session;
 
@@ -163,6 +166,12 @@ pub fn routes(state: AppState) -> Router<AppState> {
             "/ui/api/project/invitations/{id}",
             delete(invitations::withdraw),
         )
+        .route(
+            "/ui/api/me/mail",
+            get(mail::read).put(mail::set).delete(mail::remove),
+        )
+        .route("/ui/api/me/mail/confirm", post(mail::confirm))
+        .route("/ui/api/me/mail/signs-in", put(mail::allow))
         .route("/ui/api/texts", get(texts::list))
         .route(
             "/ui/api/texts/{name}",
@@ -172,8 +181,8 @@ pub fn routes(state: AppState) -> Router<AppState> {
         .route("/ui/api/session", post(session::change))
 }
 
-/// Lets a request of a signed-in browser through as its member, and keeps the browser's cookie as
-/// long as the session it moved forward.
+/// Lets a request of a signed-in browser through as its member, with its session, and keeps the browser's
+/// cookie as long as the session it moved forward.
 pub async fn admit(
     session: Result<ScriptSession, ApiError>,
     mut request: Request,
@@ -186,9 +195,9 @@ pub async fn admit(
             return refused.into_response();
         }
     };
-    request
-        .extensions_mut()
-        .insert(Caller(session.actor().clone()));
+    let extensions = request.extensions_mut();
+    extensions.insert(Caller(session.actor().clone()));
+    extensions.insert(session.clone());
     let mut response = next.run(request).await;
     if let Some(cookie) = session.cookie() {
         response.headers_mut().append(header::SET_COOKIE, cookie);

@@ -2643,6 +2643,7 @@ project_exists
 project_in_use
 project_moved
 qa_not_accepted
+no_confirmed_address
 ranks_out_of_order
 repo_unreadable
 repository_differs_from_ref
@@ -2715,6 +2716,7 @@ tracker_owns_forge
 tracker_owns_items
 tracker_token_missing
 tracker_unavailable
+sign_in_again
 unauthorized
 unknown_area
 unknown_board_option

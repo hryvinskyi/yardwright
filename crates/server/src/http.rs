@@ -65,6 +65,8 @@ pub struct HttpOptions {
     pub client_ip: ClientIpPolicy,
     /// The limit on failed sign-ins.
     pub limits: LimitPolicy,
+    /// The limit on links to sign in asked for by mail.
+    pub link_limits: LimitPolicy,
     /// How long a request may take.
     pub timeout: Duration,
     /// How many files may be on their way at once, and for how long each.
@@ -92,6 +94,7 @@ impl Default for HttpOptions {
         Self {
             client_ip: ClientIpPolicy::new(None),
             limits: LimitPolicy::default(),
+            link_limits: LimitPolicy::for_links(),
             timeout: REQUEST_TIMEOUT,
             files: FileTrafficOptions::default(),
             clock: Arc::new(SystemClock),
@@ -110,6 +113,7 @@ impl fmt::Debug for HttpOptions {
         f.debug_struct("HttpOptions")
             .field("client_ip", &self.client_ip)
             .field("limits", &self.limits)
+            .field("link_limits", &self.link_limits)
             .field("timeout", &self.timeout)
             .field("files", &self.files)
             .field("versions", &self.versions)
@@ -128,6 +132,8 @@ pub struct AppState {
     pub(crate) search: Arc<SearchItems>,
     /// The failed sign-ins per address.
     pub(crate) limiter: Arc<AuthLimiter>,
+    /// The links to sign in asked for per address.
+    pub(crate) link_limiter: Arc<AuthLimiter>,
     /// How the client's address is told.
     pub(crate) client_ip: Arc<ClientIpPolicy>,
     /// The event streams.
@@ -163,6 +169,7 @@ pub fn router(
         app,
         search,
         limiter: Arc::new(AuthLimiter::new(options.limits)),
+        link_limiter: Arc::new(AuthLimiter::new(options.link_limits)),
         client_ip: Arc::new(options.client_ip),
         streams,
         clock: options.clock,

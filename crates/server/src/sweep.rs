@@ -52,6 +52,7 @@ pub async fn run_sweeper(app: Arc<UseCases>, every: Duration, mut stop: StopSign
         if forgotten > 0 {
             tracing::debug!(asks = forgotten, "what machines were asked was forgotten");
         }
+        app.sign_in_by_mail.forget();
         let unused = app.sign_in_tickets.forget();
         if unused > 0 {
             tracing::debug!(

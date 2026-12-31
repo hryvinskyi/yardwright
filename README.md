@@ -336,6 +336,7 @@ older name, `DIBS_` in place of `YW_` ([Configuration](docs/operations.md#config
 | `YW_TOKEN_KEY_FILE` | none (no GitHub tokens kept) | The key members' GitHub tokens are encrypted under: a file of exactly 32 bytes, readable by its owner alone. |
 | `YW_GITHUB_API_URL` | `https://api.github.com` | The address of GitHub's API, for the tracker. |
 | `YW_SMTP_HOST`, `YW_SMTP_PORT`, `YW_SMTP_SECURITY`, `YW_SMTP_USERNAME`, `YW_SMTP_PASSWORD`, `YW_SMTP_FROM` | off; `587`; `starttls` | The mail account members are told through. |
+| `YW_MAIL_SIGN_IN` | `on` | Whether a member may have a link sent to their mail address sign them in, on a server that sends mail; `off` takes it away. |
 
 The commands: `yw-server serve` (the default), `admin init | member add | token rotate | snapshot`,
 `admin project set | delete | keep | export | import | reopen`, `restore <snapshot> --to <database>` and `migrate`.
@@ -931,7 +932,7 @@ Allow notifications when the browser asks. The alert omits the item and question
 Use **Turn off browser alerts** to stop alerts in this tab. The list also works without alerts.
 
 To get questions while the tab is closed, confirm your chat with `yw notify telegram` or
-your address with `yw notify email you@example.com`. Under **Question alerts**, select each
+your address in *Settings* or with `yw notify email you@example.com`. Under **Question alerts**, select each
 channel you want and save it. Each provider receives the item number, up to 500 characters
 of your question and a link to the full card. Only configured channels are available.
 
@@ -1772,7 +1773,8 @@ itself, so it refuses what an importer and an outside pull-request job send (`tr
 
 ## Web UI
 
-The server also serves pages for people at `/ui`, where you sign in with your token. You come to the page you asked for:
+The server also serves pages for people at `/ui`, where you sign in with your token, or with a link sent to your mail
+address once you allowed that in *Settings* and where the server sends mail. You come to the page you asked for:
 a link a teammate sent, or the page you were on when your session ended, 12 hours after you last used it. Every page is
 drawn in one frame:
 
@@ -1956,15 +1958,15 @@ drawn in one frame:
   you are a member) and how you get a new token; light or dark colours or those of the system, the language of the pages
   (English or Ukrainian, or as your browser asks), whether the rail is folded, whether Now shows your first steps,
   whether `Enter` or `⌘Enter` (`Ctrl+Enter` elsewhere) sends a comment, an answer or a message, the editor that opens
-  the files of a run, the browser alerts, your saved texts, the project's labels, and what your machines that
-  [listen](#start-stop-and-resume-runs-from-the-browser) say of themselves: how many more runs each takes, and with
-  which agents. A choice acts at once; a text and a label are kept on the server once you press *Save*, and a label
-  changes for the whole project. Another language shows on the pages you open after the choice. The help, what is new
-  and the mail of yw are in English, and so is what a run or a person wrote. Your browser keeps the colours, the
-  language, the rail, the key, the editor and where your machines are for all its tabs, and the alerts for one tab;
-  *Forget it…* names all that it keeps and has it forgotten, while you stay signed in. *Report a problem with
-  Yardwright…* shows a text with the release and your browser, and leads to a new issue on GitHub or to the page that
-  `YW_SUPPORT_URL` names. *Change…* at a machine [changes how runs work
+  the files of a run, the browser alerts, the mail address a link that signs you in goes to, your saved texts, the
+  project's labels, and what your machines that [listen](#start-stop-and-resume-runs-from-the-browser) say of
+  themselves: how many more runs each takes, and with which agents. A choice acts at once; a text and a label are kept
+  on the server once you press *Save*, and a label changes for the whole project. Another language shows on the pages
+  you open after the choice. The help, what is new and the mail of yw are in English, and so is what a run or a person
+  wrote. Your browser keeps the colours, the language, the rail, the key, the editor and where your machines are for all
+  its tabs, and the alerts for one tab; *Forget it…* names all that it keeps and has it forgotten, while you stay signed
+  in. *Report a problem with Yardwright…* shows a text with the release and your browser, and leads to a new issue on
+  GitHub or to the page that `YW_SUPPORT_URL` names. *Change…* at a machine [changes how runs work
   there](docs/operations.md#change-how-runs-work-from-the-browser), in its `.git/yw/run.toml`, and with a code from the
   machine's terminal *Commands…* [what they execute](docs/operations.md#change-the-commands-of-runs-from-the-browser),
   *Worktrees…* [the pool they work in](docs/operations.md#change-the-worktree-pool-from-the-browser) and *Agent tools…*

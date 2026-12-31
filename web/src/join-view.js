@@ -115,8 +115,8 @@ function JoinForm({ desk, state, keepsWords, isUsed }) {
   );
 }
 
-/** @param {{ state: Extract<JoinState, { at: 'joined' }>, copy: import('./secret-text.js').Copy | null }} props */
-const Joined = ({ state: { invitation, handle, token, isSignedIn }, copy }) => h(
+/** @param {{ state: Extract<JoinState, { at: 'joined' }>, offersMail: boolean, copy: import('./secret-text.js').Copy | null }} props */
+const Joined = ({ state: { invitation, handle, token, isSignedIn }, offersMail, copy }) => h(
   'div',
   { class: 'login__card' },
   h(Title, { isUsed: true, children: trWith('You joined {project}', { project: h(Shown, { project: invitation }) }) }),
@@ -125,6 +125,9 @@ const Joined = ({ state: { invitation, handle, token, isSignedIn }, copy }) => h
   h('p', {}, trWith('It signs you in where you work. In a checkout of the project run {command} and paste it.', {
     command: h('span', { class: 'mono run__command' }, 'yw login'),
   })),
+  offersMail && isSignedIn ? h('p', {}, trWith('In a browser you can also sign in with a link sent by mail, once you {set}.', {
+    set: h('a', { class: 'lnk lnk--named', href: '/ui/settings#settings-mail' }, tr('confirm your mail address')),
+  })) : null,
   isSignedIn
     ? h('a', { class: 'btn btn--pri', href: '/ui/kanban' }, tr('Open the board'))
     : [
@@ -133,8 +136,8 @@ const Joined = ({ state: { invitation, handle, token, isSignedIn }, copy }) => h
     ],
 );
 
-/** What stands in the card. @param {{ desk: JoinDesk, copy: import('./secret-text.js').Copy | null, keepsWords: KeepsWords, isUsed: boolean }} props */
-function Card({ desk, copy, keepsWords, isUsed }) {
+/** What stands in the card. @param {{ desk: JoinDesk, offersMail: boolean, copy: import('./secret-text.js').Copy | null, keepsWords: KeepsWords, isUsed: boolean }} props */
+function Card({ desk, offersMail, copy, keepsWords, isUsed }) {
   const state = desk.state();
   switch (state.at) {
     case 'reading':
@@ -149,19 +152,20 @@ function Card({ desk, copy, keepsWords, isUsed }) {
         state.at === 'unread' ? h('button', { type: 'button', class: 'btn', onClick: () => { desk.look().catch(broken); } }, tr('Look again')) : null,
       );
     case 'joined':
-      return h(Joined, { state, copy });
+      return h(Joined, { state, offersMail, copy });
     default:
       return h(JoinForm, { desk, state, keepsWords, isUsed });
   }
 }
 
 /**
- * @param {{ desk: JoinDesk, copy: import('./secret-text.js').Copy | null, keepsWords: KeepsWords }} props
+ * @param {{ desk: JoinDesk, offersMail: boolean, copy: import('./secret-text.js').Copy | null, keepsWords: KeepsWords }} props
+ *   `offersMail`: whether the server lets members sign in by mail
  */
-export function JoinView({ desk, copy, keepsWords }) {
+export function JoinView({ desk, offersMail, copy, keepsWords }) {
   const used = useRef(false);
   const onFocusIn = () => {
     used.current = true;
   };
-  return h('div', { onFocusIn }, h(Card, { desk, copy, keepsWords, isUsed: used.current }));
+  return h('div', { onFocusIn }, h(Card, { desk, offersMail, copy, keepsWords, isUsed: used.current }));
 }

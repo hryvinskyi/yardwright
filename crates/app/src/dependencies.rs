@@ -42,8 +42,10 @@ pub struct Dependencies {
     /// The inbox the server's bot reads the messages that link a chat from; `None` when no bot
     /// links chats.
     pub link_inbox: Option<Arc<dyn LinkInbox>>,
-    /// Sends invitations by mail; `None` when the server sends no mail.
+    /// Sends invitations and links to sign in by mail; `None` when the server sends no mail.
     pub mailer: Option<Arc<dyn Mailer>>,
+    /// Whether the operator has the members who allow it sign in by a link sent to their address.
+    pub mail_sign_in: bool,
     /// The address members open yw at, which every notice and every mail links below; `None` when no
     /// channel is configured.
     pub public_url: Option<PublicUrl>,

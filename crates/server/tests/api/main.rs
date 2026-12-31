@@ -42,6 +42,8 @@ mod join;
 #[cfg(test)]
 mod labels;
 #[cfg(test)]
+mod mail_sign_in;
+#[cfg(test)]
 mod moved_projects;
 #[cfg(test)]
 mod news;

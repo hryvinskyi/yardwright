@@ -88,6 +88,8 @@ pub struct Config {
     pub github_api: String,
     /// Who makes projects on this server (`YW_NEW_PROJECTS`).
     pub new_projects: NewProjects,
+    /// Whether members may sign in by a link sent to their address (`YW_MAIL_SIGN_IN`).
+    pub mail_sign_in: bool,
     /// The most bytes the files attached in one project hold together (`YW_FILES_LIMIT`); `0` takes
     /// no files.
     pub files_limit: u64,
@@ -237,6 +239,17 @@ impl Config {
                 });
             }
         };
+        let mail_sign_in = match get("YW_MAIL_SIGN_IN").as_deref().map(str::trim) {
+            None | Some("on") => true,
+            Some("off") => false,
+            Some(_) => {
+                return Err(ConfigError::Invalid {
+                    var: "YW_MAIL_SIGN_IN",
+                    reason: "it is on, or off to let nobody sign in by a link sent by mail"
+                        .to_owned(),
+                });
+            }
+        };
         let files_limit = match get("YW_FILES_LIMIT") {
             Some(text) => parse_files_limit(&text)?,
             None => AttachedFile::MOST_IN_PROJECT,
@@ -256,6 +269,7 @@ impl Config {
             token_key,
             github_api,
             new_projects,
+            mail_sign_in,
             files_limit,
             support_url,
         })
@@ -523,6 +537,21 @@ mod tests {
         }
         let refused = allowed("everybody").unwrap_err().to_string();
         for named in ["YW_NEW_PROJECTS", "operator", "admins"] {
+            assert!(refused.contains(named), "{named}: {refused}");
+        }
+    }
+
+    #[test]
+    fn members_may_sign_in_by_mail_unless_the_operator_turns_it_off() {
+        let allowed = |text| {
+            let config = parse(&[("YW_DATABASE", "yw.db"), ("YW_MAIL_SIGN_IN", text)]);
+            config.map(|config| config.mail_sign_in)
+        };
+        for (text, may) in [("", true), ("on", true), (" off ", false)] {
+            assert_eq!(allowed(text), Ok(may), "{text}");
+        }
+        let refused = allowed("no").unwrap_err().to_string();
+        for named in ["YW_MAIL_SIGN_IN", "on", "off"] {
             assert!(refused.contains(named), "{named}: {refused}");
         }
     }

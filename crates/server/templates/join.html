@@ -10,7 +10,7 @@
 </head>
 <body>
 <a class="skip" href="#main">{{ tr!("Skip to content") }}</a>
-<main id="main" class="login" data-form-token="{{ form_token }}">
+<main id="main" class="login" data-form-token="{{ form_token }}"{% if offers_mail %} data-offers-mail{% endif %}>
   <div class="brand"><b>Yardwright</b></div>
   <noscript><p>{{ tr!("Joining a project needs scripts, which this browser does not run here. Allow them for this address, or open the link in another browser.") }}</p></noscript>
   <div data-join></div>

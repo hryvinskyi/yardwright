@@ -35,8 +35,17 @@ async fn looks(world: &World, page: &Browser, ticket: &str) -> Answer {
         .await
 }
 
-async fn enters(world: &World, page: &Browser, ticket: &str, signs_out: Value) -> Answer {
-    let body = json!({"ticket": ticket, "signs_out": signs_out});
+/// Has the page sign in as `who`, a member of `acme`.
+async fn enters(
+    world: &World,
+    page: &Browser,
+    ticket: &str,
+    who: &Person,
+    signs_out: Value,
+) -> Answer {
+    let member = who.actor.member;
+    let body =
+        json!({"ticket": ticket, "member": member, "project": "acme", "signs_out": signs_out});
     page.script(world, Method::POST, "/ui/api/enter", Some(body))
         .await
 }
@@ -56,12 +65,15 @@ async fn a_ticket_of_a_terminal_signs_a_browser_in_as_the_same_member() {
     assert_eq!(
         shown.body,
         json!({
-            "member": bob.actor.member, "handle": "bob", "name": "bob",
-            "project": {"slug": "acme", "name": null, "colour": "gray"},
+            "by": "terminal",
+            "members": [{
+                "member": bob.actor.member, "handle": "bob", "name": "bob",
+                "project": {"slug": "acme", "name": null, "colour": "gray"},
+            }],
             "signed_in": null,
         })
     );
-    let entered = enters(&world, &page, ticket, Value::Null).await;
+    let entered = enters(&world, &page, ticket, &bob, Value::Null).await;
     assert_eq!(entered.status, StatusCode::OK, "{}", entered.body);
     assert_eq!(entered.body, json!({"member": bob.actor.member}));
     let session = session_of(&entered);
@@ -97,7 +109,7 @@ async fn every_ticket_that_signs_nobody_in_answers_alike_and_spends_from_the_all
     let replaced = ticket(&world, &alice).await;
     let live = ticket(&world, &alice).await;
     let page = opened(&world, None).await;
-    let entered = enters(&world, &page, &used, Value::Null).await;
+    let entered = enters(&world, &page, &used, &bob, Value::Null).await;
     assert_eq!(entered.status, StatusCode::OK, "{}", entered.body);
     let path = "/v1/admin/members/carol/tokens";
     let rotated = world.post(&alice, path, json!({})).await;
@@ -108,9 +120,15 @@ async fn every_ticket_that_signs_nobody_in_answers_alike_and_spends_from_the_all
     }
 
     let mut answers = Vec::new();
-    for dead in [UNKNOWN, &expired, &used, &replaced, &of_an_old_token] {
+    for (dead, who) in [
+        (UNKNOWN, &bob),
+        (&expired, &bob),
+        (&used, &bob),
+        (&replaced, &alice),
+        (&of_an_old_token, &carol),
+    ] {
         answers.push(looks(&world, &page, dead).await);
-        answers.push(enters(&world, &page, dead, Value::Null).await);
+        answers.push(enters(&world, &page, dead, who, Value::Null).await);
     }
     for answer in &answers {
         assert_error(answer, StatusCode::NOT_FOUND, "ticket_gone");
@@ -119,7 +137,7 @@ async fn every_ticket_that_signs_nobody_in_answers_alike_and_spends_from_the_all
     }
     for locked in [
         looks(&world, &page, &live).await,
-        enters(&world, &page, &live, Value::Null).await,
+        enters(&world, &page, &live, &alice, Value::Null).await,
     ] {
         assert_error(&locked, StatusCode::TOO_MANY_REQUESTS, "too_many_attempts");
     }
@@ -137,14 +155,14 @@ async fn a_browser_goes_over_to_another_member_only_when_the_person_agrees() {
     let signed_in = json!({"member": erin.actor.member, "handle": "erin", "project": "globex"});
     assert_eq!(shown.body["signed_in"], signed_in);
     for named in [Value::Null, json!({"handle": "erin", "project": "acme"})] {
-        let asked = enters(&world, &page, &ticket, named).await;
+        let asked = enters(&world, &page, &ticket, &alice, named).await;
         assert_error(&asked, StatusCode::CONFLICT, "signed_in_already");
         assert_eq!(asked.body["error"]["details"]["signed_in"], signed_in);
     }
     assert!(is_live(&world, &elsewhere.cookie).await);
 
     let agreed = json!({"handle": "erin", "project": "globex"});
-    let entered = enters(&world, &page, &ticket, agreed).await;
+    let entered = enters(&world, &page, &ticket, &alice, agreed).await;
     assert_eq!(entered.status, StatusCode::OK, "{}", entered.body);
     assert!(is_live(&world, &session_of(&entered)).await);
     assert!(!is_live(&world, &elsewhere.cookie).await);
@@ -158,7 +176,7 @@ async fn a_request_no_page_of_a_ticket_sent_neither_shows_nor_signs_in() {
     let (of_another_page, _) = opened_entrance(&world, "/ui/join", JOIN_COOKIE, None).await;
     for refused in [
         looks(&world, &of_another_page, &ticket).await,
-        enters(&world, &of_another_page, &ticket, Value::Null).await,
+        enters(&world, &of_another_page, &ticket, &alice, Value::Null).await,
     ] {
         assert_error(&refused, StatusCode::FORBIDDEN, "form_expired");
     }
@@ -179,7 +197,7 @@ async fn the_log_holds_no_ticket_nor_a_body_that_does_not_read() {
         assert_error(&unread, StatusCode::BAD_REQUEST, "invalid_json");
     }
     looks(&world, &page, &ticket).await;
-    let entered = enters(&world, &page, &ticket, Value::Null).await;
+    let entered = enters(&world, &page, &ticket, &alice, Value::Null).await;
     assert_eq!(entered.status, StatusCode::OK, "{}", entered.body);
     drop(log);
 

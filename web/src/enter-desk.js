@@ -1,34 +1,38 @@
 // @ts-check
 /**
- * Signing a browser in with the link that a terminal makes: whom its ticket signs in, what became of the
- * request, and what the person may do next. The ticket is here alone, and goes with the page.
+ * Signing a browser in with a link: whom its ticket signs in, what became of the request, and what the
+ * person may do next. The ticket is here alone, and goes with the page.
  *
- * Nobody is signed in before they say so. A link of somebody else would have the person work as whoever
- * made it, and only the person can tell that they did not make it.
+ * Nobody is signed in as another member before they say so. A link of somebody else would have the person
+ * work as whoever made it, and only the person can tell that they did not make it.
  */
 
+import { endOf, source, withoutTicket } from './enter-words.js';
 import { refusalText } from './kanban-outcomes.js';
 import { look } from './project-gateway.js';
-import { id, nullable, record, text } from './shape.js';
+import { id, list, nullable, record, text } from './shape.js';
 import { namedOf, signedIn } from './signed-in-here.js';
 import { tr } from './translate.js';
 
+/** @typedef {import('./enter-words.js').End} End */
+/** @typedef {import('./enter-words.js').Source} Source */
 /** @typedef {import('./signed-in-here.js').SignedIn} SignedIn */
 
 /**
- * Whom a ticket signs in, and whom this browser is signed in as.
- * @typedef {object} Entry
- * @property {string} member the id of the member
+ * A member whom a ticket signs in.
+ * @typedef {object} Entrant
+ * @property {string} member the id of the member, which another project may give too
  * @property {{ handle: string, name: string }} who
  * @property {string} slug the project's
  * @property {import('./project-gateway.js').Look} look
- * @property {SignedIn | null} signedIn
  */
 
 /**
- * Why nobody signs in from the page. `warning`: what else the person should know; `mayBeIn`: they may be
- * signed in with this very link.
- * @typedef {{ why: string, warning: string | null, mayBeIn: boolean }} End
+ * What a ticket does, and whom this browser is signed in as.
+ * @typedef {object} Entry
+ * @property {Source} by where its link came from
+ * @property {readonly Entrant[]} members whom it signs in, of whom the person chooses who they are
+ * @property {SignedIn | null} signedIn
  */
 
 /**
@@ -36,65 +40,45 @@ import { tr } from './translate.js';
  * signed in and goes to the page that the link leads to.
  * @typedef {{ at: 'reading' | 'leaving' }
  *   | { at: 'unread', why: string }
- *   | { at: 'over' } & End
+ *   | { at: 'over', by: Source } & End
  *   | { at: 'form', entry: Entry, refused: string | null }
  *   | { at: 'entering', entry: Entry }} EnterState
  */
 
-/** @type {End} */
-const OPEN_AGAIN = Object.freeze({
-  why: tr('This page alone signs nobody in, as after it was loaded again.'), warning: null, mayBeIn: false,
-});
-
-/** The refusals after which nobody signs in from the page. @type {Readonly<Record<string, End>>} */
-const ENDS = Object.freeze({
-  ticket_gone: {
-    why: tr('This link signs nobody in any more. It works once and for one minute, and a newer one ends it.'),
-    warning: tr('If you did not open it before, somebody else may have. Then have an admin of your project make a new token for you.'),
-    mayBeIn: false,
-  },
-  form_expired: OPEN_AGAIN,
-});
-
-/**
- * What it means that the page, just opened, is not known to the server. Over plain http some browsers keep
- * no cookie marked for https alone, as the page's is.
- * @type {End}
- */
-const COOKIE_LOST = Object.freeze({
-  why: tr('This browser kept no cookie of this page, so nobody can sign in here. Older versions of Safari keep none from an address that begins with http://.'),
-  warning: tr('Open it in another browser: yw open --print shows a link at a terminal.'),
-  mayBeIn: false,
-});
-
-/** What a ticket that is used up means to somebody who may have used it themself. @type {End} */
-const GONE_AFTER_LOST = Object.freeze({
-  why: tr('This link is used up, so you may be signed in already. Open the page to see.'), warning: null, mayBeIn: true,
-});
-
 const NO_ANSWER = tr('No answer came. Sign in again.');
+
+/** @type {import('./shape.js').Parse<Entrant>} */
+const entrant = (value, path) => {
+  const raw = record(value, path);
+  const project = record(raw.project, `${path}.project`);
+  return {
+    member: String(id(raw.member, `${path}.member`)),
+    who: { handle: text(raw.handle, `${path}.handle`), name: text(raw.name, `${path}.name`) },
+    slug: text(project.slug, `${path}.project.slug`),
+    look: look(project, `${path}.project`),
+  };
+};
 
 /** @param {unknown} body @returns {Entry} */
 const parseEntry = (body) => {
   const raw = record(body, 'entry');
-  const project = record(raw.project, 'entry.project');
   return {
-    member: String(id(raw.member, 'entry.member')),
-    who: { handle: text(raw.handle, 'entry.handle'), name: text(raw.name, 'entry.name') },
-    slug: text(project.slug, 'entry.project.slug'),
-    look: look(project, 'entry.project'),
+    by: source(raw.by, 'entry.by'),
+    members: list(entrant)(raw.members, 'entry.members'),
     signedIn: nullable(signedIn)(raw.signed_in, 'entry.signed_in'),
   };
 };
 
-/** Whether the browser is signed in already as whom the ticket signs in. @param {Entry} entry */
-const isInAlready = ({ member, slug, signedIn: held }) => held?.member === member && held.project === slug;
+/** Whether the browser is signed in already as this member. @param {Entrant} one @param {SignedIn | null} held */
+export const isInAlready = ({ member, slug }, held) => held?.member === member && held.project === slug;
 
 /** @typedef {ReturnType<typeof enterDesk>} EnterDesk */
 
 /**
  * @param {object} deps
  * @param {string | null} deps.ticket of the link; `null` where the address had none
+ * @param {Source} deps.by where the address says that its link came from. Anybody can write that there, so it
+ *   chooses no more than the words about a link that is of no use
  * @param {boolean} deps.isPlain whether the page came over plain http, as from a server on this computer
  * @param {(change: import('./server-door.js').Change) => Promise<import('./server-door.js').ChangeOutcome>} deps.send
  * @param {(member: string) => void} deps.note has the tab note that somebody else signs in in a member's place
@@ -102,7 +86,7 @@ const isInAlready = ({ member, slug, signedIn: held }) => held?.member === membe
  * @param {() => void} deps.leave goes to the page that the link leads to
  * @param {() => void} deps.onChange
  */
-export function enterDesk({ ticket, isPlain, send, note, forget, leave, onChange }) {
+export function enterDesk({ ticket, by, isPlain, send, note, forget, leave, onChange }) {
   /** @type {EnterState} */
   let state = { at: 'reading' };
   /** Whether any request to sign in got no answer, so the browser may be signed in. */
@@ -119,19 +103,29 @@ export function enterDesk({ ticket, isPlain, send, note, forget, leave, onChange
     leave();
   };
 
+  /** @param {Entrant} one @param {SignedIn | null} signsOut whom the person agrees to sign out here */
+  const ask = ({ member, slug }, signsOut) => send({
+    method: 'POST',
+    path: '/enter',
+    body: { ticket, member: Number(member), project: slug, signs_out: namedOf(signsOut) },
+  });
+
   return {
     state: () => state,
 
     /** Reads whom the ticket signs in, where the page has one. */
     async look() {
       if (ticket === null) {
-        stand({ at: 'over', ...OPEN_AGAIN });
+        stand({ at: 'over', by, ...withoutTicket(by) });
         return;
       }
       const outcome = await send({ method: 'POST', path: '/enter/look', body: { ticket } });
       if (outcome.kind === 'ok') {
         const entry = parseEntry(outcome.body);
-        if (isInAlready(entry)) {
+        const [one, ...others] = entry.members;
+        if (one !== undefined && others.length === 0 && isInAlready(one, entry.signedIn)) {
+          // They stay signed in whatever comes of it. That they used the link shows who is at the browser now.
+          await ask(one, null);
           goOn();
         } else {
           stand({ at: 'form', entry, refused: null });
@@ -142,12 +136,16 @@ export function enterDesk({ ticket, isPlain, send, note, forget, leave, onChange
         stand({ at: 'unread', why: tr('No answer came.') });
         return;
       }
-      const end = isPlain && outcome.code === 'form_expired' ? COOKIE_LOST : ENDS[outcome.code];
-      stand(end === undefined ? { at: 'unread', why: refusalText(outcome) } : { at: 'over', ...end });
+      const end = endOf(by, outcome.code, { isJustOpened: true, isPlain, isUnsure });
+      stand(end === null ? { at: 'unread', why: refusalText(outcome) } : { at: 'over', by, ...end });
     },
 
-    /** Signs in, where the form is shown. @param {boolean} agrees that whoever the form names is signed out here */
-    async enter(agrees) {
+    /**
+     * Signs in, where the form is shown.
+     * @param {Entrant} one whom the person chose
+     * @param {boolean} agrees that whoever the form names is signed out here
+     */
+    async enter(one, agrees) {
       if (state.at !== 'form') {
         return;
       }
@@ -157,7 +155,7 @@ export function enterDesk({ ticket, isPlain, send, note, forget, leave, onChange
       if (signsOut !== null) {
         note(signsOut.member);
       }
-      const outcome = await send({ method: 'POST', path: '/enter', body: { ticket, signs_out: namedOf(signsOut) } });
+      const outcome = await ask(one, signsOut);
       if (outcome.kind === 'ok') {
         if (signsOut !== null) {
           forget(signsOut.member);
@@ -179,8 +177,8 @@ export function enterDesk({ ticket, isPlain, send, note, forget, leave, onChange
         });
         return;
       }
-      const end = isUnsure && code === 'ticket_gone' ? GONE_AFTER_LOST : ENDS[code];
-      stand(end === undefined ? { at: 'form', entry, refused: refusalText(outcome) } : { at: 'over', ...end });
+      const end = endOf(entry.by, code, { isJustOpened: false, isPlain, isUnsure });
+      stand(end === null ? { at: 'form', entry, refused: refusalText(outcome) } : { at: 'over', by: entry.by, ...end });
     },
   };
 }

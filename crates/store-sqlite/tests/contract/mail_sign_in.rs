@@ -109,7 +109,10 @@ async fn allowing_the_sign_in_keeps_what_the_channel_is_asked_to_carry(store: Ar
     for channel in [&open, &quiet] {
         put(&store, &[(A, channel)]).await;
         let mut tx = store.read().await.unwrap();
-        assert_eq!(tx.channels_of(A, ALICE).await.unwrap(), [channel.clone()]);
+        assert_eq!(
+            tx.channels_of(A, ALICE).await.unwrap(),
+            std::slice::from_ref(channel)
+        );
         assert_eq!(tx.run_question_opt_ins(A).await.unwrap(), asked);
     }
     put(&store, &[(A, &mailbox(ALICE, "other@example.com", false))]).await;

@@ -70,7 +70,27 @@ when the message is gone.
 
 ## Your session ended
 
-Press **Sign in**, and paste your token. If you lost the token, an admin makes a new one for you.
+Press **Sign in**, and paste your token, or have [a link sent to you by
+mail](machines.md#sign-in-with-a-link-sent-by-mail). If you lost the token, an admin makes a new one for you.
+
+## The mail with the link does not come
+
+The page says the same for every address, so it does not tell you what is wrong.
+
+1. Look among the spam.
+2. Wait a minute, and press **Send me a link** once more. After several mails, wait 15 minutes.
+3. Sign in with your token. In **Settings**, under **Signing in by mail**, see that this is the address there, that it
+   is confirmed, and that **Sign me in with a link sent to this address** is ticked.
+
+If all of that is so, tell whoever runs your server.
+
+## This link signs nobody in any more
+
+It was used already, it is too old, or you signed in with another one. Ask for a new link where you sign in. For a link
+from your terminal, run `yw open` again.
+
+If a link from a mail was used and not by you, somebody else reads your mail. Have an admin make a new token for you:
+that signs you out of every browser and removes the address.
 
 ## This browser cannot seal what it sends
 

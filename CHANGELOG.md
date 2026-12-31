@@ -10,6 +10,9 @@ takes its description from here.
 - **Start without help.** `yw try` starts a server on your own computer with the repository as its project, and takes it
   away again. `yw open` shows the board in the browser, signed in as you. The card *Get started* on Now leads a new
   member to their first run.
+- **Sign in by mail.** A link sent to your mail address signs you in to the pages, without your token. You confirm the
+  address and turn this on in the settings, on a server that sends mail. Whoever runs the server can switch it off with
+  `YW_MAIL_SIGN_IN=off`.
 - **Help in the pages.** *Help* in the rail says how to do things in the browser, one short page for each. Pages that
   have nothing to show yet lead to it.
 - **A page for the project.** An admin names it, looks after its people, invites them by a link or by mail, downloads

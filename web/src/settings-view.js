@@ -2,7 +2,7 @@
 /**
  * The page of the settings: who the person is for the project, how the pages look, which key sends what
  * is typed, which editor files are opened in, what calls the person, what the browser keeps of all that, which
- * yw the server runs and where a problem with it is reported, the texts the person saved, the labels of the
+ * yw the server runs and where a problem with it is reported, the mail address that signs the person in, the texts the person saved, the labels of the
  * project, and what the person's machines are set to. Each choice acts at once; only a text, a label and what
  * a machine's runs do are saved.
  *
@@ -19,6 +19,7 @@ import { Editor } from './settings-editor.js';
 import { Labels } from './settings-labels.js';
 import { PageLanguage } from './settings-language.js';
 import { Machines } from './settings-machines.js';
+import { Mail } from './settings-mail.js';
 import { Part } from './settings-part.js';
 import { Problems } from './settings-report.js';
 import { SavedTexts } from './settings-texts.js';
@@ -38,6 +39,7 @@ import { tr, trOf } from './translate.js';
  * @property {Pick<import('./browser-alerts.js').BrowserAlerts, 'state' | 'toggle' | 'toggleSound'>} alerts
  * @property {import('./settings-browser.js').Kept} kept
  * @property {import('./problem-report.js').ProblemReport} report
+ * @property {import('./mail-desk.js').MailDesk} mail
  * @property {import('./text-desk.js').TextDesk} texts
  * @property {import('./label-desk.js').LabelDesk} labels
  * @property {import('./machine-setup-desk.js').SetupDesk} setups
@@ -157,6 +159,7 @@ export const SettingsView = ({ ports, account, known, commandKey }) => [
     h(Browser, { kept: ports.kept }),
     h(Release, { releases: ports.releases }),
     h(Problems, { report: ports.report }),
+    h(Mail, { desk: ports.mail }),
     h(SavedTexts, { desk: ports.texts }),
     h(Labels, { desk: ports.labels }),
     h(Machines, { known, account, desks: ports, places: ports.places }),

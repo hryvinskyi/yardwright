@@ -1,10 +1,11 @@
-//! `GET /ui/enter`, `POST /ui/api/enter/look` and `POST /ui/api/enter`: signing a browser in with the
-//! link that `yw open` makes ([`super::entrance`] says how such a page is protected). The ticket of the
-//! link stands in for the token of whoever is signed in in a terminal. Every ticket that signs nobody in
-//! is answered alike, whatever became of it.
+//! `GET /ui/enter`, `POST /ui/api/enter/look` and `POST /ui/api/enter`: signing a browser in with a link,
+//! one that `yw open` makes or one sent to a member's mail address ([`super::entrance`] says how such a page
+//! is protected). The ticket of the link stands in for a token. Every ticket that signs nobody in is
+//! answered alike, whatever became of it.
 //!
 //! Nobody is signed in by opening the page alone: a link somebody else made would have the person work,
-//! unaware, as the member who made it. So the page names that member and waits for the person's word.
+//! unaware, as the member who made it. So the page names whom the link signs in and waits for the person's
+//! word. Where the link came from is told by the server: its address could say anything.
 
 use askama::Template;
 use axum::Json;
@@ -14,9 +15,11 @@ use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::Response;
 use serde::{Deserialize, Serialize};
 
+use yw_app::use_cases::{Chosen, LetIn, LinkSource};
 use yw_domain::handle::Handle;
 use yw_domain::ids::MemberId;
 use yw_domain::member::DisplayName;
+use yw_domain::project::ProjectSlug;
 
 use crate::auth::ClientAddress;
 use crate::error::ApiError;
@@ -42,7 +45,7 @@ impl Entrance for Entering {
 
     fn expired() -> &'static str {
         tr!(
-            "this page was opened too long ago, or another link was opened in this browser since; run yw open again"
+            "this page was opened too long ago, or another link was opened in this browser since; open the link again, or ask for another one"
         )
     }
 }
@@ -53,14 +56,25 @@ struct EnterPage {
     assets: &'static str,
     form_token: String,
     look: Look,
+    /// How the address says that its link came. It chooses no more than where another link is to be had.
+    by: &'static str,
     /// Where the page leads once the browser is signed in.
     next: String,
 }
 
-/// The part of the page's address that names where it leads.
-#[derive(Deserialize)]
+/// The parts of the page's address that say where it leads and how its link came.
+#[derive(Default, Deserialize)]
 pub struct EnterQuery {
     next: Option<String>,
+    by: Option<String>,
+}
+
+/// How the pages call where a link came from.
+const fn source_name(source: LinkSource) -> &'static str {
+    match source {
+        LinkSource::Terminal => "terminal",
+        LinkSource::Mail => "mail",
+    }
 }
 
 /// `GET /ui/enter`: the page, the same for every ticket. It leads to the page `next` names, or to Now
@@ -70,11 +84,18 @@ pub async fn page(
     headers: HeaderMap,
     query: Result<Query<EnterQuery>, QueryRejection>,
 ) -> Response {
-    let next = query.ok().and_then(|Query(query)| query.next);
+    let Query(EnterQuery { next, by }) = query.unwrap_or_default();
+    let mailed = source_name(LinkSource::Mail);
+    let source = if by.as_deref() == Some(mailed) {
+        LinkSource::Mail
+    } else {
+        LinkSource::Terminal
+    };
     entrance::opened::<Entering, _>(&state, &headers, |form_token, look| EnterPage {
         assets: BUNDLE_HASH,
         form_token,
         look,
+        by: source_name(source),
         next: signed_in_address(next.as_deref()),
     })
 }
@@ -85,13 +106,21 @@ pub struct LookBody {
     ticket: Option<String>,
 }
 
-/// Whom a ticket signs in, and whom the browser is signed in as; `null` when nobody is.
+/// Whom a ticket signs in, of whom the person chooses who they are.
 #[derive(Serialize)]
-struct ShownAnswer {
+struct ShownMember {
     member: MemberId,
     handle: Handle,
     name: DisplayName,
     project: ProjectView,
+}
+
+/// What a ticket does, and whom the browser is signed in as; `null` when nobody is.
+#[derive(Serialize)]
+struct ShownAnswer {
+    /// `terminal` or `mail`: where its link came from.
+    by: &'static str,
+    members: Vec<ShownMember>,
     signed_in: Option<SignedInView>,
 }
 
@@ -110,13 +139,21 @@ pub async fn look(
 ) -> Result<Response, ApiError> {
     let Json(body) = body.map_err(|refused| ApiError::unread_body(&refused))?;
     let ticket = required("ticket", body.ticket)?;
-    let who = tried(&state, client, state.app.sign_in_tickets.look(&ticket)).await??;
-    let me = state.app.me.execute(&who).await?;
+    let LetIn { by, members } =
+        tried(&state, client, state.app.sign_in_tickets.look(&ticket)).await??;
+    let mut shown = Vec::with_capacity(members.len());
+    for who in &members {
+        let me = state.app.me.execute(who).await?;
+        shown.push(ShownMember {
+            member: me.member.id,
+            handle: me.member.handle,
+            name: me.member.display_name,
+            project: ProjectView::new(me.project.slug, me.project.look),
+        });
+    }
     let answer = ShownAnswer {
-        member: me.member.id,
-        handle: me.member.handle,
-        name: me.member.display_name,
-        project: ProjectView::new(me.project.slug, me.project.look),
+        by: source_name(by),
+        members: shown,
         signed_in: held.holder(&state).await?.map(|holder| holder.view),
     };
     Ok(reply(StatusCode::OK, &answer))
@@ -126,6 +163,8 @@ pub async fn look(
 #[derive(Deserialize)]
 pub struct EnterBody {
     ticket: Option<String>,
+    member: Option<MemberId>,
+    project: Option<ProjectSlug>,
     signs_out: Option<SignsOut>,
 }
 
@@ -135,10 +174,12 @@ struct EnteredAnswer {
     member: MemberId,
 }
 
-/// `POST /ui/api/enter`: signs the browser in as the member of `ticket`, which signs nobody in again.
+/// `POST /ui/api/enter`: signs the browser in as `member` of `project`, whom [`look`] showed for `ticket`.
+/// The ticket signs nobody in again.
 ///
 /// # Errors
-/// As [`look`]; `signed_in_already` (`409`), with `signed_in` as [`look`] answers it, in a browser where
+/// As [`look`], also for a member whom the ticket signs in no longer, which leaves it as it is;
+/// `signed_in_already` (`409`), with `signed_in` as [`look`] answers it, in a browser where
 /// another member is signed in whom `signs_out` does not name.
 pub async fn enter(
     _: FromPage<Entering>,
@@ -149,12 +190,16 @@ pub async fn enter(
 ) -> Result<Response, ApiError> {
     let Json(body) = body.map_err(|refused| ApiError::unread_body(&refused))?;
     let ticket = required("ticket", body.ticket)?;
+    let chosen = Chosen {
+        member: required("member", body.member)?,
+        project: required("project", body.project)?,
+    };
     let staying = held.staying(&state, body.signs_out.as_ref()).await?;
     let stays = staying.as_ref().map(|holder| holder.member.clone());
     let entering = state
         .app
         .sign_in_tickets
-        .exchange(&ticket, held.secret(), stays);
+        .exchange(&ticket, &chosen, held.secret(), stays);
     let opened = tried(&state, client, entering)
         .await?
         .map_err(|error| entrance::refusal(error, staying))?;

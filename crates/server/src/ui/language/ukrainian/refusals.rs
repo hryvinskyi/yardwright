@@ -74,6 +74,7 @@ pub fn refusal(error: &AppError) -> Option<String> {
         AppError::Project(refused) => return people::project_stays(refused),
         AppError::Membership(refused) => return people::membership_stays(refused),
         AppError::SignIn(refused) => people::not_signed_in(*refused),
+        AppError::ChannelAddressInvalid(rule) => return super::rule(&rule.to_string()),
         AppError::SelfRemoval => {
             "вилучити себе з проєкту не можна; це може зробити інший адміністратор або оператор"
                 .to_owned()
@@ -111,7 +112,6 @@ pub fn refusal(error: &AppError) -> Option<String> {
         | AppError::CursorExpired { .. }
         | AppError::ChannelUnavailable
         | AppError::ChannelUnreachable
-        | AppError::ChannelAddressInvalid(_)
         | AppError::ConfirmWrong { .. }
         | AppError::ConfirmExpired
         | AppError::ConfirmExhausted

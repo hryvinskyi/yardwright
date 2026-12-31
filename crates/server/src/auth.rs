@@ -58,7 +58,7 @@ impl FromRequestParts<AppState> for Authed {
         match outcome {
             Ok(actor) => Ok(Self(actor)),
             Err(AppError::Unauthorized) => {
-                state.limiter.record_failure(client, Instant::now());
+                state.limiter.spend(client, Instant::now());
                 Err(ApiError::unauthorized())
             }
             Err(error) => Err(error.into()),

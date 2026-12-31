@@ -106,6 +106,7 @@ pub fn use_cases(store: Arc<SqliteStore>, notifier: Arc<BroadcastNotifier>) -> U
             tracker: TrackerTokens::Off(TrackerOff::NoKey),
             github: None,
             files_limit: AttachedFile::MOST_IN_PROJECT,
+            mail_sign_in: true,
         },
     )
 }
@@ -125,6 +126,8 @@ pub struct Outside {
     pub github: Option<Arc<GitHubTracker>>,
     /// The most bytes the files of one project hold together.
     pub files_limit: u64,
+    /// Whether members may sign in by a link sent to their address.
+    pub mail_sign_in: bool,
 }
 
 /// The use cases over a store, with the production adapters of every other port, configured as
@@ -141,6 +144,7 @@ pub fn use_cases_with(
         tracker,
         github,
         files_limit,
+        mail_sign_in,
     } = outside;
     let deps = Dependencies {
         similarity: Arc::new(StoredSimilarity::new(store.clone(), meaning)),
@@ -156,6 +160,7 @@ pub fn use_cases_with(
         channels: notify.channels,
         link_inbox: notify.link_inbox,
         mailer: notify.mailer,
+        mail_sign_in,
         public_url: notify.public_url,
         tracker_tokens: tracker,
         tracker: github
@@ -243,6 +248,7 @@ pub async fn serve(
             tracker,
             github: Some(github),
             files_limit: config.files_limit,
+            mail_sign_in: config.mail_sign_in,
         },
     ));
     let search = Arc::new(SearchItems::new(store.clone(), meaning.clone()));

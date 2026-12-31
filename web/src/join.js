@@ -28,7 +28,7 @@ const desk = joinDesk({
   forget: (member) => forgetPerson(tab, member),
   onChange: () => draw(),
 });
-const view = { desk, copy: copyingWith(window.navigator.clipboard), keepsWords: (/** @type {string} */ member) => keepsWordsOf(tab, member) };
+const view = { desk, offersMail: page.dataset.offersMail !== undefined, copy: copyingWith(window.navigator.clipboard), keepsWords: (/** @type {string} */ member) => keepsWordsOf(tab, member) };
 const draw = () => render(h(JoinView, view), root);
 draw();
 desk.look().catch((error) => console.error('yw: the invitation could not be read', error));

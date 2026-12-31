@@ -1,0 +1,90 @@
+// @ts-check
+/**
+ * Signing in with a link sent by mail: a member confirms their address and allows it in the settings, asks for
+ * the link where they sign in, and comes with it to the page they were on the way to.
+ */
+
+import { expect, serverBinary, test } from './fixtures.js';
+import { startMailServer } from './mail-server.js';
+import { SENDS_MAIL, startServer } from './server-process.js';
+import { pasteToken, signIn, signOut } from './sign-in.js';
+
+/** The part of the settings about it. @param {import('@playwright/test').Page} page */
+const part = (page) => page.getByRole('region', { name: 'Signing in by mail' });
+
+test('a member confirms their address, lets it sign them in, and signs in with the link that comes there', async ({ page }) => {
+  const mail = await startMailServer();
+  const yw = await startServer(serverBinary(), mail.settings);
+  try {
+    await signIn(page, yw.url, yw.memberToken);
+    await page.goto(`${yw.url}/ui/settings`);
+    await part(page).getByLabel('Mail address').fill('bob@example.com');
+    await part(page).getByRole('button', { name: 'Send me a code' }).click();
+    await expect(part(page)).toContainText('A code went to bob@example.com.');
+    await expect(part(page).getByLabel('The code from the mail')).toBeFocused();
+    const confirming = await mail.next();
+    const code = /\b[0-9A-Z]{10}\b/.exec(confirming.text)?.[0] ?? '';
+    await part(page).getByLabel('The code from the mail').fill('AAAAAAAAAA');
+    await part(page).getByRole('button', { name: 'Confirm the address' }).click();
+    await expect(part(page).getByRole('alert')).toContainText('That code is wrong.');
+    await part(page).getByLabel('The code from the mail').fill(code);
+    await part(page).getByRole('button', { name: 'Confirm the address' }).click();
+    const allows = part(page).getByLabel('Sign me in with a link sent to this address');
+    await expect(allows).toBeFocused();
+    await expect(allows).not.toBeChecked();
+    await allows.check();
+    await expect(allows).toBeEnabled();
+    await page.reload();
+    await expect(allows).toBeChecked();
+    await expect(part(page)).toContainText('bob@example.com is confirmed.');
+    await signOut(page, yw.url);
+
+    await page.goto(`${yw.url}/ui/kanban?new=1`);
+    await page.getByLabel('Your mail address').fill('Bob@Example.com');
+    await page.getByRole('button', { name: 'Send me a link' }).click();
+    await expect(page.getByRole('status')).toContainText('If a member here signs in with Bob@Example.com, a link is on its way there.');
+    const { to, text } = await mail.next();
+    expect(to).toBe('bob@example.com');
+    const link = /^https:\S+$/m.exec(text)?.[0] ?? '';
+    expect(link.startsWith(`${SENDS_MAIL.YW_PUBLIC_URL}/ui/enter?by=mail`)).toBe(true);
+    await page.goto(link.replace(SENDS_MAIL.YW_PUBLIC_URL, yw.url));
+    await expect(page.getByRole('main')).toContainText('signs this browser in as Bob Example (bob).');
+    await expect(page.getByRole('main')).toContainText('Go on only if you asked for the link yourself');
+    await page.getByRole('button', { name: 'Sign in' }).click();
+    await page.waitForURL(`${yw.url}/ui/kanban?new=1`);
+    await expect(page.getByText('Signed in as bob')).toBeVisible();
+  } finally {
+    await yw.stop();
+    await mail.stop();
+  }
+});
+
+test('whoever signed in long ago is led to sign in again before they set an address, and back', async ({ page }) => {
+  const yw = await startServer(serverBinary(), SENDS_MAIL);
+  try {
+    await signIn(page, yw.url, yw.memberToken);
+    await page.route('**/ui/api/me/mail', async (route) => {
+      const answer = await route.fetch();
+      await route.fulfill({ response: answer, json: { ...await answer.json(), may_change: false } });
+    });
+    await page.goto(`${yw.url}/ui/settings#settings-mail`);
+    await expect(part(page)).toContainText('only within 15 minutes after you signed in');
+    await expect(part(page).getByLabel('Mail address')).toHaveCount(0);
+    await page.unroute('**/ui/api/me/mail');
+    await part(page).getByRole('link', { name: 'Sign in again' }).click();
+    await pasteToken(page, yw.memberToken);
+    await page.waitForURL(`${yw.url}/ui/settings#settings-mail`);
+    await expect(part(page).getByLabel('Mail address')).toBeVisible();
+  } finally {
+    await yw.stop();
+  }
+});
+
+test('where a server sends no mail the settings say nothing of signing in by it', async ({ page, yw }) => {
+  await signIn(page, yw.url, yw.memberToken);
+  const read = page.waitForResponse('**/ui/api/me/mail');
+  await page.goto(`${yw.url}/ui/settings`);
+  expect(await (await read).json()).toMatchObject({ offered: false });
+  await expect(page.getByRole('region', { name: 'Labels' })).toBeVisible();
+  await expect(part(page)).toHaveCount(0);
+});

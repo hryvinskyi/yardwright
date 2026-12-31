@@ -1,16 +1,19 @@
 // @ts-check
 /** What the page that signs a browser in with a link shows: whom the link signs in, and the word to wait for. */
 
+import { isInAlready } from './enter-desk.js';
 import { GivesUp, Title } from './entry-card.js';
 import { filledWith } from './kanban-filled.js';
 import { Lock, Refusal, entriesOf } from './kanban-form-sending.js';
-import { h, useLayoutEffect, useRef } from './preact.js';
+import { h, useLayoutEffect, useRef, useState } from './preact.js';
 import { Shown } from './project-look.js';
 import { calledText } from './project-words.js';
 import { tr, trWith } from './translate.js';
 
 /** @typedef {import('./enter-desk.js').EnterDesk} EnterDesk */
 /** @typedef {import('./enter-desk.js').EnterState} EnterState */
+/** @typedef {import('./enter-desk.js').Entrant} Entrant */
+/** @typedef {import('./enter-words.js').Source} Source */
 /** @typedef {import('./entry-card.js').KeepsWords} KeepsWords */
 
 const SEND_ID = 'enter-send';
@@ -21,10 +24,30 @@ const Command = () => h('span', { class: 'mono run__command' }, 'yw open');
 /** What is said when the page itself went wrong. @param {unknown} error */
 const broken = (error) => console.error('yw: signing in failed', error);
 
+/** When to go on with a link that came from there, and when not. @param {{ by: Source }} props */
+const Care = ({ by }) => h('p', {}, by === 'mail'
+  ? tr('Go on only if you asked for the link yourself, where you sign in. With the link of somebody else, you would work here as them.')
+  : trWith('Go on only if you made the link yourself just now, with {command}. With the link of somebody else, you would work here as them.', { command: h(Command, {}) }));
+
+/** Whom the link signs in, of whom the person chooses one. @param {{ members: readonly Entrant[], chosen: Entrant | null, choose: (one: Entrant) => void }} props */
+const Choice = ({ members, chosen, choose }) => h(
+  'fieldset',
+  { class: 'choices' },
+  h('legend', {}, tr('This link signs you in to more than one project. Choose where to go on:')),
+  members.map((one) => h(
+    'label',
+    { class: 'choice', key: `${one.slug}/${one.member}` },
+    h('input', { type: 'radio', name: 'entrant', required: true, checked: one === chosen, onInput: () => choose(one) }),
+    h('span', {}, h(Shown, { project: one }), h('small', {}, calledText(one.who))),
+  )),
+);
+
 /** @param {{ desk: EnterDesk, state: Extract<EnterState, { at: 'form' | 'entering' }>, keepsWords: KeepsWords, isUsed: boolean }} props */
 function EnterForm({ desk, state, keepsWords, isUsed }) {
   const { at, entry } = state;
-  const { signedIn, who } = entry;
+  const { by, members, signedIn } = entry;
+  const [only, ...others] = members;
+  const [chosen, choose] = useState(others.length === 0 && only !== undefined ? only : null);
   const refused = at === 'form' ? state.refused : null;
   const isLocked = at !== 'form';
   useLayoutEffect(() => {
@@ -36,19 +59,26 @@ function EnterForm({ desk, state, keepsWords, isUsed }) {
   /** @param {SubmitEvent} event */
   const onSubmit = (event) => {
     event.preventDefault();
-    if (isLocked || !(event.currentTarget instanceof HTMLFormElement)) {
+    if (isLocked || chosen === null || !(event.currentTarget instanceof HTMLFormElement)) {
       return;
     }
-    desk.enter(filledWith(entriesOf(event.currentTarget)).text('agrees') !== '').catch(broken);
+    desk.enter(chosen, filledWith(entriesOf(event.currentTarget)).text('agrees') !== '').catch(broken);
   };
 
   return h(
     'form',
     { class: 'login__card', onSubmit },
-    h(Title, { isUsed, children: trWith('Sign in to {project}', { project: h(Shown, { project: entry }) }) }),
-    h('p', {}, trWith('This link signs this browser in as {name}.', { name: h('b', {}, calledText(who)) })),
-    h('p', {}, trWith('Go on only if you made the link yourself just now, with {command}. With the link of somebody else, you would work here as them.', { command: h(Command, {}) })),
-    signedIn === null ? null : h(Lock, {
+    others.length === 0 && chosen !== null
+      ? [
+        h(Title, { key: 'title', isUsed, children: trWith('Sign in to {project}', { project: h(Shown, { project: chosen }) }) }),
+        h('p', { key: 'who' }, trWith('This link signs this browser in as {name}.', { name: h('b', {}, calledText(chosen.who)) })),
+      ]
+      : [
+        h(Title, { key: 'title', isUsed, children: tr('Sign in') }),
+        h(Lock, { key: 'who', busy: isLocked, children: h(Choice, { members, chosen, choose }) }),
+      ],
+    h(Care, { by }),
+    signedIn === null || chosen === null || isInAlready(chosen, signedIn) ? null : h(Lock, {
       busy: isLocked,
       children: h(GivesUp, { key: `agrees-${signedIn.member}`, signedIn, losesWords: keepsWords(signedIn.member) }),
     }),
@@ -58,17 +88,25 @@ function EnterForm({ desk, state, keepsWords, isUsed }) {
   );
 }
 
+/** What a press on the way out of a link of no use does. @param {Source} by @param {boolean} mayBeIn */
+const actText = (by, mayBeIn) => {
+  if (mayBeIn) {
+    return tr('Open the page');
+  }
+  return by === 'mail' ? tr('Go to the page to sign in') : tr('Sign in with your token');
+};
+
 /**
- * Why nobody signs in from here. The page that the link leads to asks whoever is not signed in for a token.
+ * Why nobody signs in from here. The page that the link leads to asks whoever is not signed in to do so.
  * @param {{ state: Extract<EnterState, { at: 'over' }>, next: string, isUsed: boolean }} props
  */
-const Over = ({ state: { why, warning, mayBeIn }, next, isUsed }) => h(
+const Over = ({ state: { by, why, warning, mayBeIn }, next, isUsed }) => h(
   'div',
   { class: 'login__card' },
   h(Title, { isUsed, children: tr('Sign in') }),
-  h('p', { role: 'status' }, why, ' ', trWith('For another link, run {command} again.', { command: h(Command, {}) })),
+  h('p', { role: 'status' }, why, by === 'mail' ? null : [' ', trWith('For another link, run {command} again.', { command: h(Command, {}) })]),
   warning === null ? null : h('p', {}, warning),
-  h('a', { class: 'btn', href: next }, mayBeIn ? tr('Open the page') : tr('Sign in with your token')),
+  h('a', { class: 'btn', href: next }, actText(by, mayBeIn)),
 );
 
 /** What stands in the card. @param {{ desk: EnterDesk, next: string, keepsWords: KeepsWords, isUsed: boolean }} props */

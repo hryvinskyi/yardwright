@@ -172,3 +172,20 @@ test('an invitation that could not be mailed says why, and its link is shown all
     await yw.stop();
   }
 });
+
+test('whoever joins where the server sends mail is led to where they can set their address at once', async ({ page, browser }) => {
+  const yw = await startServer(serverBinary(), SENDS_MAIL);
+  const elsewhere = await browser.newContext();
+  try {
+    await signIn(page, yw.url, yw.adminToken);
+    const link = await invite(page, yw.url);
+    const theirs = await elsewhere.newPage();
+    await theirs.goto(link.replace(SENDS_MAIL.YW_PUBLIC_URL, yw.url));
+    await join(theirs, 'carol');
+    await theirs.getByRole('link', { name: 'confirm your mail address' }).click();
+    await expect(theirs.getByRole('region', { name: 'Signing in by mail' }).getByLabel('Mail address')).toBeVisible();
+  } finally {
+    await elsewhere.close();
+    await yw.stop();
+  }
+});

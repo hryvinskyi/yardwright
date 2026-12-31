@@ -10,6 +10,9 @@ use crate::percent::query_value;
 /// The page to sign in at.
 const SIGN_IN: &str = "/ui/login";
 
+/// The page that signs in with a ticket sent by mail.
+const MAILED: &str = "/ui/enter?by=mail";
+
 /// Where the pages are, and the address of the first of them.
 const PAGES: &str = "/ui/";
 
@@ -64,6 +67,14 @@ pub fn sign_in_address(back: Option<&ReturnTo>) -> String {
     back.map_or_else(
         || SIGN_IN.to_owned(),
         |page| format!("{SIGN_IN}?next={}", query_value(page.as_str())),
+    )
+}
+
+/// The address of the page that signs in with a ticket sent by mail and leads to the page named.
+pub fn mailed_address(next: Option<&str>) -> String {
+    next.and_then(ReturnTo::parse).map_or_else(
+        || MAILED.to_owned(),
+        |page| format!("{MAILED}&next={}", query_value(page.as_str())),
     )
 }
 

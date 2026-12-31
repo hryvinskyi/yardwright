@@ -10,13 +10,32 @@ pub const TEXTS: &[(&str, &str)] = &[
         "Це токен інтеграції, а інтеграції тут не входять. Візьміть свій власний.",
     ),
     (
-        "This sign-in form expired; paste your token again.",
-        "Ця форма входу застаріла. Вставте токен ще раз.",
+        "This sign-in form expired; fill it in again.",
+        "Ця форма входу застаріла. Заповніть її ще раз.",
     ),
     (
         "Too many attempts with an unknown token from this address; try again in {minutes} min.",
         "Забагато спроб із невідомим токеном із цієї адреси. Спробуйте знову через {minutes} хв.",
     ),
+    (
+        "That is no mail address; check it and try again.",
+        "Це не адреса пошти. Перевірте її та спробуйте ще раз.",
+    ),
+    (
+        "Too many links were asked for from your network; try again in {minutes} min.",
+        "Із вашої мережі просили забагато посилань. Спробуйте знову через {minutes} хв.",
+    ),
+    (
+        "If a member here signs in with {address}, a link is on its way there. It works once and for 15 minutes.",
+        "Якщо хтось із учасників входить за адресою {address}, посилання вже надсилається туди. Воно працює один раз і 15 хвилин.",
+    ),
+    ("or", "або"),
+    ("Your mail address", "Ваша адреса пошти"),
+    (
+        "A link that signs you in comes by mail, if you turned that on in your settings.",
+        "Посилання для входу прийде поштою, якщо ви ввімкнули це в налаштуваннях.",
+    ),
+    ("Send me a link", "Надіслати посилання"),
     ("Paste your token", "Вставте свій токен"),
     (
         "You got it when you joined, or from an admin of your project. If it is lost, an admin makes a new one for you on the page of the project.",

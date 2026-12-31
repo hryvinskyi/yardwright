@@ -1,8 +1,9 @@
 // @ts-check
-/** The script of the page that signs a browser in with the link of a terminal. */
+/** The script of the page that signs a browser in with a link. */
 
 import { enterDesk } from './enter-desk.js';
 import { EnterView } from './enter-view.js';
+import { source } from './enter-words.js';
 import { takeSecret } from './link-secret.js';
 import { h, render } from './preact.js';
 import { changesDoor } from './server-door.js';
@@ -18,6 +19,7 @@ const next = required(page.dataset, 'next');
 const tab = () => window.sessionStorage;
 const desk = enterDesk({
   ticket: takeSecret(window),
+  by: source(required(page.dataset, 'by'), 'data-by'),
   isPlain: window.location.protocol === 'http:',
   send: changesDoor({ base: '/ui/api', token: required(page.dataset, 'formToken') }).send,
   note: (member) => noteReplaced(tab, member),

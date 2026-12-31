@@ -64,7 +64,7 @@ pub(super) async fn change(
         .execute(token.trim(), Some(session.secret()));
     let opened = opening.await.map_err(|error| {
         if matches!(error, AppError::Unauthorized) {
-            state.limiter.record_failure(client, Instant::now());
+            state.limiter.spend(client, Instant::now());
             return ApiError::new(
                 StatusCode::UNPROCESSABLE_ENTITY,
                 "token_signs_nobody_in",

@@ -81,6 +81,25 @@ everywhere else too.
 The code on the lost computer stays there, and so do the sign-ins of other programs. Cut those off where you made them,
 GitHub first.
 
+## Sign in with a link sent by mail
+
+You then need no token in the browser. Set it up once, within 15 minutes after you signed in. Later the page offers
+**Sign in again** first.
+
+1. In **Settings**, under **Signing in by mail**, write your **Mail address**, and press **Send me a code**.
+2. Copy the code from the mail into **The code from the mail**, and press **Confirm the address**.
+3. Tick **Sign me in with a link sent to this address**.
+
+Take an address whose mail only you read: whoever reads it can sign in as you. From then on, to sign in:
+
+1. On the page to sign in, write **Your mail address**, and press **Send me a link**.
+2. Open the link from the mail in the browser that you want to sign in. It works once and for 15 minutes.
+3. Read as whom it signs you in, and press **Sign in**. If the address is yours in several projects, choose one first.
+
+yw also writes to the address when something waits for you. Keep your token: `yw` on your computers needs it.
+
+When **Signing in by mail** is not in **Settings**, the server sends no such links. Go on with your token.
+
 ## Suit the pages to yourself
 
 All of it is in **Settings**, and acts at once, except the language:

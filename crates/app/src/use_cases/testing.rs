@@ -307,6 +307,35 @@ impl Env {
         tx.commit().await.unwrap();
     }
 
+    /// Has a link sent to this address sign the member in, in place of whatever stood of their address.
+    pub(crate) async fn signs_in_by(&self, who: &Actor, address: &str) {
+        let at = self.now();
+        let mail = ChannelRecord {
+            member: who.member,
+            kind: ChannelKind::Email,
+            state: ChannelState::Confirmed {
+                address: ChannelAddress::parse(ChannelKind::Email, address).unwrap(),
+                at,
+                signs_in: true,
+            },
+            created_at: at,
+        };
+        let mut tx = self.deps.store.begin().await.unwrap();
+        tx.put_channel(who.project, &mail).await.unwrap();
+        tx.commit().await.unwrap();
+    }
+
+    /// The admin of another project on this server.
+    pub(crate) async fn admin_of(&self, slug: &str, handle: &str) -> Actor {
+        let input = InitProjectInput {
+            slug: ProjectSlug::parse(slug).unwrap(),
+            admin: new_member(handle),
+        };
+        let created = InitProject::new(&self.deps).execute(input).await.unwrap();
+        let authenticate = Authenticate::new(&self.deps);
+        authenticate.execute(created.token.expose()).await.unwrap()
+    }
+
     /// Whether the member has a linked chat.
     pub(crate) async fn chat_linked(&self, who: &Person) -> bool {
         let mut tx = self.deps.store.begin().await.unwrap();

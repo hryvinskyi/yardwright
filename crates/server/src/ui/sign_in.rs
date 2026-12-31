@@ -1,17 +1,22 @@
-//! `GET /ui/login`, `POST /ui/login` and `POST /ui/logout`: signing a browser in with a token and
-//! out again.
+//! `GET /ui/login`, `POST /ui/login` and `POST /ui/logout`: signing a browser in with a token, asking for a
+//! link that signs it in by mail, and signing it out again.
 //!
-//! The sign-in form is protected before any session exists: rendering it sets a one-hour cookie
-//! holding a fresh secret and prints the same secret in the form, and a sign-in is read only when
+//! The page is protected before any session exists: rendering it sets a one-hour cookie
+//! holding a fresh secret and prints the same secret in its forms, and what is sent is read only when
 //! both agree. The cookie is `SameSite=Strict`, so a form another site posts arrives without it.
 //! A token that is refused spends from the address's allowance of failed sign-ins, as a bad bearer
 //! token does.
 //!
-//! The address of the form names the page a person comes back to, `next`. The form names no address
-//! to post to, so the browser posts it to its own: `next` stays with it, however often the form is
-//! shown again. It is judged where it is followed, in the answer to the post.
+//! Whoever asks for a link is told the same for every address, and before the server looks the address up:
+//! neither the words nor the time it takes tells who is a member here. Asking spends from an allowance of
+//! its own, whatever the address.
+//!
+//! The address of the page names the one a person comes back to, `next`. Its forms name no address
+//! to post to, so the browser posts them to its own: `next` stays with it, however often the page is
+//! shown again. It is judged where it is followed, in the answer to the post or in the link.
 
-use std::time::Instant;
+use std::net::IpAddr;
+use std::time::{Duration, Instant};
 
 use askama::Template;
 use axum::Form;
@@ -22,6 +27,7 @@ use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
 
 use yw_app::AppError;
+use yw_domain::notify::MailAddress;
 
 use crate::auth::ClientAddress;
 use crate::error::ApiError;
@@ -32,7 +38,7 @@ use crate::ui::cookies;
 use crate::ui::look::Look;
 use crate::ui::notice::{Problem, notice};
 use crate::ui::render::{html, see_other};
-use crate::ui::return_to::signed_in_address;
+use crate::ui::return_to::{mailed_address, signed_in_address};
 use crate::ui::screen::Screen;
 use crate::ui::session::{Resolved, SESSION_COOKIE, resolve, same_text, session_cookie};
 
@@ -57,6 +63,51 @@ pub enum SignInProblem {
     FormExpired,
     /// Too many refused tokens from this address; the number is the minutes to wait.
     TooManyAttempts(u64),
+    /// What was typed is no mail address.
+    NoAddress,
+    /// Too many links asked for from this address; the number is the minutes to wait.
+    TooManyLinks(u64),
+}
+
+impl SignInProblem {
+    /// Whether it is about the address for a link and not about the token.
+    fn is_of_mail(self) -> bool {
+        match self {
+            Self::NoAddress | Self::TooManyLinks(_) => true,
+            Self::BadToken | Self::Integration | Self::FormExpired | Self::TooManyAttempts(_) => {
+                false
+            }
+        }
+    }
+}
+
+/// What the page says beside its forms.
+#[derive(Default)]
+struct Said {
+    problem: Option<SignInProblem>,
+    /// The address a link was asked for.
+    asked: Option<MailAddress>,
+    /// The address as it was typed, which stays in its field.
+    typed: String,
+}
+
+impl Said {
+    fn is_token_refused(&self) -> bool {
+        self.problem.is_some_and(|problem| !problem.is_of_mail())
+    }
+
+    fn is_mail_refused(&self) -> bool {
+        self.problem.is_some_and(SignInProblem::is_of_mail)
+    }
+}
+
+impl From<SignInProblem> for Said {
+    fn from(problem: SignInProblem) -> Self {
+        Self {
+            problem: Some(problem),
+            ..Self::default()
+        }
+    }
 }
 
 #[derive(Template)]
@@ -65,22 +116,20 @@ struct LoginPage {
     assets: &'static str,
     csrf: String,
     look: Look,
-    problem: Option<SignInProblem>,
+    /// Whether a link can be asked for by mail.
+    offers_mail: bool,
+    said: Said,
 }
 
-/// The sign-in form, with a fresh form cookie.
-fn login_page(
-    state: &AppState,
-    look: Look,
-    status: StatusCode,
-    problem: Option<SignInProblem>,
-) -> Response {
+/// The sign-in page, with a fresh form cookie.
+fn login_page(state: &AppState, look: Look, status: StatusCode, said: Said) -> Response {
     let nonce = state.tokens.generate();
     let page = LoginPage {
         assets: BUNDLE_HASH,
         csrf: nonce.expose().to_owned(),
         look,
-        problem,
+        offers_mail: state.app.sign_in_by_mail.is_offered(),
+        said,
     };
     let mut response = html(status, &page);
     match cookies::set(LOGIN_COOKIE, nonce.expose(), LOGIN_FORM_SECS) {
@@ -92,16 +141,17 @@ fn login_page(
     }
 }
 
-/// `GET /ui/login`: the sign-in form.
+/// `GET /ui/login`: the sign-in page.
 pub async fn form(State(state): State<AppState>, headers: HeaderMap) -> Response {
-    login_page(&state, Look::of(&headers), StatusCode::OK, None)
+    login_page(&state, Look::of(&headers), StatusCode::OK, Said::default())
 }
 
-/// The fields of the sign-in form.
+/// The fields of the page's forms: one sends `token`, the other `mail`.
 #[derive(Deserialize)]
 pub struct SignInForm {
     csrf: Option<String>,
     token: Option<String>,
+    mail: Option<String>,
 }
 
 /// The part of the form's address that names the page to come back to.
@@ -112,8 +162,9 @@ pub struct SignInQuery {
 
 /// `POST /ui/login`: opens a browser session for the pasted token, or keeps the live one it opened in
 /// this browser, and goes to the page `next` names, or to Now (`/ui/`) when it names none a person can
-/// come back to; a refused token, an expired form or too many attempts show the form again with one
-/// sentence.
+/// come back to; a refused token, an expired form or too many attempts show the page again with one
+/// sentence. Where the form has a mail address, it sends a link there that signs in a member who allowed
+/// it, and leads to the same page.
 pub async fn sign_in(
     State(state): State<AppState>,
     ClientAddress(client): ClientAddress,
@@ -127,7 +178,7 @@ pub async fn sign_in(
             &state,
             look,
             StatusCode::BAD_REQUEST,
-            Some(SignInProblem::FormExpired),
+            SignInProblem::FormExpired.into(),
         );
     };
     let issued = cookies::read(&headers, LOGIN_COOKIE);
@@ -140,16 +191,20 @@ pub async fn sign_in(
             &state,
             look,
             StatusCode::FORBIDDEN,
-            Some(SignInProblem::FormExpired),
+            SignInProblem::FormExpired.into(),
         );
     }
+    let next = query.ok().and_then(|Query(query)| query.next);
+    if let Some(typed) = form.mail {
+        let (status, said) = ask_for_link(&state, client, typed, next.as_deref());
+        return login_page(&state, look, status, said);
+    }
     if let Err(wait) = state.limiter.admit(client, Instant::now()) {
-        let minutes = retry_after_secs(wait).div_ceil(60).max(1);
         return login_page(
             &state,
             look,
             StatusCode::TOO_MANY_REQUESTS,
-            Some(SignInProblem::TooManyAttempts(minutes)),
+            SignInProblem::TooManyAttempts(minutes_of(wait)).into(),
         );
     }
     let token = form.token.unwrap_or_default();
@@ -160,24 +215,65 @@ pub async fn sign_in(
             let (Some(session), Ok(used)) = (session, cookies::clear(LOGIN_COOKIE)) else {
                 return ApiError::internal().into_response();
             };
-            let next = query.ok().and_then(|Query(query)| query.next);
             let mut response = see_other(&signed_in_address(next.as_deref()));
             response.headers_mut().append(header::SET_COOKIE, session);
             response.headers_mut().append(header::SET_COOKIE, used);
             response
         }
         Err(AppError::Unauthorized) => {
-            state.limiter.record_failure(client, Instant::now());
-            login_page(&state, look, StatusCode::OK, Some(SignInProblem::BadToken))
+            state.limiter.spend(client, Instant::now());
+            login_page(&state, look, StatusCode::OK, SignInProblem::BadToken.into())
         }
         Err(AppError::Forbidden) => login_page(
             &state,
             look,
             StatusCode::OK,
-            Some(SignInProblem::Integration),
+            SignInProblem::Integration.into(),
         ),
         Err(error) => ApiError::from(error).into_response(),
     }
+}
+
+/// Has a link sent to the address typed, which leads to the page `next` names, and answers what the page
+/// says of it. The link goes out after the answer. Where no link can be asked for, nothing is said or sent.
+fn ask_for_link(
+    state: &AppState,
+    client: IpAddr,
+    typed: String,
+    next: Option<&str>,
+) -> (StatusCode, Said) {
+    if !state.app.sign_in_by_mail.is_offered() {
+        return (StatusCode::OK, Said::default());
+    }
+    let refused = |problem, typed| Said {
+        typed,
+        ..Said::from(problem)
+    };
+    let Ok(address) = MailAddress::parse(typed.trim()) else {
+        return (StatusCode::OK, refused(SignInProblem::NoAddress, typed));
+    };
+    if let Err(wait) = state.link_limiter.take(client, Instant::now()) {
+        let problem = SignInProblem::TooManyLinks(minutes_of(wait));
+        return (StatusCode::TOO_MANY_REQUESTS, refused(problem, typed));
+    }
+    let app = state.app.clone();
+    let (mailbox, page) = (address.clone(), mailed_address(next));
+    tokio::spawn(async move {
+        if let Err(error) = app.sign_in_by_mail.ask(&mailbox, &page).await {
+            tracing::error!(code = error.code(), error = ?error, "a link to sign in could not be made");
+        }
+    });
+    let said = Said {
+        asked: Some(address),
+        typed,
+        ..Said::default()
+    };
+    (StatusCode::OK, said)
+}
+
+/// A time to wait as a person is told it.
+fn minutes_of(wait: Duration) -> u64 {
+    retry_after_secs(wait).div_ceil(60).max(1)
 }
 
 /// The fields of a form that carries only its token.

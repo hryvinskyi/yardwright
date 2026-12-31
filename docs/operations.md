@@ -208,6 +208,7 @@ variable, or remove it.
 | `YW_SMTP_SECURITY` | `starttls` | `starttls`, `tls` (TLS from the first byte, usually port 465) or `none`. `none` is refused for a host other than `localhost`, `127.0.0.1` or `::1`. |
 | `YW_SMTP_USERNAME`, `YW_SMTP_PASSWORD` | none (no login) | The account the server logs in with; both or neither. |
 | `YW_SMTP_FROM` | none; required with `YW_SMTP_HOST` | The sender of the mails, such as `yw <yw@example.com>`. |
+| `YW_MAIL_SIGN_IN` | `on` | Whether members may sign in to the pages with a link sent by mail, on a server with `YW_SMTP_HOST`: `on` or `off`. See [Signing in by mail](#signing-in-by-mail). |
 | `YW_EMBED_MODEL_DIR` | none (matching by meaning off); the image sets it | The directory holding the embedding model's files. See [Matching by meaning](#matching-by-meaning). |
 | `YW_EMBED_THREADS` | half the host's cores, at least 1 | How many threads the embedding model's work takes, a whole number of at least 1. Needs `YW_EMBED_MODEL_DIR`. |
 | `YW_TOKEN_KEY_FILE` | none (no GitHub tokens kept) | The file of the key members' GitHub tokens are encrypted under: exactly 32 bytes, readable by its owner alone. See [GitHub tokens of members](#github-tokens-of-members). |
@@ -308,10 +309,42 @@ one member's channel in any hour; what falls due meanwhile waits and goes in the
 that fails for a while (a timeout, Slack or Telegram answering 429 or 5xx, the mail server answering 4xx) is tried again
 after 1, 2, 4, 8 and 16 minutes, then given up. A channel that answers that the address itself is gone (a Slack member
 not found, a Telegram chat that blocked the bot, a mail server refusing the recipient) is marked `broken` for its
-member, who sees it in `yw notify`, and nothing more goes there until they set it again. When Slack refuses the
-bot's token, or the mail server the login, the notification is given up and the log has an `ERROR` naming the
-channel: renew the token or the password, and restart the server. A notification may arrive twice if the server stops
-between sending it and recording that it did.
+member, who sees it in `yw notify` (a mail address in the web *Settings* too), and nothing more goes there until they
+set it again. When Slack refuses the bot's token, or the mail server the login, the notification is given up and the log
+has an `ERROR` naming the channel: renew the token or the password, and restart the server. A notification may arrive
+twice if the server stops between sending it and recording that it did.
+
+### Signing in by mail
+
+On a server with the `YW_SMTP_*` settings and `YW_PUBLIC_URL`, the sign-in page takes a mail address beside a token, and
+sends a link there that signs a browser in. `YW_MAIL_SIGN_IN=off` takes this away.
+
+**Who it is for.** Only a member can turn it on, for themself: in the web *Settings*, under *Signing in by mail*, they
+confirm an address with a code and allow links to it. Until then no link is sent, whatever is typed on the sign-in page.
+The address an admin mailed an invitation to is not taken for this. The confirmed address is the member's `email`
+channel too, so notifications go there as well.
+
+**What a mailbox opens.** Whoever reads the mail of that address can sign in as the member: each reader of a shared
+mailbox, for instance, and whoever runs the mail server. For an admin that is more than the pages: a browser
+signed in as an admin can have a new token made, for the admin too. So keep an admin's mailbox, and a browser an admin
+left open, as you keep their token.
+
+**What ends it.**
+
+| You want | Do this |
+|---|---|
+| No more links to an address | The member clears the box in *Settings*, or removes the address. A link on its way signs nobody in then. |
+| A member signed out of every browser | Give them [a new token](#rotating-a-token). It removes their address too. Taking the permission back leaves open browsers signed in. |
+| No links on the whole server | Set `YW_MAIL_SIGN_IN=off` and restart. Browsers that are signed in stay so. |
+
+**Its limits.** A link works once and for 15 minutes, and a restart of the server ends it. One address gets a link a
+minute at most, and after five in an hour the next only 15 minutes after the last. One client address may ask five
+times in a row, then once every two minutes. That needs the visitor's address: behind a proxy, set `YW_TRUST_PROXY` and
+`YW_TRUSTED_PROXIES`, or all visitors share the five.
+
+**What you can see.** The page says the same for every address, so that nobody learns who is a member. The log has a
+`WARN` *a link to sign in was not sent* with the `reason` when the mail server did not take the mail. It names no
+address. A request for an address that signs nobody in leaves nothing in the log.
 
 ## GitHub tokens of members
 
@@ -4809,3 +4842,5 @@ the repository.
 | `admin project import` is refused with *the key given for the server the project comes from opens none of the GitHub tokens* | It is not the key the tokens were stored under. Give the first server's key file, or leave `--source-key` out and have the members store their tokens again. |
 | `yw-server restore` is refused with *… is an export of one project, not a snapshot* | The file came from `admin project export`: bring it into a server's database with `admin project import`. |
 | An importer or an outside forge job is answered `409 tracker_owns_items` or `409 tracker_owns_forge` | The project writes to a tracker, so yw reads the tracker itself. Stop the job (see [Moving a project from an importer to the tracker](#moving-a-project-from-an-importer-to-the-tracker)). |
+| A member asked for a link to sign in, and no mail came | Most often the address is not allowed to sign them in: they sign in with their token and look under *Signing in by mail* in *Settings*. Else see the log for *a link to sign in was not sent*, and [the limits](#signing-in-by-mail). |
+| *Signing in by mail* is not in the web *Settings* | The server has no `YW_SMTP_HOST`, or `YW_MAIL_SIGN_IN` is `off`. |

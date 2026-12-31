@@ -590,6 +590,7 @@ impl Fakes {
             channels: Arc::new(ChannelRegistry::default()),
             link_inbox: None,
             mailer: None,
+            mail_sign_in: true,
             public_url: None,
             tracker_tokens: TrackerTokens::Off(TrackerOff::NoKey),
             tracker: Some(self.tracker.clone()),

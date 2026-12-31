@@ -34,8 +34,8 @@ pub const TEXTS: &[(&str, &str)] = &[
         "із цим токеном не ввійти: тут його не знають або він уже не діє",
     ),
     (
-        "this page was opened too long ago, or another link was opened in this browser since; run yw open again",
-        "цю сторінку відкрито надто давно або в цьому браузері вже відкрили інше посилання; виконайте yw open ще раз",
+        "this page was opened too long ago, or another link was opened in this browser since; open the link again, or ask for another one",
+        "цю сторінку відкрито надто давно або в цьому браузері вже відкрили інше посилання; відкрийте посилання ще раз або попросіть інше",
     ),
     (
         "this page was opened too long ago, or the link was opened again in this browser since; open the link of the invitation again",

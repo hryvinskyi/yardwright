@@ -49,6 +49,8 @@ impl Entrance for Joining {
 struct JoinPage {
     assets: &'static str,
     form_token: String,
+    /// Whether members can sign in by mail here.
+    offers_mail: bool,
     look: Look,
 }
 
@@ -57,6 +59,7 @@ pub async fn page(State(state): State<AppState>, headers: HeaderMap) -> Response
     entrance::opened::<Joining, _>(&state, &headers, |form_token, look| JoinPage {
         assets: BUNDLE_HASH,
         form_token,
+        offers_mail: state.app.sign_in_by_mail.is_offered(),
         look,
     })
 }

@@ -221,7 +221,7 @@ pub async fn tried<T>(
         Err(AppError::Membership(MembershipRefused::InvitationGone)
             | AppError::SignIn(SignInRefused::TicketGone))
     ) {
-        state.limiter.record_failure(client, Instant::now());
+        state.limiter.spend(client, Instant::now());
     }
     Ok(used)
 }

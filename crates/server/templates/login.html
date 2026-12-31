@@ -12,17 +12,30 @@
 <a class="skip" href="#main">{{ tr!("Skip to content") }}</a>
 <main id="main" class="login">
   <div class="brand"><b>Yardwright</b></div>
-  <form class="login__card" method="post">
+  <div class="login__card">
     <h1>{{ tr!("Sign in") }}</h1>
-    <input type="hidden" name="csrf" value="{{ csrf }}">
-    {% if let Some(problem) = problem %}<div class="banner banner--danger" role="alert"><span class="banner__icon" aria-hidden="true">▲</span><p class="banner__text">{% match problem %}{% when SignInProblem::BadToken %}{{ tr!("That token wasn't recognised; check it was copied in full and try again.") }}{% when SignInProblem::Integration %}{{ tr!("That token belongs to an integration, and integrations can't sign in here; use your own token.") }}{% when SignInProblem::FormExpired %}{{ tr!("This sign-in form expired; paste your token again.") }}{% when SignInProblem::TooManyAttempts(minutes) %}{{ tr!("Too many attempts with an unknown token from this address; try again in {minutes} min.", minutes = minutes) }}{% endmatch %}</p></div>{% endif %}
-    <div class="field">
-      <label for="token">{{ tr!("Paste your token") }}</label>
-      <input class="input mono" id="token" name="token" type="password" autocomplete="off" spellcheck="false" required{% if problem.is_some() %} aria-invalid="true"{% endif %} aria-describedby="token-hint">
-      <p class="hint" id="token-hint">{{ tr!("You got it when you joined, or from an admin of your project. If it is lost, an admin makes a new one for you on the page of the project.") }}</p>
-    </div>
-    <button class="btn btn--pri" type="submit">{{ tr!("Sign in") }}</button>
-  </form>
+    {% if let Some(problem) = said.problem %}<div class="banner banner--danger" role="alert"><span class="banner__icon" aria-hidden="true">▲</span><p class="banner__text">{% match problem %}{% when SignInProblem::BadToken %}{{ tr!("That token wasn't recognised; check it was copied in full and try again.") }}{% when SignInProblem::Integration %}{{ tr!("That token belongs to an integration, and integrations can't sign in here; use your own token.") }}{% when SignInProblem::FormExpired %}{{ tr!("This sign-in form expired; fill it in again.") }}{% when SignInProblem::TooManyAttempts(minutes) %}{{ tr!("Too many attempts with an unknown token from this address; try again in {minutes} min.", minutes = minutes) }}{% when SignInProblem::NoAddress %}{{ tr!("That is no mail address; check it and try again.") }}{% when SignInProblem::TooManyLinks(minutes) %}{{ tr!("Too many links were asked for from your network; try again in {minutes} min.", minutes = minutes) }}{% endmatch %}</p></div>{% endif %}
+    {% if let Some(address) = said.asked %}<div class="banner" role="status"><p class="banner__text">{{ tr!("If a member here signs in with {address}, a link is on its way there. It works once and for 15 minutes.", address = address) }}</p></div>{% endif %}
+    <form class="login__way" method="post">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <div class="field">
+        <label for="token">{{ tr!("Paste your token") }}</label>
+        <input class="input mono" id="token" name="token" type="password" autocomplete="off" spellcheck="false" required{% if said.is_token_refused() %} aria-invalid="true"{% endif %} aria-describedby="token-hint">
+        <p class="hint" id="token-hint">{{ tr!("You got it when you joined, or from an admin of your project. If it is lost, an admin makes a new one for you on the page of the project.") }}</p>
+      </div>
+      <button class="btn btn--pri" type="submit">{{ tr!("Sign in") }}</button>
+    </form>
+    {% if offers_mail %}<p class="login__or">{{ tr!("or") }}</p>
+    <form class="login__way" method="post">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <div class="field">
+        <label for="mail">{{ tr!("Your mail address") }}</label>
+        <input class="input" id="mail" name="mail" type="email" autocomplete="email" required value="{{ said.typed }}"{% if said.is_mail_refused() %} aria-invalid="true"{% endif %} aria-describedby="mail-hint">
+        <p class="hint" id="mail-hint">{{ tr!("A link that signs you in comes by mail, if you turned that on in your settings.") }}</p>
+      </div>
+      <button class="btn" type="submit">{{ tr!("Send me a link") }}</button>
+    </form>{% endif %}
+  </div>
 </main>
 </body>
 </html>

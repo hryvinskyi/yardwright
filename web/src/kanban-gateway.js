@@ -17,6 +17,7 @@ import { parseEndAnswer } from './machine-end.js';
 import { parseNamed } from './machine-files.js';
 import { parseSealedAnswer } from './machine-sealed.js';
 import { parseSetupAnswer } from './machine-setup.js';
+import { parseMail } from './mail-address.js';
 import { listPath, parseRunList } from './run-list.js';
 import { parseTexts } from './saved-texts.js';
 import { openDoor } from './server-door.js';
@@ -58,6 +59,7 @@ const FILE_TIMEOUT_MS = 130_000;
  *   the texts the viewer saved for themself
  * @property {(signal: AbortSignal) => Promise<ReadOutcome<readonly import('./kanban-labels.js').ProjectLabel[]>>} labels
  *   those the project keeps
+ * @property {(signal: AbortSignal) => Promise<ReadOutcome<import('./mail-address.js').MailAddress>>} mail the viewer's own address
  * @property {(asked: import('./run-list.js').Asked, signal: AbortSignal) => Promise<ReadOutcome<import('./run-list.js').RunList>>} runs
  * @property {(change: Change) => Promise<ChangeOutcome>} send
  * @property {(to: Upload, content: Blob, signal: AbortSignal) => Promise<ChangeOutcome>} upload
@@ -102,6 +104,7 @@ export function kanbanGateway({ fileTimeoutMs = FILE_TIMEOUT_MS, ...door }) {
     starts: (listener, ask, signal) => read(`/run-listeners/${encodeURIComponent(listener)}/asks/${ask}`, parseStarts, signal),
     savedTexts: (signal) => read('/texts', parseTexts, signal),
     labels: (signal) => read('/labels', parseLabels, signal),
+    mail: (signal) => read('/me/mail', parseMail, signal),
     runs: (asked, signal) => read(listPath(asked), parseRunList, signal),
     send,
     upload: async ({ method, path }, content, signal) => {

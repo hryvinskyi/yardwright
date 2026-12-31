@@ -24,6 +24,7 @@ import { poolDesk } from './machine-pool-desk.js';
 import { sealing } from './machine-seal.js';
 import { setupDesk } from './machine-setup-desk.js';
 import { toolsDesk } from './machine-tools-desk.js';
+import { mailDesk } from './mail-desk.js';
 import { showNamedPart } from './named-part.js';
 import { newKeyOf } from './new-key.js';
 import { PAGE_TIMER } from './page-timer.js';
@@ -82,6 +83,7 @@ export function mountSettings(root, app, { window, subscribe, connection, door, 
   const asking = { send: gateway.send, onChange: () => draw(), onSignedOut };
   const texts = textDesk({ ask: gateway.savedTexts, ...asking });
   const labels = labelDesk({ ask: gateway.labels, ...asking });
+  const mail = mailDesk({ ask: gateway.mail, ...asking });
   let stands = true;
   const machines = openControlFeed({
     read: gateway.control,
@@ -105,7 +107,7 @@ export function mountSettings(root, app, { window, subscribe, connection, door, 
   const kept = browserKept(window, { look, language, alerts });
   const places = machinePlaces(window);
   const ofReport = { release: releases.release, browser: window.navigator.userAgent, support: root.dataset.support };
-  const ports = { look, language, firstSteps, sends, editors, places, alerts, kept, texts, labels, setups, commands, pools, tools, checks, ends, releases, showHelp };
+  const ports = { look, language, firstSteps, sends, editors, places, alerts, kept, mail, texts, labels, setups, commands, pools, tools, checks, ends, releases, showHelp };
   /** An answer can come after the teardown: it draws nothing then. */
   const draw = () => {
     if (stands) {
@@ -128,6 +130,7 @@ export function mountSettings(root, app, { window, subscribe, connection, door, 
       labels.read().catch(labelsUnread),
       readMachines(),
       texts.read().catch((error) => console.error('yw: the saved texts could not be read', error)),
+      mail.read().catch((error) => console.error('yw: the mail address could not be read', error)),
     ]);
   };
   const seen = () => {

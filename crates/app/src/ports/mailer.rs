@@ -1,4 +1,4 @@
-//! Mails to people who are no members yet.
+//! Mails that yw writes to one address by itself: an invitation, a link to sign in.
 
 use std::fmt;
 
@@ -12,7 +12,7 @@ use super::notify::SendFailure;
 /// of it.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Letter {
-    /// Whom it goes to. Nobody confirmed that the address is theirs.
+    /// Whom it goes to.
     pub to: MailAddress,
     /// Its subject, one line.
     pub subject: String,

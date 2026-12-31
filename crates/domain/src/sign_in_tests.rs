@@ -6,6 +6,10 @@ fn after(minutes: i64, seconds: i64) -> OffsetDateTime {
     START + Duration::minutes(minutes) + Duration::seconds(seconds)
 }
 
+/// The minutes at which letters went, the minute and second at which another is asked for, whether it
+/// goes, and why.
+type Asked = (&'static [i64], (i64, i64), bool, &'static str);
+
 /// The pace of a mailbox that got a letter at each of these minutes.
 fn written_at(minutes: &[i64]) -> MailPace {
     let mut pace = MailPace::default();
@@ -17,7 +21,7 @@ fn written_at(minutes: &[i64]) -> MailPace {
 
 #[test]
 fn letters_to_one_mailbox_keep_their_distance() {
-    let cases: &[(&[i64], (i64, i64), bool, &str)] = &[
+    let cases: &[Asked] = &[
         (&[], (0, 0), true, "the first letter"),
         (&[0], (0, 59), false, "the second within a minute"),
         (&[0], (1, 0), true, "the second after a minute"),

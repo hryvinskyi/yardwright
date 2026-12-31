@@ -65,6 +65,7 @@ mod list_members;
 mod list_runs;
 mod list_threads;
 mod lookups;
+mod mail_of_member;
 mod mark_read;
 mod mark_read_together;
 mod me;
@@ -120,6 +121,7 @@ mod run_words;
 mod saved_texts;
 mod sent_status;
 mod set_stage;
+mod sign_in_by_mail;
 mod sign_in_tickets;
 mod slots;
 mod start_thread;
@@ -246,6 +248,7 @@ pub use list_items::{ItemListQuery, ItemQuery, ItemsPage, ListItems, ListedItem}
 pub use list_members::ListMembers;
 pub use list_runs::{ListRuns, ListedRun, ListedRuns};
 pub use list_threads::ListThreads;
+pub use mail_of_member::{MailOfMember, MemberMail};
 pub use mark_read::MarkRead;
 pub use mark_read_together::{MarkReadTogether, ReadTogether};
 pub use me::{Me, MeView};
@@ -306,7 +309,10 @@ pub use run_words::{RunWordsKept, Saying};
 pub use saved_texts::SavedTexts;
 pub use sent_status::{RecipientStatus, SentStatus, SentStatusView};
 pub use set_stage::{SetStage, SetStageInput, StageSet};
-pub use sign_in_tickets::{IssuedTicket, SignInTickets, TICKET_LIFETIME};
+pub use sign_in_by_mail::SignInByMail;
+pub use sign_in_tickets::{
+    Chosen, IssuedTicket, LetIn, LinkSource, SignInTickets, TICKET_LIFETIME,
+};
 pub use slots::{
     EndedHold, ForceReleaseSlot, ForceReleaseSlotInput, ForcedHold, HoldMode, LeaveSlotQueue,
     NamedHold, NamedOffer, NamedWaiter, ReleaseSlot, ReleaseSlotInput, RunFinishedInput, SlotLine,
@@ -592,7 +598,11 @@ pub struct UseCases {
     /// See [`OpenUiSession`].
     pub open_ui_session: OpenUiSession,
     /// See [`SignInTickets`].
-    pub sign_in_tickets: SignInTickets,
+    pub sign_in_tickets: Arc<SignInTickets>,
+    /// See [`SignInByMail`].
+    pub sign_in_by_mail: SignInByMail,
+    /// See [`MailOfMember`].
+    pub mail_of_member: MailOfMember,
     /// See [`ResolveUiSession`].
     pub resolve_ui_session: ResolveUiSession,
     /// See [`CloseUiSession`].
@@ -668,6 +678,8 @@ impl UseCases {
     pub fn new(deps: &Dependencies) -> Self {
         let asks = Arc::new(RunAsks::default());
         let setup_asks = Arc::new(SetupAsks::default());
+        let sign_in_tickets = Arc::new(SignInTickets::new(deps));
+        let sign_in_by_mail = SignInByMail::new(deps, sign_in_tickets.clone());
         Self {
             authenticate: Authenticate::new(deps),
             me: Me::new(deps),
@@ -787,7 +799,9 @@ impl UseCases {
             apply_settings: ApplySettings::new(deps),
             force_release: ForceRelease::new(deps),
             open_ui_session: OpenUiSession::new(deps),
-            sign_in_tickets: SignInTickets::new(deps),
+            mail_of_member: MailOfMember::new(deps, &sign_in_by_mail),
+            sign_in_by_mail,
+            sign_in_tickets,
             resolve_ui_session: ResolveUiSession::new(deps),
             close_ui_session: CloseUiSession::new(deps),
             take_slot: TakeSlot::new(deps),
