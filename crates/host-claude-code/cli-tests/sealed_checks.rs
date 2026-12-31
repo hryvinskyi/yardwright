@@ -54,3 +54,12 @@ fn a_machine_that_looks_itself_over_gives_the_reasons_of_the_preflight_to_whoeve
     let told = json!({"part": "settings", "standing": "amiss", "why": why});
     assert_eq!(part(&found, "settings"), &told);
 }
+
+#[test]
+fn hooks_that_are_switched_off_for_other_agents_stop_no_run() {
+    let lab = lab(true);
+    let (_listener, code) = taking_commands_with(&lab, &[("YW_OFF", "1")]);
+    let browser = browser(&lab);
+    let found = Page::typed(&browser, &code).asks(CHECK);
+    assert_eq!(part(&found, "hooks")["standing"], "absent", "{found}");
+}

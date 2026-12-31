@@ -357,7 +357,7 @@ impl Listener<'_> {
         let asks = self.sealed_asks.as_mut();
         let told = self
             .desk
-            .setup(ask.want, here, asks, self.connection, self.ctx)
+            .setup(ask.want, here, asks, self.connection, self.ctx, &self.stop)
             .await;
         if let Some(news) = told.news {
             println!("{news}");

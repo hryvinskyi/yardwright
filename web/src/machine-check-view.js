@@ -3,7 +3,7 @@
 
 import { isFocusLost } from './focus-lost.js';
 import { ToRun } from './kanban-claim-agents.js';
-import { LISTEN, LISTEN_FOR_COMMANDS } from './kanban-control.js';
+import { LISTEN_FOR_COMMANDS } from './kanban-control.js';
 import { DOES } from './machine-roles.js';
 import { NotOpen, obstaclesOf } from './machine-sealed-view.js';
 import { h, useLayoutEffect, useRef } from './preact.js';
@@ -65,18 +65,29 @@ function nameOf(part) {
 /** What a person does about a part that gives no reason of its own. @type {Readonly<Partial<Record<CheckedPart['part'], Obstacle>>>} */
 const ADVICE = Object.freeze({
   sign_in: { words: tr('yw is not signed in there.'), remedy: { words: tr('Sign it in there:'), command: 'yw login' } },
-  hooks: { words: tr('YW_OFF is set there and switches them off. Start {command} again without it.', { command: LISTEN }), remedy: null },
+  hooks: { words: tr('YW_OFF is set there, which switches them off for the agents you start yourself. Those of its runs keep them.'), remedy: null },
   program: { words: tr('It is not installed there.'), remedy: null },
   forge_sign_in: { words: tr('gh is not signed in there.'), remedy: { words: tr('Sign it in there:'), command: 'gh auth login' } },
 });
 
-/** Why a part stops a run. @param {{ part: CheckedPart }} props */
-const Why = ({ part }) => {
-  if (part.why !== null) {
-    return h('p', { class: 'checked__why' }, part.why);
+/** Which runs an agent that cannot work stops; `null` when that is every one. @param {Extract<CheckedPart, { part: 'agent' }>} part */
+function stoppedBy({ role, profile }) {
+  if (role === 'reviewer') {
+    return profile === null
+      ? tr('This stops only the runs that have a review and name no profile.')
+      : tr('This stops only the runs that have a review and are started with the profile {profile}.', { profile });
   }
+  return profile === null ? null : tr('This stops only the runs that are started with the profile {profile}.', { profile });
+}
+
+/** Why a part is not as it should be, and which runs that stops where it is not all of them. @param {{ part: CheckedPart }} props */
+const Why = ({ part }) => {
   const advice = ADVICE[part.part];
-  return advice === undefined ? null : h('p', {}, advice.words, h(ToRun, { remedy: advice.remedy }));
+  return [
+    part.why === null ? null : h('p', { key: 'why', class: 'checked__why' }, part.why),
+    part.why !== null || advice === undefined ? null : h('p', { key: 'advice' }, advice.words, h(ToRun, { remedy: advice.remedy })),
+    part.part !== 'agent' || part.standing !== 'amiss' ? null : h('p', { key: 'stops' }, stoppedBy(part)),
+  ];
 };
 
 /** The parts by how they stand, in the order they are read. @type {readonly { standing: PartStanding, title: string }[]} */
@@ -114,7 +125,7 @@ function Found({ parts, again, close }) {
         'li',
         { key: nameOf(part) },
         h('span', { class: part.part === 'program' ? 'mono' : undefined }, nameOf(part)),
-        standing === 'amiss' ? h(Why, { part }) : null,
+        standing === 'amiss' || standing === 'absent' ? h(Why, { part }) : null,
       ))),
     )),
     h(

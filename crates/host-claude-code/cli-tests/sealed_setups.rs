@@ -32,7 +32,13 @@ fn with_the_command(lab: &Lab) {
 
 /// A machine that takes commands, listening at a terminal, and the code that this shows.
 fn taking_commands(lab: &Lab) -> (Listener, String) {
-    let mut listener = Listener::at_a_terminal(lab, &["--commands-from-browser"]);
+    taking_commands_with(lab, &[])
+}
+
+/// As [`taking_commands`], where `variables` are set as well.
+fn taking_commands_with(lab: &Lab, variables: &[(&str, &str)]) -> (Listener, String) {
+    let options = ["--commands-from-browser"];
+    let mut listener = Listener::at_a_terminal(lab, &options, variables);
     let shown = listener.says("with this code: ");
     let (_, code) = shown.split_once("with this code: ").unwrap();
     let code = code.to_owned();

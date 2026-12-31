@@ -70,7 +70,10 @@ export const TEXTS = Object.freeze({
   'yw is not signed in there.': 'Там не виконано вхід у yw.',
   'gh is not signed in there.': 'Там не виконано вхід у gh.',
   'It is not installed there.': 'Там цього не встановлено.',
-  'YW_OFF is set there and switches them off. Start {command} again without it.': 'Там задано YW_OFF, і це їх вимикає. Запустіть {command} знову без нього.',
+  'YW_OFF is set there, which switches them off for the agents you start yourself. Those of its runs keep them.': 'Там задано YW_OFF, тому для агентів, яких ви запускаєте самі, їх вимкнено. В агентів її прогонів вони працюють.',
+  'This stops only the runs that have a review and name no profile.': 'Це зупиняє лише прогони, які мають рев’ю і не називають профілю.',
+  'This stops only the runs that have a review and are started with the profile {profile}.': 'Це зупиняє лише прогони, які мають рев’ю і починаються з профілем {profile}.',
+  'This stops only the runs that are started with the profile {profile}.': 'Це зупиняє лише прогони, які починаються з профілем {profile}.',
 
   // Having a machine listen no more
   'Stop listening…': 'Припинити слухати…',
@@ -121,10 +124,10 @@ export const TEXTS = Object.freeze({
   'An admin makes it, on the page of the project or in a terminal.': 'Його створює адміністратор: на сторінці проєкту або в терміналі.',
   'When no admin can, whoever runs the server does:': 'Коли жоден адміністратор не може, це робить той, хто тримає сервер:',
   'Then:': 'Після цього:',
+  'Every other project that the lost computer was signed in to, on this server or another, has a token of its own. You do the same there.': 'Кожен інший проєкт, у який загублений комп’ютер було ввійдено, на цьому чи на іншому сервері, має свій токен. Там зробіть те саме.',
   'You sign in again with the new token, here and on each machine you still have.': 'Ви входите знову з новим токеном: тут і на кожній машині, яка у вас лишилася.',
   'You link your notification channels again.': 'Ви знову під’єднуєте свої канали сповіщень.',
   'What you asked of your machines and has not begun is forgotten.': 'Те, про що ви просили свої машини і що ще не почалося, забувається.',
-  'Every other project that the lost computer was signed in to, on this server or another, has a token of its own. You do the same there.': 'Кожен інший проєкт, у який загублений комп’ютер було ввійдено, на цьому чи на іншому сервері, має свій токен. Там зробіть те саме.',
   'The invitations you made that nobody used yet are withdrawn.': 'Ваші запрошення, якими ще ніхто не скористався, відкликаються.',
   'What stands on the lost computer stays there: code, settings and the sign-ins of other programs. Cut those off where they were made, GitHub first.': 'Те, що є на загубленому комп’ютері, там і лишається: код, налаштування та входи інших програм. Скасуйте ці входи там, де їх створено, насамперед на GitHub.',
 

@@ -7,11 +7,21 @@ use yw_domain::run::machine_check::{CheckedPart, MachineCheck, MachinePart, Part
 
 use super::{Report, checkout_at, report};
 
+/// How a part stands that no run can do without.
 const fn needed(is_fit: bool) -> PartStanding {
     if is_fit {
         PartStanding::Fit
     } else {
         PartStanding::Amiss
+    }
+}
+
+/// How a part stands that only the agents beside a run use.
+const fn beside_a_run(is_there: bool) -> PartStanding {
+    if is_there {
+        PartStanding::Fit
+    } else {
+        PartStanding::Absent
     }
 }
 
@@ -46,19 +56,15 @@ impl Report {
         let probes = self.hosts.iter().flat_map(|host| &host.installed);
         let installed = probes.map(|probe| {
             let what = probe.what.to_owned();
-            let standing = if probe.found {
-                PartStanding::Fit
-            } else {
-                PartStanding::Absent
-            };
-            CheckedPart::of(MachinePart::Installed { what }, standing)
+            CheckedPart::of(MachinePart::Installed { what }, beside_a_run(probe.found))
         });
         [
             CheckedPart {
                 why: unreadable,
                 ..CheckedPart::of(MachinePart::SignIn, needed(is_signed_in))
             },
-            CheckedPart::of(MachinePart::Hooks, needed(!self.switched_off)),
+            // The hooks of a run's agents work whatever this process was started with.
+            CheckedPart::of(MachinePart::Hooks, beside_a_run(!self.switched_off)),
         ]
         .into_iter()
         .chain(installed)

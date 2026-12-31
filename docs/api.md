@@ -2465,7 +2465,7 @@ above, or `{ "check": … }` with the `parts`:
 | `part` | Is about |
 |---|---|
 | `sign_in` | Whether yw is signed in to this server. |
-| `hooks` | Whether the hooks of yw do their work there, or `YW_OFF` switches them off. |
+| `hooks` | Whether the hooks of yw do their work for the agents beside a run, or `YW_OFF` switches them off there. Those of a run always do. |
 | `settings` | The file `run.toml`. When it cannot be used, no `agent`, `pool`, `checks` and `agents_at_work` are told. |
 | `program` | A program that every run needs, by its `name`. |
 | `forge_sign_in` | Whether `gh` is signed in. Left out when that is not known. |

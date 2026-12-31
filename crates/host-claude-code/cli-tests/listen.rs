@@ -152,12 +152,14 @@ impl Listener {
         listener
     }
 
-    /// Starts to listen as a person does who looks at its terminal, and waits until it does.
-    fn at_a_terminal(lab: &Lab, options: &[&str]) -> Self {
+    /// Starts to listen as a person does who looks at its terminal, where `variables` are set, and waits until
+    /// it does.
+    fn at_a_terminal(lab: &Lab, options: &[&str], variables: &[(&str, &str)]) -> Self {
         let terminal = openpty(None, None).unwrap();
         // A copy of its own is closed in every process that is started from here on.
         let shows = fs::File::from(terminal.master.try_clone().unwrap());
         let mut child = Self::process(lab, options);
+        child.envs(variables.iter().copied());
         let child = child.stdout(terminal.slave).spawn().unwrap();
         drop(terminal.master);
         let mut listener = Self::reading(child, shows);

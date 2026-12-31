@@ -3,6 +3,7 @@
 
 use std::time::{Duration, Instant};
 
+use tokio::sync::watch;
 use yw_domain::run::commands::{CommandsAnswer, CommandsClosed, CommandsWant};
 use yw_domain::run::machine_ask::{MachineAnswer, MachineAsk};
 use yw_domain::run::machine_check::MachineCheck;
@@ -13,6 +14,7 @@ use super::super::super::setup::{Setups, Told};
 use super::super::decide::Here;
 use super::super::equipment::Equipment;
 use super::super::sealed_asks::{Opened, SealedAsks};
+use super::super::within_grace;
 use super::Desk;
 use super::project_runs::ProjectRuns;
 use crate::commands::doctor::machine_check;
@@ -25,7 +27,8 @@ impl Desk {
     /// Tells how runs work here, has them work in another way from now on, names the files of the
     /// checkout, or says that it ends, which is left to the listener. There is no answer when nothing can
     /// be said now, and still there can be news of what was done. What is sealed is for `sealed_asks`,
-    /// which a listener has that takes commands.
+    /// which a listener has that takes commands. Once the listener is told to `stop`, no look at the machine
+    /// is waited for.
     pub async fn setup(
         &mut self,
         want: SetupWant,
@@ -33,6 +36,7 @@ impl Desk {
         sealed_asks: Option<&mut SealedAsks>,
         connection: &Connection,
         ctx: &Context,
+        stop: &watch::Receiver<bool>,
     ) -> Told<Option<SetupAnswer>> {
         let closed = SetupAnswer::Closed(SetupClosed::NoFile).into();
         let told = match want {
@@ -52,7 +56,7 @@ impl Desk {
                 None => Some(SetupAnswer::Closed(SetupClosed::Commands).into()),
                 Some(asks) => {
                     return self
-                        .sealed_answer(&sealed, asks, here, connection, ctx)
+                        .sealed_answer(&sealed, asks, here, connection, ctx, stop)
                         .await;
                 }
             },
@@ -78,6 +82,7 @@ impl Desk {
         here: &Here,
         connection: &Connection,
         ctx: &Context,
+        stop: &watch::Receiver<bool>,
     ) -> Told<Option<SetupAnswer>> {
         let (number, ask) = match asks.open(sealed, Instant::now()) {
             Opened::New(number, ask) => (number, ask),
@@ -104,7 +109,7 @@ impl Desk {
                 told.map(MachineAnswer::Tools)
             }
             Some(MachineAsk::Check) => {
-                let Some(found) = looked_over(ctx).await else {
+                let Some(found) = within_grace(stop, looked_over(ctx)).await.flatten() else {
                     return None.into();
                 };
                 MachineAnswer::Check(found).into()

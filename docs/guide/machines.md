@@ -53,8 +53,8 @@ Look here when runs do not start on a machine, or before the first one.
 4. Read **This stops its runs** first. Put each thing right on that computer, and press **Check again**.
 
 When nothing is left there, the page says **Nothing that was found stops a run there.** What stands under **Only a run
-shows this** cannot be known before a run. When the button is not there, see [A button of a machine is
-missing](trouble.md#a-button-of-a-machine-is-missing).
+shows this** cannot be known before a run. **Not there, and a run can do without it** needs nothing from you. When the
+button is not there, see [A button of a machine is missing](trouble.md#a-button-of-a-machine-is-missing).
 
 ## Stop a machine listening
 
