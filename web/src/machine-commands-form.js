@@ -114,19 +114,13 @@ export const asksNothing = (form) => changed(form).length === 0;
 /** Something that cannot be so: the place, the part it is in, and the rule it breaks. @typedef {{ place: string, part: Part, fault: Fault }} Stop */
 
 /**
- * The first rule that the rows of a part break.
+ * The first rule that the words of a row break, by themselves or beside the rows above it.
  * @param {Part} part
  * @param {readonly TypedRow[]} rows
  * @returns {Stop | null}
  */
-function stopIn(part, rows) {
-  const { most, bytes, unfit } = BOUNDS[part];
-  if (rows.length > most) {
-    return { place: part, part, fault: 'many' };
-  }
-  if (part === 'checks' && rows.length === 0) {
-    return { place: part, part, fault: 'none_left' };
-  }
+export function stopInRows(part, rows) {
+  const { bytes, unfit } = BOUNDS[part];
   const told = rows.flatMap((row, at) => {
     const before = rows.slice(0, at);
     const name = row.name === null ? null : faultOf(row.name, [...row.name].length > NAME_CHARS, /\p{Cc}/u);
@@ -141,6 +135,22 @@ function stopIn(part, rows) {
   });
   const first = told.find(({ fault }) => fault !== null);
   return first === undefined || first.fault === null ? null : { ...first, fault: first.fault };
+}
+
+/**
+ * The first rule that the rows of a part break.
+ * @param {Part} part
+ * @param {readonly TypedRow[]} rows
+ * @returns {Stop | null}
+ */
+function stopIn(part, rows) {
+  if (rows.length > BOUNDS[part].most) {
+    return { place: part, part, fault: 'many' };
+  }
+  if (part === 'checks' && rows.length === 0) {
+    return { place: part, part, fault: 'none_left' };
+  }
+  return stopInRows(part, rows);
 }
 
 /** The first thing beyond the bounds of the form in the parts that change. @param {CommandsForm} form @returns {Stop | null} */

@@ -19,7 +19,7 @@ const OBSTACLES = obstaclesOf({ what: tr('commands'), file: '.git/yw/run.toml', 
  * commands is at work now, so what becomes of it is said for both cases.
  * @type {Readonly<Record<import('./machine-commands.js').RunInTheWay['why'], import('./machine-sealed-view.js').WhyInTheWay>>}
  */
-const IN_THE_WAY = Object.freeze({
+export const IN_THE_WAY = Object.freeze({
   compares: {
     which: tr('These runs compare the commands with those they began with:'),
     becomes: tr('A run at work that comes to publish with these commands in the file ends without a pull request: its work stays on its branch, and putting the commands back does not revive it. A run that was interrupted or waits for a person goes on once the commands are again what it began with.'),

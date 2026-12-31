@@ -20,6 +20,15 @@ import { tr } from './translate.js';
 
 const OBSTACLES = Object.freeze({ ...unheardWhile(LISTEN), ...WITHOUT_FILE });
 
+/** What is said of a checkout without the file where nothing here makes one. @type {import('./machine-form-view.js').Obstacle} */
+const NO_FILE = Object.freeze({
+  words: tr('This checkout has no .git/yw/run.toml, so no run can start in it.'),
+  remedy: { words: tr('To make one from what the project says, run in it:'), command: 'yw init' },
+});
+
+/** Why there is no form. @param {keyof typeof OBSTACLES} why @param {boolean} isSealed whether the page has the forms of that machine which its code opens */
+const obstacleOf = (why, isSealed) => (why === 'no_file' && !isSealed ? NO_FILE : OBSTACLES[why]);
+
 /** Which runs are in the way of a change, and what a person does about them. @type {Readonly<Record<import('./machine-setup.js').InTheWay, { words: string, advice: string }>>} */
 const IN_THE_WAY = Object.freeze({
   described: {
@@ -32,13 +41,13 @@ const IN_THE_WAY = Object.freeze({
   },
 });
 
-/** Why the form was not saved. @param {{ unsaved: Unsaved, isShown: boolean }} props */
-const Why = ({ unsaved, isShown }) => {
+/** Why the form was not saved. @param {{ unsaved: Unsaved, isShown: boolean, isSealed: boolean }} props */
+const Why = ({ unsaved, isShown, isSealed }) => {
   if (unsaved.is === 'runs_at_work') {
     const { words, advice } = IN_THE_WAY[unsaved.why];
     return h(Refusal, { why: tr('Not saved. {words}: {runs}. {advice}', { words, runs: unsaved.runs.join(', '), advice }) });
   }
-  const obstacle = unsaved.is === 'unknown' || unsaved.is === 'unheard' || unsaved.is === 'closed' ? OBSTACLES[unsaved.why] : null;
+  const obstacle = unsaved.is === 'unknown' || unsaved.is === 'unheard' || unsaved.is === 'closed' ? obstacleOf(unsaved.why, isSealed) : null;
   return h(NotSaved, { unsaved, isShown, obstacle, command: LISTEN });
 };
 
@@ -52,7 +61,7 @@ export function MachineSetup({ id, listener, card, desk, hasTools }) {
   if (card.kind !== 'form') {
     return h(NoForm, {
       kind: card.kind,
-      obstacle: card.kind === 'reading' ? null : OBSTACLES[card.why],
+      obstacle: card.kind === 'reading' ? null : obstacleOf(card.why, hasTools),
       waits: tr('Asking the machine how its runs work…'),
       again: () => desk.again(listener),
       close,
@@ -75,7 +84,7 @@ export function MachineSetup({ id, listener, card, desk, hasTools }) {
     card,
     refused,
     isNewToOlder: isNewToOlder(form),
-    why: unsaved === null ? null : h(Why, { unsaved, isShown: refused !== null && placesOf(form.typed).includes(refused.place) }),
+    why: unsaved === null ? null : h(Why, { unsaved, isSealed: hasTools, isShown: refused !== null && placesOf(form.typed).includes(refused.place) }),
     save: () => desk.save(listener),
     close,
     children: [h(Agents, { filling }), h(Steps, { filling }), h(PullRequests, { filling }), h(Branches, { filling })],

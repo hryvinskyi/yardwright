@@ -2,8 +2,8 @@
 /**
  * A machine that takes commands from its member's browser while a case runs: it opens what was sealed with
  * the code its terminal shows, and seals what it answers. A case says what its files hold, of the commands, of
- * the pool of worktrees and of what its agents are given, what comes of a change, and what it finds when it
- * looks itself over.
+ * the pool of worktrees and of what its agents are given, what its project proposes, what comes of a change,
+ * and what it finds when it looks itself over.
  */
 
 import { sealing } from '../src/machine-seal.js';
@@ -70,6 +70,43 @@ export const toolsStand = (over = {}) => ({
   ...over,
 });
 
+/** A command of the project, as the machine found it. @param {string} row @param {string} command @param {Record<string, unknown>} [over] @returns {Record<string, unknown>} */
+export const proposed = (row, command, over = {}) => ({
+  id: `check:.:npm:${row}`,
+  root: '',
+  kind: 'npm',
+  name: row,
+  commands: [{ text: command, program: 'npm', is_here: true }],
+  runs: [],
+  said_by: [{ file: 'package.json', line: 7 }],
+  certainty: 'named',
+  in_workflow: false,
+  part: 'checks',
+  row,
+  stands: 'new',
+  is_marked: true,
+  ...over,
+});
+
+/** The project of a checkout without run settings, as the machine found it. @param {Record<string, unknown>} [over] @returns {Record<string, unknown>} */
+export const projectStands = (over = {}) => ({
+  folder: '/home/alice/widgets',
+  files: 42,
+  has_settings: false,
+  components: [{ root: '', kind: 'npm', name: 'widgets', file: 'package.json', packages: 0, is_known: true }],
+  proposals: [proposed('test', 'npm test'), proposed('lint', 'npm run lint')],
+  without_room: 0,
+  not_named: [],
+  questions: [],
+  uncovered: [],
+  not_read: { files: [], commands: {}, unfit_commands: 0, packages: 0, components: 0, proposals: 0, unnamed_files: 0, repositories: [] },
+  base: 'origin/main',
+  not_told: 0,
+  digest: '1'.repeat(64),
+  made: [],
+  ...over,
+});
+
 /** A row as the page asks for it, and the row of the file it is made of: a named command, or one text. @typedef {{ was: number | null } & ({ name: string, command: string } | { text: string })} AskedRow */
 
 /** What was asked about the commands, by its number at the server. @typedef {{ id: number, about: string, want: string, key?: string, gives_up?: string, seen?: string, wanted?: Readonly<Record<string, readonly AskedRow[]>>, despite?: string[] }} CommandsAsk */
@@ -86,6 +123,8 @@ export const toolsStand = (over = {}) => ({
 /** What a pool is to say. @typedef {Readonly<Record<string, string | number | null>>} WantedPool */
 
 /** What agents are to be given. @typedef {{ servers: readonly object[] | null, agents: readonly object[] }} WantedTools */
+
+/** What becomes of the project's proposals, and the checks added to them. @typedef {{ proposals: Readonly<Record<string, string | { set: string }>>, checks: readonly { name: string, command: string }[] }} WantedProject */
 
 /** Plays what was asked. @template W @param {Played<W>} played @param {ChangeAsk<W>} ask */
 function answerOf(played, ask) {
@@ -105,6 +144,7 @@ function answerOf(played, ask) {
  * @property {CommandsAsk[]} asked the changes, in order, each as often as the machine was told of it
  * @property {Played<WantedPool>} pool
  * @property {Played<WantedTools>} tools
+ * @property {Played<WantedProject>} project
  * @property {readonly Record<string, unknown>[]} parts what it finds when it looks itself over
  * @property {() => Promise<void>} stop
  */
@@ -127,6 +167,7 @@ export async function takesCommands(baseUrl, token) {
     asked: [],
     pool: { read: { stands: poolStands() }, change: () => machine.pool.read, asked: [] },
     tools: { read: { stands: toolsStand() }, change: () => machine.tools.read, asked: [] },
+    project: { read: { stands: projectStands() }, change: () => machine.project.read, asked: [] },
     parts: [],
     stop: async () => stop(),
   };
@@ -158,6 +199,10 @@ export async function takesCommands(baseUrl, token) {
       }
       if (about === 'tools') {
         await tell({ tools: answerOf(machine.tools, JSON.parse(text)) });
+        continue;
+      }
+      if (about === 'project') {
+        await tell({ project: answerOf(machine.project, JSON.parse(text)) });
         continue;
       }
       if (about === 'check') {

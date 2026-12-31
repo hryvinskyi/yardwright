@@ -41,7 +41,7 @@ export const tooOldFor = (command) => ({
 
 /** Why no run can start in a checkout, so that nothing of its file is changed here either. @type {Readonly<Record<'no_file' | 'unusable', Obstacle>>} */
 export const WITHOUT_FILE = Object.freeze({
-  no_file: { words: tr('This checkout has no .git/yw/run.toml, so no run can start in it. Write one on the machine first.'), remedy: null },
+  no_file: { words: tr('This checkout has no .git/yw/run.toml, so no run can start in it. “Look at the project…” makes one.'), remedy: null },
   unusable: {
     words: tr('What .git/yw/run.toml says there cannot be used, so it is put right on the machine first.'),
     remedy: { words: tr('This says what is wrong with it:'), command: 'yw run preflight' },

@@ -21,6 +21,7 @@ import { commandsDesk } from './machine-commands-desk.js';
 import { endDesk } from './machine-end-desk.js';
 import { machinePlaces } from './machine-places.js';
 import { poolDesk } from './machine-pool-desk.js';
+import { projectDesk } from './machine-project-desk.js';
 import { sealing } from './machine-seal.js';
 import { setupDesk } from './machine-setup-desk.js';
 import { toolsDesk } from './machine-tools-desk.js';
@@ -107,13 +108,14 @@ export function mountSettings(root, app, { window, subscribe, connection, door, 
   const commands = commandsDesk(ofSealed);
   const pools = poolDesk({ ...ofSealed, hidden: () => document.hidden });
   const tools = toolsDesk(ofSealed);
+  const projects = projectDesk(ofSealed);
   const checks = checkDesk(ofSealed);
   const ends = endDesk({ gateway, known: machines.state, look: readMachines, newer: machines.newer, timer: PAGE_TIMER, onChange: () => draw(), onSignedOut });
   const firstSteps = firstStepsCard(window);
   const kept = browserKept(window, { look, language, alerts });
   const places = machinePlaces(window);
   const ofReport = { release: releases.release, browser: window.navigator.userAgent, support: root.dataset.support };
-  const ports = { look, language, firstSteps, sends, editors, places, alerts, kept, mail, texts, labels, setups, commands, pools, tools, checks, ends, releases, showHelp };
+  const ports = { look, language, firstSteps, sends, editors, places, alerts, kept, mail, texts, labels, setups, commands, pools, tools, projects, checks, ends, releases, showHelp };
   /** An answer can come after the teardown: it draws nothing then. */
   const draw = () => {
     if (stands) {
@@ -188,6 +190,7 @@ export function mountSettings(root, app, { window, subscribe, connection, door, 
     commands.stop();
     pools.stop();
     tools.stop();
+    projects.stop();
     checks.stop();
     ends.stop();
     render(null, root);

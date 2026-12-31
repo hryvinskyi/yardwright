@@ -92,7 +92,7 @@ const standing = (value, path) => {
 };
 
 /** @type {import('./shape.js').Parse<Place>} */
-const place = (value, path) => {
+export const place = (value, path) => {
   const raw = record(value, path);
   return {
     part: oneOf(PARTS)(raw.part, `${path}.part`),
@@ -102,12 +102,12 @@ const place = (value, path) => {
 };
 
 /** @type {import('./shape.js').Parse<Fault>} */
-const fault = (value, path) => (typeof value === 'string'
+export const fault = (value, path) => (typeof value === 'string'
   ? oneOf(FAULTS)(value, path)
   : oneWay({ path: (rest, at) => /** @type {const} */ (`path_${oneOf(PATH_FAULTS)(rest, at)}`) })(value, path));
 
 /** @type {import('./shape.js').Parse<RunInTheWay>} */
-const inTheWay = (value, path) => {
+export const inTheWay = (value, path) => {
   const raw = record(value, path);
   return {
     run: text(raw.run, `${path}.run`),

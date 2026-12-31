@@ -49,12 +49,12 @@ export const untouched = (rows) => rows.map((words, was) => ({ ...words, key: `r
  * Where each row of a file is in what it says now; `null` for one that is there no more. No two are the
  * same row.
  * @template W
- * @param {Likeness<W>} likeness
+ * @param {Pick<Likeness<W>, 'knownBy'>} likeness
  * @param {readonly W[]} before
  * @param {readonly W[]} now
  * @returns {readonly (number | null)[]}
  */
-function whereNow({ knownBy }, before, now) {
+export function whereNow({ knownBy }, before, now) {
   /** @type {Map<number, number>} */
   const found = new Map();
   for (const isKnown of knownBy) {

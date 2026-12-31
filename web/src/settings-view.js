@@ -46,6 +46,7 @@ import { tr, trOf } from './translate.js';
  * @property {import('./machine-commands-desk.js').CommandsDesk} commands
  * @property {import('./machine-pool-desk.js').PoolDesk} pools
  * @property {import('./machine-tools-desk.js').ToolsDesk} tools
+ * @property {import('./machine-project-desk.js').ProjectDesk} projects
  * @property {import('./machine-check-desk.js').CheckDesk} checks
  * @property {import('./machine-end-desk.js').EndDesk} ends
  * @property {Pick<import('./release-news.js').ReleaseNews, 'release' | 'isNew'>} releases

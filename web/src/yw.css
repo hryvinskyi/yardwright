@@ -1373,6 +1373,19 @@ button.ln:focus-visible { outline-offset: -2px; }
 .setup__words { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
 .setup__words .textarea { field-sizing: content; min-height: 34px; background: var(--surface); resize: none; overflow-wrap: anywhere; }
 .setup__moves { display: flex; gap: 4px; }
+.offered { display: grid; gap: 14px; list-style: none; }
+.offered__one { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; min-width: 0; }
+.offered__one > .check { justify-self: start; align-items: flex-start; min-width: 0; overflow-wrap: anywhere; }
+.offered__one b, .offered__lines b { font-weight: 600; }
+.offered__inside { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; padding-left: 24px; }
+/* As high as the field that takes its place, so that a tick moves nothing. */
+.offered__command { padding: 8px 11px; line-height: 1.5; color: var(--text-2); white-space: pre-wrap; overflow-wrap: anywhere; }
+.offered__says { display: grid; gap: 2px; font-size: 12px; color: var(--text-2); overflow-wrap: anywhere; }
+.offered__any { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.offered__any .btn { height: auto; min-height: 24px; max-width: 100%; white-space: pre-wrap; overflow-wrap: anywhere; text-align: left; }
+.offered__any .btn[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
+.offered__lines { display: grid; gap: 6px; font-size: 13px; list-style: none; overflow-wrap: anywhere; }
+.offered__lines .mono { white-space: pre-wrap; }
 .setup__pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 6px 8px; min-width: 0; }
 .setup__pair :is(.input, .textarea):read-only { color: var(--text-2); background: transparent; }
 .setup__servers { display: grid; gap: 28px; margin-bottom: 10px; list-style: none; }
