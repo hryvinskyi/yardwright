@@ -1,23 +1,23 @@
 //! A commit that one clone publishes and another one restores under its local files.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use yw_code_engine::{Engine, Likely, Limits, Question};
 use yw_code_graph::ports::Program;
 use yw_code_graph::{Distrust, Order, PublishedState, RestoreError, View};
 use yw_code_model::adapter::{FetchedFile, Operation};
-use yw_code_model::answer::{Answer, Exploration, Found};
+use yw_code_model::answer::{Answer, Exploration, Found, Link};
 use yw_code_model::digest::Digest;
 use yw_code_model::evidence::Confidence;
 use yw_code_model::gaps::{Gap, GapReason};
-use yw_code_model::names::RepositoryId;
+use yw_code_model::names::{Language, RepositoryId};
 use yw_code_model::publication::{Manifest, Pack, PackKind, PackRows, Target};
 use yw_code_model::snapshot::{Layer, Revision, Shelf, Version};
 use yw_code_store::{Purpose, Store, ViewKey, ViewName};
 
 use crate::builds::{Build, DEFINITION, UTF8, document, occurrence};
-use crate::hosts::{Forever, Play, hosted, program, read};
+use crate::hosts::{Forever, Play, at, faults, hosted, named, program, read, verified};
 use crate::support::{Checkout, gaps, label, path};
 
 const MAIL: &str = "pub struct Mail;\nimpl Mail { pub fn send(&self) {} }\n";
@@ -137,6 +137,25 @@ fn post() -> Checkout {
     ])
 }
 
+/// A checkout and its first commit as it was published: with the word of a build on where the call of
+/// `src/run.rs` leads, and with a call in `src/late.rs` that the build does not know.
+fn published_by_a_build() -> (Checkout, Sent) {
+    let publisher = post();
+    publisher.write("src/late.rs", "pub fn late() { other!().send(); }\n");
+    let first = publisher.commit();
+    let mail = "tool cargo post 0.1.0 mail/Mail#send().";
+    let defined = occurrence(MAIL, "send", 0, UTF8, mail, DEFINITION);
+    let called = occurrence(RUN, "send", 0, UTF8, mail, 0);
+    let documents = [
+        document("src/mail.rs", UTF8, vec![defined]),
+        document("src/run.rs", UTF8, vec![called]),
+    ];
+    let build = Build::new(&publisher, "debug", &first, &documents);
+    build.import(&publisher).unwrap();
+    let sent = Sent::of(&publisher, &first);
+    (publisher, sent)
+}
+
 #[test]
 fn local_files_take_the_facts_of_a_restored_snapshot_and_a_commit_never_does() {
     let publisher = post();
@@ -209,6 +228,70 @@ fn the_word_of_a_build_in_a_restored_snapshot_counts_for_the_files_it_saw() {
     assert!(status.current, "{status:?}");
     reader.write("src/run.rs", "pub fn odd() { more!().send(); }\n");
     assert!(!callers().contains(&Confidence::Proven));
+}
+
+#[test]
+fn the_word_of_a_build_that_goes_with_its_restored_snapshot_during_a_question_is_a_gap() {
+    let (publisher, spoken_of) = published_by_a_build();
+    publisher.write("notes.md", "Nothing of the code.\n");
+    let next = Sent::of(&publisher, &publisher.commit());
+
+    let reader = Arc::new(clone_of(&publisher));
+    spoken_of.restored_in(&reader).unwrap();
+    // The body of a function that states its result, on which nothing outside it rests.
+    reader.write(
+        "src/late.rs",
+        "pub fn late() { let _ = 1; other!().send(); }\n",
+    );
+    let before = reader.explore("Mail::send").result.links;
+    let is_proven = |link: &Link| link.confidence() == Confidence::Proven;
+    let mut callers = before.iter().filter(|link| is_proven(link));
+    assert!(callers.any(|link| label(link.from()) == "src/run.rs#odd"));
+
+    // While the program names a use that no build knows, another process restores the next snapshot.
+    let others = Arc::clone(&reader);
+    let play = Play {
+        locates: Arc::new(move |_, _| {
+            next.restored_in(&others).unwrap();
+            Ok(at(vec![named(&others.root, "src/late.rs", "send", 0)]))
+        }),
+        ..Play::default()
+    };
+    let server = Program {
+        languages: BTreeSet::from([Language::rust()]),
+        ..program("server", &[Operation::References])
+    };
+    let (graph, _) = hosted(&reader, &[server], &play);
+    let told = faults(&verified(&graph, &View::Working, "Mail::send"));
+    let is_told = |(_, detail): &(_, String)| detail.contains("another process gave up");
+    assert!(told.iter().any(is_told), "{told:?}");
+}
+
+#[test]
+fn what_a_program_says_of_a_commit_leaves_the_word_of_a_restored_build_as_it_was() {
+    let (publisher, spoken_of) = published_by_a_build();
+    publisher.write("notes.md", "Nothing of the code.\n");
+    publisher.commit();
+
+    // Nothing is changed in the clone, whose commit is a later one than that of the snapshot.
+    let reader = clone_of(&publisher);
+    spoken_of.restored_in(&reader).unwrap();
+    let root = reader.root.clone();
+    let play = Play {
+        locates: Arc::new(move |_, _| Ok(at(vec![named(&root, "src/late.rs", "send", 0)]))),
+        ..Play::default()
+    };
+    let server = Program {
+        languages: BTreeSet::from([Language::rust()]),
+        ..program("server", &[Operation::References])
+    };
+    let (graph, _) = hosted(&reader, &[server], &play);
+    let answer = verified(&graph, &View::Working, "Mail::send");
+    let links = answer.result.links.iter();
+    let proven = links.filter(|link| link.confidence() == Confidence::Proven);
+    let callers: BTreeSet<&str> = proven.map(|link| label(link.from())).collect();
+    let both = BTreeSet::from(["src/late.rs#late", "src/run.rs#odd"]);
+    assert_eq!(callers, both);
 }
 
 #[test]

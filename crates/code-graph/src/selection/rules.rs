@@ -37,9 +37,24 @@ const OF_SECRETS: [&str; 12] = [
     "pem", "key", "p8", "p12", "pfx", "jks", "keystore", "kdbx", "ppk", "env", "tfvars", "tfstate",
 ];
 
-/// The beginnings of such names that source code has too, as `id_map.rs`. They count for settings, for data
-/// and for a name without an ending.
-const OF_SECRETS_OR_CODE: [&str; 3] = ["id_", "credentials", "secret"];
+/// The beginnings of such names that code has too, as `id_map.rs`. They count for settings, for data and
+/// for a name without an ending.
+const OF_SECRETS_OR_CODE: [&str; 4] = ["id_", "credentials", "secret", "auth.json"];
+
+/// The endings that say only that a file is a copy of another one, or is filled in to become one. What
+/// it holds is said by the name in front of them.
+const OF_COPIES: [&str; 15] = [
+    "bak", "backup", "old", "orig", "save", "copy", "dist", "example", "sample", "template",
+    "tmpl", "tpl", "j2", "jinja", "erb",
+];
+
+/// The endings of pages, templates of pages, styles and schemas. Such a file is named after what it shows
+/// or describes, as a program is after what it does.
+const OF_PAGES: [&str; 27] = [
+    "asp", "aspx", "cshtml", "css", "ejs", "gql", "graphql", "graphqls", "haml", "hbs", "heex",
+    "htm", "html", "jsp", "less", "liquid", "mustache", "prisma", "proto", "pug", "razor", "sass",
+    "scss", "slim", "styl", "thrift", "twig",
+];
 
 /// The names of documents that have no ending, or one that says whose they are.
 const DOCUMENTS: [&str; 8] = [
@@ -104,18 +119,33 @@ fn is_apart(part: &str) -> bool {
     part.starts_with('.') || NOT_WRITTEN_HERE.contains(&part)
 }
 
-/// Whether keys or passwords are kept under this name. A copy or a template of such a file has another
-/// ending behind its own, and holds what the file holds. A program is named after what it does.
+/// Whether keys or passwords are kept under this name. A copy or a template of a file holds what the file
+/// holds, so that it is judged by the name of the file.
 fn is_secret(name: &str, is_source: bool) -> bool {
     let name = name.to_ascii_lowercase();
-    let begins = |beginning: &&str| name.starts_with(*beginning);
+    let name = without_copies(&name);
     let is_of_secrets = |ending: &str| OF_SECRETS.contains(&ending);
     let endings = name.split_once('.').map_or("", |(_, endings)| endings);
     let mut endings = endings.rsplit('.');
-    endings.next().is_some_and(is_of_secrets)
-        || [".env", "auth.json"].iter().any(begins)
-        || !(is_source || is_program(&name))
-            && (endings.any(is_of_secrets) || OF_SECRETS_OR_CODE.iter().any(begins))
+    let ending = endings.next().unwrap_or_default();
+    if is_of_secrets(ending) || name.starts_with(".env") {
+        return true;
+    }
+    let is_code = is_source || is_program(name) || OF_PAGES.contains(&ending);
+    let mut beginnings = OF_SECRETS_OR_CODE.iter();
+    !is_code && (endings.any(is_of_secrets) || beginnings.any(|one| name.starts_with(one)))
+}
+
+/// A name without the endings that only say how its file came to be.
+fn without_copies(name: &str) -> &str {
+    let mut own = name;
+    while let Some((stem, ending)) = own.rsplit_once('.')
+        && !stem.is_empty()
+        && OF_COPIES.contains(&ending)
+    {
+        own = stem;
+    }
+    own
 }
 
 /// Whether a file that nothing reads is known to hold no code, so that not even its names are told.

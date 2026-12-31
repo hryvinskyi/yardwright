@@ -163,6 +163,11 @@ fn a_program_that_gives_out_is_named_and_its_files_are_read_without_it() {
         (AdapterFault::missing("gone"), GapReason::AdapterMissing),
         (AdapterFault::broken("gone"), GapReason::AdapterFailed),
         (AdapterFault::silent("gone"), GapReason::AdapterSilent),
+        // Nobody knows what is in the words of a program, and the graph is published.
+        (
+            AdapterFault::broken("gone").having_said("at \"a word of the file\""),
+            GapReason::AdapterFailed,
+        ),
     ] {
         let checkout = Checkout::of(&[("one.php", SEND), ("client.php", CLIENT)]);
         let play = Play {
@@ -846,6 +851,99 @@ fn what_programs_said_of_one_state_is_a_gap_when_others_gave_it_up_before_the_an
         panic!("{told:?}");
     };
     assert!(detail.contains("another process gave up"), "{detail}");
+}
+
+#[test]
+fn what_a_build_said_of_the_commit_under_local_files_is_a_gap_once_others_gave_it_up() {
+    let checkout = undecided();
+    // The build does not know this file, so that its call is what the program is asked about.
+    checkout.write("user.php", "<?php\nfunction ask(): void { send(); }\n");
+    let revision = checkout.commit();
+    let site = |path: &str, text: &str, symbol: &str, roles| {
+        let send = occurrence(text, "send", 0, UTF8, symbol, roles);
+        document(path, UTF8, vec![send])
+    };
+    let documents = [
+        site("one.php", SEND, "a/one", DEFINITION),
+        site("two.php", SEND, "a/two", DEFINITION),
+        site("client.php", CLIENT, "a/one", 0),
+    ];
+    let build = Build::new(&checkout, "debug", &revision, &documents);
+    build.import(&checkout).unwrap();
+    // The body of a function that states its result, on which nothing outside it rests.
+    checkout.write(
+        "user.php",
+        "<?php\nfunction ask(): void { $a = 1; send(); }\n",
+    );
+
+    let programs = [program("server", &[Operation::Definition])];
+    let (others, _) = hosted(&checkout, &programs, &Play::default());
+    let right = leads_to_one(&checkout).locates;
+    let play = Play {
+        locates: Arc::new(move |operation, asked| {
+            others.prune(&View::Working).unwrap();
+            right(operation, asked)
+        }),
+        ..Play::default()
+    };
+    let (graph, _) = hosted(&checkout, &programs, &play);
+    let before = graph.explore(&View::Working, "one.php#send", &Asking::default());
+    let mut sure = words(&before.unwrap());
+    sure.retain(|(confidence, _)| *confidence == Confidence::Proven);
+    assert_eq!(sure, proven_by(&["code", "build debug"]));
+
+    let told = faults(&verified(&graph, &View::Working, "one.php#send"));
+    let is_told = |(_, detail): &(_, String)| detail.contains("another process gave up");
+    assert!(told.iter().any(is_told), "{told:?}");
+}
+
+#[test]
+fn a_file_too_large_to_be_read_that_is_written_while_programs_are_asked_costs_no_answer() {
+    let large = |letter: &str| format!("<?php\n//{}\n", letter.repeat(2 * 1024 * 1024));
+    let mut ended = Vec::new();
+    // The state before the change is the commit under the local files, or an earlier one.
+    for is_earlier in [false, true] {
+        let checkout = undecided();
+        checkout.write("large.php", &large("a"));
+        let before = checkout.commit();
+        if is_earlier {
+            checkout.write("later.php", "<?php\n");
+            checkout.commit();
+        }
+        checkout.write("one.php", "<?php\nfunction send() { return 1; }\n");
+        let (root, written) = (checkout.root.clone(), large("b"));
+        let play = Play {
+            locates: Arc::new(move |_, _| {
+                fs::write(root.join("large.php"), &written).unwrap();
+                Ok(at(vec![StatedLocation {
+                    path: "one.php".to_owned(),
+                    digest: Some(Digest::of(SEND.as_bytes())),
+                    at: StatedPlace::Bytes {
+                        span: Span { start: 15, end: 19 },
+                    },
+                }]))
+            }),
+            ..Play::default()
+        };
+        let asks = program("server", &[Operation::Definition]);
+        let (graph, _) = hosted(&checkout, &[asks], &play);
+        let asking = Asking {
+            verify: Some(&Forever),
+            ..Asking::default()
+        };
+        match graph.impact(&before, &View::Working, &asking) {
+            Ok(answer) => {
+                assert_eq!(changes(&answer).len(), 1);
+                let told = faults(&answer);
+                let is_told = |(_, detail): &(_, String)| {
+                    detail.contains("changed while programs were asked")
+                };
+                assert!(told.iter().any(is_told), "{told:?}");
+            }
+            Err(error) => ended.push(format!("from an earlier commit {is_earlier}: {error:?}")),
+        }
+    }
+    assert_eq!(ended, [""; 0]);
 }
 
 #[test]

@@ -107,7 +107,7 @@ pub(super) fn allow(
     ask(&looked_at, input, say)?;
 
     let hello = host::greet(&wanted, before, &program, digest, kind, place)
-        .map_err(|fault| unfit(&fault.detail))?;
+        .map_err(|fault| unfit(&fault.in_full()))?;
     let marks = marks(&wanted, before, program, digest, kind, hello)?;
     let text = match fs::read_to_string(place.file) {
         Ok(text) => text,

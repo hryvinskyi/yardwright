@@ -232,11 +232,12 @@ impl Process {
         let said = said.trim();
         let skipped = said.chars().count().saturating_sub(MOST_TOLD);
         let said: String = said.chars().skip(skipped).collect();
-        AdapterFault::broken(if said.is_empty() {
-            what.to_owned()
+        let fault = AdapterFault::broken(what);
+        if said.is_empty() {
+            fault
         } else {
-            format!("{what}, and wrote: {said}")
-        })
+            fault.having_said(said)
+        }
     }
 
     /// Asks the program to end by itself, where it still answers.

@@ -49,16 +49,22 @@ fn a_file_is_left_out_for_the_first_rule_that_its_path_breaks() {
         ("mail.keystore", false, SECRET),
         ("mail.kdbx", false, SECRET),
         ("mail.ppk", false, SECRET),
-        // A template or a copy of such a file holds what the file holds.
+        // A copy of such a file, or one that is filled in, holds what the file holds.
         ("config/secrets.yml.erb", false, SECRET),
         ("credentials.yml.j2", false, SECRET),
         ("id_rsa.pub.bak", false, SECRET),
         ("server.pem.bak", false, SECRET),
         ("auth.json.bak", false, SECRET),
-        // A page or a schema is no program that could be named after what it does.
-        ("credentials.html", false, SECRET),
-        ("secrets.graphql", false, SECRET),
+        // Of a copy it counts what it is a copy of, also when it is a copy of a template.
+        ("java/SecretStore.java.tmpl.bak", false, None),
+        // A page, a template of pages, a style and a schema are named after what they show or describe.
+        ("credentials.html", false, None),
+        ("templates/id_card.html.twig", false, None),
+        ("web/secret-box.scss", false, None),
+        ("api/credentials.proto", false, None),
+        ("secrets.graphql", false, None),
         // Source code has these names too.
+        ("src/pages/auth.json.ts", true, None),
         ("src/secrets.rs", true, None),
         ("src/id_map.rs", true, None),
         ("src/credentials.php", true, None),

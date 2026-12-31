@@ -8,7 +8,7 @@ use yw_code_model::names::RelativePath;
 use yw_code_model::reader::CoverageLevel;
 use yw_code_store::{CoveredAt, Reader};
 
-use crate::error::Result;
+use crate::error::{Error, Result};
 use crate::graph::Graph;
 use crate::selection::Limit;
 use crate::source::Files;
@@ -29,35 +29,63 @@ pub(crate) fn commit_under(view: &Fixed, files: &Files<'_>) -> Option<Fixed> {
     }
 }
 
+/// What was said of a commit, without what differs in the local files that lie on it.
+struct Ground {
+    commit: Fixed,
+    reader: Reader,
+    is_restored: bool,
+}
+
 impl Graph {
     /// What the files of a view lie on; none for a commit itself, and none when neither a build nor a
-    /// report spoke of it. What this machine was told of the commit under them comes before what a team
-    /// published of an earlier one.
+    /// report nor a program spoke of it.
     pub(crate) fn base_of(&self, view: &Fixed, files: &Files<'_>) -> Result<Option<Base>> {
+        let Some(ground) = self.spoken_ground(view, files)? else {
+            return Ok(None);
+        };
+        Ok(Some(Base {
+            reader: ground.reader,
+            unheld: unheld(&self.files(&ground.commit)?, files)?,
+            is_restored: ground.is_restored,
+        }))
+    }
+
+    /// Whether what a team published is what counts for these local files.
+    pub(crate) fn is_on_restored(&self, view: &Fixed, files: &Files<'_>) -> Result<bool> {
+        let ground = self.spoken_ground(view, files)?;
+        Ok(ground.is_some_and(|ground| ground.is_restored))
+    }
+
+    /// What a build or a report told this machine of the commit under local files comes before what a
+    /// team published of an earlier one. A program speaks of the few places that it was asked about, so
+    /// that its word alone does not stand before a published build.
+    fn spoken_ground(&self, view: &Fixed, files: &Files<'_>) -> Result<Option<Ground>> {
         let Some(commit) = commit_under(view, files) else {
             return Ok(None);
         };
-        if let Some(reader) = self.kept_reader(&commit)?
-            && reader.is_spoken_of().map_err(EngineError::from)?
-        {
-            return Ok(Some(Base {
-                reader,
-                unheld: unheld(&self.files(&commit)?, files)?,
-                is_restored: false,
-            }));
-        }
-        let Some((published, reader)) = self.ground_of(view)? else {
-            return Ok(None);
-        };
-        if !reader.is_spoken_of().map_err(EngineError::from)? {
-            return Ok(None);
-        }
-        let commit = Fixed::Revision(published.version.revision);
-        Ok(Some(Base {
+        let own = self.kept_reader(&commit)?.map(|reader| Ground {
+            commit,
             reader,
-            unheld: unheld(&self.files(&commit)?, files)?,
+            is_restored: false,
+        });
+        let is_built = match &own {
+            Some(own) => own.reader.is_built().map_err(EngineError::from)?,
+            None => false,
+        };
+        if is_built {
+            return Ok(own);
+        }
+        let restored = self.ground_of(view)?.map(|(published, reader)| Ground {
+            commit: Fixed::Revision(published.version.revision),
+            reader,
             is_restored: true,
-        }))
+        });
+        for ground in [restored, own].into_iter().flatten() {
+            if ground.reader.is_spoken_of().map_err(EngineError::from)? {
+                return Ok(Some(ground));
+            }
+        }
+        Ok(None)
     }
 }
 
@@ -101,11 +129,16 @@ pub(crate) fn levels(reader: &Reader, base: Option<&Base>) -> Result<Vec<Covered
     Ok(levels)
 }
 
-/// Whether a file has the same text in two views. It has not when one of them cannot tell its text.
-pub(crate) fn have_same_text(
-    (one, other): (&Files<'_>, &Files<'_>),
-    path: &RelativePath,
-) -> Result<bool> {
+/// Whether a file has the same text in two views. It has not when one of them cannot tell its text, or
+/// when it was written since the view was listed.
+pub(crate) fn have_same_text(views: (&Files<'_>, &Files<'_>), path: &RelativePath) -> Result<bool> {
+    match are_alike(views, path) {
+        Err(Error::Moved) => Ok(false),
+        compared => compared,
+    }
+}
+
+fn are_alike((one, other): (&Files<'_>, &Files<'_>), path: &RelativePath) -> Result<bool> {
     let selections = (one.selection(), other.selection());
     let large = (selections.0.large.get(path), selections.1.large.get(path));
     if let (Some(old), Some(new)) = large {

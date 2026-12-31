@@ -108,6 +108,9 @@ pub struct AdapterFault {
     pub kind: FaultKind,
     /// What happened and what to do, for a person.
     pub detail: String,
+    /// What the program wrote to its standard error. Nobody knows what is in it, so it is told where the
+    /// program ran and becomes no part of a graph.
+    pub said: Option<String>,
     /// Whether it is of no use any more, whatever else it would be asked.
     pub ends: bool,
 }
@@ -139,6 +142,7 @@ impl AdapterFault {
         Self {
             kind: FaultKind::Missing,
             detail: detail.into(),
+            said: None,
             ends: true,
         }
     }
@@ -148,6 +152,7 @@ impl AdapterFault {
         Self {
             kind: FaultKind::Failed,
             detail: detail.into(),
+            said: None,
             ends: true,
         }
     }
@@ -157,6 +162,7 @@ impl AdapterFault {
         Self {
             kind: FaultKind::Failed,
             detail: detail.into(),
+            said: None,
             ends: false,
         }
     }
@@ -166,15 +172,42 @@ impl AdapterFault {
         Self {
             kind: FaultKind::Silent,
             detail: detail.into(),
+            said: None,
             ends: true,
         }
     }
 
-    /// The fault as something that is not known, with the program that is to blame.
-    pub(crate) fn gap(&self, id: &AdapterId, path: Option<RelativePath>) -> Gap {
+    /// The same with what the program wrote to its standard error.
+    #[must_use]
+    pub fn having_said(self, said: impl Into<String>) -> Self {
+        Self {
+            said: Some(said.into()),
+            ..self
+        }
+    }
+
+    /// Everything that is known of the fault, for a person at this machine.
+    #[must_use]
+    pub fn in_full(&self) -> String {
+        match &self.said {
+            Some(said) => format!("{}, and wrote: {said}", self.detail),
+            None => self.detail.clone(),
+        }
+    }
+
+    /// The fault as something that a graph does not know, with the program that is to blame.
+    pub(crate) fn gap(&self, id: &AdapterId) -> Gap {
+        Gap {
+            detail: Some(format!("{id}: {}", self.detail)),
+            ..Gap::new(self.kind.reason())
+        }
+    }
+
+    /// The same for an answer that is told at this machine.
+    pub(crate) fn gap_in_answer(&self, id: &AdapterId, path: Option<RelativePath>) -> Gap {
         Gap {
             path,
-            detail: Some(format!("{id}: {}", self.detail)),
+            detail: Some(format!("{id}: {}", self.in_full())),
             ..Gap::new(self.kind.reason())
         }
     }

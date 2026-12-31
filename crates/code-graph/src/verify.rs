@@ -19,9 +19,10 @@ use yw_code_model::names::{AdapterId, Language, RelativePath};
 use yw_code_model::place::Site;
 use yw_code_model::reader::{BindingSource, BindingTarget, Budget, FileRow, GraphReader};
 use yw_code_model::snapshot::Revision;
-use yw_code_store::{BoundPair, Reader, Report, Witness};
+use yw_code_store::{BoundPair, Reader, Report, ViewKey, Witness};
 
 use crate::asking::Asking;
+use crate::base::commit_under;
 use crate::error::{Error, Result};
 use crate::graph::Graph;
 use crate::ports::{AskedAt, Program, Sees};
@@ -238,16 +239,20 @@ impl Graph {
         view: &Fixed,
         files: &Files<'_>,
         open: &Open,
-        others: &[&Fixed],
+        others: &[(&Fixed, &Files<'_>)],
         asking: &Asking<'_>,
     ) -> Result<Heard> {
-        let sight = self.sight(view, files, others)?;
-        let views: Vec<&Fixed> = iter::once(&sight.kept)
-            .chain(others.iter().copied())
-            .collect();
-        let before = self.spoken_of(&views)?;
-        let mut heard = self.hear(view, files, open, others, asking, &sight)?;
-        let now = self.spoken_of(&views)?;
+        let mut keys = self.keys_behind(view, files)?;
+        for (other, files) in others {
+            keys.extend(self.keys_behind(other, files)?);
+        }
+        // Before the files of a commit are read for the programs, which takes long enough for others to
+        // write.
+        let before = self.spoken_of(&keys)?;
+        let others: Vec<&Fixed> = others.iter().map(|(other, _)| *other).collect();
+        let sight = self.sight(view, files, &others)?;
+        let mut heard = self.hear(view, files, open, &others, asking, &sight)?;
+        let now = self.spoken_of(&keys)?;
         let mut both = before.iter().zip(&now);
         if both.any(|(before, now)| before.is_missing_in(now)) {
             heard.gaps.push(given_up());
@@ -255,11 +260,19 @@ impl Graph {
         Ok(heard)
     }
 
+    /// The views from which the words come that count for these files: their own, that of the commit
+    /// under them, and the restored snapshot.
+    fn keys_behind(&self, view: &Fixed, files: &Files<'_>) -> Result<Vec<ViewKey>> {
+        let commit = commit_under(view, files).map(|commit| self.key(&commit));
+        let own = iter::once(self.key(view)).chain(commit);
+        Ok(own.chain(self.lender_of(view)?).collect())
+    }
+
     /// What is known of each view by the word of builds, programs and reports.
-    fn spoken_of(&self, views: &[&Fixed]) -> Result<Vec<Spoken>> {
+    fn spoken_of(&self, views: &[ViewKey]) -> Result<Vec<Spoken>> {
         let store = self.cache().store()?;
         let spoken = views.iter().map(|view| {
-            let status = store.status(&self.key(view));
+            let status = store.status(view);
             let status = status.map_err(|error| self.cache().failed(error))?;
             Ok(status.map_or_else(Spoken::default, |status| Spoken {
                 witnesses: status.witnesses,
@@ -333,7 +346,9 @@ impl Graph {
         let commit = Fixed::Revision(revision.clone());
         Ok(match view {
             Fixed::Working => {
-                let is_commit = self.is_on_disk(&revision)?;
+                // Kept with the commit, its word would count for no local file that lies on a restored
+                // snapshot.
+                let is_commit = self.is_on_disk(&revision)? && !self.is_on_restored(view, files)?;
                 if is_commit {
                     self.brought_for(&commit, others)?;
                 }
@@ -545,7 +560,7 @@ impl Round<'_, '_> {
             }
             Err(fault) => {
                 let path = (!fault.ends).then(|| path.clone());
-                self.stays(fault.gap(id, path), 1);
+                self.stays(fault.gap_in_answer(id, path), 1);
                 Ok(None)
             }
         }
@@ -739,7 +754,7 @@ impl Round<'_, '_> {
                     places: Vec::new(),
                     text: Some(text.chars().take(MOST_TEXT).collect()),
                 }),
-                Err(fault) => self.stays(fault.gap(&id, None), 0),
+                Err(fault) => self.stays(fault.gap_in_answer(&id, None), 0),
             }
         }
         Ok(())

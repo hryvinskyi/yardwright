@@ -196,7 +196,7 @@ fn a_program_that_cannot_be_talked_to_says_why() {
         let fault = refusal(World::new().start(plays, lines));
         assert_eq!(fault.kind, kind, "{plays}: {fault}");
         assert!(fault.ends, "{plays}");
-        assert!(fault.detail.contains(told), "{plays}: {fault}");
+        assert!(fault.in_full().contains(told), "{plays}: {fault}");
     }
 }
 

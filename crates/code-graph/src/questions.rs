@@ -132,8 +132,9 @@ impl Graph {
         let mut answer = compared(asking.budget)?;
         if let Some(budget) = asking.verifying() {
             let (open_before, open) = Open::of_impact(&answer.result);
-            let heard_before = self.verify(&old, &files_before, &open_before, &[&new], asking)?;
-            let heard = self.verify(&new, &files, &open, &[&old], asking)?;
+            let heard_before =
+                self.verify(&old, &files_before, &open_before, &[(&new, &files)], asking)?;
+            let heard = self.verify(&new, &files, &open, &[(&old, &files_before)], asking)?;
             if heard_before.is_new || heard.is_new {
                 answer = compared(budget)?;
             }

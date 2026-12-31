@@ -157,7 +157,7 @@ impl Programs {
         let read = self.all().iter().filter(|program| program.reads_files());
         let gaps = read.filter_map(|program| {
             let id = program.program.id();
-            out.get(id).map(|fault| fault.gap(id, None))
+            out.get(id).map(|fault| fault.gap(id))
         });
         gaps.collect()
     }

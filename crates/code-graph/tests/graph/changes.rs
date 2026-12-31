@@ -1,9 +1,11 @@
 //! What a change reaches, between two views of one checkout.
 
+use std::collections::BTreeSet;
+
 use yw_code_graph::{Limits, View};
 use yw_code_model::gaps::{Gap, GapReason, StopReason};
 
-use crate::support::{Checkout, changes, consumers, path};
+use crate::support::{Checkout, changes, consumers, gaps, path};
 
 const CARGO: (&str, &str) = (
     "Cargo.toml",
@@ -404,6 +406,257 @@ fn a_use_is_not_broken_where_a_block_may_stand_in_a_file_that_was_not_read() {
     ]);
 }
 
+/// The calls that are told of a change of the working tree, and each gap of one reason.
+fn calls_and_doubts(
+    checkout: &Checkout,
+    reason: GapReason,
+    told: fn(&str) -> String,
+) -> (Vec<String>, BTreeSet<String>) {
+    let answer = checkout.impact("HEAD", &View::Working, WIDE);
+    let mut calls = consumers(&answer);
+    calls.retain(|one| one.contains(" calls "));
+    calls.sort();
+    let reason = format!("{reason:?} ");
+    let doubts = gaps(&answer);
+    let doubts = doubts.iter().filter_map(|one| one.strip_prefix(&reason));
+    (calls, doubts.map(told).collect())
+}
+
+#[test]
+fn a_member_is_not_surely_gone_when_an_attribute_that_may_give_it_stands_at_the_type_now() {
+    let user = "use crate::queue::{Before, Blocked, Copied, Made, Marked, Other, Plain};\n\
+                pub fn copied(q: &Copied) { q.clone(); Copied::default(); }\n\
+                pub fn made(q: &Made) { q.run(); }\n\
+                pub fn marked(q: &Marked) { q.run(); }\n\
+                pub fn blocked(q: &Blocked) { q.run(); }\n\
+                pub fn before(q: &Before) { q.run(); }\n\
+                pub fn other(q: &Other) { q.run(); }\n\
+                pub fn plain(q: &Plain) { q.run(); }\n";
+    let mut queue = "pub struct Copied;\n\
+                     impl Clone for Copied { fn clone(&self) -> Self { Copied } }\n\
+                     impl Default for Copied { fn default() -> Self { Copied } }\n\
+                     #[derive(acme::Run)] pub struct Before;\n"
+        .to_owned();
+    for name in ["Made", "Marked", "Blocked", "Other", "Plain"] {
+        queue.push_str(&format!("pub struct {name};\n"));
+    }
+    for name in ["Before", "Made", "Marked", "Blocked", "Other", "Plain"] {
+        let block = format!("impl {name} {{ pub fn stay(&self) {{}} pub fn run(&self) {{}} }}\n");
+        queue.push_str(&block);
+    }
+    let checkout = Checkout::of(&[
+        CARGO,
+        ("src/lib.rs", "mod queue;\nmod user;\n"),
+        ("src/queue.rs", &queue),
+        ("src/user.rs", user),
+    ]);
+    checkout.commit();
+    // What the language itself derives gives the members of its trait and no others, and `must_use`
+    // gives none. The attribute of `Before` stood there when it had the member in its text.
+    let now = "#[derive(Clone, Default)] pub struct Copied;\n\
+               #[derive(acme::Run)] pub struct Made;\n\
+               #[acme::run] pub struct Marked;\n\
+               #[acme::run] impl Blocked { pub fn stay(&self) {} }\n\
+               pub struct Blocked;\n\
+               #[derive(acme::Run)] pub struct Before;\n\
+               #[derive(Clone)] pub struct Other;\n\
+               #[must_use] pub struct Plain;\n";
+    checkout.write("src/queue.rs", now);
+    let (calls, attributes) = calls_and_doubts(&checkout, GapReason::MacroCall, str::to_owned);
+    assert_eq!(
+        calls,
+        [
+            "before src/user.rs#blocked calls src/queue.rs#Blocked::run",
+            "before src/user.rs#copied calls src/queue.rs#<Copied as Clone>::clone",
+            "before src/user.rs#copied calls src/queue.rs#<Copied as Default>::default",
+            "before src/user.rs#made calls src/queue.rs#Made::run",
+            "before src/user.rs#marked calls src/queue.rs#Marked::run",
+            "broken before src/user.rs#before calls src/queue.rs#Before::run",
+            "broken before src/user.rs#other calls src/queue.rs#Other::run",
+            "broken before src/user.rs#plain calls src/queue.rs#Plain::run",
+        ]
+    );
+    let lines = [1, 2, 3, 4].map(|line| format!("src/queue.rs:{line}"));
+    assert_eq!(attributes, lines.into());
+}
+
+#[test]
+fn a_member_is_not_surely_gone_when_a_changed_file_puts_it_into_the_class_from_outside() {
+    let class = |members: &[&str]| {
+        let members = members.iter().map(|name| format!(" {name}(): void {{}}"));
+        format!("export class Queue {{{} }}\n", members.collect::<String>())
+    };
+    let python = |members: &[&str]| {
+        let members = members.iter();
+        let members = members.map(|name| format!("    def {name}(self):\n        pass\n"));
+        format!("class Queue:\n{}", members.collect::<String>())
+    };
+    let calls = |line: fn(&str) -> String, members: &[&str]| {
+        let lines = members.iter().map(|name| line(name));
+        lines.collect::<String>()
+    };
+    let in_script = ["typed", "assigned", "given", "used"];
+    let in_python = ["assigned", "given", "late", "used"];
+    let checkout = Checkout::of(&[
+        (
+            "queue.ts",
+            &class(&["stay", "typed", "assigned", "given", "used"]),
+        ),
+        (
+            "use.ts",
+            &format!(
+                "import {{ Queue }} from \"./queue\";\n{}",
+                calls(
+                    |name| format!("export function {name}(q: Queue) {{ q.{name}(); }}\n"),
+                    &in_script
+                )
+            ),
+        ),
+        ("kit/__init__.py", ""),
+        (
+            "kit/queue.py",
+            &python(&["stay", "assigned", "given", "late", "used"]),
+        ),
+        (
+            "kit/use.py",
+            &format!(
+                "from .queue import Queue\n{}",
+                calls(
+                    |name| format!("def {name}(q: Queue):\n    q.{name}()\n"),
+                    &in_python
+                )
+            ),
+        ),
+    ]);
+    checkout.commit();
+    checkout.write("queue.ts", &class(&["stay"]));
+    // A file that only uses a member puts nothing into the class.
+    checkout.write(
+        "ways.ts",
+        "import { Queue } from \"./queue\";\n\
+         declare module \"./queue\" { interface Queue { typed(): void } }\n\
+         function own() {}\n\
+         Queue.prototype.assigned = function () {};\n\
+         Queue.prototype.given = own;\n\
+         export function again(q: Queue) { q.used(); }\n",
+    );
+    let late = format!(
+        "{}def own(self):\n    pass\nQueue.late = own\n",
+        python(&["stay"])
+    );
+    checkout.write("kit/queue.py", &late);
+    checkout.write(
+        "kit/ways.py",
+        "from .queue import Queue\n\
+         def own(self):\n    pass\n\
+         Queue.assigned = own\n\
+         setattr(Queue, \"given\", own)\n\
+         def again(q: Queue):\n    q.used()\n",
+    );
+    // A name that no reference covers has no line.
+    let file = |one: &str| one.split(':').next().unwrap().to_owned();
+    let (mut calls, files) = calls_and_doubts(&checkout, GapReason::DynamicRegistration, file);
+    calls.retain(|one| one.contains("use."));
+    assert_eq!(
+        calls,
+        [
+            "before kit/use.py#assigned calls kit/queue.py#Queue::assigned",
+            "before kit/use.py#given calls kit/queue.py#Queue::given",
+            "before kit/use.py#late calls kit/queue.py#Queue::late",
+            "before use.ts#assigned calls queue.ts#Queue::assigned",
+            "before use.ts#given calls queue.ts#Queue::given",
+            "before use.ts#typed calls queue.ts#Queue::typed",
+            "broken before kit/use.py#used calls kit/queue.py#Queue::used",
+            "broken before use.ts#used calls queue.ts#Queue::used",
+        ]
+    );
+    let expected = ["kit/queue.py", "kit/ways.py", "ways.ts"];
+    assert_eq!(files, expected.map(str::to_owned).into());
+}
+
+#[test]
+fn a_definition_has_changed_when_an_import_leads_its_names_elsewhere() {
+    let state = |at: &str, namespace: &str, module: &str| {
+        [
+            (
+                "f.ts",
+                format!(
+                    "import {{ go, T }} from \"./{at}\";\nexport function f(x: T): void {{ go(); }}\n"
+                ),
+            ),
+            (
+                "on.ts",
+                format!(
+                    "export namespace Far {{ export class At {{}} export class Bt {{}} }}\n\
+                     export namespace On {{ import At = Far.{namespace}; \
+                     export function n(a: At): void {{}} }}\n\
+                     export function m(x: any) {{ On.n(x); }}\n"
+                ),
+            ),
+            (
+                "src/lib.rs",
+                format!(
+                    "mod one;\nmod two;\nmod user;\nmod yard;\n\
+                     pub mod pen {{ use crate::{module}::Crate; pub fn keep(c: Crate) {{}} }}\n"
+                ),
+            ),
+            (
+                "src/yard.rs",
+                format!("use crate::{module}::Crate;\npub fn take(c: Crate) {{}}\n"),
+            ),
+        ]
+    };
+    let types = "export function go() {}\nexport class T {}\n";
+    let checkout = Checkout::of(&[
+        CARGO,
+        ("a.ts", types),
+        ("b.ts", types),
+        (
+            "g.ts",
+            "import { f } from \"./f\";\nexport function g(x: any) { f(x); }\n",
+        ),
+        ("src/one.rs", "pub struct Crate;\n"),
+        ("src/two.rs", "pub struct Crate;\n"),
+        (
+            "src/user.rs",
+            "use crate::one::Crate;\npub fn go(c: Crate, d: Crate) {\n    \
+             crate::pen::keep(c);\n    crate::yard::take(d);\n}\n",
+        ),
+    ]);
+    for (name, text) in state("a", "At", "one") {
+        checkout.write(name, &text);
+    }
+    checkout.commit();
+    for (name, text) in state("b", "Bt", "two") {
+        checkout.write(name, &text);
+    }
+    let answer = checkout.impact("HEAD", &View::Working, WIDE);
+    let mut calls = consumers(&answer);
+    calls.retain(|one| one.contains(" calls "));
+    calls.sort();
+    assert_eq!(
+        (changes(&answer), calls),
+        (
+            [
+                "signature changed f.ts#f -> f.ts#f",
+                "signature changed on.ts#On::n -> on.ts#On::n",
+                "signature changed src/lib.rs#pen::keep -> src/lib.rs#pen::keep",
+                "signature changed src/yard.rs#take -> src/yard.rs#take",
+            ]
+            .map(str::to_owned)
+            .to_vec(),
+            [
+                "before g.ts#g calls f.ts#f",
+                "before on.ts#m calls on.ts#On::n",
+                "before src/user.rs#go calls src/lib.rs#pen::keep",
+                "before src/user.rs#go calls src/yard.rs#take",
+            ]
+            .map(str::to_owned)
+            .to_vec(),
+        )
+    );
+}
+
 #[test]
 fn a_file_that_is_as_it_was_and_too_large_to_be_read_keeps_no_use_open() {
     let queue = format!("pub struct Queue;\n{QUEUE_BLOCK}");
@@ -431,8 +684,6 @@ fn a_use_is_not_broken_where_a_directory_that_may_not_be_opened_may_hold_what_it
     use std::os::unix::fs::PermissionsExt;
 
     use yw_code_graph::Asking;
-
-    use crate::support::gaps;
 
     let api = "<?php\nfunction send() {}\n";
     let checkout = Checkout::of(&[
