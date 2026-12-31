@@ -74,9 +74,16 @@ import { count, flag, list, nullable, oneOf, oneWay, record, text } from './shap
  */
 
 /**
+ * What new settings say of the branch that work begins from: this one; or none, why, of which remotes that is
+ * told, and the branch that runs begin from all the same, `null` where none can begin.
+ * @typedef {{ is: 'named', branch: string }
+ *   | { is: 'unsaid', why: 'not_shown' | 'unknown' | 'any_of' | 'no_remote', remotes: readonly string[], begins: string | null }} NewBase
+ */
+
+/**
  * The project as it stands beside the settings of the runs, with what tells whether it still does, and the
- * changes the machine made last, by the key that the page gave to each. `base` is the branch that new settings
- * would have work begin from, and `withoutRoom` how many proposals would be marked in a part with more room.
+ * changes the machine made last, by the key that the page gave to each. `base` is told of settings that would be
+ * new, and `withoutRoom` is how many proposals would be marked in a part with more room.
  * @typedef {{
  *   folder: string,
  *   files: number,
@@ -87,7 +94,7 @@ import { count, flag, list, nullable, oneOf, oneWay, record, text } from './shap
  *   notNamed: readonly { part: Part, row: string, command: string }[],
  *   questions: readonly { root: string, kind: string, files: readonly string[] }[],
  *   left: LeftAside,
- *   base: string | null,
+ *   base: NewBase | null,
  *   digest: string,
  *   made: readonly string[],
  * }} Standing
@@ -198,6 +205,23 @@ const leftAside = (raw, path) => {
   };
 };
 
+/** @type {import('./shape.js').Parse<Pick<Extract<NewBase, { is: 'unsaid' }>, 'why' | 'remotes'>>} */
+const whyUnsaid = oneWay(/** @type {Record<string, (rest: unknown, path: string) => Pick<Extract<NewBase, { is: 'unsaid' }>, 'why' | 'remotes'>>} */ ({
+  not_shown: (rest, path) => ({ why: 'not_shown', remotes: [text(rest, path)] }),
+  unknown: (rest, path) => ({ why: 'unknown', remotes: [text(rest, path)] }),
+  any_of: (rest, path) => ({ why: 'any_of', remotes: list(text)(rest, path) }),
+  no_remote: () => ({ why: 'no_remote', remotes: [] }),
+}));
+
+/** @type {import('./shape.js').Parse<NewBase>} */
+const newBase = oneWay(/** @type {Record<string, (rest: unknown, path: string) => NewBase>} */ ({
+  named: (rest, path) => ({ is: 'named', branch: text(rest, path) }),
+  unsaid: (rest, path) => {
+    const raw = record(rest, path);
+    return { is: 'unsaid', ...whyUnsaid(raw.why, `${path}.why`), begins: nullable(text)(raw.begins, `${path}.begins`) };
+  },
+}));
+
 /** @type {import('./shape.js').Parse<Standing>} */
 const standing = (value, path) => {
   const raw = record(value, path);
@@ -225,7 +249,7 @@ const standing = (value, path) => {
       };
     })(raw.questions, `${path}.questions`),
     left: leftAside(raw, path),
-    base: nullable(text)(raw.base, `${path}.base`),
+    base: nullable(newBase)(raw.base, `${path}.base`),
     digest: text(raw.digest, `${path}.digest`),
     made: list(text)(raw.made, `${path}.made`),
   };

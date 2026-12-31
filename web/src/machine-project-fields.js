@@ -6,7 +6,7 @@ import { BOUNDS } from './machine-commands-form.js';
 import { WORDS } from './machine-commands-words.js';
 import { Fold } from './machine-fold.js';
 import { asked, isAsked, isLeftOut, isOpen, linesOf, unmetOf, withCheck, withCheckWords, withCommand, withTick, withoutCheck } from './machine-project-form.js';
-import { componentSaid, folderSaid, leftSaid, missingIn, questionSaid, saidBy, scriptSaid } from './machine-project-words.js';
+import { baseSaid, componentSaid, folderSaid, leftSaid, missingIn, questionSaid, saidBy, scriptSaid } from './machine-project-words.js';
 import { AddRow, RowButton, afterRow, useNextFocus } from './machine-rows-view.js';
 import { Group, Notes, TextBox, idAt, told } from './machine-setup-fields.js';
 import { h } from './preact.js';
@@ -200,6 +200,14 @@ const Unmet = ({ says, rows }) => (rows.length === 0
   ? null
   : h('div', { class: 'setup__says' }, h('p', {}, says), h(Lines, { lines: rows.map((row) => h(RowSaid, row)) })));
 
+/** What new settings say of the branch that work begins from. @param {{ base: import('./machine-project.js').NewBase }} props */
+const BaseSaid = ({ base }) => {
+  const { says, write } = baseSaid(base);
+  return write === null
+    ? h('p', { class: 'hint' }, says)
+    : h('div', { class: 'setup__says' }, h('p', {}, says), h('p', {}, h(Code, { text: write })));
+};
+
 /** What becomes of the file. @param {{ form: import('./machine-project-form.js').ProjectForm }} props */
 const Becomes = ({ form }) => {
   const { hasSettings, base, withoutRoom } = form.standing;
@@ -217,7 +225,7 @@ const Becomes = ({ form }) => {
         line.was === null ? null : h('p', { key: 'was', class: 'dim' }, tr('In place of:'), ' ', h(Code, { text: line.was })),
       ]),
     }),
-    hasSettings || base === null ? null : h('p', { class: 'hint' }, tr('Runs will begin from {base}.', { base: withSignsShown(base) })),
+    hasSettings || base === null ? null : h(BaseSaid, { base }),
     withoutRoom === 0 ? null : h('p', { class: 'hint' }, trCount('1 more command would be ticked, but its list has no more room.', '{count} more commands would be ticked, but their list has no more room.', withoutRoom)),
   );
 };

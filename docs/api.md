@@ -2636,7 +2636,7 @@ beside the settings as they are now:
     "not_read": { "files": [{ "file": "tools/package.json", "why": "it is no text" }],
                   "commands": { ".github/workflows/ci.yml": 2 }, "unfit_commands": 0, "packages": 0,
                   "components": 0, "proposals": 0, "unnamed_files": 0, "repositories": ["vendor/other"] },
-    "base": "origin/main", "not_told": 0,
+    "base": { "named": "origin/main" }, "not_told": 0,
     "digest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
     "made": ["5f0c2a9e7b1d4c36"] } } }
 ```
@@ -2651,9 +2651,9 @@ beside the settings as they are now:
 | `questions` | The components in whose folder these `files` contradict each other. |
 | `uncovered` | How many files belong to no component, by the end of their names. |
 | `not_read` | What was left aside: the `files` that were not read, and `why`; how many `commands` of each workflow yw does not know; how many commands cannot be shown as they are (`unfit_commands`); how many `packages` lie among code of others, samples and built files; how many more `components` and `proposals` there are; how many files are too many or have a name that is no text (`unnamed_files`); and the folders of other `repositories`. |
-| `base` | The branch that runs begin from when the settings are made now. Left out when none is known. |
+| `base` | What settings that are made now say of the branch that work begins from. `{ "named": … }` holds it. `{ "unsaid": … }` means that they name none, and says `why`: the first branch of a remote has a name that cannot be shown as it is (`{ "not_shown": remote }`), the clone does not know which branch that is (`{ "unknown": remote }`), none of several remotes is called `origin` (`{ "any_of": [remotes] }`), or there is none (`"no_remote"`). `begins` is the branch that runs begin from then, left out when no run can begin before the file names one. `base` is left out when there is a `run.toml`. |
 | `not_told` | How many entries of the lists after `proposals` are left out, because the answer has no room for them. |
-| `digest` | A SHA-256, 64 lowercase hexadecimal digits, of the proposals, `base`, all of `run.toml` and what was answered of the project before. |
+| `digest` | A SHA-256, 64 lowercase hexadecimal digits, of the proposals, the branch in `base`, all of `run.toml` and what was answered of the project before. |
 | `made` | As in the answer about the commands. |
 
 | Field of a proposal | Says |

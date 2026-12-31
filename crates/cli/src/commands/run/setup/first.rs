@@ -7,8 +7,11 @@ use std::time::{Duration, Instant};
 use yw_client::git_dirs::GitDirs;
 use yw_client::private_file::{self, Principal};
 use yw_discovery::Told;
+use yw_domain::run::machine_project::{BaseUnsaid, NewBase};
+use yw_domain::run::story::plain_line;
 use yw_run_local::{
-    Answers, CommandsFile, Decided, Offers, ProjectFiles, ProjectLook, UsualBase, usual_base,
+    Answers, CommandsFile, Decided, Offers, ProjectFiles, ProjectLook, RunSettings, UsualBase,
+    usual_base,
 };
 
 use super::super::settings::{commands_file, main_of, path_of_settings};
@@ -129,11 +132,11 @@ impl Surveyed {
         }
     }
 
-    /// The branch that work begins from by what the checkout says; `None` where there are settings.
+    /// What new settings say of the branch that work begins from; `None` where there are settings.
     ///
     /// # Errors
     /// A [`Failure`] when git does not say.
-    pub(in crate::commands) fn base(&self) -> Result<Option<UsualBase>, Failure> {
+    pub(in crate::commands) fn base(&self) -> Result<Option<NewBase>, Failure> {
         if self.file.is_some() {
             return Ok(None);
         }
@@ -141,7 +144,7 @@ impl Surveyed {
             let why = format!("The branch that work begins from is not known: {error}");
             Failure::config("no_base", sentence(&why))
         })?;
-        Ok(Some(base))
+        Ok(Some(new_base(base)))
     }
 
     /// What is proposed, beside what is there.
@@ -153,5 +156,23 @@ impl Surveyed {
             self.file.as_ref(),
             &self.answers,
         )
+    }
+}
+
+/// By what the checkout says is the usual one. A name that a person would not see as it is written is theirs to
+/// write down.
+fn new_base(usual: UsualBase) -> NewBase {
+    let (why, remote) = match usual {
+        UsualBase::Named { base, .. } if plain_line(&base) == base => return NewBase::Named(base),
+        UsualBase::Named { remote, .. } => (BaseUnsaid::NotShown(remote.clone()), Some(remote)),
+        UsualBase::Unknown(remote) => (BaseUnsaid::Unknown(remote.clone()), Some(remote)),
+        UsualBase::AnyOf(remotes) => (BaseUnsaid::AnyOf(remotes), None),
+        UsualBase::NoRemote => (BaseUnsaid::NoRemote, None),
+    };
+    let begins = RunSettings::BASE;
+    let is_of = |remote: &String| begins.split_once('/').is_some_and(|(its, _)| its == remote);
+    NewBase::Unsaid {
+        why,
+        begins: remote.filter(is_of).map(|_| begins.to_owned()),
     }
 }

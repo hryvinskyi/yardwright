@@ -72,6 +72,8 @@ fn a_checkout_without_run_settings_gets_them_from_the_browser_and_offers_its_age
     let seen = &told["project"]["stands"];
     assert_eq!(seen["has_settings"], false, "{told}");
     assert_eq!(seen["proposals"].as_array().unwrap().len(), 2, "{told}");
+    let base = json!({"why": {"unknown": "origin"}, "begins": "origin/main"});
+    assert_eq!(seen["base"], json!({ "unsaid": base }), "{told}");
 
     let taken = page.asks(&taking_both("take-1", seen));
     let stands = &taken["project"]["stands"];

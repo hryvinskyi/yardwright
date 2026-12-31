@@ -4,62 +4,43 @@ use std::collections::BTreeSet;
 
 use serde::Serialize;
 use yw_domain::run::commands::CommandsPart;
+use yw_domain::run::machine_project::{BaseUnsaid, NewBase};
 use yw_domain::run::story::{plain_line, seen_text};
 use yw_run::RunKey;
-use yw_run_local::{Decided, RunSettings, UsualBase};
+use yw_run_local::Decided;
 
 use super::super::run::{COMPARES, Place, Surveyed, price_for};
 
-/// What new settings say of the branch that work begins from.
-pub(super) enum NewBase {
-    Named(String),
-    /// Nothing, for the reason and the advice that this holds.
-    Unsaid(String),
-}
-
-impl NewBase {
-    /// By what the checkout says.
-    pub(super) fn of(usual: UsualBase) -> Self {
-        let begins = RunSettings::BASE;
-        let write = |remote: &str| {
-            let base = format!("base = \"{remote}/<branch>\" under [run]");
-            if begins.split_once('/').is_some_and(|(its, _)| its == remote) {
-                format!(
-                    "Runs begin from {begins} then. If work begins from another one, write that one there: {base}."
-                )
-            } else {
-                format!("No run can begin until you write one there: {base}.")
-            }
-        };
-        Self::Unsaid(match usual {
-            UsualBase::Named { base, .. } if plain_line(&base) == base => return Self::Named(base),
-            UsualBase::Named { remote, .. } => format!(
-                "the first branch of {remote} has a name that cannot be shown as it is. {}",
-                write(&remote)
+/// Why new settings name no base, and what a person does about it.
+fn unsaid(why: &BaseUnsaid, begins: Option<&str>) -> String {
+    let write = |remote: &str| {
+        let base = format!("base = \"{remote}/<branch>\" under [run]");
+        match begins {
+            Some(begins) => format!(
+                "Runs begin from {begins} then. If work begins from another one, write that one there: {base}."
             ),
-            UsualBase::Unknown(remote) => format!(
-                "this clone does not say which branch of {remote} is the first one. {}",
-                write(&remote)
-            ),
-            UsualBase::AnyOf(remotes) => format!(
-                "none of the remotes {} is called origin. No run can begin until you write a branch of one of them \
-                 there: base = \"<remote>/<branch>\" under [run].",
-                remotes.join(", ")
-            ),
-            UsualBase::NoRemote => {
-                "this repository has no remote. No run can begin until you write a branch of it there: \
-                 base = \"<branch>\" under [run]. Then a run that only answers can begin, and one that \
-                 changes code needs a remote."
-                    .to_owned()
-            }
-        })
-    }
-
-    /// The branch that the settings get.
-    pub(super) fn named(&self) -> Option<&str> {
-        match self {
-            Self::Named(base) => Some(base),
-            Self::Unsaid(_) => None,
+            None => format!("No run can begin until you write one there: {base}."),
+        }
+    };
+    match why {
+        BaseUnsaid::NotShown(remote) => format!(
+            "the first branch of {remote} has a name that cannot be shown as it is. {}",
+            write(remote)
+        ),
+        BaseUnsaid::Unknown(remote) => format!(
+            "this clone does not say which branch of {remote} is the first one. {}",
+            write(remote)
+        ),
+        BaseUnsaid::AnyOf(remotes) => format!(
+            "none of the remotes {} is called origin. No run can begin until you write a branch of one of them \
+             there: base = \"<remote>/<branch>\" under [run].",
+            remotes.join(", ")
+        ),
+        BaseUnsaid::NoRemote => {
+            "this repository has no remote. No run can begin until you write a branch of it there: \
+             base = \"<branch>\" under [run]. Then a run that only answers can begin, and one that \
+             changes code needs a remote."
+                .to_owned()
         }
     }
 }
@@ -122,7 +103,12 @@ impl<'a> Change<'a> {
         }];
         lines.extend(self.new_base.map(|base| match base {
             NewBase::Named(base) => format!("  + base: {}", plain_line(base)),
-            NewBase::Unsaid(why) => format!("  No base goes into it, for {why}"),
+            NewBase::Unsaid { why, begins } => {
+                format!(
+                    "  No base goes into it, for {}",
+                    unsaid(why, begins.as_deref())
+                )
+            }
         }));
         for row in &self.changes {
             let place = format!("{}, {}", row.part.as_str(), plain_line(row.row));

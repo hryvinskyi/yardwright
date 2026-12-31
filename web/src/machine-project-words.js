@@ -8,6 +8,7 @@ import { tr, trCount, trList } from './translate.js';
 
 /** @typedef {import('./machine-project.js').Component} Component */
 /** @typedef {import('./machine-project.js').LeftAside} LeftAside */
+/** @typedef {import('./machine-project.js').NewBase} NewBase */
 /** @typedef {import('./machine-project.js').Proposal} Proposal */
 
 /** A folder of the project. @param {string} root */
@@ -74,3 +75,29 @@ export const CHOICE_FAULTS = Object.freeze({
   is_there: tr('This stands in the settings already.'),
   name_taken: tr('Another check has the same name.'),
 });
+
+/** Why no branch is known that work begins from. */
+const WHY_UNSAID = Object.freeze(/** @type {const} */ ({
+  not_shown: (/** @type {string} */ remote) => tr('The first branch of {remote} has a name that cannot be shown as it is.', { remote }),
+  unknown: (/** @type {string} */ remote) => tr('This clone does not say which branch of {remote} is the first one.', { remote }),
+  any_of: (/** @type {string} */ remotes) => tr('None of the remotes {remotes} is called origin.', { remotes }),
+  no_remote: () => tr('The repository has no remote, and a run that changes code needs one.'),
+}));
+
+/** What is told of the base of new settings, and the line that somebody has to write before a run can begin. @param {NewBase} base @returns {{ says: string, write: string | null }} */
+export const baseSaid = (base) => {
+  if (base.is === 'named') {
+    return { says: tr('Runs will begin from {base}.', { base: withSignsShown(base.branch) }), write: null };
+  }
+  const { why, remotes, begins } = base;
+  const reason = WHY_UNSAID[why](remotes.map((remote) => withSignsShown(remote)).join(', '));
+  if (begins !== null) {
+    return { says: `${reason} ${tr('Runs will begin from {base}. For another branch, save this and press “Change…”.', { base: withSignsShown(begins) })}`, write: null };
+  }
+  const [only, ...others] = remotes;
+  const remote = only === undefined ? '' : `${others.length === 0 ? only : '<remote>'}/`;
+  return {
+    says: `${reason} ${tr('No run can begin until .git/yw/run.toml names the branch, under [run]:')}`,
+    write: `base = "${remote}<branch>"`,
+  };
+};

@@ -1846,6 +1846,7 @@ either. What differs:
 | *The machine could not look at its project: Git failed there, or took too long.* | Git did not name the files within 10 seconds, or failed. The terminal of the listener says more. Put it right, or run `yw init` there. |
 | *What was left out there before cannot be read, so nothing is taken from here.* | `init.toml` beside `run.toml` is damaged. The terminal of the listener says how. Put it right, or remove it: yw then goes by `run.toml` alone. |
 | *There is more in this project than an answer to this page holds.* | Run `yw init` in the checkout. |
+| *No run can begin until .git/yw/run.toml names the branch, under [run]:* | Your clone does not say which branch work begins from, and there is no remote `origin` to take one of. Save, and write the line below it into `run.toml`, with the name of your branch. |
 | *Not saved. The project or its settings changed after you opened this.* | What you chose stays, beside what the project proposes now. Look it over and save again. |
 | *Not saved. The file is written in a way that only you change.* | Put the rows that the page shows into `run.toml`. Where the part has a row with the same name already, change its `command` and add no second one. |
 | Anything else | As for [the commands](#change-the-commands-of-runs-from-the-browser). |

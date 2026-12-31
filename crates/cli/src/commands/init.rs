@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use serde::Serialize;
 use yw_client::private_file::Principal;
+use yw_domain::run::machine_project::NewBase;
 use yw_run::RunKey;
 use yw_run_local::{ChoiceRefused, Decided, Offers};
 
@@ -24,7 +25,7 @@ mod run_checks;
 mod shown;
 mod told;
 
-use change::{Change, NewBase};
+use change::Change;
 use chosen::chosen;
 use project_file::{ProjectFile, ShownFile};
 use refused::{not_decided, not_put};
@@ -125,7 +126,7 @@ impl<'a> Wanted<'a> {
         place: &'a Place,
     ) -> Result<Self, Failure> {
         let project_file = ProjectFile::asked(args, ctx)?;
-        let base = surveyed.base()?.map(NewBase::of);
+        let base = surveyed.base()?;
         let decided = offers.decide(
             &chosen(args, offers)?,
             base.as_ref().and_then(NewBase::named),

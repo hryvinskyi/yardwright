@@ -30,7 +30,8 @@ fn what_stands_is_told_as_one_look_with_what_a_choice_needs() {
             "unfit_commands": 1, "packages": 2, "components": 3, "proposals": 4, "unnamed_files": 5,
             "repositories": ["vendor/other"],
         },
-        "base": "origin/main", "not_told": 6, "digest": digest, "made": ["k-1"],
+        "base": {"unsaid": {"why": {"unknown": "origin"}, "begins": "origin/main"}},
+        "not_told": 6, "digest": digest, "made": ["k-1"],
     });
     let standing: StandingProject = from_value(told.clone()).unwrap();
     assert_eq!(

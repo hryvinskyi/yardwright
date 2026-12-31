@@ -254,15 +254,53 @@ impl ProjectDigest {
 
 string_value!(ProjectDigest, ProjectDigestError);
 
+/// What new settings say of the branch that work begins from.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NewBase {
+    /// This one.
+    Named(String),
+    /// Nothing, for the reason `why`. Runs begin from the branch `begins` then, or cannot begin without one.
+    Unsaid {
+        why: BaseUnsaid,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        begins: Option<String>,
+    },
+}
+
+/// Why no branch is known that work begins from.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BaseUnsaid {
+    /// The first branch of this remote has a name that cannot be shown as it is.
+    NotShown(String),
+    /// The clone does not say which branch of this remote is the first one.
+    Unknown(String),
+    /// Nothing says to which of these remotes work goes.
+    AnyOf(Vec<String>),
+    /// The repository has no remote.
+    NoRemote,
+}
+
+impl NewBase {
+    /// The branch that the settings get.
+    pub fn named(&self) -> Option<&str> {
+        match self {
+            Self::Named(base) => Some(base),
+            Self::Unsaid { .. } => None,
+        }
+    }
+}
+
 /// What was found of a project, with what a person needs to take something of it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StandingProject {
     /// What was found.
     #[serde(flatten)]
     pub found: FoundProject,
-    /// The branch that work would begin from by new settings, where one is known.
+    /// Of settings that would be new.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub base: Option<String>,
+    pub base: Option<NewBase>,
     /// How many entries are not told, beside components and proposals, as an answer holds no more.
     pub not_told: usize,
     /// What tells whether it still stands so.

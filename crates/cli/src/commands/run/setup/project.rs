@@ -8,12 +8,11 @@ use serde::Serialize;
 use yw_domain::item::SendingKey;
 use yw_domain::run::commands::CommandsPart;
 use yw_domain::run::machine_project::{
-    ChoiceFault, ProjectAnswer, ProjectClosed, ProjectDigest, ProjectDraft, ProjectRefusal,
-    StandingProject,
+    ChoiceFault, NewBase, ProjectAnswer, ProjectClosed, ProjectDigest, ProjectDraft,
+    ProjectRefusal, StandingProject,
 };
-use yw_domain::run::story::plain_line;
 use yw_run::RunKey;
-use yw_run_local::{ChoiceRefused, Decided, Offers, UsualBase, as_rows};
+use yw_run_local::{ChoiceRefused, Decided, Offers, as_rows};
 
 use super::Setups;
 use super::at_work::OpenRuns;
@@ -110,7 +109,7 @@ impl Setups {
             return Err(ProjectRefusal::Changed(Box::new(standing)).into());
         }
         let decided = offers
-            .decide(draft, standing.base.as_deref())
+            .decide(draft, standing.base.as_ref().and_then(NewBase::named))
             .map_err(not_decided)?;
         if decided.settings.is_none() && decided.answers.is_none() {
             return Ok(stands(standing).into());
@@ -159,13 +158,6 @@ impl Setups {
     ) -> Result<(Offers<'a>, StandingProject), Unchanged<ProjectAnswer>> {
         let base = surveyed.base();
         let base = base.map_err(|why| closed(ProjectClosed::NoLook, &why.message))?;
-        let base = base.and_then(|usual| match usual {
-            UsualBase::Named { base, .. } if plain_line(&base) == base => Some(base),
-            UsualBase::Named { .. }
-            | UsualBase::Unknown(_)
-            | UsualBase::AnyOf(_)
-            | UsualBase::NoRemote => None,
-        });
         let offers = surveyed.offers();
         let mut found = surveyed.found(&offers, path);
         found.not_read.proposals += fit(&mut found.proposals, PROPOSALS);
@@ -182,7 +174,7 @@ impl Setups {
         ];
         left.commands = commands.into_iter().collect::<BTreeMap<_, _>>();
         let offers = offers.first(found.proposals.len());
-        let digest = offers.digest(base.as_deref());
+        let digest = offers.digest(base.as_ref().and_then(NewBase::named));
         let digest = digest.map_err(|why| closed(ProjectClosed::NoLook, &why.to_string()))?;
         let standing = StandingProject {
             found,

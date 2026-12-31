@@ -41,7 +41,7 @@ export const stands = (over = {}) => ({
   questions: [],
   uncovered: [],
   not_read: { files: [], commands: {}, unfit_commands: 0, packages: 0, components: 0, proposals: 0, unnamed_files: 0, repositories: [] },
-  base: 'origin/main',
+  base: { named: 'origin/main' },
   not_told: 0,
   digest: 'a'.repeat(64),
   made: [],

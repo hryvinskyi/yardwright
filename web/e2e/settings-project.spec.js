@@ -39,9 +39,11 @@ const tick = (form, name) => form.getByRole('checkbox', { name: new RegExp(`^${n
 test('a checkout without run settings gets them from what is ticked and what is added, and nothing else is asked for', async ({ page, yw }) => {
   const machine = await takesCommands(yw.url, yw.adminToken);
   const install = proposed('install', 'npm ci', { id: 'prepare:.:npm', part: 'prepare', name: '' });
-  machine.project.read = { stands: projectStands({ proposals: [...[projectStands().proposals].flat(), install] }) };
+  const base = { unsaid: { why: { unknown: 'upstream' } } };
+  machine.project.read = { stands: projectStands({ base, proposals: [...[projectStands().proposals].flat(), install] }) };
   const form = await openForm(page, yw);
   await expect(becomes(form)).toHaveText(['Checks · test npm test', 'Checks · lint npm run lint', 'Before the work · install npm ci']);
+  await expect(form.getByText('base = "upstream/<branch>"')).toBeVisible();
   await tick(form, 'lint').uncheck();
   await form.getByRole('textbox', { name: 'Command for test' }).fill('npm test -- --ci');
   await form.getByRole('button', { name: 'Add a check of your own' }).click();

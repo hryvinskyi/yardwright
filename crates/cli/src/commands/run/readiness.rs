@@ -42,7 +42,7 @@ pub(in crate::commands::run) fn ready(
     let (dirs, checkout) = checkout_here(ctx)?;
     let file = match usable_file(&dirs) {
         Err(why) if takes_commands && why.code == NONE_YET => {
-            main_of(&dirs)?;
+            main_of(&dirs).map_err(|why| Failure::config(&why.code, why.message))?;
             return Ok(Ready {
                 checkout,
                 amiss: Vec::new(),
