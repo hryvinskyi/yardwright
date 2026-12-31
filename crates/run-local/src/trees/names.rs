@@ -11,10 +11,10 @@ use unicode_normalization::UnicodeNormalization as _;
 use yw_domain::commit::CommitSha;
 use yw_domain::paths::RelPath;
 use yw_domain::run::tree_files::{SoughtName, TreeFiles};
+use yw_supervise::{NEVER, capture_into};
 
 use super::git::git_command;
 use super::known_to_git::SUBMODULE;
-use crate::supervise::{NEVER, capture_into};
 
 /// The files of `tree` whose paths hold what is `sought`: those that git tracks and new ones that it
 /// does not ignore, but for deleted ones. First come those that changed since the commit `since`, or

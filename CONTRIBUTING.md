@@ -9,9 +9,10 @@ cargo build --workspace
 ```
 
 The workspace is a Rust crate per layer (`domain`, `app`, `store-sqlite`, `server`, `client`, `agent-host`, the `host-*`
-adapters, `cli`) and a small browser bundle under `web/`, embedded in the server at compile time. `settings-text` changes
-the text of a settings file for `client` and `run-local` and keeps the rest of it as it was; it knows no file by name. The
-toolchain is the current stable one (`rust-toolchain.toml`).
+adapters, `cli`) and a small browser bundle under `web/`, embedded in the server at compile time. Blocks beside the layers
+know nothing of yw: `settings-text` changes the text of a settings file and keeps the rest of it as it was, `supervise`
+holds a program to its time and ends it with everything it started. The toolchain is the current stable one
+(`rust-toolchain.toml`).
 
 `yw secret` has three crates of its own. `secret` holds its model, ports and use cases; `secret-host` is its host process,
 `yw-secretd`; `secret-macos` holds the keychain and the windows, and is empty on other systems. On a Mac the workspace

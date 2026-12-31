@@ -18,8 +18,7 @@ use yw_domain::commit::CommitSha;
 use yw_domain::ids::ItemId;
 use yw_domain::review::PrRef;
 use yw_domain::tracker::{IssueNumber, LabelEvent, LabelEventRef, LabelRun, TrackerRepo};
-
-use crate::supervise::{Ended, NEVER, follow, stream};
+use yw_supervise::{Ended, NEVER, follow, stream};
 
 const RESPONSE_LIMIT: usize = 8192;
 

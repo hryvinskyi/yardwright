@@ -26,6 +26,7 @@ unicode-normalization = "0.1.26"
 yw-domain = { path = "../domain" }
 yw-run = { path = "../run" }
 yw-settings-text = { path = "../settings-text" }
+yw-supervise = { path = "../supervise" }
 
 [target."cfg(unix)".dev-dependencies]
 tempfile = "3.27.0"

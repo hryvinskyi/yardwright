@@ -1,7 +1,6 @@
-//! The processes a command started, by the system's own list. An agent's program puts each shell
-//! command in a process group of its own, so a signal to the program's group misses them; they are
-//! found as the program's descendants while it runs, and remembered, since a command whose parent
-//! ended is nobody's descendant any more.
+//! The processes a program started, by the system's own list. One that puts what it starts in process
+//! groups of their own is missed by a signal to its group; they are found as the program's descendants
+//! while it runs, and remembered, since a process whose parent ended is nobody's descendant any more.
 
 use std::collections::HashMap;
 use std::process::{Command, Stdio};
@@ -9,7 +8,7 @@ use std::process::{Command, Stdio};
 use nix::sys::signal::{Signal, kill};
 use nix::unistd::Pid;
 
-/// Every process one command was seen to start, each with when it started, which tells it from
+/// Every process one program was seen to start, each with when it started, which tells it from
 /// another process given its number later.
 #[derive(Default)]
 pub(crate) struct Descendants(HashMap<i32, String>);
@@ -42,7 +41,7 @@ impl Descendants {
 /// Sends `signal` to a process; one that ended meanwhile is no error.
 pub(crate) fn send(id: i32, signal: Signal) {
     if let Err(error) = kill(Pid::from_raw(id), signal) {
-        tracing::debug!(error = %error, id, "a process of an agent took no signal");
+        tracing::debug!(error = %error, id, "a process took no signal");
     }
 }
 

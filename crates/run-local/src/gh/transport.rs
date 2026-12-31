@@ -7,9 +7,9 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde::Deserialize;
 use yw_run::ForgeError;
+use yw_supervise::{CaptureError, NEVER, capture};
 
 use super::{GhForge, HOST};
-use crate::supervise::{CaptureError, NEVER, capture};
 
 const TIME: Duration = Duration::from_secs(120);
 const MAX_READ_ATTEMPTS: u32 = 3;

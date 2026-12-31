@@ -8,9 +8,9 @@ use std::process::{Command, Output, Stdio};
 use std::time::{Duration, Instant};
 
 use yw_domain::commit::CommitSha;
+use yw_supervise::{CaptureError, NEVER, capture};
 
 use super::{TreeError, Trees};
-use crate::supervise::{CaptureError, NEVER, capture};
 
 impl Trees {
     pub(super) fn git_remote<A: AsRef<OsStr>>(

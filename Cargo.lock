@@ -5484,6 +5484,7 @@ dependencies = [
  "yw-domain",
  "yw-run",
  "yw-settings-text",
+ "yw-supervise",
 ]
 
 [[package]]
@@ -5618,6 +5619,15 @@ dependencies = [
  "yw-app",
  "yw-domain",
  "yw-token-cipher",
+]
+
+[[package]]
+name = "yw-supervise"
+version = "0.9.1"
+dependencies = [
+ "nix 0.31.3",
+ "thiserror 2.0.27",
+ "tracing",
 ]
 
 [[package]]

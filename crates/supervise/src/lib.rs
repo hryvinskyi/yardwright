@@ -1,4 +1,19 @@
-//! Holding a command to its time, and ending it with everything it started.
+//! Holding a program to its time, and ending it with everything it started. For macOS and Linux: it ends a
+//! program by signals and by the system's list of processes, so the crate is empty elsewhere.
+
+#![cfg_attr(
+    not(test),
+    deny(
+        clippy::string_slice,
+        clippy::wildcard_enum_match_arm,
+        clippy::cast_possible_truncation,
+        clippy::cast_possible_wrap,
+        clippy::cast_sign_loss
+    )
+)]
+#![cfg(unix)]
+
+mod processes;
 
 use std::io::{self, Read, Write};
 use std::os::fd::OwnedFd;
@@ -8,6 +23,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use nix::sys::signal::Signal;
+use thiserror::Error;
 
 use crate::processes::{Descendants, send};
 
@@ -21,11 +37,11 @@ const MAX_OUTPUT: usize = 8 * 1024 * 1024;
 const MAX_DIAGNOSTIC: usize = 256 * 1024;
 
 /// A flag nobody raises, for a command a person cannot stop.
-pub(crate) static NEVER: AtomicBool = AtomicBool::new(false);
+pub static NEVER: AtomicBool = AtomicBool::new(false);
 
 /// How a command ended.
 #[derive(Debug)]
-pub(crate) enum Ended {
+pub enum Ended {
     /// By itself.
     Exited(ExitStatus),
     /// Its time was up.
@@ -34,26 +50,35 @@ pub(crate) enum Ended {
     Stopped,
 }
 
-pub(crate) enum CaptureError {
-    Io(io::Error),
+/// Why what a program printed was not taken.
+#[derive(Debug, Error)]
+pub enum CaptureError {
+    /// It could not be started, or read.
+    #[error(transparent)]
+    Io(#[from] io::Error),
+    /// Its time was up.
+    #[error("its time was up")]
     OutOfTime,
+    /// A person stopped it.
+    #[error("it was stopped")]
     Stopped,
+    /// It printed more than is held.
+    #[error("it printed more than is held")]
     TooLarge,
 }
 
-impl From<io::Error> for CaptureError {
-    fn from(error: io::Error) -> Self {
-        Self::Io(error)
-    }
-}
-
-pub(crate) struct CaptureFailure {
-    pub(crate) error: CaptureError,
-    pub(crate) started: bool,
+/// A program whose output was not taken.
+#[derive(Debug, Error)]
+#[error("{error}")]
+pub struct CaptureFailure {
+    /// Why.
+    pub error: CaptureError,
+    /// Whether it was started, so that it may have done something.
+    pub started: bool,
 }
 
 /// Runs a command with bounded concurrent output capture under a shared deadline.
-pub(crate) fn capture(
+pub fn capture(
     command: Command,
     input: Option<&[u8]>,
     deadline: Instant,
@@ -71,7 +96,7 @@ pub(crate) fn capture(
 
 /// The same for a command whose output may be longer than is held at once: `take` gets it piece by
 /// piece. How the command ended, and its diagnostics.
-pub(crate) fn capture_into(
+pub fn capture_into(
     command: Command,
     input: Option<&[u8]>,
     deadline: Instant,
@@ -147,7 +172,7 @@ fn time_left(deadline: Instant, stop: &AtomicBool) -> Result<Duration, CaptureEr
 
 /// Configure the reader before spawn. On macOS setting a timeout after the writer
 /// exits can fail even when the socket still holds unread output.
-pub(crate) fn stream() -> io::Result<(UnixStream, Stdio)> {
+pub fn stream() -> io::Result<(UnixStream, Stdio)> {
     let (reader, writer) = UnixStream::pair()?;
     reader.set_read_timeout(Some(READ_POLL))?;
     Ok((reader, Stdio::from(OwnedFd::from(writer))))
@@ -194,7 +219,7 @@ fn drain(
 /// How `child` ended. Unless it ends by itself within `time`, or before `stop` is raised, it is
 /// asked to end, killed once `grace` has passed too, and every process it was seen to start is
 /// killed with it.
-pub(crate) fn follow(
+pub fn follow(
     child: &mut Child,
     time: Duration,
     grace: Duration,

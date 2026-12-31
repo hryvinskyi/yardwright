@@ -12,6 +12,7 @@ members = [
     "crates/run",
     "crates/run-local",
     "crates/settings-text",
+    "crates/supervise",
     "crates/embed-candle",
     "crates/server",
     "crates/client",

@@ -33,7 +33,6 @@ mod pipelines;
 #[cfg(test)]
 mod pipelines_tests;
 mod private_files;
-mod processes;
 mod programs;
 mod publish;
 mod rounds;
@@ -41,7 +40,6 @@ mod run_rows;
 mod run_text;
 mod settings;
 mod setup;
-mod supervise;
 mod tail;
 mod template;
 mod tool_servers;

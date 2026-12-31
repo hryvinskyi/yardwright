@@ -11,10 +11,10 @@ use std::time::{Duration, Instant};
 
 use yw_domain::commit::CommitSha;
 use yw_run::output::{OutputEnd, OutputNumber, OutputStream};
+use yw_supervise::{Ended, follow};
 
 use crate::environment::Environment;
 use crate::launch::Place;
-use crate::supervise::{Ended, follow};
 use crate::trees::TreeError;
 
 /// The exit status by which a command says that something other than the work made it fail:

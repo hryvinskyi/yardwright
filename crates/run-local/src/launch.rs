@@ -16,12 +16,12 @@ use yw_run::{
     AgentIsolation, AgentIsolationError, AgentProfile, AgentProgram, Answer, Argument, Exit, Order,
     RunKey, StepReader, StepSink,
 };
+use yw_supervise::{Ended, capture, follow};
 
 use crate::environment::{Environment, RUN_VAR};
 use crate::outputs::{StageRecords, end_of};
 use crate::rounds::HOOKS_SEEN;
 use crate::settings::AgentEnvironment;
-use crate::supervise::{Ended, capture, follow};
 use crate::tail::Tail;
 
 /// How often what a working agent printed is read.
