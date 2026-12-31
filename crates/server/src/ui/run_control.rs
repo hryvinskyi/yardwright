@@ -25,7 +25,9 @@ use yw_domain::run::agents::{
 };
 use yw_domain::run::listener::{MachineLack, RestingRuns, RunListener};
 use yw_domain::run::order::{ItemDigest, OrderState, Wanted};
-use yw_domain::run::pipeline::{MachinePipelines, PipelineChoice, PipelineName, PipelineTitle};
+use yw_domain::run::pipeline::{
+    AnswerOnly, MachinePipelines, PipelineChoice, PipelineName, PipelineTitle,
+};
 use yw_domain::run::start_point::{
     Began, NewBranchName, OpensAs, StartMisfit, StartsFrom, go_together,
 };
@@ -38,9 +40,6 @@ use crate::fields::{item_in_body, made_run, parse, run_order_in_path, shaped};
 use crate::http::AppState;
 use crate::versions::ClientVersions;
 use crate::views::{Done, reply};
-
-/// Why no run can follow a pipeline, for the member whose machine named it.
-const UNFIT: &str = "Its description does not fit. yw run pipelines says why on that machine.";
 
 /// Where a run can begin that does not begin from its base.
 const FROM: &str = "it is a 'pull' with its 'pr', written '<owner>/<name>#<number>', the 'head' it showed, the 'way', 'go_on' or 'beside', and what was 'agreed', or the key of a 'run'";
@@ -121,6 +120,9 @@ struct PipelineView {
     title: Option<PipelineTitle>,
     /// Why no run can follow it; `None` when one can.
     why: Option<&'static str>,
+    /// Whether a run by it opens no pull request, so that one can start on a machine that lacks what opens
+    /// one.
+    answer_only: bool,
 }
 
 /// An order.
@@ -202,17 +204,29 @@ impl AgentsView {
 }
 
 impl PipelineView {
-    fn of(name: PipelineName, choice: PipelineChoice) -> Self {
+    fn of(name: PipelineName, choice: PipelineChoice, answer_only: &AnswerOnly) -> Self {
         let (title, why) = match choice {
             PipelineChoice::Fit(title) => (Some(title), None),
-            PipelineChoice::Unfit => (None, Some(UNFIT)),
+            PipelineChoice::Unfit => (
+                None,
+                Some(tr!(
+                    "Its description does not fit. yw run pipelines says why on that machine."
+                )),
+            ),
         };
-        Self { name, title, why }
+        Self {
+            answer_only: answer_only.has(&name),
+            name,
+            title,
+            why,
+        }
     }
 
-    fn all(pipelines: MachinePipelines) -> Vec<Self> {
+    fn all(pipelines: MachinePipelines, answer_only: &AnswerOnly) -> Vec<Self> {
         let named = BTreeMap::from(pipelines).into_iter();
-        named.map(|(name, choice)| Self::of(name, choice)).collect()
+        named
+            .map(|(name, choice)| Self::of(name, choice, answer_only))
+            .collect()
     }
 }
 
@@ -229,7 +243,9 @@ impl ListenerView {
             resting: listener.resting,
             lacks: listener.lacks,
             agents: listener.agents.map_or_else(Vec::new, AgentsView::all),
-            pipelines: listener.pipelines.map_or_else(Vec::new, PipelineView::all),
+            pipelines: listener.pipelines.map_or_else(Vec::new, |pipelines| {
+                PipelineView::all(pipelines, &listener.answer_only)
+            }),
             shows_setup: listener.shows_setup,
             takes_commands: listener.takes_commands,
             names_files: listener.names_files,

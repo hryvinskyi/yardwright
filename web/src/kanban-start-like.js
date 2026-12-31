@@ -122,8 +122,8 @@ export function openedWith(pick, { item, orders }) {
 /** Whether a run can work with the agents of a profile on a machine. @param {Machine} machine @param {string | null} profile */
 const hasAgents = ({ agents }, profile) => profile === null || agents.some((one) => one.profile === profile && one.why === null);
 
-/** Whether a run can follow a pipeline on a machine. @param {Machine} machine @param {string | null} name */
-const hasPipeline = ({ pipelines }, name) => name === null || fitsPipeline(pipelines, name);
+/** Whether a run by a pipeline can start on a machine. @param {Machine} machine @param {string | null} name */
+const hasPipeline = (machine, name) => name === null || fitsPipeline(machine, name);
 
 /**
  * What is chosen in the form, as `settle` has it; for a start like an earlier one that is agents, on its machine,

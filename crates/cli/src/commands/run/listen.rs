@@ -247,6 +247,7 @@ impl Listener<'_> {
             lacks,
             agents: told.agents,
             pipelines: told.pipelines,
+            answer_only: told.answer_only,
             shows_setup: true,
             takes_commands: self.sealed_asks.is_some(),
             names_files: true,

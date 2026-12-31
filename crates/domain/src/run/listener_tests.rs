@@ -6,7 +6,7 @@ use time::Duration;
 
 use super::agents::{AgentChoice, MachineAgents, Profiles};
 use super::listener::{MachineLack, RestingRuns, RestingRunsError, RunListener, RunMachine};
-use super::pipeline::{MachinePipelines, PipelineChoice, PipelineName, PipelineTitle};
+use super::pipeline::{AnswerOnly, MachinePipelines, PipelineChoice, PipelineName, PipelineTitle};
 use super::{RunKey, RunReason};
 use crate::program::ProgramVersion;
 use crate::repo::RepoId;
@@ -48,6 +48,7 @@ fn listener() -> RunListener {
         lacks: BTreeSet::new(),
         agents: None,
         pipelines: None,
+        answer_only: AnswerOnly::default(),
         shows_setup: false,
         takes_commands: false,
         names_files: false,
@@ -78,7 +79,7 @@ fn what_a_listener_says_is_news_when_it_differs_or_the_last_word_kept_is_old() {
     };
     assert!(!said(15, |_| {}));
     assert!(said(16, |_| {}));
-    let differs: [fn(&mut RunListener); 13] = [
+    let differs: [fn(&mut RunListener); 14] = [
         |now| now.machine.host = HostName::parse("alice-air").unwrap(),
         |now| now.repository = RepoId::parse("api").unwrap(),
         |now| now.room = 0,
@@ -91,6 +92,7 @@ fn what_a_listener_says_is_news_when_it_differs_or_the_last_word_kept_is_old() {
             });
         },
         |now| now.pipelines = Some(pipelines()),
+        |now| now.answer_only = AnswerOnly::new([pipeline("plan")].into()).unwrap(),
         |now| now.shows_setup = true,
         |now| now.takes_commands = true,
         |now| now.names_files = true,

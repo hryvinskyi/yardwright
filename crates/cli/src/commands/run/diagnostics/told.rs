@@ -48,7 +48,7 @@ impl Report {
             let program = MachinePart::Program {
                 name: name.to_owned(),
             };
-            // No run is started from the browser without any of them, whatever it is for.
+            // Without any of them some run that can be asked for there stops, whatever the settings lead to.
             let standing = match self.dependencies.get(name)?.status {
                 Status::Verified => PartStanding::Fit,
                 Status::Blocked | Status::LiveOnly => PartStanding::Amiss,

@@ -9,6 +9,7 @@ use serde_json::{Value, json};
 
 use yw_domain::member::Role;
 use yw_server::http::HttpOptions;
+use yw_server::ui::LANGUAGE_HEADER;
 use yw_server::versions::ClientVersions;
 
 use crate::support::{Answer, PEER, Person, World, assert_error, request};
@@ -127,6 +128,7 @@ fn listening() -> Value {
             },
         },
         "pipelines": {"plan": {"fit": "A plan first"}, "broken": "unfit"},
+        "answer_only": ["plan"],
         "takes_commands": true, "names_files": true, "begins_from": true,
         "ends_and_checks": true,
     })
@@ -202,13 +204,24 @@ async fn a_start_asked_in_the_browser_reaches_its_checkout_and_why_it_failed_com
             {
                 "name": "broken", "title": null,
                 "why": "Its description does not fit. yw run pipelines says why on that machine.",
+                "answer_only": false,
             },
-            {"name": "plan", "title": "A plan first", "why": null},
+            {"name": "plan", "title": "A plan first", "why": null, "answer_only": true},
         ],
     });
     assert_eq!(
         desk.control(&desk.browser).await,
         json!({"listeners": [listener], "orders": [waits]})
+    );
+
+    let mut read = request(Method::GET, CONTROL, None, None);
+    let headers = read.headers_mut();
+    headers.insert(LANGUAGE_HEADER, "uk".parse().unwrap());
+    headers.insert(header::COOKIE, desk.browser.cookie.parse().unwrap());
+    let read = desk.world.send(read, PEER).await.body;
+    assert_eq!(
+        read["listeners"][0]["pipelines"][0]["why"],
+        "Його опис не підходить. Чому саме, на тій машині скаже yw run pipelines."
     );
 
     let mut given = json!({

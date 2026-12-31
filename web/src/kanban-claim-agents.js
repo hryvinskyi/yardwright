@@ -77,17 +77,17 @@ export function WhichAgents({ pairs, chosen, choose }) {
 
 /**
  * Which steps a run on the chosen machine follows, where there is a choice. Once there was one it stays
- * in sight, so that it does not go from under the keyboard. A pipeline no run can follow is out of
+ * in sight, so that it does not go from under the keyboard. A pipeline no run can start by is out of
  * reach and says why.
- * @param {{ pipelines: import('./kanban-control.js').Machine['pipelines'], chosen: Chosen, choose: (chosen: Chosen) => void }} props
+ * @param {{ machine: import('./kanban-control.js').Machine, chosen: Chosen, choose: (chosen: Chosen) => void }} props
  */
-export function WhichPipeline({ pipelines, chosen, choose }) {
+export function WhichPipeline({ machine, chosen, choose }) {
   const offered = useRef(false);
-  offered.current ||= isPipelineChoice(pipelines, chosen.pipeline);
+  offered.current ||= isPipelineChoice(machine.pipelines, chosen.pipeline);
   return !offered.current ? null : h(ChoiceRows, {
     legend: tr('Which pipeline'),
     name: 'pipeline',
-    rows: pipelineChoices(pipelines, chosen.pipeline).map(({ pipeline, says, out }) => ({
+    rows: pipelineChoices(machine, chosen.pipeline).map(({ pipeline, says, out }) => ({
       value: pipeline ?? '',
       title: pipeline ?? tr('As the machine decides'),
       says: [says],

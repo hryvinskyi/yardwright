@@ -15,7 +15,9 @@ use yw_domain::run::agents::{AgentChoice, MachineAgents, ProfileName, Profiles};
 use yw_domain::run::ask::RunWant;
 use yw_domain::run::listener::{RestingRuns, RunMachine};
 use yw_domain::run::order::{OrderStanding, OrderState, Wanted};
-use yw_domain::run::pipeline::{MachinePipelines, PipelineChoice, PipelineName, PipelineTitle};
+use yw_domain::run::pipeline::{
+    AnswerOnly, MachinePipelines, PipelineChoice, PipelineName, PipelineTitle,
+};
 use yw_domain::run::{RunItem, RunItems, RunKey, RunReason, RunReport, RunStanding, RunState};
 use yw_domain::session::HostName;
 
@@ -53,6 +55,7 @@ fn says(digit: char, host: &str) -> ListenInput {
         lacks: std::collections::BTreeSet::new(),
         agents: None,
         pipelines: None,
+        answer_only: AnswerOnly::default(),
         shows_setup: true,
         takes_commands: false,
         names_files: false,

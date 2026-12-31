@@ -9,7 +9,7 @@ use time::{Duration, OffsetDateTime};
 use super::RunKey;
 use super::agents::{MachineAgents, ProfileName};
 use super::order::Wanted;
-use super::pipeline::{MachinePipelines, PipelineChoice, PipelineName};
+use super::pipeline::{AnswerOnly, MachinePipelines, PipelineChoice, PipelineName};
 use crate::ids::MemberId;
 use crate::program::ProgramVersion;
 use crate::repo::RepoId;
@@ -129,6 +129,9 @@ pub struct RunListener {
     pub agents: Option<MachineAgents>,
     /// The pipelines its runs can follow; `None` when it does not say.
     pub pipelines: Option<MachinePipelines>,
+    /// Those of them whose runs open no pull request, so that what it [`lacks`](Self::lacks) keeps none from
+    /// starting. An older `yw` names none.
+    pub answer_only: AnswerOnly,
     /// Whether it shows and changes how its runs work when its member asks. An older `yw` does not.
     pub shows_setup: bool,
     /// Whether it takes commands from its member's browser. An older `yw` does not.
@@ -191,6 +194,7 @@ impl RunListener {
                 || self.lacks != kept.lacks
                 || self.agents != kept.agents
                 || self.pipelines != kept.pipelines
+                || self.answer_only != kept.answer_only
                 || self.shows_setup != kept.shows_setup
                 || self.takes_commands != kept.takes_commands
                 || self.names_files != kept.names_files

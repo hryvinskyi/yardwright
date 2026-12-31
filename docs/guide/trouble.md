@@ -10,8 +10,9 @@ sleeps, wake it. When it was restarted, run the command there again.
 
 ## gh is not installed, or gh is not signed in
 
-The machine could not open a pull request, so it is not offered. On that computer, install the GitHub CLI if it is
-missing, and run `gh auth login`. The page offers the machine within seconds.
+The machine could not open a pull request. So it is offered only for work that ends with an answer, when it has a
+pipeline for that. On that computer, install the GitHub CLI if it is missing, and run `gh auth login`. The page offers
+the machine for all work within seconds.
 
 ## The yw on a machine is too old for this
 

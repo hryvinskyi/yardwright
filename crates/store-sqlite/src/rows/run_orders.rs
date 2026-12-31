@@ -62,6 +62,7 @@ fn listener(row: &SqliteRow) -> StoreResult<RunListener> {
         lacks: f.json("lacks")?,
         agents: f.opt_json("agents")?,
         pipelines: f.opt_json("pipelines")?,
+        answer_only: f.json("answer_only")?,
         shows_setup: f.flag("shows_setup")?,
         takes_commands: f.flag("takes_commands")?,
         names_files: f.flag("names_files")?,
@@ -212,7 +213,7 @@ impl RunOrderRows for SqliteTx {
         let statement = sqlx::query(
             "SELECT member_id, checkout, machine, host, repository, room, resting, seen_at, lacks, \
              agents, pipelines, shows_setup, takes_commands, names_files, begins_from, \
-             ends_and_checks, version FROM run_listeners \
+             ends_and_checks, version, answer_only FROM run_listeners \
              WHERE project_id = ?1 AND member_id = ?2 ORDER BY checkout",
         )
         .bind(int(project.get())?)
@@ -228,9 +229,9 @@ impl RunOrderRows for SqliteTx {
         let statement = sqlx::query(
             "INSERT INTO run_listeners (project_id, member_id, checkout, machine, host, \
              repository, room, resting, seen_at, lacks, agents, pipelines, shows_setup, \
-             takes_commands, names_files, begins_from, ends_and_checks, version) \
+             takes_commands, names_files, begins_from, ends_and_checks, version, answer_only) \
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, \
-             ?18) \
+             ?18, ?19) \
              ON CONFLICT (project_id, member_id, checkout) DO UPDATE SET \
              machine = excluded.machine, host = excluded.host, \
              repository = excluded.repository, room = excluded.room, \
@@ -239,7 +240,8 @@ impl RunOrderRows for SqliteTx {
              pipelines = excluded.pipelines, shows_setup = excluded.shows_setup, \
              takes_commands = excluded.takes_commands, names_files = excluded.names_files, \
              begins_from = excluded.begins_from, \
-             ends_and_checks = excluded.ends_and_checks, version = excluded.version",
+             ends_and_checks = excluded.ends_and_checks, version = excluded.version, \
+             answer_only = excluded.answer_only",
         )
         .bind(int(project.get())?)
         .bind(int(listener.member.get())?)
@@ -258,7 +260,8 @@ impl RunOrderRows for SqliteTx {
         .bind(listener.names_files)
         .bind(listener.begins_from)
         .bind(listener.ends_and_checks)
-        .bind(listener.version.as_ref().map(ProgramVersion::as_str));
+        .bind(listener.version.as_ref().map(ProgramVersion::as_str))
+        .bind(json(&listener.answer_only)?);
         self.run(statement).await?;
         Ok(())
     }

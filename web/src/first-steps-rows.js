@@ -6,7 +6,7 @@
  */
 
 import { LISTEN, lack } from './kanban-control.js';
-import { LACKING } from './kanban-start.js';
+import { LACKING } from './kanban-lacks.js';
 import { list, nullable, oneOf, oneWay, record, text } from './shape.js';
 import { tr } from './translate.js';
 

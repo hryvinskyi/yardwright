@@ -4,7 +4,6 @@
 
 use std::collections::BTreeSet;
 
-use serde_json::Value;
 use yw_client::ClientError;
 use yw_client::api::{
     EndRunOrder, GivenRunAsk, GivenRunOrder, GivenSetupAsk, ListenRequest, RunOrderWork,
@@ -17,6 +16,7 @@ use yw_domain::run::ask::RunWant;
 use yw_domain::run::listener::{MachineLack, RestingRuns, RunMachine};
 use yw_domain::run::order::ItemDigest;
 use yw_domain::run::output::{OutputNumber, OutputPlace, WantedOutput};
+use yw_domain::run::pipeline::AnswerOnly;
 use yw_domain::run::setup::{SealedText, SetupWant};
 use yw_domain::run::start_point::{OpensAs, StartsFrom};
 use yw_domain::run::{RunKey, RunReason};
@@ -44,6 +44,7 @@ fn listening() -> ListenRequest {
         lacks: BTreeSet::from([MachineLack::ForgeSignIn]),
         agents: None,
         pipelines: None,
+        answer_only: AnswerOnly::default(),
         shows_setup: true,
         takes_commands: true,
         names_files: true,
@@ -299,7 +300,7 @@ type Said = (&'static str, fn(&mut ListenRequest));
 
 #[test]
 fn a_listener_says_what_an_older_server_does_not_know_only_when_it_does_it() {
-    let does: [Said; 4] = [
+    let does: [Said; 5] = [
         ("takes_commands", |listening| {
             listening.takes_commands = true
         }),
@@ -307,6 +308,10 @@ fn a_listener_says_what_an_older_server_does_not_know_only_when_it_does_it() {
         ("begins_from", |listening| listening.begins_from = true),
         ("ends_and_checks", |listening| {
             listening.ends_and_checks = true;
+        }),
+        ("answer_only", |listening| {
+            let names = ["research".parse().unwrap()].into();
+            listening.answer_only = AnswerOnly::new(names).unwrap();
         }),
     ];
     for (done, change) in does {
@@ -318,8 +323,8 @@ fn a_listener_says_what_an_older_server_does_not_know_only_when_it_does_it() {
         change(&mut listening);
         let said = serde_json::to_value(listening).unwrap();
         for (what, _) in does {
-            let yes = (what == done).then_some(&Value::Bool(true));
-            assert_eq!(said.get(what), yes, "{what} of one that does {done}");
+            let is_said = said.get(what).is_some();
+            assert_eq!(is_said, what == done, "{what} of one that does {done}");
         }
     }
 }

@@ -34,6 +34,7 @@ mod use_cases {
     use yw_domain::run::RunKey;
     use yw_domain::run::listener::{RestingRuns, RunMachine};
     use yw_domain::run::order::ItemDigest;
+    use yw_domain::run::pipeline::AnswerOnly;
     use yw_domain::session::{AgentLabel, HostName};
     use yw_domain::settings::SettingsDocument;
     use yw_domain::slot::{Purpose, SlotName};
@@ -767,6 +768,7 @@ mod use_cases {
             lacks: std::collections::BTreeSet::new(),
             agents: None,
             pipelines: None,
+            answer_only: AnswerOnly::default(),
             shows_setup: false,
             takes_commands: false,
             names_files: false,

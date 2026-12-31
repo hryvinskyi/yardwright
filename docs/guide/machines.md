@@ -10,7 +10,7 @@ runs](https://github.com/hryvinskyi/yardwright#what-a-run-needs) says how to set
 
 - The `yw` program, signed in as you with `yw login`.
 - A program for the agents, prepared for runs.
-- GitHub's program `gh`, signed in as you.
+- GitHub's program `gh`, signed in as you. Only a run that ends with an answer does without it.
 - The file `.git/yw/run.toml` in the folder with the code, which names at least one check.
 
 Then have it listen:

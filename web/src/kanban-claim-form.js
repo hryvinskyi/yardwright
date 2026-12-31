@@ -195,7 +195,7 @@ export function useClaim({ kanban, board, card, item, pick, control, looked, bri
       })
       : null,
     agents && on !== null ? h(WhichAgents, { key: on.listener, pairs: on.agents, chosen, choose }) : null,
-    agents && on !== null ? h(WhichPipeline, { key: `pipeline ${on.listener}`, pipelines: on.pipelines, chosen, choose }) : null,
+    agents && on !== null ? h(WhichPipeline, { key: `pipeline ${on.listener}`, machine: on, chosen, choose }) : null,
     from.fields,
     agents ? h(WhatItSays, { brief }) : null,
     h(

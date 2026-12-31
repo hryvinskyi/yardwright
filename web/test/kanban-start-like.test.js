@@ -11,7 +11,7 @@ import { listed, offeredPull, offeredRun, toldOf } from './kanban-starts-sample.
 
 /** @typedef {import('../src/kanban-began.js').Began} Began */
 
-const mac = machine({ beginsFrom: true, agents: [pair(null), pair('quick')], pipelines: [{ name: 'plan', title: 'A plan first', why: null }] });
+const mac = machine({ beginsFrom: true, agents: [pair(null), pair('quick')], pipelines: [{ name: 'plan', title: 'A plan first', why: null, answerOnly: false }] });
 const studio = machine({ listener: 'a11ce001a11ce001a11ce001a11ce001', id: '00000000000000000000000000000a12', host: 'alice-studio' });
 
 /** @param {readonly import('../src/kanban-control.js').Machine[]} machines */

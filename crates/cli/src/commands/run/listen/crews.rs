@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use yw_client::git_dirs::GitDirs;
 use yw_domain::run::RunReason;
 use yw_domain::run::agents::{AgentChoice, MachineAgents, Profiles, Reviewer, RunAgents};
-use yw_domain::run::pipeline::{MachinePipelines, PipelineName};
+use yw_domain::run::pipeline::{AnswerOnly, MachinePipelines, PipelineName};
 use yw_run_local::{Programs, RunFile, RunSettings};
 
 use super::super::agents::{Unusable, begins_by, isolation};
@@ -60,6 +60,8 @@ pub(super) struct Told {
     pub(super) agents: Option<MachineAgents>,
     /// The pipelines it could follow; none when the settings cannot be used, so that no run starts.
     pub(super) pipelines: Option<MachinePipelines>,
+    /// Those of them whose runs open no pull request.
+    pub(super) answer_only: AnswerOnly,
     /// What there is to say here since the look before.
     pub(super) news: Vec<String>,
 }
@@ -73,6 +75,7 @@ impl Crews {
                 return Told {
                     agents: unusable(),
                     pipelines: None,
+                    answer_only: AnswerOnly::default(),
                     news: self.amiss(Some(why)).into_iter().collect(),
                 };
             }
@@ -83,6 +86,8 @@ impl Crews {
             agents,
             news: news.chain(self.left_out(offer.left_out)).collect(),
             pipelines: MachinePipelines::new(offer.named).ok(),
+            // The offer names no more than a machine may.
+            answer_only: AnswerOnly::new(offer.answering).unwrap_or_default(),
         }
     }
 

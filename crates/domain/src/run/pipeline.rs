@@ -1,7 +1,7 @@
 //! Where a run stands among the steps of its pipeline: the order of work that the owner of its
 //! machine described, in place of the one every run follows otherwise.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -179,6 +179,49 @@ impl TryFrom<BTreeMap<PipelineName, PipelineChoice>> for MachinePipelines {
 impl From<MachinePipelines> for BTreeMap<PipelineName, PipelineChoice> {
     fn from(pipelines: MachinePipelines) -> Self {
         pipelines.0
+    }
+}
+
+/// The pipelines of a machine that change no code: a run by one ends with an answer and opens no pull
+/// request.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "BTreeSet<PipelineName>", into = "BTreeSet<PipelineName>")]
+pub struct AnswerOnly(BTreeSet<PipelineName>);
+
+impl AnswerOnly {
+    /// The pipelines of these names.
+    ///
+    /// # Errors
+    /// [`MachinePipelinesError`] for more than [`MachinePipelines::MAX`].
+    pub fn new(names: BTreeSet<PipelineName>) -> Result<Self, MachinePipelinesError> {
+        if names.len() > MachinePipelines::MAX {
+            return Err(MachinePipelinesError);
+        }
+        Ok(Self(names))
+    }
+
+    /// Whether the pipeline of this name is one of them.
+    pub fn has(&self, name: &PipelineName) -> bool {
+        self.0.contains(name)
+    }
+
+    /// Whether there is none.
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+}
+
+impl TryFrom<BTreeSet<PipelineName>> for AnswerOnly {
+    type Error = MachinePipelinesError;
+
+    fn try_from(names: BTreeSet<PipelineName>) -> Result<Self, Self::Error> {
+        Self::new(names)
+    }
+}
+
+impl From<AnswerOnly> for BTreeSet<PipelineName> {
+    fn from(names: AnswerOnly) -> Self {
+        names.0
     }
 }
 

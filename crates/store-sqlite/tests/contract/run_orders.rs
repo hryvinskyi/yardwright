@@ -14,7 +14,9 @@ use yw_domain::run::agents::{
 };
 use yw_domain::run::listener::{MachineLack, RestingRuns, RunListener, RunMachine};
 use yw_domain::run::order::{ItemDigest, OrderState, RunOrder, Wanted};
-use yw_domain::run::pipeline::{MachinePipelines, PipelineChoice, PipelineName, PipelineTitle};
+use yw_domain::run::pipeline::{
+    AnswerOnly, MachinePipelines, PipelineChoice, PipelineName, PipelineTitle,
+};
 use yw_domain::run::start_point::{Agreed, FromPull, NewBranchName, OpensAs, PullWay, StartsFrom};
 use yw_domain::run::{
     KeptRun, KeptSteps, RunItem, RunItems, RunKey, RunReason, RunReport, RunStanding, RunState,
@@ -95,6 +97,7 @@ fn listener(member: MemberId, digit: &str, seen: i64) -> RunListener {
         lacks: BTreeSet::from([MachineLack::ForgeTool]),
         agents: Some(agents()),
         pipelines: Some(pipelines()),
+        answer_only: AnswerOnly::new([plan()].into()).unwrap(),
         shows_setup: true,
         takes_commands: true,
         names_files: false,
@@ -267,6 +270,7 @@ async fn a_listener_is_one_per_checkout_of_a_member_and_is_replaced_whole(store:
         lacks: BTreeSet::from([MachineLack::ForgeSignIn]),
         agents: None,
         pipelines: None,
+        answer_only: AnswerOnly::default(),
         shows_setup: false,
         takes_commands: false,
         names_files: true,

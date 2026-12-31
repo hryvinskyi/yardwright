@@ -798,6 +798,7 @@ PUT /v1/labels instead_of
 PUT /v1/labels name
 PUT /v1/me/notify/{kind} address
 PUT /v1/run-listeners/{checkout} agents
+PUT /v1/run-listeners/{checkout} answer_only[]
 PUT /v1/run-listeners/{checkout} begins_from
 PUT /v1/run-listeners/{checkout} ends_and_checks
 PUT /v1/run-listeners/{checkout} lacks[]
@@ -2561,8 +2562,8 @@ worktrees::TakeAnswer.worktree (may be null)
 
 [the codes of refusals]
 ack_not_required
-already_escalated
 address_changed
+already_escalated
 ambiguous_area
 area_held
 batch_too_large

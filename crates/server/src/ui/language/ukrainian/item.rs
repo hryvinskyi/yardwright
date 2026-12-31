@@ -2,6 +2,10 @@
 
 pub const TEXTS: &[(&str, &str)] = &[
     ("Item not found", "Задачу не знайдено"),
+    (
+        "Its description does not fit. yw run pipelines says why on that machine.",
+        "Його опис не підходить. Чому саме, на тій машині скаже yw run pipelines.",
+    ),
     ("That item does not exist.", "Такої задачі немає."),
     (
         "The address names no item of this project.",

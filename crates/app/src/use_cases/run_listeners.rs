@@ -15,7 +15,7 @@ use yw_domain::run::agents::MachineAgents;
 use yw_domain::run::ask::RunAsk;
 use yw_domain::run::listener::{MachineLack, RestingRuns, RunListener, RunMachine};
 use yw_domain::run::order::{OrderState, RunOrder, Wanted};
-use yw_domain::run::pipeline::MachinePipelines;
+use yw_domain::run::pipeline::{AnswerOnly, MachinePipelines};
 use yw_domain::run::setup::{SetupAnswer, SetupAsk, SetupWant};
 use yw_domain::run::{RunKey, RunReason};
 use yw_domain::session::CheckoutToken;
@@ -51,6 +51,8 @@ pub struct ListenInput {
     pub agents: Option<MachineAgents>,
     /// The pipelines its runs can follow; `None` when it does not say.
     pub pipelines: Option<MachinePipelines>,
+    /// Those of them whose runs open no pull request.
+    pub answer_only: AnswerOnly,
     /// Whether it shows and changes how its runs work when its member asks.
     pub shows_setup: bool,
     /// Whether it takes commands from its member's browser.
@@ -131,6 +133,7 @@ impl RunListeners {
             lacks: input.lacks,
             agents: input.agents,
             pipelines: input.pipelines,
+            answer_only: input.answer_only,
             shows_setup: input.shows_setup,
             takes_commands: input.takes_commands,
             names_files: input.names_files,

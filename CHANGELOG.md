@@ -24,8 +24,8 @@ takes its description from here.
 - **A review when you ask for it.** An agent looks at the pull request of a run that waits, and you hand on what it
   found.
 - **Begin from work that is there.** A run begins from an open pull request or from another run.
-- **Answers without a remote.** A run that only answers starts from the terminal also where the checkout has no remote
-  and `gh` is not installed.
+- **Answers without a remote.** A run that only answers starts also where the checkout has no remote and `gh` is not
+  installed, from the terminal and from the board.
 - **A plan first.** Every machine has a pipeline in which a person approves the plan before the work begins.
 - **More of a machine from the browser.** With a code of its terminal you change its commands, its pool of worktrees,
   and the variables and tool servers its agents are given. The models of an agent are offered from those it knows.

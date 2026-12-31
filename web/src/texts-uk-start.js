@@ -32,6 +32,7 @@ export const TEXTS = Object.freeze({
   'By the item’s label, then by the run settings there, then the usual steps.': 'За міткою задачі, потім за тамтешніми налаштуваннями прогону, потім звичайні кроки.',
   '{host} names no pipeline {chosen} any more.': 'Машина {host} більше не називає пайплайна {chosen}.',
   'Choose another pipeline.': 'Виберіть інший пайплайн.',
+  'Choose a pipeline that ends with an answer.': 'Виберіть пайплайн, який завершується відповіддю.',
 
   // kanban-start-choice
   'Reading what the item says…': 'Читаю, що в задачі…',
@@ -121,6 +122,7 @@ export const TEXTS = Object.freeze({
   // kanban-start
   'The areas of this item are in {repositories}.': 'Ділянки цієї задачі — у {repositories}.',
   'The areas you added are in {repositories}.': 'Додані вами ділянки — у {repositories}.',
+  'Only a run by a pipeline that ends with an answer can start there.': 'Там може початися лише прогін за пайплайном, який завершується відповіддю.',
   'No room now: it starts once another run there ends.': 'Зараз немає місця: почнеться, коли там закінчиться інший прогін.',
   'your claim for {label}': 'ваша взята задача {label}',
   'the claim of {handle} for {label}': 'взята задача {label} (у {handle})',

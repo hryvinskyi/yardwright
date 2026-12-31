@@ -6,6 +6,7 @@
  * Pure: the form only draws what is said here.
  */
 
+import { lackOf } from './kanban-lacks.js';
 import { pairStops } from './kanban-pairs.js';
 import { fitsPipeline, pipelineStops } from './kanban-pipelines.js';
 import { tr } from './translate.js';
@@ -26,9 +27,10 @@ import { tr } from './translate.js';
 export const UNCHOSEN = Object.freeze({ who: null, machine: null, profile: null, pipeline: null });
 
 /**
- * What is chosen once the machines and the item are read: agents when a machine can start the item,
- * with that machine when it is the only one. What is chosen already stays, whatever the machines do
- * meanwhile, so a press on the button never means something else than what was read a moment before.
+ * What is chosen once the machines and the item are read: agents when a machine can start the item and lacks
+ * nothing, with that machine when it is the only one. One that lacks something is chosen for agents only where
+ * the person chose them, for its runs do less. What is chosen already stays, whatever the machines do meanwhile,
+ * so a press on the button never means something else than what was read a moment before.
  * @param {Chosen} chosen
  * @param {Offer} offer
  * @returns {Chosen}
@@ -37,15 +39,17 @@ export function settle(chosen, { known, obstacle, machines }) {
   if (!known) {
     return chosen;
   }
-  const who = chosen.who ?? (obstacle === null ? 'agents' : 'me');
   const fits = machines.filter((one) => one.fits);
-  const only = who === 'agents' && fits.length === 1 ? fits[0]?.machine ?? null : null;
+  const whole = fits.filter(({ machine }) => lackOf(machine) === null);
+  const who = chosen.who ?? (obstacle === null && whole.length > 0 ? 'agents' : 'me');
+  const offered = whole.length > 0 ? whole : fits;
+  const only = who === 'agents' && offered.length === 1 ? offered[0]?.machine ?? null : null;
   return { ...chosen, who, machine: chosen.machine ?? only };
 }
 
 /**
  * The choice with another machine. The profile stays where that machine names it too, and the pipeline
- * where a run there can follow it.
+ * where a run by it can start there.
  * @param {Chosen} chosen
  * @param {Machine} machine
  * @returns {Chosen}
@@ -54,7 +58,7 @@ export const onMachine = (chosen, machine) => ({
   ...chosen,
   machine,
   profile: machine.agents.some(({ profile }) => profile === chosen.profile) ? chosen.profile : null,
-  pipeline: fitsPipeline(machine.pipelines, chosen.pipeline) ? chosen.pipeline : null,
+  pipeline: fitsPipeline(machine, chosen.pipeline) ? chosen.pipeline : null,
 });
 
 /**

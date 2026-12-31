@@ -1,6 +1,6 @@
 //! What a machine names to whoever starts a run elsewhere.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use yw_client::git_dirs::GitDirs;
 use yw_domain::run::pipeline::{MachinePipelines, PipelineChoice, PipelineName, PipelineTitle};
@@ -20,8 +20,9 @@ pub(in crate::commands::run) struct Offer {
     /// Whether a run can follow one of those named without a review. One with a review it always can:
     /// the usual one has it.
     pub(in crate::commands::run) has_unreviewed: bool,
-    /// Whether a run can follow one of those named that makes no change, so that nothing is judged.
-    pub(in crate::commands::run) has_answering: bool,
+    /// Those of the named that a run can follow and that change no code: nothing is judged there, and no
+    /// pull request is opened.
+    pub(in crate::commands::run) answering: BTreeSet<PipelineName>,
 }
 
 impl Offer {
@@ -40,12 +41,14 @@ impl Offer {
         order.extend(built_in.chain(led).filter(|name| others.remove(name)));
         order.extend(others);
         let left_out = order.split_off(order.len().min(MachinePipelines::MAX));
-        let (mut has_unreviewed, mut has_answering) = (false, false);
+        let (mut has_unreviewed, mut answering) = (false, BTreeSet::new());
         let named = order.into_iter().map(|name| {
             let fit = descriptions.pipeline(&name);
             let choice = fit.map_or(PipelineChoice::Unfit, |pipeline| {
                 has_unreviewed |= !pipeline.has_review();
-                has_answering |= !pipeline.has_work();
+                if !pipeline.has_work() {
+                    answering.insert(name.clone());
+                }
                 PipelineChoice::Fit(PipelineTitle::shown(&name, pipeline.title()))
             });
             (name, choice)
@@ -54,7 +57,7 @@ impl Offer {
             named: named.collect(),
             left_out,
             has_unreviewed,
-            has_answering,
+            answering,
         }
     }
 }

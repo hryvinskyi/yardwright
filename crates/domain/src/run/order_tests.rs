@@ -4,6 +4,7 @@ use time::{Duration, OffsetDateTime};
 
 use super::listener::{RestingRuns, RunListener, RunMachine};
 use super::order::{ItemDigest, OrderRefusal, OrderStanding, OrderState, RunOrder, Wanted};
+use super::pipeline::AnswerOnly;
 use super::start_point::{Agreed, FromPull, NewBranchName, OpensAs, PullWay, StartsFrom};
 use super::{RunKey, RunReason};
 use crate::commit::CommitSha;
@@ -234,6 +235,7 @@ fn listener(digit: &str, id: u128) -> RunListener {
         lacks: std::collections::BTreeSet::new(),
         agents: None,
         pipelines: None,
+        answer_only: AnswerOnly::default(),
         shows_setup: false,
         takes_commands: false,
         names_files: false,

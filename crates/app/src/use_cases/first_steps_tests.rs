@@ -8,6 +8,7 @@ use yw_domain::repo::RepoId;
 use yw_domain::report::MachineId;
 use yw_domain::run::RunState;
 use yw_domain::run::listener::{MachineLack, RestingRuns, RunMachine};
+use yw_domain::run::pipeline::AnswerOnly;
 use yw_domain::session::HostName;
 
 use super::*;
@@ -29,6 +30,7 @@ fn says() -> ListenInput {
         lacks: BTreeSet::from([MachineLack::ForgeSignIn]),
         agents: None,
         pipelines: None,
+        answer_only: AnswerOnly::default(),
         shows_setup: false,
         takes_commands: false,
         names_files: false,

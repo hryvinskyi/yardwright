@@ -28,8 +28,8 @@ import { tr } from './translate.js';
 
 /**
  * An order of steps a run can be asked to follow, by its name: with its title, or, while no run can
- * follow it, with why.
- * @typedef {{ name: string, title: string, why: null } | { name: string, title: null, why: string }} Pipeline
+ * follow it, with why. A run by one that is `answerOnly` ends with an answer and opens no pull request.
+ * @typedef {{ name: string, title: string, why: null, answerOnly: boolean } | { name: string, title: null, why: string, answerOnly: boolean }} Pipeline
  */
 
 /**
@@ -41,7 +41,8 @@ import { tr } from './translate.js';
  * @property {string} repository
  * @property {number} room how many more runs it takes now
  * @property {readonly string[]} resting the runs of that machine that no process carries
- * @property {readonly Lack[]} lacks what it lacks to open the pull request of a run
+ * @property {readonly Lack[]} lacks what it lacks to open the pull request of a run; one that opens none can start
+ *   there all the same
  * @property {readonly Pair[]} agents those a run can be started with, the ones under no name first; none
  *   when the machine does not say
  * @property {readonly Pipeline[]} pipelines those the machine names, by name; none when it does not say
@@ -145,7 +146,8 @@ const pipeline = (value, path) => {
   const raw = record(value, path);
   const name = text(raw.name, `${path}.name`);
   const why = nullable(text)(raw.why, `${path}.why`);
-  return why === null ? { name, title: text(raw.title, `${path}.title`), why } : { name, title: null, why };
+  const answerOnly = flag(raw.answer_only, `${path}.answer_only`);
+  return why === null ? { name, title: text(raw.title, `${path}.title`), why, answerOnly } : { name, title: null, why, answerOnly };
 };
 
 /** @type {import('./shape.js').Parse<Machine>} */

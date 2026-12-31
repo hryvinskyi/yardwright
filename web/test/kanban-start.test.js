@@ -78,6 +78,21 @@ test('a machine that could not open the pull request is passed over for one that
   assert.equal(both.machines[0]?.remedy?.command, 'gh auth login');
 });
 
+test('a machine that could not open the pull request takes a run that ends with an answer, once the person chooses it', () => {
+  const answers = machine({ lacks: ['forge_sign_in'], pipelines: [{ name: 'research', title: 'An answer', why: null, answerOnly: true }] });
+  const one = offer(known([answers]));
+  assert.equal(one.obstacle, null);
+  assert.equal(one.machines[0]?.note, 'Only a run by a pipeline that ends with an answer can start there. There gh is not signed in, so a run could not open its pull request.');
+  assert.equal(one.machines[0]?.remedy?.command, 'gh auth login');
+  const mine = settle(UNCHOSEN, one);
+  assert.equal(mine.who, 'me');
+  const agents = settle({ ...mine, who: 'agents' }, one);
+  assert.equal(agents.machine, answers);
+  assert.match(startStops(agents, one, 'shown') ?? '', /Choose a pipeline that ends with an answer\.$/);
+  assert.equal(startStops({ ...agents, pipeline: 'research' }, one, 'shown'), null);
+  assert.equal(settle(UNCHOSEN, offer(known([answers, studio]))).machine, studio, 'one that lacks nothing goes before it');
+});
+
 /** @type {[string, ReturnType<typeof offer>, RegExp, string | null][]} */
 const OBSTACLES = [
   ['no machine listens', offer(known([]), card()), /None of your machines listens/, 'yw run listen'],
@@ -199,9 +214,9 @@ test('a pipeline stays chosen with another machine only where that machine names
   const chosen = /** @type {const} */ ({ who: 'agents', machine: mac, profile: null, pipeline: 'plan' });
   const on = (/** @type {import('../src/kanban-control.js').Machine['pipelines']} */ pipelines) =>
     onMachine(chosen, machine({ pipelines })).pipeline;
-  assert.equal(on([{ name: 'plan', title: 'A plan first', why: null }]), 'plan');
-  assert.equal(on([{ name: 'plan', title: null, why: 'It does not fit.' }]), null);
-  assert.equal(on([{ name: 'bug', title: 'A test first', why: null }]), null);
+  assert.equal(on([{ name: 'plan', title: 'A plan first', why: null, answerOnly: false }]), 'plan');
+  assert.equal(on([{ name: 'plan', title: null, why: 'It does not fit.', answerOnly: false }]), null);
+  assert.equal(on([{ name: 'bug', title: 'A test first', why: null, answerOnly: false }]), null);
 });
 
 test('a start waits while the chosen pipeline is gone from the machine', () => {

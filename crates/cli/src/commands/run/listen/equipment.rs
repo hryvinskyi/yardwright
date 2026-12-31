@@ -96,10 +96,10 @@ pub(super) fn told(lacks: &BTreeSet<MachineLack>) -> &'static str {
     match lacks.first() {
         None => "gh is ready: runs can open their pull requests.",
         Some(MachineLack::ForgeTool) => {
-            "gh is not installed here, so no run can be started from the board: it could not open its pull request. Install the GitHub CLI, then run gh auth login."
+            "gh is not installed here, so no run that opens a pull request can be started from the board. Install the GitHub CLI, then run gh auth login."
         }
         Some(MachineLack::ForgeSignIn) => {
-            "gh is not signed in here, so no run can be started from the board: it could not open its pull request. Run gh auth login."
+            "gh is not signed in here, so no run that opens a pull request can be started from the board. Run gh auth login."
         }
     }
 }

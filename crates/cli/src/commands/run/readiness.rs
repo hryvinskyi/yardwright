@@ -24,7 +24,8 @@ pub(in crate::commands::run) struct Ready {
 
 /// Makes the checks of a start that need no item: for any pipeline the machine names, whether the
 /// settings lead to it or a person has to choose it, and with the agents a run usually has or those
-/// of any profile.
+/// of any profile. Where one of those pipelines changes no code, a run needs neither a place for its pull
+/// request nor the programs that judge work.
 ///
 /// # Errors
 /// The [`Failure`] a run by the usual pipeline that names no profile would end with, when none can
@@ -42,8 +43,6 @@ pub(in crate::commands::run) fn ready(ctx: &Context) -> Result<Ready, Failure> {
     }) {
         return Err(why.into());
     }
-    let trees = Trees::new(&checkout, &runs_root(&checkout));
-    destination(&trees, &file.settings)?;
     let mut amiss = Rows::of(&dirs, led).amiss();
     if let Some(why) = refused(&file, |settings| {
         proofs.usable(&file, settings, true, ctx).err()
@@ -51,8 +50,11 @@ pub(in crate::commands::run) fn ready(ctx: &Context) -> Result<Ready, Failure> {
         let why = Failure::from(why).message;
         amiss.push(format!("No run with a review can start here. {why}"));
     }
-    if let Err(why) = plugged_in(&file.settings, &checkout, &|name| ctx.var(name)) {
-        if !offer.has_answering {
+    let trees = Trees::new(&checkout, &runs_root(&checkout));
+    let judges = plugged_in(&file.settings, &checkout, &|name| ctx.var(name));
+    let of_work = [destination(&trees, &file.settings).err(), judges.err()];
+    for why in of_work.into_iter().flatten() {
+        if offer.answering.is_empty() {
             return Err(why);
         }
         amiss.push(format!(

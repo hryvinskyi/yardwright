@@ -16,7 +16,7 @@ use yw_domain::run::agents::{MachineAgents, ProfileName};
 use yw_domain::run::ask::RunWant;
 use yw_domain::run::listener::{MachineLack, RestingRuns, RunMachine};
 use yw_domain::run::order::ItemDigest;
-use yw_domain::run::pipeline::{MachinePipelines, PipelineName};
+use yw_domain::run::pipeline::{AnswerOnly, MachinePipelines, PipelineName};
 use yw_domain::run::setup::SetupWant;
 use yw_domain::run::start_point::{NewBranchName, OpensAs, StartsFrom, go_together};
 use yw_domain::run::{RunKey, RunReason};
@@ -41,6 +41,9 @@ pub struct ListenRequest {
     /// The pipelines its runs can follow; `None` when they cannot be told.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pipelines: Option<MachinePipelines>,
+    /// Those of them whose runs open no pull request.
+    #[serde(skip_serializing_if = "AnswerOnly::is_empty")]
+    pub answer_only: AnswerOnly,
     /// Whether it shows and changes how its runs work when its member asks.
     pub shows_setup: bool,
     /// Whether it takes commands from its member's browser.

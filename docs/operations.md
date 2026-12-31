@@ -1306,10 +1306,11 @@ to the machine.
   minute, and every 15 seconds while it is not. That takes 8 seconds at most, and a listener told to stop meanwhile ends
   after it. With `bring_in_base` Git is asked for its version as often. When the file cannot be used, the server hears
   only that, and the listener prints why. Of the [pipelines](#give-runs-an-order-of-their-own) it tells the name and the
-  title, without characters that no reader sees. One that cannot be followed is told by its name alone, without what its
-  file holds. Unless you open a form of the next two points, the listener itself sends nothing else of `run.toml`. The
-  reports of a run carry its limits: the time, the cost, the tokens and the fix rounds it may take. Only you can read
-  all this there. The listener reads the file again every few seconds, so a change needs no restart.
+  title, without characters that no reader sees, and whether its runs end with an answer. One that cannot be followed is
+  told by its name alone, without what its file holds. Unless you open a form of the next two points, the listener
+  itself sends nothing else of `run.toml`. The reports of a run carry its limits: the time, the cost, the tokens and the
+  fix rounds it may take. Only you can read all this there. The listener reads the file again every few seconds, so a
+  change needs no restart.
 - **What it tells and changes when you ask.** *Change…* at a machine in the web *Settings* asks the listener for the part
   of `run.toml` that can be changed there, and saving asks it to write that part
   (see [Change how runs work from the browser](#change-how-runs-work-from-the-browser)). The answer holds, for `[run]`
@@ -1366,7 +1367,8 @@ to the machine.
   same for the runs it shows. The list of the programs stays, with how much each printed.
 - **What the machine lacks.** It asks `gh auth token` once a minute whether `gh` is signed in to github.com, and every 5
   seconds while it is not. It throws the token away and tells the server only that `gh` is missing or signed out. The
-  board then starts no run there. `gh auth login` on the machine puts it right.
+  board then starts only runs there that [end with an answer](#end-a-run-with-an-answer), by a pipeline that you choose,
+  and none where the machine has no such pipeline. `gh auth login` on the machine puts it right.
 - **After a restart of the machine** start `yw run listen` again. It goes on with no run by itself: a run that nothing
   works on says so on its card, and *Have it go on…* resumes it.
 - **An update of yw** (`yw self-update`) takes effect for the next process it begins. The listener itself stays on the
@@ -2810,7 +2812,13 @@ things still count:
 - **The project's repositories.** When the settings of the project list any under `[[repos]]`, yw knows a checkout by
   its `origin`. Without that remote no item can be claimed there, and the run ends with `the item could not be claimed`.
 
-`yw run listen` and the board still need the remote and `gh`, whatever the run is for.
+The same holds for a run that you ask for on the board, once a pipeline of the machine ends with an answer:
+
+- **Without the remote** `yw run listen` starts, and says `No run that changes the code can start here.` with the
+  reason. The board does not know of it. It offers every pipeline, and the machine refuses a run that would open a pull
+  request.
+- **Without `gh`**, or while it is not signed in, the board offers those pipelines alone. Choose one yourself there: *As
+  the machine decides* is out of reach, because the machine could decide on another.
 
 When every pipeline that your settings lead to only answers, `yw run preflight` and `yw doctor` do not call a missing
 `gh` blocked. They say `gh live only (missing_and_only_some_runs_need_it)`.

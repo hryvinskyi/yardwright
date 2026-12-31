@@ -6,17 +6,19 @@
 
 import { hasInReview } from './kanban-card-work.js';
 import { LISTEN, isOpen } from './kanban-control.js';
+import { lackOf } from './kanban-lacks.js';
+import { startsSome } from './kanban-pipelines.js';
 import { tr, trAnyOf, trList } from './translate.js';
 
 /** @typedef {import('./kanban-control.js').Machine} Machine */
 /** @typedef {import('./kanban-control.js').Known} Known */
 
-/** What changes that a machine cannot be chosen: a command, and where to run it. @typedef {{ words: string, command: string }} Remedy */
+/** @typedef {import('./kanban-lacks.js').Remedy} Remedy */
 
 /**
- * A machine that listens, and whether it can start the item. One that cannot always says why, and what
- * changes it when a command does.
- * @typedef {{ machine: Machine, fits: true, note: string | null, remedy: null } | { machine: Machine, fits: false, note: string, remedy: Remedy | null }} Fit
+ * A machine that listens, and whether it can start the item. One that cannot, or not by every pipeline, always says
+ * why, and what changes it when a command does.
+ * @typedef {{ machine: Machine, fits: true, note: string | null, remedy: Remedy | null } | { machine: Machine, fits: false, note: string, remedy: Remedy | null }} Fit
  */
 
 /** Why agents cannot be chosen, and what changes it. @typedef {{ words: string, remedy: Remedy | null }} Obstacle */
@@ -65,31 +67,6 @@ function placeOf(named, added) {
 }
 
 /**
- * What a machine that cannot open pull requests lacks: said beside its name, or `of` it by its name with the
- * words of the remedy, and what changes it.
- * @type {Readonly<Record<import('./kanban-control.js').Lack, { says: string, of: (host: string) => string, remedy: Remedy }>>}
- */
-export const LACKING = Object.freeze({
-  forge_tool: {
-    says: tr('There gh is not installed, so a run could not open its pull request.'),
-    of: (host) => tr('{host} listens, but gh is not installed. Install the GitHub CLI there, then run:', { host }),
-    remedy: { words: tr('Install the GitHub CLI there, then run:'), command: 'gh auth login' },
-  },
-  forge_sign_in: {
-    says: tr('There gh is not signed in, so a run could not open its pull request.'),
-    of: (host) => tr('{host} listens, but gh is not signed in. Sign it in there:', { host }),
-    remedy: { words: tr('Sign it in there:'), command: 'gh auth login' },
-  },
-});
-
-/**
- * What a machine lacks to open the pull request of a run, and what changes it; `null` when it lacks
- * nothing.
- * @param {Machine} machine
- */
-export const lackOf = ({ lacks: [lack] }) => (lack === undefined ? null : LACKING[lack]);
-
-/**
  * @param {Place} place
  * @returns {(machine: Machine) => Fit}
  */
@@ -98,10 +75,14 @@ const fitting = ({ repositories, words }) => (machine) => {
     return { machine, fits: false, note: words, remedy: null };
   }
   const lack = lackOf(machine);
-  if (lack !== null) {
+  if (lack !== null && !startsSome(machine)) {
     return { machine, fits: false, note: lack.says, remedy: lack.remedy };
   }
-  return { machine, fits: true, note: machine.room === 0 ? tr('No room now: it starts once another run there ends.') : null, remedy: null };
+  const notes = [
+    machine.room === 0 ? tr('No room now: it starts once another run there ends.') : null,
+    lack === null ? null : `${tr('Only a run by a pipeline that ends with an answer can start there.')} ${lack.says}`,
+  ].filter((note) => note !== null);
+  return { machine, fits: true, note: notes.length === 0 ? null : notes.join(' '), remedy: lack?.remedy ?? null };
 };
 
 /** @typedef {import('./kanban-cards.js').TakenArea} TakenArea */

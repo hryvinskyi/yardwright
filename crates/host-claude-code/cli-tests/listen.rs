@@ -19,12 +19,13 @@ use yw_client::{Client, ClientOptions};
 use yw_domain::member::Role;
 use yw_domain::run::RunState;
 use yw_domain::run::listener::{RestingRuns, RunMachine};
+use yw_domain::run::pipeline::AnswerOnly;
 use yw_domain::session::CheckoutToken;
 use yw_test_server::Browser;
 
 use super::checks::append;
 use super::extension_checks::lacks_its_judge;
-use super::pipelines::answered::researching;
+use super::pipelines::answered::{researching, without_a_remote};
 use super::*;
 
 #[path = "asked_to_end.rs"]
@@ -325,6 +326,7 @@ fn said_to_listen(lab: &Lab, browser: &Browser, machine: RunMachine) -> RunOrder
         lacks: [].into(),
         agents: None,
         pipelines: None,
+        answer_only: AnswerOnly::default(),
         shows_setup: true,
         takes_commands: true,
         names_files: true,
@@ -1229,6 +1231,46 @@ fn a_machine_without_the_program_that_judges_work_listens_for_answers_and_tells_
         "An extension that run.extensions names cannot be used. The terminal of yw run listen on that machine says why."
     );
     assert!(runs(&lab).is_empty());
+}
+
+#[test]
+fn a_machine_with_nowhere_to_publish_names_the_pipelines_that_answer_and_runs_by_them() {
+    let lab = without_a_remote();
+    let _ends = Ends(&lab);
+    let mut listener = Listener::start(&lab, &[]);
+    listener.says("No run that changes the code can start here. ");
+    let browser = browser(&lab);
+    let told = control(&browser)["listeners"][0].clone();
+    assert_eq!(told["lacks"], json!(["forge_sign_in"]));
+    let pipelines = told["pipelines"].as_array().unwrap();
+    let answers = |name: &str| {
+        let pipeline = pipelines.iter().find(|pipeline| pipeline["name"] == name);
+        pipeline.unwrap()["answer_only"].clone()
+    };
+    assert_eq!(
+        (answers("research"), answers("feature")),
+        (json!(true), json!(false))
+    );
+
+    let (_, item) = new_item(&lab, 223);
+    let mut order = start_of(&browser, item, &[]);
+    order["pipeline"] = json!("research");
+    ask(&browser, &order);
+    let key = listener.started(item);
+    until("the run has answered", || {
+        stands(&lab, item, &key) == Some(RunState::Answered)
+    });
+
+    let (_, item) = new_item(&lab, 224);
+    ask_to_start(&browser, item, &[]);
+    let why = refusal(&browser, item)["why"].clone();
+    assert!(why.as_str().unwrap().contains("remote"), "{why}");
+    // The listener looks whether gh is signed in; no run asks it for anything.
+    let asked = lab.calls_of("forge");
+    assert!(
+        asked.lines().all(|call| call.starts_with("auth token ")),
+        "{asked}"
+    );
 }
 
 #[test]

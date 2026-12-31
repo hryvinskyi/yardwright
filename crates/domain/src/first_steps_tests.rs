@@ -8,6 +8,7 @@ use super::{FirstStep, Unready};
 use crate::repo::RepoId;
 use crate::report::MachineId;
 use crate::run::listener::{MachineLack, RestingRuns, RunListener, RunMachine};
+use crate::run::pipeline::AnswerOnly;
 use crate::run::{RunReason, RunReport, RunState};
 use crate::session::{CheckoutToken, HostName};
 use crate::testing::{ALICE, at};
@@ -27,6 +28,7 @@ fn machine(lacks: &[MachineLack], agents: Value) -> RunListener {
         lacks: lacks.iter().copied().collect(),
         agents: serde_json::from_value(agents).unwrap(),
         pipelines: None,
+        answer_only: AnswerOnly::default(),
         shows_setup: false,
         takes_commands: false,
         names_files: false,

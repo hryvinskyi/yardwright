@@ -23,7 +23,7 @@ use yw_domain::run::agents::ProfileName;
 use yw_domain::run::ask::{RunAsk, RunWant};
 use yw_domain::run::listener::{MachineLack, RestingRuns};
 use yw_domain::run::order::{ItemDigest, OrderState, RunOrder, Wanted};
-use yw_domain::run::pipeline::PipelineName;
+use yw_domain::run::pipeline::{AnswerOnly, PipelineName};
 use yw_domain::run::setup::{SetupAsk, SetupWant};
 use yw_domain::run::start_point::{NewBranchName, OpensAs, StartsFrom};
 use yw_domain::session::CheckoutToken;
@@ -53,6 +53,8 @@ pub struct ListenBody {
     lacks: Option<Vec<String>>,
     agents: Option<Value>,
     pipelines: Option<Value>,
+    #[serde(default)]
+    answer_only: Vec<String>,
     #[serde(default)]
     shows_setup: bool,
     #[serde(default)]
@@ -90,6 +92,11 @@ impl ListenBody {
             .pipelines
             .map(|pipelines| shaped("pipelines", pipelines, PIPELINES))
             .transpose()?;
+        let answer_only = self
+            .answer_only
+            .iter()
+            .map(|name| parse("answer_only", name, PipelineName::parse))
+            .collect::<Result<BTreeSet<_>, _>>()?;
         Ok(ListenInput {
             checkout,
             machine: required("machine", self.machine)?.machine()?,
@@ -100,6 +107,8 @@ impl ListenBody {
             lacks,
             agents,
             pipelines,
+            answer_only: AnswerOnly::new(answer_only)
+                .map_err(|error| ApiError::invalid_field("answer_only", &error))?,
             shows_setup: self.shows_setup,
             takes_commands: self.takes_commands,
             names_files: self.names_files,

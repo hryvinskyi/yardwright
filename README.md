@@ -1195,9 +1195,10 @@ start here with the agents of `[run]` or of any profile, and otherwise says why 
   item's own files since, the run does not start. Read the item again and ask again.
 - **Start another like it** with *Start another like it…* in the menu of a run of yours that is over. The form opens
   with the machine, the agents, the pipeline and the place that run began from.
-- **A machine that cannot open pull requests** is not offered: without `gh`, or with `gh` signed out, a run would do its
-  work and end without one. The form names the command to run there, and offers the machine within seconds of it. The
-  listener prints the same.
+- **A machine that cannot open pull requests**, without `gh` or with `gh` signed out, is offered only for a run that
+  [ends with an answer](docs/operations.md#end-a-run-with-an-answer), when it has a pipeline for that. Any other run
+  would do its work and end without a pull request. The form names the command to run there, and offers the machine for
+  every run within seconds of it. The listener prints the same.
 - **Bring the base in** with *Bring the base in…*, for a run whose pull request waits for you. *Branches* in the window of
   the item says how many commits each branch is behind its base. The button stands at the branch of the run when its base
   got something new, and under *Branches* while nobody measured that. It does what `yw run bring-in-base` does.
