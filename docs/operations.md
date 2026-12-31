@@ -2704,6 +2704,9 @@ things still count:
 
 `yw run listen` and the board still need the remote and `gh`, whatever the run is for.
 
+When every pipeline that your settings lead to only answers, `yw run preflight` and `yw doctor` do not call a missing
+`gh` blocked. They say `gh live only (missing_and_only_some_runs_need_it)`.
+
 When it has answered, the run puts the answer on the item, holds the item for a person, gives back the claim it took and
 removes its tree. `yw run status` says `answered in a note on its item, without a pull request`. The card stands in
 *Needs you* with the run on it until you decide:

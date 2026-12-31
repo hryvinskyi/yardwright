@@ -218,7 +218,10 @@ pub(super) struct Rows {
 impl Rows {
     /// Those of `led`, which the run settings of the repository say.
     pub(super) fn of(dirs: &GitDirs, led: &Pipelines) -> Self {
-        let descriptions = Descriptions::of(dirs);
+        Self::by(&Descriptions::of(dirs), led)
+    }
+
+    fn by(descriptions: &Descriptions, led: &Pipelines) -> Self {
         let row = |label: Option<String>, name: PipelineName| Row {
             label,
             found: descriptions.pipeline(&name),
@@ -235,6 +238,13 @@ impl Rows {
 
     fn all(&self) -> impl Iterator<Item = &Row> {
         self.labelled.iter().chain([&self.otherwise])
+    }
+
+    /// Whether one of them leads to a pipeline whose work is published. Of one that cannot be used
+    /// nobody knows it, so it may.
+    pub(super) fn may_publish(&self) -> bool {
+        let answers = |row: &Row| row.found.as_ref().is_ok_and(|found| !found.has_work());
+        !self.all().all(answers)
     }
 
     /// A sentence on each way that leads to a pipeline no run can follow.

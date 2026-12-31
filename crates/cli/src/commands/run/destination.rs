@@ -11,7 +11,7 @@ use super::publication;
 use crate::failure::{Failure, sentence};
 
 /// The program a run reaches GitHub through, as the person signed in to it.
-pub(super) const GH: &str = "gh";
+pub(in super::super) const GH: &str = "gh";
 
 /// Where the work of a run goes from its checkout.
 #[derive(Debug)]

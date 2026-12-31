@@ -118,6 +118,7 @@ mod tree;
 mod watch;
 
 use claims::release_primary;
+pub(super) use destination::GH;
 use handover::hand_over;
 use layout::run_trees;
 pub(super) use layout::runs_root;

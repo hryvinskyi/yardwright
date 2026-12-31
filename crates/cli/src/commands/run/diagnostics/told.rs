@@ -5,6 +5,7 @@ use yw_domain::run::machine_check::{CheckedPart, MachinePart, PartStanding};
 use yw_domain::run::tools::AgentPlace;
 
 use super::{Finding, Report, Roles, Status};
+use crate::commands::run::work::GH;
 
 impl Finding {
     /// This, found of `part`.
@@ -23,7 +24,7 @@ impl Finding {
 
 /// The programs among what a run depends on; how the rest stands the checkout knows better, or only a run
 /// shows it.
-const PROGRAMS: [&str; 3] = ["git", "gh", "sh"];
+const PROGRAMS: [&str; 3] = ["git", GH, "sh"];
 
 /// How the agents of `profile` stand.
 fn agents(profile: Option<&ProfileName>, roles: &Roles) -> Vec<CheckedPart> {
@@ -47,7 +48,12 @@ impl Report {
             let program = MachinePart::Program {
                 name: name.to_owned(),
             };
-            Some(self.dependencies.get(name)?.of(program))
+            // No run is started from the browser without any of them, whatever it is for.
+            let standing = match self.dependencies.get(name)?.status {
+                Status::Verified => PartStanding::Fit,
+                Status::Blocked | Status::LiveOnly => PartStanding::Amiss,
+            };
+            Some(CheckedPart::of(program, standing))
         }));
         if !matches!(self.settings.status, Status::Verified) {
             return parts;
@@ -64,3 +70,7 @@ impl Report {
         parts
     }
 }
+
+#[cfg(test)]
+#[path = "told_tests.rs"]
+mod tests;

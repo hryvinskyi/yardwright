@@ -19,7 +19,9 @@ use yw_run_local::{
 
 use super::agents::{Unusable, executable, select};
 use super::journal::Journal;
+use super::pipelines::Rows;
 use super::settings::{own_template, pipelines, require_pool, usable_file};
+use super::work::GH;
 use crate::context::Context;
 use crate::failure::Failure;
 
@@ -228,21 +230,26 @@ pub(in crate::commands) struct Report {
 pub(in crate::commands) fn inspect(cwd: &Path, env: &HashMap<String, String>) -> Report {
     let lookup = |name: &str| env.get(name).cloned();
     let dirs = GitDirs::around(cwd);
-    let file = dirs.as_ref().map_or_else(
+    let read = dirs.as_ref().map_or_else(
         || Err(Failure::config("no_checkout", "No git checkout was found.")),
         |dirs| {
             let file = usable_file(dirs)?;
-            pipelines(dirs, &file)?;
+            let may_publish = Rows::of(dirs, pipelines(dirs, &file)?).may_publish();
             own_template(dirs, &file)?;
-            Ok(file)
+            Ok((file, may_publish))
         },
     );
+    let only_answers = matches!(read, Ok((_, false)));
+    let file = read.map(|(file, _)| file);
     let path = env.get("PATH").map(std::ffi::OsStr::new);
-    let mut dependencies: BTreeMap<_, _> = ["git", "gh", "sh"]
+    let mut dependencies: BTreeMap<_, _> = ["git", GH, "sh"]
         .into_iter()
         .map(|name| {
             let fact = if executable(path, name) {
                 Finding::new(Status::Verified, "executable_found")
+            } else if name == GH && only_answers {
+                // Another pipeline can be named for a run, and the labels of an issue are read with it.
+                Finding::new(Status::LiveOnly, "missing_and_only_some_runs_need_it")
             } else {
                 Finding::new(Status::Blocked, "executable_missing")
             };

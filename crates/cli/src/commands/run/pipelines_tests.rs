@@ -26,11 +26,15 @@ fn name(name: &str) -> PipelineName {
     PipelineName::parse(name).unwrap()
 }
 
+/// Run settings that say `lines`.
+fn settings(lines: &str) -> RunFile {
+    let checks = "[[run.checks]]\nname = 'tests'\ncommand = 'true'\n";
+    RunFile::parse(&format!("[run]\n{lines}\n{checks}")).unwrap()
+}
+
 /// What a machine offers whose run settings say `lines`.
 fn offer(descriptions: &Descriptions, lines: &str) -> Offer {
-    let checks = "[[run.checks]]\nname = 'tests'\ncommand = 'true'\n";
-    let file = RunFile::parse(&format!("[run]\n{lines}\n{checks}")).unwrap();
-    Offer::by(descriptions, file.pipelines().unwrap())
+    Offer::by(descriptions, settings(lines).pipelines().unwrap())
 }
 
 /// Rows of the run settings that lead to these pipelines, each by a label of its own.
@@ -214,5 +218,24 @@ fn a_run_without_a_review_can_be_started_where_a_description_without_one_fits_wh
         let (_place, descriptions) = descriptions(files);
         let offer = offer(&descriptions, "");
         assert_eq!(offer.has_unreviewed, unreviewed, "{files:?}");
+    }
+}
+
+#[test]
+fn a_run_may_publish_unless_every_way_leads_to_a_pipeline_that_only_answers() {
+    let answers = "contract = 1\ntitle = 'An answer'\n\
+        [[steps]]\nname = 'research'\ndoes = 'answer'\ninstructions = 'Answer.'\n";
+    let files = [("answers.toml", answers), ("works.toml", WITHOUT_REVIEW)];
+    let (_place, descriptions) = descriptions(&files);
+    let others = |pipeline: &str| format!("pipeline = '{pipeline}'\n");
+    for (lines, may_publish) in [
+        (leading_to(&["answers"]), true),
+        (others("answers"), false),
+        (others("answers") + &leading_to(&["answers"]), false),
+        (others("answers") + &leading_to(&["works"]), true),
+        (others("missing"), true),
+    ] {
+        let rows = Rows::by(&descriptions, settings(&lines).pipelines().unwrap());
+        assert_eq!(rows.may_publish(), may_publish, "{lines}");
     }
 }
