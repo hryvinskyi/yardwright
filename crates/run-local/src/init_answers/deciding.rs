@@ -22,8 +22,8 @@ const HEAD: &str = "\
 
 /// What stands in new settings in place of the branch that nobody could name.
 const NO_BASE: &str = "\
-# The branch that runs begin from:
-# base = \"<remote>/<branch>\"
+# The branch that runs begin from, as \"<remote>/<branch>\", or \"<branch>\" in a repository without a remote:
+# base = \"\"
 ";
 
 /// A row that the settings get, or that runs something else in them.

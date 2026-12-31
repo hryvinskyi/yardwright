@@ -36,7 +36,7 @@ const RULES = Object.freeze({
     return stop === null ? null : saidAt(form, stop);
   },
   movedTo,
-  hasRest: ({ typed }) => typed.unmet.length > 0,
+  hasRest: ({ typed }) => typed.aside.some(({ isMet }) => !isMet),
   refused: (form, refusal) => {
     if (refusal.is !== 'choice') {
       return refusal;

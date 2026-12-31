@@ -176,13 +176,15 @@ test('a tick that nobody touched goes by what the machine recommends once the pr
   }
 });
 
-test('a tick that the person set or took away stays, also after the machine recommended the same for a while', () => {
+test('a tick that the person set or took away stays, whatever the project proposed or the machine recommended for a while', () => {
   const marked = { ...CHANGED, runs: [{ text: 'vitest run', more: 0 }] };
   const unmarked = { ...CHANGED, is_marked: false, runs: [{ text: 'vitest', more: 900 }] };
   for (const [what, before, change, steps, isTaken] of /** @type {const} */ ([
     ['taken away', CHANGED, { isTaken: false }, [[unmarked], [marked]], false],
     ['set', unmarked, { isTaken: true }, [[marked], [{ ...unmarked, now: 'npm run older' }]], true],
-    ['told as not come true while the proposal was gone', MARKED, {}, [[], [FOUND], [{ ...FOUND, runs: unmarked.runs }]], true],
+    ['taken away, and the project did not propose it for a while', MARKED, { isTaken: false }, [[], [MARKED]], false],
+    ['taken away, and the settings had it so for a while', CHANGED, { isTaken: false }, [[there('test', 'npm run old')], [CHANGED]], false],
+    ['set by the machine alone, and the project did not propose it for a while', MARKED, {}, [[], [FOUND], [{ ...FOUND, runs: unmarked.runs }]], false],
   ])) {
     const form = steps.reduce(
       (/** @type {ProjectForm} */ at, proposals) => movedTo(at, standing({ has_settings: true, proposals })),

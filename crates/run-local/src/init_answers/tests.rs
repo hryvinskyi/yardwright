@@ -546,10 +546,11 @@ fn new_settings_that_name_no_base_have_the_place_where_a_person_writes_it() {
     let proposals = [check("", "test", &["npm run test"])];
     let mut kept = Kept::default();
     kept.decide(&proposals, &ProjectDraft::default());
-    let text = kept.file.unwrap().text().replace(
-        "# base = \"<remote>/<branch>\"",
-        "base = \"upstream/trunk\"",
-    );
+    let text = kept
+        .file
+        .unwrap()
+        .text()
+        .replace("# base = \"\"", "base = \"upstream/trunk\"");
     let read = RunFile::parse(&text).unwrap();
     assert_eq!(read.settings.base, "upstream/trunk");
 }

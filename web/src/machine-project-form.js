@@ -24,16 +24,16 @@ import { bytesIn, faultOf } from './machine-typed-text.js';
  * @typedef {{ isTaken: boolean, text: string, isOwn: boolean, isTouched: boolean }} Choice
  */
 
-/** What a person said of a proposal, and what its row ran when they said it. @typedef {{ proposal: Proposal, choice: Choice, was: string | null }} Decision */
+/** What a person said of a proposal, what its row ran when they said it, and whether the settings have it so. @typedef {{ proposal: Proposal, choice: Choice, was: string | null, isMet: boolean }} Decision */
 
 /** A row of the settings, and what it runs or is to run. @typedef {{ part: Part, name: string, command: string }} Row */
 
 /** A row that the settings get, or that runs something else in them than what it `was`. @typedef {Row & { was: string | null }} Line */
 
 /**
- * What a person decided: of each proposal that can be taken, by its id; the checks they add; and `unmet`, what
- * they had decided and the settings have otherwise, while there is nothing to decide about it any more.
- * @typedef {{ choices: ReadonlyMap<string, Choice>, checks: readonly TypedRow[], unmet: readonly Decision[] }} Typed
+ * What a person decided: of each proposal that can be taken, by its id; the checks they add; and what they had
+ * decided and there is nothing to decide about now, `aside` until it is proposed again.
+ * @typedef {{ choices: ReadonlyMap<string, Choice>, checks: readonly TypedRow[], aside: readonly Decision[] }} Typed
  */
 
 /** @typedef {import('./machine-form-desk.js').Form<Standing, Typed>} ProjectForm */
@@ -61,7 +61,7 @@ export const asked = ({ standing: { proposals }, typed: { choices } }) => propos
 /** @param {Standing} standing @returns {ProjectForm} */
 export const formOf = (standing) => ({
   standing,
-  typed: { choices: new Map(standing.proposals.filter(isAsked).map((one) => [one.id, untouched(one)])), checks: [], unmet: [] },
+  typed: { choices: new Map(standing.proposals.filter(isAsked).map((one) => [one.id, untouched(one)])), checks: [], aside: [] },
   hasMoved: false,
 });
 
@@ -100,11 +100,14 @@ export const linesOf = (form) => [
   ...form.typed.checks.map(({ name, text }) => ({ part: CHECKS, name: name ?? '', was: null, command: text })),
 ];
 
-/** What the person decided and did not come true: the rows as they took them, and those they left as they run. @param {ProjectForm} form @returns {{ taken: readonly Row[], left: readonly Row[] }} */
-export const unmetOf = ({ typed: { unmet } }) => ({
-  taken: unmet.flatMap(({ proposal: { part, row }, choice: { isTaken, text } }) => (isTaken ? [{ part, name: row, command: text }] : [])),
-  left: unmet.flatMap(({ proposal: { part, row, now }, choice: { isTaken } }) => (isTaken || now === null ? [] : [{ part, name: row, command: now }])),
-});
+/** What the person decided and did not come true: the rows as they took them, and those they left as they run. @param {Pick<ProjectForm, 'typed'>} form @returns {{ taken: readonly Row[], left: readonly Row[] }} */
+export const unmetOf = ({ typed: { aside } }) => {
+  const unmet = aside.filter(({ isMet }) => !isMet);
+  return {
+    taken: unmet.flatMap(({ proposal: { part, row }, choice: { isTaken, text } }) => (isTaken ? [{ part, name: row, command: text }] : [])),
+    left: unmet.flatMap(({ proposal: { part, row, now }, choice: { isTaken } }) => (isTaken || now === null ? [] : [{ part, name: row, command: now }])),
+  };
+};
 
 /** Whether a proposal comes again at the next look until the person says that they leave it. @param {Proposal} proposal */
 const comesAgain = ({ stands }) => stands === 'new' || stands === 'changed' || stands === 'yours';

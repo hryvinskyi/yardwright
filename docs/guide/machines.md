@@ -58,15 +58,16 @@ the checks that the project names in its own files, and makes the run settings w
    computer.
 5. Where the page says **The project does not say which**, press the command to take.
 6. If a check is missing, press **Add a check of your own**, and write its **Name** and its **Command**.
-7. Read what stands under **What changes in .git/yw/run.toml**, and press **Save**.
+7. Read what stands under **What changes in .git/yw/run.toml**. If it says that no run can begin until the file names
+   the branch, copy the line that begins with `base`.
+8. Press **Save**.
 
 The page says **Saved. The runs that begin next use what .git/yw/run.toml says now.** yw also remembers which commands
 you left without a tick, and does not propose the same ones again. When there was nothing to decide, the form only
 closes.
 
-When the page says **No run can begin until .git/yw/run.toml names the branch**, copy the line that it shows, and press
-**Save**. Then open that file on the computer and write the line under `[run]`, with the name of the branch that work
-begins from.
+If you copied a line in step 7, open `.git/yw/run.toml` on the computer and add the line under `[run]`. Write the names
+that fit your project in place of `<remote>` and `<branch>`, for example `base = "upstream/main"`.
 
 Do it again when the project changed. Look through the whole list then: a new command has no tick, and neither has every
 one that the project words differently. What runs execute already stands under **In the settings already**, and what you
