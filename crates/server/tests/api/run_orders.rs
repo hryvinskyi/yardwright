@@ -94,6 +94,15 @@ impl Desk {
         read.body
     }
 
+    /// What her page in Ukrainian reads of it.
+    async fn control_in_ukrainian(&self) -> Value {
+        let mut read = request(Method::GET, CONTROL, None, None);
+        let headers = read.headers_mut();
+        headers.insert(LANGUAGE_HEADER, "uk".parse().unwrap());
+        headers.insert(header::COOKIE, self.browser.cookie.parse().unwrap());
+        self.world.send(read, PEER).await.body
+    }
+
     /// Alice's machine reports that her run works on the item.
     async fn works_on(&self, item: u64) {
         self.reports(item, "implementing").await;
@@ -214,13 +223,8 @@ async fn a_start_asked_in_the_browser_reaches_its_checkout_and_why_it_failed_com
         json!({"listeners": [listener], "orders": [waits]})
     );
 
-    let mut read = request(Method::GET, CONTROL, None, None);
-    let headers = read.headers_mut();
-    headers.insert(LANGUAGE_HEADER, "uk".parse().unwrap());
-    headers.insert(header::COOKIE, desk.browser.cookie.parse().unwrap());
-    let read = desk.world.send(read, PEER).await.body;
     assert_eq!(
-        read["listeners"][0]["pipelines"][0]["why"],
+        desk.control_in_ukrainian().await["listeners"][0]["pipelines"][0]["why"],
         "Його опис не підходить. Чому саме, на тій машині скаже yw run pipelines."
     );
 
@@ -436,6 +440,10 @@ async fn a_checkout_that_became_older_is_not_given_what_waits_and_the_page_says_
     assert_eq!(
         (&shown["standing"], &shown["why"]),
         (&json!("waiting"), &why)
+    );
+    assert_eq!(
+        desk.control_in_ukrainian().await["orders"][0]["why"],
+        "На машині alice-mac yw застарий, щоб це робити; оновіть його там і знову запустіть yw run listen."
     );
     assert_eq!(desk.listens().await["waiting"][0]["id"], *id);
 }

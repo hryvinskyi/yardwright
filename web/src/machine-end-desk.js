@@ -145,8 +145,18 @@ export function endDesk({ gateway, known, look, timer, onChange, onSignedOut }) 
     /** The machines that said they end, each with whether it listens again; `null` while that is not known. */
     ended: () => [...ended.values()].map((machine) => ({ machine, isBack: known().status === 'shown' ? isThere(machine.listener) : null })),
 
-    /** The machines that did not end, and whose window was closed by then. @returns {readonly Missed[]} */
-    missed: () => [...missed.values()],
+    /**
+     * The machines that did not end, and whose window was closed by then. That nobody listens there is said for
+     * as long as it is so.
+     * @returns {readonly Missed[]}
+     */
+    missed: () => [...missed.values()].filter(({ machine, why }) => why !== 'nobody' || known().status !== 'shown' || !isThere(machine.listener)),
+
+    /** Takes away what was said of a machine whose window is closed. @param {string} listener */
+    unsay(listener) {
+      ended.delete(listener);
+      missed.delete(listener);
+    },
 
     waiting,
 

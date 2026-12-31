@@ -17,6 +17,9 @@ import { tr, trCount } from './translate.js';
 /** The command that says the same in a terminal of the machine. */
 const DOCTOR = 'yw doctor';
 
+/** The command that says there why no run can start. */
+const PREFLIGHT = 'yw run preflight';
+
 /** How a machine is looked over that is not asked for it from here. @type {Obstacle} */
 export const IN_TERMINAL = Object.freeze({
   words: tr('Whether it has all that a run needs is said in its terminal.'),
@@ -62,13 +65,24 @@ function nameOf(part) {
   }
 }
 
-/** What a person does about a part that gives no reason of its own. @type {Readonly<Partial<Record<CheckedPart['part'], Obstacle>>>} */
+/** What a person does about a part that is not there and gives no reason of its own. @type {Readonly<Partial<Record<CheckedPart['part'], Obstacle>>>} */
 const ADVICE = Object.freeze({
   sign_in: { words: tr('yw is not signed in there.'), remedy: { words: tr('Sign it in there:'), command: 'yw login' } },
   hooks: { words: tr('YW_OFF is set there, which switches them off for the agents you start yourself. Those of its runs keep them.'), remedy: null },
   program: { words: tr('It is not installed there.'), remedy: null },
   forge_sign_in: { words: tr('gh is not signed in there.'), remedy: { words: tr('Sign it in there:'), command: 'gh auth login' } },
 });
+
+/** What they do about any other that stops a run: a machine leaves its reasons out when they are too long to be sealed. @type {Obstacle} */
+const UNTOLD = Object.freeze({ words: tr('The machine did not say why.'), remedy: { words: tr('Read it there:'), command: PREFLIGHT } });
+
+/** What to do about a part that says nothing itself; `null` where there is nothing to do. @param {CheckedPart} part @returns {Obstacle | null} */
+function adviceOn({ part, standing, why }) {
+  if (why !== null || standing === 'unseen') {
+    return null;
+  }
+  return ADVICE[part] ?? (standing === 'amiss' ? UNTOLD : null);
+}
 
 /**
  * Which runs an agent that cannot work stops; `null` when that is every one.
@@ -90,10 +104,10 @@ function stoppedBy({ role, profile }, hasProfiles) {
 
 /** Why a part is not as it should be, and which runs that stops where it is not all of them. @param {{ part: CheckedPart, hasProfiles: boolean }} props */
 const Why = ({ part, hasProfiles }) => {
-  const advice = ADVICE[part.part];
+  const advice = adviceOn(part);
   return [
     part.why === null ? null : h('p', { key: 'why', class: 'checked__why' }, part.why),
-    part.why !== null || advice === undefined ? null : h('p', { key: 'advice' }, advice.words, h(ToRun, { remedy: advice.remedy })),
+    advice === null ? null : h('p', { key: 'advice' }, advice.words, h(ToRun, { remedy: advice.remedy })),
     part.part !== 'agent' || part.standing !== 'amiss' ? null : h('p', { key: 'stops' }, stoppedBy(part, hasProfiles)),
   ];
 };
@@ -134,7 +148,7 @@ function Found({ parts, again, close }) {
         'li',
         { key: nameOf(part) },
         h('span', { class: part.part === 'program' ? 'mono' : undefined }, nameOf(part)),
-        standing === 'amiss' || standing === 'absent' ? h(Why, { part, hasProfiles }) : null,
+        standing === 'fit' ? null : h(Why, { part, hasProfiles }),
       ))),
     )),
     h(

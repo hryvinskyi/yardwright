@@ -68,7 +68,7 @@ pub struct CheckedPart {
     pub part: MachinePart,
     /// How it stands.
     pub standing: PartStanding,
-    /// What a run that this stops says of it, in lines; `None` when `part` and `standing` say it all.
+    /// What is in the way, in lines; `None` when `part` and `standing` say it all.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub why: Option<String>,
 }

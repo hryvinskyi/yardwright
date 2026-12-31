@@ -10,7 +10,7 @@ use yw_domain::sign_in::{LETTER_AGAIN_AFTER, MailPace};
 
 use crate::dependencies::Dependencies;
 use crate::error::AppError;
-use crate::ports::{Clock, Letter, Mailer, Pacer, Store};
+use crate::ports::{Clock, FailureReason, Letter, Mailer, Pacer, Store};
 use crate::public_url::PublicUrl;
 use crate::records::ChannelState;
 use crate::use_cases::SignInTickets;
@@ -81,7 +81,8 @@ impl SignInByMail {
     }
 
     /// Sends the letters, and again a little later those that the mail server could not take just then. The
-    /// link of a letter that does not go in the end works no more.
+    /// link of a letter that does not go in the end works no more. A letter that may arrive all the same is
+    /// neither sent again nor loses its link.
     async fn send(&self, mailer: &dyn Mailer, mut letters: Vec<(Letter, IssuedTicket)>) {
         for again_after in LETTER_AGAIN_AFTER.map(Some).into_iter().chain([None]) {
             let mut unsent = Vec::new();
@@ -89,6 +90,10 @@ impl SignInByMail {
                 let Err(failure) = mailer.send(&letter).await else {
                     continue;
                 };
+                if failure.reason == FailureReason::Unanswered {
+                    tracing::warn!(reason = %failure.reason, "a link to sign in may not have been sent");
+                    continue;
+                }
                 if failure.kind == SendFailureKind::Transient && again_after.is_some() {
                     unsent.push((letter, ticket));
                     continue;

@@ -157,6 +157,21 @@ async fn a_letter_the_mail_server_is_too_busy_for_goes_a_little_later() {
     let bob = &world.env.bob.actor;
     world.env.signs_in_by(bob, "bob@example.com").await;
     world.mailer.be_busy_for(2);
+    let asked_at = world.env.now();
+    world.ask("bob@example.com").await;
+    let [letter] = world.mailer.sent().try_into().unwrap();
+    let waited = world.env.now() - asked_at;
+    assert!(waited >= Duration::seconds(20), "it went after {waited}");
+    let let_in = world.tickets.look(&ticket_in(&letter)).await.unwrap();
+    assert_eq!(let_in.members, std::slice::from_ref(bob));
+}
+
+#[tokio::test]
+async fn a_letter_that_may_have_arrived_goes_once_and_its_link_works() {
+    let world = World::new().await;
+    let bob = &world.env.bob.actor;
+    world.env.signs_in_by(bob, "bob@example.com").await;
+    world.mailer.answer_no_more();
     world.ask("bob@example.com").await;
     let [letter] = world.mailer.sent().try_into().unwrap();
     let let_in = world.tickets.look(&ticket_in(&letter)).await.unwrap();

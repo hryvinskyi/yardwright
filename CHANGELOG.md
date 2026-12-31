@@ -62,6 +62,9 @@ takes its description from here.
 
 - A link to your machines in the settings shows them also when they are read late.
 - The page of an item is no longer cut at the edge of a phone.
+- `yw doctor` says that it does not know whether you are signed in when the credential store of the computer does not
+  answer in time. It said that you are not.
+- `yw run preflight` says why no worktree of the pool is ready for a run.
 
 ### Upgrading
 

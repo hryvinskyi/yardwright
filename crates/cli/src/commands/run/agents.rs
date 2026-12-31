@@ -27,6 +27,10 @@ const PROOF: Duration = Duration::from_secs(8);
 /// asks several times a minute whether other agents could go on with it.
 const HOLDS: Duration = Duration::from_secs(60);
 
+/// What was found by starting the programs of agents, by the command of each: why no run can use one,
+/// where none can.
+pub(in crate::commands) type Proven = BTreeMap<&'static str, Result<(), String>>;
+
 /// Why no run can work with the agents that settings name.
 #[derive(Debug)]
 pub(super) enum Unusable {

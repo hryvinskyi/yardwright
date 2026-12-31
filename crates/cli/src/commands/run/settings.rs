@@ -31,7 +31,8 @@ pub(super) fn require_pool(dirs: &GitDirs, mode: WorktreeMode) -> Result<(), Fai
     Ok(())
 }
 
-fn missing_pool() -> Failure {
+/// That runs are to work in a pool and there is none to be used.
+pub(super) fn missing_pool() -> Failure {
     Failure::refused(
         "run_pool_unavailable",
         "This run requires a configured worktree pool. Check yw worktree list and the pool settings.",

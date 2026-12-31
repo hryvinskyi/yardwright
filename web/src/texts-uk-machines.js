@@ -70,6 +70,8 @@ export const TEXTS = Object.freeze({
   'yw is not signed in there.': 'Там не виконано вхід у yw.',
   'gh is not signed in there.': 'Там не виконано вхід у gh.',
   'It is not installed there.': 'Там цього не встановлено.',
+  'The machine did not say why.': 'Машина не сказала чому.',
+  'Read it there:': 'Прочитайте там:',
   'YW_OFF is set there, which switches them off for the agents you start yourself. Those of its runs keep them.': 'Там задано YW_OFF, тому для агентів, яких ви запускаєте самі, їх вимкнено. В агентів її прогонів вони працюють.',
   'This stops only the runs that have a review.': 'Це зупиняє лише прогони, які мають рев’ю.',
   'This stops only the runs that name no profile.': 'Це зупиняє лише прогони, які не називають профілю.',

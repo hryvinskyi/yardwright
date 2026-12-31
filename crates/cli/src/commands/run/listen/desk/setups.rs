@@ -10,6 +10,7 @@ use yw_domain::run::machine_check::MachineCheck;
 use yw_domain::run::setup::{SealedText, SetupAnswer, SetupClosed, SetupWant};
 use yw_domain::run::tools::{ToolsAnswer, ToolsClosed, ToolsWant};
 
+use super::super::super::agents::Proven;
 use super::super::super::setup::{Setups, Told};
 use super::super::decide::Here;
 use super::super::equipment::Equipment;
@@ -23,6 +24,21 @@ use crate::context::{Connection, Context};
 /// How long this machine may look itself over: a listener that is silent for longer is taken for gone.
 const LOOKS_FOR: Duration = Duration::from_secs(20);
 
+/// What a listener has at hand when its member asks something of the checkout.
+#[derive(Clone, Copy)]
+pub(in super::super) struct AtHand<'a> {
+    /// The runs and the orders as they are now.
+    pub here: &'a Here,
+    /// What was found of the programs of agents.
+    pub proven: &'a Proven,
+    /// The project it listens for.
+    pub connection: &'a Connection,
+    /// The checkout.
+    pub ctx: &'a Context,
+    /// Told when it is to end.
+    pub stop: &'a watch::Receiver<bool>,
+}
+
 impl Desk {
     /// Tells how runs work here, has them work in another way from now on, names the files of the
     /// checkout, or says that it ends, which is left to the listener. There is no answer when nothing can
@@ -32,12 +48,10 @@ impl Desk {
     pub async fn setup(
         &mut self,
         want: SetupWant,
-        here: &Here,
         sealed_asks: Option<&mut SealedAsks>,
-        connection: &Connection,
-        ctx: &Context,
-        stop: &watch::Receiver<bool>,
+        at_hand: AtHand<'_>,
     ) -> Told<Option<SetupAnswer>> {
+        let AtHand { here, ctx, .. } = at_hand;
         let closed = SetupAnswer::Closed(SetupClosed::NoFile).into();
         let told = match want {
             SetupWant::Read => {
@@ -55,9 +69,7 @@ impl Desk {
             SetupWant::Sealed { sealed } => match sealed_asks {
                 None => Some(SetupAnswer::Closed(SetupClosed::Commands).into()),
                 Some(asks) => {
-                    return self
-                        .sealed_answer(&sealed, asks, here, connection, ctx, stop)
-                        .await;
+                    return self.sealed_answer(&sealed, asks, at_hand).await;
                 }
             },
             SetupWant::Files { sought } => {
@@ -79,11 +91,15 @@ impl Desk {
         &mut self,
         sealed: &SealedText,
         asks: &mut SealedAsks,
-        here: &Here,
-        connection: &Connection,
-        ctx: &Context,
-        stop: &watch::Receiver<bool>,
+        at_hand: AtHand<'_>,
     ) -> Told<Option<SetupAnswer>> {
+        let AtHand {
+            here,
+            proven,
+            connection,
+            ctx,
+            stop,
+        } = at_hand;
         let (number, ask) = match asks.open(sealed, Instant::now()) {
             Opened::New(number, ask) => (number, ask),
             Opened::Again(answer) => return answer.map(SetupAnswer::Sealed).into(),
@@ -109,7 +125,8 @@ impl Desk {
                 told.map(MachineAnswer::Tools)
             }
             Some(MachineAsk::Check) => {
-                let Some(found) = within_grace(stop, looked_over(ctx)).await.flatten() else {
+                let Some(found) = within_grace(stop, looked_over(ctx, proven)).await.flatten()
+                else {
                     return None.into();
                 };
                 MachineAnswer::Check(found).into()
@@ -205,15 +222,17 @@ impl Desk {
     }
 }
 
-/// What this machine has for runs and for sessions; `None` when that took too long to find out.
-async fn looked_over(ctx: &Context) -> Option<MachineCheck> {
+/// What this machine has for runs and for sessions, with what is `proven` of the programs of agents; `None`
+/// when that took too long to find out.
+async fn looked_over(ctx: &Context, proven: &Proven) -> Option<MachineCheck> {
     let mut equipment = Equipment::of(ctx.cwd.clone());
     let look = async {
         equipment.look().await;
         let signed_in = equipment.signed_in();
-        let (cwd, env) = (ctx.cwd.clone(), ctx.env().clone());
+        let (cwd, env, proven) = (ctx.cwd.clone(), ctx.env().clone(), proven.clone());
         // It reads files, and may wait for the store of the system that holds the token.
-        tokio::task::spawn_blocking(move || machine_check(&cwd, &env, signed_in)).await
+        let look = move || machine_check(&cwd, &env, signed_in, &proven);
+        tokio::task::spawn_blocking(look).await
     };
     tokio::time::timeout(LOOKS_FOR, look)
         .await

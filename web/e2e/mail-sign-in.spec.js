@@ -97,6 +97,41 @@ test('whoever signed in long ago is led to sign in again before they set an addr
   }
 });
 
+test('an address read again in the background takes no focus, unless what had it is gone', async ({ page }) => {
+  const yw = await startServer(serverBinary(), SENDS_MAIL);
+  try {
+    await signIn(page, yw.url, yw.memberToken);
+    let mayChange = true;
+    await page.route('**/ui/api/me/mail', async (route) => {
+      const answer = await route.fetch();
+      await route.fulfill({
+        response: answer,
+        json: { ...await answer.json(), state: 'confirmed', address: 'bob@example.com', signs_in: true, may_change: mayChange },
+      });
+    });
+    await page.goto(`${yw.url}/ui/settings`);
+    const another = part(page).getByRole('button', { name: 'Another address…' });
+    const signedInLongAgo = part(page).getByText('only within 15 minutes after you signed in');
+    const comesBack = () => page.evaluate(() => { document.dispatchEvent(new Event('visibilitychange')); });
+    await expect(another).toHaveCount(1);
+
+    mayChange = false;
+    await comesBack();
+    await expect(signedInLongAgo).toHaveCount(1);
+    expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true);
+
+    mayChange = true;
+    await comesBack();
+    await another.focus();
+    mayChange = false;
+    await comesBack();
+    await expect(signedInLongAgo).toHaveCount(1);
+    await expect(part(page).getByLabel('Sign me in with a link sent to this address')).toBeFocused();
+  } finally {
+    await yw.stop();
+  }
+});
+
 test('where nobody signs in by mail no page speaks of it: neither without a mail server nor where the operator turned it off', async ({ page }) => {
   for (const settings of [{}, { ...SENDS_MAIL, YW_MAIL_SIGN_IN: 'off' }]) {
     const yw = await startServer(serverBinary(), settings);

@@ -29,7 +29,7 @@ pub fn not_asked(refused: &RunOrderRefused) -> Option<String> {
         RunOrderRefused::FilesUnsupported { host } => too_old(host, "називати файли"),
         RunOrderRefused::StartsUnsupported { host } => too_old(host, "це робити"),
         RunOrderRefused::EndUnsupported { host } => format!(
-            "yw на машині {host} застарий, щоб припинити слухати на прохання звідси; натисніть Ctrl-C там, де працює {LISTEN}"
+            "на машині {host} yw застарий, щоб припинити слухати на прохання звідси; натисніть Ctrl-C там, де працює {LISTEN}"
         ),
         RunOrderRefused::ProfileUnknown { host, profile } => {
             format!("на машині {host} немає профілю агента {profile}, тож прогін не розпочато")
@@ -83,7 +83,7 @@ pub fn not_asked(refused: &RunOrderRefused) -> Option<String> {
 }
 
 fn too_old(host: &HostName, what: &str) -> String {
-    format!("yw на машині {host} застарий, щоб {what}; оновіть його там і знову запустіть {LISTEN}")
+    format!("на машині {host} yw застарий, щоб {what}; оновіть його там і знову запустіть {LISTEN}")
 }
 
 fn on(host: Option<&HostName>) -> String {

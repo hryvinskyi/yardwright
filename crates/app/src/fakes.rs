@@ -489,9 +489,15 @@ pub struct FakeMailer {
     sent: Mutex<Vec<Letter>>,
     refuses: Mutex<Option<SendFailure>>,
     busy_for: Mutex<u32>,
+    is_mute: AtomicBool,
 }
 
 impl FakeMailer {
+    /// Takes every letter from now on without an answer that says so.
+    pub fn answer_no_more(&self) {
+        self.is_mute.store(true, Ordering::Relaxed);
+    }
+
     /// Cannot take the next letters, this many of them, and takes the ones after.
     pub fn be_busy_for(&self, letters: u32) {
         *self.busy_for.lock().unwrap_or_else(PoisonError::into_inner) = letters;
@@ -530,6 +536,12 @@ impl Mailer for FakeMailer {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .push(letter.clone());
+        if self.is_mute.load(Ordering::Relaxed) {
+            return Err(SendFailure {
+                kind: SendFailureKind::Transient,
+                reason: FailureReason::Unanswered,
+            });
+        }
         Ok(())
     }
 }

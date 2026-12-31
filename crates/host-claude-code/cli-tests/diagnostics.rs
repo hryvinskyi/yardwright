@@ -140,10 +140,16 @@ pub(super) fn pool_files(lab: &Lab, root: &Path) -> WorktreeState {
 #[test]
 fn a_ready_pool_marker_and_local_heartbeat_are_observed_without_refreshing_them() {
     let lab = lab(true);
+    settings(&lab, "worktree = 'pool'");
     let pool = lab.root.path().join("api-worktrees");
     let tree = pool.join("worktree1");
     let requests = project_requests(&lab);
     let status = || json(&lab.yw(&["run", "preflight", "--json"]))["pool"].clone();
+    let for_a_run = |pool: &Value| {
+        let found = &pool["use_for_run"];
+        let why = found["why"].as_str().unwrap_or_default().to_owned();
+        (found["status"].as_str().unwrap().to_owned(), why)
+    };
     let declaration = lab.api.join(".git/yw/worktrees.toml");
     fs::write(&declaration, "[worktrees]\ncount = 0").unwrap();
     assert_eq!(status()["local"], "invalid");
@@ -152,7 +158,11 @@ fn a_ready_pool_marker_and_local_heartbeat_are_observed_without_refreshing_them(
         "[worktrees]\ncount = 1\nprepare = 'false'\nreset = 'false'\n",
     )
     .unwrap();
-    assert_eq!(status()["local"], "unprepared");
+    let unprepared = status();
+    assert_eq!(unprepared["local"], "unprepared");
+    let (standing, why) = for_a_run(&unprepared);
+    assert_eq!(standing, "blocked");
+    assert!(why.contains("yw worktree prepare"), "{why}");
     git(
         &lab.api,
         &[
@@ -177,15 +187,24 @@ fn a_ready_pool_marker_and_local_heartbeat_are_observed_without_refreshing_them(
     let ready = status();
     assert_eq!(ready["local"], "ready");
     assert_eq!(ready["availability"]["status"], "live_only");
+    assert_eq!(for_a_run(&ready), ("live_only".to_owned(), String::new()));
     assert!(!files.dir().exists());
     let now = OffsetDateTime::now_utc();
     files.touch_beat(&name, now, None).unwrap();
     let last_beat = files.beat_at(&name);
-    assert_eq!(status()["local"], "exhausted");
+    let exhausted = status();
+    assert_eq!(exhausted["local"], "exhausted");
+    let (standing, why) = for_a_run(&exhausted);
+    assert_eq!(standing, "blocked");
+    assert!(why.contains("in use"), "{why}");
     assert_eq!(files.beat_at(&name), last_beat);
     files.touch_beat(&name, now - Span::hours(2), None).unwrap();
     let last_beat = files.beat_at(&name);
-    assert_eq!(status()["local"], "stale");
+    let stale = status();
+    assert_eq!(stale["local"], "stale");
+    let (standing, why) = for_a_run(&stale);
+    assert_eq!(standing, "live_only", "the server may still hand it out");
+    assert!(why.contains("yw worktree release"), "{why}");
     assert_eq!(files.beat_at(&name), last_beat);
     assert_eq!(fs::read_dir(files.dir()).unwrap().count(), 1);
     assert_eq!(project_requests(&lab), requests);

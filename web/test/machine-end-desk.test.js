@@ -42,6 +42,10 @@ function desk({ made = { kind: 'ok', body: { ask: 1 } }, answer = async () => 'e
   /** @type {import('../src/kanban-gateway.js').Change[]} */
   const sent = [];
   const seen = { looks: 0, signedOut: 0 };
+  const look = async () => {
+    now = looks[seen.looks] ?? now;
+    seen.looks += 1;
+  };
   const one = endDesk({
     gateway: {
       send: async (change) => {
@@ -56,17 +60,14 @@ function desk({ made = { kind: 'ok', body: { ask: 1 } }, answer = async () => 'e
       }),
     },
     known: () => now,
-    look: async () => {
-      now = looks[seen.looks] ?? now;
-      seen.looks += 1;
-    },
+    look,
     timer: { set: (run) => queueMicrotask(run), clear: () => {} },
     onChange: () => {},
     onSignedOut: () => {
       seen.signedOut += 1;
     },
   });
-  return { one, sent, seen, card: () => one.opened()[0]?.card };
+  return { one, sent, seen, look, card: () => one.opened()[0]?.card };
 }
 
 test('before the person agrees they see the runs at work without those that rest, and what waits for this checkout', async () => {
@@ -146,7 +147,7 @@ test('whether a machine that stopped is back is not known while the server canno
 });
 
 test('whoever closed the window meanwhile is told that the machine did not stop, and its window stays closed', async () => {
-  const at = desk({ made: refused('nobody_listens') });
+  const at = desk({ made: refused('nobody_listens'), looks: [known([])] });
   await at.one.open(MACHINE);
   const asked = at.one.agree(LISTENER);
   at.one.close(LISTENER);
@@ -154,6 +155,37 @@ test('whoever closed the window meanwhile is told that the machine did not stop,
   assert.deepEqual([at.one.opened(), at.one.missed()], [[], [{ machine: MACHINE, why: 'nobody' }]]);
   await at.one.open(MACHINE);
   assert.deepEqual([at.card()?.isAsked, at.card()?.unheard, at.one.missed()], [false, 'nobody', []]);
+});
+
+test('that nobody listens there is said no more once the machine listens again, and why it did not stop still is', async () => {
+  for (const [code, why, stays] of /** @type {const} */ ([['nobody_listens', 'nobody', false], ['end_unsupported', 'old', true]])) {
+    const at = desk({ made: refused(code), looks: [known([]), known([MACHINE])] });
+    await at.one.open(MACHINE);
+    const asked = at.one.agree(LISTENER);
+    at.one.close(LISTENER);
+    await asked;
+    assert.deepEqual(at.one.missed().map((one) => one.why), [why]);
+    await at.look();
+    assert.deepEqual(at.one.missed().map((one) => one.why), stays ? [why] : []);
+  }
+});
+
+test('what was said of a machine is taken away for it alone', async () => {
+  const at = desk({ made: refused('end_unsupported') });
+  await at.one.open(MACHINE);
+  const asked = at.one.agree(LISTENER);
+  at.one.close(LISTENER);
+  await asked;
+  at.one.unsay('b0b00000b0b00000b0b00000b0b00000');
+  assert.equal(at.one.missed().length, 1);
+  at.one.unsay(LISTENER);
+  assert.deepEqual(at.one.missed(), []);
+
+  const ends = desk({ looks: [known([])] });
+  await ends.one.open(MACHINE);
+  await ends.one.agree(LISTENER);
+  ends.one.unsay(LISTENER);
+  assert.deepEqual(ends.one.ended(), []);
 });
 
 test('a request that waits is taken back there, and one that was not says why', async () => {

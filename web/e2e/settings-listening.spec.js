@@ -65,12 +65,13 @@ test('a machine looks itself over for whoever has its code, and says first what 
   const machine = await takesCommands(yw.url, yw.adminToken);
   machine.says = { shows_setup: true, takes_commands: true, ends_and_checks: true };
   machine.parts = [
-    { part: 'sign_in', standing: 'fit' },
+    { part: 'sign_in', standing: 'unseen', why: 'The credential store did not give the token in time.' },
     { part: 'hooks', standing: 'absent' },
     { part: 'program', name: 'git', standing: 'fit' },
     { part: 'agent', agent: { role: 'implementer' }, standing: 'amiss', why: 'Some Agent is not installed.' },
     { part: 'agent', agent: { role: 'reviewer', profile: 'quick' }, standing: 'amiss', why: 'None of its programs is installed.' },
     { part: 'forge_sign_in', standing: 'amiss' },
+    { part: 'pool', standing: 'amiss' },
     { part: 'checks', count: 3, standing: 'unseen' },
   ];
   await signIn(page, yw.url, yw.adminToken);
@@ -79,7 +80,7 @@ test('a machine looks itself over for whoever has its code, and says first what 
   await expect(page.getByRole('textbox', { name: 'Code from the terminal of yw run listen' })).toBeFocused();
   await page.keyboard.type(CODE);
   await page.keyboard.press('Enter');
-  const sum = page.getByRole('status').filter({ hasText: '3 things stop its runs.' });
+  const sum = page.getByRole('status').filter({ hasText: '4 things stop its runs.' });
   await expect(sum).toBeFocused();
   const card = page.getByRole('listitem').filter({ has: page.getByRole('heading', { name: NAMED }) });
   await expect(card.getByRole('heading', { level: 4 })).toHaveText(['This stops its runs', 'Only a run shows this', 'This is in order', 'Not there, and a run can do without it']);
@@ -88,6 +89,9 @@ test('a machine looks itself over for whoever has its code, and says first what 
   await expect(card).toContainText('Some Agent is not installed.This stops only the runs that name no profile.');
   await expect(card).toContainText('YW_OFF is set there, which switches them off for the agents you start yourself.');
   await expect(card).toContainText('gh is not signed in there. Sign it in there: gh auth login');
+  await expect(card).toContainText('Where its runs workThe machine did not say why. Read it there: yw run preflight');
+  await expect(card).toContainText('Sign-in to this serverThe credential store did not give the token in time.');
+  await expect(card).not.toContainText('yw is not signed in there.');
 
   machine.parts = machine.parts.filter(({ standing }) => standing !== 'amiss');
   await card.getByRole('button', { name: 'Check again' }).click();

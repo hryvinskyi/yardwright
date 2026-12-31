@@ -38,6 +38,7 @@ use crate::auth::Authed;
 use crate::error::{ApiError, sentence};
 use crate::fields::{item_in_body, made_run, parse, run_order_in_path, shaped};
 use crate::http::AppState;
+use crate::ui::language::refusal_words;
 use crate::versions::ClientVersions;
 use crate::views::{Done, reply};
 
@@ -301,9 +302,9 @@ impl OrderView {
             standing: shown.standing.name(),
             why: match order.state {
                 OrderState::Refused { why, .. } => Some(sentence(why.as_str())),
-                OrderState::Waiting | OrderState::Taken { .. } => {
-                    shown.held_up.map(|refused| sentence(&refused.to_string()))
-                }
+                OrderState::Waiting | OrderState::Taken { .. } => shown
+                    .held_up
+                    .map(|refused| sentence(&refusal_words(&refused.into()))),
             },
             asked,
             placed_at: order.placed_at,

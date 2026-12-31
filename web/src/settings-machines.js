@@ -137,8 +137,11 @@ const FORMS = Object.freeze({
   checks: opens({
     id: 'check', button: tr('Check this machine…'), does: tr('Check what a run needs'), isOffered: isChecked, deskIn: ({ checks }) => checks, view: (props) => h(MachineCheck, props),
   }),
-  ends: opens({
-    id: 'end', button: tr('Stop listening…'), does: tr('Stop listening'), isOffered: ({ endsAndChecks }) => endsAndChecks, deskIn: ({ ends }) => ends, view: ({ key, card, desk }, machine) => h(MachineEnd, { key, card, desk, machine }),
+  ends: Object.freeze({
+    ...opens({
+      id: 'end', button: tr('Stop listening…'), does: tr('Stop listening'), isOffered: ({ endsAndChecks }) => endsAndChecks, deskIn: ({ ends }) => ends, view: ({ key, card, desk }, machine) => h(MachineEnd, { key, card, desk, machine }),
+    }),
+    unsay: (/** @type {Desks} */ { ends }, /** @type {string} */ listener) => ends.unsay(listener),
   }),
 });
 

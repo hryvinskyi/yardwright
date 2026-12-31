@@ -344,9 +344,10 @@ That needs the visitor's address: behind a proxy, set `YW_TRUST_PROXY` and `YW_T
 the five.
 
 **What you can see.** The page says the same for every address, so that nobody learns who is a member. The log has a
-`WARN` *a link to sign in was not sent* with the `reason` when the mail server refused the mail, or could not take it
-three times within half a minute. It names no address. A request for an address that signs nobody in leaves nothing in
-the log.
+`WARN` *a link to sign in was not sent* with the `reason` when the mail server refused the mail, or did not take it
+three times within a minute. A `WARN` *a link to sign in may not have been sent* says that the mail server had the whole
+mail and did not answer in time: the mail is not sent again, and its link works if it arrives. The log names no address.
+A request for an address that signs nobody in leaves nothing in it.
 
 ## GitHub tokens of members
 

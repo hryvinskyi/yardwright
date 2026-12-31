@@ -11,7 +11,7 @@ use yw_domain::run::agents::{AgentChoice, MachineAgents, Profiles, Reviewer, Run
 use yw_domain::run::pipeline::{AnswerOnly, MachinePipelines, PipelineName};
 use yw_run_local::{Programs, RunFile, RunSettings};
 
-use super::super::agents::{Unusable, begins_by, isolation};
+use super::super::agents::{Proven, Unusable, begins_by, isolation};
 use super::super::order::SAID_THERE;
 use super::super::pipelines::Offer;
 use super::super::settings::{NO_SETTINGS, able_git, needs_merges, pipelines, run_file};
@@ -89,6 +89,15 @@ impl Crews {
             // The offer names no more than a machine may.
             answer_only: AnswerOnly::new(offer.answering).unwrap_or_default(),
         }
+    }
+
+    /// What was found last of each program that was looked at.
+    pub(super) fn proven(&self) -> Proven {
+        let found = self.proofs.iter().map(|(command, proof)| {
+            let found = proof.refused.clone().map_or(Ok(()), Err);
+            (*command, found)
+        });
+        found.collect()
     }
 
     /// The agents that `file` names. Nothing is told of agents whose names cannot be.

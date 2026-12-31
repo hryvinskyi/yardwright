@@ -179,7 +179,7 @@ impl SignInTickets {
             .any(|one| now < one.expires_at && went_there(one))
     }
 
-    /// Ends a ticket whose link reached nobody.
+    /// Ends a ticket whose link is known to have reached nobody.
     pub(crate) fn withdraw(&self, issued: &IssuedTicket) {
         let hash = self.hasher.hash(&issued.ticket);
         self.lock().remove(&hash);

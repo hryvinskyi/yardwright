@@ -16,10 +16,11 @@ use yw_run_local::{
     AgentEnvironments, Environment, ProgramError, RunFile, RunSettings, WorktreeMode,
 };
 
+pub(in crate::commands) use super::agents::Proven;
 use super::agents::{Unusable, executable, select};
 use super::pipelines::Rows;
 use super::plugged_in::plugged_in;
-use super::settings::{own_template, pipelines, require_pool, usable_file};
+use super::settings::{missing_pool, own_template, pipelines, usable_file};
 use super::work::GH;
 use crate::failure::Failure;
 
@@ -67,6 +68,8 @@ impl Finding {
 #[derive(Serialize)]
 struct Profile {
     host: Option<&'static str>,
+    #[serde(skip)]
+    command: Option<&'static str>,
     model: Option<String>,
     reasoning_effort: Option<String>,
     timeout_ms: Option<i128>,
@@ -86,6 +89,7 @@ fn profile(
     options: &AgentProfile,
     named: Option<&ProfileName>,
 ) -> Profile {
+    let command = program.as_ref().ok().map(|program| program.command());
     let (host, profile_status, hooks) = match program {
         Ok(program) => {
             let profile_status = match program.validate_profile(options) {
@@ -120,6 +124,7 @@ fn profile(
     };
     Profile {
         host,
+        command,
         model: options.model.clone(),
         reasoning_effort: options.reasoning_effort.clone(),
         timeout_ms: options.timeout.map(time::Duration::whole_milliseconds),
@@ -372,21 +377,7 @@ pub(in crate::commands) fn inspect(cwd: &Path, env: &HashMap<String, String>) ->
     };
     let use_for_run = match mode {
         Some(WorktreeMode::Standalone) => Finding::new(Status::Verified, "standalone"),
-        Some(WorktreeMode::Pool) => match local {
-            PoolLocal::Ready => Finding::new(Status::LiveOnly, "requires_run_lease"),
-            PoolLocal::Absent
-            | PoolLocal::Invalid
-            | PoolLocal::Unprepared
-            | PoolLocal::Exhausted
-            | PoolLocal::Stale => {
-                let code = "run_pool_unavailable";
-                let refused = |dirs| require_pool(dirs, WorktreeMode::Pool).err();
-                dirs.as_ref().and_then(refused).map_or_else(
-                    || Finding::new(Status::Blocked, code),
-                    |failure| Finding::stopped(code, &failure),
-                )
-            }
-        },
+        Some(WorktreeMode::Pool) => for_a_run(local),
         None => Finding::new(Status::Blocked, "run_settings_unavailable"),
     };
     Report {
@@ -402,6 +393,33 @@ pub(in crate::commands) fn inspect(cwd: &Path, env: &HashMap<String, String>) ->
             use_for_run,
             mode,
         },
+    }
+}
+
+/// Whether a run has a worktree of the pool, which stands so.
+fn for_a_run(pool: PoolLocal) -> Finding {
+    let because = |finding: Finding, why: &str| Finding {
+        why: Some(why.to_owned()),
+        ..finding
+    };
+    let can_have_one = Finding::new(Status::LiveOnly, "requires_run_lease");
+    let none = Finding::new(Status::Blocked, "run_pool_unavailable");
+    match pool {
+        PoolLocal::Ready => can_have_one,
+        // The server hands it out when it knows of nobody who still holds it.
+        PoolLocal::Stale => because(
+            can_have_one,
+            "A worktree of the pool was not given back by whoever worked in it last. A run gets it unless the server still keeps it for them; yw worktree release <name> gives it back.",
+        ),
+        PoolLocal::Unprepared => because(
+            none,
+            "No worktree of the pool is ready for a run. yw worktree list shows which of them are not prepared or set aside as broken; yw worktree prepare <name> makes one ready.",
+        ),
+        PoolLocal::Exhausted => because(
+            none,
+            "Every worktree of the pool is in use or being prepared. A run can start once one is free; yw worktree list shows who holds them.",
+        ),
+        PoolLocal::Absent | PoolLocal::Invalid => because(none, &missing_pool().message),
     }
 }
 

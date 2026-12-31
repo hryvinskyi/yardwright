@@ -16,7 +16,7 @@ use time::OffsetDateTime;
 use yw_agent_host::{HostAdapter, Probe};
 use yw_client::checkout::Checkout;
 use yw_client::credentials::{
-    CredentialKey, Credentials, ReadMode, TokenLookup, os_credential_store,
+    CredentialError, CredentialKey, Credentials, ReadMode, TokenLookup, os_credential_store,
 };
 use yw_client::locations::Locations;
 use yw_client::state::StateDir;
@@ -47,9 +47,36 @@ struct CheckoutReport {
     server: String,
     project: String,
     repo: Option<String>,
-    signed_in: bool,
+    #[serde(flatten)]
+    sign_in: SignIn,
     #[serde(with = "time::serde::rfc3339::option")]
     unreachable_since: Option<OffsetDateTime>,
+}
+
+/// Whether there is a token for the server and the project of a checkout.
+#[derive(Serialize)]
+struct SignIn {
+    /// `None` when one is stored and could not be read in time.
+    signed_in: Option<bool>,
+    /// What is in the way of one that is stored.
+    #[serde(rename = "sign_in_why", skip_serializing_if = "Option::is_none")]
+    why: Option<String>,
+}
+
+impl SignIn {
+    /// It by what was `found`.
+    fn of(found: Result<TokenLookup, CredentialError>) -> Self {
+        let (signed_in, why) = match found {
+            Ok(TokenLookup::Found { .. }) => (Some(true), None),
+            Ok(TokenLookup::Missing) => (Some(false), None),
+            Ok(TokenLookup::StoreUnavailable) => (
+                None,
+                Some("The token is in the credential store of this computer, which did not give it in time. It may wait for somebody to allow that there, and so may a run.".to_owned()),
+            ),
+            Err(error) => (Some(false), Some(sentence(&error.to_string()))),
+        };
+        Self { signed_in, why }
+    }
 }
 
 #[derive(Serialize)]
@@ -142,10 +169,9 @@ fn checkout_report(
         server: checkout.config().server.clone(),
         project: checkout.config().project.clone(),
     };
-    let signed_in = locations.is_some_and(|locations| {
+    let stored = locations.map_or(Ok(TokenLookup::Missing), |locations| {
         Credentials::new(locations.credentials_file(), os_credential_store(), lookup)
             .and_then(|credentials| credentials.token(&key, ReadMode::Hook))
-            .is_ok_and(|found| matches!(found, TokenLookup::Found { .. }))
     });
     let unreachable_since = locations
         .and_then(|locations| StateDir::new(locations.state_dir(), &key).unreachable_since());
@@ -154,7 +180,7 @@ fn checkout_report(
         server: key.server.to_string(),
         project: key.project.to_string(),
         repo: checkout.config().repo.as_ref().map(ToString::to_string),
-        signed_in,
+        sign_in: SignIn::of(stored),
         unreachable_since,
     }
 }
@@ -250,7 +276,11 @@ fn text(report: &Report) -> String {
                     .as_ref()
                     .map_or_else(String::new, |repo| format!(", repo {repo}"))
             );
-            let _ = writeln!(out, "Signed in: {}", yes(checkout.signed_in));
+            let signed_in = checkout.sign_in.signed_in.map_or("not known", yes);
+            let _ = writeln!(out, "Signed in: {signed_in}");
+            if let Some(why) = &checkout.sign_in.why {
+                let _ = writeln!(out, "  {why}");
+            }
             if let Some(since) = checkout.unreachable_since {
                 let _ = writeln!(out, "Server unreachable since: {since}");
             }

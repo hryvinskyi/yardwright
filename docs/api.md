@@ -2468,20 +2468,20 @@ above, or `{ "check": … }` with the `parts`:
 
 | `part` | Is about |
 |---|---|
-| `sign_in` | Whether yw is signed in to this server. |
+| `sign_in` | Whether yw is signed in to this server. It is `unseen` when the credential store of that computer did not give the token in time. |
 | `hooks` | Whether the hooks of yw do their work for the agents beside a run, or `YW_OFF` switches them off there. Those of a run always do. |
 | `settings` | The file `run.toml`. When it cannot be used, no `agent`, `pool`, `checks` and `agents_at_work` are told. |
 | `program` | A program that every run needs, by its `name`. |
 | `forge_sign_in` | Whether `gh` is signed in. Left out when that is not known. |
-| `agent` | An agent of the settings: its `role`, `implementer` or `reviewer`, its `profile`, left out for a run that names none, and the `program`, left out when there is none to name. |
+| `agent` | An agent of the settings: its `role`, `implementer` or `reviewer`, its `profile`, left out for a run that names none, and the `program`, left out when there is none to name. It is `unseen` while the listener has not tried its program. |
 | `agents_at_work` | Whether the agents are signed in and the hooks of yw reach them. |
 | `checks` | The checks that the settings name, and their `count`. |
-| `pool` | The place in which runs work. |
+| `pool` | The place in which runs work. A pool is `amiss` while no worktree of it is ready. |
 | `installed` | `what` is there for agents beside a run: a program or a plugin. |
 
 `standing` is `fit` (as a run needs it), `amiss` (not so, which stops a run), `absent` (not there, and a run can do
-without it) or `unseen` (only a run shows it). `why` holds what a run that this part stops says, in the words of yw, and
-is left out when `part` and `standing` say it all. An answer too long to be sealed has no `why` at all.
+without it) or `unseen` (only a run shows it). `why` holds what is in the way, in the words of yw, and is left out when
+`part` and `standing` say it all. An answer too long to be sealed has no `why` at all.
 
 **Taking an area from debt work.** A claim is of a `kind`: `feature` (the default) or `debt`, for work that only pays
 off debt — refactoring, clean-up. The body's `kind` applies to a new claim. A renewal keeps the kind the claim has; one

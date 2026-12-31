@@ -42,7 +42,7 @@ use attendants::Aim;
 use crews::Crews;
 pub(super) use decide::Standing;
 use decide::{Here, Step, is_fresh};
-use desk::{Desk, Place};
+use desk::{AtHand, Desk, Place};
 use equipment::Equipment;
 use screen::{StandardOutput, for_a_person};
 use sealed_asks::SealedAsks;
@@ -355,11 +355,15 @@ impl Listener<'_> {
     /// the names of its files, or to listen no more. Asked for again as the answer was lost, a change is made
     /// once.
     async fn set_up(&mut self, ask: GivenSetupAsk, here: &Here) -> Result<(), Failure> {
+        let at_hand = AtHand {
+            here,
+            proven: &self.crews.proven(),
+            connection: self.connection,
+            ctx: self.ctx,
+            stop: &self.stop,
+        };
         let asks = self.sealed_asks.as_mut();
-        let told = self
-            .desk
-            .setup(ask.want, here, asks, self.connection, self.ctx, &self.stop)
-            .await;
+        let told = self.desk.setup(ask.want, asks, at_hand).await;
         if let Some(news) = told.news {
             println!("{news}");
         }

@@ -188,13 +188,19 @@ function Stands({ desk, mail }) {
   const stands = `${mail.state} ${mail.address} ${mail.until?.getTime()}`;
   const offers = `${stands} ${mail.mayChange}`;
   const before = useRef(offers);
-  // What the person pressed is gone once the address stands otherwise, or may be changed no more.
+  const wasBusy = useRef(busy);
+  // What the person presses is locked while the change is on its way, and has the focus no more.
+  const isPersonHere = wasBusy.current || (box.current?.contains(document.activeElement) ?? false);
+  useLayoutEffect(() => {
+    wasBusy.current = busy;
+  }, [busy]);
+  // What had the focus is gone once the address stands otherwise, or may be changed no more.
   useLayoutEffect(() => {
     if (busy || before.current === offers) {
       return;
     }
     before.current = offers;
-    if (isFocusLost()) {
+    if (isPersonHere && isFocusLost()) {
       const inputs = Array.from(box.current?.querySelectorAll('input') ?? []);
       (inputs.find((input) => !input.disabled) ?? box.current)?.focus();
     }
