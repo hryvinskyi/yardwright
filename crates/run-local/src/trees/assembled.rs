@@ -2,7 +2,6 @@
 //! history each of them stands.
 
 use std::collections::BTreeSet;
-use std::path::Path;
 use std::process::Stdio;
 
 use yw_domain::commit::CommitSha;
@@ -49,12 +48,17 @@ impl Trees {
     }
 
     /// The commit that `name` stands for, as git understands it; none when it stands for nothing. The
-    /// branch of a remote is brought up to date first.
+    /// branch of a remote that it is or begins with is brought up to date first.
     ///
     /// # Errors
     /// [`TreeError`] when the remote does not answer or git could not be run.
     pub fn commit_named(&self, name: &str) -> Result<Option<CommitSha>, TreeError> {
-        self.refresh(name)?;
+        let branch = ["~", "^", ":", "@{"].iter().fold(name, |branch, way_on| {
+            branch
+                .split_once(way_on)
+                .map_or(branch, |(branch, _)| branch)
+        });
+        self.refresh(branch)?;
         let commit = format!("{name}^{{commit}}");
         let look = [
             "rev-parse",
@@ -145,52 +149,6 @@ impl Trees {
     pub fn subject_of(&self, commit: &CommitSha) -> Result<String, TreeError> {
         let look = ["show", "--no-patch", "--no-show-signature", "--format=%s"];
         git(self.checkout(), look.into_iter().chain([commit.as_str()]))
-    }
-
-    /// Whether `tree` still holds the commit `at` as it is, whatever was added to it.
-    ///
-    /// # Errors
-    /// [`TreeError`] when git cannot say.
-    pub fn still_holds(&self, tree: &Path, at: &CommitSha) -> Result<bool, TreeError> {
-        let status = [
-            "status",
-            "--porcelain",
-            "--untracked-files=no",
-            "--ignore-submodules=untracked",
-        ];
-        let head = git(tree, ["rev-parse", "HEAD"])?;
-        Ok(head == at.as_str() && git(tree, status)?.is_empty())
-    }
-
-    /// Takes `tree`, which was opened for the commands of the project, to the commit `at`. Whatever they changed
-    /// or added is gone, but for what git ignores. A branch that one of them checked out there stays where it is.
-    ///
-    /// # Errors
-    /// [`TreeError`] when git cannot.
-    pub fn turn_to(&self, tree: &Path, at: &CommitSha) -> Result<(), TreeError> {
-        self.registered(tree)?;
-        git(
-            tree,
-            ["checkout", "--quiet", "--force", "--detach", at.as_str()],
-        )?;
-        git(tree, ["clean", "--quiet", "--force", "-d"]).map(drop)
-    }
-
-    /// Clears away `tree`, where whoever opened it ended before that. One that git does not know is not
-    /// touched.
-    ///
-    /// # Errors
-    /// [`TreeError`] when git cannot.
-    pub fn clear_opened(&self, tree: &Path) -> Result<(), TreeError> {
-        let place = |tree: &Path| Some(tree.parent()?.canonicalize().ok()?.join(tree.file_name()?));
-        let Some(wanted) = place(tree) else {
-            return Ok(());
-        };
-        let known = self.worktrees()?;
-        if known.iter().any(|one| place(one).as_ref() == Some(&wanted)) {
-            self.discard(tree)?;
-        }
-        Ok(())
     }
 
     /// Keeps `commit` by the ref `name`, so that git does not clear it away.

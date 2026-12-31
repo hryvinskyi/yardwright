@@ -249,7 +249,14 @@ fn a_person_can_name_the_changes_and_is_told_what_is_not_said_anywhere() {
     refused(&["live"], "It has: test, by hand.");
     list(dir, &json!([{"id": "#12", "revision": "main"}]));
     refused(&["test"], "a revision is the full name of a commit");
-    fs::remove_file(dir.join(".git/yw/release.toml")).unwrap();
+    list(dir, &json!([]));
+    refused(&["test"], "there is no change to join");
+    let file = dir.join(".git/yw/release.toml");
+    let since_a_tag = fs::read_to_string(&file).unwrap();
+    let since_a_tag = since_a_tag.replace("base = \"main\"", "base_tag = \"v*\"");
+    fs::write(&file, since_a_tag).unwrap();
+    refused(&["test"], "there is no change to join");
+    fs::remove_file(file).unwrap();
     refused(
         &["test"],
         ".git/yw/release.toml. It says what changes are joined to",
@@ -407,6 +414,34 @@ fn a_check_names_the_changes_that_fail_only_together_and_how_to_see_it_and_go_on
 }
 
 #[test]
+fn a_repository_that_keeps_its_settings_in_the_older_place_goes_on_to_find_them_there() {
+    let bench = Bench::new();
+    let dir = &bench.checkout;
+    check_by(dir, NOT_BOTH);
+    three_changes(dir);
+    fs::rename(dir.join(".git/yw"), dir.join(".git/dibs")).unwrap();
+    assert_eq!(status(&bench.yw(&["candidate", "check", "test"])), 1);
+    assert_eq!(status(&bench.yw(&["candidate", "show", "test"])), 0);
+    assert!(!dir.join(".git/yw").exists());
+}
+
+#[test]
+fn a_result_is_told_also_when_its_commits_cannot_be_kept() {
+    let bench = Bench::new();
+    let dir = &bench.checkout;
+    check_by(dir, NOT_BOTH);
+    three_changes(dir);
+    let shown = answer(&bench.yw(&["candidate", "show", "test", "--json"]));
+    let in_the_way = format!("refs/yw/candidates/{}", shown["id"].as_str().unwrap());
+    git(dir, &["update-ref", &in_the_way, "main"]);
+    let checked = bench.yw(&["candidate", "check", "test", "--json"]);
+    assert_eq!(status(&checked), 1);
+    assert_eq!(answer(&checked)["is_minimal"], true);
+    let said = text(&checked.stderr);
+    assert!(said.contains("warning: "), "{said}");
+}
+
+#[test]
 fn a_check_that_was_broken_off_leaves_no_tree_and_goes_on_where_it_was() {
     let bench = Bench::new();
     let dir = &bench.checkout;
@@ -430,7 +465,7 @@ fn a_check_that_was_broken_off_leaves_no_tree_and_goes_on_where_it_was() {
         quiet.spawn().unwrap()
     };
     fs::write(hold(2), "").unwrap();
-    fs::write(hold(3), "").unwrap();
+    fs::write(hold(4), "").unwrap();
 
     let mut killed = start(&[]);
     assert!(appears(&begun(2)));
@@ -443,17 +478,25 @@ fn a_check_that_was_broken_off_leaves_no_tree_and_goes_on_where_it_was() {
     assert_eq!(trees(), 2);
 
     let mut stopped = start(&["--continue"]);
-    assert!(appears(&begun(3)));
+    // By then no trial to come joins all of the changes again.
+    assert!(appears(&begun(4)));
     let ask = ["-TERM", &stopped.id().to_string()].map(str::to_owned);
     assert!(Command::new("kill").args(ask).status().unwrap().success());
     assert_eq!(stopped.wait().unwrap().code(), Some(3));
-    fs::remove_file(hold(3)).unwrap();
+    fs::remove_file(hold(4)).unwrap();
     assert_eq!(trees(), 1);
+    git(dir, &["gc", "-q", "--prune=now"]);
 
     let ended = bench.yw(&["candidate", "check", "test", "--continue", "--json"]);
     assert_eq!(status(&ended), 1);
     let report = answer(&ended);
     assert_eq!(report["is_minimal"], true);
+    let id = report["candidate"]["id"].as_str().unwrap();
+    let held = git(
+        dir,
+        &["rev-parse", &format!("refs/yw/candidates/{id}/whole")],
+    );
+    assert_eq!(report["commit"], held.trim());
     let runs = fs::read_to_string(place.join("ran"))
         .unwrap()
         .lines()
@@ -578,6 +621,59 @@ fn the_items_of_the_changes_that_break_a_candidate_are_told_once_and_not_what_wa
 }
 
 #[test]
+fn a_change_that_the_base_disagrees_with_is_told_with_those_it_needs_and_the_files_on_one_line() {
+    let setup = Setup::new();
+    let dir = setup.checkout("api", Some("api"), API_REMOTE);
+    check_by(&dir, "true");
+    let bob = |args: &[&str]| setup.yw(&setup.bob, &dir).args(args).output().unwrap();
+    let items = ["gh:acme/api#1", "gh:acme/api#2"];
+    for item in items {
+        let new = ["new", item, "--title", "Prices of a cart"];
+        assert_eq!(status(&bob(&new)), 0);
+    }
+    let taxes = change(&dir, "taxes", "main");
+    let rates = change(&dir, "rates", "main");
+    let disputed = "a\u{1b}[31m\nb.txt";
+    for (branch, start) in [("totals", "rates"), ("later", "main")] {
+        git(&dir, &["checkout", "-q", "-b", branch, start]);
+        write(&dir, disputed, branch);
+        git(&dir, &["add", "--all"]);
+        git(&dir, &["commit", "-q", "-m", branch]);
+    }
+    git(&dir, &["checkout", "-q", "main"]);
+    git(&dir, &["merge", "-q", "--ff-only", "later"]);
+    let totals = git(&dir, &["rev-parse", "totals"]).trim().to_owned();
+    list(
+        &dir,
+        &json!([
+            {"id": "#11", "revision": taxes},
+            {"id": "#12", "revision": rates, "item": items[0]},
+            {"id": "#13", "revision": totals, "item": items[1]},
+        ]),
+    );
+    let checked = bob(&["candidate", "check", "test"]);
+    assert_eq!(status(&checked), 1);
+    let (told, heard) = (text(&checked.stdout), text(&checked.stderr));
+    let does = "#13 does not join the base with #12, which it needs";
+    assert!(told.contains(&format!("\n{does}. ")), "{told}");
+    let files = "#13 does not join those before it: they disagree on a [31m b.txt\n";
+    let tried = format!("trial 2: #12, #13\nyw:   {files}");
+    assert!(heard.contains(&tried), "{heard}");
+    assert!(told.contains(files), "{told}");
+    assert!(!format!("{told}{heard}").contains('\u{1b}'));
+
+    let line = told.lines().last().unwrap().trim();
+    let line: Vec<&str> = line.split(' ').skip(1).collect();
+    assert_eq!(status(&bob(&line)), 0, "{line:?}");
+    let shown = answer(&bob(&["item", items[0], "--json"]));
+    let said = shown["context"]["notes"][0]["text"].as_str().unwrap();
+    assert!(said.starts_with(&format!("{does}:\n- #12 at ")), "{said}");
+    let needed = "(here because another one needs it)\n- #13 at ";
+    assert!(said.contains(needed), "{said}");
+    assert!(said.contains("Without #13 the failure is gone."), "{said}");
+}
+
+#[test]
 fn nothing_is_told_where_no_change_is_to_blame_or_none_names_its_item() {
     let bench = Bench::new();
     let dir = &bench.checkout;
@@ -648,11 +744,12 @@ fn the_changes_of_a_candidate_are_listed_for_a_release_as_they_are_called() {
     let taxes = change(&dir, "taxes", "main");
     let title = "- Sums of <b> and snake_case";
     let of_totals = json!({"id": "#12", "revision": totals, "item": new[1], "title": title});
-    list(&dir, &json!([of_totals, {"id": "#13", "revision": taxes}]));
+    let of_taxes = json!({"id": "#13", "revision": taxes, "title": "10. Taxes 2.0"});
+    list(&dir, &json!([of_totals, of_taxes]));
     let checked = answer(&bob(&["candidate", "check", "test", "--json"]));
     let id = checked["candidate"]["id"].as_str().unwrap();
     let notes = bob(&["candidate", "report", id, "--notes"]);
-    let expected = "- \\- Sums of \\<b\\> and snake\\_case (gh:acme/api#1)\n- Bring taxes\n";
+    let expected = "- \\- Sums of \\<b\\> and snake\\_case (gh:acme/api#1)\n- 10\\. Taxes 2.0\n";
     assert_eq!(text(&notes.stdout), expected);
     assert_eq!(text(&notes.stderr), "");
 }

@@ -1,31 +1,18 @@
 //! `yw candidate`: changes that go out together, in the order in which they can be joined. The rules of
 //! that order live in `yw-candidate`, and the work with git and the project's commands in `yw-run-local`.
 
-#[cfg(unix)]
 mod checking;
-#[cfg(unix)]
 mod composing;
-#[cfg(unix)]
 mod following;
-#[cfg(unix)]
 mod items;
-#[cfg(unix)]
 mod journal;
-#[cfg(unix)]
 mod listing;
-#[cfg(unix)]
 mod notes;
-#[cfg(unix)]
 mod record;
-#[cfg(unix)]
 mod removing;
-#[cfg(unix)]
 mod report;
-#[cfg(unix)]
 mod shown;
-#[cfg(unix)]
 mod telling;
-#[cfg(unix)]
 mod words;
 
 use crate::cli::CandidateCommand;
@@ -36,7 +23,6 @@ use crate::failure::Failure;
 ///
 /// # Errors
 /// The [`Failure`] that stopped it.
-#[cfg(unix)]
 pub async fn run(command: CandidateCommand, ctx: &Context) -> Result<(), Failure> {
     match command {
         CandidateCommand::Show(args) => {
@@ -74,19 +60,6 @@ pub async fn run(command: CandidateCommand, ctx: &Context) -> Result<(), Failure
 }
 
 /// What is kept of the candidates of the repository that the command was given in.
-#[cfg(unix)]
 fn journals(ctx: &Context) -> Result<journal::Journals, Failure> {
     journal::Journals::of(&composing::checkout_around(ctx)?, ctx)
-}
-
-/// Runs `yw candidate`.
-///
-/// # Errors
-/// Always: a [`Failure`] that says where it works.
-#[cfg(not(unix))]
-pub async fn run(_command: CandidateCommand, _ctx: &Context) -> Result<(), Failure> {
-    Err(Failure::config(
-        "unsupported",
-        "yw candidate works on macOS and Linux.",
-    ))
 }

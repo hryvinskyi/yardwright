@@ -4,6 +4,7 @@ use std::collections::BTreeSet;
 use std::ffi::OsString;
 use std::fs;
 use std::io;
+use std::os::unix::fs::PermissionsExt as _;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
@@ -16,7 +17,11 @@ use yw_domain::commit::CommitSha;
 use yw_run_local::{Bounds, Environment, Follows, GaveUp, TreeTrials};
 
 use crate::assembled_commits::{bench, change, commit};
+use crate::opened_trees::SUBMODULE;
 use crate::trees::{Bench, git};
+
+/// What is said of a command that did not leave the changes as they were.
+const CHANGED: &str = "it changed what git tracks, so what it says is not about these changes";
 
 /// Counts the commands that ended.
 #[derive(Default)]
@@ -83,6 +88,15 @@ impl Lab {
 
     /// Tries all changes once for each of `trees`: what the trials showed, and how many commands ended.
     fn tried(&self, trees: &[Tree]) -> (Vec<Result<Outcome, GaveUp>>, usize) {
+        self.tried_after(|_| {}, trees)
+    }
+
+    /// The same, with `before` told the number of each trial before that begins.
+    fn tried_after(
+        &self,
+        before: impl Fn(u32),
+        trees: &[Tree],
+    ) -> (Vec<Result<Outcome, GaveUp>>, usize) {
         let own = |name: &str| match name {
             "SEEN" | "UNSEEN" => Some(OsString::from("yes")),
             _ => std::env::var_os(name),
@@ -111,6 +125,7 @@ impl Lab {
         );
         let mut trials = trials.unwrap().trying_again_after(vec![Duration::ZERO]);
         let shown = (1..).zip(trees).map(|(number, tree)| {
+            before(number);
             trials.run(&Attempt {
                 number,
                 changes: self.candidate.changes(),
@@ -148,11 +163,12 @@ fn every_check_judges_what_the_changes_make_together_however_the_one_before_it_e
     let bench = bench();
     let one = change(&bench, "one", "main", "one.txt", "one\n");
     let two = change(&bench, "two", "main", "two.txt", "two\n");
-    let changed = "it changed what git tracks, so what it says is not about these changes";
     let mut slow = step("slow", "sleep 60");
     slow.timeout_ms = Some(1000);
-    let joined =
-        "test \"$(cat one.txt two.txt)\" = \"$(printf 'one\\ntwo')\" && test ! -e lines.txt.bak";
+    let ready = vec![step("makes", "mkdir new && echo > new/made.conf")];
+    let joined = "test \"$(cat one.txt two.txt)\" = \"$(printf 'one\\ntwo')\" \
+                  && test -e new/made.conf && test ! -e lines.txt.bak";
+    let still = &format!("{joined} && test -e report.xml && test ! -e new/one.bak -a ! -e tools");
     let table = [
         (step("holds", joined), StepEnd::Passed),
         (step("fails", "echo no; exit 3"), failed("exit status 3")),
@@ -168,21 +184,25 @@ fn every_check_judges_what_the_changes_make_together_however_the_one_before_it_e
             StepEnd::Passed,
         ),
         (
-            step("writes", "echo > one.txt; echo > lines.txt.bak"),
-            failed(changed),
+            step(
+                "writes",
+                "echo > one.txt; echo > lines.txt.bak; echo > new/one.bak; git init -q tools",
+            ),
+            failed(CHANGED),
         ),
-        (step("holds after that", joined), StepEnd::Passed),
+        (step("holds after that", still), StepEnd::Passed),
         (
             step("goes elsewhere", "git checkout -q mine"),
-            failed(changed),
+            failed(CHANGED),
         ),
-        (step("holds after that too", joined), StepEnd::Passed),
+        (step("holds after that too", still), StepEnd::Passed),
     ];
     git(&bench.checkout, &["branch", "mine", "main~1"]);
     let mine = commit(&bench.checkout, "mine");
     let (checks, ends): (Vec<Step>, Vec<StepEnd>) = table.into_iter().unzip();
-    let lab = Lab::new(&[("#1", &one), ("#2", &two)], bench, Vec::new(), checks);
-    assert_eq!(lab.ends(), ends);
+    let lab = Lab::new(&[("#1", &one), ("#2", &two)], bench, ready, checks);
+    let ended = lab.ends();
+    assert_eq!(ended.split_first(), Some((&StepEnd::Passed, &ends[..])));
     assert_eq!(commit(&lab.bench.checkout, "mine"), mine);
 }
 
@@ -199,6 +219,15 @@ fn nothing_is_checked_where_the_changes_do_not_join_or_could_not_be_made_ready()
         vec![step("tests", "true")],
     );
     assert_eq!(lab.ends(), [failed("exit status 4")]);
+
+    let writes = vec![step("install", "echo > lines.txt"), step("build", "true")];
+    let lab = Lab::new(
+        &[("#1", &one)],
+        lab.bench,
+        writes,
+        vec![step("tests", "true")],
+    );
+    assert_eq!(lab.ends(), [failed(CHANGED)]);
 
     let both = [("#1", &one), ("#2", &two)];
     let lab = Lab::new(&both, lab.bench, ready, vec![step("tests", "true")]);
@@ -241,7 +270,10 @@ fn a_trial_finds_what_git_ignores_of_the_one_before_only_where_it_may() {
     let bench = bench();
     let one = change(&bench, "one", "main", ".gitignore", "built\n");
     let checks = vec![
-        step("builds", "test ! -e new.txt && touch new.txt"),
+        step(
+            "builds",
+            "test ! -e new.txt -a ! -e tools && touch new.txt && git init -q tools",
+        ),
         step("finds", "test -e built || { touch built; exit 3; }"),
     ];
     let lab = Lab::new(&[("#1", &one)], bench, Vec::new(), checks);
@@ -250,6 +282,88 @@ fn a_trial_finds_what_git_ignores_of_the_one_before_only_where_it_may() {
     let anew = vec![StepEnd::Passed, failed("exit status 3")];
     let found = vec![StepEnd::Passed, StepEnd::Passed];
     assert_eq!(ends, [anew.clone(), found, anew]);
+}
+
+#[test]
+fn what_a_command_changes_in_a_submodule_is_not_there_for_the_next_one() {
+    let bench = bench();
+    let dir = &bench.remote;
+    git(dir, &["checkout", "-q", "-b", "with-refunds"]);
+    let add = ["add", dir.to_str().unwrap(), "vendor/refunds"];
+    git(dir, &[&SUBMODULE[..], &add].concat());
+    git(dir, &["commit", "-q", "-m", "Refunds"]);
+    git(dir, &["checkout", "-q", "main"]);
+    git(&bench.checkout, &["fetch", "-q", "--no-recurse-submodules"]);
+    let one = commit(dir, "with-refunds");
+    let update = format!("git {} update --init", SUBMODULE.join(" "));
+    let checks = vec![
+        step("writes", "echo > vendor/refunds/lines.txt"),
+        step("goes back", "git -C vendor/refunds checkout -q HEAD~1"),
+        step("holds", "test -s vendor/refunds/lines.txt"),
+    ];
+    let lab = Lab::new(&[("#1", &one)], bench, vec![step("gets", &update)], checks);
+    let shown = lab.tried(&[Tree::Clean, Tree::Used]).0;
+    let ends = [
+        StepEnd::Passed,
+        failed(CHANGED),
+        failed(CHANGED),
+        StepEnd::Passed,
+    ];
+    for shown in shown {
+        assert_eq!(ends_of(shown), ends);
+    }
+}
+
+#[test]
+fn a_tree_that_could_not_be_made_is_made_by_the_next_trial() {
+    let bench = bench();
+    let one = change(&bench, "one", "main", "one.txt", "one\n");
+    let runs = bench.dir.path().join("runs");
+    fs::create_dir_all(&runs).unwrap();
+    let let_in = |mode| fs::set_permissions(&runs, fs::Permissions::from_mode(mode)).unwrap();
+    let checks = vec![step("tests", "true")];
+    let lab = Lab::new(&[("#1", &one)], bench, Vec::new(), checks);
+    let opens_later = |number| let_in(if number == 1 { 0o500 } else { 0o700 });
+    let mut shown = lab.tried_after(opens_later, &[Tree::Clean, Tree::Clean]).0;
+    assert_eq!(ends_of(shown.remove(1)), [StepEnd::Passed]);
+    let first = shown.remove(0).unwrap();
+    assert!(matches!(first, Outcome::NoAnswer { .. }), "{first:?}");
+
+    // Whatever fails once a person stopped it says nothing.
+    lab.stop.store(true, Ordering::Relaxed);
+    let stopped = lab
+        .tried_after(|_| let_in(0o500), &[Tree::Clean])
+        .0
+        .remove(0);
+    let_in(0o700);
+    assert!(matches!(stopped, Err(GaveUp::Stopped)), "{stopped:?}");
+}
+
+#[test]
+fn a_tree_that_git_forgot_is_cleared_away_and_what_cannot_be_is_named() {
+    let bench = bench();
+    let at = commit(&bench.checkout, "main");
+    let tree = bench.dir.path().join("runs/candidate");
+    let forgotten = || {
+        bench.trees.open(&tree, &at).unwrap();
+        let known = bench.checkout.join(".git/worktrees/candidate");
+        fs::remove_dir_all(known).unwrap();
+    };
+    forgotten();
+    bench.trees.clear_opened(&tree).unwrap();
+    assert!(!tree.exists());
+
+    forgotten();
+    let shut = tree.join("shut");
+    fs::create_dir(&shut).unwrap();
+    fs::write(shut.join("made.conf"), "").unwrap();
+    let allow = |mode| fs::set_permissions(&shut, fs::Permissions::from_mode(mode)).unwrap();
+    allow(0o500);
+    let refused = bench.trees.clear_opened(&tree).unwrap_err().to_string();
+    allow(0o700);
+    assert!(refused.contains(&*tree.to_string_lossy()), "{refused}");
+    bench.trees.clear_opened(&tree).unwrap();
+    assert!(!tree.exists());
 }
 
 #[test]

@@ -62,19 +62,20 @@ impl Record {
         self.tried_at = Some(at);
     }
 
-    /// The last trial of just `changes`.
-    pub(super) fn last_of<'a>(
+    /// The commit that just `changes` make together; none when no trial joined them.
+    fn made_of<'a>(
         &'a self,
         changes: impl Iterator<Item = &'a ChangeName> + Clone,
-    ) -> Option<&'a Trial> {
-        let mut trials = self.trials.iter().rev();
-        trials.find(|trial| trial.changes.iter().eq(changes.clone()))
+    ) -> Option<&'a Revision> {
+        let trials = self.trials.iter().rev();
+        let mut trials = trials.filter(|trial| trial.changes.iter().eq(changes.clone()));
+        trials.find_map(commit_of)
     }
 
     /// The commit that all the changes make together, once they were joined.
     pub(super) fn whole(&self) -> Option<&Revision> {
         let changes = self.candidate.changes.iter().map(|change| &change.name);
-        commit_of(self.last_of(changes)?)
+        self.made_of(changes)
     }
 
     /// The commit of the changes that were found to break it.
@@ -82,7 +83,7 @@ impl Record {
         let Some(Verdict::Broken { found, .. }) = &self.verdict else {
             return None;
         };
-        commit_of(self.last_of(found.changes.iter())?)
+        self.made_of(found.changes.iter())
     }
 }
 

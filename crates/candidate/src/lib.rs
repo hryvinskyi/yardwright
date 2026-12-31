@@ -31,6 +31,7 @@ mod narrowing;
 mod order;
 mod trial;
 
+pub use attempts::still_telling;
 pub use change::{Change, ChangeName, Need, Needed, NotAName, NotARevision, Revision};
 pub use composition::{Candidate, CandidateId, Joined, NotAnId, Scenario, ScenarioError, Step};
 pub use examining::{Examined, Found, Removal, Stopped, Verdict, examine};

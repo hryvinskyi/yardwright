@@ -51,8 +51,12 @@ fn line(change: &ShownChange) -> String {
 /// `text` as Markdown that shows just these characters.
 fn literal(text: &str) -> String {
     let mut literal = String::with_capacity(text.len());
+    // A number with one of these behind it begins a numbered list.
+    let number = text.chars().take_while(char::is_ascii_digit).count();
+    let is_numbered = |place, one| number > 0 && place == number && matches!(one, '.' | ')');
     for (place, one) in text.chars().enumerate() {
-        if MARKS.contains(&one) || (place == 0 && FIRST.contains(&one)) {
+        let is_first = place == 0 && FIRST.contains(&one);
+        if MARKS.contains(&one) || is_first || is_numbered(place, one) {
             literal.push('\\');
         }
         literal.push(one);

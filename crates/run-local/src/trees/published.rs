@@ -1,14 +1,14 @@
 //! How the branch of a run stands at the remote its pull request is opened from, and putting work there.
 
 use std::iter;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Stdio;
 
 use yw_domain::commit::CommitSha;
 use yw_domain::radar::BranchName;
 use yw_run::{PublicationTarget, Workplace};
 
-use super::git::{answered, git, is_within};
+use super::git::{answered, common_dir, git, is_within};
 use super::kept_out::{as_sent, own_commits};
 use super::remotes::names_under;
 use super::{TreeError, Trees};
@@ -229,11 +229,8 @@ impl Trees {
                 "the assigned branch is the base branch",
             ));
         }
-        let common = PathBuf::from(git(
-            tree,
-            ["rev-parse", "--path-format=absolute", "--git-common-dir"],
-        )?);
-        let hooks = format!("core.hooksPath={}", common.join("hooks").display());
+        let hooks = common_dir(tree)?.join("hooks");
+        let hooks = format!("core.hooksPath={}", hooks.display());
         let destination = format!("refs/heads/{branch}");
         let expected = expected_remote.map_or("", CommitSha::as_str);
         self.require_at(place, head)?;

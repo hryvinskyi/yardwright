@@ -3,7 +3,7 @@
 
 use std::ffi::OsStr;
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::time::{Duration, Instant};
 
@@ -69,6 +69,12 @@ pub(super) fn git<A: AsRef<OsStr>>(
         .unwrap_or_default();
     let said = answered(&command, output)?;
     Ok(String::from_utf8_lossy(&said).trim_end().to_owned())
+}
+
+/// The git directory that all worktrees of the repository of `dir` share.
+pub(super) fn common_dir(dir: &Path) -> Result<PathBuf, TreeError> {
+    let ask = ["rev-parse", "--path-format=absolute", "--git-common-dir"];
+    git(dir, ask).map(PathBuf::from)
 }
 
 /// What git printed for its `command`.

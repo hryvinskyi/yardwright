@@ -6,6 +6,8 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM};
 use signal_hook::{SigId, flag, low_level};
 
+use crate::failure::Failure;
+
 /// The signals that ask this process to end, heard until this is dropped. Their handlers only set
 /// atomics.
 pub(super) struct Signals {
@@ -31,6 +33,11 @@ impl Drop for Signals {
             low_level::unregister(id);
         }
     }
+}
+
+/// How a command ends that such a signal stopped before it had anything to keep.
+pub(super) fn stopped() -> Failure {
+    Failure::unreachable("stopped", "Stopped.")
 }
 
 /// Sets the flag it answers once a signal asks this process to end.

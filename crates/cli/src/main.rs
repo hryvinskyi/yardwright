@@ -44,7 +44,6 @@ mod shell_words;
 use std::collections::HashMap;
 use std::ffi::OsString;
 use std::io::IsTerminal;
-use std::path::Path;
 use std::process::ExitCode;
 use std::time::Instant;
 
@@ -69,7 +68,11 @@ const LOG_VAR: &str = "YW_LOG";
 fn main() -> ExitCode {
     let started = Instant::now();
     let running = std::env::current_exe().ok();
-    remove_replaced_binary(running.as_deref());
+    // Windows cannot delete a running executable, so a self-update renames it aside. By now it does not run.
+    #[cfg(windows)]
+    if let Some(running) = &running {
+        install::remove_previous(running);
+    }
     let args: Vec<OsString> = std::env::args_os().collect();
     let started_as = started_as(&args);
     let by_older_name = started_as == program::OLDER_NAME;
@@ -172,19 +175,6 @@ fn finish(result: Result<(), Failure>, printer: Printer) -> ExitCode {
         }
     }
 }
-
-/// Deletes the binary a self-update renamed aside on Windows, which cannot delete a running
-/// executable; on the next start it no longer runs.
-#[cfg(windows)]
-fn remove_replaced_binary(running: Option<&Path>) {
-    if let Some(binary) = running {
-        install::remove_previous(binary);
-    }
-}
-
-/// Nothing is left aside where a running binary can be replaced in place.
-#[cfg(not(windows))]
-fn remove_replaced_binary(_running: Option<&Path>) {}
 
 fn run(command: Command, env: HashMap<String, String>, printer: Printer) -> Result<(), Failure> {
     let off = guard::switched_off(env.get(guard::OFF_VAR).map(String::as_str));

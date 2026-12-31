@@ -64,15 +64,10 @@ mod words;
 mod work;
 
 #[cfg(unix)]
-use std::path::Path;
-
-use yw_domain::run::start_point::Agreed;
-#[cfg(unix)]
-use yw_run::RunKey;
-
-use crate::cli::RunArgs;
-use crate::context::Context;
-use crate::failure::Failure;
+use {
+    crate::cli::RunArgs, crate::context::Context, crate::failure::Failure, std::path::Path,
+    yw_domain::run::start_point::Agreed, yw_run::RunKey,
+};
 
 /// Has the run go on for this `aim`, as somebody typed or as the order at this path asks.
 #[cfg(unix)]
@@ -234,16 +229,4 @@ pub async fn run(args: RunArgs, ctx: &Context) -> Result<(), Failure> {
             }
         }
     }
-}
-
-/// Runs `yw run`: on this system there is none.
-///
-/// # Errors
-/// Always: runs end their agents by the signals of macOS and Linux.
-#[cfg(not(unix))]
-pub async fn run(_args: RunArgs, _ctx: &Context) -> Result<(), Failure> {
-    Err(Failure::config(
-        "unsupported",
-        "yw run works on macOS and Linux.",
-    ))
 }

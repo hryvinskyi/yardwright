@@ -3,6 +3,7 @@
 use std::time::Duration;
 
 use yw_candidate::{ChangeName, Outcome, StepEnd, StepRan};
+use yw_domain::run::story::plain_line;
 use yw_domain::settings::format_duration;
 
 /// How many changes are named one by one where they are all there are.
@@ -45,11 +46,14 @@ pub(super) fn outcome(outcome: &Outcome) -> String {
             steps.join("; ")
         }
         Outcome::Joined { .. } => "joined".to_owned(),
-        Outcome::Conflict { change, files } => format!(
-            "{change} does not join those before it: they disagree on {}",
-            files.join(", ")
-        ),
-        Outcome::NoAnswer { why } => format!("no answer: {why}"),
+        Outcome::Conflict { change, files } => {
+            let files: Vec<String> = files.iter().map(|file| plain_line(file)).collect();
+            format!(
+                "{change} does not join those before it: they disagree on {}",
+                files.join(", ")
+            )
+        }
+        Outcome::NoAnswer { why } => format!("no answer: {}", plain_line(why)),
     }
 }
 

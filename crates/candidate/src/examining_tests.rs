@@ -168,7 +168,9 @@ impl<R: Fn(&[&str], usize) -> Outcome> Trials for Played<R> {
         self.joined.push(changes);
         Ok(match outcome {
             Outcome::Conflict { .. } => outcome,
-            _ => Outcome::Joined { commit: commit() },
+            Outcome::Ran { .. } | Outcome::Joined { .. } | Outcome::NoAnswer { .. } => {
+                Outcome::Joined { commit: commit() }
+            }
         })
     }
 
@@ -361,18 +363,21 @@ fn a_failure_of_another_command_is_not_the_one_that_is_looked_for() {
 #[test]
 fn a_removal_that_shows_nothing_leaves_the_set_unproven_and_is_named_with_its_trial() {
     let candidate = candidate(&[("A", &[]), ("B", &[])]);
-    // Each says nothing of the tests: they were not reached, did not start, or had no answer.
-    for says_nothing in [
-        install_fails(),
-        all_but("tests", StepEnd::NotStarted),
-        silent(),
+    // Each says nothing of the tests: they were not reached, did not start, or had no answer. Only the
+    // last can say more when it is asked again.
+    for (says_nothing, is_open) in [
+        (install_fails(), false),
+        (all_but("tests", StepEnd::NotStarted), false),
+        (silent(), true),
     ] {
         let mut played = Played::new(|changes, _| match changes {
             ["A", "B"] => tests_fail(),
             ["A"] => says_nothing.clone(),
             _ => passes(),
         });
-        let found = found(examined(&candidate, &mut played));
+        let verdict = examined(&candidate, &mut played);
+        assert_eq!(verdict.is_open(&played.kept), is_open);
+        let found = found(verdict);
         assert_eq!(names(&found.changes), ["A", "B"]);
         assert!(!found.is_minimal());
         let trial = played.kept.iter().find(|one| names(&one.changes) == ["A"]);
@@ -395,7 +400,9 @@ fn a_trial_without_an_answer_can_mislead_the_search_and_not_the_result() {
             passes()
         }
     });
-    let found = found(examined(&many(4), &mut played));
+    let verdict = examined(&many(4), &mut played);
+    assert!(!verdict.is_open(&played.kept));
+    let found = found(verdict);
     assert_eq!(names(&found.changes), ["3"]);
     assert!(found.is_minimal());
 }
@@ -413,14 +420,14 @@ fn trials_that_run_out_leave_the_fewest_changes_so_far_and_all_that_was_not_trie
         without: vec![name(without)],
         trial: None,
     };
-    // After the first trial nothing else is known; after the fifth, that 4 has no part in it.
+    // After the third trial the base is known to pass; after the fifth, that 4 has no part in it.
     for (most, changes, comes_back) in [
-        (1, vec!["1", "2", "3", "4"], false),
-        (2, vec!["1", "2", "3", "4"], true),
+        (3, vec!["1", "2", "3", "4"], true),
         (5, vec!["1", "2", "3"], false),
     ] {
         let mut played = Played::new(rule);
         let all = examine(&many(4), &mut played, Vec::new(), most).unwrap();
+        assert!(all.verdict.is_open(&all.trials));
         let found = found(all.verdict);
         assert_eq!(
             (names(&found.changes), found.comes_back),
@@ -434,6 +441,26 @@ fn trials_that_run_out_leave_the_fewest_changes_so_far_and_all_that_was_not_trie
             found.unproven,
             untried.map(|one| removal(one)).collect::<Vec<_>>()
         );
+    }
+}
+
+#[test]
+fn no_change_is_blamed_before_the_failure_came_back_and_the_base_was_tried() {
+    let second_is_silent = |_: &[&str], before| if before == 1 { silent() } else { tests_fail() };
+    let fails = |_: &[&str], _| tests_fail();
+    for (rule, most, time_for) in [
+        (fails as fn(&[&str], usize) -> Outcome, 1, usize::MAX),
+        (fails, 2, usize::MAX),
+        (fails, 100, 1),
+        (fails, 100, 2),
+        (second_is_silent, 100, 2),
+    ] {
+        let mut played = Played::new(rule);
+        played.time_for = time_for;
+        let verdict = examine(&many(3), &mut played, Vec::new(), most)
+            .unwrap()
+            .verdict;
+        assert!(matches!(verdict, Verdict::NoAnswer { .. }), "{verdict:?}");
     }
 }
 
@@ -524,11 +551,41 @@ fn a_program_that_is_missing_is_the_machines_fault_unless_a_change_took_it_away(
 
 #[test]
 fn a_program_that_was_missing_is_looked_for_again_once_a_person_could_install_it() {
-    let mut without = Played::new(|_, _| all_but("tests", StepEnd::NotStarted));
-    examined(&many(2), &mut without);
-    let mut with = Played::new(|_, _| passes());
-    let all = examine(&many(2), &mut with, without.kept, 100).unwrap();
-    assert_eq!(all.verdict, Verdict::Passed);
+    // Whether the base lacked it too was known, or not yet.
+    for most in [100, 2] {
+        let mut without = Played::new(|_, _| all_but("tests", StepEnd::NotStarted));
+        examine(&many(2), &mut without, Vec::new(), most).unwrap();
+        let mut with = Played::new(|_, _| passes());
+        let all = examine(&many(2), &mut with, without.kept, 100).unwrap();
+        assert_eq!(all.verdict, Verdict::Passed);
+    }
+}
+
+#[test]
+fn a_program_that_no_trial_has_takes_none_away_that_tells_of_another_command() {
+    let rule = |changes: &[&str], _| {
+        let tests = if has(changes, &["2", "3"]) {
+            failed()
+        } else {
+            StepEnd::Passed
+        };
+        ran(&[
+            ("install", StepEnd::Passed),
+            ("tests", tests),
+            ("lint", StepEnd::NotStarted),
+        ])
+    };
+    let mut stopped = Played::new(rule);
+    examine(&many(4), &mut stopped, Vec::new(), 5).unwrap();
+    let mut whole = Played::new(rule);
+    let all = examine(&many(4), &mut whole, stopped.kept.clone(), 100).unwrap();
+    assert!(found(all.verdict).is_minimal());
+    let known = sets(&stopped);
+    let made = sets(&whole);
+    assert!(
+        made.iter().all(|one| !known.contains(one)),
+        "{made:?} after {known:?}"
+    );
 }
 
 #[test]

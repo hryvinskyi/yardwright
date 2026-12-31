@@ -253,14 +253,16 @@ impl Journal {
                     "Candidate {id} was checked by a newer yw. Update yw to read what came of it."
                 ),
             ),
-            Unread::Broken { .. } => Failure::config(
-                "candidate_record_unreadable",
-                format!(
-                    "What is kept of candidate {id} is lost: {unread}. yw candidate remove {id} deletes it, and then the candidate can be checked again."
-                ),
-            ),
+            Unread::Broken { .. } => unreadable(format!(
+                "What is kept of candidate {id} is lost: {unread}. yw candidate remove {id} deletes it, and then the candidate can be checked again."
+            )),
         }
     }
+}
+
+/// That a record says what no yw would have written, as `message` tells.
+pub(super) fn unreadable(message: String) -> Failure {
+    Failure::config("candidate_record_unreadable", message)
 }
 
 fn none_kept(start: &str) -> Failure {

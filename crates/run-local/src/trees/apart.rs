@@ -2,15 +2,17 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{self, Command};
 
 use yw_domain::commit::CommitSha;
 
-use super::git::{git, git_command, run};
+use super::git::{common_dir, git, git_command, run};
 use super::{TreeError, Trees};
 
-/// Where the git directory lies that [`Apart`] works in, in the one of the checkout.
-const PLACE: &str = "yw/merging";
+/// Where the git directory lies that [`Apart`] works in, in the one of the checkout. It stands beside the
+/// directory for yw's settings there: some repositories have that by its older name, and once there is one by
+/// the new name, theirs is not read any more.
+const PLACE: &str = "yw-merging";
 
 /// What of the caller's environment would lead git elsewhere or bring settings along.
 const LEADS_ELSEWHERE: [&str; 6] = [
@@ -38,9 +40,7 @@ pub(super) struct Apart {
 impl Trees {
     /// Git over the objects of the checkout and nothing else of it.
     pub(super) fn apart(&self) -> Result<Apart, TreeError> {
-        let absolute = ["rev-parse", "--path-format=absolute"];
-        let ask = |what: &[&str]| git(self.checkout(), absolute.iter().chain(what));
-        let common = PathBuf::from(ask(&["--git-common-dir"])?);
+        let common = common_dir(self.checkout())?;
         let dir = common.join(PLACE);
         if !dir.join("HEAD").is_file() {
             make(
@@ -53,7 +53,15 @@ impl Trees {
         let shallow = common.join("shallow");
         Ok(Apart {
             dir,
-            objects: ask(&["--git-path", "objects"])?,
+            objects: git(
+                self.checkout(),
+                [
+                    "rev-parse",
+                    "--path-format=absolute",
+                    "--git-path",
+                    "objects",
+                ],
+            )?,
             shallow: shallow.is_file().then_some(shallow),
             fetches_by: is_partial.then(|| common.join("config")),
         })
@@ -62,7 +70,7 @@ impl Trees {
 
 /// Makes the directory beside its place first, so that nobody who works at the same time finds half of it.
 fn make(dir: &Path, object_format: &str) -> Result<(), TreeError> {
-    let beside = dir.with_extension(std::process::id().to_string());
+    let beside = dir.with_extension(process::id().to_string());
     let format = format!("--object-format={object_format}");
     let place = beside.to_string_lossy();
     let parent = dir.parent().unwrap_or(dir);

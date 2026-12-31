@@ -73,6 +73,21 @@ impl Found {
     }
 }
 
+impl Verdict {
+    /// Whether [`examine`] can find out more once it knows the `trials` that this rests on: some that it
+    /// takes were not made, or had no answer.
+    pub fn is_open(&self, trials: &[Trial]) -> bool {
+        let no_answer = |trial: &Trial| matches!(trial.outcome, Outcome::NoAnswer { .. });
+        match self {
+            Self::NoAnswer { .. } => true,
+            Self::Broken { found, .. } => {
+                found.stopped.is_some() || (!found.is_minimal() && trials.iter().any(no_answer))
+            }
+            Self::Passed | Self::Unsteady { .. } | Self::BaseFails { .. } => false,
+        }
+    }
+}
+
 /// Changes without which the failure may still be there.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Removal {
@@ -95,7 +110,8 @@ pub enum Stopped {
 }
 
 /// Tries `candidate` with `trials`. A failure is tried again, then looked for on the base, and only then in
-/// the changes. Commands run in `most` trials at most, those `known` from before not counted.
+/// the changes. Commands run in `most` trials at most, those `known` from before not counted. Of these, only
+/// the ones that are [`still_telling`](crate::still_telling) count.
 ///
 /// # Errors
 /// That of `trials`. What ended before it was kept.
@@ -127,18 +143,13 @@ fn verdict_of<T: Trials>(attempts: &mut Attempts<'_, T>) -> Result<Verdict, T::E
     let Some(failure) = Failure::first_of(&whole) else {
         return Ok(Verdict::Passed);
     };
-    let stopped = match before_narrowing(attempts, &all, &failure) {
+    match before_narrowing(attempts, &all, &failure) {
         Ok(Some(verdict)) => return Ok(verdict),
-        Ok(None) => None,
-        Err(Halt::Stopped(why)) => Some(why),
+        Ok(None) => {}
+        Err(Halt::Stopped(why)) => return Ok(no_answer(attempts, why)),
         Err(Halt::Failed(error)) => return Err(error),
-    };
-    let narrowing = Narrowing::new(attempts, &failure);
-    let narrowed = match stopped {
-        Some(why) => Narrowed::Found(narrowing.stop(why)),
-        None => narrowing.find()?,
-    };
-    Ok(match narrowed {
+    }
+    Ok(match Narrowing::new(attempts, &failure).find()? {
         Narrowed::Found(found) => Verdict::Broken {
             also_failed: also_failed(&whole, &failure),
             failure,
@@ -159,7 +170,7 @@ fn before_narrowing<T: Trials>(
     failure: &Failure,
 ) -> Result<Option<Verdict>, Halt<T::Error>> {
     let has_started = match failure {
-        // Git answers the same every time, and the base joins nothing.
+        // The same changes join the same way every time, and the base joins nothing.
         Failure::Conflict { .. } => return Ok(None),
         Failure::Step { has_started, .. } => *has_started,
     };
@@ -192,21 +203,19 @@ fn before_narrowing<T: Trials>(
     })
 }
 
-/// What is said of a candidate that was not tried even once with an answer.
+/// What is said of a candidate when nothing was tried after `why` that could lay a failure to its changes.
 fn no_answer<T: Trials>(attempts: &Attempts<'_, T>, why: Stopped) -> Verdict {
-    let all = attempts.candidate().all();
-    let said = attempts.known(&all, Purpose::Whole);
-    let said = said.and_then(|trial| match &trial.outcome {
+    let said = attempts.last().and_then(|trial| match &trial.outcome {
         Outcome::NoAnswer { why } => Some(why.clone()),
         Outcome::Ran { .. } | Outcome::Joined { .. } | Outcome::Conflict { .. } => None,
     });
     let why = said.unwrap_or_else(|| {
-        match why {
-            Stopped::Trials => "no trial may be made",
+        let ended = match why {
+            Stopped::Trials => "the trials were used up",
             Stopped::Time => "the time was up",
-            Stopped::NoAnswers => "no trial had an answer",
-        }
-        .to_owned()
+            Stopped::NoAnswers => "trials in a row had no answer",
+        };
+        format!("{ended} before it was known whether the changes break a check")
     });
     Verdict::NoAnswer { why }
 }

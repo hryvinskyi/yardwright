@@ -10,8 +10,9 @@ use yw_client::api::NoteRequest;
 use yw_domain::ids::{ItemId, NoteId};
 use yw_domain::item::{ItemKey, NoteText, SendingKey};
 
+use super::journal::unreadable;
 use super::record::Record;
-use super::report::{reproduced, together};
+use super::report::{does, needed_for, reproduced};
 use super::shown::{ShownChange, short};
 use crate::context::Context;
 use crate::failure::Failure;
@@ -84,7 +85,7 @@ pub(super) async fn tell(record: &Record, ctx: &Context) -> Result<(), Failure> 
         };
         let key = ItemKey::parse(item).map_err(|error| {
             let what = format!("{} is kept with the item '{item}': {error}.", change.name);
-            Failure::config("candidate_record_unreadable", what)
+            unreadable(what)
         })?;
         let item = connection.resolve(&key).await?;
         items.entry(item).or_default().push(&change.name);
@@ -128,28 +129,34 @@ fn key_of(
 ) -> Result<SendingKey, Failure> {
     let id = &record.candidate.id;
     let told = (id, failure, &found.changes, found.is_minimal(), item);
-    let told = serde_json::to_vec(&told)
-        .map_err(|error| Failure::config("candidate_record_unreadable", error.to_string()))?;
+    let told = serde_json::to_vec(&told).map_err(|error| unreadable(error.to_string()))?;
     Ok(SendingKey::from_bytes(Sha256::digest(told).into()))
 }
 
 /// What is written of `changes`, which cause `failure`.
 fn note(record: &Record, failure: &Cause, found: &Found, changes: &[&ShownChange]) -> String {
     let candidate = &record.candidate;
-    let does = together(failure, changes.len());
-    let head = match changes.len() {
-        1 => format!("This change {does}:"),
-        count => format!("These {count} changes {does}:"),
+    let all = match changes.len() {
+        1 => "This change".to_owned(),
+        count => format!("These {count} changes"),
     };
+    let head = format!("{}:", does(&all, failure, found));
     let lines: Vec<String> = changes
         .iter()
-        .map(|change| format!("- {}", change.line()))
+        .map(|change| {
+            let line = change.line();
+            if found.needed.contains(&change.name) {
+                format!("- {line} (here because another one needs it)")
+            } else {
+                format!("- {line}")
+            }
+        })
         .collect();
     let mut tail = String::new();
     if !found.is_minimal() {
         tail.push_str("Whether it takes all of them is not known.\n");
-    } else if changes.len() > 1 {
-        tail.push_str("None of them can be left out of that: without it the failure is gone.\n");
+    } else if let Some(told) = needed_for(found) {
+        tail.push_str(&format!("{told}\n"));
     }
     tail.push_str(&format!(
         "Tried on {} at {} as candidate {} {} for {}.\n",

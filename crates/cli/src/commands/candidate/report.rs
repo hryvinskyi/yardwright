@@ -224,7 +224,8 @@ impl<'a> Report<'a> {
             Verdict::NoAnswer { why } => {
                 let _ = write!(
                     text,
-                    "No answer: {why}.\nThis says nothing against the changes."
+                    "No answer: {}.\nThis says nothing against the changes.",
+                    plain_line(why)
                 );
             }
             Verdict::Unsteady { failure, changes } => {
@@ -252,21 +253,15 @@ impl<'a> Report<'a> {
     }
 
     fn broken(&self, text: &mut String, failure: &Failure, also_failed: &[String], found: &Found) {
-        let names = words::listed(&found.changes);
-        let together = together(failure, found.changes.len());
+        let does = does(&words::listed(&found.changes), failure, found);
         if found.is_minimal() {
-            let _ = write!(text, "{names} {together}.");
-            if found.changes.len() > 1 {
-                text.push_str(
-                    " None of them can be left out of that: without it the failure is gone.",
-                );
+            let _ = write!(text, "{does}.");
+            if let Some(told) = needed_for(found) {
+                let _ = write!(text, " {told}");
             }
             text.push_str(" Other changes may cause the same failure too.");
         } else {
-            let _ = write!(
-                text,
-                "{names} {together}. Whether it takes all of them is not known:"
-            );
+            let _ = write!(text, "{does}. Whether it takes all of them is not known:");
             for removal in &found.unproven {
                 let told = removal.trial.map_or_else(
                     || "not tried".to_owned(),
@@ -291,7 +286,9 @@ impl<'a> Report<'a> {
             }
             None => {}
         }
-        if !found.needed.is_empty() {
+        let is_step = matches!(failure, Failure::Step { .. });
+        // Of a change that does not join, the first sentence tells what it needs.
+        if is_step && !found.needed.is_empty() {
             let needed = words::listed(&found.needed);
             let _ = write!(
                 text,
@@ -305,7 +302,7 @@ impl<'a> Report<'a> {
                 also_failed.join(", ")
             );
         }
-        if matches!(failure, Failure::Step { .. }) {
+        if is_step {
             text.push_str(
                 "\nWhich command fails was compared, and not why. A command that is split into \
                  several with names of their own tells more.",
@@ -344,24 +341,61 @@ fn alone(failure: &Failure) -> String {
     }
 }
 
-/// What `count` changes do that cause `failure`.
-pub(super) fn together(failure: &Failure, count: usize) -> String {
+/// What the changes do that were `found` to cause `failure`, where `all` stands for all of them.
+pub(super) fn does(all: &str, failure: &Failure, found: &Found) -> String {
+    let is_one = found.changes.len() == 1;
     match failure {
         Failure::Step { step, has_started } => {
-            let (does, how) = if count == 1 {
+            let (does, how) = if is_one {
                 ("makes", "by itself")
             } else {
                 ("make", "together")
             };
             if *has_started {
-                format!("{does} '{step}' fail {how}")
+                format!("{all} {does} '{step}' fail {how}")
             } else {
-                format!("{does} it impossible to start '{step}'")
+                format!("{all} {does} it impossible to start '{step}'")
             }
         }
-        Failure::Conflict { .. } if count == 1 => "does not join the base".to_owned(),
-        Failure::Conflict { .. } => "do not join each other".to_owned(),
+        Failure::Conflict { .. } => {
+            let own = own_of(found);
+            let does = if own.len() == 1 {
+                "does not join the base"
+            } else {
+                "do not join each other"
+            };
+            if found.needed.is_empty() {
+                return format!("{all} {does}");
+            }
+            let who = if own.len() == 1 { "it" } else { "one of them" };
+            let own = words::listed(own);
+            let needed = words::listed(&found.needed);
+            format!("{own} {does} with {needed}, which {who} needs")
+        }
     }
+}
+
+/// What is said of leaving out one of the changes that were `found`, where the failure was gone each time
+/// that was tried; none of a single change.
+pub(super) fn needed_for(found: &Found) -> Option<String> {
+    if found.changes.len() == 1 {
+        return None;
+    }
+    if found.needed.is_empty() {
+        let told = "None of them can be left out of that: without it the failure is gone.";
+        return Some(told.to_owned());
+    }
+    let own = own_of(found);
+    let one_of = if own.len() == 1 { "" } else { "any one of " };
+    let own = words::listed(own);
+    Some(format!("Without {one_of}{own} the failure is gone."))
+}
+
+/// Those of the changes that were `found` that are not there only because another one needs them.
+fn own_of(found: &Found) -> Vec<&ChangeName> {
+    let all = found.changes.iter();
+    all.filter(|change| !found.needed.contains(change))
+        .collect()
 }
 
 /// The last lines of what is in `file`.
@@ -414,14 +448,14 @@ pub(super) fn reproduced(record: &Record) -> Vec<String> {
 /// What there is to do after what `record` tells.
 fn next(record: &Record) -> Next {
     let mut next = Next::default();
-    match &record.verdict {
-        Some(Verdict::Passed | Verdict::BaseFails { .. }) => {}
+    let verdict = record.verdict.as_ref();
+    if verdict.is_none_or(|verdict| verdict.is_open(&record.trials)) {
+        next.go_on = Some(command(record, &[], true));
+    }
+    match verdict {
+        Some(Verdict::Passed | Verdict::BaseFails { .. } | Verdict::NoAnswer { .. }) | None => {}
         Some(Verdict::Unsteady { .. }) => next.again = Some(command(record, &[], false)),
-        Some(Verdict::NoAnswer { .. }) | None => next.go_on = Some(command(record, &[], true)),
         Some(Verdict::Broken { found, .. }) => {
-            if found.stopped.is_some() {
-                next.go_on = Some(command(record, &[], true));
-            }
             let left_out = found.changes.iter().filter_map(|change| {
                 let with = record.candidate.with_dependents(change);
                 let is_some_left = with.len() < record.candidate.changes.len();

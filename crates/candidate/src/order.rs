@@ -52,7 +52,9 @@ pub enum Problem {
     #[error("these changes need each other: {}", Round(.0))]
     Cycle(Vec<ChangeName>),
     /// The base holds every change, or all are left out.
-    #[error("there is no change to join: the base holds them already, or they are left out")]
+    #[error(
+        "there is no change to join: none is listed, the base holds them already, or they are left out"
+    )]
     Nothing,
 }
 
@@ -78,11 +80,13 @@ pub fn arrange(
 ) -> Result<Arranged, Vec<Problem>> {
     let mut problems = named_wrong(&changes, left_out);
     let names: BTreeSet<ChangeName> = changes.iter().map(|one| one.name.clone()).collect();
+    // What the base holds is there for whoever needs it, left out or not.
+    let held = changes.iter().filter(|one| one.is_in_base);
+    let held: BTreeSet<ChangeName> = held.map(|one| one.name.clone()).collect();
     let taken = changes
         .into_iter()
         .filter(|one| !left_out.contains(&one.name));
     let (in_base, waiting): (Vec<_>, Vec<_>) = taken.partition(|one| one.is_in_base);
-    let held: BTreeSet<&ChangeName> = in_base.iter().map(|one| &one.name).collect();
     problems.extend(waiting.iter().flat_map(|one| {
         let needs = one.needs.iter();
         needs.filter_map(|need| {

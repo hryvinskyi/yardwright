@@ -23,7 +23,7 @@ use yw_run_local::{
 
 use super::items::{BlockersRead, needs_of_items};
 use crate::cli::ComposeArgs;
-use crate::commands::stop_signals::signals;
+use crate::commands::stop_signals::{signals, stopped};
 use crate::commands::trees_root::runs_root;
 use crate::context::Context;
 use crate::failure::{Failure, sentence};
@@ -85,7 +85,7 @@ pub(super) async fn compose(args: ComposeArgs, ctx: &Context) -> Result<Composed
     let (stop, _heard) = signals();
     let composed = compose_until(&stop, args, &dirs, ctx).await;
     if stop.load(Ordering::SeqCst) {
-        return Err(Failure::unreachable("stopped", "Stopped."));
+        return Err(stopped());
     }
     composed
 }
@@ -112,6 +112,9 @@ pub(super) async fn compose_until(
     } else {
         named_changes(&trees, args.changes).map_err(|error| not_placed(&error))?
     };
+    if listed.is_empty() {
+        return Err(not_joined(&[Problem::Nothing]));
+    }
     let placed = place_changes(&trees, &scenario.base, &listed);
     let placed = placed.map_err(|error| not_placed(&error))?;
     let mut items = needs_of_items(&listed, stop, ctx).await?;

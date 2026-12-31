@@ -52,7 +52,7 @@ pub struct Attempt<'a> {
 pub enum Tree {
     /// Nothing.
     Clean,
-    /// The files that git ignores, such as what was built or fetched.
+    /// The files that belong to no commit on purpose, such as what was built or fetched.
     Used,
 }
 
@@ -198,6 +198,14 @@ pub(crate) enum Judged {
 }
 
 impl Failure {
+    /// Whether a program that a command names could not be started.
+    pub(crate) const fn is_a_missing_program(&self) -> bool {
+        match self {
+            Self::Step { has_started, .. } => !*has_started,
+            Self::Conflict { .. } => false,
+        }
+    }
+
     /// The first failure of `outcome`.
     pub(crate) fn first_of(outcome: &Outcome) -> Option<Self> {
         match outcome {

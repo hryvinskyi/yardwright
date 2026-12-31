@@ -3,6 +3,7 @@
 
 pub mod admin;
 mod at_rest;
+#[cfg(unix)]
 pub mod candidate;
 pub mod check;
 pub mod code;
@@ -96,11 +97,26 @@ pub async fn run(command: Command, ctx: &Context) -> Result<(), Failure> {
         Command::Slot(command) => slot::run(command, ctx).await,
         Command::Tracker(command) => tracker::run(command, ctx).await,
         Command::Worktree(command) => worktree::run(command, ctx).await,
+        #[cfg(unix)]
         Command::Run(args) => run::run(*args, ctx).await,
+        #[cfg(unix)]
         Command::Candidate(command) => candidate::run(command, ctx).await,
+        #[cfg(not(unix))]
+        Command::Run(_) => Err(not_here("yw run")),
+        #[cfg(not(unix))]
+        Command::Candidate(_) => Err(not_here("yw candidate")),
         Command::Sync(args) => sync::sync(args, ctx).await,
         Command::Mcp(args) => crate::mcp::serve(args, ctx).await,
         Command::SelfUpdate(args) => self_update::self_update(args, ctx).await,
         Command::Admin(command) => admin::run(command, ctx).await,
     }
+}
+
+/// That `command` does nothing on this system.
+#[cfg(not(unix))]
+fn not_here(command: &str) -> Failure {
+    Failure::config(
+        "unsupported",
+        format!("{command} works on macOS and Linux."),
+    )
 }

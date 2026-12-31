@@ -120,9 +120,10 @@ tables of its commands.
 
 Every trial runs all commands of `prepare`, each only when the one before it passed.
 
-- **Packages, private files, a build:** make them in `prepare`. A command that changes a file Git tracks has failed, so
-  install in a way that leaves the lock file alone, such as `npm ci`. Copy a private file by its full path, as in
-  `cp /path/to/checkout/.env .`.
+- **Packages, private files, a build:** make them in `prepare`. What it makes is there for all checks of the trial. Copy
+  a private file by its full path, as in `cp /path/to/checkout/.env .`.
+- **Files that Git tracks:** a command that changes one has failed, so install in a way that leaves the lock file alone,
+  such as `npm ci`. Before the next check, yw puts the file back and removes what the command added.
 - **Variables:** the commands get only a few of your terminal's, such as `HOME` and `PATH`, and those that you name:
   `variables = ["DATABASE_URL"]`.
 - **Databases, ports and running services:** yw resets nothing outside the worktree. Have `prepare` do that.
@@ -222,10 +223,12 @@ missing is never counted against a change.
 | `… make 'tests' fail together. None of them can be left out of that …` | Without any one of them the failure is gone. | Correct one of them, or check the rest with a command that the report gives. |
 | `… Whether it takes all of them is not known: …` | The failure is there with these changes, and may be there with fewer. Below stands what was not tried, or did not tell. | Where the report gives a command with `--continue`, go on with it. Where a trial did not tell, read how it ended. |
 | `… does not join the base` | The change and the base disagree on the files that are named. | Bring it up to date with the base. |
+| `… does not join the base with …, which it needs` | The change and the base disagree once the change it needs is joined. | Bring both up to date with the base. |
 | `… do not join each other` | The changes disagree on the files that are named. | Bring one of them up to date with the other. |
 | `Not steady: …` | The same command failed and passed on the same commits. | Mend it. Until then no result of it can be trusted. |
 | `The base fails: …` | The command fails without any of the changes too. | See first whether it lacks [something from `prepare` or a variable](#give-the-commands-what-they-need). Otherwise mend the base. |
 | `No answer: …` | Something the trials need was not there, such as a program. It says nothing against the changes. | See first whether a command lacks [something from `prepare` or a variable](#give-the-commands-what-they-need). Put that right, and go on with `--continue`. |
+| `No answer: … before it was known whether the changes break a check.` | A check failed, but the trials or the time ran out before it was tried once more and on the base. | Allow more [`trials` or a longer `timeout`](#give-it-enough-time), and go on with `--continue`. |
 
 A result without one of the changes is not known until you check it: other changes can break as well.
 
@@ -239,10 +242,11 @@ yw candidate list
 yw candidate report <id>
 ```
 
-**Go on with a check** that was stopped, or that ran out of trials or time: give the same command with `--continue`.
-What was tried is not tried again, and `trials` and `timeout` count from the start. This holds only while the candidate
-is the same. Once `origin/main` or a branch moved, yw says that nothing is kept of this candidate and checks it from the
-start. For a long check, put the full commit in `base` and name the changes by their commits.
+**Go on with a check** that was stopped, ran out of trials or time, or had a trial without an answer: give the same
+command with `--continue`. What was tried is not tried again, and `trials` and `timeout` count from the start. This
+holds only while the candidate is the same. Once `origin/main` or a branch moved, yw says that nothing is kept of this
+candidate and checks it from the start. For a long check, put the full commit in `base` and name the changes by their
+commits.
 
 **Tell the work items** of the changes that break the candidate: `yw candidate tell <id>` writes one note on each. It
 needs a [list that names the `item`](#have-a-command-list-the-changes) of the changes. A note holds the commits, whether
@@ -276,7 +280,7 @@ commits under `refs/yw/candidates/` of the repository. `git push --mirror` sends
 | 0 | The candidate passed; for the other commands, it is done. |
 | 1 | The candidate did not pass, another check runs in this repository, or `tell` has nothing to write or nowhere to write it. |
 | 2 | Nothing was checked: the file, the list or the changes cannot be used, or a remote refused. |
-| 3 | There is no answer: something the check needs was not there, you stopped it, the server cannot be reached, or a remote did not answer in time. |
+| 3 | There is no answer: something the check needs was not there, the trials or the time ran out too early, you stopped it, the server cannot be reached, or a remote did not answer in time. |
 
 With `--json` every command prints its answer as JSON. That of `check` and `report` holds the `candidate`, its `verdict`
 with a `kind` (`passed`, `broken`, `unsteady`, `base_fails` or `no_answer`), `is_minimal`, every one of the `trials`,
@@ -293,7 +297,7 @@ the directory of their `outputs`, the commands that `reproduce` the failure, and
 | `The command that lists the changes failed (exit status: 1): …` | Run the command by hand at the top of the checkout. It gets few of your variables: name the others it needs, such as a token, in `variables` of `[candidates.changes]`. |
 | `… is no commit here` | Correct the name of the change or the base. A commit or a tag has to be in the checkout: run `git fetch` first. |
 | `… could not be fetched: the remote has no such branch, or does not let you read it` | Check the name, your network and your sign-in with `git fetch`. |
-| `there is no change to join: the base holds them already, or they are left out` | Nothing waits to go out. An empty list says the same: see what the command that lists the changes prints. |
+| `there is no change to join: none is listed, the base holds them already, or they are left out` | Nothing waits to go out. If something should, see what the command that lists the changes prints. |
 | `#42 needs #41, which is left out (…); leave #42 out as well, or neither` | Do one of the two. |
 | `#42 needs item …, which none of the changes brings (…)` | The work item of the change waits for another. Add the change that brings it, or correct the item when it does not wait. |
 | `#42 is listed for the item gh:acme/widgets#12, which the project does not have.` | Have the list leave `item` out for such a change, or bring the issue into the project with `yw new gh:acme/widgets#12`. |

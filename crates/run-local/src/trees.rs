@@ -16,6 +16,7 @@ mod assembled;
 mod brought_back;
 mod brought_in;
 mod came_in;
+mod checkout;
 mod cleared;
 mod compared;
 mod conflicting;
@@ -44,6 +45,7 @@ mod remotes_tests;
 mod started;
 mod taken_along;
 mod taken_back;
+mod turned;
 
 pub use assembled::{Assembled, Assembly};
 pub use brought_back::{Standing, branch_at};
@@ -53,7 +55,7 @@ pub use copied::{CopyError, NotCopied, Unfit};
 pub use error::TreeError;
 pub(crate) use error::without_names;
 pub(crate) use git::git_command;
-use git::{git, has_commit, run};
+use git::{common_dir, git, has_commit, run};
 pub use gone_back::GoneBack;
 pub use let_go::{LetGo, OnlyHere};
 pub use names::named_files;
@@ -64,6 +66,7 @@ pub use remotes::{Bases, BranchPlace, NotBeside, Remotes};
 pub use started::{StartBranch, TreeStart};
 pub use taken_along::Leaves;
 pub use taken_back::Saved;
+pub use turned::{NewFiles, Parts};
 
 /// The trees of one checkout's runs.
 #[derive(Debug, Clone)]
@@ -105,16 +108,10 @@ impl Trees {
 
     fn registered(&self, tree: &Path) -> Result<(), TreeError> {
         let linked = git(tree, ["rev-parse", "--path-format=absolute", "--git-dir"])?;
-        let common = git(
-            tree,
-            ["rev-parse", "--path-format=absolute", "--git-common-dir"],
-        )?;
-        let expected = git(
-            &self.checkout,
-            ["rev-parse", "--path-format=absolute", "--git-common-dir"],
-        )?;
+        let common = common_dir(tree)?;
+        let expected = common_dir(&self.checkout)?;
         let directory = tree.canonicalize()?;
-        if linked == common
+        if Path::new(&linked) == common
             || common != expected
             || !self
                 .worktrees()?
@@ -132,15 +129,8 @@ impl Trees {
     /// The folders where the work of this checkout is done: the checkout, its git directory, all its
     /// worktrees and the folder of the trees of its runs.
     pub(crate) fn places_of_work(&self) -> Result<Vec<PathBuf>, TreeError> {
-        let common = git(
-            &self.checkout,
-            ["rev-parse", "--path-format=absolute", "--git-common-dir"],
-        )?;
-        let mut places = vec![
-            self.checkout.clone(),
-            self.root.clone(),
-            PathBuf::from(common),
-        ];
+        let common = common_dir(&self.checkout)?;
+        let mut places = vec![self.checkout.clone(), self.root.clone(), common];
         places.extend(self.worktrees()?);
         Ok(places)
     }

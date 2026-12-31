@@ -56,9 +56,13 @@ fn what_the_base_holds_is_not_joined_and_whoever_needs_it_has_it() {
         is_in_base: true,
         ..change("held", &["gone long ago"])
     };
-    let arranged = arrange(vec![change("new", &["held"]), held], &without(&[])).unwrap();
-    assert_eq!(names(&arranged.order), ["new"]);
-    assert_eq!(names(&arranged.in_base), ["held"]);
+    // To leave it out takes nothing away either: it is in the base all the same.
+    for (left_out, in_base) in [(without(&[]), vec!["held"]), (without(&["held"]), vec![])] {
+        let changes = vec![change("new", &["held"]), held.clone()];
+        let arranged = arrange(changes, &left_out).unwrap();
+        assert_eq!(names(&arranged.order), ["new"]);
+        assert_eq!(names(&arranged.in_base), in_base);
+    }
 }
 
 #[test]

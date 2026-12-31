@@ -1,5 +1,6 @@
 //! Joining the changes of a candidate and checking what they make together.
 
+use std::env::consts::{ARCH, OS};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -22,7 +23,7 @@ use super::record::{Machine, Record, VERSION};
 use super::report::Report;
 use super::shown::ShownCandidate;
 use crate::cli::CheckCandidateArgs;
-use crate::commands::stop_signals::signals;
+use crate::commands::stop_signals::{signals, stopped};
 use crate::commands::trees_root::runs_root;
 use crate::context::{Context, host_name};
 use crate::failure::Failure;
@@ -45,7 +46,7 @@ pub(super) async fn check(args: CheckCandidateArgs, ctx: &Context) -> Result<(),
     let named = args.compose.changes.clone();
     let composed = compose_until(&stop, args.compose, &dirs, ctx).await;
     if stop.load(Ordering::SeqCst) {
-        return Err(Failure::unreachable("stopped", "Stopped."));
+        return Err(stopped());
     }
     let composed = composed?;
     let journal = journals.journal(&composed.id);
@@ -153,8 +154,14 @@ fn try_all(
         keeping.record.verdict = Some(examined.verdict);
     });
     keeping.write().map_err(|error| not_kept(&error))?;
-    is_known?;
-    hold(&trees, &keeping.record).map_err(|error| git_failed(&error))
+    // After a stop too: the check that goes on from there joins none of them again.
+    if let Err(error) = hold(&trees, &keeping.record) {
+        ctx.printer.warn(&format!(
+            "the commits that the changes make together could not be kept: {error}. Git deletes them after \
+             some time."
+        ));
+    }
+    is_known
 }
 
 /// What the trials of `composed` show, of which `known` were made before.
@@ -199,8 +206,7 @@ fn is_left(trees: &Trees, tree: &Path, ctx: &Context) -> bool {
     let cleared = trees.clear_opened(tree);
     if let Err(error) = &cleared {
         ctx.printer.warn(&format!(
-            "{} could not be removed: {error}. The next check tries it again.",
-            tree.display()
+            "the tree of the trials is still there: {error}. The next check tries again to remove it."
         ));
     }
     cleared.is_err()
@@ -268,7 +274,7 @@ fn this_machine() -> Result<Machine, Failure> {
     }
     Ok(Machine {
         name: host_name()?.to_string(),
-        system: format!("{} {}", std::env::consts::OS, std::env::consts::ARCH),
+        system: format!("{OS} {ARCH}"),
         git: version,
     })
 }
@@ -279,7 +285,7 @@ fn ended(verdict: &Verdict) -> Result<(), Failure> {
         Verdict::Passed => return Ok(()),
         Verdict::NoAnswer { .. } => Failure::unreachable(
             "no_answer",
-            "The candidate could not be checked: what its trials need was not there.",
+            "Whether the candidate passes is not known: its trials gave no answer.",
         ),
         Verdict::Unsteady { .. } => Failure::refused(
             "candidate_unsteady",

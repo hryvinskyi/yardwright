@@ -76,13 +76,13 @@ pub struct Revision(String);
 pub struct NotARevision;
 
 impl Revision {
-    /// How long the full names are that git gives, by the digest a repository uses.
+    /// How long full names are, by the digest a repository uses.
     const LENGTHS: [usize; 2] = [40, 64];
 
     /// `text` as a revision.
     ///
     /// # Errors
-    /// [`NotARevision`] when it is not the full name of a commit as git writes it.
+    /// [`NotARevision`] when it is not the full name of a commit in small letters.
     pub fn parse(text: impl Into<String>) -> Result<Self, NotARevision> {
         let text = text.into();
         let is_full = Self::LENGTHS.contains(&text.len());

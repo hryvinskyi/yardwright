@@ -31,6 +31,15 @@ pub enum TreeError {
         #[source]
         error: io::Error,
     },
+    /// The files of a tree that nobody needs cannot all be deleted.
+    #[error("{} could not be deleted: {error}", tree.display())]
+    NotDeleted {
+        /// Where they are.
+        tree: PathBuf,
+        /// What the system said.
+        #[source]
+        error: io::Error,
+    },
     /// Git refused.
     #[error("git {command} failed: {said}")]
     Refused {
@@ -190,6 +199,7 @@ impl TreeError {
             Self::NotRun(_) => "git could not be run",
             Self::NotMoved(_) => "it cannot be moved from its place",
             Self::NotPutBack { .. } => "it cannot be moved back to its place",
+            Self::NotDeleted { .. } => "its files cannot all be deleted",
             Self::Refused { .. } => "git could not complete its work",
             Self::Commit(_) => "git did not identify a valid commit",
             Self::Branch(_) => "the branch name is invalid",

@@ -285,6 +285,7 @@ fn not_had(error: &TreeError) -> Option<Failure> {
         TreeError::NotRun(_)
         | TreeError::NotMoved(_)
         | TreeError::NotPutBack { .. }
+        | TreeError::NotDeleted { .. }
         | TreeError::Refused { .. }
         | TreeError::Commit(_)
         | TreeError::Branch(_)

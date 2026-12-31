@@ -2,6 +2,7 @@
 //! one tree for all of them.
 
 use std::io;
+use std::mem;
 use std::os::unix::process::ExitStatusExt as _;
 use std::path::PathBuf;
 use std::process::ExitStatus;
@@ -24,14 +25,14 @@ use crate::commands::{Commands, NOT_THE_WORK, ShellCommand, Unfinished};
 use crate::environment::{Environment, Owner};
 use crate::launch::{Agents, Place};
 use crate::outputs::StageRecords;
-use crate::trees::{Assembled, Assembly, TreeError, Trees};
+use crate::trees::{Assembled, Assembly, Parts, TreeError, Trees};
 
 /// The exit statuses by which a shell says that a program could not be started or was not found.
 const NOT_STARTED: [i32; 2] = [126, 127];
 
 /// Hears of the trials while they go on.
 pub trait Follows {
-    /// A trial begins.
+    /// A trial begins. One without a command to run joins its changes and no more.
     fn begins(&mut self, attempt: &Attempt<'_>);
 
     /// A command of it ended.
@@ -153,14 +154,6 @@ impl<'a> TreeTrials<'a> {
         self
     }
 
-    fn remove_tree(&mut self) -> Result<(), TreeError> {
-        if self.is_tree_there {
-            self.trees.discard(&self.tree)?;
-            self.is_tree_there = false;
-        }
-        Ok(())
-    }
-
     fn left(&self) -> Duration {
         self.deadline.saturating_duration_since(Instant::now())
     }
@@ -184,13 +177,17 @@ impl<'a> TreeTrials<'a> {
 
     /// Has the tree hold the commit `at`, and of the trials before it what `tree` says.
     fn stand_at(&mut self, at: &CommitSha, tree: Tree) -> Result<(), TreeError> {
+        // One that could not be made or turned is not gone on with.
+        let is_there = mem::replace(&mut self.is_tree_there, false);
         match tree {
-            Tree::Used if self.is_tree_there => return self.trees.turn_to(&self.tree, at),
-            Tree::Used | Tree::Clean => self.remove_tree()?,
+            Tree::Used if is_there => self.trees.turn_to(&self.tree, at)?,
+            Tree::Used | Tree::Clean => {
+                self.trees.clear_opened(&self.tree)?;
+                self.trees.open(&self.tree, at)?;
+            }
         }
-        // A tree whose making fails half way is there too.
         self.is_tree_there = true;
-        self.trees.open(&self.tree, at)
+        Ok(())
     }
 
     /// Runs the commands on the commit `at` in the trial of this `number`.
@@ -201,7 +198,12 @@ impl<'a> TreeTrials<'a> {
         let last = scenario.prepare().len();
         for (place, step) in (1..).zip(scenario.prepare()) {
             // Until all of them ran, a submodule may still stand where the trial before had it.
-            let step = self.step(step, &records, (place == last).then_some(at))?;
+            let parts = if place == last {
+                Parts::All
+            } else {
+                Parts::AllButSubmodules
+            };
+            let (step, _) = self.step(step, &records, (at, parts))?;
             let has_passed = step.end == StepEnd::Passed;
             ran.push(step);
             if !has_passed {
@@ -210,7 +212,13 @@ impl<'a> TreeTrials<'a> {
         }
         let records = self.records_of(number, "checks", OutputStage::Checking)?;
         for step in scenario.checks() {
-            ran.push(self.step(step, &records, Some(at))?);
+            let before = self.trees.new_in(&self.tree)?;
+            let (step, holds) = self.step(step, &records, (at, Parts::All))?;
+            ran.push(step);
+            if !holds {
+                // The next command is to judge the changes, and not what this one made of them.
+                self.trees.put_right(&self.tree, at, &before)?;
+            }
         }
         Ok(ran)
     }
@@ -225,13 +233,14 @@ impl<'a> TreeTrials<'a> {
             .map_err(|error| CutShort::NoAnswer(format!("nothing can be written down: {error}")))
     }
 
-    /// Runs one command. After it the tree has to hold the commit `at` still, where one is given.
+    /// Runs one command, after which the tree still has to hold what is `wanted` of a commit. Answers also
+    /// whether it does.
     fn step(
         &mut self,
         step: &Step,
         records: &StageRecords,
-        at: Option<&CommitSha>,
-    ) -> Result<StepRan, CutShort> {
+        wanted: (&CommitSha, Parts),
+    ) -> Result<(StepRan, bool), CutShort> {
         let started = Instant::now();
         let mut waits = self.waits.clone().into_iter();
         let (mut end, printed) = loop {
@@ -250,17 +259,13 @@ impl<'a> TreeTrials<'a> {
                 }
             }
         };
-        if let Some(at) = at
-            && !self.trees.still_holds(&self.tree, at)?
-        {
-            if end == StepEnd::Passed {
-                end = StepEnd::Failed {
-                    how: "it changed what git tracks, so what it says is not about these changes"
-                        .to_owned(),
-                };
-            }
-            // The next command is to judge the changes, and not what this one made of them.
-            self.trees.turn_to(&self.tree, at)?;
+        let (at, parts) = wanted;
+        let holds = self.trees.still_holds(&self.tree, at, parts)?;
+        if !holds && end == StepEnd::Passed {
+            end = StepEnd::Failed {
+                how: "it changed what git tracks, so what it says is not about these changes"
+                    .to_owned(),
+            };
         }
         let output = printed.strip_prefix(&self.records).unwrap_or(&printed);
         let ran = StepRan {
@@ -270,7 +275,7 @@ impl<'a> TreeTrials<'a> {
             output: Some(output.to_string_lossy().into_owned()),
         };
         self.follower.ran(&ran);
-        Ok(ran)
+        Ok((ran, holds))
     }
 
     /// Runs one command once: what it said, and the file with what it printed.
@@ -336,14 +341,16 @@ impl<'a> TreeTrials<'a> {
             Err(conflict) => Ok(conflict),
         }
     }
-}
 
-/// What a trial showed that ended as `ended` says.
-fn shown(ended: Result<Outcome, CutShort>) -> Result<Outcome, GaveUp> {
-    match ended {
-        Ok(outcome) => Ok(outcome),
-        Err(CutShort::NoAnswer(why)) => Ok(Outcome::NoAnswer { why }),
-        Err(CutShort::Stopped) => Err(GaveUp::Stopped),
+    /// What a trial showed that ended as `ended` says.
+    fn shown(&self, ended: Result<Outcome, CutShort>) -> Result<Outcome, GaveUp> {
+        match ended {
+            Ok(outcome) => Ok(outcome),
+            // Whatever failed may have failed because of the stop.
+            Err(CutShort::NoAnswer(_)) if self.commands.is_stopped() => Err(GaveUp::Stopped),
+            Err(CutShort::NoAnswer(why)) => Ok(Outcome::NoAnswer { why }),
+            Err(CutShort::Stopped) => Err(GaveUp::Stopped),
+        }
     }
 }
 
@@ -352,14 +359,16 @@ impl Trials for TreeTrials<'_> {
 
     fn run(&mut self, attempt: &Attempt<'_>) -> Result<Outcome, GaveUp> {
         self.follower.begins(attempt);
-        shown(self.try_it(attempt))
+        let ended = self.try_it(attempt);
+        self.shown(ended)
     }
 
     fn join(&mut self, attempt: &Attempt<'_>) -> Result<Outcome, GaveUp> {
         if self.commands.is_stopped() {
             return Err(GaveUp::Stopped);
         }
-        shown(self.join_them(attempt.changes))
+        self.follower.begins(attempt);
+        self.shown(self.join_them(attempt.changes))
     }
 
     fn keep(&mut self, trial: &Trial) -> Result<(), GaveUp> {

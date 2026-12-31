@@ -7,7 +7,7 @@ use std::path::Path;
 use std::process::Command;
 
 use yw_domain::commit::CommitSha;
-use yw_run_local::{Assembled, Trees};
+use yw_run_local::{Assembled, Parts, Trees};
 
 use crate::trees::{Bench, git};
 
@@ -178,7 +178,12 @@ fn a_commit_is_found_by_whatever_git_calls_it_and_a_branch_of_the_remote_as_it_i
     )
     .unwrap();
     git(&bench.remote, &["commit", "-q", "-am", "Meanwhile"]);
+    assert_eq!(
+        named("origin/main~1"),
+        Some(commit(&bench.remote, "main~1"))
+    );
     assert_eq!(named("origin/main"), Some(commit(&bench.remote, "main")));
+    assert_eq!(named("origin/main^"), Some(commit(&bench.remote, "main^")));
 }
 
 #[test]
@@ -244,7 +249,7 @@ fn a_tree_holds_its_commit_until_a_file_of_it_or_the_commit_changes() {
     let at = commit(&bench.checkout, "main");
     let tree = bench.dir.path().join("runs/candidate");
     bench.trees.open(&tree, &at).unwrap();
-    let holds = || bench.trees.still_holds(&tree, &at).unwrap();
+    let holds = || bench.trees.still_holds(&tree, &at, Parts::All).unwrap();
     fs::write(tree.join("coverage.xml"), "<coverage/>\n").unwrap();
     assert!(holds());
     fs::write(tree.join("lines.txt"), "one\n").unwrap();

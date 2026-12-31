@@ -45,7 +45,7 @@ impl<'n, 'a, T: Trials> Narrowing<'n, 'a, T> {
     }
 
     /// What is known when no more is tried because of `why`.
-    pub(crate) fn stop(self, why: Stopped) -> Found {
+    fn stop(self, why: Stopped) -> Found {
         let comes_back = self.is_known_twice();
         self.found(comes_back, Some(why))
     }
@@ -150,8 +150,8 @@ impl<'n, 'a, T: Trials> Narrowing<'n, 'a, T> {
         })
     }
 
-    /// Whether what was found needs no other trial: git joins the same changes the same way every time,
-    /// and all changes together were tried twice before the search.
+    /// Whether what was found needs no other trial: the same changes join the same way every time, and all
+    /// changes together showed the failure twice before the search.
     fn is_known_twice(&self) -> bool {
         match self.failure {
             Failure::Conflict { .. } => true,

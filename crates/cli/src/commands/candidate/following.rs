@@ -1,6 +1,7 @@
 //! What a person hears of the trials while they go on, and the writing down of each.
 
 use std::io;
+use std::mem;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -79,14 +80,15 @@ impl Follows for Keeping<'_> {
 
     fn keep(&mut self, trial: &Trial) -> io::Result<()> {
         match &trial.outcome {
-            Outcome::Conflict { .. } | Outcome::NoAnswer { .. } => {
+            Outcome::Joined { .. } | Outcome::Conflict { .. } | Outcome::NoAnswer { .. } => {
                 let how = words::outcome(&trial.outcome);
                 self.printer.note(&format!("  {how}"));
             }
-            Outcome::Ran { .. } | Outcome::Joined { .. } => {}
+            // Each of its commands was told when it ended.
+            Outcome::Ran { .. } => {}
         }
         let before = self.fresh.take().map(|fresh| {
-            let before = std::mem::replace(&mut self.record, fresh);
+            let before = mem::replace(&mut self.record, fresh);
             before.outputs
         });
         self.record.add(trial.clone(), OffsetDateTime::now_utc());
