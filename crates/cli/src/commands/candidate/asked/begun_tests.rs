@@ -7,8 +7,9 @@ use time::OffsetDateTime;
 use yw_domain::item::SendingKey;
 use yw_domain::run::candidates::{ProcessState, Said, WhyCode};
 
+use super::at_work;
 use super::processes::state;
-use super::testing::{Bench, answer_by, record};
+use super::testing::{Bench, answer_by, news_by, record};
 use super::work::{AskedDir, End, Kept, Word, Work};
 use crate::commands::kept::Alone;
 
@@ -41,6 +42,11 @@ fn listed(key: &str) -> Value {
 fn again(digit: char, how: &Value) -> Value {
     let candidate = digit.to_string().repeat(64);
     json!({"do": "again", "key": "one-key", "candidate": candidate, "how": how})
+}
+
+/// An ask to `do` something with the candidate called by `digit`, under `key`.
+fn with_candidate(key: &str, what: &str, digit: char) -> Value {
+    json!({"do": what, "key": key, "candidate": digit.to_string().repeat(64)})
 }
 
 fn dir_of(bench: &Bench, key: &str) -> AskedDir {
@@ -103,34 +109,43 @@ fn a_process_stands_as_its_lock_and_its_word_say() {
 #[test]
 fn what_is_asked_for_is_the_command_that_a_person_would_give() {
     let left_out = json!([{"name": "rates", "commits": 1, "still_in": 0, "brought_by": []}]);
+    let of_a = |what: &str| format!("{what} {}", "a".repeat(64));
+    let (propose, tell, remove) = (of_a("propose"), of_a("tell"), of_a("remove"));
     for (want, named, command) in [
-        (listed("one-key"), json!([]), "release"),
+        (listed("one-key"), json!([]), "check release"),
         (
             check("one-key", &json!({"branches": ["alice/totals", "taxes"]})),
             json!([]),
-            "release --change=origin/alice/totals --change=origin/taxes",
+            "check release --change=origin/alice/totals --change=origin/taxes",
         ),
         (
             again('a', &json!("go_on")),
             json!([]),
-            "release --without=rates --continue",
+            "check release --without=rates --continue",
         ),
         (
             again('a', &json!("all_over")),
             json!(["totals", "taxes", "rates"]),
-            "release --change=totals --change=taxes --change=rates --without=rates",
+            "check release --change=totals --change=taxes --change=rates --without=rates",
         ),
         (
             again('a', &json!({"without": [1]})),
             json!([]),
-            "release --without=rates --without=taxes",
+            "check release --without=rates --without=taxes",
         ),
+        (
+            with_candidate("one-key", "propose", 'a'),
+            json!([]),
+            &propose,
+        ),
+        (with_candidate("one-key", "tell", 'a'), json!([]), &tell),
+        (with_candidate("one-key", "remove", 'a'), json!([]), &remove),
     ] {
         let bench = bench("base = \"main\"");
         bench.with_remotes(&["origin"]);
         let more = json!({"candidate": {"left_out": left_out}, "named": named});
         bench.keep(record('a', &more));
-        let expected = format!("candidate check {command}");
+        let expected = format!("candidate {command}");
         assert_eq!(given(&bench, want.clone()), expected, "{want}");
     }
 }
@@ -222,9 +237,164 @@ fn the_first_thing_in_the_way_is_told_and_nothing_is_written_down() {
     .unwrap();
     let lost = "What is kept of candidate bbbbbbbbbbbb cannot be read. yw candidate report bbbbbbbbbbbb says why.";
     refused(&again('b', &json!("go_on")), 0, json!({"unreadable": lost}));
+    for what in ["propose", "tell"] {
+        let want = |digit| with_candidate("one-key", what, digit);
+        refused(&want('c'), 0, json!("no_record"));
+        refused(&want('b'), 0, json!({"unreadable": lost}));
+    }
+    let remove = |digit| with_candidate("one-key", "remove", digit);
+    refused(&remove('c'), 0, json!("no_record"));
+    // Its command deletes a broken record too, once nobody is at work on the records.
+    refused(&remove('b'), 0, json!("runs"));
 
     refused(&check, 0, json!("runs"));
     assert!(!journals.asked().exists());
+}
+
+#[test]
+fn what_is_at_work_is_in_the_way_of_the_same_and_of_what_it_would_disturb() {
+    let of = |what: &'static str, digit| (what, digit);
+    let check = of("check", '-');
+    for (at_work, next, answer) in [
+        (
+            of("propose", 'a'),
+            of("propose", 'a'),
+            json!({"refused": "runs"}),
+        ),
+        (of("propose", 'a'), of("propose", 'b'), json!("began")),
+        (of("propose", 'a'), of("tell", 'a'), json!("began")),
+        (of("propose", 'a'), check, json!("began")),
+        (of("tell", 'a'), of("tell", 'a'), json!({"refused": "runs"})),
+        (of("tell", 'a'), check, json!("began")),
+        (
+            of("tell", 'a'),
+            of("remove", 'a'),
+            json!({"refused": "runs"}),
+        ),
+        (of("tell", 'a'), of("remove", 'b'), json!("began")),
+        (check, of("remove", 'a'), json!({"refused": "runs"})),
+        (check, of("propose", 'a'), json!("began")),
+        (
+            of("remove", 'a'),
+            of("remove", 'a'),
+            json!({"refused": "runs"}),
+        ),
+        (of("remove", 'a'), check, json!({"refused": "runs"})),
+    ] {
+        let bench = bench("base = \"main\"");
+        bench.keep(record('a', &json!({})));
+        bench.keep(record('b', &json!({})));
+        let want = |key: &str, (what, digit): (&str, char)| match what {
+            "check" => listed(key),
+            _ => with_candidate(key, what, digit),
+        };
+        assert_eq!(asked(&bench, want("one-key", at_work), 0), "began");
+        let told = asked(&bench, want("other-key", next), 0);
+        assert_eq!(told, answer, "{next:?} beside {at_work:?}");
+        let is_there = dir_of(&bench, "other-key").path().exists();
+        assert_eq!(is_there, answer == "began", "{next:?} beside {at_work:?}");
+    }
+}
+
+/// An ask for each kind of work, on the candidate `a`, under one key.
+fn of_each_kind() -> [Value; 5] {
+    let of_a = |what| with_candidate("one-key", what, 'a');
+    let again = again('a', &json!("go_on"));
+    let [propose, tell, remove] = ["propose", "tell", "remove"].map(of_a);
+    [listed("one-key"), again, propose, tell, remove]
+}
+
+#[test]
+fn what_lives_is_named_until_its_end_is_said() {
+    let named = [
+        "a check of release",
+        "a check of release",
+        "a proposal of candidate aaaaaaaaaaaa",
+        "notes on the items of candidate aaaaaaaaaaaa",
+        "the removal of candidate aaaaaaaaaaaa",
+    ];
+    for (want, named) in of_each_kind().into_iter().zip(named) {
+        let bench = bench("base = \"main\"");
+        bench.keep(record('a', &json!({})));
+        let ctx = bench.listener(bench.checkout(), &[]);
+        assert_eq!(asked(&bench, want, 0), "began");
+        assert_eq!(at_work(&ctx), [named]);
+        let word = Word {
+            end: Some(End::Done),
+            ..Word::default()
+        };
+        dir_of(&bench, "one-key").say(&word).unwrap();
+        assert!(at_work(&ctx).is_empty(), "{named}");
+    }
+}
+
+#[test]
+fn the_terminal_says_what_was_asked_for_and_what_was_not_begun() {
+    let said = [
+        ("check release", "The check of release"),
+        (
+            "check candidate aaaaaaaaaaaa once more",
+            "The check of candidate aaaaaaaaaaaa",
+        ),
+        (
+            "propose candidate aaaaaaaaaaaa",
+            "The proposal of candidate aaaaaaaaaaaa",
+        ),
+        (
+            "tell the items of candidate aaaaaaaaaaaa",
+            "Telling the items of candidate aaaaaaaaaaaa",
+        ),
+        (
+            "remove candidate aaaaaaaaaaaa",
+            "The removal of candidate aaaaaaaaaaaa",
+        ),
+    ];
+    for (want, (asked_to, not_begun)) in of_each_kind().into_iter().zip(said) {
+        let news = |bench: &Bench| {
+            let ctx = bench.listener(bench.checkout(), &[]);
+            news_by("true", want.clone(), SystemTime::now(), &ctx).unwrap()
+        };
+        let empty = Bench::new();
+        let refused = news(&empty);
+        let begins = format!("{not_begun} was not begun: ");
+        assert!(refused.starts_with(&begins), "{refused}");
+        let bench = bench("base = \"main\"");
+        bench.keep(record('a', &json!({})));
+        assert_eq!(
+            news(&bench),
+            format!("You asked in the browser to {asked_to}.")
+        );
+    }
+}
+
+#[test]
+fn only_a_check_is_asked_to_stop() {
+    let bench = bench("base = \"main\"");
+    bench.keep(record('a', &json!({})));
+    let tell = with_candidate("one-key", "tell", 'a');
+    assert_eq!(asked(&bench, tell, 0), "began");
+    let state = &bench.look()["processes"][0]["state"]["kind"];
+    assert_eq!(*state, "runs");
+    let stop = json!({"do": "stop", "key": "one-key"});
+    assert_eq!(bench.answer(stop), "over");
+}
+
+#[test]
+fn a_word_without_a_proposal_is_read_as_well() {
+    let bench = bench("base = \"main\"");
+    bench.keep(record('a', &json!({})));
+    let propose = with_candidate("one-key", "propose", 'a');
+    assert_eq!(asked(&bench, propose, 0), "began");
+    let word = dir_of(&bench, "one-key").path().join("word.json");
+    let told = |text: &str| {
+        fs::write(&word, text).unwrap();
+        let process = bench.look()["processes"][0].take();
+        json!([process["state"]["kind"], process["proposal"]])
+    };
+    let with_one = r#"{"candidate": null, "proposal": 7, "end": "done"}"#;
+    assert_eq!(told(with_one), json!(["done", 7]));
+    let without = r#"{"candidate": null, "end": "done"}"#;
+    assert_eq!(told(without), json!(["done", null]));
 }
 
 #[test]

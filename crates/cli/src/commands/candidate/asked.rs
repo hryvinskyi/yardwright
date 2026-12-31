@@ -1,13 +1,14 @@
 //! What a member asks of this machine about the candidates of the checkout. It answers from the files that
-//! `yw candidate` writes, and begins that command for a check. The commands of the project and the values of
-//! variables are never part of it.
+//! `yw candidate` writes, and begins that command for what changes them. The commands of the project and the
+//! values of variables are never part of it.
 
 mod begun;
 pub(super) mod carried;
 mod kept;
 mod offered;
-mod processes;
+pub(super) mod processes;
 mod reported;
+mod sought;
 mod words;
 mod work;
 
@@ -45,9 +46,10 @@ use super::journal::{Journals, id_of};
 use super::release_file;
 use crate::context::Context;
 use crate::failure::Failure;
-use begun::{Sought, begin, stop};
+use begun::{begin, stop};
 use kept::Checked;
 use processes::Process;
+use sought::Sought;
 
 /// What is said of what only the terminal does.
 const IN_THE_TERMINAL: &str = "The yw of this machine does not do that when it is asked from the browser. \
@@ -94,10 +96,16 @@ pub(in crate::commands) fn answered(heard: &Heard, ctx: &Context) -> Outcome {
             how,
         } => return begin(key, &Sought::Again { candidate, how }, heard, ctx),
         CandidateWant::Stop { key } => return stop(key, ctx),
-        CandidateWant::Propose { .. }
-        | CandidateWant::Publish { .. }
-        | CandidateWant::Tell { .. }
-        | CandidateWant::Remove { .. } => Err(CandidateRefusal::NotStarted(
+        CandidateWant::Propose { key, candidate } => {
+            return begin(key, &Sought::Propose(candidate), heard, ctx);
+        }
+        CandidateWant::Tell { key, candidate } => {
+            return begin(key, &Sought::Tell(candidate), heard, ctx);
+        }
+        CandidateWant::Remove { key, candidate } => {
+            return begin(key, &Sought::Remove(candidate), heard, ctx);
+        }
+        CandidateWant::Publish { .. } => Err(CandidateRefusal::NotStarted(
             ProposalWords::of_reason(IN_THE_TERMINAL),
         )),
     };
@@ -105,6 +113,17 @@ pub(in crate::commands) fn answered(heard: &Heard, ctx: &Context) -> Outcome {
         answer: Some(told.unwrap_or_else(CandidateAnswer::Refused)),
         ..Outcome::default()
     }
+}
+
+/// What was begun from the browser on the candidates of the checkout of `ctx` and is at work, by whichever
+/// listener, in words for a list of it.
+pub(in crate::commands) fn at_work(ctx: &Context) -> Vec<String> {
+    let Ok((_, journals)) = checkout(ctx) else {
+        return Vec::new();
+    };
+    let all = Process::all(&journals);
+    let at_work = all.iter().filter(|process| process.runs());
+    at_work.map(|process| process.work().to_string()).collect()
 }
 
 /// What is there, with the candidate `named` too.
@@ -118,13 +137,15 @@ fn here(
     // was checked until a moment ago has its verdict in them.
     let mut processes = Process::all(&journals);
     let is_in_use = journals.are_in_use();
-    let at_work = processes.iter().find(|process| process.runs());
-    let checked = match at_work {
-        Some(process) => Checked::Named(process.candidate()),
+    let mut at_work = processes.iter().filter(|process| process.runs());
+    let has_records = at_work.find(|process| process.work().takes_records());
+    let checked = match has_records {
+        Some(process) if process.work().checks().is_some() => Checked::Named(process.candidate()),
+        Some(_) => Checked::Nothing,
         None if is_in_use => Checked::LastWithTree,
         None => Checked::Nothing,
     };
-    let is_busy_in_terminal = is_in_use && at_work.is_none();
+    let is_busy_in_terminal = is_in_use && has_records.is_none();
     let kept = kept::kept(&journals, named, file.as_ref().ok(), checked);
     processes.truncate(CandidatesHere::MAX_PROCESSES);
     let place = RecordsPlace::parse(journals.place());

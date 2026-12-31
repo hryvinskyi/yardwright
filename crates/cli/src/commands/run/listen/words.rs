@@ -166,21 +166,23 @@ fn of_item(item: Option<ItemId>) -> String {
     item.map_or_else(String::new, |item| format!("#{item}: "))
 }
 
-/// The last line: which runs go on here without the listener.
-pub(super) fn farewell(at_work: &[(RunKey, Option<ItemId>)]) -> String {
-    let runs: Vec<String> = at_work
-        .iter()
-        .map(|(run, item)| match item {
-            Some(item) => format!("{run} of #{item}"),
-            None => run.to_string(),
-        })
-        .collect();
-    if runs.is_empty() {
+/// The last line: which `runs`, and which `others` in the words of each, go on here without the listener.
+pub(super) fn farewell(runs: &[(RunKey, Option<ItemId>)], others: &[String]) -> String {
+    let runs = runs.iter().map(|(run, item)| match item {
+        Some(item) => format!("{run} of #{item}"),
+        None => run.to_string(),
+    });
+    let at_work: Vec<String> = runs.chain(others.iter().cloned()).collect();
+    if at_work.is_empty() {
         "No longer listening.".to_owned()
     } else {
         format!(
             "No longer listening. Still running here: {}.",
-            runs.join(", ")
+            at_work.join(", ")
         )
     }
 }
+
+#[cfg(test)]
+#[path = "words_tests.rs"]
+mod tests;

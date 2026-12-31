@@ -2360,7 +2360,7 @@ and other lines have 300 characters at most. The body holds 2 MiB at most.
 | `"no_record"` | those that name a `candidate`, but not `look` | Nothing is kept of it. |
 | `"no_scenario"` | `check`, `again` | The file of the checkout names no such scenario. |
 | `"not_among_them"` | `again` | A place in `without` is not one of its changes. |
-| `"runs"` | those answered with `began` | Something is at work that this would disturb. |
+| `"runs"` | those answered with `began` | Something is at work that this would disturb, or that does the same already. |
 | `"too_late"` | those answered with `began` | The ask came too late to begin it. |
 | `"not_from_browser"` | `publish` | The file of the checkout does not let it be published from the browser. |
 | `{ "not_started": "…" }` | those answered with `began` | It could not be started, and why. |

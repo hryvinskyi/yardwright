@@ -8,6 +8,7 @@ use yw_candidate::{Revision, Verdict};
 use yw_client::api::{DecidedProposal, ProposalStage};
 use yw_client::git_dirs::GitDirs;
 use yw_domain::commit::CommitSha;
+use yw_domain::ids::ProposalId;
 use yw_domain::item::{ExternalRef, ItemKey};
 use yw_domain::proposal::{
     ByHand, CandidateDigest, LeftOut, ProposedBase, ProposedCandidate, ProposedChange,
@@ -17,7 +18,9 @@ use yw_domain::recipient::RecipientName;
 use yw_domain::run::foreign_line::ForeignLine;
 use yw_domain::run::story::plain_line;
 use yw_domain::session::HostName;
-use yw_run_local::{CANDIDATE_VAR, ReleaseProgram, ReleasePublication, Trees, done_by_hand};
+use yw_run_local::{
+    CANDIDATE_VAR, ReleaseProgram, ReleaseProgramRefused, ReleasePublication, Trees, done_by_hand,
+};
 
 use super::checkout::{checkout_around, git_failed};
 use super::deciding::{not_done, not_within};
@@ -33,11 +36,11 @@ use crate::context::Context;
 use crate::failure::{Failure, sentence};
 
 /// Proposes the candidate whose name begins with `start`, as it was checked on this machine, and says what it
-/// lacks of the version before it.
+/// lacks of the version before it. The proposal that it has then, also when it had that before.
 ///
 /// # Errors
 /// A [`Failure`] when it did not pass, nothing here can publish it, or the server does not take it.
-pub(super) async fn propose(start: &str, ctx: &Context) -> Result<(), Failure> {
+pub(super) async fn propose(start: &str, ctx: &Context) -> Result<ProposalId, Failure> {
     not_within(&[CANDIDATE_VAR], ctx)?;
     let dirs = checkout_around(ctx)?;
     let record = Journals::of(&dirs, ctx)?.beginning_with(start)?.record()?;
@@ -53,7 +56,7 @@ pub(super) async fn propose(start: &str, ctx: &Context) -> Result<(), Failure> {
         let next = next_step(&decided, proposed.leaves_out.as_ref());
         format!("{}\n\n{next}", text(&decided.shown))
     });
-    Ok(())
+    Ok(decided.shown.proposal.id)
 }
 
 /// How it goes on with a candidate that was `decided` to be proposed, and was `compared` with the version
@@ -116,7 +119,7 @@ pub(super) fn publishable(
     })?;
     let terminal = |name: &str| ctx.var(name).map(OsString::from);
     let program = ReleaseProgram::find(&publication, trees, &finder(), &terminal)
-        .map_err(|why| Failure::config("publication_unusable", sentence(&why.to_string())))?;
+        .map_err(|why| unusable(&why))?;
     let by_hand = by_hand(&publication, record, trees)?;
     let changes = candidate.changes.iter().map(change);
     let checks = record.checks.iter().map(|step| named(&step.name));
@@ -145,6 +148,29 @@ pub(super) fn publishable(
         program,
         time: publication.time,
     })
+}
+
+/// That nothing can be published by the program that the file names. What its manifest says, and what the file sets
+/// it to, is told here alone.
+pub(super) fn unusable(why: &ReleaseProgramRefused) -> Failure {
+    let failure = Failure::config("publication_unusable", sentence(&why.to_string()));
+    match why {
+        ReleaseProgramRefused::Unfit { .. } => {
+            failure.telling("The program that publishes cannot be used.")
+        }
+        ReleaseProgramRefused::Settings(_) => {
+            failure.telling("The program that publishes does not take its settings.")
+        }
+        ReleaseProgramRefused::Untold(_) => {
+            failure.telling("The program that publishes cannot be told from others.")
+        }
+        ReleaseProgramRefused::Trees(_)
+        | ReleaseProgramRefused::Folders(_)
+        | ReleaseProgramRefused::NotGiven(_)
+        | ReleaseProgramRefused::NotAsked(_)
+        | ReleaseProgramRefused::NotExported(_)
+        | ReleaseProgramRefused::Changed => failure,
+    }
 }
 
 /// The commit that the changes of the `record` make, when they passed and it is still here.

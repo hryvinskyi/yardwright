@@ -5,33 +5,41 @@ use std::process;
 
 use serde_json::{Value, json};
 
+use yw_domain::ids::ProposalId;
 use yw_domain::item::SendingKey;
-use yw_run_local::TreeError;
+use yw_extension::SettingsRefused;
+use yw_run_local::{ReleaseProgramRefused, TreeError};
 
 use super::super::checkout::{checkout_around, git_failed};
+use super::super::proposing::unusable;
 use super::super::release_file::scenario_called;
+use super::super::telling::tell;
 use super::carried::carry_out;
-use super::testing::{Bench, record};
+use super::testing::{Bench, change, record};
 use super::work::{AskedDir, Kept, Work};
 use crate::commands::kept::Alone;
 use crate::commands::stop_signals::stopped;
 use crate::failure::Failure;
 
-/// The directory of a check that is asked for in the checkout of `bench`.
-fn asked(bench: &Bench) -> AskedDir {
-    let key = SendingKey::parse("one-key").unwrap();
-    let dir = AskedDir::of(&bench.journals(), &key);
-    let work = Work::Check {
+/// A check of the scenario `release`.
+fn check() -> Work {
+    Work::Check {
         scenario: "release".to_owned(),
         changes: Vec::new(),
-    };
+    }
+}
+
+/// The directory of `work` that is asked for in the checkout of `bench`.
+fn asked(bench: &Bench, work: Work) -> AskedDir {
+    let key = SendingKey::parse("one-key").unwrap();
+    let dir = AskedDir::of(&bench.journals(), &key);
     dir.write(&Kept::now(key, work)).unwrap();
     dir
 }
 
-/// What the process of a check says at last that ends as `end` does.
-async fn said_of(bench: &Bench, end: Result<(), Failure>) -> Value {
-    let dir = asked(bench);
+/// What the process of `work` says at last that ends as `end` does.
+async fn said_of(bench: &Bench, work: Work, end: Result<(), Failure>) -> Value {
+    let dir = asked(bench, work);
     let ctx = bench.listener(bench.checkout(), &[]);
     let ended = carry_out(dir.path(), &ctx, async |_, _| end.clone()).await;
     assert_eq!(ended, end);
@@ -64,14 +72,47 @@ async fn a_check_that_shows_something_is_done_and_any_other_end_is_told_with_its
             ),
         ),
     ] {
-        assert_eq!(said_of(&bench, end).await, said);
+        assert_eq!(said_of(&bench, check(), end).await, said);
+    }
+}
+
+#[tokio::test]
+async fn without_an_answer_nobody_knows_what_the_server_did() {
+    let bench = Bench::new();
+    let candidate = || "a".repeat(64).try_into().unwrap();
+    for (work, how) in [
+        (
+            Work::Propose {
+                candidate: candidate(),
+            },
+            "unsure",
+        ),
+        (
+            Work::Tell {
+                candidate: candidate(),
+            },
+            "unsure",
+        ),
+        // What it asks the server comes before it deletes anything.
+        (
+            Work::Remove {
+                candidate: candidate(),
+            },
+            "refused",
+        ),
+    ] {
+        let lost = Failure::unreachable("timeout", "There was no answer in time.");
+        let said = said_of(&bench, work, Err(lost)).await;
+        let words = json!({"code": "timeout", "words": "There was no answer in time."});
+        assert_eq!(said, json!({how: words}));
     }
 }
 
 #[tokio::test]
 async fn a_reason_that_quotes_a_file_or_a_program_is_told_by_a_sentence_of_its_own() {
     let bench = Bench::new();
-    let dirs = checkout_around(&bench.listener(bench.checkout(), &[])).unwrap();
+    let ctx = bench.listener(bench.checkout(), &[]);
+    let dirs = checkout_around(&ctx).unwrap();
     fs::write(bench.release_file(), "run = \"deploy --token\"").unwrap();
     let invalid = scenario_called("release", &dirs).unwrap_err();
     let broken = bench.keep(record('b', &json!({})));
@@ -79,7 +120,19 @@ async fn a_reason_that_quotes_a_file_or_a_program_is_told_by_a_sentence_of_its_o
     fs::write(broken.dir().join("candidate.json"), text).unwrap();
     let lost = broken.record().unwrap_err();
     let git = git_failed(&TreeError::NotRun(io::Error::other("deploy --token")));
-    let output = asked(&bench).path().join("output");
+    let settings = SettingsRefused::Unknown("deploy --token".to_owned());
+    let unusable = unusable(&ReleaseProgramRefused::Settings(settings));
+    let found = json!({
+        "changes": ["totals"], "needed": [], "comes_back": true, "unproven": [], "stopped": null,
+    });
+    let failure = json!({"kind": "step", "step": "tests", "has_started": true});
+    let verdict = json!({"kind": "broken", "failure": failure, "also_failed": [], "found": found});
+    let mut totals = change("totals", 1, &[]);
+    totals["item"] = json!("deploy --token");
+    let no_item = json!({"candidate": {"changes": [totals]}, "verdict": verdict});
+    let no_item = bench.keep(record('c', &no_item)).record().unwrap();
+    let no_item = tell(&no_item, &ctx).await.unwrap_err();
+    let output = asked(&bench, check()).path().join("output");
     let output = output.strip_prefix(bench.home().join("state")).unwrap();
     for (failure, told) in [
         (
@@ -91,6 +144,14 @@ async fn a_reason_that_quotes_a_file_or_a_program_is_told_by_a_sentence_of_its_o
             "What is kept of candidate bbbbbbbbbbbb cannot be read. yw candidate report bbbbbbbbbbbb says why.",
         ),
         (git, "Git could not do its part: git could not be run."),
+        (
+            unusable,
+            "The program that publishes does not take its settings.",
+        ),
+        (
+            no_item,
+            "What is kept of candidate cccccccccccc names a work item that cannot be read.",
+        ),
     ] {
         assert!(failure.message.contains("deploy --token"), "{failure:?}");
         let words = format!(
@@ -98,15 +159,15 @@ async fn a_reason_that_quotes_a_file_or_a_program_is_told_by_a_sentence_of_its_o
             output.display()
         );
         let code = failure.code.clone();
-        let said = said_of(&bench, Err(failure)).await;
+        let said = said_of(&bench, check(), Err(failure)).await;
         assert_eq!(said, json!({"refused": {"code": code, "words": words}}));
     }
 }
 
 #[tokio::test]
-async fn one_process_is_at_it_which_names_itself_and_its_candidate_until_the_end_is_said() {
+async fn one_process_is_at_it_which_names_itself_and_what_it_works_on_until_the_end_is_said() {
     let bench = Bench::new();
-    let dir = asked(&bench);
+    let dir = asked(&bench, check());
     let ctx = bench.listener(bench.checkout(), &[]);
     let id = "a".repeat(64);
     let calls = Cell::new(0);
@@ -122,7 +183,13 @@ async fn one_process_is_at_it_which_names_itself_and_its_candidate_until_the_end
         assert_eq!(Alone::holder(dir.path()), i32::try_from(process::id()).ok());
         carrying.is_about(&id.clone().try_into().unwrap());
         let word = serde_json::to_value(dir.word()).unwrap();
-        assert_eq!(word, json!({"candidate": id, "end": null}));
+        assert_eq!(
+            word,
+            json!({"candidate": id, "proposal": null, "end": null})
+        );
+        carrying.makes(ProposalId(7));
+        let word = serde_json::to_value(dir.word()).unwrap();
+        assert_eq!(word, json!({"candidate": id, "proposal": 7, "end": null}));
         other().await;
         Ok(())
     };
@@ -130,7 +197,7 @@ async fn one_process_is_at_it_which_names_itself_and_its_candidate_until_the_end
     other().await;
     assert_eq!(calls.get(), 1);
     let word = serde_json::to_value(dir.word()).unwrap();
-    assert_eq!(word, json!({"candidate": id, "end": "done"}));
+    assert_eq!(word, json!({"candidate": id, "proposal": 7, "end": "done"}));
 
     dir.remove();
     let nothing = carry_out(dir.path(), &ctx, async |_, _| Ok(())).await;

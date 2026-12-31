@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
 use yw_candidate::CandidateId;
-use yw_domain::proposal::CandidateDigest;
+use yw_domain::ids::ProposalId;
 use yw_domain::run::candidates::{Said, WhyCode};
 
 use super::super::journal::digest_of;
@@ -17,12 +17,15 @@ use crate::commands::kept::Alone;
 use crate::commands::said::places;
 use crate::commands::stop_signals::signals;
 use crate::context::Context;
-use crate::failure::Failure;
+use crate::failure::{Failure, Kind};
 
 /// What this process carries out, for as long as it lives.
 pub(in super::super) struct Carrying {
     dir: AskedDir,
-    candidate: RefCell<Option<CandidateDigest>>,
+    /// What it says for as long as it is at work.
+    word: RefCell<Word>,
+    /// Whether nobody knows what came of it when the server gave no answer.
+    is_open_without_answer: bool,
     _alone: Alone,
 }
 
@@ -37,7 +40,7 @@ impl Carrying {
             )
         };
         let dir = AskedDir::at(path.to_owned());
-        dir.kept().filter(Kept::is_known).ok_or_else(nothing)?;
+        let kept = dir.kept().filter(Kept::is_known).ok_or_else(nothing)?;
         let alone = Alone::in_dir(path).map_err(|error| {
             tracing::debug!(%error, "what was asked for could not be held");
             nothing()
@@ -45,14 +48,21 @@ impl Carrying {
         let has_ended = || dir.word().is_some_and(|word| word.end.is_some());
         Ok(alone.filter(|_| !has_ended()).map(|alone| Self {
             dir,
-            candidate: RefCell::default(),
+            word: RefCell::default(),
+            is_open_without_answer: kept.work.is_done_by_the_server(),
             _alone: alone,
         }))
     }
 
     /// Says which candidate it is about.
     pub(in super::super) fn is_about(&self, id: &CandidateId) {
-        self.candidate.replace(digest_of(id).ok());
+        self.word.borrow_mut().candidate = digest_of(id).ok();
+        self.say(None);
+    }
+
+    /// Says which proposal it made or found.
+    pub(in super::super) fn makes(&self, proposal: ProposalId) {
+        self.word.borrow_mut().proposal = Some(proposal);
         self.say(None);
     }
 
@@ -63,7 +73,12 @@ impl Carrying {
                 let code = WhyCode::parse(&failure.code);
                 code.map(|code| {
                     let words = words(failure, &places(ctx), &self.rest(ctx));
-                    End::Refused(Said { code, words })
+                    let said = Said { code, words };
+                    if self.is_open_without_answer && failure.kind == Kind::Unreachable {
+                        End::Unsure(said)
+                    } else {
+                        End::Refused(said)
+                    }
                 })
                 .ok()
             }
@@ -85,8 +100,8 @@ impl Carrying {
 
     fn say(&self, end: Option<End>) {
         let word = Word {
-            candidate: self.candidate.borrow().clone(),
             end,
+            ..self.word.borrow().clone()
         };
         if let Err(error) = self.dir.say(&word) {
             // Whoever looks finds the process gone, and says that nobody knows what came of it.
@@ -114,4 +129,21 @@ pub(in super::super) async fn carry_out(
     let done = work(&stop, &carrying).await;
     carrying.ended(&done, ctx);
     done
+}
+
+/// Does `work`, which comes to its end by itself in a moment: as [`carry_out`] does when it was `asked` for in
+/// the browser, and else as it is. It gets what says how it goes, where somebody asked. A signal does not end
+/// it then: half of it may be done, and its end is said.
+///
+/// # Errors
+/// The failure of `work`; a [`Failure`] when nothing is written down where it was `asked` for.
+pub(in super::super) async fn done_for(
+    asked: Option<&Path>,
+    ctx: &Context,
+    work: impl AsyncFnOnce(Option<&Carrying>) -> Result<(), Failure>,
+) -> Result<(), Failure> {
+    match asked {
+        Some(path) => carry_out(path, ctx, async |_, carrying| work(Some(carrying)).await).await,
+        None => work(None).await,
+    }
 }

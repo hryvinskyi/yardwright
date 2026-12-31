@@ -149,6 +149,17 @@ impl<K, W> WorkDir<K, W> {
         told.display().to_string()
     }
 
+    /// Deletes what its process printed, and nothing else.
+    ///
+    /// # Errors
+    /// The file system's failure.
+    pub(super) fn remove_output(&self) -> io::Result<()> {
+        match fs::remove_file(self.path.join(OUTPUT)) {
+            Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
+            Ok(()) | Err(_) => Ok(()),
+        }
+    }
+
     /// Clears it away.
     pub(super) fn remove(&self) {
         self.keep_output();

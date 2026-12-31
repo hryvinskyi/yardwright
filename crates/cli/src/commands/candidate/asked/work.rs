@@ -1,10 +1,13 @@
 //! What a process that was begun from the browser is to do, as it is written down for it, and what it says of
 //! how that went. Both lie in a directory of their own, by the key that it was asked for under.
 
+use std::fmt;
+
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 
 use yw_candidate::ChangeName;
+use yw_domain::ids::ProposalId;
 use yw_domain::item::SendingKey;
 use yw_domain::proposal::CandidateDigest;
 use yw_domain::run::candidates::{ProcessKind, ProcessState, Said};
@@ -80,6 +83,21 @@ pub(super) enum Work {
         /// The candidate; none for another one than was checked before.
         candidate: Option<CandidateDigest>,
     },
+    /// Put a candidate before those who may approve it.
+    Propose {
+        /// The candidate.
+        candidate: CandidateDigest,
+    },
+    /// Write on their work items what the changes do that break a candidate.
+    Tell {
+        /// The candidate.
+        candidate: CandidateDigest,
+    },
+    /// Delete all that is kept of a candidate.
+    Remove {
+        /// The candidate.
+        candidate: CandidateDigest,
+    },
 }
 
 impl Work {
@@ -88,6 +106,9 @@ impl Work {
         match self {
             Self::Check { .. } => ProcessKind::Check,
             Self::Again { .. } => ProcessKind::Again,
+            Self::Propose { .. } => ProcessKind::Propose,
+            Self::Tell { .. } => ProcessKind::Tell,
+            Self::Remove { .. } => ProcessKind::Remove,
         }
     }
 
@@ -96,18 +117,56 @@ impl Work {
         match self {
             Self::Check { .. } => None,
             Self::Again { candidate, .. } => candidate.as_ref(),
+            Self::Propose { candidate } | Self::Tell { candidate } | Self::Remove { candidate } => {
+                Some(candidate)
+            }
         }
     }
 
-    /// The scenario.
-    pub(super) fn scenario(&self) -> &str {
+    /// The scenario that something is checked by; none for work that checks nothing.
+    pub(super) fn checks(&self) -> Option<&str> {
         match self {
-            Self::Check { scenario, .. } | Self::Again { scenario, .. } => scenario,
+            Self::Check { scenario, .. } | Self::Again { scenario, .. } => Some(scenario),
+            Self::Propose { .. } | Self::Tell { .. } | Self::Remove { .. } => None,
+        }
+    }
+
+    /// Whether it has the records of all candidates for itself.
+    pub(super) const fn takes_records(&self) -> bool {
+        match self {
+            Self::Check { .. } | Self::Again { .. } | Self::Remove { .. } => true,
+            Self::Propose { .. } | Self::Tell { .. } => false,
+        }
+    }
+
+    /// Whether it cannot begin while the `other` is at work, which is about the candidate `of_other` as far as
+    /// that is known.
+    pub(super) fn waits_for(&self, other: &Self, of_other: Option<&CandidateDigest>) -> bool {
+        let is_of_the_same = of_other.is_some() && of_other == self.candidate();
+        match self {
+            Self::Check { .. } | Self::Again { .. } => other.takes_records(),
+            Self::Propose { .. } | Self::Tell { .. } => {
+                is_of_the_same && other.kind() == self.kind()
+            }
+            Self::Remove { .. } => is_of_the_same || other.takes_records(),
+        }
+    }
+
+    /// Whether the server does it, so that nobody here knows what came of it when no answer arrived.
+    pub(super) const fn is_done_by_the_server(&self) -> bool {
+        match self {
+            Self::Propose { .. } | Self::Tell { .. } => true,
+            Self::Check { .. } | Self::Again { .. } | Self::Remove { .. } => false,
         }
     }
 
     /// What yw is given to do it.
     pub(super) fn arguments(&self) -> Vec<String> {
+        let with = |command: &str, candidate: &CandidateDigest| {
+            ["candidate", command, candidate.as_str()]
+                .map(str::to_owned)
+                .into()
+        };
         match self {
             Self::Check { scenario, changes } => check(scenario, changes, &[], false),
             Self::Again {
@@ -117,6 +176,28 @@ impl Work {
                 goes_on,
                 candidate: _,
             } => check(scenario, changes, without, *goes_on),
+            Self::Propose { candidate } => with("propose", candidate),
+            Self::Tell { candidate } => with("tell", candidate),
+            Self::Remove { candidate } => with("remove", candidate),
+        }
+    }
+}
+
+impl fmt::Display for Work {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Check { scenario, .. } | Self::Again { scenario, .. } => {
+                write!(f, "a check of {scenario}")
+            }
+            Self::Propose { candidate } => {
+                write!(f, "a proposal of candidate {}", candidate.short())
+            }
+            Self::Tell { candidate } => {
+                write!(f, "notes on the items of candidate {}", candidate.short())
+            }
+            Self::Remove { candidate } => {
+                write!(f, "the removal of candidate {}", candidate.short())
+            }
         }
     }
 }
@@ -142,6 +223,9 @@ pub(super) struct Word {
     /// The candidate, once its changes are put together.
     #[serde(default)]
     pub(super) candidate: Option<CandidateDigest>,
+    /// The proposal that it made or found, once that is known.
+    #[serde(default)]
+    pub(super) proposal: Option<ProposalId>,
     /// How it ended, once it did.
     #[serde(default)]
     pub(super) end: Option<End>,

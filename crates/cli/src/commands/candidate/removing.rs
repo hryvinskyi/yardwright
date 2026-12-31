@@ -7,6 +7,7 @@ use yw_client::api::ProposalStage;
 use yw_domain::proposal::CandidateStart;
 use yw_run_local::Trees;
 
+use super::asked::processes::forget_printed;
 use super::checking::{refs_of, tree_of};
 use super::checkout::{checkout_around, git_failed};
 use super::deciding::not_done;
@@ -21,8 +22,9 @@ struct Removed<'a> {
     removed: &'a CandidateId,
 }
 
-/// Deletes the record of the candidate whose name begins with `start`, what its trials printed, its tree
-/// when a check left one, and the refs that hold its commits.
+/// Deletes the record of the candidate whose name begins with `start`, what its trials printed and what was
+/// printed of it by commands that were begun from the browser, its tree when a check left one, and the refs that
+/// hold its commits.
 ///
 /// # Errors
 /// A [`Failure`] when there is no such candidate, a newer yw checked it, a check runs, its publication began
@@ -50,7 +52,8 @@ pub(super) async fn remove(start: &str, ctx: &Context) -> Result<(), Failure> {
     }
     let let_go = trees.let_go_under(&refs_of(journal.id()));
     let_go.map_err(|error| git_failed(&error))?;
-    journal.remove().map_err(|error| {
+    let forgotten = forget_printed(journal.id(), &journals);
+    forgotten.and_then(|()| journal.remove()).map_err(|error| {
         Failure::config(
             "candidate_not_removed",
             format!("{} cannot be deleted: {error}.", journal.dir().display()),

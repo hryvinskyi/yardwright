@@ -236,6 +236,21 @@ fn a_check_from_the_browser_is_of_the_candidate_that_it_names_whichever_was_writ
 }
 
 #[test]
+fn only_a_check_from_the_browser_is_taken_for_the_one_that_has_the_records() {
+    for (what, standing, is_busy) in [("tell", "checking", true), ("remove", "open", false)] {
+        let bench = Bench::new();
+        let journal = bench.keep(record('a', &json!({"tree": "/srv/bob/candidate-a"})));
+        let want = json!({"do": what, "key": "one-key", "candidate": "a".repeat(64)});
+        assert_eq!(bench.answer(want), "began");
+        let _alone = Alone::in_dir(journal.dir().parent().unwrap()).unwrap();
+        let told = bench.look();
+        assert_eq!(told["processes"][0]["state"]["kind"], "runs", "{what}");
+        assert_eq!(said(&told, "standing"), [('a', json!(standing))], "{what}");
+        assert_eq!(told["is_busy_in_terminal"], is_busy, "{what}");
+    }
+}
+
+#[test]
 fn a_worktree_shares_the_place_of_the_records_with_its_repository_and_a_clone_does_not() {
     let bench = Bench::new();
     bench.keep(record('a', &json!({})));
@@ -277,23 +292,17 @@ fn where_there_is_no_checkout_it_is_said_that_nothing_can_be_read() {
 
 #[test]
 fn what_is_only_done_in_the_terminal_is_answered_with_the_way_to_do_it() {
-    let bench = Bench::new();
-    let candidate = "a".repeat(64);
+    let publish = json!({
+        "do": "publish", "key": "one-key", "candidate": "a".repeat(64), "proposal": 7,
+    });
     let why = "The yw of this machine does not do that when it is asked from the browser. Give the \
                command in its terminal.";
     let refused = json!({"refused": {"not_started": why}});
-    for (want, answered) in [
-        (json!({"do": "propose", "candidate": candidate}), &refused),
-        (
-            json!({"do": "publish", "candidate": candidate, "proposal": 7}),
-            &refused,
-        ),
-        (json!({"do": "tell", "candidate": candidate}), &refused),
-        (json!({"do": "remove", "candidate": candidate}), &refused),
-        (json!({"do": "stop"}), &json!("over")),
-    ] {
-        let mut want = want;
-        want["key"] = json!("one-key");
-        assert_eq!(bench.answer(want.clone()), *answered, "{want}");
-    }
+    assert_eq!(Bench::new().answer(publish), refused);
+}
+
+#[test]
+fn no_check_is_at_work_under_a_key_that_nobody_used() {
+    let stop = json!({"do": "stop", "key": "one-key"});
+    assert_eq!(Bench::new().answer(stop), "over");
 }

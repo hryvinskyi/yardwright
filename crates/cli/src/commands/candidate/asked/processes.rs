@@ -2,15 +2,18 @@
 
 use std::cmp::Reverse;
 use std::fs;
+use std::io;
 
 use time::{Duration, OffsetDateTime};
 
+use yw_candidate::CandidateId;
+use yw_domain::ids::ProposalId;
 use yw_domain::item::SendingKey;
 use yw_domain::proposal::CandidateDigest;
 use yw_domain::run::candidates::{CandidateProcess, ProcessState};
 
 use super::super::journal::Journals;
-use super::work::{AskedDir, End, Kept};
+use super::work::{AskedDir, End, Kept, Work};
 use crate::commands::kept::Alone;
 
 /// How long a process may take until it has the lock of its directory.
@@ -20,6 +23,7 @@ const ON_ITS_WAY: Duration = Duration::seconds(10);
 pub(super) struct Process {
     kept: Kept,
     candidate: Option<CandidateDigest>,
+    proposal: Option<ProposalId>,
     state: ProcessState,
 }
 
@@ -40,6 +44,7 @@ impl Process {
         Some(Self {
             state: state(is_at_work, word.end, ago),
             candidate,
+            proposal: word.proposal,
             kept,
         })
     }
@@ -64,9 +69,9 @@ impl Process {
         self.candidate.as_ref()
     }
 
-    /// The scenario of its candidate.
-    pub(super) fn scenario(&self) -> &str {
-        self.kept.work.scenario()
+    /// What it does.
+    pub(super) const fn work(&self) -> &Work {
+        &self.kept.work
     }
 
     /// What a page is told of it.
@@ -75,11 +80,28 @@ impl Process {
             kind: self.kept.work.kind(),
             key: self.kept.key,
             candidate: self.candidate,
-            proposal: None,
+            proposal: self.proposal,
             began_at: self.kept.began_at,
             state: self.state,
         }
     }
+}
+
+/// Deletes what the processes printed that worked on the candidate `id` and are over. That they were begun stays
+/// known, so that nothing is begun a second time under one of their keys.
+///
+/// # Errors
+/// The file system's failure.
+pub(in super::super) fn forget_printed(id: &CandidateId, journals: &Journals) -> io::Result<()> {
+    let is_of_it = |process: &Process| {
+        let candidate = process.candidate();
+        candidate.is_some_and(|candidate| candidate.as_str() == id.as_str())
+    };
+    let over = Process::all(journals).into_iter();
+    for process in over.filter(|one| is_of_it(one) && !one.runs()) {
+        AskedDir::of(journals, &process.kept.key).remove_output()?;
+    }
+    Ok(())
 }
 
 /// How a process stands that began `ago` and said that it came to this `end`, if it said so. `is_at_work` tells

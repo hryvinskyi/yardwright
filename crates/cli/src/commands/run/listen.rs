@@ -54,6 +54,7 @@ use super::closed::ENDS;
 use super::order::Wanted;
 use super::patience::{POLL, RETRY, passing};
 use super::work;
+use crate::commands::candidate::asked;
 use crate::commands::fresh::is_fresh;
 use crate::context::{Connection, Context};
 use crate::failure::{Failure, Kind, sentence};
@@ -123,7 +124,8 @@ pub async fn listen(at_once: u32, takes_commands: bool, ctx: &Context) -> Result
         }
     }
     if listener.listens {
-        println!("{}", farewell(&listener.desk.at_work()));
+        let others = asked::at_work(ctx);
+        println!("{}", farewell(&listener.desk.at_work(), &others));
     }
     ended
 }

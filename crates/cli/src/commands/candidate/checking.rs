@@ -40,7 +40,7 @@ const OUTPUTS: [&str; 2] = ["trials-1", "trials-2"];
 /// # Errors
 /// A [`Failure`] when it does not pass, or could not be checked.
 pub(super) async fn check(args: CheckCandidateArgs, ctx: &Context) -> Result<(), Failure> {
-    if let Some(asked) = args.asked.clone() {
+    if let Some(asked) = args.from.asked.clone() {
         return carry_out(&asked, ctx, async |stop, carrying| {
             check_until(stop, args, |id| carrying.is_about(id), ctx).await
         })

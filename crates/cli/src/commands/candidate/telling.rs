@@ -76,20 +76,19 @@ pub(super) async fn tell(record: &Record, ctx: &Context) -> Result<(), Failure> 
             "None of the changes that break this candidate names its work item, so there is nowhere to write it.",
         ));
     }
-    let connection = ctx.connect().await?;
-    let mut items: BTreeMap<ItemId, Vec<&ChangeName>> = BTreeMap::new();
+    let mut named = Vec::new();
     let mut nowhere = Vec::new();
     for change in &changes {
-        let Some(item) = &change.item else {
-            nowhere.push(&change.name);
-            continue;
-        };
-        let key = ItemKey::parse(item).map_err(|error| {
-            let what = format!("{} is kept with the item '{item}': {error}.", change.name);
-            unreadable(what)
-        })?;
+        match &change.item {
+            Some(item) => named.push((&change.name, item_of(record, change, item)?)),
+            None => nowhere.push(&change.name),
+        }
+    }
+    let connection = ctx.connect().await?;
+    let mut items: BTreeMap<ItemId, Vec<&ChangeName>> = BTreeMap::new();
+    for (change, key) in named {
         let item = connection.resolve(&key).await?;
-        items.entry(item).or_default().push(&change.name);
+        items.entry(item).or_default().push(change);
     }
     let text = note(record, failure, found, &changes);
     let mut told = Told {
@@ -119,6 +118,17 @@ pub(super) async fn tell(record: &Record, ctx: &Context) -> Result<(), Failure> 
     }
     ctx.printer.show(&told, || told.text());
     Ok(())
+}
+
+/// The `item` that the `record` keeps with the `change`.
+fn item_of(record: &Record, change: &ShownChange, item: &str) -> Result<ItemKey, Failure> {
+    ItemKey::parse(item).map_err(|error| {
+        let what = format!("{} is kept with the item '{item}': {error}.", change.name);
+        unreadable(what).telling(format!(
+            "What is kept of candidate {} names a work item that cannot be read.",
+            record.candidate.id.short()
+        ))
+    })
 }
 
 /// The key of the note on `item`. It is another one once something else was found.

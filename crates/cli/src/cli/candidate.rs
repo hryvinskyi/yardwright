@@ -1,6 +1,6 @@
 //! The arguments of `yw candidate`.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use clap::{Args, Subcommand};
 
@@ -24,13 +24,13 @@ pub enum CandidateCommand {
     /// Tell the work items of the changes that break a candidate about it, with one note on each. The note
     /// holds the commits, whether each change is needed for the failure, and the commands of
     /// `.git/yw/release.toml` that show it, but nothing of what they printed.
-    Tell(OneCandidateArgs),
+    Tell(WorkOnCandidateArgs),
     /// Delete what is kept here of a candidate: its record, what the commands printed, and the refs that
     /// hold its commits. The branches of the changes stay as they are.
-    Remove(OneCandidateArgs),
+    Remove(WorkOnCandidateArgs),
     /// Propose a candidate that passed here to those who may approve it. They are told of it, and see its
     /// changes, how it is published and the way back. Nothing is published.
-    Propose(OneCandidateArgs),
+    Propose(WorkOnCandidateArgs),
     /// List the candidates of the project that wait to be approved or published.
     Proposals(ProposalsArgs),
     /// Show a proposed candidate: its changes, who decided what, how it is published and the way back.
@@ -109,6 +109,32 @@ pub struct OneCandidateArgs {
     pub id: String,
 }
 
+/// Something that is done with a candidate which was checked on this machine.
+#[derive(Debug, Args)]
+pub struct WorkOnCandidateArgs {
+    /// Which candidate it is.
+    #[command(flatten)]
+    pub candidate: OneCandidateArgs,
+    /// Where it was asked for.
+    #[command(flatten)]
+    pub from: AskedArgs,
+}
+
+impl WorkOnCandidateArgs {
+    /// The directory of what was asked for in the browser, when it was.
+    pub fn asked(&self) -> Option<&Path> {
+        self.from.asked.as_deref()
+    }
+}
+
+/// How a listener has this process carry out what was asked for in the browser.
+#[derive(Debug, Args)]
+pub struct AskedArgs {
+    /// The directory of that, which this process holds and says its end in.
+    #[arg(long, hide = true, value_name = "DIRECTORY")]
+    pub asked: Option<PathBuf>,
+}
+
 /// `yw candidate check`.
 #[derive(Debug, Args)]
 pub struct CheckCandidateArgs {
@@ -119,9 +145,9 @@ pub struct CheckCandidateArgs {
     /// tried is not tried again.
     #[arg(long = "continue")]
     pub go_on: bool,
-    /// The directory of what was asked for in the browser, which this process carries out.
-    #[arg(long, hide = true, value_name = "DIRECTORY")]
-    pub asked: Option<PathBuf>,
+    /// Where it was asked for.
+    #[command(flatten)]
+    pub from: AskedArgs,
 }
 
 /// `yw candidate report`.

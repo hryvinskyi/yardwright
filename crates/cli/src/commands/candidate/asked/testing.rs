@@ -14,7 +14,7 @@ use yw_client::git_dirs::GitDirs;
 
 use super::super::journal::{Journal, Journals};
 use super::super::testing::put;
-use super::{Heard, answered};
+use super::{Heard, Outcome, answered};
 use crate::context::Context;
 use crate::output::Printer;
 
@@ -133,16 +133,30 @@ pub(super) fn answer(want: Value, ctx: &Context) -> Value {
 /// The same, where the server was asked for `want` at `asked_at` and `program` stands in place of yw. It has
 /// ended by then. There is `null` for no answer.
 pub(super) fn answer_by(program: &str, want: Value, asked_at: SystemTime, ctx: &Context) -> Value {
+    serde_json::to_value(outcome_by(program, want, asked_at, ctx).answer).unwrap()
+}
+
+/// What the terminal of the listener says of it.
+pub(super) fn news_by(
+    program: &str,
+    want: Value,
+    asked_at: SystemTime,
+    ctx: &Context,
+) -> Option<String> {
+    outcome_by(program, want, asked_at, ctx).news
+}
+
+fn outcome_by(program: &str, want: Value, asked_at: SystemTime, ctx: &Context) -> Outcome {
     let heard = Heard {
         want: serde_json::from_value(want).unwrap(),
         asked_at,
         program: program.into(),
     };
-    let outcome = answered(&heard, ctx);
-    if let Some(mut begun) = outcome.begun {
+    let mut outcome = answered(&heard, ctx);
+    if let Some(mut begun) = outcome.begun.take() {
         begun.wait().unwrap();
     }
-    serde_json::to_value(outcome.answer).unwrap()
+    outcome
 }
 
 /// The record of the candidate called by `digit`, with what `more` says of it.

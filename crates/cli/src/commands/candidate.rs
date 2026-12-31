@@ -28,6 +28,7 @@ mod telling;
 mod testing;
 mod words;
 
+use self::asked::carried::done_for;
 use crate::cli::CandidateCommand;
 use crate::context::Context;
 use crate::failure::Failure;
@@ -65,11 +66,28 @@ pub async fn run(command: CandidateCommand, ctx: &Context) -> Result<(), Failure
             Ok(())
         }
         CandidateCommand::Tell(args) => {
-            let journal = journals(ctx)?.beginning_with(&args.id)?;
-            telling::tell(&journal.record()?, ctx).await
+            done_for(args.asked(), ctx, async |_| {
+                let journal = journals(ctx)?.beginning_with(&args.candidate.id)?;
+                telling::tell(&journal.record()?, ctx).await
+            })
+            .await
         }
-        CandidateCommand::Remove(args) => removing::remove(&args.id, ctx).await,
-        CandidateCommand::Propose(args) => proposing::propose(&args.id, ctx).await,
+        CandidateCommand::Remove(args) => {
+            done_for(args.asked(), ctx, async |_| {
+                removing::remove(&args.candidate.id, ctx).await
+            })
+            .await
+        }
+        CandidateCommand::Propose(args) => {
+            done_for(args.asked(), ctx, async |carrying| {
+                let proposal = proposing::propose(&args.candidate.id, ctx).await?;
+                if let Some(carrying) = carrying {
+                    carrying.makes(proposal);
+                }
+                Ok(())
+            })
+            .await
+        }
         CandidateCommand::Proposals(args) => proposed::list(args.all, ctx).await,
         CandidateCommand::Proposal(args) => proposed::show(&args.id, ctx).await,
         CandidateCommand::Approve(args) => {
