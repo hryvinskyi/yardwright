@@ -3,9 +3,9 @@
 use serde_json::{Map, Value};
 
 use super::{Ecosystem, Meant, Offer, Package, Place, Script};
-use crate::check_words::Judges;
+use crate::check_words::{Judges, is_no_check};
 use crate::found::{Certainty, NotRead, Stage};
-use crate::wording::line_of;
+use crate::wording::lines_of;
 use crate::yaml;
 
 pub(super) struct Npm;
@@ -56,6 +56,7 @@ impl Ecosystem for Npm {
             members,
             strangers,
             runners: installers.each(|program| format!("{program} run")),
+            is_undecided: installers.is_undecided,
             scripts: scripts(&manifest, &text, at),
             offers: installers.ready(&manifest, at).into_iter().collect(),
             contradicting: if installers.programs.len() > 1 {
@@ -76,7 +77,11 @@ impl Ecosystem for Npm {
             "yarn" | "bun" => &["--cwd"],
             _ => return None,
         };
-        let (folder, rest) = led_elsewhere(rest, elsewhere);
+        // Only this one takes options for itself that stand after the name of a script.
+        let is_own = |word: &str| {
+            *program == "npm" || word.starts_with('-') || matches!(word, "ci" | "install" | "i")
+        };
+        let (folder, rest) = led_elsewhere(rest, elsewhere, is_own);
         let script = |name: &'a str, rest: &[&'a str]| {
             Some(Meant::Script {
                 folder,
@@ -84,15 +89,22 @@ impl Ecosystem for Npm {
                 rest: rest.to_vec(),
             })
         };
-        match rest {
+        match &*rest {
             [] if *program == "yarn" => Some(Meant::Ready { folder }),
-            ["ci" | "install" | "i", ..] => Some(Meant::Ready { folder }),
+            ["ci" | "install" | "i", rest @ ..] => {
+                // It installs something else when it is told what, or for the whole machine.
+                let is_for_all = |word: &&str| matches!(*word, "-g" | "--global");
+                let is_more = |word: &&str| !word.starts_with('-') || is_for_all(word);
+                (!rest.iter().any(is_more)).then_some(Meant::Ready { folder })
+            }
             ["run" | "run-script", name, rest @ ..] => script(name, rest),
             // The program has tests of its own, which are no script.
-            ["test", ..] if *program == "bun" => Some(Meant::Judged {
-                folder,
-                name: "test",
-            }),
+            ["test", rest @ ..] if *program == "bun" => {
+                (!is_no_check(rest)).then_some(Meant::Judged {
+                    folder,
+                    name: "test",
+                })
+            }
             ["test" | "t", rest @ ..] => script("test", rest),
             // These two also take the name of a script alone.
             [name, rest @ ..] if matches!(*program, "yarn" | "pnpm") => script(name, rest),
@@ -101,21 +113,33 @@ impl Ecosystem for Npm {
     }
 }
 
-/// The folder that one of the `options` at the beginning of `words` leads to, and the words after it.
-pub(super) fn led_elsewhere<'a, 'w>(
-    words: &'w [&'a str],
+/// The folder that one of the `options` among `words` leads to, and the words without it. The words for the
+/// program itself end at `--`, or with the last that `is_own`.
+pub(super) fn led_elsewhere<'a>(
+    words: &[&'a str],
     options: &[&str],
-) -> (&'a str, &'w [&'a str]) {
-    let [first, rest @ ..] = words else {
-        return ("", words);
-    };
-    if let ([folder, rest @ ..], true) = (rest, options.contains(first)) {
-        return (folder, rest);
+    is_own: impl Fn(&str) -> bool,
+) -> (&'a str, Vec<&'a str>) {
+    let mut left = words.to_vec();
+    let own = words
+        .iter()
+        .take_while(|word| **word != "--" && is_own(word));
+    for (at, word) in own.enumerate() {
+        if options.contains(word) {
+            let Some(folder) = words.get(at + 1) else {
+                break;
+            };
+            left.drain(at..=at + 1);
+            return (folder, left);
+        }
+        if let Some((option, folder)) = word.split_once('=')
+            && options.contains(&option)
+        {
+            left.remove(at);
+            return (folder, left);
+        }
     }
-    match first.split_once('=') {
-        Some((option, folder)) if options.contains(&option) => (folder, rest),
-        _ => ("", words),
-    }
+    ("", left)
 }
 
 /// The programs that may install a package.
@@ -123,29 +147,42 @@ struct Installers {
     programs: Vec<&'static str>,
     /// The files that say so.
     files: Vec<String>,
+    /// Whether nothing says so.
+    is_undecided: bool,
 }
 
 impl Installers {
     fn of(manifest: &Map<String, Value>, at: &Place<'_>) -> Self {
+        let known = |wanted: &str| {
+            let mut programs = PROGRAMS.iter().map(|(program, _)| *program);
+            programs.find(|program| *program == wanted)
+        };
+        let wanted = manifest.get("packageManager").and_then(Value::as_str);
+        let wanted = wanted.and_then(|wanted| known(wanted.split('@').next().unwrap_or(wanted)));
         let mut installers = Self {
-            programs: Vec::new(),
+            programs: Vec::from_iter(wanted),
             files: Vec::new(),
+            is_undecided: false,
         };
         for (program, files) in PROGRAMS {
-            let found = files.iter().find(|file| at.has(file));
+            // A file of a program that the package does not want is left over.
+            let is_wanted = wanted.is_none_or(|wanted| wanted == program);
+            let found = files.iter().find(|file| is_wanted && at.has(file));
             if let Some(file) = found {
-                installers.programs.push(program);
                 installers.files.push((*file).to_owned());
+                if wanted.is_none() {
+                    installers.programs.push(program);
+                }
             }
         }
-        let wanted = manifest.get("packageManager").and_then(Value::as_str);
-        let wanted = wanted.map(|wanted| wanted.split('@').next().unwrap_or(wanted));
-        let known = PROGRAMS.iter().map(|(program, _)| *program);
-        if let Some(program) = known.into_iter().find(|program| Some(*program) == wanted) {
-            installers.programs = vec![program];
-        }
         if installers.programs.is_empty() {
-            installers.programs.push("npm");
+            let scripts = manifest.get("scripts");
+            let has = |name: &String| scripts.is_some_and(|all| all.get(name).is_some());
+            let mut used = at.used.iter();
+            let used = used.find(|used| used.script.as_ref().is_none_or(has));
+            let used = used.and_then(|used| known(&used.program));
+            installers.is_undecided = used.is_none();
+            installers.programs.push(used.unwrap_or("npm"));
         }
         installers
     }
@@ -219,10 +256,11 @@ fn members(manifest: &Map<String, Value>, at: &Place<'_>) -> (Vec<String>, Vec<S
     let own = own.and_then(|own| own.as_array().or_else(|| own.get("packages")?.as_array()));
     let own = own.into_iter().flatten().filter_map(Value::as_str);
     let mut patterns: Vec<String> = own.map(str::to_owned).collect();
-    if let Some(text) = at.beside(PNPM_WORKSPACE)
-        && let Ok(workspace) = yaml::Value::read(&text)
-        && let Some(packages) = workspace.at("packages")
-    {
+    let workspace = at.beside(PNPM_WORKSPACE).and_then(|text| {
+        let malformed = |why| at.tell(PNPM_WORKSPACE, NotRead::Malformed(why));
+        yaml::Value::read(&text).map_err(malformed).ok()
+    });
+    if let Some(packages) = workspace.as_ref().and_then(|own| own.at("packages")) {
         let packages = packages.values().iter().filter_map(yaml::Value::text);
         patterns.extend(packages.map(str::to_owned));
     }
@@ -239,6 +277,7 @@ fn scripts(manifest: &Map<String, Value>, text: &str, at: &Place<'_>) -> Vec<Scr
     let Some(scripts) = manifest.get("scripts").and_then(Value::as_object) else {
         return Vec::new();
     };
+    let lines = lines_of(text, "scripts");
     let does = |name: &str| scripts.get(name).and_then(Value::as_str);
     let named = scripts.keys().filter_map(|name| {
         let own = does(name).filter(|own| !own.contains(NO_TEST))?;
@@ -247,7 +286,7 @@ fn scripts(manifest: &Map<String, Value>, text: &str, at: &Place<'_>) -> Vec<Scr
         Some(Script {
             name: name.clone(),
             does: all.into_iter().flatten().map(str::to_owned).collect(),
-            said_by: at.source(MANIFEST, line_of(text, "scripts", name)),
+            said_by: at.source(MANIFEST, lines.get(name.as_str()).copied()),
         })
     });
     named.collect()

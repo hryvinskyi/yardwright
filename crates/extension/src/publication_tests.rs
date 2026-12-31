@@ -220,12 +220,22 @@ fn a_live_version_names_its_commit_in_full_or_not_at_all() {
 
 #[test]
 fn an_outcome_that_the_operation_does_not_have_is_no_answer_to_it() {
-    let form = AnswerError::OtherForm;
     for result in [r#"{"outcome":"absent"}"#, r#"{"outcome":"fine"}"#] {
-        assert_eq!(publish(result), Err(form(Operation::Publish)), "{result}");
+        let refused = publish(result);
+        assert!(
+            matches!(
+                refused,
+                Err(AnswerError::OtherResult(Operation::Publish, _))
+            ),
+            "{result}: {refused:?}"
+        );
     }
-    assert_eq!(
-        published(r#"{"outcome":"refused","reason":"The branch is locked."}"#),
-        Err(form(Operation::Published))
+    let refused = published(r#"{"outcome":"refused","reason":"The branch is locked."}"#);
+    assert!(
+        matches!(
+            refused,
+            Err(AnswerError::OtherResult(Operation::Published, _))
+        ),
+        "{refused:?}"
     );
 }

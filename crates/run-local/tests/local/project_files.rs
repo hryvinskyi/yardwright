@@ -154,6 +154,24 @@ fn a_folder_that_is_no_repository_is_looked_at_without_the_code_of_others() {
 }
 
 #[test]
+fn a_folder_that_cannot_be_read_is_told() {
+    let dir = TempDir::new().unwrap();
+    write(dir.path(), "web/package.json", "{}");
+    let closed = dir.path().join("closed");
+    fs::create_dir(&closed).unwrap();
+    fs::set_permissions(&closed, fs::Permissions::from_mode(0o000)).unwrap();
+    // Whoever may read everything can read it all the same.
+    let is_closed = fs::read_dir(&closed).is_err();
+    let look = look(dir.path(), false).unwrap();
+    fs::set_permissions(&closed, fs::Permissions::from_mode(0o700)).unwrap();
+    assert_eq!(roots(&look), ["web"]);
+    let not_read = &look.found.not_looked_at.files;
+    let told: Vec<_> = not_read.iter().map(|(name, _)| &**name).collect();
+    let expected: &[&str] = if is_closed { &["closed"] } else { &[] };
+    assert_eq!(told, expected);
+}
+
+#[test]
 fn a_file_that_is_too_long_or_no_text_is_told_and_the_others_are_read() {
     let dir = TempDir::new().unwrap();
     write(dir.path(), "a/package.json", " ".repeat(1024 * 1024 + 1));

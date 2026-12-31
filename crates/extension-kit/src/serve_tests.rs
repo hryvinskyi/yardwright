@@ -111,6 +111,22 @@ fn work_with_a_file_that_cannot_be_looked_at_is_not_judged() {
     }
 }
 
+#[cfg(unix)]
+#[test]
+fn a_file_behind_a_link_is_not_opened() {
+    let bench = Bench::new(&[(b"a.rs", Some("a"))]);
+    let at = |name: &str| bench.0.path().join(name);
+    fs::create_dir(at("outside")).unwrap();
+    fs::write(at("outside/b.rs"), "secret").unwrap();
+    std::os::unix::fs::symlink(at("outside/b.rs"), at("work/b.rs")).unwrap();
+    std::os::unix::fs::symlink(at("outside"), at("work/linked")).unwrap();
+    for name in ["b.rs", "linked/b.rs"] {
+        fs::write(at("names"), format!("a.rs\0{name}\0")).unwrap();
+        let why = format!("The file '{name}' is a link, or lies behind one.");
+        assert_eq!(bench.told(reads), Ok(Verdict::Incomplete(why)));
+    }
+}
+
 #[test]
 fn a_program_that_fails_never_lets_the_work_pass() {
     #[derive(Deserialize)]
@@ -183,19 +199,14 @@ fn a_look_at_a_project_is_told_as_it_was_found_or_not_at_all() {
     let look = |project: &Project<'_>| {
         let mut components = Vec::new();
         for file in project.files().filter(|file| file.ends_with("build.zig")) {
-            components.push(FoundComponent {
-                root: "src".to_owned(),
-                kind: "zig".to_owned(),
-                name: Some(String::from_utf8(file.read()?).unwrap()),
-                file: file.name()?.to_owned(),
-                packages: 0,
-                covers: Vec::new(),
-            });
+            let mut component = FoundComponent::new("zig", file.name()?);
+            component.root = "src".to_owned();
+            component.name = Some(String::from_utf8(file.read()?).unwrap());
+            components.push(component);
         }
-        Ok(DiscoverAnswer {
-            components,
-            commands: Vec::new(),
-        })
+        let mut found = DiscoverAnswer::default();
+        found.components = components;
+        Ok(found)
     };
     let told = looked(line.as_bytes(), look).unwrap();
     let found = DiscoverRequest::read(ID, told.as_bytes()).unwrap();
@@ -210,18 +221,11 @@ fn a_look_at_a_project_is_told_as_it_was_found_or_not_at_all() {
     let own = failed(|_| Err(Unjudged::Broken("No list of builds.".to_owned())));
     assert_eq!(own, "No list of builds.");
     let untold = failed(|_| {
-        let component = FoundComponent {
-            root: String::new(),
-            kind: String::new(),
-            name: None,
-            file: "build.zig".to_owned(),
-            packages: 0,
-            covers: Vec::new(),
-        };
-        Ok(DiscoverAnswer {
-            components: vec![component],
-            commands: Vec::new(),
-        })
+        let mut found = DiscoverAnswer::default();
+        found
+            .components
+            .push(FoundComponent::new("c#", "build.zig"));
+        Ok(found)
     });
     assert!(untold.contains("cannot be told"), "{untold}");
 }

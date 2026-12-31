@@ -95,9 +95,12 @@ pub enum AnswerError {
     /// It printed something after its answer.
     #[error("it printed more than one answer")]
     MoreThanOne,
-    /// It is JSON, and no answer by the contract.
+    /// It is JSON, and no answer of JSON-RPC to the operation.
     #[error("its answer is not one of JSON-RPC 2.0 to a '{0}'")]
     OtherForm(Operation),
+    /// Its result has another form than the contract gives the operation, and in what.
+    #[error("the result of its answer has not the form that one to a '{0}' has: {1}")]
+    OtherResult(Operation, String),
     /// It answers a request that was not made.
     #[error("its answer is to another request")]
     OtherRequest,
@@ -203,9 +206,35 @@ pub(crate) fn answer<R: for<'a> Deserialize<'a>>(
     match (answer.id, answer.result, answer.error) {
         (Some(other), _, _) if other != id => Err(AnswerError::OtherRequest),
         (_, None, Some(failure)) => Err(AnswerError::Refused(failure.code)),
-        (Some(_), Some(result), None) => serde_json::from_value(result).map_err(|_| form()),
+        (Some(_), Some(result), None) => serde_json::from_value(result)
+            .map_err(|error| AnswerError::OtherResult(operation, unlike::<R>(&error, printed))),
         (_, Some(_), _) | (_, None, None) => Err(form()),
     }
+}
+
+/// In what the result of the answer that was `printed` has another form than an `R`, by the `error` of
+/// reading it. It tells what is wanted and where, and not what stands there.
+fn unlike<R: for<'a> Deserialize<'a>>(error: &serde_json::Error, printed: &str) -> String {
+    #[derive(Deserialize)]
+    struct Printed<R> {
+        result: R,
+    }
+    let said = error.to_string();
+    // A value that was printed stands before the last of these words, and it can hold any others.
+    let mut why = match said.rsplit_once(", expected ") {
+        Some((_, wanted)) => format!("it wants {wanted}"),
+        None if said.starts_with("missing field ") => said,
+        None => "it has a value that cannot stand there".to_owned(),
+    };
+    // Only what is read from the text has a place in it.
+    let again = serde_json::from_str::<Printed<R>>(printed).map(|printed| printed.result);
+    if let Err(placed) = again
+        && placed.line() > 0
+    {
+        let (line, column) = (placed.line(), placed.column());
+        why.push_str(&format!(", at line {line}, column {column}"));
+    }
+    why
 }
 
 /// The `text` that an answer owes, when it is there and not blank; else the `rule` is broken.

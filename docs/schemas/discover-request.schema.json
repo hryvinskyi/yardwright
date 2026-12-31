@@ -4,7 +4,7 @@
       "description": "What a program is asked to look at.",
       "properties": {
         "files": {
-          "description": "The file with the names of the project's files, as a full path: each by its path from the top of the folder, ended by a byte of zero. New files are among them, and what git ignores is not. A file can be gone or be a link by the time that it is opened.",
+          "description": "The file with the names of the project's files, as a full path: each by its path from the top of the folder, ended by a byte of zero. New files are among them, and so is a link that git tracks: look where it leads before you follow it. A file can be gone, or have become a link, by the time that it is opened. Left out without a word are what git ignores, repositories within the repository, names that are not UTF-8, and those after the first 200,000. In a folder that is no repository these are left out: links, hidden folders, and folders that are called `node_modules`, `target` or `vendor`.",
           "type": "string"
         },
         "protocol": {

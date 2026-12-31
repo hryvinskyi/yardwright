@@ -75,9 +75,9 @@ pub(crate) fn uncovered(tree: &Tree, packages: &Packages, told: &Taken<'_>) -> V
     for root in &packages.roots {
         kinds.entry(&root.folder).or_default().push(root.kind);
     }
-    let covers = |folder: &str, end: &str| {
+    let covers = |folder: &str, file: &str, end: &str| {
         let mut kinds = kinds.get(folder).into_iter().flatten();
-        kinds.any(|kind| packages.kinds[*kind].covers().contains(&end)) || told.covers(folder, end)
+        kinds.any(|kind| packages.kinds[*kind].covers().contains(&end)) || told.covers(folder, file)
     };
     let mut counts: BTreeMap<String, usize> = BTreeMap::new();
     for name in tree.names() {
@@ -86,7 +86,7 @@ pub(crate) fn uncovered(tree: &Tree, packages: &Packages, told: &Taken<'_>) -> V
             continue;
         };
         let is_code = !NO_CODE.contains(&end.as_str()) && !DOCUMENTS.contains(&end.as_str());
-        if is_code && !around(name).any(|folder| covers(folder, &end)) {
+        if is_code && !around(name).any(|folder| covers(folder, file, &end)) {
             *counts.entry(end).or_default() += 1;
         }
     }

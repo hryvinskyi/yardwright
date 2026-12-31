@@ -55,7 +55,6 @@ impl<'t> Taken<'t> {
             tree.has(file)
                 && tree.has_folder(root)
                 && is_plain_name(kind)
-                && !root.starts_with('-')
                 && [root, file].into_iter().all(|text| project.shows(text))
         };
         let mut taken = Self {
@@ -90,12 +89,13 @@ impl<'t> Taken<'t> {
         taken
     }
 
-    /// Whether files below `folder` whose names end with `end` belong to a component.
-    pub(crate) fn covers(&self, folder: &str, end: &str) -> bool {
+    /// Whether what is called `file` below `folder` belongs to a component.
+    pub(crate) fn covers(&self, folder: &str, file: &str) -> bool {
+        let file = file.to_ascii_lowercase();
         let mut there = self.components.iter().filter(|(_, one)| one.root == folder);
         there.any(|(_, one)| {
             let mut covers = one.covers.iter();
-            covers.any(|told| told.eq_ignore_ascii_case(end))
+            covers.any(|end| file.ends_with(&format!(".{}", end.to_ascii_lowercase())))
         })
     }
 

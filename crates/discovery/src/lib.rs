@@ -36,7 +36,6 @@ mod wording;
 mod workflows;
 mod yaml;
 
-pub use ecosystem::is_opened;
 pub use found::{
     Certainty, Command, Component, Found, Holds, NotLookedAt, NotRead, Proposal, Question, Runs,
     Source, Stage, Uncovered,

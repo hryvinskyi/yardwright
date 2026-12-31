@@ -49,6 +49,16 @@ const NO_CHECKS: [&str; 26] = [
     "stop", "ui", "update", "upgrade", "watch", "write",
 ];
 
+/// The first words of options with which a program that judges tells something, changes the work or goes on
+/// until it is stopped.
+const NO_CHECK_OPTIONS: [&str; 12] = [
+    "alter", "clear", "fix", "generate", "help", "init", "list", "migrate", "update", "version",
+    "watch", "write",
+];
+
+/// Whole options that do so.
+const MORE_NO_CHECK_OPTIONS: [&str; 5] = ["--no-run", "--set-baseline", "-V", "-h", "-u"];
+
 /// What a script is by its name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Judges {
@@ -60,6 +70,21 @@ pub(crate) enum Judges {
     Unknown,
     /// It is no check.
     Never,
+}
+
+/// Whether a program that is started with these `words` judges nothing, whatever it does without them.
+pub(crate) fn is_no_check(words: &[&str]) -> bool {
+    words.iter().any(|word| {
+        let (option, value) = word.split_once('=').unwrap_or((word, ""));
+        let is_told = |name: &str| {
+            let end = name.find(|c: char| !c.is_ascii_lowercase());
+            let first = end.and_then(|end| name.get(..end)).unwrap_or(name);
+            NO_CHECK_OPTIONS.contains(&first)
+        };
+        value != "false"
+            && (option.strip_prefix("--").is_some_and(is_told)
+                || MORE_NO_CHECK_OPTIONS.contains(&option))
+    })
 }
 
 /// What the script `name` is.

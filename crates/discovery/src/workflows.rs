@@ -1,6 +1,7 @@
 //! The commands of the project's workflows on GitHub.
 
 use crate::found::{NotRead, Source};
+use crate::look::Opened;
 use crate::tree::{Tree, led_to, parted};
 use crate::yaml::Value;
 
@@ -31,10 +32,16 @@ pub(crate) fn is_one(name: &str) -> bool {
 
 /// A command of a workflow that is one line of plain words.
 pub(crate) struct Step {
-    pub(crate) words: Vec<String>,
+    words: Vec<String>,
     /// The folder it is run in.
     pub(crate) folder: String,
     pub(crate) said_by: Source,
+}
+
+impl Step {
+    pub(crate) fn words(&self) -> Vec<&str> {
+        self.words.iter().map(String::as_str).collect()
+    }
 }
 
 /// The commands of a workflow.
@@ -45,11 +52,22 @@ pub(crate) struct Steps {
     pub(crate) others: usize,
 }
 
+/// The commands of each workflow, by its name. The answer of the look says which could not be read.
+pub(crate) fn all<'t>(tree: &'t Tree, opened: &Opened<'_>) -> Vec<(&'t str, Steps)> {
+    let names = tree.names().filter(|name| is_one(name));
+    let read = names.filter_map(|name| {
+        let text = opened.read_or_tell(name)?;
+        let steps = steps(name, &text, tree).map_err(|why| opened.tell("", name, why));
+        Some((name, steps.ok()?))
+    });
+    read.collect()
+}
+
 /// The commands of the workflow `name`, which says `text`.
 ///
 /// # Errors
 /// [`NotRead::Malformed`] when the text is no YAML.
-pub(crate) fn steps(name: &str, text: &str, tree: &Tree) -> Result<Steps, NotRead> {
+fn steps(name: &str, text: &str, tree: &Tree) -> Result<Steps, NotRead> {
     let workflow = Value::read(text).map_err(NotRead::Malformed)?;
     let around = settings_of(&workflow);
     let mut steps = Steps::default();
