@@ -7,7 +7,7 @@ use yw_run::{Does, Expect, Run, Spent, Step, Workplace};
 
 use super::Rounds;
 use super::ends::{broken, check_failure, elapsed, time_left, tree_failure};
-use crate::checks::{CheckedOutcome, Judges};
+use crate::checks::CheckedOutcome;
 use crate::settings::CheckCommand;
 
 impl Rounds<'_> {
@@ -37,16 +37,12 @@ impl Rounds<'_> {
             Err(why) => return (broken(why), Spent::default()),
         };
         let (commands, expect) = self.judges(run);
-        let judges = Judges {
-            commands: &commands,
-            expect,
-            evidence_head: None,
-        };
+        let judges = self.checker.judges_of(&commands, expect, None);
         let checked = self.checker.run_stage(
-            judges,
+            &judges,
             self.place(run, place, &records),
             self.trees.time_left(time_left(run)),
-            || self.trees.require_at(place, &head),
+            &|| self.trees.require_at(place, &head),
         );
         let spent = Spent::time(elapsed(checked.took));
         let step = match checked.outcome {

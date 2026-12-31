@@ -1,19 +1,17 @@
-//! Running the project's checks on an agent's work.
+//! Having an agent's work judged by the checks that the settings ask for.
 
-use std::fs;
-use std::io;
-use std::ops::RangeInclusive;
-use std::path::{Path, PathBuf};
-use std::process::ExitStatus;
+mod by_command;
+
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use std::time::{Duration, Instant};
 
 use yw_domain::commit::CommitSha;
-use yw_run::output::OutputEnd;
 use yw_run::{Check, Checks, Expect};
 
-use crate::commands::{Commands, NOT_THE_WORK, ShellCommand, Unfinished};
+use by_command::ByCommand;
+
+use crate::commands::{Commands, Unfinished};
 use crate::environment::Environment;
 use crate::launch::Place;
 use crate::settings::CheckCommand;
@@ -23,16 +21,7 @@ use crate::trees::TreeError;
 const KEPT_LINES: usize = 60;
 const KEPT_BYTES: usize = 8 * 1024;
 
-/// What the names of the files begin with that hold what a check printed.
-const OUTPUT: &str = "check";
-
-/// The exit statuses by which a shell says that a command could not be started, was not found, or was
-/// ended by a signal, which it adds to 128.
-const NOT_RUN: i32 = 126;
-const NOT_FOUND: i32 = 127;
-const BY_A_SIGNAL: RangeInclusive<i32> = 129..=192;
-
-/// How long such a command is left alone before each further run of it.
+/// How long a judge that says nothing of the work now is left alone before it is asked again, each time.
 const WAITS: [Duration; 2] = [Duration::from_secs(60), Duration::from_secs(5 * 60)];
 
 /// What became of the checks.
@@ -84,17 +73,6 @@ impl CheckedOutcome {
     }
 }
 
-/// Commands that judge the work together.
-#[derive(Debug, Clone, Copy)]
-pub(crate) struct Judges<'c> {
-    /// What runs, in order.
-    pub(crate) commands: &'c [CheckCommand],
-    /// How each has to end for the work to pass.
-    pub(crate) expect: Expect,
-    /// The commit they look for evidence of, outside the tree; none for those that judge the tree.
-    pub(crate) evidence_head: Option<&'c CommitSha>,
-}
-
 /// Runs checks, in the environment an agent gets, since they run the code it wrote.
 pub struct Checker<'a> {
     commands: Commands<'a>,
@@ -111,8 +89,7 @@ impl<'a> Checker<'a> {
         }
     }
 
-    /// Runs a command that says the work is not at fault again after each of `waits`, in place of
-    /// the usual ones.
+    /// Asks a judge that says nothing of the work again after each of `waits`, in place of the usual ones.
     #[must_use]
     pub fn trying_again_after(mut self, waits: Vec<Duration>) -> Self {
         self.waits = waits;
@@ -124,7 +101,7 @@ impl<'a> Checker<'a> {
         &self.commands
     }
 
-    /// How long a command that says the work is not at fault is left alone before each further run.
+    /// How long a judge that says nothing of the work is left alone before it is asked again, each time.
     pub(crate) fn waits(&self) -> &[Duration] {
         &self.waits
     }
@@ -132,28 +109,47 @@ impl<'a> Checker<'a> {
     /// Runs every one of `commands` at `place`, the ones after a failed one too, so that an agent
     /// is told everything that is wrong at once; for `time` at most, all of them together.
     pub fn run(&self, commands: &[CheckCommand], place: Place<'_>, time: Duration) -> Checked {
-        let judges = Judges {
-            commands,
-            expect: Expect::Pass,
-            evidence_head: None,
-        };
-        self.run_stage(judges, place, time, || Ok(()))
+        let judges = self.judges_of(commands, Expect::Pass, None);
+        self.run_stage(&judges, place, time, &|| Ok(()))
     }
 
+    /// These `commands` as judges, each of which has to end as `expect` says for the work to pass. They look
+    /// for evidence of the commit `evidence_head` outside the tree, or judge the tree when there is none.
+    pub(crate) fn judges_of<'j>(
+        &'j self,
+        commands: &'j [CheckCommand],
+        expect: Expect,
+        evidence_head: Option<&'j CommitSha>,
+    ) -> Vec<Box<dyn Judge + 'j>> {
+        let judge = |check| ByCommand {
+            commands: &self.commands,
+            check,
+            expect,
+            evidence_head,
+        };
+        let judges = commands.iter().map(judge);
+        judges.map(|judge| Box::new(judge) as _).collect()
+    }
+
+    /// Has every one of the `judges` judge the work at `place`, for `time` at most, all of them together.
+    /// `verify_tree` says after each whether the tree is still what it was.
     pub(crate) fn run_stage(
         &self,
-        judges: Judges<'_>,
+        judges: &[Box<dyn Judge + '_>],
         place: Place<'_>,
         time: Duration,
-        verify_tree: impl Fn() -> Result<(), TreeError>,
+        verify_tree: &dyn Fn() -> Result<(), TreeError>,
     ) -> Checked {
         let started = Instant::now();
         let left = || time.saturating_sub(started.elapsed());
-        let judged: Result<Vec<Check>, CheckedOutcome> = judges
-            .commands
-            .iter()
-            .map(|command| self.judged(command, judges, place, left, &verify_tree))
-            .collect();
+        let judged = judges.iter().map(|judge| {
+            self.judged(judge.as_ref(), || Sitting {
+                place,
+                left: left(),
+                verify_tree,
+            })
+        });
+        let judged: Result<Vec<Check>, CheckedOutcome> = judged.collect();
         Checked {
             took: started.elapsed(),
             outcome: match judged.map(Checks::new) {
@@ -164,135 +160,52 @@ impl<'a> Checker<'a> {
         }
     }
 
-    /// What a command says of the work, run again while it says that the work is not at fault; how
-    /// the checks end when it says nothing of the work.
-    fn judged(
+    /// What a `judge` says of the work, asked again while it says nothing of it now; how the checks end when
+    /// it never does.
+    fn judged<'s>(
         &self,
-        command: &CheckCommand,
-        judges: Judges<'_>,
-        place: Place<'_>,
-        left: impl Fn() -> Duration,
-        verify_tree: impl Fn() -> Result<(), TreeError>,
+        judge: &dyn Judge,
+        sitting: impl Fn() -> Sitting<'s>,
     ) -> Result<Check, CheckedOutcome> {
         let mut waits = self.waits.iter();
         loop {
-            let printed = match self.one(command, judges, place, left(), &verify_tree)? {
+            let why = match judge.judge(&sitting())? {
                 Said::Judged(check) => return Ok(check),
-                Said::NotTheWork(printed) => printed,
-                Said::Nothing(status, printed) => {
-                    return Err(CheckedOutcome::HeldUp(format!(
-                        "The command '{}' had to fail on the work, but it was not found, could not \
-                         be started or was ended by a signal ({status}), which says nothing of the \
-                         work. What it printed is in {}",
-                        command.name,
-                        printed.display()
-                    )));
-                }
+                Said::Nothing(why) => return Err(CheckedOutcome::HeldUp(why)),
+                Said::NothingNow(why) => why,
             };
             let Some(wait) = waits.next() else {
-                return Err(CheckedOutcome::HeldUp(format!(
-                    "The check '{}' says each time that something other than the work made it \
-                     fail (exit status {NOT_THE_WORK}). What it printed is in {}",
-                    command.name,
-                    printed.display()
-                )));
+                return Err(CheckedOutcome::HeldUp(why));
             };
-            self.commands.pause((*wait).min(left()));
+            self.commands.pause((*wait).min(sitting().left));
         }
     }
-
-    /// Runs one check; how the checks end when it did not end by itself.
-    fn one(
-        &self,
-        check: &CheckCommand,
-        judges: Judges<'_>,
-        place: Place<'_>,
-        left: Duration,
-        verify_tree: impl Fn() -> Result<(), TreeError>,
-    ) -> Result<Said, CheckedOutcome> {
-        let unfinished = |why| CheckedOutcome::of(why, &format!("The check '{}'", check.name));
-        let command = ShellCommand {
-            program: &check.name,
-            kind: OUTPUT,
-            command: &check.command,
-            variables: &[],
-            evidence_head: judges.evidence_head,
-            time: None,
-        };
-        let end = |status| judged_end(verdict(status, judges.expect), judges.expect);
-        let ran = self
-            .commands
-            .run(&command, place, left, end, verify_tree)
-            .map_err(unfinished)?;
-        let passed = match verdict(ran.status, judges.expect) {
-            Verdict::Passed => true,
-            Verdict::Failed => false,
-            Verdict::NotTheWork => return Ok(Said::NotTheWork(ran.printed)),
-            Verdict::Nothing => return Ok(Said::Nothing(ran.status, ran.printed)),
-        };
-        let output =
-            end_of_file(&ran.printed).map_err(|error| unfinished(Unfinished::NotRun(error)))?;
-        Ok(Said::Judged(Check {
-            name: check.name.clone(),
-            expect: judges.expect,
-            passed,
-            output,
-            whole: Some(ran.number),
-        }))
-    }
 }
 
-/// What one run of a command says.
-enum Said {
+/// What judges the work in one check.
+pub(crate) trait Judge {
+    /// Judges the work once; how the checks end when it could not come to its end.
+    fn judge(&self, sitting: &Sitting<'_>) -> Result<Said, CheckedOutcome>;
+}
+
+/// The work as a judge gets it once.
+pub(crate) struct Sitting<'s> {
+    /// Where it lies.
+    pub(crate) place: Place<'s>,
+    /// How long the judge may take.
+    pub(crate) left: Duration,
+    /// Whether the tree is still what it was.
+    pub(crate) verify_tree: &'s dyn Fn() -> Result<(), TreeError>,
+}
+
+/// What a judge said.
+pub(crate) enum Said {
     /// Whether the work holds.
     Judged(Check),
-    /// Nothing about the work: something else made the command fail, which printed to this file.
-    NotTheWork(PathBuf),
-    /// Nothing either: it had to fail and never came to judge the work. How it ended, and the file it
-    /// printed to.
-    Nothing(ExitStatus, PathBuf),
-}
-
-/// What the end of a command says of the work.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Verdict {
-    /// The command ended as it had to.
-    Passed,
-    /// It did not.
-    Failed,
-    /// The command says that something other than the work made it fail.
-    NotTheWork,
-    /// The command failed as it had to, and not because of the work: it never came to judge it.
-    Nothing,
-}
-
-/// What `status` says of the work where the command had to end as `expect` says. A command that is not
-/// there or crashes fails too, and that confirms no failure that the work was to show.
-fn verdict(status: ExitStatus, expect: Expect) -> Verdict {
-    match (expect, status.code()) {
-        (_, Some(NOT_THE_WORK)) => Verdict::NotTheWork,
-        (Expect::Pass, Some(0)) => Verdict::Passed,
-        (Expect::Pass, _) | (Expect::Fail, Some(0)) => Verdict::Failed,
-        (Expect::Fail, None | Some(NOT_RUN | NOT_FOUND)) => Verdict::Nothing,
-        (Expect::Fail, Some(code)) if BY_A_SIGNAL.contains(&code) => Verdict::Nothing,
-        (Expect::Fail, Some(_)) => Verdict::Passed,
-    }
-}
-
-/// How a command ended that had to end as `expect` says, for those who read what it printed.
-const fn judged_end(verdict: Verdict, expect: Expect) -> OutputEnd {
-    match (verdict, expect) {
-        (Verdict::Passed, Expect::Pass) => OutputEnd::Passed,
-        (Verdict::Failed, Expect::Pass) => OutputEnd::Failed,
-        (Verdict::Passed, Expect::Fail) => OutputEnd::ExpectedFailure,
-        (Verdict::Failed, Expect::Fail) => OutputEnd::UnexpectedPass,
-        (Verdict::NotTheWork | Verdict::Nothing, _) => OutputEnd::Disturbed,
-    }
-}
-
-/// The last lines of what a check printed.
-fn end_of_file(log: &Path) -> io::Result<String> {
-    Ok(last_lines(&fs::read(log)?))
+    /// Nothing about the work this time. The sentence is what a person is told when it says so each time.
+    NothingNow(String),
+    /// Nothing about the work, and asking again changes nothing. The sentence says why.
+    Nothing(String),
 }
 
 /// The end of an output, as much of it as an agent is told.
@@ -302,7 +215,3 @@ pub(crate) fn last_lines(bytes: &[u8]) -> String {
     let lines: Vec<&str> = text.lines().collect();
     lines[lines.len().saturating_sub(KEPT_LINES)..].join("\n")
 }
-
-#[cfg(test)]
-#[path = "checks_tests.rs"]
-mod tests;
