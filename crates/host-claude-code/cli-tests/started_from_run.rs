@@ -29,12 +29,7 @@ fn stopped(lab: &Lab, item: &str) -> String {
 #[test]
 fn a_run_from_one_whose_pull_request_is_open_proposes_only_its_own_work_to_that_branch() {
     let lab = lab(true);
-    // The remote of the address that the checkout names is the one of the lab.
-    let fetched = format!(
-        "if [ \"$3 $5\" = 'fetch origin' ]; then exec /usr/bin/git -C \"$2\" fetch --quiet '{}' \"+refs/heads/$6:refs/remotes/origin/$6\"; fi\n",
-        lab.remote().display()
-    );
-    before_git(&lab, &fetched);
+    fetches_from_origin(&lab);
     let (first, _) = new_item(&lab, 261);
     let (second, _) = new_item(&lab, 262);
     let ran = lab.yw(&["run", &first]);

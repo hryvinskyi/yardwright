@@ -21,7 +21,8 @@ pub enum Obtained {
 }
 
 impl Trees {
-    /// Fetches `base` when it is a remote's branch, also into a checkout that fetches only others by itself.
+    /// Fetches `base` when it is a remote's branch, also into a checkout that fetches only others by itself, and
+    /// none of the tags behind it.
     pub(super) fn refresh(&self, base: &str) -> Result<(), TreeError> {
         if let (Some(remote), branch) = self.split(base)? {
             // The remote's HEAD stands for a branch, and is none itself.
@@ -33,7 +34,7 @@ impl Trees {
             self.git_remote(
                 &self.checkout,
                 "fetch",
-                ["fetch", "--quiet", &remote, &wanted],
+                ["fetch", "--quiet", "--no-tags", &remote, &wanted],
             )?;
         }
         Ok(())

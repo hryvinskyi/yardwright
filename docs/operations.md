@@ -1376,8 +1376,8 @@ Linux. While it looks, it changes nothing and starts no program but `git` and th
    It shows the rows that it adds, asks, and ends with *Written to … run.toml*. In a script, `--yes` agrees. New
    settings also get the branch that work begins from, `base`, when your clone says which branch of its remote is the
    first one. The remote is `origin`, or the only one there is. When the clone does not say it, runs begin from
-   `origin/main`; for another branch or another remote, write `base = "<remote>/<branch>"` under `[run]`. In a
-   repository without a remote, write `base = "<branch>"`: a run that only answers can begin then.
+   `origin/main`. For another branch, and for a remote with another name, write `base = "<remote>/<branch>"` under
+   `[run]`. In a repository without a remote, write `base = "<branch>"`: a run that only answers can begin then.
 
 3. See whether the checks work in your folder:
 
@@ -1396,9 +1396,9 @@ Linux. While it looks, it changes nothing and starts no program but `git` and th
 **What is taken.** `yw init` takes the commands marked `[x]`. Beside the commands of a workflow in `.github/workflows`
 it knows the scripts and the usual checks of Cargo, Composer and npm, with pnpm, Yarn and Bun. A command marked `[ ]`
 may need more than the code, such as a browser, or is one that yw is not sure of. A script that changes the work or
-never ends, such as `eslint . --fix` or `jest --watch`, is marked so too. `[?]` stands where the project does not
-decide, because it has the lock files of two package managers for example. You decide with these options, each of which
-you can give several times:
+never ends, as far as its words tell, is marked so too: `eslint . --fix`, `php-cs-fixer fix` or `jest --watch`. `[?]`
+stands where the project does not decide, because it has the lock files of two package managers for example. You decide
+with these options, each of which you can give several times:
 
 | Option | What it does |
 |---|---|

@@ -123,10 +123,16 @@ impl Remotes {
 
     /// The remote `base` is a branch of, if it is one, and the branch's name there.
     pub fn split<'b>(&self, base: &'b str) -> (Option<String>, &'b str) {
-        match base.split_once('/') {
-            Some((remote, branch)) if self.0.contains(remote) => (Some(remote.to_owned()), branch),
-            _ => (None, base),
-        }
+        // The name of a remote can hold a slash itself.
+        let of_remote = |remote: &String| {
+            let branch = base.strip_prefix(remote.as_str())?.strip_prefix('/')?;
+            Some((Some(remote.clone()), branch))
+        };
+        self.0
+            .iter()
+            .rev()
+            .find_map(of_remote)
+            .unwrap_or((None, base))
     }
 
     /// The branch `branch` where `base` is one: of the same remote, or of the checkout itself.

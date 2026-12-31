@@ -223,7 +223,9 @@ fn in_order(one: &[Part], other: &[Part]) -> Option<Ordering> {
             | Part::Later(_)
             | Part::Unknown(_) => false,
         },
-        Part::Trial(_) | Part::End | Part::Added | Part::Word(_) | Part::Number(..) => false,
+        // One of `1.9` and `v2.0` got or lost the letters in front.
+        Part::Word(_) => matches!(beside, Part::Number(..)),
+        Part::Trial(_) | Part::End | Part::Added | Part::Number(..) => false,
     };
     let is_open = says_nothing(one, other) || says_nothing(other, one);
     (!is_open).then(|| one.cmp(other))

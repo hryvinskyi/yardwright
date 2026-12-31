@@ -159,7 +159,7 @@ fn before_git(lab: &Lab, lines: &str) {
 /// Has the checkout get the branches of `origin`, as of any remote, when they are fetched, and not before.
 fn fetches_from_origin(lab: &Lab) {
     let fetches = format!(
-        "if [ \"$3 $5\" = 'fetch origin' ]; then exec /usr/bin/git -C \"$2\" fetch --quiet '{}' \"+refs/heads/$6:refs/remotes/origin/$6\"; fi\n",
+        "if [ \"$3 $6\" = 'fetch origin' ]; then exec /usr/bin/git -C \"$2\" fetch --quiet --no-tags '{}' \"$7\"; fi\n",
         lab.remote().display()
     );
     before_git(lab, &fetches);
