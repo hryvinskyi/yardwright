@@ -189,6 +189,11 @@ const TAKEN: &[described::Taken] = &[
         "template",
         "`true`, `false` or `\"own\"`",
     ),
+    (
+        "CheckTable",
+        "settings",
+        "a table of texts, lists of texts, whole numbers and `true` or `false`",
+    ),
     ("ProfileTable", "environment", "a table of texts"),
     ("ServerTable", "command", "a text"),
     ("ServerTable", "arguments", "a list of texts"),

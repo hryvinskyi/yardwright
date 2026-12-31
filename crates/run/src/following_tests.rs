@@ -310,6 +310,7 @@ fn what_the_commands_of_a_step_say_goes_to_the_agent_and_proves_nothing_of_the_c
             passed,
             output: String::new(),
             whole: None,
+            by: None,
         }])
         .unwrap()
     };

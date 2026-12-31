@@ -484,6 +484,32 @@ fn a_part_beyond_the_bounds_of_the_form_is_changed_in_the_file_alone() {
 }
 
 #[test]
+fn checks_with_one_made_by_a_program_are_changed_in_the_file_alone() {
+    let own = "[[run.checks]]\nname = \"licences\"\nextension = \"example.licences\"\n\
+               settings = { allow = [\"MIT\"] }\n";
+    let text = format!("{FILE}{own}");
+    let file = read(&text);
+    assert_eq!(file.standing().checks, StandingPart::InFile);
+
+    let place = CommandsPlace {
+        part: CommandsPart::Checks,
+        row: None,
+        field: None,
+    };
+    let why = CommandsFault::InFile;
+    let refused = CommandsFieldRefused { place, why };
+    assert_eq!(ask(&file, &turned_round()), Err(refused.into()));
+
+    let other = CommandsDraft {
+        commands: texts(&[(Some(0), "./scripts/fix")]),
+        ..CommandsDraft::default()
+    };
+    let changed = ask(&file, &other).unwrap();
+    let wanted = text.replace("./scripts/format", "./scripts/fix");
+    assert_eq!(changed.text(), wanted);
+}
+
+#[test]
 fn a_row_made_of_one_that_is_not_there_is_refused_at_its_place() {
     let draft = checks(vec![
         row(Some(1), "lint", "./scripts/lint"),

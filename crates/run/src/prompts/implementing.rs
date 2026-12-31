@@ -212,7 +212,7 @@ fn in_its_session(
                 already_there::item_and_work_there(item, ITEM_IS_DATA, given),
                 agreed_block(given.answers),
                 if commands.is_empty() { "\n" } else { " " },
-                rules_of_work(commands, given.unreviewed),
+                rules_of_work(commands, given),
                 closing(),
             );
             if let Some(template) = given.template {

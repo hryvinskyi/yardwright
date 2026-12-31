@@ -90,6 +90,7 @@ fn looked_over_after_a_failure() -> Run {
         passed: true,
         output: String::new(),
         whole: None,
+        by: None,
     };
     let words = |wish| SaidToRun {
         key: SendingKey::parse("w-1").unwrap(),

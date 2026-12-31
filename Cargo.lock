@@ -5507,6 +5507,7 @@ dependencies = [
  "tracing",
  "unicode-normalization",
  "yw-domain",
+ "yw-extension",
  "yw-extension-host",
  "yw-run",
  "yw-settings-text",

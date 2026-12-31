@@ -77,12 +77,27 @@ impl<'a> Environment<'a> {
         let given = given
             .iter()
             .map(|(name, value)| (name.to_string(), OsString::from(value.as_str())));
-        let set = NO_REMOTE
-            .into_iter()
-            .chain([(RUN_VAR, run.as_str())])
-            .map(|(name, value)| (name.to_owned(), OsString::from(value)));
-        passed.chain(given).chain(set).collect()
+        passed.chain(given).chain(set_by_yw(run)).collect()
     }
+
+    /// The whole environment of a program that is plugged in and does something for `run`: what every
+    /// command gets of the terminal, the variables that are `given` to it, and what yw sets. The variables
+    /// of the person's configuration and the settings of yw's hooks are not among them.
+    pub(crate) fn of_extension(&self, run: &RunKey, given: &[String]) -> Vec<(String, OsString)> {
+        let passed = PASSED_ON
+            .into_iter()
+            .chain(given.iter().map(String::as_str))
+            .filter_map(|name| Some((name.to_owned(), (self.own)(name)?)));
+        passed.chain(set_by_yw(run)).collect()
+    }
+}
+
+/// What yw sets for every command of `run`.
+fn set_by_yw(run: &RunKey) -> impl Iterator<Item = (String, OsString)> {
+    NO_REMOTE
+        .into_iter()
+        .chain([(RUN_VAR, run.as_str())])
+        .map(|(name, value)| (name.to_owned(), OsString::from(value)))
 }
 
 #[cfg(test)]

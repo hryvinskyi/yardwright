@@ -76,8 +76,7 @@ impl Judged {
     fn by(factory: &mut Factory) -> Self {
         factory.settings.limits = Limits::new(time::Duration::MINUTE, 0, None).unwrap();
         let judged = Self(factory.bench.dir.path().join("judged"));
-        let tests = &mut factory.settings.checks[0].command;
-        *tests = format!("{tests} && {}", judged.command("required"));
+        factory.also_checks_by(&judged.command("required"));
         judged
     }
 

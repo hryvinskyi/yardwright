@@ -5,9 +5,7 @@ use super::*;
 #[test]
 fn a_check_cannot_change_what_is_reviewed_or_pushed() {
     let mut factory = Factory::new(RIGHT, APPROVE, 2);
-    factory.settings.checks[0]
-        .command
-        .push_str(" && echo 'unchecked edit' >> refund.rs");
+    factory.also_checks_by("echo 'unchecked edit' >> refund.rs");
     let progress = factory.work();
     assert!(
         matches!(progress.run.state(), State::Failed(_)),
@@ -100,6 +98,7 @@ fn a_stop_at_evidence_collection_takes_precedence_over_a_changed_tree() {
         passed: true,
         output: String::new(),
         whole: None,
+        by: None,
     }])
     .unwrap();
     let mut run = Run::new(key("r-1"), ItemId(42), settings.limits)

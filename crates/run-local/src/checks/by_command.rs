@@ -12,7 +12,6 @@ use yw_run::{Check, Expect};
 
 use super::{CheckedOutcome, Judge, Said, Sitting, last_lines};
 use crate::commands::{Commands, NOT_THE_WORK, ShellCommand, Unfinished};
-use crate::settings::CheckCommand;
 
 /// What the names of the files begin with that hold what a check printed.
 const OUTPUT: &str = "check";
@@ -27,8 +26,10 @@ const BY_A_SIGNAL: RangeInclusive<i32> = 129..=192;
 pub(super) struct ByCommand<'c> {
     /// What runs it.
     pub(super) commands: &'c Commands<'c>,
-    /// The command.
-    pub(super) check: &'c CheckCommand,
+    /// What a person calls it.
+    pub(super) name: &'c str,
+    /// What `sh` runs.
+    pub(super) command: &'c str,
     /// How it has to end.
     pub(super) expect: Expect,
     /// The commit it looks for evidence of, outside the tree; none for one that judges the tree.
@@ -37,12 +38,12 @@ pub(super) struct ByCommand<'c> {
 
 impl Judge for ByCommand<'_> {
     fn judge(&self, sitting: &Sitting<'_>) -> Result<Said, CheckedOutcome> {
-        let name = &self.check.name;
+        let name = self.name;
         let unfinished = |why| CheckedOutcome::of(why, &format!("The check '{name}'"));
         let command = ShellCommand {
             program: name,
             kind: OUTPUT,
-            command: &self.check.command,
+            command: self.command,
             variables: &[],
             evidence_head: self.evidence_head,
             time: None,
@@ -81,11 +82,12 @@ impl Judge for ByCommand<'_> {
         let output =
             end_of_file(&ran.printed).map_err(|error| unfinished(Unfinished::NotRun(error)))?;
         Ok(Said::Judged(Check {
-            name: name.clone(),
+            name: name.to_owned(),
             expect: self.expect,
             passed,
             output,
             whole: Some(ran.number),
+            by: None,
         }))
     }
 }

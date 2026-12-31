@@ -49,7 +49,7 @@ pub use forge::{
     NewPullRequest, OpenPullRequests, PrState, PullRequest, PullRequests, RetargetError,
 };
 pub use limits::{Limit, Limits, LimitsError, Money, Spent};
-pub use outcome::{Check, Checks, ChecksError, Decision, Finding, Review, ReviewError};
+pub use outcome::{Check, Checks, ChecksError, Decision, Finding, JudgedBy, Review, ReviewError};
 pub use pipeline::{Does, Expect, Judges, Pipeline, PipelineError, PipelineStep, StepCommand};
 pub use prompts::{
     AskedFor, FilesAtHand, Given, HandingOver, ItemBrief, LastAccount, PicturesAtHand, PullBrief,

@@ -19,7 +19,7 @@ use yw_domain::run::copied::CopiedPath;
 use yw_settings_text::{edited, has_windows_ends, sha256_of};
 
 use crate::run_text::{ChangeRefused, Changed, Tables};
-use crate::settings::{CheckCommand, FileText, RunFile, RunSettings, SettingsError};
+use crate::settings::{CheckCommand, FileText, ProjectCheck, RunFile, RunSettings, SettingsError};
 
 /// The commands of a machine with the text they stand in.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -35,7 +35,7 @@ pub struct CommandsFile {
 /// What the file says of a part, also beyond the bounds of the form.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 enum Said {
-    Named(Vec<CheckCommand>),
+    Named(Vec<ProjectCheck>),
     Texts(Vec<String>),
 }
 
@@ -43,10 +43,10 @@ impl Said {
     /// What `settings` say of `part`.
     fn of(settings: &RunSettings, part: CommandsPart) -> Self {
         match part {
-            CommandsPart::Prepare => Self::Named(settings.prepare.clone()),
+            CommandsPart::Prepare => Self::commands(&settings.prepare),
             CommandsPart::Checks => Self::Named(settings.checks.clone()),
-            CommandsPart::BeforePush => Self::Named(settings.before_push.clone()),
-            CommandsPart::CleanUp => Self::Named(settings.clean_up.clone()),
+            CommandsPart::BeforePush => Self::commands(&settings.before_push),
+            CommandsPart::CleanUp => Self::commands(&settings.clean_up),
             CommandsPart::Commands => Self::Texts(settings.commands.clone()),
             CommandsPart::Variables => Self::Texts(settings.variables.clone()),
             CommandsPart::Copy => {
@@ -54,6 +54,10 @@ impl Said {
                 Self::Texts(paths.map(str::to_owned).collect())
             }
         }
+    }
+
+    fn commands(rows: &[CheckCommand]) -> Self {
+        Self::Named(rows.iter().cloned().map(ProjectCheck::Command).collect())
     }
 
     /// How many rows there are.
@@ -68,8 +72,11 @@ impl Said {
     fn is(&self, wanted: &WantedPart<'_>) -> bool {
         match (self, wanted) {
             (Self::Named(rows), WantedPart::Named(wanted)) => {
-                let rows = rows.iter().map(|row| (row.name.as_str(), &*row.command));
-                rows.eq(wanted.iter().map(|row| (row.is.name(), row.is.command())))
+                let rows = rows.iter().map(ProjectCheck::command);
+                let rows = rows.map(|row| row.map(|row| (row.name.as_str(), &*row.command)));
+                rows.eq(wanted
+                    .iter()
+                    .map(|row| Some((row.is.name(), row.is.command()))))
             }
             (Self::Texts(rows), WantedPart::Texts(wanted)) => {
                 rows.iter().eq(wanted.iter().map(|row| &row.is))
@@ -92,17 +99,21 @@ fn standing(settings: &RunSettings) -> MachineCommands {
     fn part<T>(rows: Result<T, ListRefused>) -> StandingPart<T> {
         rows.map_or(StandingPart::InFile, StandingPart::Rows)
     }
-    let named = |rows: &[CheckCommand]| {
+    let named = |rows: Vec<&CheckCommand>| {
         let rows = rows
             .iter()
             .map(|row| (row.name.clone(), row.command.clone()));
         part(NamedCommands::parse(rows.collect()))
     };
     MachineCommands {
-        prepare: named(&settings.prepare),
-        checks: named(&settings.checks),
-        before_push: named(&settings.before_push),
-        clean_up: named(&settings.clean_up),
+        prepare: named(settings.prepare.iter().collect()),
+        // The form has no fields for a check that is made by a program which is plugged in.
+        checks: match settings.checks.iter().map(ProjectCheck::command).collect() {
+            Some(commands) => named(commands),
+            None => StandingPart::InFile,
+        },
+        before_push: named(settings.before_push.iter().collect()),
+        clean_up: named(settings.clean_up.iter().collect()),
         commands: part(AllowedCommands::parse(settings.commands.clone())),
         variables: part(VariableNames::parse(settings.variables.clone())),
         copy: StandingPart::Rows(settings.copy.clone()),

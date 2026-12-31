@@ -242,7 +242,7 @@ fn words_block(said: &[SaidToRun], pictures: Option<&WordPicturesAtHand>) -> Str
 }
 
 /// What an agent that works is told of the commands it may run, and of all that yw does itself.
-fn rules_of_work(commands: &[String], unreviewed: bool) -> String {
+fn rules_of_work(commands: &[String], given: &Given<'_>) -> String {
     let mut rules = String::new();
     if !commands.is_empty() {
         rules.push_str("You may run these commands, with any arguments:\n\n");
@@ -251,7 +251,7 @@ fn rules_of_work(commands: &[String], unreviewed: bool) -> String {
         }
         rules.push('\n');
     }
-    let review = if unreviewed {
+    let review = if given.unreviewed {
         ""
     } else {
         "has another agent review it, "
@@ -261,6 +261,13 @@ fn rules_of_work(commands: &[String], unreviewed: bool) -> String {
         "Do not commit and do not push: yw commits your work, runs the project's checks on it, \
          {review}and opens the pull request.",
     );
+    if !given.beyond_reach.is_empty() {
+        let _ = write!(
+            rules,
+            " You cannot run these checks from here; yw makes them itself: {}.",
+            given.beyond_reach.join(", ")
+        );
+    }
     rules
 }
 
@@ -275,6 +282,8 @@ pub struct Given<'a> {
     pub answers: &'a [StepAnswer],
     /// Whether no other agent reviews the work before it is published.
     pub unreviewed: bool,
+    /// The names of the checks that the agent has no command for.
+    pub beyond_reach: &'a [String],
     /// What the checks said of the work.
     pub checks: Option<&'a Checks>,
     /// How the commands of those checks had to end.

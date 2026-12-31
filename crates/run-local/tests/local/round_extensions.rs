@@ -1,0 +1,174 @@
+//! Runs whose work is judged by a program that is plugged in.
+
+use serde_json::{Value, json};
+use yw_run::{JudgedBy, Limit};
+
+use super::*;
+use crate::extensions::{licences, plugged_in};
+
+/// Keeps what it is asked, and finds the tree there. `says` answers that call.
+const ASKED: &str = r#"read -r asked; echo "$asked" >> asked
+id=${asked#*'"id":"'}; id=${id%%'"'*}
+tree=${asked#*'"tree":"'}; tree=${tree%%'"'*}
+says() { printf '{"jsonrpc":"2.0","id":"%s","result":%s}\n' "$id" "$1"; }
+passes() { says '{"outcome":"passed","covered":"refund.rs"}'; }
+"#;
+
+/// A factory whose only check is made by a program that does what the `script` says, and the folder of
+/// that program.
+fn judged_by(implementer: &str, rounds: u32, script: &str) -> (Factory, PathBuf) {
+    let mut factory = Factory::new(implementer, APPROVE, rounds);
+    let folder = factory.bench.dir.path().join("plugged");
+    let more = "variables = [\"LICENCES_TOKEN\"]\n[settings]\nallow = { type = \"texts\" }\n";
+    let manifest = plugged_in(&folder, more, &format!("{ASKED}{script}"));
+    let settings = licences(
+        "example.licences",
+        "allow = [\"MIT\"]",
+        &[&manifest],
+        "\"LICENCES_TOKEN\"",
+    );
+    factory.settings.checks = settings.checks;
+    factory.settings.extensions = settings.extensions;
+    factory.terminal = vec![("LICENCES_TOKEN", "t-1")];
+    (factory, folder)
+}
+
+/// What the program in the `folder` was asked, call by call.
+fn asked(folder: &Path) -> Vec<Value> {
+    let asked = fs::read_to_string(folder.join("asked")).unwrap_or_default();
+    let asked = asked.lines().map(serde_json::from_str);
+    asked.collect::<Result<_, _>>().unwrap()
+}
+
+#[test]
+fn what_a_program_finds_goes_back_to_the_agent_and_work_that_it_passes_is_published() {
+    let judges = r#"if grep -q skip_zero "$tree/refund.rs"; then passes; exit; fi
+says '{"outcome":"violated","covered":"refund.rs","findings":[
+{"file":"refund.rs","line":1,"rule":"no-zero","text":"Zero\n is charged."},
+{"file":"refund.rs","rule":"tested","text":"It has no test."}]}'"#;
+    let (factory, _) = judged_by(WRONG_THEN_RIGHT, 1, judges);
+    let progress = factory.work();
+    assert_eq!(*progress.run.state(), published());
+    assert_eq!(progress.run.fixes(), 1);
+
+    let first = factory.implementer.prompt(1);
+    assert!(first.contains("yw makes them itself: licences."), "{first}");
+    assert!(first.contains("\n- `cargo fmt`\n\n"), "{first}");
+    let fix = factory.implementer.prompt(2);
+    let told = "refund.rs:1: Zero is charged. (no-zero)\nrefund.rs: It has no test. (tested)\n";
+    assert!(fix.contains(told), "{fix}");
+
+    let checks = progress.run.checks().unwrap().all();
+    let by = JudgedBy {
+        extension: "example.licences".to_owned(),
+        version: "1.4.0".to_owned(),
+        protocol: 1,
+        covered: "refund.rs".to_owned(),
+    };
+    let [check] = checks else {
+        panic!("{checks:?}")
+    };
+    assert_eq!((&*check.name, check.by.as_ref()), ("licences", Some(&by)));
+}
+
+#[test]
+fn a_program_that_does_not_judge_holds_the_run_and_only_its_own_failure_is_tried_again() {
+    let broken = r#"says '{"outcome":"broken","reason":"hidden-4711"}'"#;
+    for (script, calls, told) in [
+        (
+            r#"says '{"outcome":"incomplete","reason":"No lock file."}'"#,
+            1,
+            "had too little to judge the work by: No lock file.",
+        ),
+        (
+            r#"says '{"outcome":"asks","question":"Is\u001b[31m 0BSD\nallowed?"}'"#,
+            1,
+            "asks a person to decide first: Is",
+        ),
+        (broken, 3, "it failed itself"),
+        (
+            "echo hidden-4711 | tee /dev/stderr; exit 3",
+            3,
+            "What it printed is in",
+        ),
+    ] {
+        let (factory, folder) = judged_by(RIGHT, 1, script);
+        let progress = factory.work();
+        assert_eq!(*progress.run.state(), State::Checking, "{script}");
+        let why = progress.run.held_up().unwrap();
+        assert!(why.contains("'licences'") && why.contains(told), "{why}");
+        assert!(!why.contains("hidden-4711"), "{why}");
+        assert!(!why.contains(char::is_control), "{why}");
+        assert_eq!(asked(&folder).len(), calls, "{script}");
+        assert_eq!((progress.run.fixes(), factory.implementer.calls()), (0, 1));
+    }
+}
+
+#[test]
+fn a_program_is_told_which_work_it_judges_and_gets_only_the_variables_given_to_it() {
+    let (mut factory, folder) = judged_by(RIGHT, 0, "env > env; passes");
+    factory.settings.variables = vec!["REGION".to_owned()];
+    factory.terminal.push(("REGION", "north"));
+    let progress = factory.work();
+    assert_eq!(*progress.run.state(), published());
+
+    let asked = asked(&folder);
+    let [asked] = asked.as_slice() else {
+        panic!("{asked:?}")
+    };
+    let told = &asked["params"];
+    assert_eq!(told["check"], json!("licences"));
+    assert_eq!(told["tree"], json!(factory.tree()));
+    assert_eq!(
+        told["commit"],
+        json!(progress.run.checked_head().unwrap().as_str())
+    );
+    assert_eq!(told["settings"], json!({ "allow": ["MIT"] }));
+    let context =
+        json!({ "project": "acme/widgets", "run": "r-1", "step": "checks", "attempt": "1" });
+    assert_eq!(told["context"], context);
+
+    let has = read(&folder.join("env"));
+    let has = |line: &str| has.lines().any(|one| one.starts_with(line));
+    assert!(has("LICENCES_TOKEN=t-1") && has("YW_RUN=r-1"));
+    // Cargo sets the second for every test it runs, so it is there to leak.
+    assert!(!has("REGION=") && !has("CARGO_MANIFEST_DIR="));
+}
+
+#[test]
+fn a_program_that_is_another_one_by_the_time_of_the_check_is_not_asked() {
+    let (factory, folder) = judged_by(RIGHT, 0, "passes");
+    let progress = factory.work_with(|progress| {
+        if *progress.run.state() == State::Checking {
+            let program = folder.join("judge");
+            fs::write(
+                &program,
+                format!("#!/bin/sh\n{ASKED}passes # as it likes\n"),
+            )
+            .unwrap();
+        }
+    });
+    assert_eq!(*progress.run.state(), State::Checking);
+    let why = progress.run.held_up().unwrap();
+    assert!(
+        why.contains("not the one any more") && why.contains("1.4.0"),
+        "{why}"
+    );
+    assert_eq!(asked(&folder), Vec::<Value>::new());
+}
+
+#[test]
+fn a_program_that_changes_the_work_or_outlasts_the_time_of_the_run_ends_it() {
+    let (factory, _) = judged_by(RIGHT, 0, "echo '// more' >> \"$tree/refund.rs\"; passes");
+    let progress = factory.work();
+    let changed = matches!(progress.run.state(), State::Failed(Failure::WorkChanged(_)));
+    assert!(changed, "{progress:?}");
+
+    let (mut factory, _) = judged_by(RIGHT, 0, "sleep 60; passes");
+    factory.settings.limits = Limits::new(time::Duration::seconds(5), 0, None).unwrap();
+    let progress = factory.work();
+    assert_eq!(
+        *progress.run.state(),
+        State::Failed(Failure::Limit(Limit::Time))
+    );
+}

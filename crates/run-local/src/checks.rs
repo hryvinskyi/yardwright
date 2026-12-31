@@ -1,6 +1,7 @@
 //! Having an agent's work judged by the checks that the settings ask for.
 
 mod by_command;
+mod by_extension;
 
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
@@ -10,11 +11,13 @@ use yw_domain::commit::CommitSha;
 use yw_run::{Check, Checks, Expect};
 
 use by_command::ByCommand;
+use by_extension::ByExtension;
+pub(crate) use by_extension::Work;
 
 use crate::commands::{Commands, Unfinished};
 use crate::environment::Environment;
 use crate::launch::Place;
-use crate::settings::CheckCommand;
+use crate::settings::{CheckCommand, ExtensionCheck};
 use crate::trees::TreeError;
 
 /// How much of the end of a check's output is kept: enough for an agent to see what failed.
@@ -121,14 +124,39 @@ impl<'a> Checker<'a> {
         expect: Expect,
         evidence_head: Option<&'j CommitSha>,
     ) -> Vec<Box<dyn Judge + 'j>> {
-        let judge = |check| ByCommand {
+        let judge = |check: &'j CheckCommand| {
+            self.by_command((&check.name, &check.command), expect, evidence_head)
+        };
+        commands.iter().map(judge).collect()
+    }
+
+    /// The judge that the `command` is, by its name and what is run.
+    pub(crate) fn by_command<'j>(
+        &'j self,
+        (name, command): (&'j str, &'j str),
+        expect: Expect,
+        evidence_head: Option<&'j CommitSha>,
+    ) -> Box<dyn Judge + 'j> {
+        Box::new(ByCommand {
             commands: &self.commands,
-            check,
+            name,
+            command,
             expect,
             evidence_head,
-        };
-        let judges = commands.iter().map(judge);
-        judges.map(|judge| Box::new(judge) as _).collect()
+        })
+    }
+
+    /// The judge that the program is which this `check` names, for this `work`.
+    pub(crate) fn by_extension<'j>(
+        &'j self,
+        check: &'j ExtensionCheck,
+        work: Work<'j>,
+    ) -> Box<dyn Judge + 'j> {
+        Box::new(ByExtension {
+            commands: &self.commands,
+            check,
+            work,
+        })
     }
 
     /// Has every one of the `judges` judge the work at `place`, for `time` at most, all of them together.

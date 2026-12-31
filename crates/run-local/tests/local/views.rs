@@ -373,9 +373,7 @@ fn a_view_that_is_not_needed_and_fails_leaves_the_reason_and_the_run_goes_on() {
 #[test]
 fn a_needed_view_that_fails_after_the_work_holds_the_run_up_until_it_is_taken() {
     let mut factory = Factory::new(RIGHT, APPROVE, 0);
-    factory.settings.checks[0]
-        .command
-        .push_str(" && echo checked >> ../../checked");
+    factory.also_checks_by("echo checked >> ../../checked");
     view(&mut factory, "bill", false, TAKEN);
     view(
         &mut factory,

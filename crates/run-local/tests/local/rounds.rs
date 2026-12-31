@@ -25,8 +25,8 @@ use yw_run::{
     Spent, State, Step, TakenUp, Work, read_report, read_review,
 };
 use yw_run_local::{
-    Agent, AgentEnvironments, Agents, CheckCommand, Checker, Environment, HOOKS_SEEN, Heard,
-    Progress, Publisher, Rounds, RunFile, RunSettings, Stage, StageEvent, StageMetric,
+    Agent, AgentEnvironments, Agents, CheckCommand, Checker, Environment, Extensions, HOOKS_SEEN,
+    Heard, Progress, Publisher, Rounds, RunFile, RunSettings, Stage, StageEvent, StageMetric,
     WordPictureFiles, Words,
 };
 
@@ -41,6 +41,9 @@ mod round_environments;
 
 #[path = "round_evidence.rs"]
 mod round_evidence;
+
+#[path = "round_extensions.rs"]
+mod round_extensions;
 
 #[path = "round_merges.rs"]
 mod round_merges;
@@ -394,6 +397,16 @@ impl Factory {
         }
     }
 
+    /// Has the check named "tests" run `command` too, once its own passes.
+    fn also_checks_by(&mut self, command: &str) {
+        let tests = self.settings.checks[0].command().unwrap();
+        let tests = CheckCommand {
+            command: format!("{} && {command}", tests.command),
+            ..tests.clone()
+        };
+        self.settings.checks[0] = tests.into();
+    }
+
     /// The run's work, from its tree to where it stops.
     fn work(&self) -> Progress {
         self.work_with(|_| {})
@@ -432,6 +445,7 @@ impl Factory {
         let agents = Agents::new(Environment::new(&own, variables), grace, Arc::clone(&stop));
         let checker = Checker::new(Environment::new(&own, variables), grace, Arc::clone(&stop))
             .trying_again_after(vec![Duration::from_millis(10); 2]);
+        let extensions = Extensions::find(&self.settings, &self.bench.trees, &own).unwrap();
         let base = self.bench.trees.forge_branch(&self.settings.base).unwrap();
         let forge = fixture_forge(&self.gh, &self.bench.checkout, base);
         let publisher = Publisher::new(&self.bench.trees, &forge);
@@ -454,6 +468,8 @@ impl Factory {
                 environment: &self.given.reviewer,
             },
             settings: &self.settings,
+            extensions: &extensions,
+            project: "acme/widgets",
             records: &records,
             stop: &stop,
             words: &self.desk,
@@ -558,7 +574,7 @@ fn on_a_sick_machine(factory: &Factory, name: &str, command: &str) -> (CheckComm
 fn checks_the_machine_holds_up_are_run_again_later_on_the_same_work() {
     let mut factory = Factory::new(RIGHT, APPROVE, 0);
     let (tests, well) = on_a_sick_machine(&factory, "tests", "grep -q skip_zero refund.rs");
-    factory.settings.checks = vec![tests];
+    factory.settings.checks = vec![tests.into()];
     let mut held_up = factory.work();
     assert_eq!(*held_up.run.state(), State::Checking);
     assert!(held_up.run.held_up().unwrap().contains("'tests'"));

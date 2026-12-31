@@ -11,8 +11,10 @@ run.before_push[].name (required)
 run.branch_prefix
 run.budget_usd
 run.checks[]
-run.checks[].command (required)
+run.checks[].command
+run.checks[].extension
 run.checks[].name (required)
+run.checks[].settings
 run.ci
 run.ci.bring_in_base
 run.ci.comment
@@ -27,6 +29,9 @@ run.clean_up[].name (required)
 run.commands[]
 run.copy[]
 run.describe
+run.extensions[]
+run.extensions[].manifest (required)
+run.extensions[].variables[]
 run.implementer
 run.implementer_profile
 run.implementer_profile.environment

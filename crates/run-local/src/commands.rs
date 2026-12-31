@@ -91,6 +91,26 @@ impl<'a> Commands<'a> {
         }
     }
 
+    /// Whether a person stopped the run.
+    pub(crate) fn is_stopped(&self) -> bool {
+        self.stop.load(Ordering::Relaxed)
+    }
+
+    /// Raised when a person stops the run.
+    pub(crate) fn stop(&self) -> &AtomicBool {
+        &self.stop
+    }
+
+    /// How long one has to end by itself.
+    pub(crate) const fn grace(&self) -> Duration {
+        self.grace
+    }
+
+    /// The environment that they are given.
+    pub(crate) const fn environment(&self) -> &Environment<'a> {
+        &self.environment
+    }
+
     /// Runs `command` at `place` for as long as is `left` of the time of the run. `end` says for the
     /// list of the outputs what the way it ended means, and `verify_tree` whether the tree is still
     /// what it was.
@@ -102,7 +122,7 @@ impl<'a> Commands<'a> {
         end: impl Fn(ExitStatus) -> OutputEnd,
         verify_tree: impl Fn() -> Result<(), TreeError>,
     ) -> Result<Ran, Unfinished> {
-        if self.stop.load(Ordering::Relaxed) {
+        if self.is_stopped() {
             return Err(Unfinished::Stopped);
         }
         if left.is_zero() {
@@ -181,7 +201,7 @@ impl<'a> Commands<'a> {
     /// Waits for `time`, or until a person stops the run.
     pub(crate) fn pause(&self, time: Duration) {
         let started = Instant::now();
-        while !self.stop.load(Ordering::Relaxed) {
+        while !self.is_stopped() {
             let left = time.saturating_sub(started.elapsed());
             if left.is_zero() {
                 break;

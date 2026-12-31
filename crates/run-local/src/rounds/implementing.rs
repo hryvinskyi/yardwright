@@ -13,6 +13,7 @@ use super::ends::{agent_commit, agent_outcome, broken, brought, limit, time_left
 use super::named::readable;
 use super::{HOOKS_SEEN, Progress, Rounds};
 use crate::metrics::StageMetric;
+use crate::settings::ProjectCheck;
 use crate::template::pull_request_template;
 use crate::tool_servers::from_checkout;
 
@@ -32,6 +33,7 @@ impl Rounds<'_> {
             return (tree_failure(error), Spent::default());
         }
         let commands = self.agent_commands(run);
+        let beyond_reach = self.beyond_reach();
         let changed = self.files_to_hand_over(run, place);
         let handing_over = progress.handing_over(changed.as_deref());
         // Only the first work of a session reads the template, and what follows goes on with that text.
@@ -79,6 +81,7 @@ impl Rounds<'_> {
                 views: &views,
                 pictures: pictures.as_ref(),
                 word_pictures: Some(&word_pictures),
+                beyond_reach: &beyond_reach,
                 handing_over,
                 work_there: self.work_there(&given, change_there.as_deref()),
                 ..given
@@ -264,6 +267,7 @@ impl Rounds<'_> {
             .settings
             .checks
             .iter()
+            .filter_map(ProjectCheck::command)
             .map(|check| check.command.clone())
             .chain(self.settings.commands.iter().cloned())
             .collect();
@@ -273,6 +277,13 @@ impl Rounds<'_> {
             }
         }
         commands
+    }
+
+    /// The checks that the implementer has no command for.
+    fn beyond_reach(&self) -> Vec<String> {
+        let checks = self.settings.checks.iter();
+        let made_by_yw = checks.filter_map(ProjectCheck::extension);
+        made_by_yw.map(|check| check.name.clone()).collect()
     }
 
     /// Whether `head` holds just what the work of `run` began at, or that with what the pull request held

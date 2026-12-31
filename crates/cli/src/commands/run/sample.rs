@@ -336,6 +336,7 @@ pub(super) fn checked(results: &[bool]) -> Step {
         passed: *passed,
         output: String::new(),
         whole: None,
+        by: None,
     };
     Step::Checked(Checks::new(results.iter().map(check).collect()).unwrap())
 }

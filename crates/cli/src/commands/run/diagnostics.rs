@@ -315,7 +315,10 @@ pub(in crate::commands) fn inspect(cwd: &Path, env: &HashMap<String, String>) ->
                         "preparation",
                         names(settings.prepare, |command| command.name),
                     ),
-                    ("required", names(settings.checks, |command| command.name)),
+                    (
+                        "required",
+                        names(settings.checks, |check| check.name().to_owned()),
+                    ),
                     (
                         "before_push",
                         names(settings.before_push, |command| command.name),

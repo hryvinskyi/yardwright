@@ -21,6 +21,7 @@ mod cleaning;
 mod commands;
 mod commands_file;
 mod environment;
+mod extensions;
 mod gh;
 mod given;
 mod item_files;
@@ -57,6 +58,7 @@ pub use checks::{Checked, CheckedOutcome, Checker};
 pub use cleaning::{NotCleaned, WhyNotCleaned};
 pub use commands_file::CommandsFile;
 pub use environment::{Environment, RUN_VAR};
+pub use extensions::{ExtensionRefused, Extensions};
 pub use gh::{CheckedPrStatus, CiJob, GhForge, ObservedPull};
 pub use given::{AgentEnvironments, NoValue, NotGiven};
 pub use item_files::ItemFiles;
@@ -72,9 +74,9 @@ pub use rounds::{
 };
 pub use run_text::ChangeRefused;
 pub use settings::{
-    AgentEnvironment, CheckCommand, CiComment, CiSettings, LabelVerifier, LabelledPipeline,
-    PipelineChoice, Pipelines, PullRequestSettings, RunFile, RunSettings, SettingsError,
-    ToolsError, ViewCommand, WorktreeMode,
+    AgentEnvironment, CheckCommand, CiComment, CiSettings, ExtensionCheck, ExtensionSource,
+    LabelVerifier, LabelledPipeline, PipelineChoice, Pipelines, ProjectCheck, PullRequestSettings,
+    RunFile, RunSettings, SettingsError, ToolsError, ViewCommand, WorktreeMode,
 };
 pub use setup::{Catalogue, MachineProgram, SetupFile};
 pub use tools_file::{ToolsFile, ToolsUnread};

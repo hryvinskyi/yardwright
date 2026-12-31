@@ -26,8 +26,7 @@ fn what_an_agent_is_given_reaches_its_work_and_its_answers_and_no_other_command(
         name: "prepare".to_owned(),
         command: sees("preparation"),
     }];
-    let tests = &mut factory.settings.checks[0].command;
-    *tests = format!("{tests} && {}", sees("check"));
+    factory.also_checks_by(&sees("check"));
 
     let steps = pipeline(vec![
         (

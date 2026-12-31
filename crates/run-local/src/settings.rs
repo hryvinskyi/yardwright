@@ -3,6 +3,7 @@
 //! The file names commands that run as the person. It lies where no branch can carry it, so those
 //! commands are only ever the person's own.
 
+mod checks;
 mod choice;
 mod ci;
 mod environment;
@@ -27,6 +28,8 @@ use yw_domain::run::view::{ViewName, ViewNameError};
 use yw_domain::settings::parse_duration;
 use yw_run::{AgentProfile, Limits, LimitsError, Money, ProfileError};
 
+use checks::CheckTable;
+pub use checks::{ExtensionCheck, ExtensionSource, ProjectCheck};
 pub use choice::{LabelledPipeline, PipelineChoice, Pipelines};
 use ci::CiTable;
 pub use ci::{CiComment, CiSettings};
@@ -92,6 +95,20 @@ pub enum SettingsError {
     /// Two checks have one name.
     #[error("run: two checks are named '{0}'")]
     SameName(String),
+    /// A check is to be made in two ways, or in none.
+    #[error("run.checks: the check '{0}' has either a command or an extension, and not both")]
+    HowJudged(String),
+    /// A command has settings.
+    #[error("run.checks: the check '{0}' has settings, which go with an extension")]
+    SettingsOfCommand(String),
+    /// A check names a program by what is no identifier of one.
+    #[error("run.checks: the extension of the check '{check}' has no such identifier: {why}")]
+    ExtensionId {
+        /// The check.
+        check: String,
+        /// The rule for one.
+        why: String,
+    },
     /// The time is no duration.
     #[error("run: time '{0}' is no duration like '60m'")]
     Time(String),
@@ -255,7 +272,10 @@ struct Table {
     clean_up: Vec<CheckCommand>,
     /// What judges the work, in the order it is run. One at least.
     #[serde(default)]
-    checks: Vec<CheckCommand>,
+    checks: Vec<CheckTable>,
+    /// The programs that are plugged in. A check names one by its `extension`.
+    #[serde(default)]
+    extensions: Vec<ExtensionSource>,
     /// What judges the work once more before the branch is pushed, run outside the tree.
     #[serde(default)]
     before_push: Vec<CheckCommand>,
@@ -365,14 +385,12 @@ impl RunSettings {
         if table.checks.is_empty() {
             return Err(SettingsError::NoChecks);
         }
-        for stage in [
-            &table.prepare,
-            &table.clean_up,
-            &table.checks,
-            &table.before_push,
-        ] {
-            check_names(stage)?;
+        let checks = table.checks.into_iter().map(ProjectCheck::try_from);
+        let checks: Vec<ProjectCheck> = checks.collect::<Result<_, _>>()?;
+        for stage in [&table.prepare, &table.clean_up, &table.before_push] {
+            check_names(stage.iter().map(|one| (one.name.as_str(), Some(one))))?;
         }
+        check_names(checks.iter().map(|one| (one.name(), one.command())))?;
         if table.labels.pr.as_deref().is_some_and(|label| {
             label.is_empty() || label.trim() != label || label.chars().any(char::is_control)
         }) {
@@ -414,7 +432,8 @@ impl RunSettings {
             copy: CopiedPaths::parse(table.copy)?,
             prepare: table.prepare,
             clean_up: table.clean_up,
-            checks: table.checks,
+            checks,
+            extensions: table.extensions,
             before_push: table.before_push,
             views: views::parse(table.views)?,
             refs: table.refs,
@@ -432,14 +451,17 @@ impl RunSettings {
 }
 
 /// Whether the checks can be run and told apart.
-fn check_names(checks: &[CheckCommand]) -> Result<(), SettingsError> {
+fn check_names<'c>(
+    checks: impl Iterator<Item = (&'c str, Option<&'c CheckCommand>)>,
+) -> Result<(), SettingsError> {
     let mut names = BTreeSet::new();
-    for check in checks {
-        if check.name.trim().is_empty() || check.command.trim().is_empty() {
+    for (name, command) in checks {
+        let is_blank = |check: &CheckCommand| check.command.trim().is_empty();
+        if name.trim().is_empty() || command.is_some_and(is_blank) {
             return Err(SettingsError::EmptyCheck);
         }
-        if !names.insert(&check.name) {
-            return Err(SettingsError::SameName(check.name.clone()));
+        if !names.insert(name) {
+            return Err(SettingsError::SameName(name.to_owned()));
         }
     }
     Ok(())
@@ -449,6 +471,8 @@ fn check_names(checks: &[CheckCommand]) -> Result<(), SettingsError> {
 mod tests {
     use super::*;
 
+    #[path = "check_tests.rs"]
+    mod check_tests;
     #[path = "ci_tests.rs"]
     mod ci_tests;
     #[path = "clean_up_tests.rs"]
@@ -483,7 +507,8 @@ mod tests {
             Limits::new(Duration::HOUR, 2, Some(Money::from_dollars(10.0))).unwrap()
         );
         assert_eq!(settings.base, "origin/main");
-        assert_eq!(settings.checks[0].command, "cargo test");
+        let command = settings.checks[0].command().unwrap();
+        assert_eq!(command.command, "cargo test");
     }
 
     #[test]

@@ -85,6 +85,7 @@ fn checked(results: &[bool]) -> Step {
             passed: *passed,
             output: String::new(),
             whole: None,
+            by: None,
         })
         .collect();
     Step::Checked(Checks::new(checks).unwrap())
@@ -1074,6 +1075,7 @@ fn both_agents_are_told_where_an_items_files_are_and_that_what_they_hold_is_data
         passed: true,
         output: String::new(),
         whole: None,
+        by: None,
     }])
     .unwrap();
     let told = |item: &ItemBrief<'_>| {
@@ -1243,6 +1245,7 @@ fn what_a_person_says_reaches_the_agent_with_any_work_and_the_reviewer_with_the_
         passed: true,
         output: String::new(),
         whole: None,
+        by: None,
     }])
     .unwrap();
     let asked_for = AskedFor {
@@ -1354,6 +1357,7 @@ fn a_fix_round_names_only_what_failed() {
             passed: true,
             output: "all clean".to_owned(),
             whole: None,
+            by: None,
         },
         Check {
             name: "tests".to_owned(),
@@ -1361,6 +1365,7 @@ fn a_fix_round_names_only_what_failed() {
             passed: false,
             output: "refund_of_zero ... FAILED\n```".to_owned(),
             whole: None,
+            by: None,
         },
     ])
     .unwrap();
@@ -1401,6 +1406,7 @@ fn a_reviewer_gets_the_change_and_is_told_when_it_is_cut_short() {
         passed: true,
         output: String::new(),
         whole: None,
+        by: None,
     }])
     .unwrap();
     let prompt = reviewer_prompt(

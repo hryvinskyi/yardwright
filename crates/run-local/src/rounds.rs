@@ -10,12 +10,13 @@ use yw_domain::item::SendingKey;
 use yw_run::{BackRequest, ItemBrief, Run, Spent, State, Step, Workplace};
 
 use crate::checks::Checker;
+use crate::extensions::Extensions;
 use crate::item_files::ItemFiles;
 use crate::launch::{Agent, Agents, Place};
 use crate::metrics::{Stage, StageEvent, StageMetric, StageResult};
 use crate::outputs::StageRecords;
 use crate::publish::Publisher;
-use crate::settings::{CheckCommand, RunSettings};
+use crate::settings::{CheckCommand, ProjectCheck, RunSettings};
 use crate::trees::Trees;
 use crate::views::ViewFiles;
 use crate::word_pictures::WordPictureFiles;
@@ -70,6 +71,10 @@ pub struct Rounds<'a> {
     pub reviewer: Agent<'a>,
     /// How runs work in the repository.
     pub settings: &'a RunSettings,
+    /// The programs that are plugged in for the checks of those settings.
+    pub extensions: &'a Extensions,
+    /// What the project is called, which such a program is told.
+    pub project: &'a str,
     /// The directory each piece of work keeps what it read and printed in, outside the tree. yw's
     /// hooks leave [`HOOKS_SEEN`] in it once they ran for the run.
     pub records: &'a Path,
@@ -336,11 +341,11 @@ impl Rounds<'_> {
     fn has_required_checks(&self, run: &Run) -> bool {
         run.checks().is_some_and(|checks| {
             checks.passed()
-                && checks.all().iter().map(|check| &check.name).eq(self
+                && checks.all().iter().map(|check| check.name.as_str()).eq(self
                     .settings
                     .checks
                     .iter()
-                    .map(|command| &command.name))
+                    .map(ProjectCheck::name))
         })
     }
 

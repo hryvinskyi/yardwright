@@ -15,7 +15,7 @@ use crate::pipeline::Expect;
 pub struct Check {
     /// Its name in the project's configuration.
     pub name: String,
-    /// How its command had to end for the work to hold.
+    /// How a command had to end for the work to hold.
     #[serde(default, skip_serializing_if = "Expect::is_usual")]
     pub expect: Expect,
     /// Whether it ended so.
@@ -25,6 +25,22 @@ pub struct Check {
     /// Where all it printed is among the outputs of the run; `None` when it ran elsewhere.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub whole: Option<OutputNumber>,
+    /// The program that judged the work; `None` for a command.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub by: Option<JudgedBy>,
+}
+
+/// A program that is plugged in and judged the work.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct JudgedBy {
+    /// What tells it from other programs.
+    pub extension: String,
+    /// Its version.
+    pub version: String,
+    /// The version of the calls that it was spoken to by.
+    pub protocol: u32,
+    /// What it looked at, in its words.
+    pub covered: String,
 }
 
 /// The project's checks after they ran: one at least, since work nothing checked is not checked

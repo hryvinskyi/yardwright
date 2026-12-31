@@ -391,7 +391,7 @@ pub(super) fn prompt(
     let mut parts = vec![
         item_and_work_there(item, ITEM_IS_DATA, given),
         before.told_for(assignment, given),
-        rules_of_work(commands, given.unreviewed),
+        rules_of_work(commands, given),
         asks.trim_end().to_owned(),
         closing(),
         of_the_closing_answer(assignment),

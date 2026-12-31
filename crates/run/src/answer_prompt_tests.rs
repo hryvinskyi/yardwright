@@ -146,6 +146,7 @@ fn a_reviewer_reads_what_a_person_approved_whole_and_as_nothing_but_criteria() {
         passed: true,
         output: String::new(),
         whole: None,
+        by: None,
     }])
     .unwrap();
     let review =

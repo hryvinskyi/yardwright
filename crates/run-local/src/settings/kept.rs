@@ -9,9 +9,9 @@ use yw_domain::run::copied::CopiedPaths;
 use yw_domain::run::setup::{BranchPrefix, RunRole, TemplateText};
 use yw_domain::run::tools::{AgentPlace, AgentVariables};
 use yw_domain::run::wishes::ChosenAgents;
-use yw_run::{AgentProfile, Limits, StepCommand};
+use yw_run::{AgentProfile, Limits};
 
-use super::{CiSettings, RunLabels, ViewCommand};
+use super::{CiSettings, ExtensionSource, ProjectCheck, RunLabels, ViewCommand};
 
 /// How runs work in one repository.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -52,7 +52,10 @@ pub struct RunSettings {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub clean_up: Vec<CheckCommand>,
     /// What judges the work, in the order it runs: one check at least.
-    pub checks: Vec<CheckCommand>,
+    pub checks: Vec<ProjectCheck>,
+    /// The programs that are plugged in, which the checks name.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub extensions: Vec<ExtensionSource>,
     /// Trusted external evidence checks, run outside the assigned tree before a push.
     pub before_push: Vec<CheckCommand>,
     /// What shows how something looks before the work and after it, in the order it is taken.
@@ -117,15 +120,6 @@ pub struct CheckCommand {
     /// The command, run by `sh` at the top of the tree. One of `before_push` runs in a private directory
     /// outside it.
     pub command: String,
-}
-
-impl From<&StepCommand> for CheckCommand {
-    fn from(of_a_step: &StepCommand) -> Self {
-        Self {
-            name: of_a_step.name.clone(),
-            command: of_a_step.command.clone(),
-        }
-    }
 }
 
 impl RunSettings {

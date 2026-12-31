@@ -526,6 +526,7 @@ fn judged(watch: &Watch<'_>, target: &PublicationTarget, jobs: &[CiJob], fixable
                         .unwrap_or_else(|| "Its log could not be read.".to_owned())
                 },
                 whole: None,
+                by: None,
             }
         })
         .collect();

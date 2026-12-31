@@ -12,6 +12,7 @@ impl Run {
             in_words: self.answers_in_words(),
             answers: self.step_answers(),
             unreviewed: !self.pipeline().has_review(),
+            beyond_reach: &[],
             checks: self.last_checks(),
             expect: self.expected(),
             review: self.review(),

@@ -182,6 +182,7 @@ fn is_text(name: &str) -> bool {
         "EvidenceDigest",
         "IssueLabel",
         "PipelineName",
+        "VariableName",
     ];
     known.contains(&name)
 }

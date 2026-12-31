@@ -111,13 +111,12 @@ impl Trees {
             ["rev-parse", "--path-format=absolute", "--git-common-dir"],
         )?;
         let directory = tree.canonicalize()?;
-        let registered = git(&self.checkout, ["worktree", "list", "--porcelain", "-z"])?;
         if linked == common
             || common != expected
-            || !registered
-                .split('\0')
-                .filter_map(|line| line.strip_prefix("worktree "))
-                .filter_map(|path| Path::new(path).canonicalize().ok())
+            || !self
+                .worktrees()?
+                .iter()
+                .filter_map(|path| path.canonicalize().ok())
                 .any(|path| path == directory)
         {
             return Err(TreeError::WorkChanged(
@@ -125,6 +124,30 @@ impl Trees {
             ));
         }
         Ok(())
+    }
+
+    /// The folders where the work of this checkout is done: the checkout, its git directory, all its
+    /// worktrees and the folder of the trees of its runs.
+    pub(crate) fn places_of_work(&self) -> Result<Vec<PathBuf>, TreeError> {
+        let common = git(
+            &self.checkout,
+            ["rev-parse", "--path-format=absolute", "--git-common-dir"],
+        )?;
+        let mut places = vec![
+            self.checkout.clone(),
+            self.root.clone(),
+            PathBuf::from(common),
+        ];
+        places.extend(self.worktrees()?);
+        Ok(places)
+    }
+
+    /// Every worktree of the checkout that git knows, the main one with them.
+    fn worktrees(&self) -> Result<Vec<PathBuf>, TreeError> {
+        let listed = git(&self.checkout, ["worktree", "list", "--porcelain", "-z"])?;
+        let paths = listed.split('\0');
+        let paths = paths.filter_map(|line| line.strip_prefix("worktree "));
+        Ok(paths.map(PathBuf::from).collect())
     }
 
     /// Fetches `base` when it is a remote's branch.

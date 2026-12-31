@@ -37,6 +37,7 @@ fn told(pictures: Option<&PicturesAtHand>) -> [String; 2] {
         passed: true,
         output: String::new(),
         whole: None,
+        by: None,
     }])
     .unwrap();
     let given = Given {
