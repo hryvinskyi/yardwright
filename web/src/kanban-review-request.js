@@ -65,7 +65,7 @@ export function reviewAskOf(run, words, claim) {
 export const REVIEW_WAITS = tr('Your request for a review waits. Send this to the agent once the reviewer has looked, or take the request back first.');
 
 /** What the reviewer is asked to look at in a form that nobody changed. */
-export const LOOK_AT = tr('Look for mistakes, missed cases and missing tests.');
+export const LOOK_AT = 'Look for mistakes, missed cases and missing tests.';
 
 /** What the reviewer is asked when the person wrote nothing: a request has some words. */
 const LOOK_AT_ALL = 'Look at the whole pull request.';

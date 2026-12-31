@@ -20,7 +20,7 @@ const TO_AGENT = {
   'kanban-findings.js': ['… ${leftOut} bytes left out …'],
   'kanban-line-places.js': ['${number} as the reviewer saw it, '],
   'kanban-remarks.js': ['What changed', 'Why', 'How it looks', 'The story of your change, ', 'The picture “${view}” ', 'Remarks on what you changed'],
-  'kanban-review-request.js': ['Look at the whole pull request.'],
+  'kanban-review-request.js': ['Look at the whole pull request.', 'Look for mistakes, missed cases and missing tests.'],
   'kanban-reviewers.js': ['${one.author ?? "somebody whose account is gone"} wrote in the review: '],
 };
 
@@ -28,6 +28,11 @@ const TO_AGENT = {
 const KEPT = {
   'kanban-requests.js': ['Added the label ', 'Took the label '],
   'kanban-subtasks-view.js': ['Put ${way === "earlier" ? "before" : "after"} '],
+};
+
+/** What another member reads, whose pages may be in another language. */
+const TO_MEMBERS = {
+  'kanban-write-form.js': ['About an item'],
 };
 
 /** What is written to the authors of yw. */
@@ -41,7 +46,7 @@ const IN_ITS_OWN = {
 };
 
 /** By script, how each of these texts begins. @type {Readonly<Record<string, readonly string[]>>} */
-const STAYS = { ...UNSEEN, ...TO_AGENT, ...KEPT, ...TO_AUTHORS, ...IN_ITS_OWN };
+const STAYS = { ...UNSEEN, ...TO_AGENT, ...KEPT, ...TO_MEMBERS, ...TO_AUTHORS, ...IN_ITS_OWN };
 
 /**
  * What is wrong with the texts of a script that are not translated: one that should be, and one named here that

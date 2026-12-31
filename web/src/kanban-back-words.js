@@ -119,7 +119,6 @@ export const BACK_BECOMES = Object.freeze({
   gone: () => tr('The run has no claim on the item any more, so it does not go back.'),
 });
 
-/** What is done where only the files are in the way. */
 /**
  * Where a person reads which file it is: no name of a file goes to the server.
  * @param {string} run

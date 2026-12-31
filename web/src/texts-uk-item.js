@@ -227,7 +227,6 @@ export const TEXTS = Object.freeze({
   'Item {label}': 'Задача {label}',
 
   // kanban-write-form
-  'About an item': 'Про задачу',
   Message: 'Повідомлення',
   'It starts a conversation about this item. The answer comes to your Inbox.': 'Це почне розмову про цю задачу. Відповідь прийде у ваші вхідні.',
 });

@@ -305,7 +305,6 @@ export const TEXTS = Object.freeze({
   'You can ask for a review once the pull request waits for you.': 'Попросити рев’ю можна, коли pull request чекатиме на вас.',
   'Only one thing can wait for the run. To ask for a review, have it go on with what you said first, or take that back.': 'На прогін може чекати лише щось одне. Щоб попросити рев’ю, продовжте прогін із тим, що ви сказали раніше, або заберіть це.',
   'Your request for a review waits. Send this to the agent once the reviewer has looked, or take the request back first.': 'Ваш запит на рев’ю чекає. Надішліть це агентові, коли рев’юер подивиться, або спершу заберіть запит.',
-  'Look for mistakes, missed cases and missing tests.': 'Пошукай помилки, пропущені випадки й тести, яких бракує.',
 
   // kanban-reviewers-view
   'Settled in the review': 'Вирішено в рев’ю',

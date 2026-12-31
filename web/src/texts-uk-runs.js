@@ -127,7 +127,7 @@ export const TEXTS = Object.freeze({
   'Ask another agent to look at the pull request.': 'Попросити іншого агента подивитися pull request.',
 
   // The files a word can name
-  'Files on {host}': 'Файли на {host}',
+  'Files on {host}': 'Файли на машині {host}',
   'Looking at the files on {host}…': 'Дивимося файли на {host}…',
   'Some of the files on {host}. Type 3 letters to look among all of them.': 'Частина файлів на {host}. Щоб шукати серед усіх, введіть 3 літери.',
   'No files: {host} did not answer.': 'Файлів немає: {host} не відповідає.',

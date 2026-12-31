@@ -14,7 +14,7 @@ import { tr } from './translate.js';
 
 /** Why a machine puts off words that go on from where the run is. @typedef {Exclude<import('./kanban-wishes.js').WhyPutOff, import('./kanban-wishes.js').WhyNotBack>} WhyNotNow */
 
-/** The agents that were asked for by a name, in the middle of a sentence. @param {Pick<Wish, 'agents'>} asked */
+/** The profile whose agents were asked for, `null` for the usual ones. @param {Pick<Wish, 'agents'>} asked */
 const profileIn = ({ agents }) => agents?.profile ?? null;
 
 /** That the machine has the agents no more that were asked for. @param {Pick<Wish, 'agents'>} asked */

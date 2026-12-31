@@ -110,7 +110,7 @@ export function Finding({ search: { words, look, found: { places, more }, at, go
         }
       },
     }),
-    words === '' ? null : h('span', { class: 'faint', role: 'status' }, places.length === 0 ? tr('None') : `${at === -1 ? '' : `${at + 1} of `}${count}`),
+    words === '' ? null : h('span', { class: 'faint', role: 'status' }, places.length === 0 ? tr('None') : at === -1 ? String(count) : tr('{here} of {count}', { here: at + 1, count })),
     places.length === 0 ? null : [
       h('button', { type: 'button', 'aria-label': tr('The one before'), title: tr('The one before (Enter)'), onClick: () => go(-1) }, h(Icon, { name: 'up' })),
       h('button', { type: 'button', 'aria-label': tr('The next one'), title: tr('The next one (Shift+Enter)'), onClick: () => go(1) }, h(Icon, { name: 'down' })),

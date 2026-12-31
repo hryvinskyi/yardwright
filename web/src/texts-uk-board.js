@@ -59,9 +59,12 @@ export const TEXTS = Object.freeze({
     other: '{count} позначеної картки',
   },
   'Show only what needs you': 'Показати лише те, що потребує вас',
+  filter: 'фільтр відібрати',
   'Clear the filters': 'Скинути фільтри',
+  'reset all': 'очистити прибрати всі',
   'Show the board in columns': 'Показати дошку стовпцями',
   'Show the board as a list': 'Показати дошку списком',
+  view: 'вигляд перемкнути',
 
   // kanban-dialog
   'Nobody will do it. The item and its history stay readable.': 'Її ніхто не робитиме. Задачу та її історію можна буде читати й далі.',

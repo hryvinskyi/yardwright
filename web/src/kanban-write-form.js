@@ -15,7 +15,7 @@ export function WriteTo({ card, pick, draft }) {
   const [subject] = useState(() => (card === null ? '' : `${card.ticket.label} ${card.title}`));
   return [
     h('input', { type: 'hidden', name: 'to', value: pick }),
-    h('input', { type: 'hidden', name: 'subject', value: Array.from(subject || tr('About an item')).slice(0, SUBJECT_MAX).join('') }),
+    h('input', { type: 'hidden', name: 'subject', value: Array.from(subject || 'About an item').slice(0, SUBJECT_MAX).join('') }),
     h(Field, {
       id: 'kb-message',
       label: tr('Message'),
