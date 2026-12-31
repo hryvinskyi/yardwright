@@ -62,6 +62,7 @@
         "commands": {
           "description": "The command line for a shell, started in the folder `root`. Several when the project does not decide between them: a person does then. Each has 900 bytes at most, those of `root` counted with it.",
           "items": {
+            "pattern": "\\S",
             "type": "string"
           },
           "minItems": 1,

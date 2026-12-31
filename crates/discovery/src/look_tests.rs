@@ -192,10 +192,33 @@ fn a_tool_is_proposed_where_the_package_installs_it_and_no_proposed_script_runs_
         ids.collect::<Vec<_>>()
     };
     let (ready, tool) = ("prepare:.:composer", "check:.:composer:phpunit");
-    let installed = r#"{ "require-dev": { "phpunit/phpunit": "^12.0" }, "scripts": {
-        "coverage": "phpunit --coverage-text" } }"#;
-    assert_eq!(proposed(installed), [ready, tool]);
     for (manifest, others) in [
+        // No script that a person is advised to take runs the tool.
+        (
+            r#"{ "require-dev": { "phpunit/phpunit": "^12.0" }, "scripts": {
+                "coverage": "phpunit --coverage-text" } }"#,
+            vec![ready, tool],
+        ),
+        (
+            r#"{ "require-dev": { "phpunit/phpunit": "^12.0" }, "scripts": {
+                "test:coverage": "phpunit --coverage-text" } }"#,
+            vec![ready, tool, "check:.:composer:test:coverage"],
+        ),
+        (
+            r#"{ "require-dev": { "phpunit/phpunit": "^12.0" }, "scripts": {
+                "test": "phpunit --list-tests" } }"#,
+            vec![ready, tool, "check:.:composer:test"],
+        ),
+        (
+            r#"{ "require-dev": { "phpunit/phpunit": "^12.0" }, "scripts": {
+                "test": ["@composer validate", "@test:unit"], "test:unit": "phpunit" } }"#,
+            vec![ready, "check:.:composer:test", "check:.:composer:test:unit"],
+        ),
+        (
+            r#"{ "require-dev": { "phpunit/phpunit": "^12.0" }, "scripts": {
+                "test": "@composer run test:unit", "test:unit": "phpunit" } }"#,
+            vec![ready, "check:.:composer:test", "check:.:composer:test:unit"],
+        ),
         (
             r#"{ "require-dev": { "phpunit/phpunit": "^12.0" }, "scripts": { "test": "phpunit" } }"#,
             vec![ready, "check:.:composer:test"],
@@ -207,6 +230,14 @@ fn a_tool_is_proposed_where_the_package_installs_it_and_no_proposed_script_runs_
         (
             r#"{ "require-dev": { "phpunit/phpunit": "^12.0" }, "config": { "bin-dir": "bin" } }"#,
             vec![ready],
+        ),
+        (
+            r#"{ "require-dev": { "phpunit/phpunit": "^12.0" }, "config": { "vendor-dir": "lib" } }"#,
+            vec![ready],
+        ),
+        (
+            r#"{ "require-dev": { "phpunit/phpunit": "^12.0" }, "config": { "bin-dir": "vendor/bin/" } }"#,
+            vec![ready, tool],
         ),
     ] {
         assert_eq!(proposed(manifest), others, "{manifest}");
@@ -230,6 +261,8 @@ fn a_command_that_judges_nothing_is_no_check_though_its_program_judges() {
         "composer audit --help",
         "composer test -- --list-tests",
         "vendor/bin/phpunit --version",
+        "vendor/bin/phpunit --atleast-version 12",
+        "vendor/bin/phpunit --warm-coverage-cache",
         "vendor/bin/phpstan clear-result-cache",
         "vendor/bin/phpstan analyse --generate-baseline",
         "vendor/bin/phpstan analyse -b",
@@ -251,8 +284,11 @@ fn a_command_that_judges_nothing_is_no_check_though_its_program_judges() {
     let judging = [
         "cargo test --release",
         "vendor/bin/phpstan analyse --no-progress",
+        "vendor/bin/phpstan --memory-limit=1G",
         "vendor/bin/deptrac --no-cache",
         "npm run lint -- --watch=false",
+        "npm run lint -- --watch false",
+        "npm run lint -- --fix-dry-run",
         "npm run lint -w web",
     ];
     let found = Sample::of(&files).run_by_ci(&judging).found();
@@ -416,6 +452,7 @@ fn only_what_installs_the_packages_of_a_folder_makes_that_folder_ready() {
     for (command, id) in [
         ("npm ci --no-audit", Some("prepare:.:npm")),
         ("npm ci --prefix web", Some("prepare:web:npm")),
+        ("npm ci --loglevel error", Some("prepare:.:npm")),
         ("npm install -g", None),
         ("npm install --save-dev example", None),
         (
@@ -445,6 +482,20 @@ fn a_script_is_proposed_by_the_words_of_its_name() {
         "* check:.:npm:type-check = npm run type-check",
     ];
     assert_eq!(proposals(&found), expected);
+}
+
+#[test]
+fn a_script_that_changes_the_work_or_never_ends_is_no_first_answer() {
+    let manifest = r#"{ "scripts": {
+        "lint": "eslint . --fix", "test": "jest --watch", "unit": "docker run -u 1000 widgets jest"
+    } }"#;
+    let found = Sample::of(&[("package.json", manifest)]).run_by_ci(&["npm run lint"]);
+    let expected = [
+        "check:.:npm:lint = npm run lint",
+        "check:.:npm:test = npm run test",
+        "* check:.:npm:unit = npm run unit",
+    ];
+    assert_eq!(proposals(&found.found()), expected);
 }
 
 #[test]

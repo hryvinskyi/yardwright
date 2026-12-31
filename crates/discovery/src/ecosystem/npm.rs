@@ -21,6 +21,19 @@ const PROGRAMS: [(&str, &[&str]); 4] = [
     ("bun", &["bun.lock", "bun.lockb"]),
 ];
 
+/// Options with a word after them that change how packages are installed, and not which.
+const WITH_VALUE: [&str; 9] = [
+    "--cache",
+    "--cache-folder",
+    "--loglevel",
+    "--mutex",
+    "--network-concurrency",
+    "--network-timeout",
+    "--registry",
+    "--reporter",
+    "--store-dir",
+];
+
 /// What `npm init` writes in the place of a test.
 const NO_TEST: &str = "no test specified";
 
@@ -93,9 +106,12 @@ impl Ecosystem for Npm {
             [] if *program == "yarn" => Some(Meant::Ready { folder }),
             ["ci" | "install" | "i", rest @ ..] => {
                 // It installs something else when it is told what, or for the whole machine.
-                let is_for_all = |word: &&str| matches!(*word, "-g" | "--global");
-                let is_more = |word: &&str| !word.starts_with('-') || is_for_all(word);
-                (!rest.iter().any(is_more)).then_some(Meant::Ready { folder })
+                let is_value = |at: usize| at > 0 && WITH_VALUE.contains(&rest[at - 1]);
+                let is_more = |(at, word): (usize, &&str)| {
+                    matches!(*word, "-g" | "--global") || !word.starts_with('-') && !is_value(at)
+                };
+                let mut rest = rest.iter().enumerate();
+                (!rest.any(is_more)).then_some(Meant::Ready { folder })
             }
             ["run" | "run-script", name, rest @ ..] => script(name, rest),
             // The program has tests of its own, which are no script.
