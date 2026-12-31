@@ -89,7 +89,7 @@ pub use tools_file::{ToolsFile, ToolsUnread};
 pub use trees::{
     Assembled, Assembly, Bases, BranchPlace, Closed, Conflicts, CopyError, GoneBack, Known, Leaves,
     LetGo, NotBeside, NotCopied, Obstacle, OnlyHere, Remotes, Saved, Standing, StartBranch,
-    TreeError, TreeStart, Trees, Unfit, branch_at, named_files, remakes_merges,
+    TreeError, TreeStart, Trees, Unfit, branch_at, git_version, named_files, remakes_merges,
 };
 pub use verification::{
     LabelFacts, VerificationError, run_label_verifier, trusted_verifier, verify_label_proof,

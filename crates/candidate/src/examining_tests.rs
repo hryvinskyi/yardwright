@@ -523,6 +523,15 @@ fn a_program_that_is_missing_is_the_machines_fault_unless_a_change_took_it_away(
 }
 
 #[test]
+fn a_program_that_was_missing_is_looked_for_again_once_a_person_could_install_it() {
+    let mut without = Played::new(|_, _| all_but("tests", StepEnd::NotStarted));
+    examined(&many(2), &mut without);
+    let mut with = Played::new(|_, _| passes());
+    let all = examine(&many(2), &mut with, without.kept, 100).unwrap();
+    assert_eq!(all.verdict, Verdict::Passed);
+}
+
+#[test]
 fn nothing_is_known_of_a_candidate_when_a_trial_that_all_rests_on_has_no_answer() {
     // The first, the second and the base.
     for silent_at in 0..3 {

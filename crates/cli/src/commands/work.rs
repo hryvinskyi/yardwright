@@ -31,6 +31,7 @@ use crate::failure::{Failure, sentence};
 use crate::output::{
     base_moved_text, claim_text, escalation_line, item_label, item_line, overlap_line,
 };
+use crate::shell_words::quoted;
 
 /// Shows the live and stale claims and the areas they hold.
 ///
@@ -321,20 +322,6 @@ fn retry_command(args: &NewArgs, ids: &[String]) -> String {
         words.push(id.clone());
     }
     words.join(" ")
-}
-
-/// `text` as one word of a POSIX shell: in single quotes unless it holds only characters no shell
-/// reads specially.
-fn quoted(text: &str) -> String {
-    let plain = !text.is_empty()
-        && text
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || "-_./:#@".contains(c));
-    if plain && !text.starts_with('#') {
-        text.to_owned()
-    } else {
-        format!("'{}'", text.replace('\'', "'\\''"))
-    }
 }
 
 /// Finds items by their words and, when the server has a model, by their meaning.

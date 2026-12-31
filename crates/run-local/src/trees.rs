@@ -59,7 +59,7 @@ pub use let_go::{LetGo, OnlyHere};
 pub use names::named_files;
 pub use obstacles::Obstacle;
 pub use opened::Closed;
-pub use remade_merges::remakes_merges;
+pub use remade_merges::{git_version, remakes_merges};
 pub use remotes::{Bases, BranchPlace, NotBeside, Remotes};
 pub use started::{StartBranch, TreeStart};
 pub use taken_along::Leaves;

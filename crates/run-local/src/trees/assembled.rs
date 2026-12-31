@@ -176,6 +176,23 @@ impl Trees {
         git(tree, ["clean", "--quiet", "--force", "-d"]).map(drop)
     }
 
+    /// Clears away `tree`, where whoever opened it ended before that. One that git does not know is not
+    /// touched.
+    ///
+    /// # Errors
+    /// [`TreeError`] when git cannot.
+    pub fn clear_opened(&self, tree: &Path) -> Result<(), TreeError> {
+        let place = |tree: &Path| Some(tree.parent()?.canonicalize().ok()?.join(tree.file_name()?));
+        let Some(wanted) = place(tree) else {
+            return Ok(());
+        };
+        let known = self.worktrees()?;
+        if known.iter().any(|one| place(one).as_ref() == Some(&wanted)) {
+            self.discard(tree)?;
+        }
+        Ok(())
+    }
+
     /// Keeps `commit` by the ref `name`, so that git does not clear it away.
     ///
     /// # Errors

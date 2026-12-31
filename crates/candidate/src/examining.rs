@@ -1,6 +1,6 @@
 //! Whether a candidate holds, and what breaks it when it does not.
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::attempts::{Attempts, Halt};
 use crate::change::ChangeName;
@@ -9,7 +9,7 @@ use crate::narrowing::{Narrowed, Narrowing};
 use crate::trial::{Failure, Judged, Outcome, Purpose, StepEnd, Trial, Trials};
 
 /// What is known of a candidate once it was examined.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Examined {
     /// Whether it holds.
     pub verdict: Verdict,
@@ -18,8 +18,8 @@ pub struct Examined {
 }
 
 /// Whether a candidate holds.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(tag = "verdict", rename_all = "snake_case")]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Verdict {
     /// All its changes join, and no command has anything against the result.
     Passed,
@@ -52,7 +52,7 @@ pub enum Verdict {
 }
 
 /// Changes that show a failure together.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Found {
     /// The changes, in the order in which they are joined.
     pub changes: Vec<ChangeName>,
@@ -74,7 +74,7 @@ impl Found {
 }
 
 /// Changes without which the failure may still be there.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Removal {
     /// The changes to leave out: one, with all that need it.
     pub without: Vec<ChangeName>,
@@ -83,7 +83,7 @@ pub struct Removal {
 }
 
 /// Why no more was tried.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Stopped {
     /// As many trials were made as may be.

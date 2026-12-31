@@ -1,7 +1,10 @@
 //! `yw candidate`: what a person and a program learn of changes that are to go out together.
 
+use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::{Child, Command, Output, Stdio};
+use std::thread;
+use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -41,6 +44,41 @@ impl Bench {
             .args(args);
         yw
     }
+}
+
+/// Has the candidate `test` be checked by the command `tests` alone.
+fn check_by(checkout: &Path, tests: &str) {
+    let file = format!(
+        "[[candidates]]\nname = \"test\"\nbase = \"main\"\nrecipient = \"staging\"\n\
+         [candidates.changes]\ncommand = \"cat .git/changes.json\"\n\
+         [[candidates.checks]]\nname = \"tests\"\ncommand = '''{tests}'''\n"
+    );
+    write(checkout, ".git/yw/release.toml", &file);
+}
+
+/// Fails where the changes `totals` and `taxes` are both there.
+const NOT_BOTH: &str =
+    "if test -e totals.txt && test -e taxes.txt; then echo totals differ; exit 1; fi";
+
+/// Three changes that know nothing of each other, all listed: `rates`, `totals` and `taxes`.
+fn three_changes(checkout: &Path) {
+    let listed = ["rates", "totals", "taxes"].map(|name| {
+        let revision = change(checkout, name, "main");
+        json!({"id": name, "revision": revision})
+    });
+    list(checkout, &json!(listed));
+}
+
+/// Whether `path` was there before a minute was over.
+fn appears(path: &Path) -> bool {
+    let from = Instant::now();
+    while from.elapsed() < Duration::from_secs(60) {
+        if path.exists() {
+            return true;
+        }
+        thread::sleep(Duration::from_millis(20));
+    }
+    false
 }
 
 fn write_scenario(checkout: &Path) {
@@ -110,7 +148,7 @@ fn a_person_sees_what_would_go_out_in_which_order_and_nothing_is_done_yet() {
          Left out: #14\n\
          Made ready by: install\nChecked by: lint, tests\nAt most: 25 trials in 90 minutes\n\
          No change names its work item, so what blocks them there is not known.\n\
-         Nothing was joined or checked.\n"
+         Nothing was joined or checked: yw candidate check does that.\n"
     );
     assert_eq!(text(&shown.stdout), expected);
     let one = |name: &str, revision: &str, title: &str, needs: Value| json!({"name": name, "revision": revision, "title": title, "item": null, "needs": needs});
@@ -184,7 +222,7 @@ fn a_person_can_name_the_changes_and_is_told_what_is_not_said_anywhere() {
     refused(&["live"], "It has: test, by hand.");
     list(dir, &json!([{"id": "#12", "revision": "main"}]));
     refused(&["test"], "a revision is the full name of a commit");
-    std::fs::remove_file(dir.join(".git/yw/release.toml")).unwrap();
+    fs::remove_file(dir.join(".git/yw/release.toml")).unwrap();
     refused(
         &["test"],
         ".git/yw/release.toml. It says what changes are joined to",
@@ -263,4 +301,178 @@ fn a_server_that_cannot_say_what_blocks_the_items_stops_it() {
     let mut show = bench.command(&["candidate", "show", "test"]);
     let away = show.env("YW_TOKEN", "yw_made-up").output().unwrap();
     assert_eq!(status(&away), 3);
+}
+
+#[test]
+fn a_check_names_the_changes_that_fail_only_together_and_how_to_see_it_and_go_on() {
+    let bench = Bench::new();
+    let dir = &bench.checkout;
+    check_by(dir, NOT_BOTH);
+    three_changes(dir);
+    let branches = git(dir, &["for-each-ref", "refs/heads"]);
+    let checked = bench.yw(&["candidate", "check", "test", "--json"]);
+    assert_eq!(status(&checked), 1, "{}", text(&checked.stderr));
+    let report = answer(&checked);
+    assert_eq!(report["verdict"]["kind"], "broken");
+    assert_eq!(
+        report["verdict"]["found"]["changes"],
+        json!(["totals", "taxes"])
+    );
+    assert_eq!(report["is_minimal"], true);
+    let trials = report["trials"].as_array().unwrap();
+    for alone in ["totals", "taxes"] {
+        let mut tried = trials.iter();
+        let trial = tried
+            .find(|trial| trial["changes"] == json!([alone]))
+            .unwrap();
+        assert_eq!(trial["outcome"]["steps"][0]["end"]["kind"], "passed");
+    }
+    let outputs = Path::new(report["outputs"].as_str().unwrap());
+    let output = trials[0]["outcome"]["steps"][0]["output"].as_str().unwrap();
+    assert_eq!(
+        fs::read_to_string(outputs.join(output)).unwrap(),
+        "totals differ\n"
+    );
+
+    assert_eq!(git(dir, &["for-each-ref", "refs/heads"]), branches);
+    assert_eq!(git(dir, &["status", "--porcelain"]), "");
+    assert_eq!(git(dir, &["worktree", "list"]).lines().count(), 1);
+    let id = report["candidate"]["id"].as_str().unwrap();
+    let held = format!("refs/yw/candidates/{id}/minimal");
+    let files = git(dir, &["ls-tree", "--name-only", &held]);
+    assert!(
+        files.contains("totals.txt") && files.contains("taxes.txt"),
+        "{files}"
+    );
+    assert!(!files.contains("rates.txt"), "{files}");
+
+    let short: String = id.chars().take(8).collect();
+    let again = bench.yw(&["candidate", "report", &short, "--json"]);
+    assert_eq!(answer(&again), report);
+    let told = text(&bench.yw(&["candidate", "report", &short]).stdout);
+    assert!(
+        told.contains("totals, taxes make 'tests' fail together. None of them can be left out")
+    );
+    assert!(told.contains("   | totals differ\n"), "{told}");
+
+    let by_hand = report["reproduce"].as_array().unwrap().iter();
+    let by_hand: Vec<&str> = by_hand.map(|line| line.as_str().unwrap()).collect();
+    let mut shell = Command::new("sh");
+    let seen = shell.current_dir(dir).args(["-c", &by_hand.join(" && ")]);
+    let seen = seen.output().unwrap();
+    assert_eq!(status(&seen), 1, "{}", text(&seen.stderr));
+    assert!(text(&seen.stdout).ends_with("totals differ\n"));
+
+    let without = "yw candidate check test --without taxes";
+    assert_eq!(report["next"]["without"][1], without);
+    let rest: Vec<&str> = without.split(' ').skip(1).collect();
+    assert_eq!(status(&bench.yw(&rest)), 0);
+    let listed = answer(&bench.yw(&["candidate", "list", "--json"]));
+    let kinds = listed["candidates"].as_array().unwrap().iter();
+    let kinds: Vec<&Value> = kinds.map(|one| &one["verdict"]["kind"]).collect();
+    assert_eq!(kinds, ["broken", "passed"]);
+}
+
+#[test]
+fn a_check_that_was_broken_off_leaves_no_tree_and_goes_on_where_it_was() {
+    let bench = Bench::new();
+    let dir = &bench.checkout;
+    let place = bench.place.path();
+    let hold = |run: u32| place.join(format!("hold-{run}"));
+    let begun = |run: u32| place.join(format!("begun-{run}"));
+    let at = place.display();
+    check_by(
+        dir,
+        &format!(
+            "echo run >> {at}/ran; run=$(($(wc -l < {at}/ran)))\n\
+             while test -e {at}/hold-$run; do touch {at}/begun-$run; sleep 0.05; done\n{NOT_BOTH}"
+        ),
+    );
+    three_changes(dir);
+    let branches = git(dir, &["for-each-ref", "refs/heads"]);
+    let trees = || git(dir, &["worktree", "list"]).lines().count();
+    let start = |args: &[&str]| -> Child {
+        let mut check = bench.command(&[&["candidate", "check", "test"], args].concat());
+        let quiet = check.stdout(Stdio::null()).stderr(Stdio::null());
+        quiet.spawn().unwrap()
+    };
+    fs::write(hold(2), "").unwrap();
+    fs::write(hold(3), "").unwrap();
+
+    let mut killed = start(&[]);
+    assert!(appears(&begun(2)));
+    let other = bench.yw(&["candidate", "check", "test"]);
+    assert_eq!(status(&other), 1);
+    assert!(text(&other.stderr).contains("is being checked"));
+    killed.kill().unwrap();
+    killed.wait().unwrap();
+    fs::remove_file(hold(2)).unwrap();
+    assert_eq!(trees(), 2);
+
+    let mut stopped = start(&["--continue"]);
+    assert!(appears(&begun(3)));
+    let ask = ["-TERM", &stopped.id().to_string()].map(str::to_owned);
+    assert!(Command::new("kill").args(ask).status().unwrap().success());
+    assert_eq!(stopped.wait().unwrap().code(), Some(3));
+    fs::remove_file(hold(3)).unwrap();
+    assert_eq!(trees(), 1);
+
+    let ended = bench.yw(&["candidate", "check", "test", "--continue", "--json"]);
+    assert_eq!(status(&ended), 1);
+    let report = answer(&ended);
+    assert_eq!(report["is_minimal"], true);
+    let runs = fs::read_to_string(place.join("ran"))
+        .unwrap()
+        .lines()
+        .count();
+    assert_eq!(runs, report["trials"].as_array().unwrap().len() + 2);
+    assert_eq!(trees(), 1);
+    assert_eq!(git(dir, &["for-each-ref", "refs/heads"]), branches);
+    assert_eq!(git(dir, &["status", "--porcelain"]), "");
+}
+
+#[test]
+fn a_check_that_tells_nothing_of_the_changes_says_so() {
+    let bench = Bench::new();
+    let dir = &bench.checkout;
+    three_changes(dir);
+    let once = bench.place.path().join("once").display().to_string();
+    let unsteady = format!("test -e {once} || {{ touch {once}; exit 1; }}");
+    for (tests, exit, kind) in [
+        ("exit 1", 1, "base_fails"),
+        ("no-such-program", 3, "no_answer"),
+        (unsteady.as_str(), 1, "unsteady"),
+    ] {
+        check_by(dir, tests);
+        let checked = bench.yw(&["candidate", "check", "test", "--json"]);
+        assert_eq!(status(&checked), exit, "{tests}");
+        assert_eq!(answer(&checked)["verdict"]["kind"], kind);
+    }
+}
+
+#[test]
+fn what_a_newer_yw_wrote_of_a_candidate_is_left_as_it_is() {
+    let bench = Bench::new();
+    let dir = &bench.checkout;
+    check_by(dir, "true");
+    three_changes(dir);
+    let check = ["candidate", "check", "test", "--json"];
+    let id = answer(&bench.yw(&check))["candidate"]["id"].clone();
+    let id = id.as_str().unwrap();
+    let kept = bench.place.path().join("state/candidates");
+    let repository = fs::read_dir(kept).unwrap().next().unwrap().unwrap();
+    let record = repository.path().join(id).join("candidate.json");
+    let newer = r#"{"version": 2, "tree": {}}"#;
+    fs::write(&record, newer).unwrap();
+    for args in [&check[..3], &["candidate", "report", id]] {
+        let refused = bench.yw(args);
+        assert_eq!(status(&refused), 2, "{args:?}");
+        assert!(text(&refused.stderr).contains("checked by a newer yw"));
+    }
+    let listed = answer(&bench.yw(&["candidate", "list", "--json"]));
+    assert_eq!(
+        listed["candidates"][0]["unread"],
+        "it was checked by a newer yw"
+    );
+    assert_eq!(fs::read_to_string(&record).unwrap(), newer);
 }

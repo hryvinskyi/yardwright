@@ -95,7 +95,7 @@ pub struct Bounds {
     pub stop: Arc<AtomicBool>,
 }
 
-/// Makes the trials of a candidate.
+/// Makes the trials of a candidate. The tree of the last one stays, for [`Trees::clear_opened`].
 pub struct TreeTrials<'a> {
     trees: &'a Trees,
     assembly: Assembly<'a>,
@@ -151,14 +151,6 @@ impl<'a> TreeTrials<'a> {
     pub fn trying_again_after(mut self, waits: Vec<Duration>) -> Self {
         self.waits = waits;
         self
-    }
-
-    /// Removes the tree with all that is in it.
-    ///
-    /// # Errors
-    /// [`TreeError`] when git cannot.
-    pub fn close(mut self) -> Result<(), TreeError> {
-        self.remove_tree()
     }
 
     fn remove_tree(&mut self) -> Result<(), TreeError> {

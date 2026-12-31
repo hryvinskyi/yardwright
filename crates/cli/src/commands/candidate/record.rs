@@ -1,0 +1,94 @@
+//! What is written down of a candidate that is checked.
+
+use std::path::PathBuf;
+
+use serde::{Deserialize, Serialize};
+use time::OffsetDateTime;
+
+use yw_candidate::{ChangeName, Outcome, Revision, Step, Trial, Verdict};
+
+use super::shown::ShownCandidate;
+
+/// The shape in which this yw writes a record.
+pub(super) const VERSION: u32 = 1;
+
+/// The check of a candidate: what was tried on which machine, and what came of it.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(super) struct Record {
+    /// The shape that it is written in.
+    pub(super) version: u32,
+    /// What was checked.
+    pub(super) candidate: ShownCandidate,
+    /// The changes that the person named in place of the project's list.
+    pub(super) named: Vec<ChangeName>,
+    /// The commands that make a tree ready.
+    pub(super) prepare: Vec<Step>,
+    /// The commands that judge it.
+    pub(super) checks: Vec<Step>,
+    /// Where it was checked.
+    pub(super) machine: Machine,
+    /// The directory, among those of this candidate, of what the commands printed.
+    pub(super) outputs: String,
+    /// Where the tree of the trials is, from before it is made until it is gone.
+    pub(super) tree: Option<PathBuf>,
+    /// When the first trial began.
+    #[serde(with = "time::serde::rfc3339")]
+    pub(super) began_at: OffsetDateTime,
+    /// When the last trial ended.
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub(super) tried_at: Option<OffsetDateTime>,
+    /// The trials that ended.
+    pub(super) trials: Vec<Trial>,
+    /// Whether it holds; none until that is known.
+    pub(super) verdict: Option<Verdict>,
+}
+
+/// What a result may depend on that is no part of a candidate.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(super) struct Machine {
+    /// What it is called.
+    pub(super) name: String,
+    /// Its system and the kind of its processor.
+    pub(super) system: String,
+    /// What its Git says of its version.
+    pub(super) git: String,
+}
+
+impl Record {
+    /// Adds `trial`, in place of one with its number.
+    pub(super) fn add(&mut self, trial: Trial, at: OffsetDateTime) {
+        self.trials.retain(|other| other.number != trial.number);
+        self.trials.push(trial);
+        self.tried_at = Some(at);
+    }
+
+    /// The last trial of just `changes`.
+    pub(super) fn last_of<'a>(
+        &'a self,
+        changes: impl Iterator<Item = &'a ChangeName> + Clone,
+    ) -> Option<&'a Trial> {
+        let mut trials = self.trials.iter().rev();
+        trials.find(|trial| trial.changes.iter().eq(changes.clone()))
+    }
+
+    /// The commit that all the changes make together, once they were joined.
+    pub(super) fn whole(&self) -> Option<&Revision> {
+        let changes = self.candidate.changes.iter().map(|change| &change.name);
+        commit_of(self.last_of(changes)?)
+    }
+
+    /// The commit of the changes that were found to break it.
+    pub(super) fn minimal(&self) -> Option<&Revision> {
+        let Some(Verdict::Broken { found, .. }) = &self.verdict else {
+            return None;
+        };
+        commit_of(self.last_of(found.changes.iter())?)
+    }
+}
+
+fn commit_of(trial: &Trial) -> Option<&Revision> {
+    match &trial.outcome {
+        Outcome::Ran { commit, .. } | Outcome::Joined { commit } => Some(commit),
+        Outcome::Conflict { .. } | Outcome::NoAnswer { .. } => None,
+    }
+}

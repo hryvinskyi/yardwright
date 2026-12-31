@@ -2,11 +2,25 @@
 //! that order live in `yw-candidate`, and the work with git and the project's commands in `yw-run-local`.
 
 #[cfg(unix)]
+mod checking;
+#[cfg(unix)]
 mod composing;
+#[cfg(unix)]
+mod following;
 #[cfg(unix)]
 mod items;
 #[cfg(unix)]
+mod journal;
+#[cfg(unix)]
+mod listing;
+#[cfg(unix)]
+mod record;
+#[cfg(unix)]
+mod report;
+#[cfg(unix)]
 mod shown;
+#[cfg(unix)]
+mod words;
 
 use crate::cli::CandidateCommand;
 use crate::context::Context;
@@ -22,10 +36,31 @@ pub async fn run(command: CandidateCommand, ctx: &Context) -> Result<(), Failure
         CandidateCommand::Show(args) => {
             let composed = composing::compose(args, ctx).await?;
             let shown = shown::ShownCandidate::of(&composed);
-            ctx.printer.show(&shown, || shown.text());
+            ctx.printer.show(&shown, || {
+                let to_check = "Nothing was joined or checked: yw candidate check does that.";
+                format!("{}\n{to_check}", shown.text())
+            });
+            Ok(())
+        }
+        CandidateCommand::Check(args) => checking::check(args, ctx).await,
+        CandidateCommand::List => {
+            let checked = listing::Checked::of(&journals(ctx)?);
+            ctx.printer.show(&checked, || checked.text());
+            Ok(())
+        }
+        CandidateCommand::Report(args) => {
+            let (journal, record) = journals(ctx)?.beginning_with(&args.id)?;
+            let report = report::Report::of(&record, &journal);
+            ctx.printer.show(&report, || report.text());
             Ok(())
         }
     }
+}
+
+/// What is kept of the candidates of the repository that the command was given in.
+#[cfg(unix)]
+fn journals(ctx: &Context) -> Result<journal::Journals, Failure> {
+    journal::Journals::of(&composing::checkout_around(ctx)?, ctx)
 }
 
 /// Runs `yw candidate`.

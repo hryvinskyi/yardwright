@@ -111,7 +111,7 @@ impl Trial {
 
 /// How a trial ended.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "outcome", rename_all = "snake_case")]
+#[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Outcome {
     /// The commands ran on what the changes made together: those that prepare up to the first that
     /// failed, and every check once none of them did.
@@ -155,7 +155,7 @@ pub struct StepRan {
 
 /// How a command ended.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "end", rename_all = "snake_case")]
+#[serde(tag = "kind", rename_all = "snake_case")]
 pub enum StepEnd {
     /// It had nothing against the changes.
     Passed,
@@ -169,8 +169,8 @@ pub enum StepEnd {
 }
 
 /// The failure whose cause is looked for.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(tag = "failure", rename_all = "snake_case")]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Failure {
     /// A command fails.
     Step {

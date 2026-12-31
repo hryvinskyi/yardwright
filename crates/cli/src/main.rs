@@ -39,6 +39,7 @@ mod mcp;
 mod old_names;
 mod output;
 mod release;
+mod shell_words;
 
 use std::collections::HashMap;
 use std::ffi::OsString;

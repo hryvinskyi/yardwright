@@ -24,7 +24,7 @@ pub use admin::{
     AdminCommand, AdminSlotCommand, AdminThreadCommand, InviteAction, InviteArgs, MemberCommand,
     ProjectCommand, ProjectNewArgs, ProjectSetArgs, SettingsCommand, TokenCommand,
 };
-pub use candidate::{CandidateCommand, ComposeArgs};
+pub use candidate::{CandidateCommand, CheckCandidateArgs, ComposeArgs};
 pub use changes::{
     DoneArgs, EditArgs, HoldArgs, LabelArgs, LiftArgs, LinkArgs, MoveArgs, OrNone, QaArgs,
     ReasonArgs, StageArgs, UnlinkArgs,
@@ -243,8 +243,8 @@ pub enum Command {
     /// .git/yw/run.toml judge it, another reviews it, and yw opens the pull request. `yw run
     /// status`, `resume` and `log` follow runs on this machine.
     Run(Box<RunArgs>),
-    /// Put together changes that are to go out at once, as .git/yw/release.toml says, and see what
-    /// keeps them from being joined.
+    /// Put together changes that are to go out at once, as .git/yw/release.toml says, check what they
+    /// make, and learn which of them break it.
     #[command(subcommand)]
     Candidate(CandidateCommand),
     /// Send a heartbeat and refresh what this machine remembers about the project, as far as

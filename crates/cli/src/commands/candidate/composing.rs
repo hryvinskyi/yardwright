@@ -63,8 +63,7 @@ pub(super) struct ComposedChange {
 /// # Errors
 /// A [`Failure`] naming all that keeps the changes from being joined, or what could not be asked.
 pub(super) async fn compose(args: ComposeArgs, ctx: &Context) -> Result<Composed, Failure> {
-    let dirs = GitDirs::around(&ctx.cwd)
-        .ok_or_else(|| Failure::config("no_checkout", "No git checkout was found."))?;
+    let dirs = checkout_around(ctx)?;
     let (stop, _heard) = signals();
     let composed = compose_until(&stop, args, &dirs, ctx).await;
     if stop.load(Ordering::SeqCst) {
@@ -73,8 +72,14 @@ pub(super) async fn compose(args: ComposeArgs, ctx: &Context) -> Result<Composed
     composed
 }
 
+/// The checkout that the command was given in.
+pub(super) fn checkout_around(ctx: &Context) -> Result<GitDirs, Failure> {
+    GitDirs::around(&ctx.cwd)
+        .ok_or_else(|| Failure::config("no_checkout", "No git checkout was found."))
+}
+
 /// As [`compose`], in the checkout of `dirs`. What it waits for is ended by `stop`.
-async fn compose_until(
+pub(super) async fn compose_until(
     stop: &Arc<AtomicBool>,
     args: ComposeArgs,
     dirs: &GitDirs,
@@ -228,17 +233,14 @@ fn not_placed(error: &PlacingError) -> Failure {
     }
 }
 
-fn git_failed(error: &TreeError) -> Failure {
+pub(super) fn git_failed(error: &TreeError) -> Failure {
     if matches!(error, TreeError::RemoteOutOfTime) {
         return Failure::unreachable(
             "remote_out_of_time",
             "The remote did not give the commits in time.",
         );
     }
-    Failure::config(
-        "git_failed",
-        format!("Git could not say where the changes stand: {error}."),
-    )
+    Failure::config("git_failed", format!("Git could not do its part: {error}."))
 }
 
 /// `what` with a line for each of the reasons.

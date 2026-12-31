@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use yw_candidate::{ChangeName, Need, Needed};
 use yw_client::ClientError;
@@ -17,7 +17,7 @@ use crate::context::{Connection, Context};
 use crate::failure::Failure;
 
 /// How much is known of what the items wait for.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub(super) enum BlockersRead {
     /// No change names its item, so nobody was asked.

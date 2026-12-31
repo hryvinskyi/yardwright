@@ -135,8 +135,16 @@ fn merge_tree(mut git: Command, options: &[&str], own: &CommitSha, brought: &Com
 /// # Errors
 /// Git could not be started.
 pub fn remakes_merges() -> io::Result<bool> {
+    git_version().map(|said| is_able(&said))
+}
+
+/// What the Git of this machine says of its version.
+///
+/// # Errors
+/// Git could not be started.
+pub fn git_version() -> io::Result<String> {
     let said = Command::new("git").arg("--version").output()?.stdout;
-    Ok(is_able(&String::from_utf8_lossy(&said)))
+    Ok(String::from_utf8_lossy(&said).trim().to_owned())
 }
 
 /// Whether the Git that `said` this of its version is one of those.

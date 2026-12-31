@@ -95,8 +95,9 @@ impl Lab {
             .cloned()
             .collect();
         let mut heard = Heard::default();
+        let tree = self.bench.dir.path().join("runs/candidate");
         let bounds = Bounds {
-            tree: self.bench.dir.path().join("runs/candidate"),
+            tree: tree.clone(),
             records: self.bench.dir.path().join("records"),
             deadline: Instant::now() + self.time,
             stop: Arc::clone(&self.stop),
@@ -117,7 +118,7 @@ impl Lab {
             })
         });
         let shown = shown.collect();
-        trials.close().unwrap();
+        self.bench.trees.clear_opened(&tree).unwrap();
         let left = git(&self.bench.checkout, &["worktree", "list", "--porcelain"]);
         assert_eq!(left.matches("worktree ").count(), 1, "{left}");
         (shown, heard.0)

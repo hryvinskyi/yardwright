@@ -1,8 +1,10 @@
 //! The trials of one candidate: those that are known, and how many more there may be.
 
+use std::collections::BTreeSet;
+
 use crate::composition::{Candidate, Joined, Places};
 use crate::examining::Stopped;
-use crate::trial::{Ahead, Attempt, Outcome, Purpose, Tree, Trial, Trials};
+use crate::trial::{Ahead, Attempt, Outcome, Purpose, StepEnd, Tree, Trial, Trials};
 
 /// How many trials in a row may stay without an answer. More of them would tell of the machine and not
 /// of the changes.
@@ -22,6 +24,28 @@ impl<E> From<E> for Halt<E> {
     }
 }
 
+/// Those of `known` that tell something of the changes. One that had no answer does not, nor does one that
+/// lacked a program which the base lacked too: by now the machine may have it.
+fn telling(known: Vec<Trial>) -> Vec<Trial> {
+    let lacking = |trial: &Trial| -> BTreeSet<String> {
+        match &trial.outcome {
+            Outcome::Ran { steps, .. } => {
+                let lacking = steps.iter().filter(|step| step.end == StepEnd::NotStarted);
+                lacking.map(|step| step.step.clone()).collect()
+            }
+            Outcome::Joined { .. } | Outcome::Conflict { .. } | Outcome::NoAnswer { .. } => {
+                BTreeSet::new()
+            }
+        }
+    };
+    let on_base = known.iter().filter(|trial| trial.changes.is_empty());
+    let on_base: BTreeSet<String> = on_base.flat_map(lacking).collect();
+    let telling = known.into_iter().filter(|trial| {
+        !matches!(trial.outcome, Outcome::NoAnswer { .. }) && lacking(trial).is_disjoint(&on_base)
+    });
+    telling.collect()
+}
+
 /// Makes the trials of a candidate, each only once.
 pub(crate) struct Attempts<'a, T> {
     candidate: &'a Candidate,
@@ -33,22 +57,18 @@ pub(crate) struct Attempts<'a, T> {
 }
 
 impl<'a, T: Trials> Attempts<'a, T> {
-    /// Up to `left` more trials with commands beside those `known`, of which the ones without an answer
-    /// are forgotten.
+    /// Up to `left` more trials with commands beside those `known`, of which the ones that tell nothing of
+    /// the changes are forgotten.
     pub(crate) fn new(
         candidate: &'a Candidate,
         trials: &'a mut T,
         known: Vec<Trial>,
         left: u32,
     ) -> Self {
-        let ended = known
-            .into_iter()
-            .filter(|trial| !matches!(trial.outcome, Outcome::NoAnswer { .. }))
-            .collect();
         Self {
             candidate,
             trials,
-            ended,
+            ended: telling(known),
             left,
             silent: 0,
             is_first: true,

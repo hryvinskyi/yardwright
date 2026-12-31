@@ -3,9 +3,9 @@
 use std::fmt::Write as _;
 use std::time::Duration;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
-use yw_candidate::{ChangeName, Needed, Revision, Step};
+use yw_candidate::{CandidateId, ChangeName, Needed, Revision, Step};
 
 use super::composing::{Composed, ComposedChange};
 use super::items::BlockersRead;
@@ -14,61 +14,59 @@ use super::items::BlockersRead;
 const SHORT: usize = 12;
 
 /// What a candidate is made of.
-#[derive(Serialize)]
-pub(super) struct ShownCandidate<'a> {
-    name: &'a str,
-    id: &'a str,
-    #[serde(skip)]
-    short_id: &'a str,
-    recipient: &'a str,
-    base: ShownBase<'a>,
-    changes: Vec<ShownChange<'a>>,
-    in_base: Vec<ShownChange<'a>>,
-    left_out: Vec<&'a ChangeName>,
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(super) struct ShownCandidate {
+    pub(super) name: String,
+    pub(super) id: CandidateId,
+    pub(super) recipient: String,
+    pub(super) base: ShownBase,
+    /// In the order in which they are joined.
+    pub(super) changes: Vec<ShownChange>,
+    in_base: Vec<ShownChange>,
+    pub(super) left_out: Vec<ChangeName>,
     blockers_read: BlockersRead,
-    prepare: Vec<&'a str>,
-    checks: Vec<&'a str>,
+    prepare: Vec<String>,
+    checks: Vec<String>,
     most_trials: u32,
     most_seconds: u64,
 }
 
-#[derive(Serialize)]
-struct ShownBase<'a> {
-    name: &'a str,
-    revision: &'a Revision,
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(super) struct ShownBase {
+    name: String,
+    pub(super) revision: Revision,
 }
 
-#[derive(Serialize)]
-struct ShownChange<'a> {
-    name: &'a ChangeName,
-    revision: &'a Revision,
-    title: &'a str,
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(super) struct ShownChange {
+    pub(super) name: ChangeName,
+    pub(super) revision: Revision,
+    title: String,
     item: Option<String>,
-    needs: Vec<ShownNeed<'a>>,
+    needs: Vec<ShownNeed>,
 }
 
-#[derive(Serialize)]
-struct ShownNeed<'a> {
-    change: &'a ChangeName,
-    known_from: &'a str,
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct ShownNeed {
+    change: ChangeName,
+    known_from: String,
 }
 
-impl<'a> ShownCandidate<'a> {
-    pub(super) fn of(composed: &'a Composed) -> Self {
+impl ShownCandidate {
+    pub(super) fn of(composed: &Composed) -> Self {
         let scenario = &composed.scenario;
-        let names = |steps: &'a [Step]| steps.iter().map(|step| step.name.as_str()).collect();
+        let names = |steps: &[Step]| steps.iter().map(|step| step.name.clone()).collect();
         Self {
-            name: &scenario.name,
-            id: composed.id.as_str(),
-            short_id: composed.id.short(),
-            recipient: composed.candidate.recipient(),
+            name: scenario.name.clone(),
+            id: composed.id.clone(),
+            recipient: composed.candidate.recipient().to_owned(),
             base: ShownBase {
-                name: &composed.base.name,
-                revision: &composed.base.revision,
+                name: composed.base.name.clone(),
+                revision: composed.base.revision.clone(),
             },
             changes: composed.order.iter().map(ShownChange::of).collect(),
             in_base: composed.in_base.iter().map(ShownChange::of).collect(),
-            left_out: composed.left_out.iter().collect(),
+            left_out: composed.left_out.iter().cloned().collect(),
             blockers_read: composed.blockers,
             prepare: names(composed.candidate.scenario().prepare()),
             checks: names(composed.candidate.scenario().checks()),
@@ -77,15 +75,27 @@ impl<'a> ShownCandidate<'a> {
         }
     }
 
+    /// The change called `name` and those that cannot be joined without it.
+    pub(super) fn with_dependents(&self, name: &ChangeName) -> Vec<&ChangeName> {
+        let mut with: Vec<&ChangeName> = Vec::new();
+        for change in &self.changes {
+            let is_hit = |need: &ShownNeed| with.contains(&&need.change);
+            if change.name == *name || change.needs.iter().any(is_hit) {
+                with.push(&change.name);
+            }
+        }
+        with
+    }
+
     /// The candidate as lines for a person.
     pub(super) fn text(&self) -> String {
         let mut text = format!(
             "{} {} for {}, on {} at {}:",
             self.name,
-            self.short_id,
+            self.id.short(),
             self.recipient,
             self.base.name,
-            short(self.base.revision)
+            short(&self.base.revision)
         );
         for (place, change) in self.changes.iter().enumerate() {
             let _ = write!(text, "\n{}. {}", place + 1, change.line());
@@ -122,33 +132,32 @@ impl<'a> ShownCandidate<'a> {
                 "\nThe server did not tell all that the work items wait for, so a blocker may be missing here."
             }
         });
-        text.push_str("\nNothing was joined or checked.");
         text
     }
 }
 
-impl<'a> ShownChange<'a> {
-    fn of(composed: &'a ComposedChange) -> Self {
+impl ShownChange {
+    fn of(composed: &ComposedChange) -> Self {
         let change = &composed.change;
         let needs = change.needs.iter().filter_map(|need| match &need.of {
             Needed::Change(name) => Some(ShownNeed {
-                change: name,
-                known_from: &need.known_from,
+                change: name.clone(),
+                known_from: need.known_from.clone(),
             }),
             // Changes that need something else are never arranged.
             Needed::Outside(_) => None,
         });
         Self {
-            name: &change.name,
-            revision: &change.revision,
-            title: &composed.title,
+            name: change.name.clone(),
+            revision: change.revision.clone(),
+            title: composed.title.clone(),
             item: composed.item.as_ref().map(ToString::to_string),
             needs: needs.collect(),
         }
     }
 
     fn line(&self) -> String {
-        let mut line = format!("{} at {}", self.name, short(self.revision));
+        let mut line = format!("{} at {}", self.name, short(&self.revision));
         if !self.title.is_empty() {
             let _ = write!(line, ": {}", self.title);
         }
@@ -160,13 +169,13 @@ impl<'a> ShownChange<'a> {
 }
 
 /// As much of a commit's name as a person needs.
-fn short(revision: &Revision) -> &str {
+pub(super) fn short(revision: &Revision) -> &str {
     let whole = revision.as_str();
     whole.get(..SHORT).unwrap_or(whole)
 }
 
 /// `time` in the largest unit that says it whole.
-fn spoken(time: Duration) -> String {
+pub(super) fn spoken(time: Duration) -> String {
     let seconds = time.as_secs();
     let (count, unit) = match seconds {
         _ if seconds.is_multiple_of(3600) => (seconds / 3600, "hour"),
