@@ -42,7 +42,11 @@ takes its description from here.
 - **The project's code.** `yw explore` finds where a name is defined, and `yw impact` what a change of it touches.
 - **Changes that go out together.** `yw candidate check` joins the changes of a release or a test build, runs your
   checks on the result, and finds the changes that break each other. `yw candidate tell` writes that on their work
-  items. yw merges and publishes nothing.
+  items. yw merges nothing.
+- **A release that a person approves.** `yw candidate propose` shows what passed to those who may approve it: the
+  commits, the program that publishes them and the way back. `yw candidate publish` has that program publish exactly
+  what was approved, waits until the version works, and can be given again after any break. The project's settings say
+  in `[[recipients]]` who approves and who publishes. The program is your own: yw brings none.
 - **Agents held against each other.** `yw compare` has configurations of agents do tasks again that your team solved
   before, within a budget, and judges the work by checks that the agents do not see. The report names what each broke,
   its time and its cost. It pushes nothing.
@@ -97,6 +101,7 @@ takes its description from here.
   did not keep their login.
 - An older `yw` refuses a `run.toml` with `copy`, `[[run.clean_up]]`, `environment`, `tool_servers` or
   `[[run.extensions]]`.
+- An older `yw` is not shown `[[recipients]]`. Once your project names some, change its settings with the new one only.
 - A pull request whose branch names an item by its number is now recorded on your claim by itself.
 - `yw-server admin member remove` no longer removes the only admin of a project, and a new token for an admin withdraws
   the invitations they made.

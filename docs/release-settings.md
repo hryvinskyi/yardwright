@@ -1,7 +1,8 @@
 # The keys of `.git/yw/release.toml`
 
-Every key of the file that says how changes are joined and checked, table by table. [Check changes that go out
-together](releases.md) tells how to write one and what yw does with it.
+Every key of the file that says how changes are joined, checked and published, table by table. [Check changes that go
+out together](releases.md) tells how to write one and what yw does with it, and [Approve and publish a
+release](publishing.md) how the result goes out.
 
 A table in two pairs of brackets stands in the file once for each thing it describes, below the `[[candidates]]` that it
 belongs to. A duration is made of whole numbers followed by `d`, `h`, `m` or `s`, with no spaces, like `1h30m`. When it

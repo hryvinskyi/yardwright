@@ -2,7 +2,8 @@
 
 Two pull requests can pass their checks one by one and still break each other. `yw candidate` joins the changes that are
 to go out at once, runs your project's own checks on the result, and when they fail finds the changes that cause it. It
-merges nothing into your branches, pushes nothing and deploys nothing.
+merges nothing into your branches. What passed can go out from here too, once a person approved it:
+[Approve and publish a release](publishing.md).
 
 This page is for whoever puts a release or a shared test build together. You need macOS or Linux, Git 2.41 or newer, a
 checkout of the project and a yw newer than 0.9.1 ([install](../README.md#install)). A server and a sign-in are needed
@@ -220,7 +221,7 @@ missing is never counted against a change.
 
 | The report says | What it means | What to do |
 |---|---|---|
-| `Passed: …` | The changes join, and every check passes on the result. | Release them in your own way. The commit that is named holds them all: `git worktree add --detach ../test-build <commit>` puts it in a folder. |
+| `Passed: …` | The changes join, and every check passes on the result. | Release them in your own way, or [have them approved and published](publishing.md). The commit that is named holds them all: `git worktree add --detach ../test-build <commit>` puts it in a folder. |
 | `… makes 'tests' fail by itself.` | One change is enough for the failure. | Correct it, or check the rest with the command that the report gives. |
 | `… make 'tests' fail together. None of them can be left out of that …` | Without any one of them the failure is gone. | Correct one of them, or check the rest with a command that the report gives. |
 | `… Whether it takes all of them is not known: …` | The failure is there with these changes, and may be there with fewer. Below stands what was not tried, or did not tell. | Where the report gives a command with `--continue`, go on with it. Where a trial did not tell, read how it ended. |
@@ -304,7 +305,7 @@ the directory of their `outputs`, the commands that `reproduce` the failure, and
 | `#42 needs item …, which none of the changes brings (…)` | The work item of the change waits for another. Add the change that brings it, or correct the item when it does not wait. |
 | `#42 is listed for the item gh:acme/widgets#12, which the project does not have.` | Have the list leave `item` out for such a change, or bring the issue into the project with `yw new gh:acme/widgets#12`. |
 | `no tag is like v*; correct base_tag, or name a base` | Nothing was released under such a tag yet. Write the pattern of your tags, or `base` with a branch or a commit. |
-| `the tags like v* could not be read: …` | Try `git ls-remote --tags origin` in the same terminal. |
+| `the tags like v* could not be read: …` | Check your network and your sign-in with `git ls-remote --tags origin`. When it asks for a password, store the sign-in: yw never asks for one. |
 | `… have no commit in common here; a shallow clone may not show the one they have` | Run `git fetch --unshallow`. |
 | `Another candidate of this repository is being checked. Wait for it, or stop it.` | Wait, or press Ctrl+C where it runs. |
 | `Joining changes without the settings of this machine takes Git 2.41 or newer, and this is …` | Update Git. |

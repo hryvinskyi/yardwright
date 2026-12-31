@@ -13,8 +13,9 @@ To find a symbol's callers or check which tests a change might affect, run `yw e
 `yw impact` inside a Git checkout. The [local code graph](docs/code-graph.md) works without a server or a sign-in.
 So does `yw ratchet`, which [keeps a count from growing](docs/ratchet.md): silenced warnings, the entries of a baseline.
 Before a release, `yw candidate` [checks changes that go out together](docs/releases.md) and finds the ones that break
-each other. To choose a model or an instruction, `yw compare` [has agents do tasks again](docs/comparisons.md) that your
-team solved before, and shows what each got right, what it broke and what it cost.
+each other. Once a person approved the result, it has your own program [publish it](docs/publishing.md). To choose a
+model or an instruction, `yw compare` [has agents do tasks again](docs/comparisons.md) that your team solved before, and
+shows what each got right, what it broke and what it cost.
 
 > Status: early development. The interfaces may still change before a first stable release.
 
@@ -310,9 +311,10 @@ every edit (see [Agent hosts](#agent-hosts)).
   the edits its machine's hooks let through without asking, which keep the claims they were made under live.
 - **Event.** Everything above appends to the project's log, which the web pages and clients follow live.
 - **Retention.** A conversation is kept 180 days after its last message (as long as its work item is open, if it is
-  about one), an event 90 days unless it belongs to an item's history, which is kept for good, a snapshot 30 days; see
-  [operations](docs/operations.md#how-long-records-are-kept). Because that history is kept, the database is the store of
-  record: copy its snapshots off the host ([operations](docs/operations.md#copying-snapshots-off-the-host)).
+  about one), an event 90 days unless it belongs to an item's history, which is kept for good, a closed proposal of a
+  release 180 days (the last one published to a recipient stays), a snapshot 30 days; see
+  [operations](docs/operations.md#how-long-records-are-kept). Because an item's history is kept, the database is the
+  store of record: copy its snapshots off the host ([operations](docs/operations.md#copying-snapshots-off-the-host)).
 
 ## Running the server
 

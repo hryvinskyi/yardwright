@@ -4,6 +4,8 @@
 more: which rule the work breaks, in which file and line, what it looked at, and that it could not judge at all. yw
 calls such a program an *extension*.
 
+An extension can also publish a release: [Write a program that publishes a release](release-programs.md) is about that.
+
 This page is for whoever writes one. It needs a yw newer than 0.9.1 and macOS or Linux. The program can be written in
 any language: it reads one line of JSON and prints one. Whoever runs yw plugs it in, as
 [Have a program judge the work](operations.md#have-a-program-judge-the-work) tells.
@@ -165,7 +167,7 @@ A TOML file of 64 KiB at most. It takes no other keys than these.
 | `protocols` | a list of whole numbers, required | The versions of the request and the answer that the program understands. yw speaks `1`. |
 | `program` | a text, required | The file to start, by its path from the folder of the manifest, in it or below it. It is executable and no link. yw does not look for it in `PATH`. |
 | `arguments` | a list of texts | What the program is started with. |
-| `operations` | a list of texts, required | What the program can do. yw asks for `check`. |
+| `operations` | a list of texts, required | What the program can do: `check` to judge the work of a run, `publish` and `published` together to [publish a release](release-programs.md). |
 | `variables` | a list of texts | The names of the environment variables that the program needs. |
 | `[settings]` | a table | The settings that the program takes: the name of each, with its `type` and whether it is `required`. |
 
