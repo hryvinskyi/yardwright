@@ -15,6 +15,7 @@ mod claim_threads;
 mod claims;
 mod deliveries;
 mod dependencies;
+mod documents;
 mod escalations;
 mod events;
 mod evidence;

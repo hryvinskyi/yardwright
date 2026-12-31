@@ -8,6 +8,7 @@ mod areas;
 mod branches;
 mod candidates;
 mod claims;
+mod documents;
 mod items;
 mod machines;
 mod people;
@@ -34,6 +35,7 @@ pub use claims::{
     ClaimNarrowed, ClaimOwner, ClaimPassed, Claimed, Completed, CompletedByClose, CompletedByMerge,
     ForceReleased, ItemReopened, Released, ReleasedStale, Renewed, TakenOver,
 };
+pub use documents::DocumentChanged;
 pub use items::{
     AuthoredNote, DependencyAdded, DependencyRemoved, EvidenceGiven, HandledFile, HoldLifted,
     HoldSet, ItemChanged, ItemCreated, ItemDropped, ItemMoved, ItemPublished, ItemUpdated,
@@ -49,6 +51,7 @@ pub use people::{
 pub use reviews::{
     PrHeadChanged, PrMerged, PrReported, PrStateReported, ReviewEnded, ReviewStarted,
 };
+pub use rules::Audience;
 pub use slots::{
     ForceCause, SlotForceReleased, SlotMember, SlotQueued, SlotReleased, SlotStallTakenOver,
     SlotTaken,
@@ -239,6 +242,9 @@ pub enum EventKind {
     RunMoved(RunMoved),
     /// A candidate was proposed, or its proposal stands elsewhere than before.
     CandidateMoved(CandidateMoved),
+    /// A document of the project got a version, or a conflict of it appeared or was settled without one.
+    /// Seen by the people of the project and their agents alone.
+    DocumentChanged(DocumentChanged),
     /// An item's fields changed, each with its value before and after.
     ItemChanged(ItemChanged),
     /// An item moved in the queue.
@@ -352,6 +358,7 @@ impl EventKind {
             Self::WorktreeReleased(_) => "worktree_released",
             Self::RunMoved(_) => "run_moved",
             Self::CandidateMoved(_) => "candidate_moved",
+            Self::DocumentChanged(_) => "document_changed",
             Self::ItemChanged(_) => "item_changed",
             Self::ItemMoved(_) => "item_moved",
             Self::HoldSet(_) => "hold_set",
@@ -448,6 +455,7 @@ impl EventKind {
             | Self::WorktreeReleased(_)
             | Self::RunMoved(_)
             | Self::CandidateMoved(_)
+            | Self::DocumentChanged(_)
             | Self::ItemChanged(_)
             | Self::ItemMoved(_)
             | Self::HoldSet(_)

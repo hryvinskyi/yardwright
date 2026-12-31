@@ -4,7 +4,7 @@ use time::Duration;
 
 use super::*;
 use crate::edit::Attribution;
-use crate::event::{EventKind, WorktreeReleaseCause, WorktreeReleased, WorktreeTaken};
+use crate::event::{Audience, EventKind, WorktreeReleaseCause, WorktreeReleased, WorktreeTaken};
 use crate::ids::{ItemId, SessionId};
 use crate::report::MachineId;
 use crate::session::HostName;
@@ -596,8 +596,8 @@ fn no_event_of_a_pool_names_its_machine_its_pool_or_an_agent() {
         }
         assert!(event.name().starts_with("worktree_"));
         assert_eq!(
-            event.private_to(),
-            None,
+            event.audience(),
+            Audience::Everybody,
             "every member's board shows the hold"
         );
     }

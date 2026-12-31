@@ -51,8 +51,8 @@ pub trait FileRows: Send {
         item: ItemId,
         author: MemberId,
     ) -> StoreResult<Vec<AttachedFile>>;
-    /// How many bytes all files of the project hold, drafts among them, the pictures that are kept of
-    /// its runs, and those members added to what they say to its runs.
+    /// How many bytes all files of the project hold: drafts among them, the pictures that are kept of
+    /// its runs, those members added to what they say to its runs, and the files of its documents.
     async fn files_size(&mut self, project: ProjectId) -> StoreResult<u64>;
     /// Puts a draft on a note. The caller must have read the draft in this transaction.
     async fn put_on_note(

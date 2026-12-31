@@ -1619,6 +1619,15 @@ document::TrackerDocument.kind
 document::TrackerDocument.publish: document::PublishDocument (may be absent)
 document::TrackerDocument.reader
 document::TrackerDocument.repos[]
+documents::DocumentChanged.authors[]: version::DocumentAuthor
+documents::DocumentChanged.cause: version::VersionCause (may be absent)
+documents::DocumentChanged.document
+documents::DocumentChanged.opened[] (may be absent)
+documents::DocumentChanged.path
+documents::DocumentChanged.run (may be absent)
+documents::DocumentChanged.settled[] (may be absent)
+documents::DocumentChanged.version
+documents::DocumentChanged.was (may be absent)
 edit_check::CheckAnswer.verdicts[]: verdicts::PathVerdictView
 envelope::Answer.actual: snapshot::Version
 envelope::Answer.also[]: snapshot::Version (may be absent)
@@ -1655,6 +1664,7 @@ event::EventKind(completed_by_close).payload: claims::CompletedByClose
 event::EventKind(completed_by_merge).payload: claims::CompletedByMerge
 event::EventKind(dependency_added).payload: items::DependencyAdded
 event::EventKind(dependency_removed).payload: items::DependencyRemoved
+event::EventKind(document_changed).payload: documents::DocumentChanged
 event::EventKind(escalated).payload: threads::Escalated
 event::EventKind(evidence_given).payload: items::EvidenceGiven
 event::EventKind(feedback_given).payload: machines::FeedbackGiven
@@ -1744,6 +1754,7 @@ event::EventKind.kind = completed_by_close
 event::EventKind.kind = completed_by_merge
 event::EventKind.kind = dependency_added
 event::EventKind.kind = dependency_removed
+event::EventKind.kind = document_changed
 event::EventKind.kind = escalated
 event::EventKind.kind = evidence_given
 event::EventKind.kind = feedback_given
@@ -3283,10 +3294,28 @@ verdicts::VerdictView.verdict = allowed_with_note
 verdicts::VerdictView.verdict = granted
 verdicts::VerdictView.verdict = held_by
 verdicts::VerdictView.verdict = needs_claim
+version::DocumentAuthor.member
+version::DocumentAuthor.name
 version::VersionAnswer.latest_client (may be null)
 version::VersionAnswer.min_client (may be null)
 version::VersionAnswer.sending_keys
 version::VersionAnswer.server
+version::VersionCause(edited)
+version::VersionCause(links_rewritten).of[]
+version::VersionCause(moved)
+version::VersionCause(removed)
+version::VersionCause(restored)
+version::VersionCause(settled).conflict
+version::VersionCause(went_back).to
+version::VersionCause(written)
+version::VersionCause.kind = edited
+version::VersionCause.kind = links_rewritten
+version::VersionCause.kind = moved
+version::VersionCause.kind = removed
+version::VersionCause.kind = restored
+version::VersionCause.kind = settled
+version::VersionCause.kind = went_back
+version::VersionCause.kind = written
 views::DeliveryView.at
 views::DeliveryView.session_id
 views::DeliveryView.subject

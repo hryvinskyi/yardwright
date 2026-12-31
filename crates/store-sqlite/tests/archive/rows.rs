@@ -26,6 +26,25 @@ INSERT INTO candidate_proposals VALUES
     ({p}, ~98, 'candidate-b', 'staging', '{"name":"trial"}', ~12, 1165, NULL, 'declined', NULL, NULL,
         NULL, NULL, NULL, ~11, 1166, '{"kind":"declined","why":"Not on Friday"}', NULL, NULL, NULL, NULL,
         NULL);
+INSERT INTO documents VALUES
+    ({p}, ~71, 'Plans/Fees.md', 'plans/fees.md', 'fees.md', 'note', ~74, NULL),
+    ({p}, ~72, 'chart.png', 'chart.png', 'chart.png', 'file', ~75, 1172);
+INSERT INTO document_paths VALUES ({p}, ~71, 'fees.md', 'Fees.md', 'fees.md', ~12, ~74, 1);
+INSERT INTO document_links_left VALUES ({p}, ~72, ~71, 'fees.md');
+INSERT INTO document_versions VALUES
+    ({p}, ~73, ~71, 1, 'Fees.md', '[{"member":~11}]', 'r-archive', '{"kind":"written"}', 1170,
+        'digest-a', 9, 1),
+    ({p}, ~74, ~71, 2, 'Plans/Fees.md', '[{"name":"Erin"}]', NULL, '{"kind":"moved"}', 1171, 'digest-a',
+        9, 0),
+    ({p}, ~75, ~72, 1, 'chart.png', '[]', NULL, '{"kind":"removed"}', 1172, 'digest-b', 4, 0);
+INSERT INTO document_texts VALUES
+    ({p}, ~71, 1, 0, NULL, x'0100'),
+    ({p}, ~71, 2, 1, 'Ten days.', NULL);
+INSERT INTO document_files VALUES ({p}, 'digest-b', 4, x'89504e47');
+INSERT INTO document_conflicts VALUES
+    ({p}, ~76, ~71, ~73, ~74, '[{"member":~12}]', 'r-archive', 1173, '{"kind":"file"}', NULL, NULL, NULL),
+    ({p}, ~77, ~71, ~73, ~74, '[]', NULL, 1174, NULL, 'taken', ~11, 1175);
+INSERT INTO document_sendings VALUES ({p}, ~12, 'key-71', 'digest-c', ~71, ~74, '[~76]');
 INSERT INTO member_calls VALUES ({p}, ~11, 1905);
 INSERT INTO items (project_id, id, external_ref, title, status, repo, remote, created_by,
     created_at, priority, areas_hint, source_status, closed, source, severity, module,

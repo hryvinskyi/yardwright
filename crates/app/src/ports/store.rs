@@ -12,7 +12,8 @@
 //! projects themselves ([`ProjectRows`]), sweep expired browser sessions of every project ([`UiSessionRows::delete_expired_ui_sessions`]),
 //! or find the projects whose slots are in use ([`SlotRows::busy_slot_projects`]), the worktree
 //! pools with a hold ([`WorktreeRows::busy_worktree_pools`]), the projects whose claims wait for
-//! areas ([`ClaimRows::pending_projects`]) or the projects with a confirmed channel
+//! areas ([`ClaimRows::pending_projects`]), the projects whose documents have links to rewrite
+//! ([`DocumentRows::rewriting_projects`]) or the projects with a confirmed channel
 //! ([`ChannelRows::notify_projects`]). Four more cross projects and say so in their names: the
 //! Telegram link a code was sent for ([`ChannelRows::pending_link_by_code_any_project`]), whether
 //! any link waits for its code ([`ChannelRows::unexpired_link_pending_any_project`]), whether any
@@ -22,7 +23,7 @@
 //!
 //! A project that takes no changes ([`ProjectRecord::closed`]) is left out of each of these that
 //! finds work to do, so nothing yw does on its own reaches it: [`ProjectRows::live_project_ids`],
-//! the four listings of projects and pools, and the three named for crossing projects. What finds
+//! the five listings of projects and pools, and the three named for crossing projects. What finds
 //! one record by its key still finds that project's: it is read here as it was.
 //! [`ProjectRows::project_ids`] names it too, for what stays here until its date, and
 //! [`ProjectRows::ended_project_ids`] names the ones whose time ran out, to erase them.
@@ -36,6 +37,7 @@ use super::channel_rows::ChannelRows;
 use super::claims::ClaimRows;
 use super::deliveries::DeliveryRows;
 use super::dependencies::DependencyRows;
+use super::documents::{DocumentConflictRows, DocumentRows, DocumentVersionRows};
 use super::escalations::EscalationRows;
 use super::events::EventRows;
 use super::evidence::EvidenceRows;
@@ -143,6 +145,9 @@ pub trait Tx:
     + NewsRows
     + NoteRows
     + FileRows
+    + DocumentRows
+    + DocumentVersionRows
+    + DocumentConflictRows
     + ClaimRows
     + RadarRows
     + DependencyRows

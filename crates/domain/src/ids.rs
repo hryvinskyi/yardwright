@@ -86,6 +86,10 @@ id_type!(
     ProposalId
 );
 id_type!(
+    /// An edition of a document that somebody has to judge.
+    ConflictId
+);
+id_type!(
     /// A conversation.
     ThreadId
 );

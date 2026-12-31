@@ -180,6 +180,7 @@ fn in_ukrainian(kind: &EventKind, names: &BTreeMap<MemberId, Handle>) -> String 
         EventKind::WorktreeReleased(_) => "звільняє дерево",
         EventKind::RunMoved(_) => "просуває прогін",
         EventKind::CandidateMoved(_) => "просуває кандидата",
+        EventKind::DocumentChanged(_) => "змінює документ",
     };
     words.to_owned()
 }

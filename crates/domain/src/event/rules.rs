@@ -3,6 +3,17 @@
 use super::EventKind;
 use crate::ids::MemberId;
 
+/// Who sees an event.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Audience {
+    /// Every reader of the log.
+    Everybody,
+    /// The people of the project and their agents, but no integration.
+    People,
+    /// This member and the project's admins.
+    MemberAndAdmins(MemberId),
+}
+
 impl EventKind {
     /// Whether the event is kept for good rather than pruned with the rest of the log: an item's
     /// history is — its creation and field changes, its order, holds, notes, files, links, drop, stage
@@ -10,8 +21,8 @@ impl EventKind {
     /// event its pull requests are read from, so that a pull request reads the same after the
     /// retention as before. What became of a label is kept with it, as that history goes on naming a
     /// label the way it was called then. Heartbeat-like kinds (a renewal, slots, footprints, reports), a
-    /// reaction to a note, and where a proposal of a candidate stands, which the proposal says itself, are
-    /// not.
+    /// reaction to a note, where a proposal of a candidate stands, which the proposal says itself, and what
+    /// became of a document, which its versions say, are not.
     pub const fn kept(&self) -> bool {
         match self {
             Self::ItemCreated(_)
@@ -102,16 +113,17 @@ impl EventKind {
             | Self::WorktreeReleased(_)
             | Self::RunMoved(_)
             | Self::CandidateMoved(_)
+            | Self::DocumentChanged(_)
             | Self::NoteReacted(_) => false,
         }
     }
 
-    /// The member an event is kept between: only they and the project's admins see it. `None`
-    /// for an event every reader of the log may see.
-    pub const fn private_to(&self) -> Option<MemberId> {
+    /// Who sees the event. An event of a conversation is seen by fewer: by who may read that.
+    pub const fn audience(&self) -> Audience {
         match self {
-            Self::HookReported(e) => Some(e.member),
-            Self::FeedbackGiven(e) => Some(e.member),
+            Self::HookReported(e) => Audience::MemberAndAdmins(e.member),
+            Self::FeedbackGiven(e) => Audience::MemberAndAdmins(e.member),
+            Self::DocumentChanged(_) => Audience::People,
             Self::WorktreeTaken(_)
             | Self::WorktreeReleased(_)
             | Self::RunMoved(_)
@@ -198,7 +210,7 @@ impl EventKind {
             | Self::StageChanged(_)
             | Self::EvidenceGiven(_)
             | Self::QaTold(_)
-            | Self::ItemPublished(_) => None,
+            | Self::ItemPublished(_) => Audience::Everybody,
         }
     }
 }

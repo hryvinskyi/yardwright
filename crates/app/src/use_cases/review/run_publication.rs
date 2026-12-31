@@ -374,6 +374,7 @@ async fn history(
                 | EventKind::WorktreeReleased(_)
                 | EventKind::RunMoved(_)
                 | EventKind::CandidateMoved(_)
+                | EventKind::DocumentChanged(_)
                 | EventKind::ItemChanged(_)
                 | EventKind::ItemMoved(_)
                 | EventKind::HoldSet(_)

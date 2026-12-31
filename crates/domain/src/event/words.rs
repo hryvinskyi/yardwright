@@ -173,6 +173,7 @@ impl EventKind {
             | Self::WorktreeReleased(_)
             | Self::RunMoved(_)
             | Self::CandidateMoved(_)
+            | Self::DocumentChanged(_)
             | Self::NoteReacted(_)) => return other.name().replace('_', " "),
         };
         words.to_owned()

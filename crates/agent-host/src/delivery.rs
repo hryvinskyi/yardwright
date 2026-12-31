@@ -427,6 +427,7 @@ pub fn may_bring(kind: &EventKind, members: &BTreeMap<MemberId, Handle>, me: &Ha
         | EventKind::WorktreeReleased(_)
         | EventKind::RunMoved(_)
         | EventKind::CandidateMoved(_)
+        | EventKind::DocumentChanged(_)
         | EventKind::ItemChanged(_)
         | EventKind::ItemMoved(_)
         | EventKind::HoldSet(_)

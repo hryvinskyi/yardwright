@@ -577,8 +577,12 @@ fn report_events_carry_counts_kinds_and_areas_only_and_are_kept_between_their_me
         serde_json::to_value(&kinds[3]).unwrap()["payload"],
         serde_json::json!({"pr": "acme/widgets#7", "mergeable": false})
     );
-    let private: Vec<Option<MemberId>> = kinds.iter().map(EventKind::private_to).collect();
-    assert_eq!(private, [Some(ALICE), Some(BOB), Some(BOB), None]);
+    let seen: Vec<Audience> = kinds.iter().map(EventKind::audience).collect();
+    let kept = Audience::MemberAndAdmins;
+    assert_eq!(
+        seen,
+        [kept(ALICE), kept(BOB), kept(BOB), Audience::Everybody]
+    );
     assert_eq!(kinds[0].members(), BTreeSet::from([ALICE]));
     assert!(kinds[3].members().is_empty());
     let public = every_kind()
@@ -586,7 +590,7 @@ fn report_events_carry_counts_kinds_and_areas_only_and_are_kept_between_their_me
         .chain(slot_kinds())
         .chain(review_kinds())
         .chain(worktree_kinds())
-        .all(|kind| kind.private_to().is_none());
+        .all(|kind| kind.audience() == Audience::Everybody);
     assert!(
         public,
         "only reports and feedback are kept private; worktree holds are on every member's board"
@@ -700,7 +704,7 @@ fn a_stale_release_carries_the_item_its_holder_and_when_the_claim_was_last_seen(
         (kind.message(), kind.thread(), kind.slot()),
         (None, None, None)
     );
-    assert_eq!(kind.private_to(), None, "every reader of the log sees it");
+    assert_eq!(kind.audience(), Audience::Everybody);
     assert_eq!(kind.completion(), None, "a release completes nothing");
     let back: EventKind = serde_json::from_value(value).unwrap();
     assert_eq!(back, kind);
@@ -728,7 +732,7 @@ fn areas_given_back_carry_the_item_its_holder_and_the_areas() {
         (kind.message(), kind.thread(), kind.slot()),
         (None, None, None)
     );
-    assert_eq!(kind.private_to(), None, "every reader of the log sees it");
+    assert_eq!(kind.audience(), Audience::Everybody);
     assert_eq!(
         kind.completion(),
         None,
@@ -762,7 +766,7 @@ fn areas_handed_on_carry_the_item_its_holder_the_areas_and_the_state() {
         (kind.message(), kind.thread(), kind.slot()),
         (None, None, None)
     );
-    assert_eq!(kind.private_to(), None, "every reader of the log sees it");
+    assert_eq!(kind.audience(), Audience::Everybody);
     assert_eq!(kind.completion(), None, "handing work on completes nothing");
     let back: EventKind = serde_json::from_value(value).unwrap();
     assert_eq!(back, kind);
@@ -1146,9 +1150,9 @@ fn a_collisions_order_carries_its_kind_items_the_item_first_the_rule_and_whether
                 kind.thread(),
                 kind.slot(),
                 kind.completion(),
-                kind.private_to()
+                kind.audience()
             ),
-            (None, None, None, None, None)
+            (None, None, None, None, Audience::Everybody)
         );
     }
     let refused = serde_json::json!({

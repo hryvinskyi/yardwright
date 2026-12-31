@@ -7,10 +7,14 @@ use time::OffsetDateTime;
 use super::*;
 use crate::colour::Colour;
 use crate::commit::CommitSha;
+use crate::document::{DocumentAuthor, DocumentPath, VersionCause};
 use crate::escalation::EscalationSubject;
 use crate::grant::GrantDecision;
 use crate::handover::WithdrawReason;
-use crate::ids::{FileId, GrantId, HoldId, MessageId, NoteId, ProposalId, SessionId, ThreadId};
+use crate::ids::{
+    ConflictId, DocumentId, FileId, GrantId, HoldId, MessageId, NoteId, ProposalId, SessionId,
+    ThreadId, VersionId,
+};
 use crate::item::{
     ChangeReason, EvidenceDigest, ExternalRef, FieldChange, FileName, HoldKind, HoldText,
     ItemField, ItemMilestone, LiftReason, LinkKind, QaResult, QaSummary, Rank, Reaction,
@@ -418,6 +422,17 @@ pub(crate) fn one_of_each() -> Vec<EventKind> {
             recipient: RecipientName::parse("production").unwrap(),
             by: BOB,
             to: ProposalPlace::Approved,
+        }),
+        EventKind::DocumentChanged(DocumentChanged {
+            document: DocumentId(11),
+            path: DocumentPath::parse("Decisions/late fees.md").unwrap(),
+            was: Some(DocumentPath::parse("late fees.md").unwrap()),
+            version: VersionId(12),
+            cause: Some(VersionCause::Moved),
+            authors: vec![DocumentAuthor::Member(ALICE)],
+            run: Some(RunKey::parse("r-0123456789ab").unwrap()),
+            opened: vec![ConflictId(13)],
+            settled: vec![ConflictId(14)],
         }),
         EventKind::ItemChanged(ItemChanged {
             item: ITEM,

@@ -169,6 +169,8 @@ impl FileRows for SqliteTx {
              + (SELECT COALESCE(SUM(size), 0) FROM run_pictures \
                 WHERE project_id = ?1 AND missing IS NULL) \
              + (SELECT COALESCE(SUM(size), 0) FROM run_word_pictures \
+                WHERE project_id = ?1) \
+             + (SELECT COALESCE(SUM(size), 0) FROM document_files \
                 WHERE project_id = ?1) AS size",
         )
         .bind(int(project.get())?);

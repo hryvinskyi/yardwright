@@ -46,6 +46,7 @@ use yw_domain::worktree::{PoolKey, WorktreePool};
 
 mod arrival;
 mod channels;
+mod documents;
 mod files;
 mod first_steps;
 mod forge;
@@ -67,6 +68,7 @@ mod tracker_tokens;
 mod word_pictures;
 
 use arrival::Arriving;
+use documents::DocumentsState;
 use files::StoredFile;
 use first_steps::FirstStepState;
 use forge::ForgeState;
@@ -137,6 +139,7 @@ struct State {
     hold_keys: BTreeMap<(ProjectId, SourceKey), HoldId>,
     notes: Vec<(ProjectId, StoredNote)>,
     reactions: Vec<(ProjectId, GivenReaction)>,
+    documents: DocumentsState,
     files: Vec<(ProjectId, StoredFile)>,
     news: NewsState,
     links: Vec<(ProjectId, Link)>,
@@ -769,6 +772,7 @@ impl State {
             .into_iter()
             .find(|(_, holds)| !holds)
             .map(|(what, _)| what)
+            .or_else(|| self.documents.dangling(project, member))
     }
 }
 

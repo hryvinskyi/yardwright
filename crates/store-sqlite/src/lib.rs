@@ -10,9 +10,9 @@
 //! the only ones that do not filter by it: a project by its id or slug, a token by its hash, a browser
 //! session by its hash, an invitation by its secret, and the pending notification link a code belongs
 //! to; and what finds work across projects: the projects served here, those whose time ran out, those
-//! with claims waiting for an area, with slots in use or with a confirmed notification channel, the
-//! worktree pools with a hold, whether any Telegram link still waits, the notifications due to be sent,
-//! and the sweep of expired browser sessions.
+//! with claims waiting for an area, with slots in use, with links in documents to rewrite or with a
+//! confirmed notification channel, the worktree pools with a hold, whether any Telegram link still
+//! waits, the notifications due to be sent, and the sweep of expired browser sessions.
 
 #![cfg_attr(
     not(test),

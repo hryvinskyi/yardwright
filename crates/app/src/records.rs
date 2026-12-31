@@ -1,6 +1,7 @@
 //! The records the store keeps and the use cases read and write. Each holds validated values only, so
 //! a record read back from the store is as valid as the one written.
 
+mod documents;
 mod grants;
 mod items;
 mod members;
@@ -15,6 +16,10 @@ mod threads;
 use yw_domain::ids::EventId;
 
 pub use crate::source_key::{SourceKey, SourceKeyError};
+pub use documents::{
+    ConflictFilter, DocumentFilter, DocumentSending, DocumentsWithPaths, ListedDocument,
+    VersionContent,
+};
 pub use grants::{AskedGrantRecord, GrantRecord, WideAskRecord};
 pub use items::{
     CompletionRecord, GivenEvidence, ItemFilter, ItemRecord, ItemTimes, KeptLabel, KeptQa,

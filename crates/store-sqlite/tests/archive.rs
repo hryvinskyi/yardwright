@@ -695,7 +695,15 @@ mod archive {
         source.export(&file).await.unwrap();
         run(
             &file,
-            "DROP TABLE candidate_proposals; \
+            "DROP TABLE document_sendings; \
+             DROP TABLE document_conflicts; \
+             DROP TABLE document_files; \
+             DROP TABLE document_texts; \
+             DROP TABLE document_versions; \
+             DROP TABLE document_links_left; \
+             DROP TABLE document_paths; \
+             DROP TABLE documents; \
+             DROP TABLE candidate_proposals; \
              DROP INDEX notify_channels_signing_in; \
              ALTER TABLE notify_channels DROP COLUMN signs_in; \
              ALTER TABLE ui_sessions DROP COLUMN proved_at; \

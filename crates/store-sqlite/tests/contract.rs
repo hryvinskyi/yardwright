@@ -211,6 +211,7 @@ mod contract {
     );
 
     mod closed_projects;
+    mod documents;
     mod files;
     mod first_steps;
     mod invitations;

@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use yw_domain::event::{Event, EventKind};
+use yw_domain::event::{Audience, Event, EventKind};
 use yw_domain::ids::{EventId, ThreadId};
 
 use crate::actor::Actor;
@@ -140,16 +140,19 @@ pub(crate) async fn visible_page(
     Ok(VisiblePage { events, next, more })
 }
 
-/// Whether the actor may see an event: one kept between a member and the admins only by them;
-/// one about a conversation only when the conversation is among `threads` and the actor may read
-/// it; any other always.
+/// Whether the actor may see an event: they are of its audience, and when it is about a conversation, that is
+/// among `threads` and the actor may read it.
 pub(crate) fn visible(
     actor: &Actor,
     kind: &EventKind,
     threads: &BTreeMap<ThreadId, ThreadRecord>,
 ) -> bool {
-    if let Some(member) = kind.private_to() {
-        return member == actor.member || actor.role.is_admin();
+    match kind.audience() {
+        Audience::MemberAndAdmins(member) => {
+            return member == actor.member || actor.role.is_admin();
+        }
+        Audience::People if !actor.role.is_person() => return false,
+        Audience::People | Audience::Everybody => {}
     }
     match kind.thread() {
         None => true,
@@ -165,9 +168,10 @@ mod tests {
 
     use time::OffsetDateTime;
 
-    use yw_domain::event::{Completed, MessagePosted, ThreadStarted};
+    use yw_domain::document::{DocumentAuthor, DocumentPath, VersionCause};
+    use yw_domain::event::{Completed, DocumentChanged, MessagePosted, ThreadStarted};
     use yw_domain::handle::Handle;
-    use yw_domain::ids::{ItemId, MemberId, MessageId, ProjectId};
+    use yw_domain::ids::{DocumentId, ItemId, MemberId, MessageId, ProjectId, VersionId};
     use yw_domain::member::Role;
     use yw_domain::message::{Author, Body, Recipients, SessionLabel, Subject};
 
@@ -205,7 +209,7 @@ mod tests {
     }
 
     #[test]
-    fn an_event_about_a_conversation_is_seen_by_its_readers_only() {
+    fn an_event_is_seen_by_who_may_read_what_it_is_about() {
         let threads = BTreeMap::from([
             (
                 ThreadId(10),
@@ -234,6 +238,17 @@ mod tests {
             },
             reason: yw_domain::report::FeedbackReason::parse("both edited it").unwrap(),
         });
+        let changed = EventKind::DocumentChanged(DocumentChanged {
+            document: DocumentId(5),
+            path: DocumentPath::parse("Plans/a.md").unwrap(),
+            was: None,
+            version: VersionId(6),
+            cause: Some(VersionCause::Written),
+            authors: vec![DocumentAuthor::Member(MemberId(1))],
+            run: None,
+            opened: Vec::new(),
+            settled: Vec::new(),
+        });
         let cases = [
             (actor(1, Role::Admin), &started, true),
             (actor(2, Role::Member), &started, true),
@@ -249,6 +264,8 @@ mod tests {
             (actor(1, Role::Admin), &feedback, true),
             (actor(2, Role::Member), &feedback, false),
             (actor(4, Role::Importer), &feedback, false),
+            (actor(3, Role::Member), &changed, true),
+            (actor(4, Role::Importer), &changed, false),
         ];
         for (who, kind, expected) in cases {
             assert_eq!(

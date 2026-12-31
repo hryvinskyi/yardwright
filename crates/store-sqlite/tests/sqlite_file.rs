@@ -6,15 +6,19 @@
 mod sqlite_file {
     use std::path::{Path, PathBuf};
 
+    use sha2::{Digest, Sha256};
     use sqlx::sqlite::SqliteConnectOptions;
     use sqlx::{Connection, SqliteConnection};
     use tempfile::TempDir;
     use time::OffsetDateTime;
 
-    use yw_app::ports::{Store, StoreError};
-    use yw_app::records::{MemberRecord, ProjectRecord};
+    use yw_app::ports::{HistoryPacking, Store, StoreError};
+    use yw_app::records::{MemberRecord, ProjectRecord, VersionContent};
+    use yw_domain::document::{
+        ContentDigest, Document, DocumentPath, DocumentVersion, VersionCause,
+    };
     use yw_domain::handle::Handle;
-    use yw_domain::ids::{MemberId, ProjectId};
+    use yw_domain::ids::{DocumentId, MemberId, ProjectId, VersionId};
     use yw_domain::member::{DisplayName, Role};
     use yw_domain::project::ProjectSlug;
     use yw_store_sqlite::{OpenError, POOL_SIZE, SqliteStore};
@@ -99,7 +103,7 @@ mod sqlite_file {
         .await;
         assert_eq!(
             applied,
-            "1:1,2:1,3:1,4:1,5:1,6:1,7:1,8:1,9:1,10:1,11:1,12:1,13:1,14:1,15:1,16:1,17:1,18:1,19:1,20:1,21:1,22:1,23:1,24:1,25:1,26:1,27:1,28:1,29:1,30:1,31:1,32:1,33:1,34:1,35:1,36:1,37:1,38:1,39:1,40:1,41:1,42:1,43:1,44:1,45:1,46:1,47:1,48:1,49:1,50:1,51:1,52:1,53:1,54:1,55:1,56:1,57:1,58:1,59:1,60:1,61:1,62:1,63:1,64:1,65:1,66:1,67:1,68:1,69:1,70:1,71:1,72:1,73:1,74:1"
+            "1:1,2:1,3:1,4:1,5:1,6:1,7:1,8:1,9:1,10:1,11:1,12:1,13:1,14:1,15:1,16:1,17:1,18:1,19:1,20:1,21:1,22:1,23:1,24:1,25:1,26:1,27:1,28:1,29:1,30:1,31:1,32:1,33:1,34:1,35:1,36:1,37:1,38:1,39:1,40:1,41:1,42:1,43:1,44:1,45:1,46:1,47:1,48:1,49:1,50:1,51:1,52:1,53:1,54:1,55:1,56:1,57:1,58:1,59:1,60:1,61:1,62:1,63:1,64:1,65:1,66:1,67:1,68:1,69:1,70:1,71:1,72:1,73:1,74:1,75:1"
         );
         assert_eq!(scalar(&path, "PRAGMA journal_mode").await, "wal");
     }
@@ -249,6 +253,49 @@ mod sqlite_file {
                 .unwrap();
             let plan: Vec<String> = steps.into_iter().map(|step| step.3).collect();
             assert_eq!(plan, [format!("SEARCH candidate_proposals USING {index}")]);
+        }
+    }
+
+    #[tokio::test]
+    async fn what_a_change_of_a_document_asks_is_read_through_indexes() {
+        let (_dir, path) = file();
+        SqliteStore::open(&path).await.unwrap().close().await;
+        let mut connection = raw(&path).await;
+        for (sql, index) in [
+            (
+                "EXPLAIN QUERY PLAN SELECT id FROM documents WHERE project_id = 1 \
+                 AND name_key IN (SELECT value FROM json_each('[]'))",
+                "documents_by_name",
+            ),
+            (
+                "EXPLAIN QUERY PLAN SELECT document_id FROM document_paths WHERE project_id = 1 \
+                 AND name_key IN (SELECT value FROM json_each('[]'))",
+                "document_paths_by_name",
+            ),
+            (
+                "EXPLAIN QUERY PLAN SELECT path FROM documents d WHERE d.project_id = 1 \
+                 AND d.kind = 'note' AND d.head > 1 AND d.removed_at IS NULL ORDER BY d.head LIMIT 9",
+                "documents_by_head",
+            ),
+            (
+                "EXPLAIN QUERY PLAN SELECT DISTINCT project_id FROM document_paths \
+                 WHERE is_rewriting = 1 AND project_id NOT IN (2) ORDER BY project_id",
+                "document_paths_rewriting",
+            ),
+            (
+                "EXPLAIN QUERY PLAN SELECT COUNT(*) FROM document_versions \
+                 WHERE project_id = 1 AND content = 'a'",
+                "document_versions_by_content",
+            ),
+        ] {
+            let steps: Vec<(i64, i64, i64, String)> = sqlx::query_as(sqlx::AssertSqlSafe(sql))
+                .fetch_all(&mut connection)
+                .await
+                .unwrap();
+            let first = &steps[0].3;
+            assert!(first.contains(index), "{sql}: {steps:?}");
+            let is_sorted_after = steps.iter().any(|step| step.3.contains("TEMP B-TREE"));
+            assert!(!is_sorted_after, "{sql}: {steps:?}");
         }
     }
 
@@ -451,5 +498,85 @@ mod sqlite_file {
             tx.project(ProjectId(1)).await,
             Err(StoreError::Corrupt { what }) if what.starts_with("projects.slug")
         ));
+    }
+
+    const NOTE: DocumentId = DocumentId(701);
+
+    /// A note with `count` versions of about 6 KB, in each of which one line differs from the version before.
+    async fn a_long_history(store: &SqliteStore, count: u64) {
+        let path = DocumentPath::parse("Plans/fees.md").unwrap();
+        let mut tx = store.begin().await.unwrap();
+        tx.insert_project(&project(1, "widgets")).await.unwrap();
+        let note = Document {
+            id: NOTE,
+            path: path.clone(),
+            head: VersionId(count),
+            removed_at: None,
+        };
+        tx.insert_document(ProjectId(1), &note).await.unwrap();
+        for n in 1..=count {
+            let line = |line: u64| format!("Fee {line} is {} a day.\n", (n + line) / 200 * 7919);
+            let text: String = (0..200).map(line).collect();
+            let version = DocumentVersion {
+                id: VersionId(n),
+                document: NOTE,
+                previous: (n > 1).then(|| VersionId(n - 1)),
+                path: path.clone(),
+                authors: Vec::new(),
+                run: None,
+                cause: VersionCause::Written,
+                at: OffsetDateTime::UNIX_EPOCH,
+                content: Some(ContentDigest::from_bytes(Sha256::digest(&text).into())),
+                size: u64::try_from(text.len()).unwrap(),
+                was_straightened: false,
+            };
+            let text = VersionContent::Text(text);
+            tx.insert_version(ProjectId(1), &version, text)
+                .await
+                .unwrap();
+        }
+        tx.commit().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_long_history_takes_little_room_and_no_text_is_read_through_many_others() {
+        let (_dir, path) = file();
+        let store = SqliteStore::open(&path).await.unwrap();
+        a_long_history(&store, 120).await;
+        store.pack_history(ProjectId(1), NOTE).await.unwrap();
+        let plain = "SELECT group_concat(ordinal) FROM document_texts WHERE plain IS NOT NULL";
+        assert_eq!(
+            scalar(&path, plain).await,
+            "120",
+            "the latest is read as it is"
+        );
+        let whole = "SELECT group_concat(ordinal) FROM document_texts WHERE is_whole = 1";
+        assert_eq!(scalar(&path, whole).await, "50,100,120");
+        let share = "SELECT CAST((SELECT SUM(length(packed)) FROM document_texts) * 100 \
+                     / (SELECT SUM(size) FROM document_versions) AS TEXT)";
+        let share: u32 = scalar(&path, share).await.parse().unwrap();
+        assert!(share < 5, "{share} per cent");
+    }
+
+    #[tokio::test]
+    async fn a_text_that_is_not_the_one_its_version_had_is_reported_as_corrupt() {
+        let (_dir, path) = file();
+        let store = SqliteStore::open(&path).await.unwrap();
+        a_long_history(&store, 3).await;
+        store.pack_history(ProjectId(1), NOTE).await.unwrap();
+        let mut connection = raw(&path).await;
+        sqlx::query("UPDATE document_texts SET plain = replace(plain, '1', '2') WHERE ordinal = 3")
+            .execute(&mut connection)
+            .await
+            .unwrap();
+        connection.close().await.unwrap();
+        let mut tx = store.read().await.unwrap();
+        for n in 1..=3 {
+            let read = tx.version_text(ProjectId(1), VersionId(n)).await;
+            assert!(
+                matches!(&read, Err(StoreError::Corrupt { what }) if what.starts_with("document_texts")),
+                "version {n}: {read:?}"
+            );
+        }
     }
 }

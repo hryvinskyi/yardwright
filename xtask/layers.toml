@@ -36,7 +36,7 @@ yw-code-team = ["yw-app", "yw-code-engine", "yw-code-model", "yw-domain"]
 yw-embed-candle = ["yw-app"]
 yw-notify = ["yw-app", "yw-domain"]
 yw-search = ["yw-app", "yw-domain"]
-yw-store-sqlite = ["yw-app", "yw-domain"]
+yw-store-sqlite = ["yw-app", "yw-domain", "yw-text-history"]
 yw-token-cipher = ["yw-app"]
 yw-tracker-github = ["yw-app", "yw-domain"]
 

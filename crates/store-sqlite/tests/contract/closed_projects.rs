@@ -7,6 +7,8 @@ use super::*;
 use yw_app::public_url::PublicUrl;
 use yw_app::records::Moved;
 use yw_domain::colour::Colour;
+use yw_domain::document::{Document, DocumentPath, FormerPath};
+use yw_domain::ids::{DocumentId, VersionId};
 use yw_domain::project::{Ends, ProjectLook, ProjectName};
 use yw_domain::slot::{Liveness, SlotBoard};
 use yw_domain::worktree::{Holder, PoolKey};
@@ -154,6 +156,7 @@ struct Listed {
     live: Vec<ProjectId>,
     waiting_for_areas: Vec<ProjectId>,
     with_busy_slots: Vec<ProjectId>,
+    with_links_to_rewrite: Vec<ProjectId>,
     busy_pools: Vec<(ProjectId, PoolKey)>,
     with_confirmed_channels: Vec<ProjectId>,
     due: Vec<ProjectId>,
@@ -172,6 +175,7 @@ async fn listed(store: &Arc<dyn Store>) -> Listed {
         live: tx.live_project_ids().await.unwrap(),
         waiting_for_areas: tx.pending_projects().await.unwrap(),
         with_busy_slots: tx.busy_slot_projects().await.unwrap(),
+        with_links_to_rewrite: tx.rewriting_projects().await.unwrap(),
         busy_pools: tx.busy_worktree_pools().await.unwrap(),
         with_confirmed_channels: tx.notify_projects().await.unwrap(),
         due: projects(tx.due_send_groups_any_project(now, 10).await.unwrap()),
@@ -191,8 +195,8 @@ async fn listed(store: &Arc<dyn Store>) -> Listed {
 }
 
 /// Gives the project work of every kind a listing finds: a busy slot, a held worktree, a claim
-/// that waits for an area, a confirmed channel with a send due at `due`, and a Telegram link whose
-/// code expires at `link_expires`.
+/// that waits for an area, a document whose old path is in links, a confirmed channel with a send due at
+/// `due`, and a Telegram link whose code expires at `link_expires`.
 async fn give_work(
     store: &Arc<dyn Store>,
     project: ProjectId,
@@ -218,6 +222,21 @@ async fn give_work(
         PendingArea::waiting_for(waits_for),
     );
     tx.save_claim(project, &waiting).await.unwrap();
+    let moved = Document {
+        id: DocumentId(701),
+        path: DocumentPath::parse("Plans/fees.md").unwrap(),
+        head: VersionId(801),
+        removed_at: None,
+    };
+    tx.insert_document(project, &moved).await.unwrap();
+    let left = FormerPath {
+        document: moved.id,
+        path: DocumentPath::parse("fees.md").unwrap(),
+        moved_by: member,
+        through: VersionId(0),
+        is_rewriting: true,
+    };
+    tx.put_former_path(project, &left).await.unwrap();
     for channel in [
         confirmed(member, ChannelKind::Slack, "U0MEMBER1", 30),
         pending_link(member, link_code, link_expires),
@@ -268,6 +287,7 @@ async fn a_project_that_moved_or_ends_is_in_no_listing_of_work_until_its_mark_is
         live: vec![A, B],
         waiting_for_areas: vec![A, B],
         with_busy_slots: vec![A, B],
+        with_links_to_rewrite: vec![A, B],
         busy_pools: vec![(A, alices.clone()), (B, daves.clone())],
         with_confirmed_channels: vec![A, B],
         due: vec![A, B],
@@ -283,6 +303,7 @@ async fn a_project_that_moved_or_ends_is_in_no_listing_of_work_until_its_mark_is
         live: vec![B],
         waiting_for_areas: vec![B],
         with_busy_slots: vec![B],
+        with_links_to_rewrite: vec![B],
         busy_pools: vec![(B, daves.clone())],
         with_confirmed_channels: vec![B],
         due: vec![B],
