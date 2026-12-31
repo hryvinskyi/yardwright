@@ -1,14 +1,17 @@
 //! Whether a name that is reached by another path now leads to what it led to.
 //!
 //! A module moves, or one passes on what another has, and the imports follow. The code means what it did
-//! then. Only what is certain counts: the same definitions on both sides under the same conditions and with
-//! the same doubts, or the same name in the same module of a package that is not here.
+//! then. Only what is certain counts: the same definitions or whole modules on both sides under the same
+//! conditions and with the same doubts, or the same name in the same module of a package that is not here
+//! or of the library of the language. A name that leads nowhere on both sides is the same while the file
+//! imports it from where it did.
 
+use std::borrow::Cow;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use yw_code_model::facts::{Condition, ModuleRef, NamePath};
+use yw_code_model::facts::{Candidate, Condition, FileModule, ModuleRef, NameGround, NamePath};
 use yw_code_model::gaps::{Gap, GapReason};
 use yw_code_model::names::{Ecosystem, RelativePath};
 use yw_code_model::reader::{DeclarationRow, FileId, GraphReader, ReferenceRow, SymbolId};
@@ -16,6 +19,7 @@ use yw_code_model::reader::{DeclarationRow, FileId, GraphReader, ReferenceRow, S
 use super::names::{Named, Names, Path, Purpose};
 use crate::delta::Delta;
 use crate::engine::Engine;
+use crate::entering::whole_module;
 use crate::error::EngineError;
 use crate::evaluation::Spot;
 use crate::lookups::go_on;
@@ -28,8 +32,8 @@ pub(super) struct Ends<'c, 'r, R: GraphReader + ?Sized> {
     before: &'c Engine<'r, R>,
     after: &'c Engine<'r, R>,
     pairing: &'c Pairing,
-    /// The files of the old state that are not as they were.
-    changed: BTreeSet<&'c RelativePath>,
+    /// The files of the old state that are not as they were, each with its path in the new one.
+    changed: BTreeMap<&'c RelativePath, Option<&'c RelativePath>>,
     known: RefCell<BTreeMap<Asked<'c>, bool>>,
 }
 
@@ -47,15 +51,43 @@ enum Wish {
 }
 
 /// Where a path leads, in words that both states share.
-#[derive(PartialEq, Eq)]
+#[derive(Default, PartialEq, Eq)]
 struct End {
-    /// The definitions, by what they are in the new state, with what the way to each hangs on.
-    found: BTreeMap<SymbolId, (BTreeSet<Condition>, BTreeSet<Doubt>)>,
-    outside: BTreeSet<(Ecosystem, String, Option<ModuleRef>, String)>,
+    /// The definitions, by what they are in the new state.
+    found: BTreeMap<SymbolId, HangsOn>,
+    /// The whole modules, by what each is made of in the new state.
+    modules: BTreeMap<BTreeSet<Part>, HangsOn>,
+    outside: BTreeSet<Outside>,
     doubts: BTreeSet<Doubt>,
 }
 
+/// A part of a module.
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+enum Part {
+    File(RelativePath),
+    /// A module inside a file.
+    Inside(SymbolId),
+}
+
+/// The conditions and the doubts of a way.
+type HangsOn = (BTreeSet<Condition>, BTreeSet<Doubt>);
+
+/// A name in a module of a package that is not here. The library of the language is in no ecosystem.
+type Outside = (Option<Ecosystem>, String, Option<ModuleRef>, String);
+
 type Doubt = (GapReason, Option<String>);
+
+#[derive(Clone, Copy)]
+enum Side {
+    Before,
+    After,
+}
+
+impl End {
+    fn is_nowhere(&self) -> bool {
+        self.found.is_empty() && self.modules.is_empty() && self.outside.is_empty()
+    }
+}
 
 impl<'c, 'r, R: GraphReader + ?Sized> Ends<'c, 'r, R> {
     pub fn between(
@@ -63,7 +95,8 @@ impl<'c, 'r, R: GraphReader + ?Sized> Ends<'c, 'r, R> {
         pairing: &'c Pairing,
         delta: &'c Delta,
     ) -> Self {
-        let changed = delta.files.iter().filter_map(|file| file.before.as_ref());
+        let changed = delta.files.iter();
+        let changed = changed.filter_map(|file| Some((file.before.as_ref()?, file.after.as_ref())));
         Self {
             before,
             after,
@@ -133,9 +166,13 @@ impl<'c, 'r, R: GraphReader + ?Sized> Ends<'c, 'r, R> {
         if let Some(known) = known {
             return Ok(known);
         }
-        let one = self.end_before(&lead(self.before, old, path.path, wishes.0)?)?;
-        let is_one = match one {
-            Some(one) => end_after(&lead(self.after, new, new_path.path, wishes.1)?) == Some(one),
+        let is_one = match self.end(Side::Before, old, path.path, wishes.0)? {
+            Some(one) => {
+                let other = self.end(Side::After, new, new_path.path, wishes.1)?;
+                let is_imported_alike = || imported(path.path) == imported(new_path.path);
+                other.is_some_and(|other| other == one)
+                    && (!one.is_nowhere() || is_imported_alike())
+            }
             None => false,
         };
         if let Some(asked) = asked {
@@ -144,16 +181,100 @@ impl<'c, 'r, R: GraphReader + ?Sized> Ends<'c, 'r, R> {
         Ok(is_one)
     }
 
-    /// Where a path of the old state leads; none when that is nothing that the new state surely has.
-    fn end_before(&self, leads: &Leads) -> Result<Option<End>, EngineError> {
-        let mut found = BTreeMap::new();
+    /// Where a path of one state leads; none when that is something that the new state does not surely have,
+    /// or of which nobody knows what it is.
+    fn end(
+        &self,
+        side: Side,
+        (names, named): (&Names<'_>, &Named<'_>),
+        path: &NamePath,
+        wish: Wish,
+    ) -> Result<Option<End>, EngineError> {
+        let engine = match side {
+            Side::Before => self.before,
+            Side::After => self.after,
+        };
+        let at = Spot {
+            file: Arc::clone(names.file),
+            site: named.site,
+        };
+        let (leads, path) = lead_as_stated(engine, &at, path, wish)?;
+        let mut end = End::default();
         for lead in &leads.found {
-            let Some(new) = self.counterpart(&lead.row)? else {
+            let Some(id) = self.id_after(&lead.row, side)? else {
                 return Ok(None);
             };
-            found.insert(new, hangs_on(&lead.trail));
+            end.found.insert(id, hangs_on(&lead.trail));
         }
-        Ok(end(leads, found))
+        for lead in &leads.modules {
+            let Some(parts) = self.parts_of(engine, &lead.module, &at, side)? else {
+                return Ok(None);
+            };
+            end.modules.insert(parts, hangs_on(&lead.trail));
+        }
+        for one in &leads.missing {
+            if let Some(to) = &one.outside {
+                end.outside.insert((
+                    Some(to.ecosystem.clone()),
+                    to.package.clone(),
+                    to.module.clone(),
+                    to.name.clone(),
+                ));
+            } else if let Some((library, stated)) = in_library(&path, &one.gap) {
+                end.outside.insert((
+                    None,
+                    library.clone(),
+                    Some(stated.module.clone()),
+                    stated.name.clone(),
+                ));
+            } else if one.gap.reason == GapReason::ExternalPackage && leads.leads_nowhere() {
+                // Only the package is known, and not what of it the name means.
+                return Ok(None);
+            } else {
+                end.doubts.insert(doubt(one.gap.clone()));
+            }
+        }
+        Ok(Some(end))
+    }
+
+    /// What a module is made of; none when a part of it is not there any more, or nothing is known of it.
+    fn parts_of(
+        &self,
+        engine: &Engine<'_, R>,
+        module: &FileModule,
+        at: &Spot,
+        side: Side,
+    ) -> Result<Option<BTreeSet<Part>>, EngineError> {
+        let question = engine.question();
+        let mut parts = BTreeSet::new();
+        for row in question.lookups.files_of(module)?.iter() {
+            let path = &row.file.path;
+            let now = match side {
+                Side::Before => self.changed.get(path).copied().unwrap_or(Some(path)),
+                Side::After => Some(path),
+            };
+            let Some(now) = now else {
+                return Ok(None);
+            };
+            parts.insert(Part::File(now.clone()));
+        }
+        if parts.is_empty() {
+            for row in question.inner_modules(module, &at.file.language)?.rows {
+                let Some(id) = self.id_after(&row, side)? else {
+                    return Ok(None);
+                };
+                parts.insert(Part::Inside(id));
+            }
+        }
+        Ok((!parts.is_empty()).then_some(parts))
+    }
+
+    /// What a definition of one of the states is in the new one.
+    fn id_after(&self, row: &DeclarationRow, side: Side) -> Result<Option<SymbolId>, EngineError> {
+        match side {
+            Side::Before => self.counterpart(row),
+            Side::After => Ok(Some(row.id())),
+        }
     }
 
     /// The definition of the new state that a definition of the old one is.
@@ -161,7 +282,7 @@ impl<'c, 'r, R: GraphReader + ?Sized> Ends<'c, 'r, R> {
         if let Some((_, new)) = self.pairing.pairs.get(&row.id()) {
             return Ok(Some(new.id()));
         }
-        if self.changed.contains(&row.file.path) {
+        if self.changed.contains_key(&row.file.path) {
             return Ok(None);
         }
         // A file with the same bytes declares the same.
@@ -187,54 +308,122 @@ fn wish((names, named): (&Names<'_>, &Named<'_>), purpose: Purpose) -> Wish {
 
 fn lead<R: GraphReader + ?Sized>(
     engine: &Engine<'_, R>,
-    (names, named): (&Names<'_>, &Named<'_>),
+    at: &Spot,
     path: &NamePath,
     wish: Wish,
 ) -> Result<Leads, EngineError> {
-    let at = Spot {
-        file: Arc::clone(names.file),
-        site: named.site,
-    };
     match wish {
-        Wish::Type => engine.question().type_named(path, &at, Wanted::Type),
-        Wish::Other(wanted) => engine.question().lead(path, &at, wanted),
+        Wish::Type => engine.question().type_named(path, at, Wanted::Type),
+        Wish::Other(wanted) => engine.question().lead(path, at, wanted),
     }
 }
 
-fn end_after(leads: &Leads) -> Option<End> {
-    let found = leads.found.iter();
-    let found = found.map(|lead| (lead.row.id(), hangs_on(&lead.trail)));
-    end(leads, found.collect())
-}
-
-/// Where a path leads whose definitions are these; none when it leads to no definition, or to a module, of
-/// which nobody knows here what is meant by it.
-fn end(
-    leads: &Leads,
-    found: BTreeMap<SymbolId, (BTreeSet<Condition>, BTreeSet<Doubt>)>,
-) -> Option<End> {
-    let mut outside = BTreeSet::new();
-    let mut doubts = BTreeSet::new();
-    for one in &leads.missing {
-        match &one.outside {
-            Some(to) => outside.insert((
-                to.ecosystem.clone(),
-                to.package.clone(),
-                to.module.clone(),
-                to.name.clone(),
-            )),
-            None => doubts.insert(doubt(one.gap.clone())),
-        };
+/// Where a path leads, with what of the path led there. A module that is taken in as a whole may bring what
+/// the path of an import begins with, and that counts only where something is found by it.
+fn lead_as_stated<'p, R: GraphReader + ?Sized>(
+    engine: &Engine<'_, R>,
+    at: &Spot,
+    path: &'p NamePath,
+    wish: Wish,
+) -> Result<(Leads, Cow<'p, NamePath>), EngineError> {
+    let leads = lead(engine, at, path, wish)?;
+    if let Some(stated) = without_beginnings(engine, at, path)? {
+        let plain = lead(engine, at, &stated, wish)?;
+        if ends_of(&plain) == ends_of(&leads) {
+            return Ok((plain, Cow::Owned(stated)));
+        }
     }
-    let is_there = !(found.is_empty() && outside.is_empty()) && leads.modules.is_empty();
-    is_there.then_some(End {
-        found,
-        outside,
-        doubts,
-    })
+    Ok((leads, Cow::Borrowed(path)))
 }
 
-fn hangs_on(way: &Trail) -> (BTreeSet<Condition>, BTreeSet<Doubt>) {
+fn ends_of(leads: &Leads) -> (BTreeSet<SymbolId>, BTreeSet<&FileModule>) {
+    let found = leads.found.iter().map(|lead| lead.row.id());
+    let modules = leads.modules.iter().map(|lead| &lead.module);
+    (found.collect(), modules.collect())
+}
+
+/// An imported path without the candidates by which a module that is taken in as a whole brings only what
+/// the path begins with; none when it has no such candidate.
+fn without_beginnings<R: GraphReader + ?Sized>(
+    engine: &Engine<'_, R>,
+    at: &Spot,
+    path: &NamePath,
+) -> Result<Option<NamePath>, EngineError> {
+    let has = |ground| path.candidates.iter().any(|one| one.ground == ground);
+    if !has(NameGround::Glob) || !has(NameGround::Import) {
+        return Ok(None);
+    }
+    let imports = engine.question().lookups.imports(&at.file)?;
+    let whole = imports
+        .iter()
+        .filter(|import| import.everything && import.name.is_none());
+    let whole = whole.flat_map(|import| &import.path.candidates);
+    let whole: Vec<ModuleRef> = whole.map(whole_module).collect();
+    let is_beginning = |one: &Candidate| {
+        one.ground == NameGround::Glob
+            && !whole.contains(&one.module)
+            && whole.iter().any(|above| is_inside(&one.module, above))
+    };
+    let mut stated = path.clone();
+    stated.candidates.retain(|one| !is_beginning(one));
+    Ok((stated.candidates.len() < path.candidates.len()).then_some(stated))
+}
+
+fn is_inside(module: &ModuleRef, above: &ModuleRef) -> bool {
+    match (module, above) {
+        (ModuleRef::Tree(path), ModuleRef::Tree(above))
+        | (ModuleRef::Root(path), ModuleRef::Root(above))
+        | (ModuleRef::Absolute(path), ModuleRef::Absolute(above))
+        | (ModuleRef::Named(path), ModuleRef::Named(above)) => path.starts_with(above),
+        (
+            ModuleRef::Package { name, path },
+            ModuleRef::Package {
+                name: own,
+                path: above,
+            },
+        ) => name == own && path.starts_with(above),
+        (
+            ModuleRef::Tree(_)
+            | ModuleRef::Root(_)
+            | ModuleRef::Absolute(_)
+            | ModuleRef::Named(_)
+            | ModuleRef::Package { .. },
+            _,
+        ) => false,
+    }
+}
+
+/// What a path names in a package that no manifest lists, as the library of the language is; none when
+/// several of its candidates could have led there.
+fn in_library<'p>(path: &'p NamePath, gap: &Gap) -> Option<(&'p String, &'p Candidate)> {
+    if gap.reason != GapReason::ExternalPackage {
+        return None;
+    }
+    let mut stated = path.candidates.iter().filter_map(|one| match &one.module {
+        ModuleRef::Package { name, .. } if gap.detail.as_ref() == Some(name) => Some((name, one)),
+        ModuleRef::Package { .. }
+        | ModuleRef::Tree(_)
+        | ModuleRef::Root(_)
+        | ModuleRef::Absolute(_)
+        | ModuleRef::Named(_) => None,
+    });
+    let first = stated.next()?;
+    let is_it =
+        |(_, one): (&String, &Candidate)| one.module == first.1.module && one.name == first.1.name;
+    stated.all(is_it).then_some(first)
+}
+
+/// From where a file imports a name. Every other candidate says only where the file itself stands, and
+/// what it takes in as a whole.
+fn imported(path: &NamePath) -> BTreeSet<(&ModuleRef, &str, &[Condition])> {
+    let imports = path.candidates.iter();
+    let imports = imports.filter(|one| one.ground == NameGround::Import);
+    imports
+        .map(|one| (&one.module, one.name.as_str(), one.conditions.as_slice()))
+        .collect()
+}
+
+fn hangs_on(way: &Trail) -> HangsOn {
     (way.conditions.clone(), way.doubts().map(doubt).collect())
 }
 

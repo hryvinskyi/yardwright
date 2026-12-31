@@ -1,16 +1,17 @@
 //! Where the names of a piece of code lead, by what its file says of them.
 //!
 //! An import decides what a name means that stands far from it, so that code can mean something else
-//! while its text is as it was. The places in the text do not count here, and neither does the order of
-//! the names. Of a file that moved the names of what moved with it count as they were.
+//! while its text is as it was. The places in the text do not count here. The order of the names is asked
+//! for by itself: of a definition the digest of its body tells it, and of the code outside every
+//! definition nothing else does.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::hash::Hash;
 use std::sync::Arc;
 
 use yw_code_model::facts::{
-    Candidate, Condition, FileFacts, FileModule, LocalId, ModuleRef, NameGround, NamePath,
-    Reference, ReferenceRole, Target,
+    Candidate, Condition, FileFacts, LocalId, ModuleRef, NameGround, NamePath, Reference,
+    ReferenceRole, Target,
 };
 use yw_code_model::gaps::GapReason;
 use yw_code_model::names::RelativePath;
@@ -38,14 +39,7 @@ pub(super) struct Names<'f> {
     pub file: &'f Arc<SourceFile>,
     /// The module inside the file that the code stands in; none for code outside every definition.
     pub inside: Option<&'f [String]>,
-    own: Own<'f>,
     all: Vec<Named<'f>>,
-}
-
-/// The module that a piece of code stands in.
-struct Own<'f> {
-    is_namespace: bool,
-    path: Vec<&'f str>,
 }
 
 /// A name with the paths that say what it means.
@@ -112,14 +106,7 @@ struct Fact<'f> {
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 enum Said<'f> {
     Is(Form<'f>),
-    LeadsTo(Module<'f>, &'f str, &'f [Condition]),
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-enum Module<'f> {
-    There(&'f ModuleRef),
-    /// So many modules up from the own one, and then this way down.
-    Beside(usize, &'f [String]),
+    LeadsTo(&'f ModuleRef, &'f str, &'f [Condition]),
 }
 
 impl Texts {
@@ -166,7 +153,6 @@ impl Texts {
         Names {
             file: &row.file,
             inside: Some(&own.module),
-            own: Own::of(&row.file.module, &own.module),
             all: all.into_iter().map(named).collect(),
         }
     }
@@ -176,7 +162,6 @@ impl Texts {
         Names {
             file: &row.file,
             inside: Some(&row.declaration.module),
-            own: Own::of(&row.file.module, &row.declaration.module),
             all: self.standing_in(&row.file.path, Some(row.declaration.id)),
         }
     }
@@ -186,7 +171,6 @@ impl Texts {
         Names {
             file: &row.file,
             inside: None,
-            own: Own::of(&row.file.module, &[]),
             all: self.standing_in(&row.file.path, None),
         }
     }
@@ -203,36 +187,6 @@ impl Texts {
     }
 }
 
-impl<'f> Own<'f> {
-    fn of(file: &'f FileModule, inside: &'f [String]) -> Self {
-        let (is_namespace, path) = match file {
-            FileModule::Tree(path) => (false, path),
-            FileModule::Named(path) => (true, path),
-        };
-        Self {
-            is_namespace,
-            path: path.iter().chain(inside).map(String::as_str).collect(),
-        }
-    }
-
-    /// The way from here to a module that is counted as this one is; none to any other.
-    fn way_to(&self, module: &'f ModuleRef) -> Option<Module<'f>> {
-        let path = match module {
-            ModuleRef::Tree(path) if !self.is_namespace => path,
-            ModuleRef::Named(path) if self.is_namespace => path,
-            ModuleRef::Tree(_)
-            | ModuleRef::Named(_)
-            | ModuleRef::Root(_)
-            | ModuleRef::Absolute(_)
-            | ModuleRef::Package { .. } => return None,
-        };
-        let shared = self.path.iter().zip(path);
-        let shared = shared.take_while(|(one, other)| **one == *other).count();
-        let down = path.get(shared..).unwrap_or_default();
-        Some(Module::Beside(self.path.len() - shared, down))
-    }
-}
-
 impl<'f> Names<'f> {
     /// The names that lead elsewhere in the other state, or have another form there.
     pub fn others(&self, new: &Self) -> BTreeSet<&'f str> {
@@ -243,16 +197,19 @@ impl<'f> Names<'f> {
             .collect();
         let (old_facts, new_facts) = (self.facts(&ambient), new.facts(&ambient));
         let (old_facts, new_facts) = without_common(old_facts, new_facts);
-        let old_facts = old_facts.into_iter().map(|one| one.beside(&self.own));
-        let new_facts = new_facts.into_iter().map(|one| one.beside(&new.own));
-        let (old_facts, new_facts) = (old_facts.collect(), new_facts.collect());
-        let (old_facts, new_facts) = without_common(old_facts, new_facts);
         names_of(&old_facts, &new_facts)
     }
 
     /// Each place at which the code has a name, in the order of the text.
     pub fn places<'n>(&'n self, name: &'n str) -> impl Iterator<Item = &'n Named<'f>> {
         self.all.iter().filter(move |one| one.name == name)
+    }
+
+    /// Every name with what it is used for, in the order of the text.
+    pub fn in_order(&self) -> Vec<(&'f str, Option<ReferenceRole>)> {
+        let mut all: Vec<&Named<'f>> = self.all.iter().collect();
+        all.sort_by_key(|one| one.site.span.start);
+        all.into_iter().map(|one| (one.name, one.role())).collect()
     }
 
     /// The names that the language itself brings into the file.
@@ -283,9 +240,12 @@ impl<'f> Names<'f> {
                 let is_meant =
                     |candidate: &&Candidate| !is_ambient || candidate.ground != NameGround::Glob;
                 for candidate in path.candidates.iter().filter(is_meant) {
-                    let module = Module::There(&candidate.module);
                     let conditions = candidate.conditions.as_slice();
-                    state(Said::LeadsTo(module, &candidate.name, conditions));
+                    state(Said::LeadsTo(
+                        &candidate.module,
+                        &candidate.name,
+                        conditions,
+                    ));
                 }
             }
         }
@@ -303,20 +263,6 @@ impl Named<'_> {
         self.role() == other.role()
             && self.form == other.form
             && self.paths.len() == other.paths.len()
-    }
-}
-
-impl<'f> Fact<'f> {
-    /// The same with the way from the own module to the one that the name leads to.
-    fn beside(self, own: &Own<'f>) -> Self {
-        let says = match self.says {
-            Said::LeadsTo(Module::There(module), name, conditions) => {
-                let way = own.way_to(module).unwrap_or(Module::There(module));
-                Said::LeadsTo(way, name, conditions)
-            }
-            Said::LeadsTo(Module::Beside(..), ..) | Said::Is(_) => self.says,
-        };
-        Self { says, ..self }
     }
 }
 

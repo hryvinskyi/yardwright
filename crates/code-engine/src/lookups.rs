@@ -1,6 +1,6 @@
 //! The only way from a question to the graph: whatever is asked is written down, found or not.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 use std::sync::Arc;
@@ -23,7 +23,7 @@ use yw_code_model::snapshot::Version;
 
 use crate::error::EngineError;
 use crate::inside::modules_around;
-use crate::memory::{Beside, Hiding, Memory, Namesakes};
+use crate::memory::{Beside, Hiding, Holding, Memory, Namesakes};
 use crate::reached::reached_from;
 
 /// The most declarations of one name that are looked at. A name that has more is settled by none of
@@ -56,6 +56,8 @@ pub(crate) struct Lookups<'a, R: ?Sized> {
     memory: Rc<Memory>,
     budget: &'a dyn Budget,
     used: RefCell<BTreeSet<Used>>,
+    /// How often the graph was asked, and so whether the question has to end.
+    looks: Cell<usize>,
     lines: RefCell<BTreeMap<RelativePath, Arc<FileRow>>>,
     programs: Known<(), Arc<Programs>>,
     packages: Known<(), Arc<[Package]>>,
@@ -73,6 +75,7 @@ pub(crate) struct Lookups<'a, R: ?Sized> {
     implementations: Known<String, Arc<[Arc<DeclarationRow>]>>,
     subtypes: Known<String, Arc<[Arc<DeclarationRow>]>>,
     aliases: Known<String, Arc<[ImportRow]>>,
+    holding: Known<SymbolId, Arc<Holding>>,
 }
 
 /// Answers of a graph that one question got already.
@@ -116,6 +119,7 @@ impl<'a, R: GraphReader + ?Sized> Lookups<'a, R> {
             memory,
             budget,
             used: RefCell::new(BTreeSet::new()),
+            looks: Cell::new(0),
             lines: RefCell::new(BTreeMap::new()),
             programs: Known::new(),
             packages: Known::new(),
@@ -132,11 +136,24 @@ impl<'a, R: GraphReader + ?Sized> Lookups<'a, R> {
             implementations: Known::new(),
             subtypes: Known::new(),
             aliases: Known::new(),
+            holding: Known::new(),
         }
+    }
+
+    /// The same graph for another question, with the same memory and nothing written down yet.
+    pub fn apart(&self) -> Self {
+        Self::new(self.reader, self.budget, Rc::clone(&self.memory))
+    }
+
+    /// Ends a question by which it was found out what holds a type.
+    pub fn end_for(self, holding: &mut Holding) {
+        holding.looks = holding.looks.saturating_add(self.looks.get());
+        holding.used.append(&mut self.used.into_inner());
     }
 
     /// The reader, for a question that rests on these. Nothing else here gives it.
     fn ask(&self, used: impl IntoIterator<Item = Used>) -> Result<&'a R, EngineError> {
+        self.looks.set(self.looks.get().saturating_add(1));
         go_on(self.budget)?;
         self.used.borrow_mut().extend(used);
         Ok(self.reader)
@@ -496,6 +513,28 @@ impl<'a, R: GraphReader + ?Sized> Lookups<'a, R> {
                 self.saw(&row.file);
             }
             Ok(rows)
+        })
+    }
+
+    /// What gives a type as a value, which `find` works out where no question did so before. Whoever
+    /// found it, what it rests on is written down, and the budget is asked as often.
+    pub fn holding(
+        &self,
+        of: SymbolId,
+        find: impl FnOnce() -> Result<Holding, EngineError>,
+    ) -> Result<Arc<Holding>, EngineError> {
+        self.holding.or_else(of, || {
+            let mut is_new = false;
+            let holding = self.memory.holding.or_read(of, || {
+                is_new = true;
+                find().map(Arc::new)
+            })?;
+            let looks = if is_new { 0 } else { holding.looks };
+            for _ in 0..looks {
+                go_on(self.budget)?;
+            }
+            self.ask(holding.used.iter().cloned())?;
+            Ok(holding)
         })
     }
 

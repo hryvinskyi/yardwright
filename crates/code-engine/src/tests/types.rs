@@ -598,12 +598,14 @@ const HELD: &str = "\
 class Store { def save() }
 class Holder { Kind = Store }
 Late = Store
+Named: TypeAlias = Store
 class Kid(Holder.Kind) { }
+class Second(Named) { }
 ";
 
 #[test]
 fn a_type_of_python_that_a_field_or_a_variable_holds_is_a_type_and_a_base_like_any_other() {
-    use DeclarationKind::{Constant, Field, Method, Type};
+    use DeclarationKind::{Alias, Constant, Field, Method, Type};
     let local = |name: &str| leads_to(tree("names"), name, NameGround::SameFile);
     let kind = || imported(tree("names::Holder"), "Kind");
     let store = || with_origin(Origin::Inferred, TermKind::ValueOf(local("Store")));
@@ -612,6 +614,10 @@ fn a_type_of_python_that_a_field_or_a_variable_holds_is_a_type_and_a_base_like_a
         ("a field", kind()),
         ("a variable", imported(tree("names"), "Late")),
         ("a class below it", imported(tree("names"), "Kid")),
+        (
+            "a class below another name of the type",
+            imported(tree("names"), "Second"),
+        ),
     ]
     .map(|(what, path)| {
         let graph = Repository::default()
@@ -624,6 +630,9 @@ fn a_type_of_python_that_a_field_or_a_variable_holds_is_a_type_and_a_base_like_a
                 file.declare(Constant, line("Late"), "Late").result = store();
                 let kid = file.declare(Type, line("class Kid"), "Kid");
                 stands_under(kid, SupertypeRole::Extends, kind());
+                file.declare(Alias, line("Named"), "Named").result = named(local("Store"));
+                let second = file.declare(Type, line("class Second"), "Second");
+                stands_under(second, SupertypeRole::Extends, local("Named"));
             })
             .file("ask.py", "ask", ask, |file| {
                 file.declare(DeclarationKind::Function, ask, "ask");
@@ -646,6 +655,10 @@ fn a_type_of_python_that_a_field_or_a_variable_holds_is_a_type_and_a_base_like_a
             ("a field", store()),
             ("a variable", store()),
             ("a class below it", store()),
+            (
+                "a class below another name of the type",
+                told(&["proven names.py#Store::save()"], &[]),
+            ),
         ]
     );
 }

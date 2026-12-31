@@ -141,7 +141,7 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
             sees,
         };
         let mut is_nowhere = false;
-        // The import may bring in only a function of the name of a macro, which hides no macro.
+        // What the import brings in may be no macro, such as a function, and hides none then.
         let mut hides_nothing = false;
         let mut leads = match candidate.ground {
             NameGround::SameFile => self.in_own_file(candidate, at, wanted)?,
@@ -149,8 +149,14 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
             NameGround::Import | NameGround::SameModule | NameGround::Ambient => {
                 let room = self.enter(&candidate.module, at, sought, followed)?;
                 is_nowhere = room.is_nowhere;
-                hides_nothing =
-                    wanted == Wanted::Macro && room.is_there && room.leads.leads_nowhere();
+                if wanted == Wanted::Macro && room.is_there && room.leads.leads_nowhere() {
+                    let whatever = Sought {
+                        wanted: Wanted::Anything,
+                        ..sought
+                    };
+                    let other = self.enter(&candidate.module, at, whatever, followed)?;
+                    hides_nothing = !other.leads.leads_nowhere();
+                }
                 let has_to_be_there =
                     candidate.ground == NameGround::Import && !is_nowhere && !hides_nothing;
                 if room.leads.is_silent() && (has_to_be_there || room.hides.is_some()) {

@@ -58,14 +58,17 @@ impl Spot {
     }
 }
 
-/// Everything that one question knows while it is answered. Only what a graph said outlives it, in the
-/// memory of the graph, so that what the answer rests on is its own.
+/// Everything that one question knows while it is answered. Only what a graph said outlives it, and
+/// what holds a type, in the memory of the graph, so that what the answer rests on is its own.
 pub(crate) struct Evaluation<'a, R: ?Sized> {
     pub lookups: Lookups<'a, R>,
     left: Cell<u32>,
     depth: Cell<u32>,
     /// The declarations whose types are being found, the last one asked for last.
     pub asked: RefCell<Vec<Asked>>,
+    /// Whether it may ask what holds a type. A question by which that is found out may not, or it would
+    /// wait for itself.
+    pub asks_for_holders: bool,
 }
 
 impl<'a, R: GraphReader + ?Sized> Evaluation<'a, R> {
@@ -75,6 +78,18 @@ impl<'a, R: GraphReader + ?Sized> Evaluation<'a, R> {
             left: Cell::new(MOST_STEPS),
             depth: Cell::new(0),
             asked: RefCell::new(Vec::new()),
+            asks_for_holders: true,
+        }
+    }
+
+    /// A question of its own, with all of its steps, by which it is found out what holds a type.
+    pub fn about_holders(&self) -> Self {
+        Self {
+            lookups: self.lookups.apart(),
+            left: Cell::new(MOST_STEPS),
+            depth: Cell::new(0),
+            asked: RefCell::new(Vec::new()),
+            asks_for_holders: false,
         }
     }
 

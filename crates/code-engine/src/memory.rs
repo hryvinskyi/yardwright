@@ -8,7 +8,7 @@ use yw_code_model::gaps::Gap;
 use yw_code_model::names::{Directory, Ecosystem, RelativePath};
 use yw_code_model::place::Site;
 use yw_code_model::reader::{
-    DeclarationRow, FileId, FileRow, ImportRow, ModuleDigest, SourceFile, SymbolId,
+    DeclarationRow, FileId, FileRow, ImportRow, ModuleDigest, SourceFile, SymbolId, Used,
 };
 use yw_code_model::recent::Recent;
 
@@ -22,7 +22,7 @@ const MOST_STANDING: usize = 100_000;
 /// The answers of a graph that stands still, by what it was asked for.
 ///
 /// It says nothing of what an answer rests on. A question writes that down each time that it asks,
-/// before it looks here.
+/// before it looks here. Only what was worked out of many answers says itself what it rests on.
 pub(crate) struct Memory {
     pub files: Recent<RelativePath, Option<Arc<FileRow>>>,
     pub files_of: Recent<ModuleDigest, Arc<[FileRow]>>,
@@ -37,6 +37,7 @@ pub(crate) struct Memory {
     pub implementations: Recent<String, Arc<[Arc<DeclarationRow>]>>,
     pub subtypes: Recent<String, Arc<[Arc<DeclarationRow>]>>,
     pub aliases: Recent<String, Arc<[ImportRow]>>,
+    pub holding: Recent<SymbolId, Arc<Holding>>,
     /// The directories of the packages that a package is built from.
     pub reached: Recent<(Ecosystem, Directory), Arc<BTreeSet<Directory>>>,
     /// The number of the files whose words are not known here.
@@ -59,6 +60,19 @@ pub(crate) struct Hiding {
     pub macros: Vec<(Vec<String>, Site)>,
     /// The first name outside every function that only the running program knows.
     pub computed: Option<Gap>,
+}
+
+/// What gives one type of Python as a value, so that a class may name it as its base.
+#[derive(Debug, Default)]
+pub(crate) struct Holding {
+    /// The variables, the fields, the functions and the other names of the type.
+    pub holders: BTreeSet<SymbolId>,
+    /// The names that these have anywhere.
+    pub names: BTreeSet<String>,
+    /// What a question rests on that takes this for an answer.
+    pub used: BTreeSet<Used>,
+    /// How often it was looked, while this was found out, whether the question has to end.
+    pub looks: usize,
 }
 
 /// The declarations of a name that fit a question.
@@ -96,6 +110,10 @@ impl Default for Memory {
             implementations: Recent::new(MOST_ROWS, |all| rows(all)),
             subtypes: Recent::new(MOST_ROWS, |all| rows(all)),
             aliases: Recent::new(MOST_ROWS, |all| rows(all)),
+            holding: Recent::new(MOST_STANDING, |all| {
+                let held = all.holders.len().saturating_add(all.names.len());
+                held.saturating_add(all.used.len()).saturating_add(1)
+            }),
             reached: Recent::new(MOST_ROWS, |all| all.len().saturating_add(1)),
             wordless: Recent::new(MOST_ROWS, |_| 1),
         }

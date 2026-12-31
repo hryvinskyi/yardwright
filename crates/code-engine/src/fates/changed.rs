@@ -190,19 +190,23 @@ impl<'u, 'v, R: GraphReader + ?Sized> ChangedFiles<'u, 'v, R> {
         }))
     }
 
-    /// Every name by which a file that counts here may call a type: its own, and those that an import gives
-    /// it there, or passes on.
+    /// The names by which a file that counts here may call a type: its own, those that an import gives it
+    /// there or passes on, and those of the type aliases that such a file declares.
     pub fn names_of(&self, holder: &Holder) -> Result<BTreeSet<String>, EngineError> {
+        let lookups = &self.after.engine.question().lookups;
         let mut counting = BTreeSet::new();
+        let mut declared = Vec::new();
         for one in self.all()? {
             match one {
                 Changed::Read { file, .. } | Changed::Expanding(file, _) => {
                     counting.insert(&file.path);
+                    declared.extend(lookups.facts(file)?);
                 }
                 Changed::Unread(..) => {}
             }
         }
-        let lookups = &self.after.engine.question().lookups;
+        let declared = declared.iter().flat_map(|facts| &facts.declarations);
+        let declared: Vec<(&NamePath, &String)> = declared.filter_map(alias_of).collect();
         let mut names = BTreeSet::new();
         let mut waiting: Vec<String> = holder.names.iter().cloned().collect();
         while let Some(name) = waiting.pop() {
@@ -214,6 +218,9 @@ impl<'u, 'v, R: GraphReader + ?Sized> ChangedFiles<'u, 'v, R> {
                     waiting.extend(alias.cloned());
                 }
             }
+            let aliases = declared.iter().filter(|(of, _)| of.may_lead_to(&name));
+            let aliases = aliases.map(|(_, alias)| (*alias).clone());
+            waiting.extend(aliases.filter(|alias| !names.contains(alias)));
             names.insert(name);
         }
         Ok(names)
@@ -268,7 +275,13 @@ impl<'u, 'v, R: GraphReader + ?Sized> ChangedFiles<'u, 'v, R> {
         let mut references = facts.references.iter();
         let is_named = facts.words.iter().any(|word| holders.contains(word))
             || references.any(|one| holders.contains(&one.name));
-        let has_word = facts.words.iter().any(|word| lost.names.contains(word));
+        // `{ run }` gives a member the name of the value that stands there.
+        let is_value = |one: &Reference| {
+            one.role == ReferenceRole::Value && matches!(one.target, Target::Path(_))
+        };
+        let mut values = facts.references.iter().filter(|one| is_value(one));
+        let has_word = facts.words.iter().any(|word| lost.names.contains(word))
+            || values.any(|one| lost.names.contains(&one.name));
         Ok((is_named && has_word).then(|| Gap {
             path: Some(file.path.clone()),
             ..Gap::new(GapReason::DynamicRegistration)
@@ -438,6 +451,14 @@ impl<'u, 'v, R: GraphReader + ?Sized> ChangedFiles<'u, 'v, R> {
         }
         Ok(names)
     }
+}
+
+/// The path of the type that an alias stands for, and the name of the alias.
+fn alias_of(declaration: &Declaration) -> Option<(&NamePath, &String)> {
+    let TermKind::Named { path, .. } = &declaration.result.kind else {
+        return None;
+    };
+    (declaration.kind == DeclarationKind::Alias).then_some((path, &declaration.name))
 }
 
 /// The names of the macros that a file declares.

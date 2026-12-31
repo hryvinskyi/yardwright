@@ -16,6 +16,7 @@ use yw_code_model::terms::{Origin, TermKind};
 use crate::engine::{Engine, Implementation};
 use crate::error::EngineError;
 use crate::evaluation::{Evaluation, Spot};
+use crate::memory::Holding;
 use crate::modules::{declared_here, share_names};
 use crate::proof::confidence;
 use crate::shadows::{Member, Side};
@@ -206,9 +207,8 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
     /// The types that name a type as one they stand under, or for which a block fulfils it.
     pub fn directly_below(&self, above: &DeclarationRow) -> Result<Vec<Below>, EngineError> {
         let mut all = Vec::new();
-        let own = self.names_of(above)?;
-        let held = self.names_that_hold(above, &own)?;
-        for name in own.union(&held) {
+        let holding = self.what_holds(above)?;
+        for name in self.names_of(above)?.union(&holding.names) {
             for row in self.lookups.subtypes(name)? {
                 for supertype in &row.declaration.supertypes {
                     if !supertype.path.may_lead_to(name) {
@@ -218,13 +218,13 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
                         file: Arc::clone(&row.file),
                         site: supertype.site,
                     };
-                    let leads = self.type_named(&supertype.path, &at, Wanted::Type)?;
+                    let leads = self.base_named(&supertype.path, &at)?;
                     let way = match leads.way_to(above.id(), &at) {
                         Some(way) => way,
-                        // What the variable holds is made of the type, and nothing says what it is.
-                        None if held.contains(name)
-                            && leads.leads_nowhere()
-                            && !leads.is_silent() =>
+                        // Nothing says what this holds, and it is made of the type.
+                        None if holding.names.contains(name)
+                            && !leads.missing.is_empty()
+                            && self.is_one_of(&holding, &supertype.path, &at)? =>
                         {
                             Trail {
                                 gaps: leads.missing.into_iter().map(|one| one.gap).collect(),
@@ -249,34 +249,54 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
         Ok(all)
     }
 
-    /// The names of the variables, the fields and the functions of Python that give a type as a value,
-    /// so that a class may name one of them as its base. Those that hold what one of them gives are
-    /// among them, and so are those of which nobody knows what they make of the type.
-    fn names_that_hold(
+    /// Whether a name leads to something that holds a type.
+    fn is_one_of(
         &self,
-        of: &DeclarationRow,
-        own: &BTreeSet<String>,
-    ) -> Result<BTreeSet<String>, EngineError> {
-        let mut held = BTreeSet::new();
-        if of.file.language != Language::python() {
-            return Ok(held);
+        holding: &Holding,
+        path: &NamePath,
+        at: &Spot,
+    ) -> Result<bool, EngineError> {
+        let named = self.lead(path, at, Wanted::Anything)?.found;
+        let mut named = named.iter().map(|lead| lead.row.id());
+        Ok(named.any(|id| holding.holders.contains(&id)))
+    }
+
+    /// What gives a type of Python as a value. Whatever holds what one of these gives is among them,
+    /// and so is that of which nobody knows what it makes of the type. Each is looked at in a question
+    /// of its own, so that many of them do not use up one.
+    fn what_holds(&self, of: &DeclarationRow) -> Result<Arc<Holding>, EngineError> {
+        if of.file.language != Language::python() || !self.asks_for_holders {
+            return Ok(Arc::default());
         }
-        let mut followed = own.clone();
-        let mut waiting: Vec<String> = own.iter().cloned().collect();
-        while let Some(name) = waiting.pop() {
-            for holder in self.whose_value_names(&name)? {
-                let Some(is_known) = self.holds_the_type(&holder, of)? else {
-                    continue;
-                };
-                for other in self.names_of(&holder)? {
-                    if is_known && followed.insert(other.clone()) {
-                        waiting.push(other.clone());
+        self.lookups.holding(of.id(), || {
+            let all = self.about_holders();
+            let mut holding = Holding::default();
+            let mut followed = all.names_of(of)?;
+            let mut waiting: Vec<String> = followed.iter().cloned().collect();
+            let mut seen = BTreeSet::new();
+            while let Some(name) = waiting.pop() {
+                for holder in all.whose_value_names(&name)? {
+                    if !seen.insert(holder.id()) {
+                        continue;
                     }
-                    held.insert(other);
+                    let one = self.about_holders();
+                    let holds_it = one.holds_the_type(&holder, of)?;
+                    one.lookups.end_for(&mut holding);
+                    let Some(is_known) = holds_it else {
+                        continue;
+                    };
+                    holding.holders.insert(holder.id());
+                    for other in all.names_of(&holder)? {
+                        if is_known && followed.insert(other.clone()) {
+                            waiting.push(other.clone());
+                        }
+                        holding.names.insert(other);
+                    }
                 }
             }
-        }
-        Ok(held)
+            all.lookups.end_for(&mut holding);
+            Ok(holding)
+        })
     }
 
     /// The variables, the fields and the functions whose own text names something so.
@@ -319,7 +339,7 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
             Other, Trait, Type, Variant,
         };
         let using = match holder.declaration.kind {
-            Constant | Field => Using::Reading,
+            Constant | Field | Alias => Using::Reading,
             // Only one that says so gives a type. What any other one gives is no base.
             Function | Method
                 if matches!(
@@ -329,7 +349,7 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
             {
                 Using::Calling(None)
             }
-            Function | Method | Type | Interface | Trait | Enum | Variant | Alias | Module
+            Function | Method | Type | Interface | Trait | Enum | Variant | Module
             | Implementation | Other => return Ok(None),
         };
         let at = Spot::of_declaration(holder);

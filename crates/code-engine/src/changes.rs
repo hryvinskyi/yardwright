@@ -21,6 +21,7 @@ use crate::hidden::{is_unread, unread_file};
 use crate::lookups::go_on;
 use crate::pairing::{Pairing, Partners, State};
 use crate::passages::{Closed, Offered, Pair};
+use crate::types::container_of;
 use crate::wires::name_of;
 use ends::Ends;
 use names::Texts;
@@ -32,7 +33,7 @@ pub(crate) struct Comparison {
     /// Why there may be more changes than were found.
     pub gaps: Vec<Gap>,
     /// The definitions of the old state that some of their users may not find any more where they
-    /// were.
+    /// were, or not as members of the same type.
     pub gone: BTreeSet<SymbolId>,
     /// Through what definitions were come to that is there no longer, or not as it was.
     pub closed: Closed,
@@ -72,6 +73,14 @@ impl Altered {
             (Some(_), None) => true,
             (None, _) => false,
         }
+    }
+
+    /// The block of the old state that this is of, when it may give its members to another type now, for
+    /// another contract or under other conditions. The members themselves are as they were then.
+    fn block_before(&self) -> Option<SymbolId> {
+        let row = self.before.as_ref()?;
+        let is_block = row.declaration.kind == DeclarationKind::Implementation;
+        (is_block && self.change.kind == ChangeKind::Signature).then(|| row.id())
     }
 
     fn position(&self) -> Option<(RelativePath, u32, bool)> {
@@ -248,8 +257,16 @@ impl Comparison {
         let changed = changed.filter_map(|file| Some((file.before.clone()?, file.after.clone())));
         let gone = all.iter().filter(|altered| altered.is_out_of_reach());
         let gone = gone.filter_map(|altered| altered.before.as_ref());
-        let gone = gone.map(|row| row.id()).collect();
+        let mut gone: BTreeSet<SymbolId> = gone.map(|row| row.id()).collect();
         let mut closed = Closed::between(before_engine, after_engine, &files)?;
+        let blocks: BTreeSet<SymbolId> = all.iter().filter_map(Altered::block_before).collect();
+        let is_held = |row: &&Arc<DeclarationRow>| {
+            container_of(row).is_some_and(|holder| blocks.contains(&holder))
+        };
+        for member in old.rows.iter().filter(is_held) {
+            gone.insert(member.id());
+            closed.ends.insert(member.id(), Arc::clone(member));
+        }
         for row in all.iter().filter_map(|altered| altered.before.as_ref()) {
             // The walk goes to all who use what changed itself, and once is enough.
             closed.ends.remove(&row.id());
@@ -516,12 +533,12 @@ fn outside_definitions<'c, R: GraphReader + ?Sized>(
     if is_offered_otherwise {
         changes.push(Altered::of_file(ChangeKind::Configuration, path.clone()));
     }
-    if let (Some((_, old)), Some((_, new))) = (one, other)
-        && !ends
-            .others(&texts.0.outside(old), &texts.1.outside(new))?
-            .is_empty()
-    {
-        changes.push(Altered::of_file(ChangeKind::Body, path.clone()));
+    if let (Some((_, old)), Some((_, new))) = (one, other) {
+        let (old, new) = (texts.0.outside(old), texts.1.outside(new));
+        // What stands there runs in the order of the text.
+        if old.in_order() != new.in_order() || !ends.others(&old, &new)?.is_empty() {
+            changes.push(Altered::of_file(ChangeKind::Body, path.clone()));
+        }
     }
     Ok(changes)
 }

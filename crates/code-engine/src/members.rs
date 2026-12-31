@@ -753,7 +753,7 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
                 file: Arc::clone(&row.file),
                 site: supertype.site,
             };
-            let mut leads = self.type_named(&supertype.path, &at, Wanted::Type)?;
+            let mut leads = self.base_named(&supertype.path, &at)?;
             // An object may take in what a module offers. What a type has that stands under a whole
             // module is not known.
             if supertype.role != SupertypeRole::Mixes

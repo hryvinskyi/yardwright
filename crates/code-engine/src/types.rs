@@ -283,15 +283,7 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
         if at.file.language != Language::python() {
             return self.lead(path, at, wanted);
         }
-        let mut named = self.lead(path, at, Wanted::Anything)?;
-        if named.found.is_empty() && !named.modules.is_empty() {
-            // A module stands before what the one around it takes in with everything of another, and
-            // it is no type.
-            let typed = self.lead(path, at, Wanted::Type)?;
-            if !typed.found.is_empty() {
-                named = typed;
-            }
-        }
+        let named = self.lead(path, at, Wanted::Anything)?;
         let mut leads = Leads {
             missing: named.missing,
             modules: named.modules,
@@ -342,6 +334,27 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
         }
         leads.merge();
         Ok(leads)
+    }
+
+    /// Where a name leads by which a type says what it stands under. In Python another name of a class
+    /// stands there for the class, and one of something else for a type of which nothing is known.
+    pub fn base_named(&self, path: &NamePath, at: &Spot) -> Result<Leads, EngineError> {
+        let mut leads = self.type_named(path, at, Wanted::Type)?;
+        if at.file.language != Language::python() {
+            return Ok(leads);
+        }
+        for lead in &mut leads.found {
+            if lead.row.declaration.kind == DeclarationKind::Alias {
+                lead.trail.by_name_of(&lead.row);
+            }
+        }
+        let leads = self.types_behind(leads, at)?;
+        Ok(if leads.is_silent() {
+            let gap = at.gap(GapReason::UnresolvedName, Some(path.written.clone()));
+            Leads::lacking(Missing::of(gap))
+        } else {
+            leads
+        })
     }
 
     /// A parameter of a generic declaration stands for the argument that is given for it. Where none

@@ -283,7 +283,7 @@ fn a_package_passes_on_the_module_inside_it_that_has_the_name_itself() {
 #[test]
 fn a_type_that_a_package_takes_out_of_a_module_of_the_same_name_is_found_behind_the_module() {
     let store = "class Store: def save(): pass";
-    let text = "class Kid(Store): pass; kid.save(); store.save()";
+    let text = "from acme import Store; class Kid(Store): pass; kid.save(); store.save(); push()";
     let graph = Repository::default()
         .file("acme/__init__.py", "acme", "from .Store import *", |file| {
             let all = imported(tree("acme"), "Store");
@@ -295,8 +295,22 @@ fn a_type_that_a_package_takes_out_of_a_module_of_the_same_name_is_found_behind_
             file.declare(DeclarationKind::Type, store, "Store");
             file.declare(DeclarationKind::Method, "def save(): pass", "save");
         })
+        .file("shop/__init__.py", "shop", "from far import *", |file| {
+            let import = file.import("from far import *", None, imported(absolute(""), "far"));
+            import.everything = true;
+            import.exported = true;
+        })
+        .file("shop/queue.py", "shop::queue", PUSH, pushes)
         .file("ask.py", "ask", text, |file| {
+            let queue = value_of(imported(tree("shop"), "queue"));
+            file.refer(ReferenceRole::Call, "push()", "push", member(queue, "push"));
             let taken = || imported(tree("acme"), "Store");
+            for (role, piece) in [
+                (ReferenceRole::Import, "import Store"),
+                (ReferenceRole::Supertype, "Kid(Store)"),
+            ] {
+                file.refer(role, piece, "Store", Target::Path(taken()));
+            }
             let kid = file.declare(DeclarationKind::Type, "class Kid(Store): pass;", "Kid");
             stands_under(kid, SupertypeRole::Extends, taken());
             let kid = leads_to(tree("ask"), "Kid", NameGround::SameFile);
@@ -313,6 +327,14 @@ fn a_type_that_a_package_takes_out_of_a_module_of_the_same_name_is_found_behind_
     let told_of = ["kid.save()", "store.save()"].map(|piece| graph.told("ask.py", piece, "save"));
     let saved = || told(&["proven acme/Store.py#Store::save()"], &[]);
     assert_eq!(told_of, [saved(), saved()]);
+    let used = ["import Store", "Kid(Store)"].map(|piece| graph.told("ask.py", piece, "Store"));
+    let store = || told(&["proven acme/Store.py#Store"], &[]);
+    assert_eq!(used, [store(), store()]);
+    // Nobody knows whether the names of a package that is not here have that of a module.
+    assert_eq!(
+        graph.told("ask.py", "push()", "push"),
+        told(&["proven shop/queue.py#push()"], &[])
+    );
 }
 
 #[test]

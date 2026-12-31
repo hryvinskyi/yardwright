@@ -176,7 +176,8 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
     /// What a module of Python has under a name. It is one table of names, in which everything that
     /// is taken in replaces what stood there before; so the last of those imports that has the name
     /// gives it, and what the module binds itself counts where none behind it does. What it binds
-    /// under a condition only may leave the name to an import before it.
+    /// under a condition only may leave the name to an import before it. A module inside this one has
+    /// the name where nothing surely gives it to something else.
     pub fn bound_last(
         &self,
         holder: Holder<'_>,
@@ -234,19 +235,18 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
             tables.push((passage, own, all));
         }
         let mut own = tables.iter().flat_map(|(_, own, _)| own);
-        if own.all(|bound| bound.leads.is_silent()) {
-            let modules =
-                self.module_inside(holder.module, holder.at, sought, &[holder.left_out])?;
-            if !modules.is_empty() {
-                return Ok(Leads {
-                    modules,
-                    ..Leads::default()
-                });
-            }
-        }
+        let is_unbound = own.all(|bound| bound.leads.is_silent());
         let mut leads = Leads::default();
         for (passage, own, all) in tables {
             leads.join(self.taken_in_beside(passage, own, &all, holder, sought, followed)?);
+        }
+        if is_unbound && !is_sure(&leads) {
+            let modules =
+                self.module_inside(holder.module, holder.at, sought, &[holder.left_out])?;
+            if leads.found.is_empty() && !modules.is_empty() {
+                leads = Leads::default();
+            }
+            leads.modules.extend(modules);
         }
         Ok(leads)
     }

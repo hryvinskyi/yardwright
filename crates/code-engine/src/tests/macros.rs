@@ -215,10 +215,8 @@ fn ask() { it.go(); it.own(); it.gone(); wide.gone(); }";
 fn a_called_macro_is_never_a_function_of_its_name() {
     let text = "fn write() {} macro many {}";
     let from_support = |name| candidate(tree("src::support"), name, NameGround::Import, 0);
-    let of_the_language = candidate(package_module("std", ""), "write", NameGround::Ambient, 1);
     let told_of = [
         ("write", vec![from_support("write")]),
-        ("write", vec![from_support("write"), of_the_language]),
         ("many", vec![from_support("many")]),
     ]
     .map(|(name, candidates)| {
@@ -243,9 +241,48 @@ fn a_called_macro_is_never_a_function_of_its_name() {
         told_of,
         [
             told(&[], &[GapReason::UnresolvedName]),
-            // The function does not hide what the language has under the name.
-            told(&[], &[GapReason::ExternalPackage]),
             told(&["proven src/support.rs#many()"], &[]),
+        ]
+    );
+}
+
+#[test]
+fn a_macro_of_the_language_is_meant_only_where_the_import_of_its_name_brings_something_else() {
+    let text = "fn write() {} use far::check;";
+    let told_of = ["write", "inner", "check", "gone"].map(|name| {
+        let ask = format!("{name}!()");
+        let graph = Repository::default()
+            .file("src/support.rs", "src::support", text, |file| {
+                file.declare(DeclarationKind::Function, "fn write() {}", "write")
+                    .result = declared(TermKind::Builtin("()".to_owned()));
+                let far = imported(package_module("far", ""), "check");
+                file.import("use far::check;", Some("check"), far).exported = true;
+            })
+            .file("src/support/inner.rs", "src::support::inner", "", |_| {})
+            .file("src/ask.rs", "src::ask", &ask, |file| {
+                let target = Target::Path(one_of(vec![
+                    candidate(tree("src::support"), name, NameGround::Import, 0),
+                    candidate(package_module("std", ""), name, NameGround::Ambient, 1),
+                ]));
+                file.refer(ReferenceRole::Macro, &ask, name, target);
+            })
+            .graph();
+        let resolution = graph.resolution("src/ask.rs", &ask, name);
+        assert_eq!(resolution.targets, [], "{name}");
+        let gaps = resolution.gaps.into_iter();
+        let gaps: Vec<_> = gaps
+            .map(|gap| (gap.reason, gap.detail.unwrap_or_default()))
+            .collect();
+        (name, gaps)
+    });
+    let outside = |package: &str| vec![(GapReason::ExternalPackage, package.to_owned())];
+    assert_eq!(
+        told_of,
+        [
+            ("write", outside("std")),
+            ("inner", outside("std")),
+            ("check", outside("far")),
+            ("gone", vec![(GapReason::UnresolvedName, "gone".to_owned())]),
         ]
     );
 }

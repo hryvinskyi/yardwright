@@ -1,5 +1,7 @@
 //! What may run in place of what is called.
 
+use std::collections::BTreeSet;
+
 use yw_code_model::evidence::Confidence;
 use yw_code_model::facts::{
     DeclarationKind, NameGround, NamePath, ReferenceRole, SupertypeRole, Target, Visibility,
@@ -8,11 +10,13 @@ use yw_code_model::fakes::leads_to;
 use yw_code_model::gaps::GapReason;
 use yw_code_model::names::Ecosystem;
 use yw_code_model::packages::SourceRoot;
+use yw_code_model::reader::Used;
 use yw_code_model::terms::{Origin, TermKind};
 
 use super::support::{
     Graph, Repository, a_package, a_root, candidate, declared, imported, label_of, member, named,
-    namespace, one_of, result_of, stands_under, told, tree, under, with_origin,
+    namespace, one_of, package_module, path, result_of, stands_under, told, tree, under,
+    with_origin,
 };
 
 fn listed(graph: &Graph, symbol: &str) -> Vec<String> {
@@ -245,6 +249,7 @@ const HELD: &str = "\
 class Store { def save() { 1 } }
 Late = Store
 Later = Late
+Named: TypeAlias = Store
 class Holder { Kind = Store }
 def typed() -> type[Store]
 Made = typed()
@@ -255,14 +260,17 @@ class ByLater(Later) { def save() { 4 } }
 class ByKind(Holder.Kind) { def save() { 5 } }
 class ByMade(Made) { def save() { 6 } }
 class ByOpen(Open) { def save() { 7 } }
+class ByNamed(Named) { def save() { 9 } }
 class Apart { def save() { 8 } }
 ";
 
 #[test]
 fn a_class_whose_base_a_variable_or_a_field_holds_may_run_in_the_place_of_the_base() {
-    use DeclarationKind::{Constant, Field, Function, Method, Type};
+    use DeclarationKind::{Alias, Constant, Field, Function, Method, Type};
     let local = |name: &str| leads_to(tree("shapes"), name, NameGround::SameFile);
     let far = "class Far(Late) { def save() { 10 } }";
+    let foreign = "class Foreign(Open) { def save() { 11 } }";
+    let namesake = "Open = pick(Other); class Namesake(Open) { def save() { 12 } }";
     let graph = Repository::default()
         .file("shapes.py", "shapes", HELD, |file| {
             let line = |start: &str| HELD.lines().find(|line| line.starts_with(start)).unwrap();
@@ -316,6 +324,10 @@ fn a_class_whose_base_a_variable_or_a_field_holds_may_run_in_the_place_of_the_ba
                 file.declare(kind, piece, name).result = result;
                 file.refer(role, value, of, Target::Path(local(of)));
             }
+            file.declare(Alias, "Named: TypeAlias = Store", "Named")
+                .result = named(local("Store"));
+            let stated = Target::Path(local("Store"));
+            file.refer(ReferenceRole::Type, "TypeAlias = Store", "Store", stated);
             let kind = imported(tree("shapes::Holder"), "Kind");
             for (name, base, body) in [
                 ("Plain", local("Store"), 2),
@@ -324,6 +336,7 @@ fn a_class_whose_base_a_variable_or_a_field_holds_may_run_in_the_place_of_the_ba
                 ("ByKind", kind, 5),
                 ("ByMade", local("Made"), 6),
                 ("ByOpen", local("Open"), 7),
+                ("ByNamed", local("Named"), 9),
             ] {
                 let class = file.declare(Type, line(&format!("class {name}(")), name);
                 stands_under(class, SupertypeRole::Extends, base);
@@ -338,6 +351,24 @@ fn a_class_whose_base_a_variable_or_a_field_holds_may_run_in_the_place_of_the_ba
             stands_under(class, SupertypeRole::Extends, late());
             file.declare(Method, "def save() { 10 }", "save");
         })
+        // Both name something else that is called as one of the variables is.
+        .file("foreign.py", "foreign", foreign, |file| {
+            let class = file.declare(Type, foreign, "Foreign");
+            let open = imported(package_module("orm", ""), "Open");
+            stands_under(class, SupertypeRole::Extends, open);
+            file.declare(Method, "def save() { 11 }", "save");
+        })
+        .file("namesake.py", "namesake", namesake, |file| {
+            file.declare(Constant, "Open = pick(Other)", "Open").result = with_origin(
+                Origin::Inferred,
+                TermKind::Unknown(GapReason::UnknownReceiver),
+            );
+            let text = "class Namesake(Open) { def save() { 12 } }";
+            let class = file.declare(Type, text, "Namesake");
+            let open = leads_to(tree("namesake"), "Open", NameGround::SameFile);
+            stands_under(class, SupertypeRole::Extends, open);
+            file.declare(Method, "def save() { 12 }", "save");
+        })
         .graph();
     assert_eq!(
         listed(&graph, "shapes.py#Store::save()"),
@@ -350,6 +381,119 @@ fn a_class_whose_base_a_variable_or_a_field_holds_may_run_in_the_place_of_the_ba
             "perhaps shapes.py#ByMade::save()",
             // Nothing says what is made of the type.
             "perhaps shapes.py#ByOpen::save()",
+            // Another name of the type is the type.
+            "shapes.py#ByNamed::save()",
         ]
     );
+}
+
+/// A class that this many variables of a file have an object of, and that two others hold. One more names
+/// the class, and holds what a function of another file makes of it.
+fn fields(count: usize) -> Graph {
+    use DeclarationKind::{Constant, Function, Method, Type};
+    let local = |name: &str| leads_to(tree("fields"), name, NameGround::SameFile);
+    let made: Vec<String> = (0..count).map(|at| format!("f{at} = Field()")).collect();
+    let text = format!(
+        "\
+class Field {{ def go() {{ 1 }} }}
+{}
+Late = Field
+Later = Late
+Count = count(Field)
+class ByLate(Late) {{ def go() {{ 2 }} }}
+class ByLater(Later) {{ def go() {{ 3 }} }}
+class Door {{ def close() }}
+def ask(it, one) {{ it.close(); one.close() }}
+",
+        made.join("\n")
+    );
+    Repository::default()
+        .file("fields.py", "fields", &text, |file| {
+            file.declare(Type, "class Field { def go() { 1 } }", "Field");
+            file.declare(Method, "def go() { 1 }", "go");
+            for (at, piece) in made.iter().enumerate() {
+                file.declare(Constant, piece, &format!("f{at}")).result =
+                    with_origin(Origin::Inferred, result_of(local("Field")).kind);
+                let field = Target::Path(local("Field"));
+                file.refer(ReferenceRole::Call, piece, "Field", field);
+            }
+            for (piece, name, value, held) in [
+                ("Late = Field", "Late", "Late = Field", "Field"),
+                ("Later = Late", "Later", "= Late", "Late"),
+            ] {
+                file.declare(Constant, piece, name).result =
+                    with_origin(Origin::Inferred, TermKind::ValueOf(local(held)));
+                file.refer(ReferenceRole::Value, value, held, Target::Path(local(held)));
+            }
+            let count = leads_to(tree("counting"), "count", NameGround::Import);
+            file.declare(Constant, "Count = count(Field)", "Count")
+                .result = with_origin(Origin::Inferred, result_of(count).kind);
+            let field = Target::Path(local("Field"));
+            file.refer(ReferenceRole::Value, "count(Field)", "Field", field);
+            for (name, base, body) in [("ByLate", "Late", 2), ("ByLater", "Later", 3)] {
+                let method = format!("def go() {{ {body} }}");
+                let class = format!("class {name}({base}) {{ {method} }}");
+                let class = file.declare(Type, &class, name);
+                stands_under(class, SupertypeRole::Extends, local(base));
+                file.declare(Method, &method, "go");
+            }
+            file.declare(Type, "class Door { def close() }", "Door");
+            file.declare(Method, "def close()", "close");
+            let ask = "def ask(it, one) { it.close(); one.close() }";
+            file.declare(Function, ask, "ask");
+            for piece in ["it.close()", "one.close()"] {
+                let close = member(named(local("Field")), "close");
+                file.refer(ReferenceRole::Call, piece, "close", close);
+            }
+        })
+        .file("counting.py", "counting", COUNT, |file| {
+            file.declare(Function, COUNT, "count").result =
+                declared(TermKind::Builtin("int".to_owned()));
+        })
+        .graph()
+}
+
+const COUNT: &str = "def count(it) -> int";
+
+#[test]
+fn what_stands_below_a_type_is_the_same_however_many_variables_name_the_type() {
+    for count in [1, 300] {
+        let graph = fields(count);
+        let below = listed(&graph, "fields.py#Field::go()");
+        let lacks = graph.told("fields.py", "it.close()", "close");
+        let expected = [
+            "perhaps fields.py#ByLate::go()",
+            "perhaps fields.py#ByLater::go()",
+        ];
+        assert_eq!(
+            (below, lacks),
+            (
+                expected.map(str::to_owned).to_vec(),
+                // No class below has the member either.
+                told(&[], &[GapReason::MemberNotHere])
+            ),
+            "{count} variables"
+        );
+    }
+}
+
+#[test]
+fn an_answer_rests_on_what_holds_a_type_whichever_question_found_that_out() {
+    let last_of = |asked: &[&str]| {
+        let graph = fields(1);
+        let engine = graph.engine();
+        let mut used = BTreeSet::new();
+        for piece in asked {
+            let reference = graph.reference("fields.py", piece, "close");
+            used = engine.target_of(reference).unwrap().used;
+        }
+        used
+    };
+    let alone = last_of(&["one.close()"]);
+    // What a variable holds may be the class as soon as this file says so.
+    assert!(
+        alone.contains(&Used::File(path("counting.py"))),
+        "{alone:?}"
+    );
+    assert_eq!(last_of(&["it.close()", "one.close()"]), alone);
 }

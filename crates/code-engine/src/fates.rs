@@ -39,7 +39,8 @@ use crate::views::{HOME, Views};
 pub(crate) enum Fate {
     /// It leads where it led, or nothing that changed stood on its way.
     Same,
-    /// It leads elsewhere, or less surely, or is not there any more.
+    /// It leads elsewhere, or less surely, or to what stands elsewhere now or in a block that changed, or is
+    /// not there any more.
     Other,
     /// It leads nowhere.
     Broken,
@@ -155,7 +156,8 @@ impl<'f, 'v, R: GraphReader + ?Sized> Fates<'f, 'v, R> {
                 continue;
             }
             if own == Some(found.symbol) && found.confidence <= joint.confidence {
-                return Ok(Fate::Same);
+                // It leads to the same definition, which is not what it was for who uses it.
+                return Ok(if is_gone { Fate::Other } else { Fate::Same });
             }
             leads_nowhere = false;
         }
@@ -228,7 +230,8 @@ impl<'f, 'v, R: GraphReader + ?Sized> Fates<'f, 'v, R> {
         let is_as_sure = abroad.reached.iter().any(|one| {
             one.member == HOME && Some(one.row.id()) == own && one.confidence <= joint.confidence
         });
-        Ok(if is_as_sure {
+        let is_gone = self.comparison.gone.contains(&target.id());
+        Ok(if is_as_sure && !is_gone {
             Fate::Same
         } else if !abroad.reached.is_empty() || !resolution.targets.is_empty() {
             Fate::Other
