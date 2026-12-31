@@ -5304,6 +5304,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "yw-check-headers"
+version = "0.9.1"
+dependencies = [
+ "serde",
+ "serde_json",
+ "tempfile",
+ "yw-extension-kit",
+]
+
+[[package]]
 name = "yw-client"
 version = "0.9.1"
 dependencies = [
@@ -5435,6 +5445,17 @@ dependencies = [
  "tracing",
  "yw-extension",
  "yw-supervise",
+]
+
+[[package]]
+name = "yw-extension-kit"
+version = "0.9.1"
+dependencies = [
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.27",
+ "yw-extension",
 ]
 
 [[package]]
