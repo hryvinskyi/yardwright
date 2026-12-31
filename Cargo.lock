@@ -166,6 +166,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "arraydeque"
+version = "0.5.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7d902e3d592a523def97af8f317b08ce16b7ab854c1985a0c671e6f15cebc236"
+
+[[package]]
 name = "askama"
 version = "0.16.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3799,6 +3805,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "saphyr-parser"
+version = "0.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "27fbff2b37a9ac0b496eff9046f702203a77d64c5364f7ada7191ed0d02d9b07"
+dependencies = [
+ "arraydeque",
+ "thiserror 2.0.27",
+]
+
+[[package]]
 name = "schannel"
 version = "0.1.30"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5893,6 +5909,17 @@ version = "0.9.1"
 dependencies = [
  "serde",
  "thiserror 2.0.27",
+]
+
+[[package]]
+name = "yw-discovery"
+version = "0.9.1"
+dependencies = [
+ "globset",
+ "saphyr-parser",
+ "serde_json",
+ "thiserror 2.0.27",
+ "toml",
 ]
 
 [[package]]
