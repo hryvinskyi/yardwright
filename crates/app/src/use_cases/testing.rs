@@ -3,6 +3,7 @@
 
 pub(crate) mod credentials;
 pub(crate) mod log;
+pub(crate) mod proposals;
 
 use time::{Duration, OffsetDateTime};
 

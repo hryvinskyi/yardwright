@@ -1949,6 +1949,7 @@ reports::WaitsView.median_seconds (may be null)
 retention::PruneCounts.events
 retention::PruneCounts.forge_statuses
 retention::PruneCounts.messages
+retention::PruneCounts.proposals
 retention::PruneCounts.threads
 retention::PruneCounts.tracker_writes
 review::AcknowledgedAnswer.acknowledged

@@ -51,6 +51,18 @@ const AS_IT_IS: Handling = Carried(&[]);
 pub(crate) const TABLES: &[(&str, Handling)] = &[
     ("_sqlx_migrations", OfNoProject),
     ("acks", AS_IT_IS),
+    // The process that leads a publication speaks to the server that is left. How long the program it asked
+    // may still work holds on the other one too.
+    (
+        "candidate_proposals",
+        Carried(&[
+            ("hand", Emptied),
+            ("hand_by", Emptied),
+            ("hand_host", Emptied),
+            ("hand_since", Emptied),
+            ("hand_seen_at", Emptied),
+        ]),
+    ),
     ("claim_pending", AS_IT_IS),
     ("claim_threads", AS_IT_IS),
     ("claims", AS_IT_IS),

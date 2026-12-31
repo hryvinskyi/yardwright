@@ -3594,7 +3594,7 @@ payload to handles. An event carries ids and handles, never a subject or the tex
 | `project_changed` | `name` (`null` for none), `colour`, `by` (the admin; `null` for the operator) |
 | `project_ending` | `at` (RFC 3339: when the project is erased), `by` (the admin; `null` for the operator) |
 | `project_kept` | `by` (the admin; `null` for the operator) |
-| `pruned` | `counts`: `{ threads, messages, events, tracker_writes, forge_statuses }` (the last two 0 in an event logged before 0.3.0) |
+| `pruned` | `counts`: `{ threads, messages, events, tracker_writes, forge_statuses, proposals }` (`tracker_writes` and `forge_statuses` 0 in an event logged before 0.3.0, `proposals` in one logged before 0.10.0) |
 | `thread_deleted` | `thread`, `by` (the admin; `null` for the operator) |
 | `review_started` | `item`, `member`, `prs` (every pull request the claim records now) |
 | `pr_merged` | `item`, `member`, `pr`, `delivered` (whether the merge delivered the work; absent from an event stored before 0.8.0) |

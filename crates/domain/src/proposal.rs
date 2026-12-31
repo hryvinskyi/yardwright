@@ -11,7 +11,7 @@ use time::OffsetDateTime;
 
 use crate::commit::CommitSha;
 use crate::handle::Handle;
-use crate::ids::{MemberId, ProposalId};
+use crate::ids::{MemberId, ProposalId, ThreadId};
 use crate::member::Role;
 use crate::settings::RecipientRule;
 
@@ -45,6 +45,9 @@ pub struct Proposal {
     pub by: MemberId,
     /// When.
     pub at: OffsetDateTime,
+    /// The conversation that tells of it. There is none when nobody else is there to decide on it, and it
+    /// may be gone.
+    pub thread: Option<ThreadId>,
     /// Where it stands.
     pub state: ProposalState,
     /// The process that leads its publication, or led it last.
@@ -285,6 +288,7 @@ impl Proposal {
             proposed,
             by,
             at: now,
+            thread: None,
             state: ProposalState::Waiting,
             hand: None,
         })

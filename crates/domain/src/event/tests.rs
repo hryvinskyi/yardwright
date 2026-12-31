@@ -989,7 +989,8 @@ fn what_yw_wrote_and_the_operators_acts_name_no_member() {
     assert_eq!(
         pruned["payload"],
         serde_json::json!({"counts": {"threads": 2, "messages": 5, "events": 40,
-                                      "tracker_writes": 0, "forge_statuses": 0}})
+                                      "tracker_writes": 0, "forge_statuses": 0,
+                                      "proposals": 0}})
     );
     let escalated = serde_json::to_value(&every_kind()[19]).unwrap();
     assert_eq!(

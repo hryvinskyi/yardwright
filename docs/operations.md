@@ -1082,6 +1082,7 @@ checkpointed.
 | A commit status the forge wrote | while its commit is the head of an open pull request the forge has read; once a new commit is pushed or the pull request ends, nothing writes on that commit again |
 | A browser session | 12 hours after it was last used |
 | An invitation | 30 days after somebody joined with it, it was withdrawn or its 7 days ran out. The address it was mailed to goes as soon as it is used or withdrawn, and at the first pass after its 7 days. In a project that moved to another server too |
+| A proposal of a candidate | 180 days after it closed; the last one published to each recipient stays, since it tells what works there. An open one is never removed |
 | A project that is to be deleted | 7 days, and then until the next pass, which erases it (see [Delete a project](#delete-a-project)) |
 | A snapshot | the newest `YW_SNAPSHOT_KEEP`, and of those none older than 30 days, but the newest always |
 | A notification still waiting to be sent | withdrawn by the first pass a day or more after it was made, in every project served here, whether or not a channel is left to send it on |
@@ -1094,12 +1095,14 @@ Everything else in this table stays until the project itself is erased.
 
 An item's history is the store of record: it is never pruned, so the database grows with the work and its snapshots are
 the only copy of it (see [Snapshots](#snapshots)). Each pass that removed anything appends one `pruned` event with the
-counts (`threads`, `messages`, `events`, `tracker_writes`, `forge_statuses`) to the project's log. The steps of runs are
-not counted, and a pass that removed only those appends no event. A `pruned` event logged before 0.3.0 has no
-`tracker_writes` or `forge_statuses`, and reads as 0 for both. A reader whose cursor is behind the events removed — an integration that was off for longer than the log
-keeps — is answered `410 cursor_expired` (`details.pruned_through`, the newest event any pass deleted): it reads the state again, then follows the log from the start
-(`after=0`). The steps of one managed run take up to about 32 MiB until they are deleted, and each snapshot made meanwhile holds them
-until it is deleted itself: plan the disk for both. So does every file: see [Files](#files).
+counts (`threads`, `messages`, `events`, `tracker_writes`, `forge_statuses`, `proposals`) to the project's log. The
+steps of runs are not counted, and a pass that removed only those appends no event. A `pruned` event logged before 0.3.0
+has no `tracker_writes` or `forge_statuses`, and one logged before 0.10.0 no `proposals`: each reads as 0. A reader
+whose cursor is behind the events removed — an integration that was off for longer than the log keeps — is answered `410
+cursor_expired` (`details.pruned_through`, the newest event any pass deleted): it reads the state again, then follows
+the log from the start (`after=0`). The steps of one managed run take up to about 32 MiB until they are deleted, and
+each snapshot made meanwhile holds them until it is deleted itself: plan the disk for both. So does every file: see
+[Files](#files).
 An admin deletes a conversation at once with `yw admin thread delete <id>` (a secret pasted by
 mistake): its messages go, and the log keeps a `thread_deleted` event with its id alone.
 

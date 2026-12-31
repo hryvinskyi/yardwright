@@ -220,6 +220,7 @@ mod contract {
     mod mail_sign_in;
     mod news;
     mod notes;
+    mod proposals;
     mod run_list;
     mod run_orders;
     mod run_pictures;

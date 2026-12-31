@@ -60,7 +60,8 @@ pub struct PruneReport {
 /// longer ago than [`NOTIFICATIONS_KEPT`] go, with their sends, as do the channels whose
 /// confirmation code expired. The writes to the tracker made before the hour
 /// each token's writes are counted over go, and so do the commit statuses the forge wrote on
-/// commits no open pull request it keeps has as its head; both count in the `pruned` event.
+/// commits no open pull request it keeps has as its head; both count in the `pruned` event, and so do the
+/// proposals of candidates that closed long ago ([`yw_domain::retention::PROPOSALS_KEPT`]).
 /// The steps of managed runs past their date ([`yw_domain::retention::StepsPast`]) go too, with what
 /// the pictures of their stories hold, a few runs at a time and without counting in that event: only
 /// the run's own member could read the steps, and the story still says that there were pictures. What
@@ -236,6 +237,9 @@ impl Prune {
             .prune_tracker_writes(project, cutoffs.tracker_writes)
             .await?;
         counts.forge_statuses = outlived_statuses(&mut work, project).await?;
+        counts.proposals = work
+            .delete_old_proposals(project, cutoffs.proposals)
+            .await?;
         work.delete_hook_reports_before(project, ReportDay::of(cutoffs.events))
             .await?;
         work.delete_pr_states_before(project, cutoffs.events)
@@ -294,14 +298,16 @@ mod tests {
     use time::Duration;
 
     use yw_domain::handle::Handle;
-    use yw_domain::ids::{EventId, ItemId, SessionId, ThreadId};
+    use yw_domain::ids::{EventId, ItemId, ProposalId, SessionId, ThreadId};
     use yw_domain::member::PersonRole;
     use yw_domain::message::{Body, Importance, SessionLabel, Subject};
     use yw_domain::notify::MailAddress;
+    use yw_domain::proposal::{Closing, Proposal, ProposalEnd, ProposalState};
 
     use super::*;
     use crate::fakes::FakeMailer;
     use crate::public_url::PublicUrl;
+    use crate::use_cases::testing::proposals::candidate;
     use crate::use_cases::testing::{Env, Person};
     use crate::use_cases::{
         Addressees, ClaimItem, ClaimItemInput, Complete, EventCursor, Invitations, InviteInput,
@@ -468,6 +474,31 @@ mod tests {
         env.move_away(None).await;
         assert_eq!(left(Duration::days(1)).await, [false], "it moved since");
         assert_eq!(left(Duration::days(31)).await, Vec::<bool>::new());
+    }
+
+    #[tokio::test]
+    async fn a_proposal_goes_half_a_year_after_it_closed_and_is_counted() {
+        let env = Env::new().await;
+        let alice = env.alice.actor.member;
+        let mut proposal = Proposal::new(ProposalId(1), candidate('1'), alice, env.now()).unwrap();
+        proposal.state = ProposalState::Closed(Closing {
+            by: alice,
+            at: env.now(),
+            approval: None,
+            taken: None,
+            end: ProposalEnd::Withdrawn { why: None },
+        });
+        let mut tx = env.deps.store.begin().await.unwrap();
+        tx.insert_proposal(env.project, &proposal).await.unwrap();
+        tx.commit().await.unwrap();
+
+        env.advance(Duration::days(180));
+        for (later, expected) in [(Duration::ZERO, 0), (Duration::SECOND, 1)] {
+            env.advance(later);
+            let report = Prune::new(&env.deps).execute().await.unwrap();
+            let gone = report.pruned.iter().map(|(_, counts)| counts.proposals);
+            assert_eq!(gone.sum::<u64>(), expected, "{report:?}");
+        }
     }
 
     #[tokio::test]

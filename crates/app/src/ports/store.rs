@@ -57,6 +57,7 @@ use super::notes::NoteRows;
 use super::notify_rows::NotifyRows;
 use super::outbox::{TrackerActionRows, TrackerStateRows};
 use super::projects::{ProjectRows, SettingsRows};
+use super::proposals::ProposalRows;
 use super::queue::QueueRows;
 use super::radar::RadarRows;
 use super::reports::ReportRows;
@@ -128,6 +129,7 @@ pub trait Tx:
     + MemberRows
     + TokenRows
     + InvitationRows
+    + ProposalRows
     + SessionRows
     + ItemRows
     + ItemStateRows

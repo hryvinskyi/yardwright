@@ -37,6 +37,7 @@ mod news;
 mod notes;
 mod notify;
 mod projects;
+mod proposals;
 mod queue;
 mod radar;
 mod reports;

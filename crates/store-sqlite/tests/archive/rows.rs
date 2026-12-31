@@ -19,6 +19,13 @@ INSERT INTO tokens (hash, project_id, prefix, member_id, created_at, revoked_at,
 INSERT INTO invitations VALUES
     ({p}, ~95, 'secret-{p}-a', 'member', ~11, 1150, 2150, 1150, 'erin@example.com', NULL, NULL),
     ({p}, ~96, 'secret-{p}-b', 'admin', ~11, 1151, 2151, NULL, NULL, 1152, ~12);
+INSERT INTO candidate_proposals VALUES
+    ({p}, ~97, 'candidate-a', 'production', '{"name":"release"}', ~11, 1160, ~81, 'publishing', ~12,
+        1161, 'The tag is there', 1162, 'run 12', NULL, NULL, NULL, 'process-1', ~11, 'alice-mac', 1163,
+        1164),
+    ({p}, ~98, 'candidate-b', 'staging', '{"name":"trial"}', ~12, 1165, NULL, 'declined', NULL, NULL,
+        NULL, NULL, NULL, ~11, 1166, '{"kind":"declined","why":"Not on Friday"}', NULL, NULL, NULL, NULL,
+        NULL);
 INSERT INTO member_calls VALUES ({p}, ~11, 1905);
 INSERT INTO items (project_id, id, external_ref, title, status, repo, remote, created_by,
     created_at, priority, areas_hint, source_status, closed, source, severity, module,

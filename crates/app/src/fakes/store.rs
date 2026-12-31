@@ -56,6 +56,7 @@ mod labels;
 mod news;
 mod notes;
 mod outbox;
+mod proposals;
 mod run_orders;
 mod run_pictures;
 mod run_questions;
@@ -75,6 +76,7 @@ use invitations::InvitationState;
 use labels::LabelState;
 use news::NewsState;
 use outbox::OutboxState;
+use proposals::ProposalsState;
 use run_orders::RunOrdersState;
 use runs::RunsState;
 use saved_texts::SavedTextState;
@@ -127,6 +129,7 @@ struct State {
     members: BTreeMap<(ProjectId, MemberId), MemberRecord>,
     tokens: BTreeMap<TokenHash, InProject<TokenRecord>>,
     invitations: InvitationState,
+    proposals: ProposalsState,
     sessions: BTreeMap<(ProjectId, SessionId), SessionRecord>,
     session_checkouts: BTreeMap<(ProjectId, SessionId, CheckoutToken), SessionCheckout>,
     items: BTreeMap<(ProjectId, ItemId), ItemRecord>,
@@ -432,7 +435,7 @@ impl State {
         let member = |p: ProjectId, m: MemberId| self.members.contains_key(&(p, m));
         let item = |p: ProjectId, i: ItemId| self.items.contains_key(&(p, i));
         let thread = |p: ProjectId, t: ThreadId| self.threads.contains_key(&(p, t));
-        let checks: [(&'static str, bool); 57] = [
+        let checks: [(&'static str, bool); 58] = [
             ("a member", self.members.keys().all(|(p, _)| project(p))),
             (
                 "a token",
@@ -449,6 +452,12 @@ impl State {
                     };
                     let mut named = std::iter::once(invitation.by).chain(used_by);
                     project(p) && named.all(|m| member(*p, m))
+                }),
+            ),
+            (
+                "a proposal",
+                self.proposals.iter().all(|((p, _), proposal)| {
+                    project(p) && proposals::members_of(proposal).all(|m| member(*p, m))
                 }),
             ),
             (

@@ -285,6 +285,10 @@ mod archive {
                     }
                     ("tokens", "again_key")
                     | ("tracker_passes", "leased_until")
+                    | (
+                        "candidate_proposals",
+                        "hand" | "hand_by" | "hand_host" | "hand_since" | "hand_seen_at",
+                    )
                     | ("runs", "reason" | "spending" | "story" | "sessions" | "began" | "drift") => {
                         "NULL".to_owned()
                     }
@@ -691,7 +695,8 @@ mod archive {
         source.export(&file).await.unwrap();
         run(
             &file,
-            "DROP INDEX notify_channels_signing_in; \
+            "DROP TABLE candidate_proposals; \
+             DROP INDEX notify_channels_signing_in; \
              ALTER TABLE notify_channels DROP COLUMN signs_in; \
              ALTER TABLE ui_sessions DROP COLUMN proved_at; \
              DROP TABLE invitations; \
