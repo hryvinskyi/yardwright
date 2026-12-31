@@ -73,12 +73,14 @@ takes its description from here.
 - With `bring_in_base` a run goes on after GitHub merged the base also where a merge program of your own is set up in
   `.git/info/attributes` or by `merge.default`. It took that merge for a commit of somebody else.
 - `yw tracker retry` no longer writes a second time a comment or an issue that GitHub made without yw getting its
-  answer. A closing comment is not written twice when GitHub puts the close off.
+  answer. That holds also when an admin retries what a member who left had written. A closing comment is not written
+  twice when GitHub puts the close off.
 - A run that starts a refused check again waits for its new result also when GitHub's answer to that request is lost.
   It sent the agent to work on the old one.
 - An answer typed with `yw run answer` is not lost when the command fails or is cut off after the answer became a note.
-  `yw run resume` goes on with it. The question was off the board, and the run went on waiting.
-- A run that fails after its commit reached GitHub, and before its pull request is there, says which branch it left.
+  `yw run resume` goes on with it, and `yw run status` says that the run has it. The question was off the board, and
+  the run went on waiting.
+- A run that ends after its commit reached GitHub, and before its pull request is there, says which branch it left.
 
 ### Upgrading
 
@@ -86,6 +88,8 @@ takes its description from here.
 - Upgrade the server, then run `yw self-update` on each machine and start `yw run listen` again there. An older `yw`
   goes on working without the new actions.
 - A machine lets its commands be changed from the browser only when it listens with `--commands-from-browser`.
+- For a member removed before the upgrade, look on GitHub yourself before you retry one of their comments or issues: yw
+  did not keep their login.
 - An older `yw` refuses a `run.toml` with `copy`, `[[run.clean_up]]`, `environment`, `tool_servers` or
   `[[run.extensions]]`.
 - A pull request whose branch names an item by its number is now recorded on your claim by itself.

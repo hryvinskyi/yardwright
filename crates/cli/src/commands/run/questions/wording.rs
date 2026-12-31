@@ -6,12 +6,15 @@ use yw_run::{Run, State};
 use super::super::super::journal::record::Record;
 
 /// What the terminal says of a run that waits for its person: what it asks and the commands that answer
-/// it, once that is on the item, and how it gets there before. None for a run that asks nothing.
+/// it, once that is on the item, and how it gets there before. None for a run that asks nothing or has its answer.
 pub(in crate::commands::run) fn what_is_asked(record: &Record) -> Option<String> {
     let run = &record.progress.run;
     let State::WaitingForAnswer(questions) = run.state() else {
         return None;
     };
+    if record.saved_answer().is_some() {
+        return None;
+    }
     if !record.told {
         let missing = record.unnoted_answer().map_or("question", |_| "answer");
         return Some(format!(

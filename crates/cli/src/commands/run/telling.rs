@@ -11,7 +11,7 @@ use yw_run_local::{StageMetric, StageResult};
 
 use super::super::journal::envelope::{CONTRACT, NEWER_YW_NEEDED, NewerRun};
 use super::super::journal::record::{PendingCode, PendingNotice, PublicationPending, Record};
-use super::super::wording::{failed, looked_over, unfinished};
+use super::super::wording::{failed, left, looked_over, unfinished};
 use super::handoff::due_text;
 use super::tree::keep_worktree;
 use super::{ci_told, told_apart};
@@ -171,6 +171,9 @@ pub(super) fn standing_line(record: &Record, is_driven: bool) -> String {
 /// What there is to do about a run that no process is at and that has something left to do.
 fn advice(record: &Record) -> String {
     match record.progress.run.state() {
+        State::WaitingForAnswer(_) if record.saved_answer().is_some() => {
+            ", resume to go on with it"
+        }
         State::WaitingForAnswer(_) if !record.told => ", resume to put it there",
         State::Answered if record.hands_over() => ", resume to finish",
         State::WaitingForPerson(_) => {
@@ -320,6 +323,9 @@ pub(in crate::commands::run) fn describe(record: &Record) -> String {
                     looked_over(ended, record.safe_diagnostics)
                 )),
         ),
+        State::WaitingForAnswer(_) if record.saved_answer().is_some() => {
+            format!("has your answer and has yet to go on with it{step}")
+        }
         State::WaitingForAnswer(_) if !record.told => {
             format!("has something to ask you that is not known to be on its item{step}")
         }
@@ -329,7 +335,7 @@ pub(in crate::commands::run) fn describe(record: &Record) -> String {
         },
         State::Merged(pull_request) => format!("merged as {pull_request}"),
         State::Rejected(pull_request) => format!("{pull_request} was closed without a merge"),
-        State::Failed(failure) => failed(failure, record.safe_diagnostics),
+        State::Failed(failure) => failed(failure, record.safe_diagnostics) + &left_there(record),
         State::Answered if record.hands_over() => {
             "answered; its item is not handed over to you yet".to_owned()
         }
@@ -352,10 +358,15 @@ pub(in crate::commands::run) fn describe(record: &Record) -> String {
             match record.progress.run.held_up() {
                 Some(why) if record.safe_diagnostics => format!("{state}, held up: {why}"),
                 Some(_) => format!("{state}, held up: see its private records"),
-                None => state,
+                None => state + &left_there(record),
             }
         }
     }
+}
+
+/// What the run left at the remote, as the end of a line about it.
+fn left_there(record: &Record) -> String {
+    left(record).map_or_else(String::new, |left| format!("; {left}"))
 }
 
 /// That the run stands where nothing goes on from, for whoever asks more of it.

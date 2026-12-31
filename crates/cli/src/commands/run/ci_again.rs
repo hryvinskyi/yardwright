@@ -91,10 +91,19 @@ impl Unsure {
     }
 }
 
+/// The requests of an earlier wait whose old jobs are among `jobs` all the same, by the jobs that were to be
+/// `restarted`: whether the forge took them is not known, as that wait can have been cut off.
+fn left_open(jobs: &[CiJob], restarted: &BTreeSet<u64>) -> Vec<Unsure> {
+    let is_restarted = |job: &&CiJob| job.job.is_some_and(|id| restarted.contains(&id));
+    let old: Vec<_> = jobs.iter().filter(is_restarted).cloned().collect();
+    to_start_again(&old).into_iter().map(Unsure::of).collect()
+}
+
 /// The requests of one wait to start jobs again.
 #[derive(Debug, Default)]
 pub(super) struct Reruns {
-    unsure: Vec<Unsure>,
+    /// `None` until the wait has seen its first jobs.
+    unsure: Option<Vec<Unsure>>,
 }
 
 impl Reruns {
@@ -121,13 +130,13 @@ impl Reruns {
         checkpoint(journal, record)?;
         let asked = asked(chosen, ask);
         let waits = asked.waits;
-        self.unsure.extend(asked.unsure);
+        self.unsure.get_or_insert_default().extend(asked.unsure);
         forget(&asked.untaken, journal, record)?;
         Ok(waits)
     }
 
-    /// Settles what the forge took of the requests that nobody answered, by the `jobs` it lists now. The old answer
-    /// of the others counts again.
+    /// Settles what the forge took of the requests that nobody answered, those of an earlier wait among them, by the
+    /// `jobs` it lists now. The old answer of the others counts again.
     ///
     /// # Errors
     /// A [`Failure`] when the journal cannot be written.
@@ -141,7 +150,9 @@ impl Reruns {
         let listed: BTreeSet<_> = jobs.iter().filter_map(|job| job.job).collect();
         let now = Instant::now();
         let mut untaken = BTreeSet::new();
-        self.unsure.retain_mut(|one| {
+        let restarted = record.ci.as_ref().map(|ci| &ci.restarted);
+        let earlier = || restarted.map_or_else(Vec::new, |jobs_of| left_open(jobs, jobs_of));
+        self.unsure.get_or_insert_with(earlier).retain_mut(|one| {
             let workflow = one.again.workflow;
             let taken = one.was_taken(&listed, || is_over(workflow), now);
             if taken == Some(false) {

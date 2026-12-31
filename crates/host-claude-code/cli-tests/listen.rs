@@ -824,6 +824,26 @@ fn an_answer_given_in_the_browser_has_the_run_go_on_and_no_process_waits_for_the
 }
 
 #[test]
+fn a_run_that_was_cut_off_with_its_answer_goes_on_where_its_machine_listens() {
+    let lab = lab(true);
+    let _ends = Ends(&lab);
+    let (item, id) = new_item(&lab, 208);
+    fs::write(lab.bin.join("ask-implement"), "").unwrap();
+    let asked = lab.yw(&["run", &item]);
+    let key = Lab::key(&asked);
+    lab.server
+        .refuse_once("POST", &format!("/v1/items/{id}/claim"));
+    let cut_off = lab.yw(&["run", "answer", &key, "Use a zero rate."]);
+    assert!(!cut_off.status.success(), "{}", text(&cut_off.stdout));
+    assert_eq!(lab.item_json(&item)["context"]["holds"], json!([]));
+
+    let mut listener = Listener::start(&lab, &[]);
+    listener.says(&format!("#{id}: run {key} goes on with your answer."));
+    until("the run has a pull request", || lab.creates() == 1);
+    assert_eq!(lab.calls("implement"), 2);
+}
+
+#[test]
 fn ctrl_c_names_the_run_that_goes_on_and_the_browser_sees_the_machine_no_more() {
     let lab = lab(true);
     let _ends = Ends(&lab);

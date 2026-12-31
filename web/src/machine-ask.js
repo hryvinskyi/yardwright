@@ -28,11 +28,15 @@ const LOOK_MS = 500;
  * @returns {Promise<void>}
  */
 export const pause = (timer, ms, signal) => new Promise((resolve) => {
-  const handle = timer.set(resolve, ms);
-  signal.addEventListener('abort', () => {
+  const giveUp = () => {
     timer.clear(handle);
     resolve();
-  }, { once: true });
+  };
+  const handle = timer.set(() => {
+    signal.removeEventListener('abort', giveUp);
+    resolve();
+  }, ms);
+  signal.addEventListener('abort', giveUp, { once: true });
 });
 
 /**

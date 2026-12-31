@@ -7,11 +7,19 @@ use yw_run::{Decision, Failure, Limit, LookedOver, State, Unfinished};
 
 use super::journal::record::Record;
 
-/// Why the run stopped or waits, for the person who runs it; none when its state says all there is.
+/// Why the run stopped or waits, and what is left of it at the remote, for the person who runs it; none when its
+/// state says all there is.
 pub(super) fn why(record: &Record) -> Option<String> {
     let run = &record.progress.run;
     match (run.state(), run.held_up()) {
-        (State::Failed(failure), _) => Some(cause(failure, record.safe_diagnostics)),
+        (State::Failed(failure), _) => {
+            let cause = cause(failure, record.safe_diagnostics);
+            Some(match left(record) {
+                Some(left) => format!("{cause}; {left}"),
+                None => cause,
+            })
+        }
+        (State::Stopped, None) => left(record),
         (_, Some(why)) if record.safe_diagnostics => Some(why.to_owned()),
         (_, Some(_)) => Some("see its private records".to_owned()),
         (State::WaitingForPerson(_), None) => run
@@ -29,11 +37,19 @@ pub(super) fn why(record: &Record) -> Option<String> {
             | State::WaitingForCi(_)
             | State::Merged(_)
             | State::Rejected(_)
-            | State::Answered
-            | State::Stopped,
+            | State::Answered,
             None,
         ) => None,
     }
+}
+
+/// Where the commit of a run stays that is over and has no pull request.
+pub(super) fn left(record: &Record) -> Option<String> {
+    let left = record.left.as_ref()?;
+    Some(format!(
+        "its branch {} is at the remote with commit {}, and no pull request shows it",
+        left.branch, left.commit
+    ))
 }
 
 /// How work the pull request lacks ended.

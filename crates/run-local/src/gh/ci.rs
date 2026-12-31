@@ -177,10 +177,19 @@ impl GhForge {
             .map(|output| Response::parse(&output.stdout).map(|reply| reply.status));
         let answer = match &status {
             Ok(Some(201)) => Rerun::Taken,
-            // GitHub ran out of time over it.
-            Ok(Some(408)) => Rerun::Unknown,
+            // GitHub refuses jobs that run already with 403, and with 408 it ran out of time over them.
+            Ok(Some(403 | 408)) => Rerun::Unknown,
             Ok(Some(400..=499)) | Err(ForgeError::NotDispatched(_)) => Rerun::Refused,
-            Ok(_) | Err(_) => Rerun::Unknown,
+            Ok(Some(_) | None)
+            | Err(
+                ForgeError::NotRun { .. }
+                | ForgeError::OutOfTime(_)
+                | ForgeError::RetryAfter { .. }
+                | ForgeError::CreateRefused { .. }
+                | ForgeError::Refused { .. }
+                | ForgeError::Retargeted { .. }
+                | ForgeError::Unreadable { .. },
+            ) => Rerun::Unknown,
         };
         if answer != Rerun::Taken {
             tracing::debug!(?status, workflow, "the jobs may not run again");

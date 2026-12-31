@@ -157,19 +157,25 @@ fn a_refusal_stands_once_it_is_plain_that_the_job_does_not_run_again() {
 }
 
 #[test]
-fn a_run_cut_off_as_it_had_a_job_run_again_neither_asks_twice_nor_acts_on_the_old_refusal() {
-    let lab = watched("", "reruns = 1\ntimeout = \"3s\"");
-    for file in ["rerun-lost", "crash-rerun"] {
-        fs::write(lab.bin.join(file), "").unwrap();
+fn a_run_cut_off_as_it_had_a_job_run_again_finds_out_whether_it_does_and_does_not_ask_twice() {
+    for (is_lost, ends) in [
+        (false, "the comment was posted"),
+        (true, "its checks refuse the commit"),
+    ] {
+        let lab = watched("", "reruns = 1\ntimeout = \"30s\"\nperson = [\"tests\"]");
+        fs::write(lab.bin.join("crash-rerun"), "").unwrap();
+        fs::write(lab.bin.join("ci-flaky"), "failure").unwrap();
+        if is_lost {
+            fs::write(lab.bin.join("rerun-lost"), "").unwrap();
+        }
+        let item = lab.item(55, "Skip refunds of zero");
+        let cut_off = lab.yw(&["run", &item]);
+        assert!(!cut_off.status.success(), "{}", text(&cut_off.stdout));
+        let resumed = lab.yw(&["run", "resume", &key_of_the_run(&lab)]);
+        let out = text(&resumed.stdout);
+        assert!(out.contains(ends), "lost: {is_lost}: {out}");
+        assert_eq!(asked_to_run_again(&lab), 1);
     }
-    fs::write(lab.bin.join("ci-flaky"), "failure").unwrap();
-    let item = lab.item(55, "Skip refunds of zero");
-    let cut_off = lab.yw(&["run", &item]);
-    assert!(!cut_off.status.success(), "{}", text(&cut_off.stdout));
-    let resumed = lab.yw(&["run", "resume", &key_of_the_run(&lab)]);
-    let out = text(&resumed.stdout);
-    assert!(out.contains("its checks gave no answer in time"), "{out}");
-    assert_eq!((asked_to_run_again(&lab), lab.calls("implement")), (1, 1));
 }
 
 #[test]

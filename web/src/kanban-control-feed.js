@@ -40,6 +40,8 @@ const SLOWER = 1.5;
  * @property {() => Known} state
  * @property {() => Promise<boolean>} news reads at once; it answers when a read that began after the call
  *   has ended, or at once when none is made, and says whether one was
+ * @property {() => Promise<boolean>} newer asks for no read; it answers `true` when one that began after the call
+ *   gave a list, and `false` when the feed ended before
  * @property {() => void} wake goes on reading when there is something to read for by now
  * @property {() => void} stop
  */
@@ -60,6 +62,15 @@ export function openControlFeed({ read, timer, hidden, held, works, onChange, on
   let asking = false;
   /** Those who wait for a read that has not begun yet, told whether one was made. @type {((isMade: boolean) => void)[]} */
   let waiting = [];
+  /** Those who wait for a list that such a read gives, told whether one did. @type {((isRead: boolean) => void)[]} */
+  let expecting = [];
+
+  /** Tells those who wait for a list that there will be none. */
+  const end = () => {
+    const told = expecting;
+    expecting = [];
+    told.forEach((tell) => tell(false));
+  };
 
   /** @param {Known} known */
   const set = (known) => {
@@ -115,11 +126,19 @@ export function openControlFeed({ read, timer, hidden, held, works, onChange, on
     asking = true;
     const told = waiting;
     waiting = [];
+    const expected = expecting;
+    expecting = [];
     readOnce().catch(onStopped).then((isNew) => {
       asking = false;
       told.forEach((tell) => tell(true));
+      if (state.status === 'shown' && !signal.aborted) {
+        expected.forEach((tell) => tell(true));
+      } else {
+        expecting.push(...expected);
+      }
       if (signal.aborted) {
         waiting.forEach((tell) => tell(false));
+        end();
         return;
       }
       if (isNew) {
@@ -157,6 +176,9 @@ export function openControlFeed({ read, timer, hidden, held, works, onChange, on
         ask();
       });
     },
+    newer: () => (signal.aborted ? Promise.resolve(false) : new Promise((resolve) => {
+      expecting.push(resolve);
+    })),
     wake() {
       if (next === null && !asking && !signal.aborted && goesOn()) {
         later();
@@ -167,6 +189,7 @@ export function openControlFeed({ read, timer, hidden, held, works, onChange, on
       if (next !== null) {
         timer.clear(next.handle);
       }
+      end();
     },
   };
 }

@@ -70,6 +70,10 @@ function desk({ made = { kind: 'ok', body: { ask: 1 } }, answer = async () => 'e
     },
     known: () => now,
     look,
+    newer: async () => {
+      while (!(await look() && now.status === 'shown')) { /* The page reads on. */ }
+      return true;
+    },
     timer: { set: (run) => queueMicrotask(run), clear: () => {} },
     onChange: () => {},
     onSignedOut: () => {

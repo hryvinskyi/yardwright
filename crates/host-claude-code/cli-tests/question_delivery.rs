@@ -581,7 +581,7 @@ fn check_resumed_web_answer(number: u32, applied: bool) {
 }
 
 #[test]
-fn web_answer_still_refuses_a_replacement_claim_after_an_interrupted_reclaim() {
+fn a_saved_answer_does_not_take_over_a_claim_that_replaced_the_runs_own() {
     let lab = lab(true);
     let (item, key) = waiting_after_an_interrupted_reclaim(&lab, 116, false);
     let original = lab.item_json(&item)["claim"]["claimed_at"].clone();
@@ -590,10 +590,13 @@ fn web_answer_still_refuses_a_replacement_claim_after_an_interrupted_reclaim() {
     succeeded(lab.yw(&["claim", &item]));
     let replacement = lab.item_json(&item);
     assert_ne!(replacement["claim"]["claimed_at"], original);
-    let result = wait_for_watcher(remote_watcher(&lab, &["run", "watch", &key]));
-    assert!(!result.status.success());
-    assert!(text(&result.stderr).contains("a newer one"));
-    assert_eq!(lab.item_json(&item)["claim"], replacement["claim"]);
+    for goes_on in ["watch", "resume"] {
+        let result = wait_for_watcher(remote_watcher(&lab, &["run", goes_on, &key]));
+        let said = text(&result.stderr);
+        assert!(!result.status.success(), "{goes_on}: {said}");
+        assert!(said.contains("a newer one"), "{goes_on}: {said}");
+        assert_eq!(lab.item_json(&item)["claim"], replacement["claim"]);
+    }
     assert_eq!(
         (lab.calls("implement"), lab.calls("review"), lab.creates()),
         (1, 0, 0)

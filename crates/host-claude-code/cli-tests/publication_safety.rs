@@ -90,6 +90,12 @@ fn an_already_pushed_commit_cannot_open_its_first_pr_after_the_remote_base_chang
     assert_eq!(lab.creates(), 0, "{}", text(&resumed.stdout));
     assert!(text(&resumed.stdout).contains("fresh checks and review"));
     assert_eq!(git(&remote, &["rev-parse", &branch]), pushed);
+    let status = text(&lab.yw(&["run", "status"]).stdout);
+    let left = format!(
+        "its branch {branch} is at the remote with commit {}",
+        pushed.trim()
+    );
+    assert!(status.contains(&left), "{status}");
 }
 
 #[test]

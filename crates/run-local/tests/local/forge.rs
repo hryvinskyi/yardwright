@@ -490,7 +490,9 @@ fn a_request_to_run_jobs_again_is_refused_only_where_github_surely_did_not_take_
     assert_eq!(again(taken, false), Rerun::Taken);
     assert_eq!(again(taken, true), Rerun::Refused, "gh was never started");
     for (script, answer) in [
-        (answered("403 Forbidden"), Rerun::Refused),
+        (answered("404 Not Found"), Rerun::Refused),
+        // So GitHub answers for a workflow that runs already.
+        (answered("403 Forbidden"), Rerun::Unknown),
         (answered("408 Request Timeout"), Rerun::Unknown),
         (answered("502 Bad Gateway"), Rerun::Unknown),
         (

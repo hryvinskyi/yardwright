@@ -11,6 +11,7 @@ use yw_client::api::{ItemFile, OwnedClaim};
 use yw_domain::commit::CommitSha;
 use yw_domain::ids::{HoldId, ItemId, SessionId};
 use yw_domain::item::ExternalRef;
+use yw_domain::radar::BranchName;
 use yw_domain::review::PrRef;
 use yw_domain::run::RunState;
 use yw_domain::run::agents::ProfileName;
@@ -154,6 +155,9 @@ pub struct Record {
     /// published, until it is.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kept: Option<KeptWork>,
+    /// The commit that the run left on its branch at the remote, where it is over and no pull request shows it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub left: Option<LeftAtRemote>,
     /// The other base that the pull request gets once its work was accepted with it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub new_base: Option<NewBase>,
@@ -363,6 +367,15 @@ impl Record {
             stage.result = StageResult::Interrupted;
         }
     }
+}
+
+/// Work of a run that is over, on its branch at the remote.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LeftAtRemote {
+    /// The branch.
+    pub branch: BranchName,
+    /// The commit it was seen at.
+    pub commit: CommitSha,
 }
 
 /// Work of a run that its open pull request does not show.

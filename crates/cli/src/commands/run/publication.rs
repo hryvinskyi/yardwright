@@ -15,7 +15,9 @@ use yw_run_local::{
 };
 
 use super::super::journal::Journal;
-use super::super::journal::record::{PendingCode, PendingNotice, PublicationPending, Record};
+use super::super::journal::record::{
+    LeftAtRemote, PendingCode, PendingNotice, PublicationPending, Record,
+};
 use super::account::told_of_the_work;
 use super::claims::verify_claims;
 use super::resume::Aim;
@@ -464,7 +466,7 @@ fn verify_before_push(
             Ok(true)
         }
         Err(stopped) => {
-            not_accepted(journal, record, stopped.0, at_remote);
+            not_accepted(record, stopped.0, at_remote);
             checkpoint(journal, record)?;
             Ok(false)
         }
@@ -473,44 +475,22 @@ fn verify_before_push(
 
 /// Settles a run whose commands before the push did not accept its work. Held up once the forge has
 /// the commit, the run keeps its attempt: nothing else says that the branch there is its own.
-fn not_accepted(
-    journal: &Journal,
-    record: &mut Record,
-    step: Step,
-    at_remote: Option<&PublicationTarget>,
-) {
-    let step = with_what_is_left(journal, record, step, at_remote);
+fn not_accepted(record: &mut Record, step: Step, at_remote: Option<&PublicationTarget>) {
     record.progress.run = settle(&record.progress.run, step);
+    record.left = left_at(record, at_remote);
     record.pending = None;
     if at_remote.is_none() || record.progress.run.held_up().is_none() {
         record.publication = None;
     }
 }
 
-/// The `step` that ends a run, with the branch that stays `at_remote` where no pull request shows it: in the
-/// words of the step where it has some, and else in the terminal.
-fn with_what_is_left(
-    journal: &Journal,
-    record: &Record,
-    mut step: Step,
-    at_remote: Option<&PublicationTarget>,
-) -> Step {
-    let next = settle(&record.progress.run, step.clone());
-    let is_left = !next.state().is_open() && updated(record).is_none();
-    let Some(target) = at_remote.filter(|_| is_left) else {
-        return step;
-    };
-    let left = format!(
-        "its branch {} is at the remote with commit {}, and no pull request shows it",
-        target.branch, target.head
-    );
-    journal.note(&left);
-    if let Step::Failed(RunFailure::Broken(why) | RunFailure::WorkChanged(why)) = &mut step {
-        *why = format!("{why}; {left}");
-    } else {
-        println!("Run {}: {left}.", record.progress.run.key());
-    }
-    step
+/// What stays of the run in `record`, which is over, `at_remote` where no pull request shows it.
+fn left_at(record: &Record, at_remote: Option<&PublicationTarget>) -> Option<LeftAtRemote> {
+    let is_left = !record.progress.run.state().is_open() && updated(record).is_none();
+    at_remote.filter(|_| is_left).map(|target| LeftAtRemote {
+        branch: target.branch.clone(),
+        commit: target.head.clone(),
+    })
 }
 
 fn dispatch(
@@ -668,8 +648,8 @@ fn stop_publication(
     step: Step,
     at_remote: Option<&PublicationTarget>,
 ) -> Result<(), Failure> {
-    let step = with_what_is_left(journal, record, step, at_remote);
     record.progress.run = settle(&record.progress.run, step);
+    record.left = left_at(record, at_remote);
     record.publication = None;
     record.pending = None;
     checkpoint(journal, record)
@@ -737,6 +717,8 @@ mod accounting {
 mod before_push {
     use std::path::Path;
 
+    use super::super::super::wording::why;
+    use super::super::telling::describe;
     use super::*;
     use yw_client::private_file::Principal;
     use yw_domain::commit::CommitSha;
@@ -772,7 +754,7 @@ mod before_push {
     #[test]
     fn only_a_run_held_up_after_its_push_goes_on_with_the_same_publication() {
         let dir = tempfile::tempdir().unwrap();
-        let (journal, record, target) = publishing(dir.path());
+        let (_, record, target) = publishing(dir.path());
         let held_up = || Step::HeldUp("no memory".to_owned());
         for (step, is_at_remote, kept) in [
             (held_up(), true, true),
@@ -781,13 +763,13 @@ mod before_push {
         ] {
             let mut record = record.clone();
             let told = format!("{step:?}, at the remote: {is_at_remote}");
-            not_accepted(&journal, &mut record, step, is_at_remote.then_some(&target));
+            not_accepted(&mut record, step, is_at_remote.then_some(&target));
             assert_eq!(record.publication.is_some(), kept, "{told}");
         }
     }
 
     #[test]
-    fn a_failed_run_names_the_branch_that_only_the_remote_shows() {
+    fn a_run_that_is_over_names_the_branch_that_only_the_remote_shows() {
         let dir = tempfile::tempdir().unwrap();
         let (journal, record, target) = publishing(dir.path());
         let in_a_pull = Record {
@@ -800,22 +782,26 @@ mod before_push {
             }),
             ..record.clone()
         };
+        let ends = [
+            broken("no proof".to_owned()),
+            limit_reached(Limit::Time),
+            Step::Stopped,
+        ];
         for (record, at_remote, is_named) in [
             (&record, Some(&target), true),
             (&record, None, false),
             (&in_a_pull, Some(&target), false),
         ] {
-            let mut record = record.clone();
-            not_accepted(
-                &journal,
-                &mut record,
-                broken("no proof".to_owned()),
-                at_remote,
-            );
-            let State::Failed(RunFailure::Broken(why)) = record.progress.run.state() else {
-                panic!("{:?}", record.progress.run.state());
-            };
-            assert_eq!(why.contains("alice/work"), is_named, "{why}");
+            for end in &ends {
+                let mut record = record.clone();
+                stop_publication(&journal, &mut record, end.clone(), at_remote).unwrap();
+                let told = [describe(&record), why(&record).unwrap_or_default()];
+                assert_eq!(
+                    told.each_ref().map(|told| told.contains("alice/work")),
+                    [is_named; 2],
+                    "{told:?}"
+                );
+            }
         }
     }
 }

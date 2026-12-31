@@ -21,7 +21,7 @@ use crate::member::{ExternalLogin, Role};
 use crate::review::PrRef;
 
 /// What blocks a member's unfinished actions once the member is removed from the project.
-pub const MEMBER_REMOVED: &str = "member_removed";
+const MEMBER_REMOVED: &str = "member_removed";
 
 /// Why a write is unknown that a refused request sent.
 const UNASKED: &str = "asking_request_refused";
@@ -300,7 +300,8 @@ pub struct Action {
     pub author: Option<MemberId>,
     /// What it writes.
     pub payload: ActionPayload,
-    /// The tracker login it was filed under, when it was filed by a member's own request.
+    /// The tracker login a write of it may already have been made under, when yw knows one: that of
+    /// the member whose own request filed it, or of an author who left the project.
     pub login: Option<ExternalLogin>,
     /// Where it stands.
     pub state: ActionState,
@@ -399,6 +400,21 @@ impl Action {
     /// Whether it started to wait while nobody knew whether it had landed.
     fn waits_in_doubt(&self) -> bool {
         self.last_error.as_deref() == Some(LANDED_UNKNOWN)
+    }
+
+    /// Whether it may run and nobody knows whether an earlier attempt landed: that is found out
+    /// before anything else is written.
+    pub fn is_in_doubt(&self) -> bool {
+        self.state == ActionState::Unknown
+            || (self.state == ActionState::Queued && self.waits_in_doubt())
+    }
+
+    /// What went wrong with it, or why it is blocked; `None` when nothing did. Not knowing whether
+    /// it landed is no such reason.
+    pub fn trouble(&self) -> Option<&str> {
+        self.last_error
+            .as_deref()
+            .filter(|reason| *reason != LANDED_UNKNOWN)
     }
 
     /// The running write missed, for `reason`: it spends an attempt and waits longer after each
@@ -520,6 +536,21 @@ impl Action {
         }
         self.last_error = Some(reason.to_owned());
         self.moved(at, ActionState::Blocked);
+        Ok(())
+    }
+
+    /// Its author left the project, and nothing is written in their name any more. `login` is
+    /// theirs, under which an attempt may have landed.
+    ///
+    /// # Errors
+    /// [`ActionTransitionError`] when it is already finished.
+    pub fn lose_author(
+        &mut self,
+        at: OffsetDateTime,
+        login: Option<&ExternalLogin>,
+    ) -> Result<(), ActionTransitionError> {
+        self.block(at, MEMBER_REMOVED)?;
+        self.login = self.login.take().or_else(|| login.cloned());
         Ok(())
     }
 

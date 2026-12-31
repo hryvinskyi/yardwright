@@ -108,7 +108,7 @@ export function mountSettings(root, app, { window, subscribe, connection, door, 
   const pools = poolDesk({ ...ofSealed, hidden: () => document.hidden });
   const tools = toolsDesk(ofSealed);
   const checks = checkDesk(ofSealed);
-  const ends = endDesk({ gateway, known: machines.state, look: readMachines, timer: PAGE_TIMER, onChange: () => draw(), onSignedOut });
+  const ends = endDesk({ gateway, known: machines.state, look: readMachines, newer: machines.newer, timer: PAGE_TIMER, onChange: () => draw(), onSignedOut });
   const firstSteps = firstStepsCard(window);
   const kept = browserKept(window, { look, language, alerts });
   const places = machinePlaces(window);

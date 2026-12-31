@@ -4,7 +4,7 @@ use serde_json::{Value, json};
 use yw_run::{Check, Checks, Decision, Expect, Failure, Finding, Questions, Review, Step};
 
 use super::*;
-use crate::commands::run::journal::record::CiOutcome;
+use crate::commands::run::journal::record::{CiOutcome, RemoteAnswer};
 use crate::commands::run::sample::{answered, asked_to_look, followed, place, published, record};
 
 #[test]
@@ -18,6 +18,11 @@ fn a_run_with_a_pipeline_of_its_own_is_told_with_the_step_it_stands_on() {
         record
     };
     let red = json!({"name": "bug", "step": "red", "number": 2, "of": 7});
+    let mut has_its_answer = asked(true);
+    has_its_answer.remote_answer = Some(RemoteAnswer {
+        turn: 1,
+        text: "A zero rate.".to_owned(),
+    });
     for (record, stands, place) in [
         (
             record(vec![Step::Implemented, held()], true),
@@ -37,6 +42,11 @@ fn a_run_with_a_pipeline_of_its_own_is_told_with_the_step_it_stands_on() {
         (
             asked(false),
             "has something to ask you that is not known to be on its item (reproduce, step 1 of 7 of bug)",
+            reproduce.clone(),
+        ),
+        (
+            has_its_answer,
+            "has your answer and has yet to go on with it (reproduce, step 1 of 7 of bug)",
             reproduce,
         ),
     ] {
@@ -53,10 +63,16 @@ fn only_a_run_no_process_is_at_says_to_resume_it_for_what_it_has_left_to_do() {
     )]);
     let mut asked = unasked.clone();
     (unasked.told, asked.told) = (false, true);
+    let mut has_its_answer = asked.clone();
+    has_its_answer.remote_answer = Some(RemoteAnswer {
+        turn: 1,
+        text: "A zero rate.".to_owned(),
+    });
     for (record, advice) in [
         (unasked, Some(" of bug), resume to put it there  ")),
         (answered(false), Some("to you yet, resume to finish  ")),
         (asked, None),
+        (has_its_answer, Some(" of bug), resume to go on with it  ")),
         (answered(true), None),
         (
             published(CiOutcome::TimedOut, false),

@@ -11,7 +11,6 @@ use yw_domain::member::leaves_no_admin;
 use yw_domain::message::{Author, Importance, Recipients};
 use yw_domain::ref_scheme::RefSchemeRegistry;
 use yw_domain::slot::{RemovedFromSlots, SlotName, decide_member_removed};
-use yw_domain::tracker::MEMBER_REMOVED;
 use yw_domain::worktree::decide_member_removed as worktrees_member_removed;
 
 use crate::authority::AdminAuthority;
@@ -132,7 +131,8 @@ impl RemoveMember {
         let invitations_withdrawn = work
             .withdraw_invitations_of(project, member.id, now)
             .await?;
-        outbox::block_unfinished(&mut *work, project, member.id, now, MEMBER_REMOVED).await?;
+        let login = member.external_login.as_ref();
+        outbox::block_unfinished(&mut *work, project, member.id, login, now).await?;
         for notification in work.pending_notifications(project).await? {
             if notification.member == member.id {
                 work.set_notification_state(

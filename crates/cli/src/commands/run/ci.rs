@@ -10,8 +10,8 @@ use yw_domain::review::PrRef;
 use yw_domain::run::sessions::{PutOff, WhyPutOff};
 use yw_domain::run::words::SaidToRun;
 use yw_run::{
-    Check, Checks, CiCheck, CiStanding, Expect, GoingBack, PublicationTarget, State, Step,
-    judge_ci, mended_on_the_base, refused_for_a_person,
+    Check, Checks, CiCheck, CiStanding, Expect, ForgeError, GoingBack, PublicationTarget, State,
+    Step, judge_ci, mended_on_the_base, refused_for_a_person,
 };
 use yw_run_local::{
     CheckedPrStatus, CiJob, CiSettings, GhForge, Progress, Stage, StageEvent, StageResult, Trees,
@@ -241,10 +241,10 @@ async fn answer(
                 unread = false;
                 let is_over = |workflow| {
                     let read = watch.forge.is_over(target, workflow);
-                    let unread = |error: &yw_run::ForgeError| {
+                    let not_told = |error: &ForgeError| {
                         tracing::debug!(%error, "whether the jobs run again could not be read");
                     };
-                    read.inspect_err(unread).ok()
+                    read.inspect_err(not_told).ok()
                 };
                 reruns.settle(&jobs, journal, record, is_over)?;
                 let ci = record
@@ -380,11 +380,7 @@ enum Look {
     Ended,
 }
 
-fn look(
-    watch: &Watch<'_>,
-    target: &PublicationTarget,
-    pull: &PrRef,
-) -> Result<Look, yw_run::ForgeError> {
+fn look(watch: &Watch<'_>, target: &PublicationTarget, pull: &PrRef) -> Result<Look, ForgeError> {
     let look = |target: &PublicationTarget| watch.forge.observe(target, pull);
     let (observed, goes) = by_its_base_now(target, look)?;
     if observed.status != CheckedPrStatus::Open {
@@ -431,7 +427,7 @@ fn mended(watch: &Watch<'_>, target: &PublicationTarget, checks: &[CiCheck]) -> 
     if !watch.settings.bring_in_base || !refused_for_a_person(checks, &watch.settings.person) {
         return false;
     }
-    let on_the_base = || -> Result<bool, yw_run::ForgeError> {
+    let on_the_base = || -> Result<bool, ForgeError> {
         let Some(head) = watch.forge.newer_base(target)? else {
             return Ok(false);
         };

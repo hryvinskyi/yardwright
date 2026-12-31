@@ -75,6 +75,7 @@ impl InitialRun {
             shown: None,
             look: None,
             kept: None,
+            left: None,
             new_base: None,
             apart: SeenApart::default(),
             text_of: Vec::new(),

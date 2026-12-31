@@ -3930,9 +3930,9 @@ confirm each one again. Revoking a revoked token changes nothing.
 
 The two routes of a write to GitHub serve its author as well as an admin.
 `POST /v1/admin/tracker/actions/{id}/retry`, with no body, queues a `blocked` or `failed` write to GitHub again, every
-attempt back, and answers `{ "action": action }`, the write as `GET /v1/tracker/status` lists it, now `queued`, with the
-reason `may_have_landed`: an attempt whose answer never came can have made it, so a comment or an issue is looked for on
-GitHub first. A write blocked because its member left the project is made under the admin's own token from then on.
+attempt back, and answers `{ "action": action }`, the write as `GET /v1/tracker/status` lists it, now `queued` and with
+no reason. An attempt whose answer never came can have made it, so a comment or an issue is looked for on GitHub
+first. A write blocked because its member left the project is made under the admin's own token from then on.
 Issue label attestations cannot be transferred. Retrying one after removal returns `tracker_action_state`.
 `POST /v1/admin/tracker/actions/{id}/cancel` drops a write that is `queued`, `waiting_for_token`, `blocked` or
 `failed`, so it is never made, and answers it the same way, now `cancelled`. Refusals: `not_found` for an id the project

@@ -9,6 +9,7 @@ import { SESSION_ENDED, refusalText } from './kanban-outcomes.js';
 import { plain } from './kanban-references.js';
 import { askMachine, pause } from './machine-ask.js';
 import { unheardOf } from './machine-form-desk.js';
+import { missedMachines } from './machine-missed.js';
 import { MOST } from './run-list.js';
 import { tr } from './translate.js';
 
@@ -23,9 +24,6 @@ const LEAVES_MS = 1000;
  * that a look still finds after that has come back.
  */
 const LOOKS = 50;
-
-/** How long after a look that read no list the next is made, in milliseconds. */
-const UNREAD_MS = 5000;
 
 /** What is asked of a run and only a machine that knows of other places to begin from does. @type {readonly Order['kind'][]} */
 const NEED_BEGINS_FROM = ['publish', 'retarget', 'go_on_from'];
@@ -44,8 +42,6 @@ const takesOver = ({ beginsFrom }, kind) => kind !== 'start' && (beginsFrom || !
  * @typedef {{ atWork: number | null, items: ReadonlyMap<number, { ticket: string, title: string }>, isAsked: boolean, unheard: import('./machine-form-desk.js').Unheard | null, kept: string | null }} Card
  */
 
-/** A machine that was asked to end while its window was closed, and why it did not. @typedef {{ machine: Machine, why: import('./machine-form-desk.js').Unheard }} Missed */
-
 /** @typedef {ReturnType<typeof endDesk>} EndDesk */
 
 /**
@@ -54,21 +50,19 @@ const takesOver = ({ beginsFrom }, kind) => kind !== 'start' && (beginsFrom || !
  * @param {Pick<import('./kanban-gateway.js').KanbanGateway, 'send' | 'ending' | 'runs' | 'item'>} deps.gateway
  * @param {() => import('./kanban-control.js').Known} deps.known which machines listen, and what they are asked
  * @param {() => Promise<boolean>} deps.look reads that again, unless nobody can see the page, and says whether it did
+ * @param {() => Promise<boolean>} deps.newer answers once that was read again, whoever asked for it, and says whether it was
  * @param {import('./coalesce.js').Timer<H>} deps.timer
  * @param {() => void} deps.onChange
  * @param {() => void} deps.onSignedOut
  */
-export function endDesk({ gateway, known, look, timer, onChange, onSignedOut }) {
+export function endDesk({ gateway, known, look, newer, timer, onChange, onSignedOut }) {
   /** What is open, by the checkout. @type {Map<string, { machine: Machine, card: Card, asking: AbortController }>} */
   const opened = new Map();
   /** The checkouts that were asked to end and said nothing yet. @type {Set<string>} */
   const asked = new Set();
   /** The machines that said they end. @type {Map<string, Machine>} */
   const ended = new Map();
-  /** Those that did not, for whoever closed the window. @type {Map<string, Missed>} */
-  const missed = new Map();
-  /** Those of them that a list was without since. @type {Set<string>} */
-  const gone = new Set();
+  const missed = missedMachines({ known, newer });
   /** Ends every wait once the page is left. */
   const leaving = new AbortController();
 
@@ -122,62 +116,14 @@ export function endDesk({ gateway, known, look, timer, onChange, onSignedOut }) 
       return;
     }
     const asking = new AbortController();
-    const unheard = missed.get(listener)?.why ?? null;
+    const unheard = missed.why(listener);
     ended.delete(listener);
-    forget(listener);
+    missed.forget(listener);
     opened.set(listener, { machine, card: { atWork: null, items: new Map(), isAsked: asked.has(listener), unheard, kept: null }, asking });
     onChange();
     const [atWork, items] = await Promise.all([countAtWork(machine, asking.signal), nameItems(machine, asking.signal)]);
     if (!asking.signal.aborted) {
       set(listener, { atWork, items });
-    }
-  };
-
-  /** Forgets what was said of a machine whose window is closed. @param {string} listener */
-  const forget = (listener) => {
-    missed.delete(listener);
-    gone.delete(listener);
-  };
-
-  /**
-   * That nobody listens on a machine is over once it listens again. A list from before that was said can still
-   * name it, so one that does counts only after one without the machine.
-   */
-  const takeBack = () => {
-    if (known().status !== 'shown') {
-      return;
-    }
-    for (const { machine: { listener }, why } of missed.values()) {
-      if (!isThere(listener)) {
-        gone.add(listener);
-      } else if (why === 'nobody' && gone.has(listener)) {
-        forget(listener);
-      }
-    }
-  };
-
-  /** Reads the list again, and says whether it is known now. */
-  const isRead = async () => await look() && known().status === 'shown';
-
-  /**
-   * Looks whether a machine on which nobody listened is there, until a list was read that is newer than that.
-   * @param {Missed} one
-   */
-  const lookAfter = async (one) => {
-    const { listener } = one.machine;
-    const stands = () => one.why === 'nobody' && missed.get(listener) === one && !leaving.signal.aborted;
-    let isNew = await isRead();
-    while (!isNew && stands()) {
-      await pause(timer, UNREAD_MS, leaving.signal);
-      isNew = await isRead();
-    }
-    if (!stands()) {
-      return;
-    }
-    if (isThere(listener)) {
-      forget(listener);
-    } else {
-      gone.add(listener);
     }
   };
 
@@ -198,20 +144,16 @@ export function endDesk({ gateway, known, look, timer, onChange, onSignedOut }) 
     /** The machines that said they end, each with whether it listens again; `null` while that is not known. */
     ended: () => [...ended.values()].map((machine) => ({ machine, isBack: known().status === 'shown' ? isThere(machine.listener) : null })),
 
-    /**
-     * The machines that did not end, and whose window was closed by then. That nobody listens there is said for
-     * as long as it is so.
-     * @returns {readonly Missed[]}
-     */
-    missed: () => [...missed.values()].filter(({ machine, why }) => why !== 'nobody' || known().status !== 'shown' || !isThere(machine.listener)),
+    /** The machines that did not end, and whose window was closed by then. */
+    missed: missed.all,
 
     /** Something new is known of which machines listen. */
-    heard: takeBack,
+    heard: missed.heard,
 
     /** Takes away what was said of a machine whose window is closed. @param {string} listener */
     unsay(listener) {
       ended.delete(listener);
-      forget(listener);
+      missed.forget(listener);
     },
 
     waiting,
@@ -251,13 +193,13 @@ export function endDesk({ gateway, known, look, timer, onChange, onSignedOut }) 
       if (opened.has(listener)) {
         set(listener, { isAsked: false, unheard: one.why });
       } else {
-        missed.set(listener, one);
+        missed.add(one);
         onChange();
       }
       if (heard.kind === 'signed-out') {
         onSignedOut();
       } else {
-        await lookAfter(one);
+        await missed.settle(one, await look() && known().status === 'shown');
       }
     },
 
