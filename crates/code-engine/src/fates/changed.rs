@@ -220,19 +220,45 @@ impl<'u, 'v, R: GraphReader + ?Sized> ChangedFiles<'u, 'v, R> {
         Ok(names)
     }
 
-    /// The names of the type aliases that may stand for what has this name.
+    /// The names of the type aliases that may stand for what has this name. The file of an alias may call
+    /// it by a name that no other file sees.
     fn aliases_of(&self, name: &str) -> Result<Vec<String>, EngineError> {
         if let Some(known) = self.aliases.borrow().get(name) {
             return Ok(known.clone());
         }
+        let all = self.after.engine.question();
+        let imports = all.lookups.aliases(name)?;
+        let written = imports.iter().filter_map(|row| row.import.name.as_deref());
+        let written: BTreeSet<&str> = written.chain([name]).collect();
         let is_of_a_type = |row: &ReferenceRow| row.reference.role == ReferenceRole::Type;
-        let naming = self.after.engine.question().naming(name, is_of_a_type)?;
-        let aliases = naming.iter().filter_map(|row| alias_of(&row.declaration));
-        let aliases = aliases.filter(|(of, _)| of.may_lead_to(name));
-        let aliases: Vec<String> = aliases.map(|(_, alias)| alias.clone()).collect();
+        let mut aliases = BTreeSet::new();
+        for written in written {
+            for row in all.naming(written, is_of_a_type)? {
+                let alias = alias_of(&row.declaration);
+                let Some((_, alias)) = alias.filter(|(of, _)| of.may_lead_to(name)) else {
+                    continue;
+                };
+                if !self.is_of_a_block(&row)? {
+                    aliases.insert(alias.clone());
+                }
+            }
+        }
+        let aliases: Vec<String> = aliases.into_iter().collect();
         let mut known = self.aliases.borrow_mut();
         known.insert(name.to_owned(), aliases.clone());
         Ok(aliases)
+    }
+
+    /// Whether something stands in a block, which gives what a contract asks for by that name. Nobody
+    /// calls it so without the type of the block.
+    fn is_of_a_block(&self, row: &DeclarationRow) -> Result<bool, EngineError> {
+        let Some(local) = row.declaration.container else {
+            return Ok(false);
+        };
+        let file = row.file.id;
+        let lookups = &self.after.engine.question().lookups;
+        let holder = lookups.declaration(SymbolId { file, local })?;
+        Ok(holder.is_some_and(|one| one.declaration.kind == DeclarationKind::Implementation))
     }
 
     /// Why a file that was read may give a type the member from outside. In some languages any code can do

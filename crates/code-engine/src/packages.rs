@@ -644,6 +644,7 @@ fn outside(
             name: name.to_owned(),
             versions: dependency.locked.clone(),
         }),
+        is_bound: false,
     }
 }
 

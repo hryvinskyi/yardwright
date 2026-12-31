@@ -164,12 +164,18 @@ pub(crate) struct Missing {
     pub gap: Gap,
     /// What it leads to in a package whose code is not here.
     pub outside: Option<OutsideTarget>,
+    /// Whether a module surely has the name, since it takes in just that one, whatever it is.
+    pub is_bound: bool,
 }
 
 impl Missing {
     /// Something that is not known, and not in another package either as far as anybody says.
     pub const fn of(gap: Gap) -> Self {
-        Self { gap, outside: None }
+        Self {
+            gap,
+            outside: None,
+            is_bound: false,
+        }
     }
 
     /// Whether both are one and the same thing of a package. Of a package that no manifest lists only

@@ -389,6 +389,83 @@ fn a_name_that_a_package_takes_out_of_another_module_may_be_the_module_inside_it
 }
 
 #[test]
+fn a_package_that_takes_a_name_from_a_module_which_passes_it_on_has_what_that_one_has_or_its_own_module()
+ {
+    // `acme` takes in everything of `core`, and that has the name from somewhere else.
+    let state = |from: NamePath, inside: &str| {
+        let init = "from .core import *";
+        let deep = format!("{inside}/deep.py");
+        Repository::default()
+            .file("acme/__init__.py", "acme", init, |file| {
+                let import = file.import(init, None, imported(tree("acme"), "core"));
+                import.everything = true;
+                import.exported = true;
+            })
+            .file("acme/core.py", "acme::core", "import run", |file| {
+                pass(file, "import run", "run", from);
+            })
+            .file(
+                "acme/run/__init__.py",
+                "acme::run",
+                "def go(): pass",
+                |file| {
+                    file.declare(DeclarationKind::Function, "def go(): pass", "go");
+                },
+            )
+            .file(
+                &deep,
+                &deep.replace(".py", "").replace('/', "::"),
+                "def run(): pass",
+                |file| {
+                    file.declare(DeclarationKind::Function, "def run(): pass", "run");
+                },
+            )
+            .file("fast.py", "fast", "def go(): pass", |file| {
+                file.declare(DeclarationKind::Function, "def go(): pass", "go");
+            })
+            .file("ask.py", "ask", "run(); run.go()", |file| {
+                let run = || imported(tree("acme"), "run");
+                file.refer(ReferenceRole::Import, "run", "run", Target::Path(run()));
+                let go = member(value_of(run()), "go");
+                file.refer(ReferenceRole::Call, "run.go()", "go", go);
+            })
+            .graph()
+    };
+    let deep = |inside: &str| {
+        let from = imported(tree(&format!("{inside}/deep").replace('/', "::")), "run");
+        state(from, inside).told("ask.py", "run", "run")
+    };
+    let whole = |from: NamePath| state(from, "acme/run").told("ask.py", "run.go()", "go");
+    let own = "acme/run/__init__.py#go()";
+    let (proven, possible) = (format!("proven {own}"), format!("possible {own}"));
+    assert_eq!(
+        [
+            // Python loads a package before the modules inside it, so that what comes out of one of
+            // these replaces the package.
+            deep("acme/run"),
+            deep("acme/other"),
+            // The module itself, another one, and something that nobody knows.
+            whole(imported(tree("acme"), "run")),
+            whole(imported(tree(""), "fast")),
+            whole(imported(absolute(""), "far")),
+        ],
+        [
+            told(&["proven acme/run/deep.py#run()"], &[]),
+            told(
+                &["possible acme/other/deep.py#run()"],
+                &[GapReason::SeveralTargets]
+            ),
+            told(&[&proven], &[]),
+            told(
+                &[&possible, "possible fast.py#go()"],
+                &[GapReason::SeveralTargets]
+            ),
+            told(&[&possible], &[GapReason::UnresolvedName]),
+        ]
+    );
+}
+
+#[test]
 fn an_import_of_a_whole_module_leads_to_it_and_not_to_what_has_its_name() {
     let api = "class Client { send() {} } const api = new Client();";
     let index = "export * as shared from './api'; export { api } from './api';";

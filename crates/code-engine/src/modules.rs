@@ -601,7 +601,7 @@ fn passages(files: &[FileRow], inner: &[Arc<DeclarationRow>]) -> Vec<Passage> {
 }
 
 /// Whether a module begins with so many segments of another one.
-fn is_within(module: &FileModule, other: &FileModule, many: usize) -> bool {
+pub(crate) fn is_within(module: &FileModule, other: &FileModule, many: usize) -> bool {
     let is_one_kind = matches!(
         (module, other),
         (FileModule::Tree(_), FileModule::Tree(_)) | (FileModule::Named(_), FileModule::Named(_))

@@ -736,6 +736,19 @@ fn a_file_that_moved_names_what_moved_with_it_as_it_did_before_and_nothing_that_
     let another = ("src/new", "struct At { on }");
     let before = state("src/old", "src::a", &[old]);
     let unknown = state("src/old", "src::a", &[]);
+    // It stands beside the file, in a format that nothing reads as code.
+    let unread = |own: &str, at: &str| {
+        let module = FileModule::Tree(vec!["near".to_owned()]);
+        let near = FactsBuilder::new(Language::text(), module, "");
+        let own = with_names_from(
+            &format!("{own}/f"),
+            &format!("{}::near", own.replace('/', "::")),
+            &[("go", "src::a"), ("stop", "src::a")],
+            "",
+        );
+        own.facts(at, "", near.build().unwrap()).graph()
+    };
+    let at_first = unread("src/old", "src/old/near.data");
     let after = |go: &str, near: &[(&str, &str)]| state("src/new", go, near);
     let moved = |name: &str| (name.to_owned(), ChangeKind::Moved, None);
     let changed = |kind, name: &str| {
@@ -764,6 +777,27 @@ fn a_file_that_moved_names_what_moved_with_it_as_it_did_before_and_nothing_that_
                 "nobody knew it, and nobody does",
                 told_of_moved((&unknown, &after("src::a", &[])), &[own]),
             ),
+            (
+                "nothing reads it, and it moved along",
+                told_of_moved(
+                    (&at_first, &unread("src/new", "src/new/near.data")),
+                    &[own, ("src/old/near.data", "src/new/near.data")],
+                ),
+            ),
+            (
+                "nothing reads it, and it stayed",
+                told_of_moved((&at_first, &unread("src/new", "src/old/near.data")), &[own],),
+            ),
+            (
+                "nothing reads its directory, and that stayed",
+                told_of_moved(
+                    (
+                        &unread("src/old", "src/old/near/first.data"),
+                        &unread("src/new", "src/old/near/first.data"),
+                    ),
+                    &[own],
+                ),
+            ),
         ],
         [
             ("it moved along", vec![moved("f"), moved("g")]),
@@ -779,6 +813,18 @@ fn a_file_that_moved_names_what_moved_with_it_as_it_did_before_and_nothing_that_
             (
                 "nobody knew it, and nobody does",
                 vec![moved("f"), moved("g")]
+            ),
+            (
+                "nothing reads it, and it moved along",
+                vec![moved("f"), moved("g")]
+            ),
+            (
+                "nothing reads it, and it stayed",
+                changed(ChangeKind::Signature, "At")
+            ),
+            (
+                "nothing reads its directory, and that stayed",
+                changed(ChangeKind::Signature, "At")
             ),
         ]
     );
@@ -1277,6 +1323,35 @@ fn a_use_is_not_broken_where_a_macro_elsewhere_is_given_the_name_of_its_target_o
             file.refer(ReferenceRole::Type, "= Queue;", "Queue", queue);
         })
     }
+    // That file calls the type by a name of its own, which no other one sees.
+    fn with_names_by_an_alias(all: Repository) -> Repository {
+        let text = "use Queue as K; type Q = K;";
+        all.file("src/names.rs", "src::names", text, |file| {
+            let queue = || imported(tree("src::queue"), "Queue");
+            file.import("use Queue as K;", Some("K"), queue());
+            let own = file.declare(DeclarationKind::Alias, "type Q = K;", "Q");
+            own.result = named(queue());
+            file.refer(ReferenceRole::Type, "= K;", "K", Target::Path(queue()));
+        })
+    }
+    // A block says by this name what a contract asks of the type.
+    fn with_names_in_a_block(all: Repository) -> Repository {
+        let text = "impl Shop { type Q = Queue; }";
+        all.file("src/names.rs", "src::names", text, |file| {
+            let queue = || imported(tree("src::queue"), "Queue");
+            let shop = imported(tree("src::shop"), "Shop");
+            file.declare(DeclarationKind::Implementation, text, "Shop")
+                .target = Some(shop);
+            let own = file.declare(DeclarationKind::Alias, "type Q = Queue;", "Q");
+            own.result = named(queue());
+            file.refer(
+                ReferenceRole::Type,
+                "= Queue;",
+                "Queue",
+                Target::Path(queue()),
+            );
+        })
+    }
     let told = [
         (before(|all| all), after(|all| calling(all, "Queue"))),
         (before(|all| all), after(|all| calling(all, "run"))),
@@ -1299,6 +1374,14 @@ fn a_use_is_not_broken_where_a_macro_elsewhere_is_given_the_name_of_its_target_o
         (
             before(with_names),
             after(|all| calling(with_names(all), "Q")),
+        ),
+        (
+            before(with_names_by_an_alias),
+            after(|all| calling(with_names_by_an_alias(all), "Q")),
+        ),
+        (
+            before(with_names_in_a_block),
+            after(|all| calling(with_names_in_a_block(all), "Q")),
         ),
         (before(|all| all), after(|all| calling(all, "Other"))),
         // Inside a function it stands for what that function does.
@@ -1329,7 +1412,9 @@ fn a_use_is_not_broken_where_a_macro_elsewhere_is_given_the_name_of_its_target_o
             broken.clone(),
             open.clone(),
             broken.clone(),
+            open.clone(),
             open,
+            broken.clone(),
             broken.clone(),
             broken.clone(),
             broken

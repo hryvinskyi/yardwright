@@ -13,7 +13,7 @@ use std::sync::Arc;
 
 use yw_code_model::facts::{Candidate, Condition, FileModule, ModuleRef, NameGround, NamePath};
 use yw_code_model::gaps::{Gap, GapReason};
-use yw_code_model::names::{Ecosystem, RelativePath};
+use yw_code_model::names::{Directory, Ecosystem, RelativePath};
 use yw_code_model::reader::{DeclarationRow, FileId, GraphReader, ReferenceRow, SymbolId};
 
 use super::names::{Named, Names, Path, Purpose};
@@ -259,10 +259,19 @@ impl<'c, 'r, R: GraphReader + ?Sized> Ends<'c, 'r, R> {
         if other.way.as_ref() != Some(way) {
             return Ok(false);
         }
-        let Ok(path) = RelativePath::parse(&path.join("/")) else {
+        let path = path.join("/");
+        let (Ok(path), Ok(inside)) = (RelativePath::parse(&path), Directory::try_from(path)) else {
             return Ok(false);
         };
-        Ok(self.after.question().lookups.file(&path)?.is_none())
+        // The import may leave out the ending of the file, and nothing may read that file as code.
+        let is_it = |file: &RelativePath| {
+            let behind = file.file_name().strip_prefix(path.file_name());
+            behind.is_some_and(|behind| behind.is_empty() || behind.starts_with('.'))
+        };
+        let lookups = &self.after.question().lookups;
+        let beside = lookups.files_in(&path.directory())?;
+        let stayed = beside.iter().any(|one| is_it(&one.file.path));
+        Ok(!stayed && lookups.files_in(&inside)?.is_empty())
     }
 
     /// Where a path of one state leads; none when that is something that the new state does not surely have,

@@ -19,7 +19,8 @@ use crate::error::EngineError;
 use crate::evaluation::{Evaluation, Spot};
 use crate::inside::{innermost, innermost_module, with_own_name};
 use crate::modules::{
-    Followed, ITSELF, LeftOut, Passage, Room, Sees, Sought, declared_here, offers_by_code,
+    Followed, ITSELF, LeftOut, Passage, Room, Sees, Sought, declared_here, is_within,
+    offers_by_code, segments,
 };
 use crate::packages::joined;
 use crate::shadows::{Member, Side};
@@ -179,7 +180,7 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
     /// gives it, and what the module binds itself counts where none behind it does. What it binds
     /// under a condition only may leave the name to an import before it. A module inside this one takes
     /// the name whenever it is loaded, so that it may have it beside what is taken in. Only what comes
-    /// out of that very module is taken after it was loaded.
+    /// out of that very module, or out of one inside it, is taken after it was loaded.
     pub fn bound_last(
         &self,
         holder: Holder<'_>,
@@ -213,11 +214,15 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
             for import in imports.iter().filter(|import| is_seen(import)) {
                 if import.name.as_deref() == Some(sought.name) {
                     let is_by_function = is_by_function(import.site.span, None);
+                    let mut leads = self.through(passage, import, sought, followed)?;
+                    for missing in &mut leads.missing {
+                        missing.is_bound = true;
+                    }
                     own.push(Bound {
                         start: import.site.span.start,
                         is_by_function,
                         is_conditional: is_by_function || !import.conditions.is_empty(),
-                        leads: self.through(passage, import, sought, followed)?,
+                        leads,
                     });
                 }
             }
@@ -243,17 +248,22 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
             leads.join(self.taken_in_beside(passage, own, &all, holder, sought, followed)?);
         }
         let inside = joined(holder.module, &[sought.name.to_owned()]);
+        let is_of_it = |module: &FileModule| is_within(module, &inside, segments(&inside).len());
         let is_out_of_it = is_sure(&leads)
-            && leads.modules.is_empty()
             && leads
                 .found
                 .iter()
-                .all(|lead| lead.row.file.module == inside);
+                .all(|lead| is_of_it(&lead.row.file.module))
+            && leads.modules.iter().all(|lead| is_of_it(&lead.module));
         if is_unbound && !is_out_of_it {
             let modules =
                 self.module_inside(holder.module, holder.at, sought, &[holder.left_out])?;
-            if leads.found.is_empty() && !modules.is_empty() {
-                leads = Leads::default();
+            leads
+                .modules
+                .retain(|lead| modules.iter().all(|own| own.module != lead.module));
+            // That a module which is not here may have the name too does not count against this one.
+            if leads.leads_nowhere() && !modules.is_empty() {
+                leads.missing.retain(|missing| missing.is_bound);
             }
             leads.modules.extend(modules);
         }
