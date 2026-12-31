@@ -1089,6 +1089,9 @@ fn how_this_machine_merges_does_not_make_the_forges_merge_somebody_elses() {
     ] {
         git(&lab.api, args);
     }
+    let own = lab.api.join(".git/info");
+    fs::create_dir_all(&own).unwrap();
+    fs::write(own.join("attributes"), "refund.rs merge=mine\n").unwrap();
     let item = lab.item(83, "Skip refunds of zero");
     let ran = lab.yw(&["run", &item]);
     fs::write(lab.api.join("refund.rs"), refund("charge", "sum")).unwrap();

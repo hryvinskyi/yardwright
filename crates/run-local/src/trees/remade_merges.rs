@@ -7,6 +7,7 @@ use std::process::{Command, Output, Stdio};
 use yw_domain::commit::CommitSha;
 use yw_run::PublicationTarget;
 
+use super::apart::Apart;
 use super::git::{git, git_command};
 use super::{TreeError, Trees};
 
@@ -48,7 +49,7 @@ impl Trees {
         let branch = format!("refs/heads/{}", target.branch);
         self.fetch(&self.checkout, &destination, &branch)?;
         let merged = self.within_budget(
-            merging_as_the_forge_does(&self.checkout, &target.head, brought),
+            merging_as_the_forge_does(&self.apart()?, &[], &target.head, brought),
             "merge-tree",
         )?;
         self.holds(merge, &merged)
@@ -108,24 +109,15 @@ pub(super) fn merging_in_a_tree(
 }
 
 /// The merge of the two commits as a tree, made without this machine's own ways to merge: the forge
-/// knows neither its merge drivers and attributes nor its settings for renames.
-fn merging_as_the_forge_does(dir: &Path, own: &CommitSha, brought: &CommitSha) -> Command {
-    let no_attributes = if own.as_str().len() == 64 {
-        "6ef19b41225c5369f1c104d45d8d85efa9b057b53b14b4b9b939dd74decc5321"
-    } else {
-        "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
-    };
-    let mut command = git_command(dir);
-    command
-        .env("GIT_ATTR_SOURCE", no_attributes)
-        .env("GIT_ATTR_NOSYSTEM", "1")
-        .env("GIT_NO_REPLACE_OBJECTS", "1")
-        .args(["-c", "core.attributesFile=/dev/null"])
-        .args(["-c", "merge.renames=true"])
-        .args(["-c", "merge.renameLimit=7000"])
-        .args(["-c", "merge.directoryRenames=conflict"])
-        .args(["-c", "merge.renormalize=false"]);
-    merge_tree(command, &[], own, brought)
+/// knows neither its merge drivers and attributes nor its settings for renames. Git prints it as the
+/// `options` say.
+pub(super) fn merging_as_the_forge_does(
+    apart: &Apart,
+    options: &[&str],
+    own: &CommitSha,
+    brought: &CommitSha,
+) -> Command {
+    merge_tree(apart.without_attributes(own), options, own, brought)
 }
 
 /// `git`, set up as the caller needs it, asked for the merge of the two commits as a tree.

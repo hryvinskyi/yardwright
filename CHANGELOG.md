@@ -67,6 +67,8 @@ takes its description from here.
 - `yw run preflight` says why no worktree of the pool is ready for a run.
 - `yw sync` says so when the credential store of the computer fails or does not answer in time. It said that no token
   is stored.
+- With `bring_in_base` a run goes on after GitHub merged the base also where a merge program of your own is set up in
+  `.git/info/attributes` or by `merge.default`. It took that merge for a commit of somebody else.
 
 ### Upgrading
 

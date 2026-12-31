@@ -11,6 +11,8 @@ use yw_domain::radar::BranchName;
 use yw_domain::run::copied::CopiedPath;
 use yw_run::{Bringing, PublicationTarget, Workplace};
 
+mod apart;
+mod assembled;
 mod brought_back;
 mod brought_in;
 mod came_in;
@@ -43,6 +45,7 @@ mod started;
 mod taken_along;
 mod taken_back;
 
+pub use assembled::{Assembled, Assembly};
 pub use brought_back::{Standing, branch_at};
 pub use came_in::Known;
 pub use conflicting::Conflicts;
