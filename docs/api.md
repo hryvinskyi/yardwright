@@ -2494,7 +2494,7 @@ agents, and changes nothing. The answer is `"not_understood"` as above, or `{ "c
 |---|---|
 | `sign_in` | Whether yw is signed in to this server. It is `unseen` when the credential store of that computer did not give the token in time. |
 | `hooks` | Whether the hooks of yw do their work for the agents beside a run, or `YW_OFF` switches them off there. Those of a run always do. |
-| `settings` | The file `run.toml`. When it cannot be used, no `agent`, `pool`, `checks` and `agents_at_work` are told. |
+| `settings` | The file `run.toml`. When it cannot be used, no `agent`, `pool`, `checks` and `agents_at_work` are told. It is also `amiss` when the `base` that it names is no branch; the other parts are told then. |
 | `program` | A program that runs need, by its `name`: `git` and `sh` every one, `gh` those that open a pull request. |
 | `forge_sign_in` | Whether `gh` is signed in. Left out when that is not known. |
 | `agent` | An agent of the settings: its `role`, `implementer` or `reviewer`, its `profile`, left out for a run that names none, and the `program`, left out when there is none to name. It is `unseen` while the listener has not tried its program. |

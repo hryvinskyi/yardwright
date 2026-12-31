@@ -1374,10 +1374,10 @@ Linux. While it looks, it changes nothing and starts no program but `git` and th
    ```
 
    It shows the rows that it adds, asks, and ends with *Written to … run.toml*. In a script, `--yes` agrees. New
-   settings also get the branch that work begins from, `base`, when your clone says which branch of `origin` is the
-   first one. When it does not, yw says so: runs begin from `origin/main` then. For another branch, write
-   `base = "origin/<branch>"` under `[run]`. In a repository without `origin`, write a branch that it has, such as
-   `base = "main"`: no run can begin before that.
+   settings also get the branch that work begins from, `base`, when your clone says which branch of its remote is the
+   first one. The remote is `origin`, or the only one there is. When the clone does not say it, runs begin from
+   `origin/main`; for another branch or another remote, write `base = "<remote>/<branch>"` under `[run]`. In a
+   repository without a remote, write `base = "<branch>"`: a run that only answers can begin then.
 
 3. See whether the checks work in your folder:
 

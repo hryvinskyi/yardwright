@@ -388,14 +388,16 @@ fn what_a_person_agrees_to_is_written_once() {
         &project,
         &["commit", "--quiet", "--allow-empty", "-m", "Begin"],
     );
+    let theirs = "https://git.example.com/widgets.git";
+    git(&project, &["remote", "add", "upstream", theirs]);
     git(
         &project,
-        &["update-ref", "refs/remotes/origin/trunk", "HEAD"],
+        &["update-ref", "refs/remotes/upstream/trunk", "HEAD"],
     );
     let trunk = [
         "symbolic-ref",
-        "refs/remotes/origin/HEAD",
-        "refs/remotes/origin/trunk",
+        "refs/remotes/upstream/HEAD",
+        "refs/remotes/upstream/trunk",
     ];
     git(&project, &trunk);
     let before = all_in(&desk.at("home"));
@@ -408,7 +410,7 @@ fn what_a_person_agrees_to_is_written_once() {
     assert_eq!(status(&made), 0, "{}", text(&made.stderr));
     let made = json(&made);
     assert_eq!(made["is_written"], true);
-    assert_eq!(made["base"], "origin/trunk");
+    assert_eq!(made["base"], "upstream/trunk");
     let rows = each(&made["changes"], "row");
     assert!(rows.contains(&&json!("web-test")));
     let kept = ["run.toml", "init.toml"].map(|name| project.join(".git/yw").join(name));
@@ -462,12 +464,19 @@ fn a_command_that_the_project_leaves_open_is_written_as_the_person_says_it() {
         ("a=b/yarn.lock", ""),
     ]);
     let settings = desk.project().join(".git/yw/run.toml");
-    let unasked = text(&desk.init(&["--check", "lines=wc -l README.md"]).stderr);
-    assert!(unasked.contains("No run can begin until"), "{unasked}");
-    let origin = "https://git.example.com/widgets.git";
-    git(&desk.project(), &["remote", "add", "origin", origin]);
-    let unasked = text(&desk.init(&["--check", "lines=wc -l README.md"]).stderr);
-    assert!(unasked.contains("Runs begin from origin/main"), "{unasked}");
+    let theirs = "https://git.example.com/widgets.git";
+    for (added, advice) in [
+        (None, "a run that only answers can begin"),
+        (Some("upstream"), "base = \"upstream/<branch>\""),
+        (Some("mirror"), "none of the remotes mirror, upstream"),
+        (Some("origin"), "Runs begin from origin/main then"),
+    ] {
+        if let Some(name) = added {
+            git(&desk.project(), &["remote", "add", name, theirs]);
+        }
+        let unasked = text(&desk.init(&["--check", "lines=wc -l README.md"]).stderr);
+        assert!(unasked.contains(advice), "{added:?}: {unasked}");
+    }
     let unsaid = desk.init(&["--yes", "--json"]);
     assert_eq!(status(&unsaid), 1);
     assert_eq!(json(&unsaid)["error"]["code"], "no_check");

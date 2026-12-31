@@ -21,20 +21,35 @@ impl NewBase {
     /// By what the checkout says.
     pub(super) fn of(usual: UsualBase) -> Self {
         let begins = RunSettings::BASE;
-        let write = "base = \"origin/<branch>\" under [run]";
+        let write = |remote: &str| {
+            let base = format!("base = \"{remote}/<branch>\" under [run]");
+            if begins.split_once('/').is_some_and(|(its, _)| its == remote) {
+                format!(
+                    "Runs begin from {begins} then. If work begins from another one, write that one there: {base}."
+                )
+            } else {
+                format!("No run can begin until you write one there: {base}.")
+            }
+        };
         Self::Unsaid(match usual {
-            UsualBase::Named(base) if plain_line(&base) == base => return Self::Named(base),
-            UsualBase::Named(_) => format!(
-                "the first branch of origin has a name that cannot be shown as it is. Runs begin from {begins} until \
-                 you write another one there: {write}."
+            UsualBase::Named { base, .. } if plain_line(&base) == base => return Self::Named(base),
+            UsualBase::Named { remote, .. } => format!(
+                "the first branch of {remote} has a name that cannot be shown as it is. {}",
+                write(&remote)
             ),
-            UsualBase::Unknown => format!(
-                "this clone does not say which branch of origin is the first one. Runs begin from {begins} then. If \
-                 work begins from another one, write that one there: {write}."
+            UsualBase::Unknown(remote) => format!(
+                "this clone does not say which branch of {remote} is the first one. {}",
+                write(&remote)
             ),
-            UsualBase::NoOrigin => {
-                "this repository has no remote origin. No run can begin until you write there a \
-                 branch that it has: base = \"<branch>\" under [run]."
+            UsualBase::AnyOf(remotes) => format!(
+                "none of the remotes {} is called origin. No run can begin until you write a branch of one of them \
+                 there: base = \"<remote>/<branch>\" under [run].",
+                remotes.join(", ")
+            ),
+            UsualBase::NoRemote => {
+                "this repository has no remote. No run can begin until you write a branch of it there: \
+                 base = \"<branch>\" under [run]. Then a run that only answers can begin, and one that \
+                 changes code needs a remote."
                     .to_owned()
             }
         })

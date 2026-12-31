@@ -21,7 +21,7 @@ use super::agents::{Unusable, executable, select};
 use super::pipelines::Rows;
 use super::plugged_in::plugged_in;
 use super::settings::{missing_pool, own_template, pipelines, usable_file};
-use super::work::{GH, awaits_its_base, lacks_its_base, runs_root};
+use super::work::{BaseIsOf, GH, base_is_of, lacks_its_base, runs_root};
 use crate::failure::Failure;
 
 mod pool;
@@ -211,15 +211,20 @@ fn base(checkout: &Path, settings: &RunSettings) -> Finding {
             );
             return Ok((Status::Blocked, "base_is_no_branch", Some(why)));
         }
-        if awaits_its_base(&trees, settings)? {
-            let why = format!(
-                "This checkout has not fetched {} yet. If the remote has no such branch, no run can begin: set \
-                 another base under [run] in the run settings.",
-                settings.base
-            );
-            return Ok((Status::LiveOnly, "base_not_fetched", Some(why)));
-        }
-        Ok((Status::Verified, "base_is_here", None))
+        Ok(match base_is_of(&trees, settings)? {
+            BaseIsOf::Checkout => (Status::Verified, "base_is_here", None),
+            BaseIsOf::Remote { was_fetched: true } => {
+                (Status::LiveOnly, "requires_base_at_remote", None)
+            }
+            BaseIsOf::Remote { was_fetched: false } => {
+                let why = format!(
+                    "This checkout has not fetched {} yet. If the remote has no such branch, no run can begin: set \
+                     another base under [run] in the run settings.",
+                    settings.base
+                );
+                (Status::LiveOnly, "base_not_fetched", Some(why))
+            }
+        })
     };
     match looked() {
         Ok((status, code, why)) => Finding {
