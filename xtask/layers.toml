@@ -51,6 +51,7 @@ yw = [
     "yw-client",
     "yw-code-graph",
     "yw-comparison",
+    "yw-discovery",
     "yw-domain",
     "yw-extension",
     "yw-extension-host",

@@ -35,6 +35,9 @@ mod files;
 #[cfg(test)]
 mod hook;
 #[cfg(test)]
+#[cfg(unix)]
+mod init;
+#[cfg(test)]
 mod invitations;
 #[cfg(test)]
 mod labels;

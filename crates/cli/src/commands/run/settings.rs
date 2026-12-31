@@ -10,7 +10,9 @@ use yw_client::paths::{own_dir, plain};
 use yw_client::worktree_pool::read_settings;
 use yw_domain::run::agents::ProfileName;
 use yw_domain::run::setup::{TemplateText, TemplateTextError, TemplateUse};
-use yw_run_local::{Pipelines, RunFile, RunSettings, SettingsError, WorktreeMode, remakes_merges};
+use yw_run_local::{
+    CommandsFile, Pipelines, RunFile, RunSettings, SettingsError, WorktreeMode, remakes_merges,
+};
 
 use crate::failure::Failure;
 
@@ -93,23 +95,44 @@ pub(super) fn pipelines<'f>(dirs: &GitDirs, file: &'f RunFile) -> Result<&'f Pip
         .map_err(|error| invalid(&path_of_settings(dirs), error))
 }
 
+/// The commands by the run settings of the repository; `None` where it has none.
+///
+/// # Errors
+/// A [`Failure`] when they cannot be read, and when no run could follow them.
+pub(super) fn commands_file(dirs: &GitDirs) -> Result<Option<CommandsFile>, Failure> {
+    let path = path_of_settings(dirs);
+    let Some(text) = text_of(&path)? else {
+        return Ok(None);
+    };
+    let file = CommandsFile::read(text).map_err(|error| invalid(&path, &error))?;
+    Ok(Some(file))
+}
+
+/// The text of the run settings at `path`; `None` where there are none.
+fn text_of(path: &Path) -> Result<Option<String>, Failure> {
+    match fs::read_to_string(path) {
+        Ok(text) => Ok(Some(text)),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(_) => Err(Failure::config(
+            "unreadable_run_settings",
+            "The run settings could not be read.",
+        )),
+    }
+}
+
 /// The run file of the repository as it reads now. What it says of pipelines can be unfit still:
 /// [`pipelines`] says so.
 pub(super) fn run_file(dirs: &GitDirs) -> Result<RunFile, Failure> {
     let path = path_of_settings(dirs);
-    let text = fs::read_to_string(&path).map_err(|error| {
-        if error.kind() == io::ErrorKind::NotFound {
-            Failure::config(
-                "no_run_settings",
-                format!(
-                    "{} does not exist. Name at least the check that says whether the work holds:\n\n\
-                     [[run.checks]]\nname = \"tests\"\ncommand = \"<what tests this project>\"",
-                    path.display()
-                ),
-            )
-        } else {
-            Failure::config("unreadable_run_settings", "The run settings could not be read.")
-        }
+    let text = text_of(&path)?.ok_or_else(|| {
+        Failure::config(
+            "no_run_settings",
+            format!(
+                "{} does not exist. Name at least the check that says whether the work holds:\n\n\
+                 [[run.checks]]\nname = \"tests\"\ncommand = \"<what tests this project>\"",
+                path.display()
+            ),
+        )
     })?;
     let mut file = RunFile::parse(&text).map_err(|error| invalid(&path, &error))?;
     if read_settings(dirs, &dirs.main_work_tree().ok_or_else(missing_pool)?)

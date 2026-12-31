@@ -7,6 +7,7 @@ mod claims;
 mod code;
 mod compare;
 mod extension;
+mod init;
 mod items;
 mod manner;
 mod messages;
@@ -38,6 +39,7 @@ pub use claims::{
 pub use code::{CodeCommand, CodeOperation};
 pub use compare::{CompareCommand, ComparedArgs, OneComparisonArgs, RunComparisonArgs};
 pub use extension::{CallExtensionArgs, ExtensionCommand, TestExtensionArgs};
+pub use init::InitArgs;
 pub use items::{
     DepArgs, DepCommand, HistoryArgs, ItemsArgs, KeyArgs, NewArgs, PageArgs, SearchArgs,
 };
@@ -85,6 +87,9 @@ pub enum Invocation {
     /// Show the agent hosts this yw supports, what each can carry, and what this machine has
     /// for them.
     Doctor(DoctorArgs),
+    /// Look at a project: what it consists of, and which of its own commands would judge the work of a run.
+    /// Runs nothing of the project, and needs no server.
+    Init(InitArgs),
     /// Run a program with a secret that nobody but the program gets: a person at this Mac sets the
     /// values and approves the runs, in windows of the host process of yw secret.
     #[command(subcommand)]

@@ -138,7 +138,7 @@ fn offer(stage: Stage, name: &str, command: &str, file: &str, at: &Place<'_>) ->
         does: Vec::new(),
         said_by: vec![at.source(file, None)],
         certainty: Certainty::Usual,
-        judges: Judges::Whole,
+        judges: Judges::Surely,
     }
 }
 

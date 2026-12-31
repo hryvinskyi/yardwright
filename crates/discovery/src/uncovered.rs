@@ -8,11 +8,12 @@ use crate::packages::Packages;
 use crate::tree::{Tree, around, is_passed_over, parted};
 
 /// The ends of the names of files that are no code: data, settings, manifests, pictures and the like.
-const NO_CODE: [&str; 50] = [
+const NO_CODE: [&str; 58] = [
     "avif",
     "bin",
     "cfg",
     "conf",
+    "crt",
     "csv",
     "dat",
     "diff",
@@ -37,14 +38,18 @@ const NO_CODE: [&str; 50] = [
     "mp3",
     "mp4",
     "neon",
+    "ogg",
     "otf",
     "patch",
     "pdf",
+    "pem",
     "plist",
     "png",
     "po",
     "pot",
     "properties",
+    "pub",
+    "sha256",
     "snap",
     "sum",
     "svg",
@@ -52,6 +57,8 @@ const NO_CODE: [&str; 50] = [
     "tsv",
     "ttf",
     "txt",
+    "wav",
+    "webm",
     "webp",
     "woff",
     "woff2",
@@ -59,6 +66,7 @@ const NO_CODE: [&str; 50] = [
     "xml",
     "yaml",
     "yml",
+    "zip",
 ];
 
 pub(crate) fn uncovered(tree: &Tree, packages: &Packages) -> Vec<Uncovered> {

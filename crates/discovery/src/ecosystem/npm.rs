@@ -208,7 +208,7 @@ impl Installers {
             commands,
             does: Vec::new(),
             said_by,
-            judges: Judges::Whole,
+            judges: Judges::Surely,
         })
     }
 }

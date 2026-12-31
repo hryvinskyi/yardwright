@@ -158,6 +158,17 @@ fn main() -> ExitCode {
             return finish(commands::secret::run(command, &env, printer), printer);
         }
         #[cfg(unix)]
+        Invocation::Init(args) => {
+            old_names.to_person(printer);
+            let done = context(env, printer, ClientOptions::default())
+                .and_then(|ctx| commands::init::init(&args, &ctx));
+            return finish(done, printer);
+        }
+        #[cfg(not(unix))]
+        Invocation::Init(_) => {
+            return finish(Err(commands::not_here("yw init")), printer);
+        }
+        #[cfg(unix)]
         Invocation::Extension(command) => {
             old_names.to_person(printer);
             let ended = commands::extension::run(&command, &env, printer);

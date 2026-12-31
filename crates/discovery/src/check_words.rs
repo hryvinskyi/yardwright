@@ -39,6 +39,9 @@ const CHECKS: [&str; 36] = [
     "mypy",
 ];
 
+/// Those of them that need more than the code, such as a browser or the network, or take hours.
+const NEED_MORE: [&str; 4] = ["audit", "e2e", "infection", "mutation"];
+
 /// Words of a script that goes on until it is stopped, changes the work or sends it somewhere.
 const NO_CHECKS: [&str; 26] = [
     "apply", "bless", "clean", "debug", "deploy", "dev", "fix", "generate", "init", "install",
@@ -50,9 +53,9 @@ const NO_CHECKS: [&str; 26] = [
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Judges {
     /// Its name is the word of a check.
-    Whole,
-    /// Its name has such a word beside others.
-    InPart,
+    Surely,
+    /// Its name has such a word beside others, or is that of a check which may not run on every machine.
+    Perhaps,
     /// Its name has none.
     Unknown,
     /// It is no check.
@@ -68,10 +71,14 @@ pub(crate) fn judges(name: &str) -> Judges {
     }
     let as_one = name.replace(['-', '_'], "");
     if CHECKS.contains(&as_one.as_str()) {
-        return Judges::Whole;
+        return if NEED_MORE.contains(&as_one.as_str()) {
+            Judges::Perhaps
+        } else {
+            Judges::Surely
+        };
     }
     if words().any(|word| CHECKS.contains(&word)) {
-        return Judges::InPart;
+        return Judges::Perhaps;
     }
     Judges::Unknown
 }

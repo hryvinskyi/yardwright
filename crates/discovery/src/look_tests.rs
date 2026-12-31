@@ -267,10 +267,11 @@ fn a_script_is_proposed_by_the_words_of_its_name() {
     let manifest = r#"{ "scripts": {
         "test": "echo \"Error: no test specified\" && exit 1",
         "type-check": "tsc --noEmit", "test:e2e": "playwright test", "test:watch": "vitest",
-        "lint:fix": "eslint --fix .", "build": "vite build"
+        "lint:fix": "eslint --fix .", "build": "vite build", "e2e": "playwright test"
     } }"#;
     let found = Sample::of(&[("package.json", manifest)]).found();
     let expected = [
+        "check:.:npm:e2e = npm run e2e",
         "check:.:npm:test:e2e = npm run test:e2e",
         "* check:.:npm:type-check = npm run type-check",
     ];

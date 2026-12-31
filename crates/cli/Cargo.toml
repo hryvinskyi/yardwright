@@ -83,6 +83,7 @@ path = "../host-codex/cli-tests/main.rs"
 nix = { version = "0.31.3", default-features = false, features = ["signal", "user"] }
 signal-hook = { version = "0.4.6", default-features = false }
 yw-check-headers = { path = "../check-headers" }
+yw-discovery = { path = "../discovery" }
 yw-extension = { path = "../extension" }
 yw-extension-host = { path = "../extension-host" }
 yw-extension-kit = { path = "../extension-kit" }

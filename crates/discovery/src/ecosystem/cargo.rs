@@ -62,7 +62,7 @@ impl Ecosystem for Cargo {
             does: Vec::new(),
             said_by: vec![at.source(MANIFEST, None)],
             certainty: Certainty::Usual,
-            judges: Judges::Whole,
+            judges: Judges::Surely,
         });
         Ok(package)
     }

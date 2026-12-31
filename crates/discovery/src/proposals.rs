@@ -128,7 +128,7 @@ impl Drafts {
             let scripts = package
                 .scripts
                 .iter()
-                .filter(|script| matches!(judges(&script.name), Judges::Whole | Judges::InPart));
+                .filter(|script| matches!(judges(&script.name), Judges::Surely | Judges::Perhaps));
             let scripts = scripts.map(|script| offer_of(package, script, &[]));
             drafts.extend(
                 offers
@@ -226,7 +226,7 @@ impl Drafts {
             does: Vec::new(),
             said_by: Vec::new(),
             certainty: Certainty::Named,
-            judges: Judges::Whole,
+            judges: Judges::Surely,
             in_workflow: true,
         };
         // The project's own way counts, not the usual one.
@@ -314,8 +314,8 @@ fn first_answers(drafts: &[Draft]) -> BTreeSet<usize> {
     for (at, draft) in drafts.iter().enumerate() {
         let is_shown_whole = draft.does.iter().all(|does| beginning(does).more == 0);
         let is_a_check = match draft.judges {
-            Judges::Whole => true,
-            Judges::InPart => draft.in_workflow,
+            Judges::Surely => true,
+            Judges::Perhaps => draft.in_workflow,
             Judges::Unknown | Judges::Never => false,
         };
         if draft.certainty == Certainty::Unclear || !is_shown_whole || !is_a_check {

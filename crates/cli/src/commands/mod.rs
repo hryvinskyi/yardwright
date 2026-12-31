@@ -19,6 +19,8 @@ pub mod feedback;
 pub mod files;
 pub mod graph;
 pub mod hook;
+#[cfg(unix)]
+pub mod init;
 pub mod item;
 mod items_table;
 #[cfg(unix)]
