@@ -128,7 +128,7 @@ type Imported<'a> = (&'a str, &'a [&'a str], Leading<'a>, &'a [&'a str]);
 #[test]
 fn a_name_inside_a_package_leads_to_what_the_package_offers_under_it_and_nowhere_else() {
     let app = r#"{"name": "app", "dependencies": {"kit": "file:../kit", "bag": "file:../kit"}}"#;
-    let cases: [Imported<'_>; 15] = [
+    let cases: [Imported<'_>; 18] = [
         (
             r#"{"name": "kit", "exports": {
                 ".": "./src/index.ts", "./button": "./src/parts/button.ts"}}"#,
@@ -293,6 +293,42 @@ fn a_name_inside_a_package_leads_to_what_the_package_offers_under_it_and_nowhere
                 ("kit/plain", "Proven kit/other/plain.js"),
                 ("kit/parts/a.js", "Proven kit/other/parts/a.js"),
             ],
+            &[],
+        ),
+        // A pattern without an ending takes a name also when it is written with one, and what it leads to
+        // then has that ending.
+        (
+            r#"{"name": "kit", "exports": {"./*": "./src/*", "./home": "./other/home.js",
+                "./button": "./src/button.js", "./parts/*": "./src/parts/*.js",
+                "./parts/a": "./other/a.js"}}"#,
+            &[
+                "kit/src/home.js",
+                "kit/other/home.js",
+                "kit/src/button.js",
+                "kit/src/parts/a.js",
+                "kit/other/a.js",
+            ],
+            &[
+                ("kit/home.js", "UnresolvedName"),
+                ("kit/button", "Proven kit/src/button.js"),
+                ("kit/parts/a", "Proven kit/other/a.js"),
+            ],
+            &[],
+        ),
+        // Of two patterns around a name the one with the longer beginning takes it, whether or not it has
+        // an ending.
+        (
+            r#"{"name": "kit", "exports": {"./*.mjs": "./src/*.mjs", "./parts/*": "./lib/parts/*",
+                "./parts/home.js": "./lib/parts/home.js"}}"#,
+            &["kit/src/parts/home.mjs", "kit/lib/parts/home.js"],
+            &[("kit/parts/home.js", "Proven kit/lib/parts/home.js")],
+            &[],
+        ),
+        (
+            r#"{"name": "kit", "exports": {"./*.js": "./src/*.js", "./parts/*": "./lib/parts/*",
+                "./parts/home": "./lib/parts/home.js"}}"#,
+            &["kit/src/parts/home.js", "kit/lib/parts/home.js"],
+            &[("kit/parts/home", "Proven kit/lib/parts/home.js")],
             &[],
         ),
         // One that closes what it describes says nothing of the names beside these.
@@ -471,7 +507,8 @@ fn an_alias_of_the_configuration_leads_to_the_directory_or_the_file_that_it_stan
 #[test]
 fn an_alias_of_one_name_and_one_of_all_names_behind_it_each_lead_to_their_own_place() {
     let config = r#"{"compilerOptions": {"paths": {
-        "@lib": ["lib/index.ts"], "@lib/*": ["src/*"], "@one": ["one/index.ts"]}}}"#;
+        "@lib": ["lib/index.ts"], "@lib/*": ["src/*"], "@one": ["one/index.ts"],
+        "@lib/util": ["lib/util.ts"], "@lib/deep/util": ["lib/util.ts"]}}}"#;
     let files = [
         ("package.json", r#"{"name": "shop"}"#),
         ("tsconfig.json", config),
@@ -479,10 +516,21 @@ fn an_alias_of_one_name_and_one_of_all_names_behind_it_each_lead_to_their_own_pl
         ("lib/util.ts", ""),
         ("src/index.ts", ""),
         ("src/util.ts", ""),
+        ("src/other.ts", ""),
+        ("src/deep/util.ts", ""),
         ("one/index.ts", ""),
         ("one/util.ts", ""),
     ];
-    let led = ["@lib", "@lib/util", "@one", "@one/util"].map(|name| {
+    let names = [
+        "@lib",
+        "@lib/other",
+        "@lib/util",
+        "@lib/util.js",
+        "@lib/deep/util.js",
+        "@one",
+        "@one/util",
+    ];
+    let led = names.map(|name| {
         let led = made_in(&files, "use.ts", name);
         format!("{name}: {}", led.join(", "))
     });
@@ -490,7 +538,11 @@ fn an_alias_of_one_name_and_one_of_all_names_behind_it_each_lead_to_their_own_pl
         led,
         [
             "@lib: Proven lib/index.ts",
-            "@lib/util: Proven src/util.ts",
+            "@lib/other: Proven src/other.ts",
+            "@lib/util: Proven lib/util.ts",
+            // The name of a package may end like that of a file, so that it is looked for as both.
+            "@lib/util.js: Possible lib/util.ts, Possible src/util.ts",
+            "@lib/deep/util.js: UnresolvedName",
             "@one: Proven one/index.ts",
             "@one/util: UnresolvedName",
         ]

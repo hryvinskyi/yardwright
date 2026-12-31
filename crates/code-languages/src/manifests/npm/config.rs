@@ -44,9 +44,15 @@ pub(super) struct Configs<'f> {
 /// written with at their end.
 type Aliased = (Vec<String>, ReachedNames, String);
 
-/// Names that modules are imported by, and the directories or modules that they may stand for. There
-/// are none when nothing stands where the alias points.
-type Alias = (Aliased, Vec<Directory>);
+/// Names that modules are imported by, and what they may stand for.
+type Alias = (Aliased, Places);
+
+/// The directories or modules that names may stand for, and whether these may be written with the ending
+/// of a file as well. There are none when nothing stands where the alias points.
+struct Places {
+    directories: Vec<Directory>,
+    takes_endings: bool,
+}
 
 /// What one configuration says of names.
 #[derive(Default)]
@@ -141,15 +147,15 @@ impl<'f> Configs<'f> {
             }
             let own = aliases(modules, &settled, gaps);
             unread.extend(own.unread);
-            for (aliased, directories) in own.known {
+            for (aliased, places) in own.known {
                 let other = known.get(&aliased).and_then(|place| found.get(*place));
                 match other {
                     None => {
                         known.insert(aliased.clone(), found.len());
-                        found.push((aliased, directories));
+                        found.push((aliased, places));
                     }
                     // Which of the two holds for a file is not told by its package.
-                    Some((_, other)) if *other != directories => {
+                    Some((_, other)) if other.directories != places.directories => {
                         unclear.insert(aliased);
                     }
                     Some(_) => {}
@@ -158,14 +164,19 @@ impl<'f> Configs<'f> {
         }
         // The name that says more holds before the one that says less.
         found.sort_by_key(|((prefix, _, _), _)| Reverse(prefix.len()));
-        let said = found.into_iter().map(|(aliased, directories)| {
+        let said = found.into_iter().map(|(aliased, places)| {
             let is_unclear = unclear.contains(&aliased);
             let (prefix, names, ending) = aliased;
             Said {
                 prefix,
                 names,
                 ending,
-                leads: if is_unclear { Vec::new() } else { directories },
+                takes_endings: places.takes_endings,
+                leads: if is_unclear {
+                    Vec::new()
+                } else {
+                    places.directories
+                },
             }
         });
         let led = led(modules, package, said.collect(), &unread);
@@ -308,8 +319,14 @@ fn aliases(modules: &Modules<'_>, settled: &Settled<'_>, gaps: &mut Vec<Gap>) ->
                 continue;
             };
             let is_whole = aliased.1 == ReachedNames::Itself;
+            let targets = entry.value.texts();
+            let takes_endings = if is_whole {
+                !is_of_package(pattern)
+            } else {
+                targets.iter().any(|(target, _)| target.ends_with('*'))
+            };
             let mut directories = Vec::new();
-            for (target, at) in entry.value.texts() {
+            for (target, at) in targets {
                 match place_of(modules, base, target, is_whole) {
                     Some(own) => directories.push(own),
                     None => tell(gaps, config, target, at),
@@ -318,8 +335,17 @@ fn aliases(modules: &Modules<'_>, settled: &Settled<'_>, gaps: &mut Vec<Gap>) ->
             // Two patterns may be two spellings of one name.
             let mut known = found.known.iter_mut();
             match known.find(|(other, _)| *other == aliased) {
-                Some((_, others)) => others.extend(directories),
-                None => found.known.push((aliased, directories)),
+                Some((_, others)) => {
+                    others.directories.extend(directories);
+                    others.takes_endings |= takes_endings;
+                }
+                None => {
+                    let places = Places {
+                        directories,
+                        takes_endings,
+                    };
+                    found.known.push((aliased, places));
+                }
             }
         }
     }
@@ -327,7 +353,11 @@ fn aliases(modules: &Modules<'_>, settled: &Settled<'_>, gaps: &mut Vec<Gap>) ->
     if let Some(base) = &settled.base
         && !found.known.iter().any(|(aliased, _)| *aliased == every)
     {
-        found.known.push((every, vec![base.clone()]));
+        let places = Places {
+            directories: vec![base.clone()],
+            takes_endings: true,
+        };
+        found.known.push((every, places));
     }
     found
 }
@@ -348,16 +378,19 @@ fn beginning(pattern: &str) -> Option<Aliased> {
         return Some((prefix, names, behind.to_owned()));
     }
     let own = RelativePath::parse(pattern).ok()?;
-    let parts = own.parts().count();
-    // The name of a package may end like that of a file.
-    let is_package = parts == 1 || (parts == 2 && pattern.starts_with('@'));
-    let prefix = if is_package {
+    let prefix = if is_of_package(pattern) {
         segments(pattern)
     } else {
         module_of(&own)
     };
     let ending = ending_of(pattern, &prefix);
     Some((prefix, ReachedNames::Itself, ending))
+}
+
+/// Whether a name could be that of a package, which may end like that of a file and is known whole.
+fn is_of_package(name: &str) -> bool {
+    let parts = segments(name).len();
+    parts == 1 || (parts == 2 && name.starts_with('@'))
 }
 
 /// The module or the directory that a target of an alias stands for.

@@ -67,6 +67,7 @@ pub(super) fn roots(
                     inside,
                     names,
                     ending,
+                    takes_endings,
                     leads,
                 } => {
                     let leads = match leads {
@@ -81,6 +82,7 @@ pub(super) fn roots(
                         prefix: inside,
                         names,
                         ending,
+                        takes_endings,
                         leads,
                     });
                 }
@@ -112,8 +114,10 @@ enum Offer<'m> {
     Names {
         inside: Vec<String>,
         names: ReachedNames,
-        /// What the names are written with at their end, as [`Said`] has it.
+        /// What the names are written with at their end, and whether they may be written with another
+        /// ending, as [`Said`] has both.
         ending: String,
+        takes_endings: bool,
         leads: Leads<'m>,
     },
     /// The names of a pattern that is not understood, with the entry as it is written.
@@ -143,6 +147,7 @@ impl Reading<'_> {
             inside: Vec::new(),
             names: ReachedNames::Itself,
             ending: String::new(),
+            takes_endings: false,
             leads: self.first(paths),
         };
         let Some(exports) = root.get(EXPORTS) else {
@@ -167,6 +172,7 @@ impl Reading<'_> {
                         inside: segments(above),
                         names: ReachedNames::Inside,
                         ending: behind.to_owned(),
+                        takes_endings: paths.iter().any(|(path, _)| path.ends_with('*')),
                         leads: self.first_of_all(paths),
                     }
                 } else if is_closed || is_code(name) || paths.iter().any(|(path, _)| is_code(path))
@@ -182,6 +188,7 @@ impl Reading<'_> {
                     ending: ending_of(name, &inside),
                     inside,
                     names: ReachedNames::Itself,
+                    takes_endings: true,
                     leads: self.first(paths),
                 }
             };
