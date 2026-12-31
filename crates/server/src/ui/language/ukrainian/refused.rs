@@ -14,6 +14,10 @@ pub const TEXTS: &[(&str, &str)] = &[
         "сервіс не встиг відповісти; спробуйте ще раз",
     ),
     (
+        "the request body is larger than this service accepts",
+        "запит більший, ніж приймає цей сервіс",
+    ),
+    (
         "the service is taking in as many files as it can at once; try again in a minute",
         "сервіс уже приймає стільки файлів, скільки може водночас; спробуйте за хвилину",
     ),

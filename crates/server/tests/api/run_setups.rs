@@ -2,13 +2,14 @@
 //! (`/ui/api/run-listeners/{checkout}/asks`), given to the checkout that listens there and answered by
 //! it (`/v1/run-listeners/{checkout}/asks/{ask}`).
 
-use axum::http::{Method, StatusCode};
+use axum::http::{Method, StatusCode, header};
 use serde_json::{Value, json};
 
 use yw_domain::member::Role;
 use yw_domain::run::setup::SealedText;
+use yw_server::ui::{FORM_TOKEN_HEADER, LANGUAGE_HEADER};
 
-use crate::support::{Answer, Person, World, assert_error};
+use crate::support::{Answer, PEER, Person, World, assert_error, request};
 use crate::ui_support::{Browser, sign_in};
 
 const LISTENER: &str = "/v1/run-listeners/0123456789abcdef0123456789abcdef";
@@ -220,6 +221,32 @@ async fn a_field_that_breaks_a_rule_is_named_by_the_way_that_leads_to_it() {
         assert_eq!(is_told, field.starts_with("wanted."), "{details}");
     }
     assert_eq!(desk.listens(true).await, json!([]));
+}
+
+#[tokio::test]
+async fn why_a_field_is_refused_is_told_in_the_language_of_the_page() {
+    let desk = Desk::new().await;
+    let mut wanted = wanted();
+    let mut twice = wanted["profiles"][0].clone();
+    twice["was"] = Value::Null;
+    twice["reviewer"] = json!("left");
+    twice["implementer"] = json!({"agent": {"program": "alpha", "model": null, "effort": null}});
+    wanted["profiles"].as_array_mut().unwrap().push(twice);
+    let body = json!({"want": "change", "key": "c-1", "seen": "b".repeat(64), "wanted": wanted});
+    let mut asked = request(Method::POST, ASKS, None, Some(body.to_string()));
+    let headers = asked.headers_mut();
+    headers.insert(LANGUAGE_HEADER, "uk".parse().unwrap());
+    headers.insert(header::COOKIE, desk.browser.cookie.parse().unwrap());
+    headers.insert(FORM_TOKEN_HEADER, desk.browser.token.parse().unwrap());
+    let refused = desk.world.send(asked, PEER).await;
+    assert_error(
+        &refused,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "invalid_request",
+    );
+    let details = &refused.body["error"]["details"];
+    assert_eq!(details["field"], "wanted.profiles.1.name");
+    assert_eq!(details["why"], "таку назву вже має інший профіль");
 }
 
 #[tokio::test]

@@ -4,6 +4,7 @@ use std::collections::BTreeSet;
 use std::fmt::Display;
 
 use serde::{Deserialize, Deserializer, Serialize};
+use thiserror::Error;
 
 use super::place::{AgentField, FieldRefused, RunRole, SetupPlace};
 use super::{BranchPrefix, ProgramId, TemplateText, TemplateUse};
@@ -170,6 +171,26 @@ pub struct WantedSetup {
     pub pull_request: WantedPullRequest,
 }
 
+/// Why the parts of a setup do not go together.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+pub enum SetupError {
+    /// A profile that is made of none is to keep an agent.
+    #[error("a new profile has no agent to keep")]
+    NothingToKeep,
+    /// A profile that changes nothing.
+    #[error("a profile names an agent for one of the two roles at least")]
+    EmptyProfile,
+    /// Two profiles of one name.
+    #[error("another profile has this name")]
+    NameTaken,
+    /// More profiles than a machine has.
+    #[error("there are {} profiles at most", Profiles::MAX)]
+    TooManyProfiles,
+    /// A template that nothing fills.
+    #[error("a template is filled by the description of the work, which is off")]
+    Undescribed,
+}
+
 /// What `parse` makes of a text, if there is one.
 fn read<T, E: Display>(
     field: SetupPlace,
@@ -200,10 +221,9 @@ impl AgentDraft {
 impl RoleDraft {
     fn parse(&self, role: &SetupPlace, is_new: bool) -> Result<WantedRole, FieldRefused> {
         match self {
-            Self::Kept if is_new => Err(FieldRefused::new(
-                role.clone(),
-                &"a new profile has no agent to keep",
-            )),
+            Self::Kept if is_new => {
+                Err(FieldRefused::new(role.clone(), &SetupError::NothingToKeep))
+            }
             Self::Kept => Ok(WantedRole::Kept),
             Self::Left => Ok(WantedRole::Left),
             Self::Agent(agent) => agent.parse(role).map(WantedRole::Agent),
@@ -229,7 +249,7 @@ impl ProfileDraft {
         if [&profile.implementer, &profile.reviewer] == [&WantedRole::Left; 2] {
             return Err(FieldRefused::new(
                 SetupPlace::profile(index),
-                &"a profile names an agent for one of the two roles at least",
+                &SetupError::EmptyProfile,
             ));
         }
         Ok(profile)
@@ -241,7 +261,7 @@ impl PullRequestDraft {
         if self.template != TemplateUse::None && !self.describe {
             return Err(FieldRefused::new(
                 SetupPlace::template(),
-                &"a template is filled by the description of the work, which is off",
+                &SetupError::Undescribed,
             ));
         }
         let own = self.own_template.as_deref();
@@ -265,8 +285,8 @@ impl SetupDraft {
             draft.as_ref().map(|agent| agent.parse(&role)).transpose()
         };
         if self.profiles.len() > Profiles::MAX {
-            let most = format!("there are {} profiles at most", Profiles::MAX);
-            return Err(FieldRefused::new(SetupPlace::profiles(), &most));
+            let place = SetupPlace::profiles();
+            return Err(FieldRefused::new(place, &SetupError::TooManyProfiles));
         }
         let mut profiles = Vec::new();
         let mut names = BTreeSet::new();
@@ -274,7 +294,7 @@ impl SetupDraft {
             let profile = draft.parse(index)?;
             if !names.insert(profile.name.clone()) {
                 let name = SetupPlace::profile_name(index);
-                return Err(FieldRefused::new(name, &"another profile has this name"));
+                return Err(FieldRefused::new(name, &SetupError::NameTaken));
             }
             profiles.push(profile);
         }

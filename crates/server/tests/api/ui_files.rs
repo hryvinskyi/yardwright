@@ -1,13 +1,18 @@
 //! Files in the browser: sent through its door, read at their own address under its session, and
 //! named where the item is shown.
 
-use axum::body::Body;
+use std::convert::Infallible;
+use std::time::Duration as StdDuration;
+
+use axum::body::{Body, Bytes};
 use axum::http::{Method, Request, StatusCode, header};
 use serde_json::{Value, json};
 use time::Duration;
 
 use yw_server::file_answer::FILE_SECURITY_POLICY;
-use yw_server::ui::FORM_TOKEN_HEADER;
+use yw_server::file_traffic::FileTrafficOptions;
+use yw_server::http::HttpOptions;
+use yw_server::ui::{FORM_TOKEN_HEADER, LANGUAGE_HEADER};
 
 use crate::support::{Answer, PEER, Person, World, assert_error};
 use crate::ui_support::{Browser, Page, fetch, sign_in, team};
@@ -84,6 +89,36 @@ async fn a_file_goes_through_the_door_with_the_pages_form_token_alone() {
         .script(&desk.world, Method::DELETE, &removal, None)
         .await;
     assert_eq!(removed.body, json!({"removed": true}));
+}
+
+#[tokio::test]
+async fn a_file_that_takes_too_long_is_refused_in_the_language_of_the_page() {
+    let world = World::with_options(HttpOptions {
+        files: FileTrafficOptions {
+            timeout: StdDuration::from_millis(500),
+            ..FileTrafficOptions::default()
+        },
+        ..HttpOptions::default()
+    })
+    .await;
+    let alice = world.project("acme", "alice").await;
+    let item = world.item(&alice, None, "Refund rounding").await;
+    let page = sign_in(&world, &alice).await;
+    let never = futures_util::stream::pending::<Result<Bytes, Infallible>>();
+    let sent = Request::builder()
+        .method(Method::POST)
+        .uri(format!("/ui/api/items/{item}/files?name=log.txt&key=a-1"))
+        .header(header::COOKIE, &page.cookie)
+        .header(FORM_TOKEN_HEADER, &page.token)
+        .header(LANGUAGE_HEADER, "uk")
+        .body(Body::from_stream(never))
+        .unwrap();
+    let refused = world.send(sent, PEER).await;
+    assert_error(&refused, StatusCode::SERVICE_UNAVAILABLE, "timeout");
+    assert_eq!(
+        refused.body["error"]["message"],
+        "Сервіс не встиг відповісти; спробуйте ще раз."
+    );
 }
 
 #[tokio::test]

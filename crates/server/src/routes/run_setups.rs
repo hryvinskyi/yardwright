@@ -1,9 +1,9 @@
 //! How the runs of a member's machine work, asked for and changed while the member looks at their
 //! settings, the names of the files of a checkout, asked for while they write, and what a run can begin
-//! from there, asked for while they start one; and that the checkout is to listen no more. The member asks a checkout that listens in the browser
-//! (`/ui/api/run-listeners/{checkout}/asks`) and reads the answer there, which the checkout gives with
-//! `PUT /v1/run-listeners/{checkout}/asks/{ask}`. What is sealed is passed on both ways as it is: nothing
-//! here opens it, and no refusal and no log repeats it.
+//! from there, asked for while they start one; and that the checkout is to listen no more. The member asks
+//! a checkout that listens in the browser (`/ui/api/run-listeners/{checkout}/asks`) and reads the answer
+//! there, which the checkout gives with `PUT /v1/run-listeners/{checkout}/asks/{ask}`. What is sealed is
+//! passed on both ways as it is: nothing here opens it, and no refusal and no log repeats it.
 
 use axum::Json;
 use axum::extract::rejection::{JsonRejection, PathRejection};
@@ -23,6 +23,7 @@ use crate::auth::Authed;
 use crate::error::ApiError;
 use crate::fields::{checkout_in_path, parse, parse_required, required, setup_ask_in_path, shaped};
 use crate::http::AppState;
+use crate::ui::language::rule_words;
 use crate::views::{Done, reply};
 
 /// The most a body of `POST /ui/api/run-listeners/{checkout}/asks` holds, in bytes: room for the longest
@@ -132,7 +133,7 @@ impl AskBody {
         let draft: SetupDraft = shaped("wanted", required("wanted", self.wanted)?, WANTED)?;
         let wanted = draft.parse().map_err(|refused| {
             ApiError::invalid_field(&format!("wanted.{}", refused.field), &refused)
-                .with_detail("why", &refused.why)
+                .with_detail("why", rule_words(&refused.why))
         })?;
         let wanted = Box::new(wanted);
         Ok(SetupWant::Change { key, seen, wanted })

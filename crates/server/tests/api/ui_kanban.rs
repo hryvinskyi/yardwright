@@ -9,6 +9,7 @@ use time::Duration;
 
 use yw_domain::member::Role;
 use yw_domain::run::{RunKey, answered_hold_key};
+use yw_server::http::BODY_LIMIT;
 use yw_server::ui::{FORM_TOKEN_HEADER, LANGUAGE_COOKIE, LANGUAGE_HEADER, PAGE_MEMBER_HEADER};
 
 use crate::support::{Answer, PEER, Person, World, assert_error, request};
@@ -1126,25 +1127,42 @@ async fn a_page_is_refused_in_the_language_it_was_drawn_in_and_a_command_in_engl
     let item = world.item(&desk.bob, None, "Refund rounding").await;
     let session = world.session(&desk.bob, "bob-laptop").await;
     claim(world, &desk.bob, session, item, json!([])).await;
-    let refused = async |mut asked: Request<Body>| {
+    let refused = async |mut asked: Request<Body>, code| {
         let headers = asked.headers_mut();
         headers.insert(LANGUAGE_HEADER, "uk".parse().unwrap());
         let cookie = format!("{}; {LANGUAGE_COOKIE}=en", desk.browser.cookie);
         headers.insert(header::COOKIE, cookie.parse().unwrap());
         headers.insert(FORM_TOKEN_HEADER, desk.browser.token.parse().unwrap());
         let answer = world.send(asked, PEER).await;
-        assert_error(&answer, StatusCode::CONFLICT, "held");
+        assert_eq!(answer.body["error"]["code"], code, "{}", answer.body);
         answer.body["error"]["message"].clone()
     };
     let page = format!("/ui/api/items/{item}/claim");
     let body = json!({"areas": []}).to_string();
     let page = request(Method::POST, &page, None, Some(body));
-    assert_eq!(refused(page).await, "Задачу вже взято, у кого вона: bob.");
+    assert_eq!(
+        refused(page, "held").await,
+        "Задачу вже взято, у кого вона: bob."
+    );
+    let body = json!({"to": "bob", "subject": "Refunds", "body": "?".repeat(BODY_LIMIT)});
+    let page = request(
+        Method::POST,
+        "/ui/api/threads",
+        None,
+        Some(body.to_string()),
+    );
+    assert_eq!(
+        refused(page, "body_too_large").await,
+        "Запит більший, ніж приймає цей сервіс."
+    );
     let command = format!("/v1/items/{item}/claim");
     let session = world.session(&desk.alice, "alice-laptop").await;
     let body = json!({"areas": [], "session_id": session}).to_string();
     let command = request(Method::POST, &command, Some(&desk.alice.token), Some(body));
-    assert_eq!(refused(command).await, "Another member holds this item.");
+    assert_eq!(
+        refused(command, "held").await,
+        "Another member holds this item."
+    );
 }
 
 #[tokio::test]

@@ -18,6 +18,15 @@ pub fn refusal_words(error: &AppError) -> String {
     .unwrap_or_else(|| error.to_string())
 }
 
+/// The rule that a value breaks, for a page that says it beside the field.
+pub fn rule_words(rule: &str) -> String {
+    match Language::now() {
+        Language::English => None,
+        Language::Ukrainian => ukrainian::rule(rule),
+    }
+    .unwrap_or_else(|| rule.to_owned())
+}
+
 /// That the value of a field breaks a rule. A person knows the field by its label on the page and not by its
 /// name in the request, so a rule that is told in their language stands alone.
 pub fn unfit_words(field: &str, rule: &dyn Display) -> String {

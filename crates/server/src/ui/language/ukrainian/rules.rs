@@ -12,7 +12,12 @@ use yw_domain::notify::AddressError;
 use yw_domain::project::{ProjectNameError, ProjectSlugError};
 use yw_domain::radar::{BranchName, BranchNameError};
 use yw_domain::review::PrRefError;
+use yw_domain::run::agents::{AgentWordError, ProfileNameError, Profiles};
 use yw_domain::run::marks::{RunNameError, RunNoteError};
+use yw_domain::run::pipeline::PipelineNameError;
+use yw_domain::run::setup::{
+    BranchPrefix, BranchPrefixError, ProgramIdError, SetupError, TemplateText, TemplateTextError,
+};
 use yw_domain::run::start_point::NewBranchNameError;
 use yw_domain::run::words::{RunWordsError, WordPictures, WordPicturesError};
 use yw_domain::saved_text::{SavedWordsError, TextNameError};
@@ -131,6 +136,56 @@ static RULES: LazyLock<BTreeMap<String, String>> = LazyLock::new(|| {
         (
             NewBranchNameError::Hidden.to_string(),
             "у назві нової гілки немає символів, які приховані або перевертають текст".to_owned(),
+        ),
+        (
+            ProgramIdError.to_string(),
+            "назва програми — від 1 до 40 малих латинських літер, цифр і знаків - та _".to_owned(),
+        ),
+        (
+            AgentWordError.to_string(),
+            "тут від 1 до 200 латинських літер, цифр і знаків - . _ / :, перша — літера чи цифра".to_owned(),
+        ),
+        (
+            ProfileNameError.to_string(),
+            "назва профілю — від 1 до 40 малих латинських літер, цифр і знаків - та _, починається з літери чи цифри".to_owned(),
+        ),
+        (
+            PipelineNameError.to_string(),
+            "назва пайплайна чи його кроку — від 1 до 40 малих латинських літер, цифр і дефісів, починається з літери чи цифри".to_owned(),
+        ),
+        (
+            BranchPrefixError.to_string(),
+            format!(
+                "початок назви гілок — від 1 до {} символів, з яких може починатися гілка git, без / у кінці",
+                BranchPrefix::MAX_BYTES
+            ),
+        ),
+        (
+            TemplateTextError.to_string(),
+            format!(
+                "шаблон — від 1 до {} байтів тексту, без керівних символів, крім нових рядків і табуляції",
+                TemplateText::MAX_BYTES
+            ),
+        ),
+        (
+            SetupError::NothingToKeep.to_string(),
+            "новий профіль не має агента, якого можна залишити".to_owned(),
+        ),
+        (
+            SetupError::EmptyProfile.to_string(),
+            "профіль називає агента хоча б для однієї з двох ролей".to_owned(),
+        ),
+        (
+            SetupError::NameTaken.to_string(),
+            "таку назву вже має інший профіль".to_owned(),
+        ),
+        (
+            SetupError::TooManyProfiles.to_string(),
+            format!("профілів може бути щонайбільше {}", Profiles::MAX),
+        ),
+        (
+            SetupError::Undescribed.to_string(),
+            "шаблон заповнює опис роботи, а його вимкнено".to_owned(),
         ),
     ])
 });

@@ -43,7 +43,7 @@ use crate::file_traffic::{FileTraffic, FileTrafficOptions};
 use crate::rate_limit::{AuthLimiter, LimitPolicy};
 use crate::routes;
 use crate::stream::EventStreams;
-use crate::ui;
+use crate::ui::{self, language};
 use crate::versions::{self, ClientVersions, VERSION_ROUTE};
 
 /// The largest request body read, in bytes. A message of 16 KiB grows on the wire — JSON escapes a
@@ -492,6 +492,7 @@ pub fn router(
                 .on_response(DefaultOnResponse::new().level(Level::INFO)),
         )
         .layer(CatchPanicLayer::custom(panicked))
+        .layer(middleware::from_fn(language::answer))
 }
 
 /// The routes, each request of theirs answered within `limit` and told its [`Deadline`].

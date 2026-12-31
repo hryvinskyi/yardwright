@@ -24,7 +24,7 @@ use crate::ui::cookies;
 pub use amounts::{Amount, size_words};
 pub use events::event_words;
 pub use reasons::{granted_because, lands_first_because};
-pub use refusals::{refusal_words, too_large_words, unfit_words};
+pub use refusals::{refusal_words, rule_words, too_large_words, unfit_words};
 
 /// The cookie that names the language a person chose for the pages, `en` or `uk`.
 pub const LANGUAGE_COOKIE: &str = "yw_language";
@@ -53,9 +53,14 @@ fn told_in<T>(language: Language, words: impl FnOnce() -> T) -> T {
     OF_THE_REQUEST.sync_scope(language, words)
 }
 
-/// Answers a request in the language it asks for.
+/// Answers what a page or its script asks for in the language it asks for. A command is answered in English.
 pub async fn answer(request: Request, next: Next) -> Response {
-    let language = Language::of(request.headers());
+    let is_for_a_page = request.uri().path().split('/').nth(1) == Some("ui");
+    let language = if is_for_a_page {
+        Language::of(request.headers())
+    } else {
+        Language::English
+    };
     OF_THE_REQUEST.scope(language, next.run(request)).await
 }
 
@@ -95,8 +100,10 @@ impl Language {
             .filter_map(|value| value.to_str().ok())
             .flat_map(|text| text.split(','))
         {
-            let (tag, weight) = range.split_once(";q=").unwrap_or((range, "1"));
-            let weight: f32 = weight.trim().parse().unwrap_or(0.0);
+            let mut parts = range.split(';').map(str::trim);
+            let tag = parts.next().unwrap_or_default();
+            let weight = parts.find_map(|part| part.strip_prefix("q="));
+            let weight: f32 = weight.map_or(1.0, |weight| weight.parse().unwrap_or(0.0));
             if weight > greatest
                 && let Some(language) = Self::tagged(tag)
             {
@@ -367,6 +374,7 @@ mod tests {
             (None, None, "en-GB,en;q=0.9,uk;q=0.8", "en"),
             (None, None, "de,en;q=0.3,uk;q=0.7", "uk"),
             (None, None, "de, uk;q=0", "en"),
+            (None, None, "en-US; q=0.1, uk ;q=0.9", "uk"),
         ];
         for (page, chosen, browser, language) in cases {
             let case = (page, chosen, browser);

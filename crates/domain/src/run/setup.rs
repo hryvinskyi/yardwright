@@ -26,8 +26,8 @@ pub use place::{AgentField, FieldRefused, RunRole, SetupPlace, SetupPlaceError};
 pub use sealed::{SealedText, SealedTextError};
 pub use setup_ask::{SetupAnswer, SetupAsk, SetupWant};
 pub use wanted::{
-    AgentDraft, ProfileDraft, PullRequestDraft, RoleDraft, SetupDraft, WantedAgent, WantedProfile,
-    WantedPullRequest, WantedRole, WantedSetup,
+    AgentDraft, ProfileDraft, PullRequestDraft, RoleDraft, SetupDraft, SetupError, WantedAgent,
+    WantedProfile, WantedPullRequest, WantedRole, WantedSetup,
 };
 
 /// What the run settings of a machine call an agent's program.
