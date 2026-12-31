@@ -41,7 +41,15 @@ pub struct InitArgs {
     /// Which of the project's repositories this one is, where it has several.
     #[arg(long, value_parser = RepoId::parse, requires = "server")]
     pub repo: Option<RepoId>,
-    /// Write without asking.
+    /// Run the checks of the run settings in this folder, one after another, and say which of them pass.
+    #[arg(
+        long,
+        conflicts_with_all = [
+            "look", "all", "take", "leave", "set", "check", "server", "despite_runs",
+        ]
+    )]
+    pub run_checks: bool,
+    /// Write, or run the checks, without asking.
     #[arg(long)]
     pub yes: bool,
     /// Change the commands although runs that are not over began with other ones. Such a run publishes

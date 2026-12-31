@@ -442,3 +442,56 @@ fn the_file_that_leads_everybody_to_the_project_is_written_once_and_without_a_ch
     assert_eq!(is_new(&json(&of("globex"))), false);
     assert!(!file.exists());
 }
+
+#[test]
+fn the_checks_run_in_the_folder_one_after_another_once_the_person_agrees() {
+    let desk = Desk::repository(&[]);
+    let checks = |checks: &[(&str, &str)]| {
+        let rows = checks.iter().map(|(name, command)| {
+            format!("[[run.checks]]\nname = \"{name}\"\ncommand = \"{command}\"\n")
+        });
+        let prepare = "[[run.prepare]]\nname = \"install\"\ncommand = \"touch prepared\"\n";
+        let text = prepare.to_owned() + &rows.collect::<String>();
+        write(&desk.project(), ".git/yw/run.toml", &text);
+    };
+    let trace = desk.project().join("trace");
+    checks(&[
+        ("first", "echo first >> trace"),
+        ("second", "test -n $YW_RUN && echo second >> trace"),
+    ]);
+    let unasked = desk.init(&["--run-checks"]);
+    assert_eq!(status(&unasked), 2);
+    assert!(!trace.exists());
+
+    let passed = desk.init(&["--run-checks", "--yes"]);
+    assert_eq!(status(&passed), 0, "{}", text(&passed.stderr));
+    assert_eq!(fs::read_to_string(&trace).unwrap(), "first\nsecond\n");
+    assert!(!desk.project().join("prepared").exists());
+
+    checks(&[
+        ("broken", "echo 3 of 40 do not hold; exit 1"),
+        ("away", "exit 75"),
+        ("last", "true"),
+    ]);
+    let settings = desk.project().join(".git/yw/run.toml");
+    let by_extension = "[[run.checks]]\nname = \"licences\"\nextension = \"yw.headers\"\n";
+    let text_now = fs::read_to_string(&settings).unwrap();
+    fs::write(&settings, text_now + by_extension).unwrap();
+    let run = desk.init(&["--run-checks", "--yes", "--json"]);
+    assert_eq!(status(&run), 1);
+    let tried = json(&run);
+    assert_eq!(
+        each(&tried["checks"], "came"),
+        ["failed", "no_verdict", "passed"]
+    );
+    assert_eq!(each(&tried["skipped"], "name"), ["licences"]);
+    let broken = &tried["checks"][0];
+    assert_eq!(broken["ending"], "3 of 40 do not hold");
+    let printed = Path::new(broken["printed"].as_str().unwrap());
+    assert_eq!(
+        fs::read_to_string(printed).unwrap(),
+        "3 of 40 do not hold\n"
+    );
+    // The folder with it stays for the person, who is this test.
+    fs::remove_dir_all(printed.ancestors().nth(2).unwrap()).unwrap();
+}

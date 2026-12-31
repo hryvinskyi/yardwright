@@ -2,6 +2,7 @@
 
 use std::fs::{self, DirBuilder};
 use std::io;
+use std::mem;
 use std::os::unix::fs::DirBuilderExt as _;
 use std::path::{Path, PathBuf};
 
@@ -23,6 +24,11 @@ impl EmptyPlace {
                 Err(error) => return Err(error),
             }
         }
+    }
+
+    /// Leaves it, with what was put in it.
+    pub(crate) fn keep(self) {
+        mem::forget(self);
     }
 
     /// Where it is.

@@ -65,7 +65,9 @@ mod work;
 
 #[cfg(unix)]
 pub(super) use self::{
+    agents::run_variable,
     pipelines::Descriptions,
+    settings::run_file,
     setup::{COMPARES, NotPut, Place, Surveyed, price_for},
     wording::cause,
     work::attempt,

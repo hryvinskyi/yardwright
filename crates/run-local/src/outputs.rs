@@ -203,6 +203,15 @@ impl Outputs {
         Ok(self.found(number)?.map(|(file, _)| file))
     }
 
+    /// Where the file of the program is that began last; `None` when none began.
+    ///
+    /// # Errors
+    /// The list cannot be read.
+    pub(crate) fn last_file(&self) -> io::Result<Option<PathBuf>> {
+        let last = self.listed()?.pop();
+        Ok(last.and_then(|one| self.file_of(&one.began)))
+    }
+
     /// The file of an output, and whether its program has ended.
     fn found(&self, number: OutputNumber) -> io::Result<Option<(File, bool)>> {
         let mut listed = self.listed()?.into_iter();

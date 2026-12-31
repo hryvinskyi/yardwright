@@ -66,7 +66,7 @@ pub use candidate::{
     Untold, done_by_hand, left_out, named_changes, place_changes, still_same, title_of,
 };
 pub use changes::changes;
-pub use checks::{Checked, CheckedOutcome, Checker};
+pub use checks::{CameByHand, CheckByHand, Checked, CheckedOutcome, Checker, ChecksByHand};
 pub use cleaning::{NotCleaned, WhyNotCleaned};
 pub use commands_file::CommandsFile;
 pub use comparison::{

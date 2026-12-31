@@ -20,6 +20,7 @@ mod change;
 mod chosen;
 mod project_file;
 mod refused;
+mod run_checks;
 mod shown;
 mod told;
 
@@ -27,6 +28,7 @@ use change::Change;
 use chosen::chosen;
 use project_file::{ProjectFile, ShownFile};
 use refused::{not_decided, not_put};
+use run_checks::run_checks;
 use shown::Shown;
 
 /// How long the names and the files of a project may take.
@@ -53,6 +55,9 @@ struct Made<'a> {
 /// A [`Failure`] when the project cannot be looked at, when a choice cannot be followed, and when the person
 /// does not agree.
 pub fn init(args: &InitArgs, ctx: &Context) -> Result<(), Failure> {
+    if args.run_checks {
+        return run_checks(args.yes, ctx);
+    }
     let principal = Principal::from_env(&|name| ctx.var(name));
     let surveyed = Surveyed::around(&ctx.cwd, &principal, Instant::now() + LOOKS_FOR)?;
     let unread = surveyed.unread.as_ref().map(|why| {

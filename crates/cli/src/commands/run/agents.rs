@@ -379,7 +379,7 @@ pub(super) fn isolation(
 }
 
 /// A variable as the programs of a run get it.
-pub(super) fn run_variable(
+pub(in crate::commands) fn run_variable(
     ctx: &Context,
     locations: Option<&Locations>,
     name: &str,

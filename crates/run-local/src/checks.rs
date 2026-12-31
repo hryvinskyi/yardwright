@@ -2,6 +2,7 @@
 
 mod by_command;
 mod by_extension;
+mod by_hand;
 
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
@@ -13,6 +14,7 @@ use yw_run::{Check, Checks, Expect};
 use by_command::ByCommand;
 use by_extension::ByExtension;
 pub(crate) use by_extension::Work;
+pub use by_hand::{CameByHand, CheckByHand, ChecksByHand};
 
 use crate::commands::{Commands, Unfinished};
 use crate::environment::Environment;

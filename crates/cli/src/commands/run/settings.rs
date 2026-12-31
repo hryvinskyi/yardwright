@@ -125,7 +125,7 @@ pub(super) fn text_of(path: &Path) -> Result<Option<String>, Failure> {
 
 /// The run file of the repository as it reads now. What it says of pipelines can be unfit still:
 /// [`pipelines`] says so.
-pub(super) fn run_file(dirs: &GitDirs) -> Result<RunFile, Failure> {
+pub(in crate::commands) fn run_file(dirs: &GitDirs) -> Result<RunFile, Failure> {
     let path = path_of_settings(dirs);
     let text = text_of(&path)?.ok_or_else(|| {
         Failure::config(
