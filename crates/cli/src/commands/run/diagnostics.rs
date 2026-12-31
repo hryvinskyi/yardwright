@@ -9,7 +9,6 @@ use time::OffsetDateTime;
 use yw_client::checkout::Checkout;
 use yw_client::git_dirs::GitDirs;
 use yw_client::locations::Locations;
-use yw_client::private_file::Principal;
 use yw_domain::run::agents::ProfileName;
 use yw_domain::run::setup::RunRole;
 use yw_run::{AgentKind, AgentProfile, Spent};
@@ -18,12 +17,10 @@ use yw_run_local::{
 };
 
 use super::agents::{Unusable, executable, select};
-use super::journal::Journal;
 use super::pipelines::Rows;
 use super::plugged_in::plugged_in;
 use super::settings::{own_template, pipelines, require_pool, usable_file};
 use super::work::GH;
-use crate::context::Context;
 use crate::failure::Failure;
 
 mod pool;
@@ -31,22 +28,6 @@ mod printed;
 mod told;
 
 use pool::{PoolLocal, observe_pool};
-
-/// The first of the runs in `runs` that a process is at work on, or whose agent a person has open.
-pub(in crate::commands) fn at_work(runs: &Path, ctx: &Context) -> Option<String> {
-    let principal = Principal::from_env(&|name| ctx.var(name));
-    let journals = Journal::all(runs, &principal);
-    journals.into_iter().find_map(|journal| {
-        let key = journal.key();
-        match journal.driver() {
-            Some(process) => Some(format!("the run {key} works here (process {process})")),
-            None if journal.is_opened_held() => {
-                Some(format!("the agent of the run {key} is open here"))
-            }
-            None => None,
-        }
-    })
-}
 
 #[derive(Clone, Copy, Serialize)]
 #[serde(rename_all = "snake_case")]

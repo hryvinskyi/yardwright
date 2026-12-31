@@ -20,6 +20,8 @@ mod branch_names;
 mod caller;
 #[path = "ci.rs"]
 mod ci;
+#[path = "ci_told.rs"]
+mod ci_told;
 #[path = "claims.rs"]
 mod claims;
 #[path = "cleaning.rs"]
@@ -82,6 +84,8 @@ pub(super) mod printed;
 mod publication;
 #[path = "questions.rs"]
 mod questions;
+#[path = "readiness.rs"]
+mod readiness;
 #[path = "refusals.rs"]
 mod refusals;
 #[path = "rescue.rs"]
@@ -122,13 +126,14 @@ pub(super) use destination::GH;
 use handover::hand_over;
 use layout::run_trees;
 pub(super) use layout::runs_root;
-pub(super) use means::{Ready, checkout_here, ready};
+pub(super) use means::checkout_here;
 pub(super) use ordered::{go_on_as_ordered, stop_as_ordered};
 use passing::give_back_or_owe;
 pub(super) use passing::{give_back_later, owes_it_back};
 pub(super) use policy::is_reviewed;
 pub(super) use questions::answer;
 use questions::{ask, lift_question};
+pub(super) use readiness::{Ready, ready};
 use rescue::rescue_work;
 pub(super) use resume::{Aim, resume};
 use reviewed::reconcile_review;

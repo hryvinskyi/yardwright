@@ -13,17 +13,14 @@ use yw_domain::run::copied::CopiedPaths;
 use yw_domain::run::pipeline::PipelineName;
 use yw_domain::run::start_point::OpensAs;
 use yw_run::Pipeline;
-use yw_run_local::{
-    GhForge, NotBeside, PipelineChoice, Pipelines, RunFile, RunSettings, TreeError, Trees,
-};
+use yw_run_local::{GhForge, NotBeside, PipelineChoice, Pipelines, RunSettings, TreeError, Trees};
 
-use super::super::agents::{Proofs, Unusable, begins_by};
-use super::super::pipelines::{Descriptions, Offer, Rows};
-use super::super::plugged_in::plugged_in;
+use super::super::agents::begins_by;
+use super::super::pipelines::Descriptions;
 use super::super::reconcile::named_issue;
 use super::super::settings::{chosen, own_template, pipelines, require_pool, usable_file};
 use super::crew::RunPrograms;
-use super::destination::{GH, Goes, destination};
+use super::destination::{GH, Goes};
 use super::layout::runs_root;
 use crate::context::Context;
 use crate::failure::{Failure, sentence};
@@ -304,78 +301,4 @@ async fn labels_of_issue(item: &Item, checkout: &Path) -> Result<Vec<String>, Fa
     .telling(format!(
         "The labels of {reference} can choose the pipeline of a run of #{id} and could not be read from GitHub, so the run was not started."
     )))
-}
-
-/// A checkout in which a run can start.
-pub(in crate::commands::run) struct Ready {
-    /// Its main work tree.
-    pub(in crate::commands::run) checkout: PathBuf,
-    /// What to know of the runs that cannot start in it, though others can.
-    pub(in crate::commands::run) amiss: Vec<String>,
-}
-
-/// Makes the checks of [`start`] that need no item: for any pipeline the machine names, whether the
-/// settings lead to it or a person has to choose it, and with the agents a run usually has or those
-/// of any profile.
-///
-/// # Errors
-/// The [`Failure`] a run by the usual pipeline that names no profile would end with, when none can
-/// start here.
-pub(in crate::commands::run) fn ready(ctx: &Context) -> Result<Ready, Failure> {
-    let (dirs, checkout) = checkout_here(ctx)?;
-    let file = usable_file(&dirs)?;
-    require_pool(&dirs, file.settings.worktree)?;
-    let led = pipelines(&dirs, &file)?;
-    own_template(&dirs, &file)?;
-    let offer = Offer::of(&dirs, led);
-    let mut proofs = Proofs::default();
-    if let Some(why) = refused(&file, |settings| {
-        unusable(&mut proofs, &file, settings, &offer, ctx)
-    }) {
-        return Err(why.into());
-    }
-    let trees = Trees::new(&checkout, &runs_root(&checkout));
-    destination(&trees, &file.settings)?;
-    let mut amiss = Rows::of(&dirs, led).amiss();
-    if let Some(why) = refused(&file, |settings| {
-        proofs.usable(&file, settings, true, ctx).err()
-    }) {
-        let why = Failure::from(why).message;
-        amiss.push(format!("No run with a review can start here. {why}"));
-    }
-    if let Err(why) = plugged_in(&file.settings, &checkout, &|name| ctx.var(name)) {
-        if !offer.has_answering {
-            return Err(why);
-        }
-        amiss.push(format!(
-            "No run that changes the code can start here. {}",
-            why.message
-        ));
-    }
-    Ok(Ready { checkout, amiss })
-}
-
-/// Why nobody the file names is fit by `unfit`, told by those a run usually has; none when they are,
-/// or those of a profile.
-fn refused(
-    file: &RunFile,
-    mut unfit: impl FnMut(&RunSettings) -> Option<Unusable>,
-) -> Option<Unusable> {
-    let usual = unfit(&file.settings)?;
-    let mut others = file.profiles().filter_map(|name| file.with(name));
-    let nobody = !others.any(|settings| unfit(&settings).is_none());
-    nobody.then_some(usual)
-}
-
-/// Why no run by any pipeline of the `offer` can work with the agents of `settings`; none when one can.
-fn unusable(
-    proofs: &mut Proofs,
-    file: &RunFile,
-    settings: &RunSettings,
-    offer: &Offer,
-    ctx: &Context,
-) -> Option<Unusable> {
-    let why = proofs.usable(file, settings, true, ctx).err()?;
-    let is_usable = offer.has_unreviewed && proofs.usable(file, settings, false, ctx).is_ok();
-    (!is_usable).then_some(why)
 }

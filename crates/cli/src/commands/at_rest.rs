@@ -68,7 +68,7 @@ fn in_use(who: &str) -> Failure {
 
 #[cfg(unix)]
 fn run_at_work(state: &StateDir, ctx: &Context) -> Option<String> {
-    crate::commands::run::diagnostics::at_work(state.runs(), ctx)
+    crate::commands::run::busy::at_work(state.runs(), ctx)
 }
 
 /// Runs work on macOS and Linux alone.

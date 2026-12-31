@@ -14,7 +14,7 @@ use super::super::journal::record::{PendingCode, PendingNotice, PublicationPendi
 use super::super::wording::{failed, looked_over, unfinished};
 use super::handoff::due_text;
 use super::tree::keep_worktree;
-use super::{ci, told_apart};
+use super::{ci_told, told_apart};
 
 #[derive(Serialize)]
 #[serde(untagged)]
@@ -38,7 +38,7 @@ pub(super) struct Summary<'a> {
     publication_http_status: Option<u16>,
     publication_retry_after_seconds: Option<u64>,
     publication_pending_detail: Option<PendingNotice>,
-    ci: Option<ci::Followed<'a>>,
+    ci: Option<ci_told::Followed<'a>>,
     stages: &'a [StageMetric],
     #[serde(skip_serializing_if = "Option::is_none")]
     pipeline: Option<PipelinePlace>,
@@ -146,7 +146,7 @@ pub(super) fn summary(record: &Record) -> Summary<'_> {
         publication_http_status: pending.and_then(|notice| notice.http_status),
         publication_retry_after_seconds: pending.and_then(|notice| notice.retry_after_seconds),
         publication_pending_detail: pending,
-        ci: ci::state(record),
+        ci: ci_told::state(record),
         stages: &record.stages,
         pipeline: run.place_in_pipeline(),
         review_on_request: run.looked_over().map(OnRequest::of),
@@ -178,7 +178,7 @@ fn advice(record: &Record) -> String {
                 return apart;
             }
             let text_is_due = due_text(record).is_some();
-            ci::advice(record)
+            ci_told::advice(record)
                 .or_else(|| text_is_due.then_some(", resume to renew its text"))
                 .unwrap_or_default()
         }
@@ -297,7 +297,7 @@ pub(in crate::commands::run) fn describe(record: &Record) -> String {
         }
         State::WaitingForPerson(pull_request) => format!(
             "waits for you on {pull_request}{}{}{}{}",
-            ci::describe(record),
+            ci_told::describe(record),
             if due_text(record).is_some() {
                 "; its text still tells of an earlier commit"
             } else {

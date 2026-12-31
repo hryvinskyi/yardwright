@@ -1,8 +1,7 @@
 //! The pipelines of a checkout: the files in which the owner of the machine described them, which of
-//! them a run can follow, to which the run settings lead, and which are named to whoever starts a run
-//! elsewhere.
+//! them a run can follow, and to which the run settings lead.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::fmt;
 use std::fs;
 use std::io;
@@ -10,7 +9,7 @@ use std::path::{Path, PathBuf};
 
 use yw_client::git_dirs::GitDirs;
 use yw_client::paths::{own_dir, plain};
-use yw_domain::run::pipeline::{MachinePipelines, PipelineChoice, PipelineName, PipelineTitle};
+use yw_domain::run::pipeline::PipelineName;
 use yw_run::Pipeline;
 use yw_run_local::{PipelineFileError, Pipelines, read_pipeline};
 
@@ -19,6 +18,9 @@ use crate::failure::{Failure, sentence};
 #[path = "listing.rs"]
 mod listing;
 pub(super) use listing::list;
+#[path = "offer.rs"]
+mod offer;
+pub(super) use offer::Offer;
 
 /// The directory of the descriptions, in yw's own directory of the repository's git directory.
 const DIRECTORY: &str = "pipelines";
@@ -261,56 +263,6 @@ impl Rows {
             )))
         };
         self.all().filter_map(told).collect()
-    }
-}
-
-/// The pipelines a machine names to its member, who chooses among them when a run is started
-/// elsewhere, as their descriptions read now.
-pub(super) struct Offer {
-    /// Those of yw's own and those described here, [`MachinePipelines::MAX`] at most. Why one is unfit is
-    /// not kept: the reason may repeat its description, and what is named here leaves the machine.
-    pub(super) named: BTreeMap<PipelineName, PipelineChoice>,
-    /// Those there was no place for, in the order they would have been named.
-    pub(super) left_out: Vec<PipelineName>,
-    /// Whether a run can follow one of those named without a review. One with a review it always can:
-    /// the usual one has it.
-    pub(super) has_unreviewed: bool,
-    /// Whether a run can follow one of those named that makes no change, so that nothing is judged.
-    pub(super) has_answering: bool,
-}
-
-impl Offer {
-    /// The offer of the repository, whose run settings lead to `led`: those are named right after yw's
-    /// own.
-    pub(super) fn of(dirs: &GitDirs, led: &Pipelines) -> Self {
-        Self::by(&Descriptions::of(dirs), led)
-    }
-
-    fn by(descriptions: &Descriptions, led: &Pipelines) -> Self {
-        let mut others = descriptions.names();
-        let labelled = led.labelled().iter().map(|row| row.pipeline.clone());
-        let led = labelled.chain([led.by_labels(&[])]);
-        let built_in = Pipeline::replaceable().map(|built_in| built_in.name().clone());
-        let mut order = vec![Pipeline::feature().name().clone()];
-        order.extend(built_in.chain(led).filter(|name| others.remove(name)));
-        order.extend(others);
-        let left_out = order.split_off(order.len().min(MachinePipelines::MAX));
-        let (mut has_unreviewed, mut has_answering) = (false, false);
-        let named = order.into_iter().map(|name| {
-            let fit = descriptions.pipeline(&name);
-            let choice = fit.map_or(PipelineChoice::Unfit, |pipeline| {
-                has_unreviewed |= !pipeline.has_review();
-                has_answering |= !pipeline.has_work();
-                PipelineChoice::Fit(PipelineTitle::shown(&name, pipeline.title()))
-            });
-            (name, choice)
-        });
-        Self {
-            named: named.collect(),
-            left_out,
-            has_unreviewed,
-            has_answering,
-        }
     }
 }
 
