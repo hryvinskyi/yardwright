@@ -77,7 +77,8 @@ A question can also be a sentence, as in `yw explore 'where is a refund rounded'
   for a definition with such a name, write the word alone, in backticks or with `()`.
 - **Endings.** `refunds` and `refunding` find `refundTotal` too. A word of fewer than four letters is found only whole.
 - **No definition fits.** The answer then names the files that hold one of the first 16 words where nothing explains it,
-  and says how many words were not looked for.
+  and says how many words were not looked for. In a published graph it also says of how many files the words are not
+  known.
 
 One question takes up to 16 names. Plain words that name definitions count too, and with more the question is refused.
 
@@ -121,9 +122,17 @@ is told once for each import, with all of its requirements and locked versions.
 
 - **`signature changed`** is also told of a definition that more or less of the code may name than before, such as one
   that its file does not export any more.
-- **A use leads nowhere** only when nothing that was not read or is not known could still hold its target. That can be a
-  file, or a manifest or `tsconfig.json` that gives a name its meaning. Otherwise the use is listed without that, and
-  "Not known" names the reason with its place.
+- **A use leads nowhere** only when nothing that was not read or is not known could still hold its target. Otherwise the
+  use is listed without that, and "Not known" names the reason with its place. These count:
+  - a file that is new or has another text and was not read whole, wherever it stands, when it may hold code of the
+    language. A text file that nothing reads counts when it has the name of the target in it. Files of formats without
+    code, such as `.md`, `.json`, `.yaml` and `.sql`, do not count;
+  - a directory that yw may not open, and a macro in a new or changed file that is given the name of the target or of
+    its type;
+  - a file that did not change, only when the name leads to its place;
+  - a manifest or a `tsconfig.json` that gives a name its meaning.
+
+  Two published graphs do not tell whether a file that neither of them read is the same. Such a file counts there.
 - **A removal** from a file or a manifest that was not read whole says that it is not certain. When only one of the two
   states of a file could be read, the file is named under "Not known", and nothing in it is told as removed or added.
   This holds for a renamed file too, when Git reports the rename.
@@ -205,17 +214,21 @@ A use is proven when the code leaves nothing else that could run there. In these
 |---|---|
 | Rust | A type and a trait of it both have a method of the name, and it is called on a value. Both are told. `<Type as Trait>::method` means the one of the trait |
 | Rust | `lib.rs` and `main.rs` stand in one directory, and a file is declared with `mod` by both or by neither. A name of the crate root may then be of either. A file that only one of them declares belongs to that one |
+| Rust | Several programs declare one file with `mod`, as tests do with `tests/common/mod.rs`. `crate::` and `super::` in it may mean each of them |
 | Rust | A file in `tests`, `examples` or `benches` below `src`, or a `build.rs` there, may be a program or a module. yw looks for its modules at both places, and tells both when both hold a file |
 | Rust | A block for every type (`impl<T> Trait for T`) has a method of the name, and the type has one itself, called on a value, or by another trait. Both are told where the package of the call is that of the trait or depends on it, directly or through other packages. yw does not look at whether a `use` in the file brings the trait in, nor at whether the type fits the bounds of the block |
 | Rust | The only member of the name is private, and the code may not name it there |
 | PHP | The nearest member of the name is private or protected, and the code may not name it there. What a class further up has is not told |
+| PHP | `static::` names a private member, and a class below has one of the same name. Both are told |
 | Python | A value of a tuple is taken after a star, or with a number that is not written out. It may be any of the values. Otherwise a part of a tuple has the type of its place. A tuple type with a star in it, as `tuple[A, *tuple[B, ...]]`, tells no place apart |
-| Python | A name is given by `from x import *` under a condition, or only under a condition after such an import. Without a condition, a later `from x import *` replaces a name that the module had before. Where the module also gives the name another value, the name stays possible |
-| Python | A name is imported and then given another value, by an assignment, a loop, `del`, or a function with `global`. `None` under a condition, as after `except ImportError`, does not count |
+| Python | A name is given by `from x import *` under a condition, or only under a condition after such an import. Without a condition, a later `from x import *` replaces a name that the module had before, but not one that a function gives it. When the module behind the star has the name only under a condition, what the file had before stays possible too. Where the module also gives the name another value, the name stays possible |
+| Python | A name is imported and then given another value, by an assignment, a loop, `del`, or a function with `global`, which may also import or declare it. `None` under a condition, as after `except ImportError`, does not count |
+| Python | An attribute of the object is checked, as in `if self.store is not None`, and other code may run before the use: a call, `await`, `yield`, `with`, a loop, an import, `del`, or an assignment to an attribute or an item. A call of `isinstance`, `len`, `id`, `type`, `hasattr` or `callable` does not count. A local variable keeps what the check says |
+| Python | A variable or an attribute that holds a class is used as a type, as in `Late = Store` and `def save(own: Late)` |
 | TypeScript, JavaScript | A member of an object is written before something that is spread in the object, which may replace it. This also holds for a whole module that is spread |
 | JavaScript | A file passes a default on with `Object.assign(exports, require(…))` or `...require(…)` |
 | JavaScript | A file passes on a module that it takes in with `require`, as in `module.exports = { make: require('./make') }`. The name may stand for the default of that module or for all of its names |
-| TypeScript, JavaScript | A namespace with the name of a class or an enum adds members to it, and another file uses such a member. "Not known" then says that it may be registered or replaced at run time |
+| TypeScript, JavaScript | A namespace with the name of a class or an enum adds values to it, and another file uses one of them. "Not known" then says that it may be registered or replaced at run time. A type of such a namespace is found |
 
 **Names of packages.** A name inside an npm package leads only to what its `exports` offers. Without `exports` it is the
 path of a file. The aliases of a `tsconfig.json` hold only for the files of its own package. Of several entries or
@@ -240,7 +253,8 @@ A use is shown as proven, although something else may run in its place:
 | All | One module replaces a function of another while the program runs, for example with `require('./mail').send = other`. The graph still shows the original function as the one that is called |
 | TypeScript, JavaScript | An object gets a method from `Object.assign(this, options)`, or a class gets one from an object that is copied onto its prototype |
 | Python | An attribute whose type is stated is set through `self.__dict__` |
-| Python | An attribute is checked, and then the object is changed by code that got hold of it earlier or through another object, as in `form = Form(self)` and later `form.save()`. The check is taken to hold |
+| Python | An attribute is checked, and then an operator, a property or a pattern of `match` runs code that changes it. The check is taken to hold |
+| Python | A module makes its `__all__` while it runs, and lists a name that begins with `_`. Another file takes that name from elsewhere and then has `from x import *`. The graph shows the first one |
 | Python | A `with` block sets a variable and swallows an error that comes before that. The graph takes the variable for what the block sets |
 | Rust | A type has a method, and a trait from another package that it fulfils has one of the same name that takes the value itself, as `Iterator::count` does. The graph does not read that trait, so it shows the method of the type |
 | PHP | A function in another file takes a variable by reference and puts another object into it |
@@ -346,8 +360,9 @@ it.
   refused with exit status 2, so that nobody publishes a change as the default branch before it was merged. When you
   mean the default branch all the same, name it: `--target main`.
 - `--require <language>=<level>` publishes only when every file of the language is covered so well.
-- `--texts` sends the texts of the files too. The settings of the repository have to allow it. Without them the graph
-  has names, paths, places and digests.
+- `--texts` sends the texts of the files too, but not of those of which [only the words are
+  known](#what-is-kept-of-files-that-nothing-reads). The settings of the repository have to allow it. Without texts the
+  graph has names, paths, places and digests.
 
 Only facts are sent that the server does not have. When a publication breaks off, run the same command again within 24
 hours: it goes on with the same publication. Publishing the same snapshot twice gives the same generation. When the
@@ -396,9 +411,10 @@ yw code restore
 ```
 
 This takes the last published commit of the default branch that `HEAD` contains, and puts your files over it. Only files
-that differ are read here. The words of builds that came with the commit count as they would for [a build of your
-own](#bindings-and-local-changes). `--target <branch>` looks among the commits of another branch, and `--rev <commit>`
-begins at another commit than `HEAD`.
+that differ are read here, and those of which [only the words are known](#what-is-kept-of-files-that-nothing-reads). The
+words of builds that came with the commit count as they would for [a build of your own](#bindings-and-local-changes).
+`--target <branch>` looks among the commits of another branch, and `--rev <commit>` begins at another commit than
+`HEAD`.
 
 After that, every answer from your files names the published commit, how `HEAD` stands to it, and how many files differ.
 The restored commit stays until you restore another one. When no published commit is one that your checkout lies on, the
@@ -430,8 +446,9 @@ changed. When the commit that the newest one of the branch left is not published
 publishes it.
 
 `--across all` goes on into every other repository that you read, at its default branch.
-`--across web@<commit>,docs@<commit>` does the same, and reads these two at these published commits. The answer names the
-commit that was read of each, and says of every definition outside of the repository you asked in which one it stands.
+`--across web@<commit>,docs@<commit>` does the same, and reads these two at these published commits. The answer names
+the commit that was read of each, and says of every definition outside of the repository you asked in which one it
+stands.
 What fulfils a contract is looked for in the other repositories too, whether the contract is here or there.
 
 When the words of [a sentence](#pick-the-code-to-inspect) are no names, as in `yw explore --repo api 'where a refund is
@@ -518,7 +535,8 @@ a 2 MiB file. Use an exact path from the Git root and a function name or a quali
 - `missing` means a declaration present at the base is absent from the selected input. Check the path and the
   Git view before deciding whether the declaration was removed.
 - `uncertain` means the base could not be established or the comparison lacks evidence. Examples include
-  ambiguous names, unsupported languages, incomplete parses and an abstract method without an implementation.
+  ambiguous names, unsupported languages, incomplete parses, a file in a directory that yw may not open and an abstract
+  method without an implementation.
 
 The command reports each entry in input order. For automation, read `all_unchanged` in the JSON report.
 A successful exit means the comparison ran. Review each paragraph with a changed, missing or uncertain entry.
@@ -575,35 +593,23 @@ A file with invalid UTF-8, binary content, a syntax error or more than 60,000 fa
 The cache contains identifiers, paths, coordinates, fingerprints and relationships. Treat it as private even
 though it does not store full source files. Keep sensitive source outside any checkout you expose to a client.
 
-Files whose names keys and passwords are kept under are never read, such as `.env`, `production.env`, `*.pem`,
-`*.tfvars`, `*.tfstate`, `secrets.yml` and `credentials.yml`. A source file is not left out because its name begins with
-`secret`, `credentials` or `id_`, as `SecretStore.java` does.
+Files whose names keys and passwords are kept under are never read, such as `.env`, `production.env`, `auth.json`,
+`*.pem`, `*.tfvars`, `*.tfstate`, `secrets.yml` and `credentials.yml`. The same holds for a copy or a template of such a
+file, as `server.pem.bak` and `secrets.yml.erb`. A program is not left out because its name begins with `secret`,
+`credentials` or `id_`, as `SecretStore.java` does.
 
 A directory that yw may not open is named as a gap, because new files in it are not known. A directory that is left out
 anyway, such as `vendor`, is not named.
 
-Of a text file that no adapter reads, such as a YAML or a shell file, only the words are kept. They are published with
-the graph, also without `--texts`. An answer names such a file when it holds the name that was asked for. Words that may
-be secrets are left out. They are found by a word that speaks of a password, a secret, a token, a credential or a key:
+#### What is kept of files that nothing reads
 
-- In settings, in data and in the scripts of a shell, everything behind such a word is left out to the end of the line,
-  with a sign between them or without one. Left out too are the lines on which the value goes on, the settings below
-  such a name, and the section that has such a name.
-- In a program or a template, only what the name is given is left out: from the first quoted text behind it, or from the
-  `=` or `:` that follows it. A line that only uses the name is kept.
-- A value goes on until every quote and every bracket that it opened is closed. When one is never closed, the rest of
-  the file is left out.
-- The same holds for a `value` that stands beside a `name` or a `key` which speaks of a secret, as in
-  `name: DB_PASSWORD`, whichever of the two comes first.
-- A private key is left out wherever it stands.
+Of a text file that no adapter reads, such as a YAML or a shell file, yw knows only the words. The same holds for a
+source file whose [program](#ask-programs-of-your-own) failed on it. An answer from your own files names such a file
+when it holds the name that was asked for.
 
-The word itself and what stands before it on the line are kept. `status` counts each file with such values. An answer
-does not say that a name may stand in one of them.
-
-A secret that no such word tells of is still kept: a password inside an address, as in
-`DATABASE_URL=postgres://user:password@host`, a column of a CSV file or of a table, `IDENTIFIED BY '…'` in SQL, and the
-text of an XML element whose opening tag goes over several lines. So is one without a sign in a template of settings,
-such as `redis.conf.erb`, which is read as a program.
+The words may be secrets, so they stay in the cache of the machine that read the file. They are never published, and
+neither is the text of such a file, also not with `--texts`. An answer from a published graph says of how many files the
+words are not known, when a name leads to no definition and beside the uses of a definition.
 
 Of a [document of an interface](#documents-of-interfaces) in YAML the operations are read too, and the answer says that
 only these are.
@@ -903,7 +909,8 @@ A word of a program is taken only when it names exactly a reference and a defini
 bytes that the graph was made of. What else it names is dropped, and "Not known" counts it. A path outside the
 repository, an answer for another commit and a file that changed meanwhile are dropped too.
 
-What a program said of a commit is kept with that commit. What it said of local files is forgotten with the first
+What a program said of a commit is kept with that commit, and goes with it when another process gives it up. "Not
+known" says so when that happens while programs are asked. What it said of local files is forgotten with the first
 change of any file. Two questions that ask programs at the same time both keep what they were told, as long as the files
 are the same.
 
@@ -961,6 +968,8 @@ It has to end when its input ends.
   or `utf32` and says what the column counts.
 - `granted` holds the operations that the entry allows. The program is asked for nothing else.
 - `facts` has the form of `FileFacts` in the crate `yw-code-model`.
+- `error` says why there are no facts. It becomes a part of the graph and is published with it, so put no text of the
+  file in it.
 - Facts are kept by the `version` that the program states. A program that would state other facts of the same file has
   to state another version.
 - `root` is the root of the checkout. The program is not started there unless its entry has `trust_checkout = true`, so

@@ -3746,7 +3746,7 @@ out:
 | Field | Meaning |
 |---|---|
 | `readers` | The handles of the members who read the graph. Without it every member does; an empty list is nobody. An admin who is not in it does not read the graph either. A handle named for the first time must be a member's (`404 not_found`); one who leaves the project may stay in the list and reads nothing. |
-| `texts` | Whether the server keeps texts of the source and shows them beside the graph: default `false`. Set back to `false`, it shows none from then on. Texts sent before stay in the server's file until the generation they came with goes. |
+| `texts` | Whether the server keeps texts of the source and shows them beside the graph: default `false`. Set back to `false`, it shows none from then on. Texts sent before stay in the server's file until the generation they came with goes. yw never sends the text of a file of which it knows only the words, such as a YAML or a shell file. |
 | `keep` | How many generations of each branch are kept: 1 to 50; default 5. Beyond this number, the newest generation of a commit stays while a kept branch, or one that is being published, is compared with it. |
 | `branch` | The default branch, which a question that names none is about. Without it, the one the forge names, and else `main`. |
 
