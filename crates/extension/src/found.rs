@@ -1,6 +1,11 @@
 //! What a program found in a project, as it says so.
 
-use serde::{Deserialize, Serialize};
+use std::fmt;
+use std::marker::PhantomData;
+
+use serde::de::value::MapAccessDeserializer;
+use serde::de::{MapAccess, Visitor};
+use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::path::lies_below;
 use crate::protocol::AnswerError;
@@ -17,11 +22,19 @@ const LONGEST_COMMAND: usize = 900;
 #[non_exhaustive]
 pub struct DiscoverAnswer {
     /// Its parts, 200 at most.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(
+        default,
+        deserialize_with = "all_by_keys",
+        skip_serializing_if = "Vec::is_empty"
+    )]
     #[cfg_attr(feature = "schema", schemars(length(max = 200)))]
     pub components: Vec<FoundComponent>,
     /// The commands that make it ready for work and that judge the work, 200 at most.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(
+        default,
+        deserialize_with = "all_by_keys",
+        skip_serializing_if = "Vec::is_empty"
+    )]
     #[cfg_attr(feature = "schema", schemars(length(max = 200)))]
     pub commands: Vec<FoundCommand>,
 }
@@ -42,7 +55,11 @@ pub struct FoundComponent {
     )]
     pub kind: String,
     /// What it calls itself.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        deserialize_with = "given",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub name: Option<String>,
     /// The file that tells of it, by its path from the top of the project.
     pub file: String,
@@ -82,12 +99,19 @@ pub struct FoundCommand {
     pub name: String,
     /// The command line for a shell, started in the folder `root`. Several when the project does not decide
     /// between them: a person does then. Each has 900 bytes at most, those of `root` counted with it.
-    #[cfg_attr(feature = "schema", schemars(length(min = 1)))]
+    #[cfg_attr(
+        feature = "schema",
+        schemars(length(min = 1), inner(regex(pattern = "\\S")))
+    )]
     pub commands: Vec<String>,
     /// The file that says so, by its path from the top of the project.
     pub file: String,
     /// The line in it, counted from 1.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        deserialize_with = "given",
+        skip_serializing_if = "Option::is_none"
+    )]
     #[cfg_attr(feature = "schema", schemars(range(min = 1)))]
     pub line: Option<u32>,
     /// How the command is known.
@@ -114,6 +138,43 @@ pub enum CommandCertainty {
     Named,
     /// Components of the kind usually have it.
     Usual,
+}
+
+/// A `T` that is written with its keys. By itself it is read from a list of its values too.
+pub(crate) struct ByKeys<T>(pub(crate) T);
+
+impl<'de, T: Deserialize<'de>> Deserialize<'de> for ByKeys<T> {
+    fn deserialize<D: Deserializer<'de>>(written: D) -> Result<Self, D::Error> {
+        struct Keys<T>(PhantomData<T>);
+
+        impl<'de, T: Deserialize<'de>> Visitor<'de> for Keys<T> {
+            type Value = ByKeys<T>;
+
+            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str("an object")
+            }
+
+            fn visit_map<A: MapAccess<'de>>(self, keys: A) -> Result<Self::Value, A::Error> {
+                T::deserialize(MapAccessDeserializer::new(keys)).map(ByKeys)
+            }
+        }
+
+        written.deserialize_map(Keys(PhantomData))
+    }
+}
+
+fn all_by_keys<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
+    written: D,
+) -> Result<Vec<T>, D::Error> {
+    let all = Vec::<ByKeys<T>>::deserialize(written)?;
+    Ok(all.into_iter().map(|ByKeys(one)| one).collect())
+}
+
+/// The value of a key that is there, which `null` is none of.
+fn given<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
+    written: D,
+) -> Result<Option<T>, D::Error> {
+    T::deserialize(written).map(Some)
 }
 
 impl FoundComponent {

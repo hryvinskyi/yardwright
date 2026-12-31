@@ -108,10 +108,27 @@ fn a_result_of_another_form_is_refused_by_what_is_wanted_and_never_by_what_was_p
         json!([command])
     };
     let component = json!({ "kind": "zig" });
+    let named = json!({ "kind": "zig", "file": "build.zig", "name": null });
     for (said, wanted) in [
         (
             refused(json!([component]), json!([])),
             "missing field `file`",
+        ),
+        (refused(json!([named]), json!([])), "it wants a string"),
+        (
+            refused(
+                json!([["engine", "zig", null, "build.zig", 0, []]]),
+                json!([]),
+            ),
+            "it wants an object",
+        ),
+        (
+            read(&json!([[], []])).unwrap_err().to_string(),
+            "it wants an object",
+        ),
+        (
+            refused(json!([]), command("line", serde_json::Value::Null)),
+            "it wants u32",
         ),
         (
             refused(json!([]), command("stage", json!("secret, expected so"))),

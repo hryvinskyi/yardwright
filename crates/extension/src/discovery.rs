@@ -5,7 +5,7 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
-use crate::found::DiscoverAnswer;
+use crate::found::{ByKeys, DiscoverAnswer};
 use crate::protocol::{AnswerError, Answering, Asking, Operation, Protocol, answer};
 
 /// What a program is asked to look at.
@@ -40,7 +40,7 @@ impl Asking for DiscoverRequest<'_> {
     }
 
     fn read(id: &str, printed: &[u8]) -> Result<DiscoverAnswer, AnswerError> {
-        let found: DiscoverAnswer = answer(id, Self::OPERATION, printed)?;
+        let ByKeys(found) = answer::<ByKeys<DiscoverAnswer>>(id, Self::OPERATION, printed)?;
         found.hold()?;
         Ok(found)
     }

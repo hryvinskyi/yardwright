@@ -1,10 +1,12 @@
 //! Packages of PHP.
 
+use std::collections::BTreeMap;
+
 use serde_json::{Map, Value};
 
 use super::npm::led_elsewhere;
 use super::{Ecosystem, Meant, Offer, Package, Place, Script};
-use crate::check_words::{Judges, is_no_check, judges};
+use crate::check_words::{Judges, is_no_check, is_no_check_inside, judges};
 use crate::found::{Certainty, NotRead, Stage};
 use crate::wording::lines_of;
 
@@ -77,12 +79,9 @@ impl Ecosystem for Composer {
             lock,
             at,
         )];
-        let proposed = scripts
-            .iter()
-            .filter(|script| matches!(judges(&script.name), Judges::Surely | Judges::Perhaps));
-        let proposed: Vec<&String> = proposed.flat_map(|script| &script.does).collect();
+        let judged = judged_by(&scripts);
         for tool in TOOLS.iter().filter(|tool| installs(&manifest, tool)) {
-            let is_in_a_script = proposed.iter().any(|does| does.contains(tool.name));
+            let is_in_a_script = judged.iter().any(|does| does.contains(tool.name));
             let file = tool.files.iter().find(|file| at.has(file));
             if let (Some(file), false) = (file, is_in_a_script) {
                 offers.push(offer(Stage::Check, tool.name, tool.command, file, at));
@@ -135,21 +134,31 @@ impl Ecosystem for Composer {
 
 /// Whether the package installs the `tool`, and where programs are usually installed.
 fn installs(manifest: &Map<String, Value>, tool: &Tool) -> bool {
-    let is_moved = manifest.get("config").is_some_and(|config| {
-        let mut folders = ["bin-dir", "vendor-dir"].into_iter();
-        folders.any(|folder| config.get(folder).is_some())
-    });
+    let set = |key: &str| manifest.get("config")?.get(key);
+    let is_at = |folder: &Value, usual: &str| {
+        let folder = folder.as_str().unwrap_or_default();
+        folder.trim_start_matches("./").trim_end_matches('/') == usual
+    };
+    let is_usual = match (set("bin-dir"), set("vendor-dir")) {
+        (Some(programs), _) => is_at(programs, "vendor/bin"),
+        (None, Some(packages)) => is_at(packages, "vendor"),
+        (None, None) => true,
+    };
     let mut lists = ["require", "require-dev"]
         .into_iter()
         .filter_map(|list| manifest.get(list));
-    !is_moved && lists.any(|list| list.get(tool.package).is_some())
+    is_usual && lists.any(|list| list.get(tool.package).is_some())
 }
 
 /// Whether the program `name` judges something when it is given these `words`.
 fn is_judging(name: &str, words: &[&str]) -> bool {
     let is_analysis = |word: &&str| matches!(*word, "analyse" | "analyze");
     let does = match name {
-        "phpstan" => words.iter().any(is_analysis) && !words.contains(&"-b"),
+        // Without a word of what to do it analyses.
+        "phpstan" => {
+            let is_told = words.iter().any(|word| !word.starts_with('-'));
+            (!is_told || words.iter().any(is_analysis)) && !words.contains(&"-b")
+        }
         "deptrac" => words
             .first()
             .is_none_or(|first| first.starts_with('-') || is_analysis(first)),
@@ -159,6 +168,45 @@ fn is_judging(name: &str, words: &[&str]) -> bool {
         _ => true,
     };
     does && !is_no_check(words)
+}
+
+/// What the `scripts` do that judge by their names, and those that they start.
+fn judged_by(scripts: &[Script]) -> Vec<&String> {
+    let by_name: BTreeMap<&str, &Script> = scripts
+        .iter()
+        .filter(|script| !script.does.iter().any(|does| is_no_check_inside(does)))
+        .map(|script| (script.name.as_str(), script))
+        .collect();
+    let mut left: Vec<&Script> = by_name
+        .values()
+        .filter(|script| judges(&script.name) == Judges::Surely)
+        .copied()
+        .collect();
+    let mut reached = BTreeMap::new();
+    while let Some(script) = left.pop() {
+        if reached.insert(&script.name, script).is_none() {
+            let started = script.does.iter().flat_map(|does| started_in(does));
+            left.extend(started.filter_map(|name| by_name.get(name).copied()));
+        }
+    }
+    reached.values().flat_map(|script| &script.does).collect()
+}
+
+/// The names of the scripts that a script starts which `does` this.
+fn started_in(does: &str) -> impl Iterator<Item = &str> {
+    does.split("&&").filter_map(|step| {
+        let words: Vec<&str> = step.split_whitespace().collect();
+        match *words.as_slice() {
+            ["@composer" | "composer", ref rest @ ..] => {
+                match Composer.meant(&[&["composer"], rest].concat())? {
+                    Meant::Script { name, .. } => Some(name),
+                    Meant::Ready { .. } | Meant::Judged { .. } => None,
+                }
+            }
+            [first, ..] => first.strip_prefix('@'),
+            [] => None,
+        }
+    })
 }
 
 /// The `words` after options that change nothing of what the program does.

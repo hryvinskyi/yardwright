@@ -51,13 +51,16 @@ const NO_CHECKS: [&str; 26] = [
 
 /// The first words of options with which a program that judges tells something, changes the work or goes on
 /// until it is stopped.
-const NO_CHECK_OPTIONS: [&str; 12] = [
-    "alter", "clear", "fix", "generate", "help", "init", "list", "migrate", "update", "version",
-    "watch", "write",
+const NO_CHECK_OPTIONS: [&str; 14] = [
+    "alter", "atleast", "clear", "fix", "generate", "help", "init", "list", "migrate", "update",
+    "version", "warm", "watch", "write",
 ];
 
 /// Whole options that do so.
 const MORE_NO_CHECK_OPTIONS: [&str; 5] = ["--no-run", "--set-baseline", "-V", "-h", "-u"];
+
+/// Options that begin as those do, and with which a program judges.
+const CHECK_OPTIONS: [&str; 3] = ["--clearMocks", "--fix-dry-run", "--list-different"];
 
 /// What a script is by its name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -74,17 +77,30 @@ pub(crate) enum Judges {
 
 /// Whether a program that is started with these `words` judges nothing, whatever it does without them.
 pub(crate) fn is_no_check(words: &[&str]) -> bool {
-    words.iter().any(|word| {
-        let (option, value) = word.split_once('=').unwrap_or((word, ""));
+    words.iter().enumerate().any(|(at, word)| {
+        let next = words.get(at + 1).copied().unwrap_or_default();
+        let (option, value) = word.split_once('=').unwrap_or((word, next));
         let is_told = |name: &str| {
             let end = name.find(|c: char| !c.is_ascii_lowercase());
             let first = end.and_then(|end| name.get(..end)).unwrap_or(name);
             NO_CHECK_OPTIONS.contains(&first)
         };
         value != "false"
+            && !CHECK_OPTIONS.contains(&option)
             && (option.strip_prefix("--").is_some_and(is_told)
                 || MORE_NO_CHECK_OPTIONS.contains(&option))
     })
+}
+
+/// Whether a script that `does` this tells something, changes the work or goes on until it is stopped, by the
+/// long options in it. A short one means something else to each of the programs that a script starts.
+pub(crate) fn is_no_check_inside(does: &str) -> bool {
+    let is_short = |word: &&str| word.starts_with('-') && !word.starts_with("--");
+    let words: Vec<&str> = does
+        .split_whitespace()
+        .filter(|word| !is_short(word))
+        .collect();
+    is_no_check(&words)
 }
 
 /// What the script `name` is.
