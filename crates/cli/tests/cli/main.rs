@@ -53,6 +53,9 @@ mod pipelines;
 #[cfg(test)]
 mod project;
 #[cfg(test)]
+#[cfg(unix)]
+mod proposals;
+#[cfg(test)]
 mod push;
 #[cfg(test)]
 mod ratchet;

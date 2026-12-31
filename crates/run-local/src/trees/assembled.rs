@@ -96,7 +96,7 @@ impl Trees {
     ///
     /// # Errors
     /// [`TreeError`] when git could not be run.
-    pub(crate) fn is_here(&self, commit: &CommitSha) -> Result<bool, TreeError> {
+    pub fn is_here(&self, commit: &CommitSha) -> Result<bool, TreeError> {
         Ok(has_commit(self.checkout(), commit)?)
     }
 

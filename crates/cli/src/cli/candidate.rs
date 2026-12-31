@@ -3,6 +3,7 @@
 use clap::{Args, Subcommand};
 
 use yw_candidate::ChangeName;
+use yw_domain::proposal::{CandidateStart, ProposalWords};
 
 /// `yw candidate`.
 #[derive(Debug, Subcommand)]
@@ -25,6 +26,73 @@ pub enum CandidateCommand {
     /// Delete what is kept here of a candidate: its record, what the commands printed, and the refs that
     /// hold its commits. The branches of the changes stay as they are.
     Remove(OneCandidateArgs),
+    /// Propose a candidate that passed here to those who may approve it. They are told of it, and see its
+    /// changes, how it is published and the way back. Nothing is published.
+    Propose(OneCandidateArgs),
+    /// List the candidates of the project that wait to be approved or published.
+    Proposals(ProposalsArgs),
+    /// Show a proposed candidate: its changes, who decided what, how it is published and the way back.
+    Proposal(ProposedCandidateArgs),
+    /// Approve a proposed candidate, so that it can be published. Shows all of it and asks first. This is a
+    /// decision of a person: an agent gives the command only when its person said so of this candidate.
+    Approve(ApproveArgs),
+    /// Decline a proposed candidate. It can be proposed again, and then it needs a new approval.
+    Decline(DeclineArgs),
+    /// Take back a proposed candidate, also one that is approved. Once its publication began, whoever may
+    /// approve it can give it up in this way, when nobody can find out how it ended.
+    Withdraw(WithdrawArgs),
+}
+
+/// A candidate that was proposed.
+#[derive(Debug, Args)]
+pub struct ProposedCandidateArgs {
+    /// The beginning of its name, as `yw candidate proposals` shows it.
+    #[arg(value_parser = CandidateStart::parse)]
+    pub id: CandidateStart,
+}
+
+/// `yw candidate proposals`.
+#[derive(Debug, Args)]
+pub struct ProposalsArgs {
+    /// Also list those that were declined, taken back or published, or whose publication failed.
+    #[arg(long)]
+    pub all: bool,
+}
+
+/// `yw candidate approve`.
+#[derive(Debug, Args)]
+pub struct ApproveArgs {
+    /// Which candidate it is.
+    #[command(flatten)]
+    pub candidate: ProposedCandidateArgs,
+    /// Do not ask: the person has seen this candidate and approves it.
+    #[arg(long)]
+    pub yes: bool,
+}
+
+/// `yw candidate decline`.
+#[derive(Debug, Args)]
+pub struct DeclineArgs {
+    /// Which candidate it is.
+    #[command(flatten)]
+    pub candidate: ProposedCandidateArgs,
+    /// Why, in up to 2000 characters. Whoever proposed it reads this.
+    #[arg(value_parser = ProposalWords::parse)]
+    pub why: ProposalWords,
+}
+
+/// `yw candidate withdraw`.
+#[derive(Debug, Args)]
+pub struct WithdrawArgs {
+    /// Which candidate it is.
+    #[command(flatten)]
+    pub candidate: ProposedCandidateArgs,
+    /// Why, in up to 2000 characters. Once the publication began, say what is known of it.
+    #[arg(value_parser = ProposalWords::parse)]
+    pub why: Option<ProposalWords>,
+    /// Do not ask when the publication began: the person gives it up.
+    #[arg(long)]
+    pub yes: bool,
 }
 
 /// A candidate that was checked on this machine.

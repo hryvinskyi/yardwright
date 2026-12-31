@@ -197,7 +197,7 @@ fn still_in(
 }
 
 /// What the file of the repository says of the candidate called `name`.
-fn scenario_called(name: &str, dirs: &GitDirs) -> Result<ReleaseScenario, Failure> {
+pub(super) fn scenario_called(name: &str, dirs: &GitDirs) -> Result<ReleaseScenario, Failure> {
     let path = own_dir(&plain(dirs.common_dir())).join(ReleaseFile::NAME);
     let shown = path.display();
     let text = fs::read_to_string(&path).map_err(|error| {

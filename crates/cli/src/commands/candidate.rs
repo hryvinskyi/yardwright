@@ -3,11 +3,14 @@
 
 mod checking;
 mod composing;
+mod deciding;
 mod following;
 mod items;
 mod journal;
 mod listing;
 mod notes;
+mod proposed;
+mod proposing;
 mod record;
 mod removing;
 mod report;
@@ -56,6 +59,18 @@ pub async fn run(command: CandidateCommand, ctx: &Context) -> Result<(), Failure
             telling::tell(&journal.record()?, ctx).await
         }
         CandidateCommand::Remove(args) => removing::remove(&args.id, ctx),
+        CandidateCommand::Propose(args) => proposing::propose(&args.id, ctx).await,
+        CandidateCommand::Proposals(args) => proposed::list(args.all, ctx).await,
+        CandidateCommand::Proposal(args) => proposed::show(&args.id, ctx).await,
+        CandidateCommand::Approve(args) => {
+            deciding::approve(&args.candidate.id, args.yes, ctx).await
+        }
+        CandidateCommand::Decline(args) => {
+            deciding::decline(&args.candidate.id, &args.why, ctx).await
+        }
+        CandidateCommand::Withdraw(args) => {
+            deciding::withdraw(&args.candidate.id, args.why.as_ref(), args.yes, ctx).await
+        }
     }
 }
 

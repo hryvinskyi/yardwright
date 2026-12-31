@@ -41,7 +41,7 @@ pub(super) struct ShownBase {
 pub(super) struct ShownChange {
     pub(super) name: ChangeName,
     pub(super) revision: Revision,
-    adds: usize,
+    pub(super) adds: usize,
     pub(super) title: String,
     pub(super) item: Option<String>,
     needs: Vec<ShownNeed>,
@@ -207,7 +207,7 @@ pub(super) fn spoken(time: Duration) -> String {
 }
 
 /// `count` of what is called `unit`.
-fn counted<N: Display + PartialEq + From<u8>>(count: N, unit: &str) -> String {
+pub(super) fn counted<N: Display + PartialEq + From<u8>>(count: N, unit: &str) -> String {
     let ending = if count == N::from(1) { "" } else { "s" };
     format!("{count} {unit}{ending}")
 }

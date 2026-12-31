@@ -1,0 +1,178 @@
+//! Proposing a candidate that passed its check to those who may approve it.
+
+use std::ffi::OsString;
+use std::fmt::Display;
+
+use yw_candidate::{Revision, Verdict};
+use yw_client::git_dirs::GitDirs;
+use yw_domain::commit::CommitSha;
+use yw_domain::item::{ExternalRef, ItemKey};
+use yw_domain::proposal::{
+    ByHand, CandidateDigest, ProposedBase, ProposedCandidate, ProposedChange, ProposedCheck,
+    ProposedName, WayToPublish,
+};
+use yw_domain::recipient::RecipientName;
+use yw_domain::run::foreign_line::ForeignLine;
+use yw_domain::session::HostName;
+use yw_run_local::{
+    CANDIDATE_VAR, ReleaseProgram, ReleasePublication, TreeError, Trees, done_by_hand,
+};
+
+use super::composing::{checkout_around, git_failed, scenario_called};
+use super::deciding::{not_done, not_within};
+use super::journal::Journals;
+use super::proposed::text;
+use super::record::Record;
+use super::shown::ShownChange;
+use crate::commands::trees_root::runs_root;
+use crate::context::Context;
+use crate::failure::{Failure, sentence};
+
+/// Proposes the candidate whose name begins with `start`, as it was checked on this machine.
+///
+/// # Errors
+/// A [`Failure`] when it did not pass, nothing here can publish it, or the server does not take it.
+pub(super) async fn propose(start: &str, ctx: &Context) -> Result<(), Failure> {
+    not_within(&[CANDIDATE_VAR], ctx)?;
+    let dirs = checkout_around(ctx)?;
+    let record = Journals::of(&dirs, ctx)?.beginning_with(start)?.record()?;
+    let proposed = as_checked(&record, &dirs, ctx)?;
+    let connection = ctx.connect().await?;
+    let decided = connection.client.propose(&proposed).await;
+    let decided = decided.map_err(|error| not_done(&connection, error))?;
+    ctx.printer.show(&decided, || {
+        let id = proposed.candidate.short();
+        let next = if decided.changed {
+            format!("It is proposed. To approve it: yw candidate approve {id}")
+        } else {
+            "It was proposed before, and that proposal stands.".to_owned()
+        };
+        format!("{}\n\n{next}", text(&decided.shown))
+    });
+    Ok(())
+}
+
+/// What is proposed of the candidate of the `record`.
+fn as_checked(
+    record: &Record,
+    dirs: &GitDirs,
+    ctx: &Context,
+) -> Result<ProposedCandidate, Failure> {
+    let candidate = &record.candidate;
+    let checkout = dirs.work_tree();
+    let trees = Trees::new(checkout, &runs_root(checkout));
+    let commit = passed(record, &trees)?;
+    let publication = scenario_called(&candidate.name, dirs)?.publication;
+    let publication = publication.ok_or_else(|| {
+        Failure::config(
+            "nothing_publishes",
+            format!(
+                "Nothing says how {} is published. Name the program in [candidates.publication] of release.toml.",
+                candidate.name
+            ),
+        )
+    })?;
+    let (way, by_hand) = published_by(&publication, record, &trees, ctx)?;
+    let changes = candidate.changes.iter().map(change);
+    let checks = record.checks.iter().map(|step| named(&step.name));
+    Ok(ProposedCandidate {
+        candidate: said(candidate.id.as_str(), CandidateDigest::parse)?,
+        name: named(&candidate.name)?,
+        recipient: said(&candidate.recipient, RecipientName::parse)?,
+        base: ProposedBase {
+            name: named(&candidate.base.name)?,
+            commit: commit_of(&candidate.base.revision)?,
+        },
+        commit,
+        changes: changes.collect::<Result<_, _>>()?,
+        check: ProposedCheck {
+            by: checks.collect::<Result<_, _>>()?,
+            at: record.tried_at.unwrap_or(record.began_at),
+            host: said(&record.machine.name, HostName::parse)?,
+        },
+        way,
+        way_back: publication.way_back,
+        by_hand,
+    })
+}
+
+/// The commit that the changes of the `record` make, when they passed and it is still here.
+fn passed(record: &Record, trees: &Trees) -> Result<CommitSha, Failure> {
+    let candidate = &record.candidate;
+    let not_passed = |message: String| Failure::refused("candidate_not_passed", message);
+    let id = candidate.id.short();
+    let commit = record
+        .whole()
+        .filter(|_| matches!(record.verdict, Some(Verdict::Passed)));
+    let commit = commit.ok_or_else(|| {
+        not_passed(format!(
+            "Candidate {id} did not pass its check, so it is not proposed. What came of the check: yw candidate report {id}"
+        ))
+    })?;
+    let commit = commit_of(commit)?;
+    if trees.is_here(&commit).map_err(|error| git_failed(&error))? {
+        return Ok(commit);
+    }
+    Err(not_passed(format!(
+        "The commit that the changes of candidate {id} make is not here any more. Check them again: yw candidate check {}",
+        candidate.name
+    )))
+}
+
+/// The way in which the `publication` publishes the candidate of the `record`, and what a person does when
+/// its version is taken back.
+fn published_by(
+    publication: &ReleasePublication,
+    record: &Record,
+    trees: &Trees,
+    ctx: &Context,
+) -> Result<(WayToPublish, Vec<ByHand>), Failure> {
+    let terminal = |name: &str| ctx.var(name).map(OsString::from);
+    let program = ReleaseProgram::find(publication, trees, &terminal)
+        .map_err(|why| Failure::config("publication_unusable", sentence(&why.to_string())))?;
+    let candidate = &record.candidate;
+    let joined = candidate.changes.iter();
+    let joined: Vec<_> = joined.map(|one| (&one.name, &one.revision)).collect();
+    let by_hand = done_by_hand(
+        trees,
+        &publication.by_hand,
+        &candidate.base.revision,
+        &joined,
+    );
+    let by_hand = by_hand.map_err(|error: TreeError| git_failed(&error))?;
+    Ok((program.way().clone(), by_hand))
+}
+
+fn change(change: &ShownChange) -> Result<ProposedChange, Failure> {
+    Ok(ProposedChange {
+        name: named(change.name.as_str())?,
+        revision: commit_of(&change.revision)?,
+        title: ForeignLine::of(&change.title),
+        item: change.item.as_deref().and_then(reference),
+        adds: u32::try_from(change.adds).unwrap_or(u32::MAX),
+    })
+}
+
+/// The name that the item has outside the server.
+fn reference(item: &str) -> Option<ExternalRef> {
+    match ItemKey::parse(item) {
+        Ok(ItemKey::External(reference)) => Some(reference),
+        Ok(ItemKey::Local(_)) | Err(_) => None,
+    }
+}
+
+fn commit_of(revision: &Revision) -> Result<CommitSha, Failure> {
+    said(revision.as_str(), CommitSha::parse_full)
+}
+
+fn named(text: &str) -> Result<ProposedName, Failure> {
+    said(text, ProposedName::parse)
+}
+
+/// What `read` makes of `text`.
+fn said<T, E: Display>(text: &str, read: impl Fn(&str) -> Result<T, E>) -> Result<T, Failure> {
+    read(text).map_err(|why| {
+        let message = format!("'{text}' cannot stand in a proposal: {why}.");
+        Failure::config("candidate_not_proposable", message)
+    })
+}

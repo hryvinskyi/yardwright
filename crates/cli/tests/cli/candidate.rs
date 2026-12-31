@@ -94,13 +94,13 @@ fn write_scenario(checkout: &Path) {
 }
 
 /// Has the project list `changes`.
-fn list(checkout: &Path, changes: &Value) {
+pub fn list(checkout: &Path, changes: &Value) {
     let listed = json!({ "changes": changes }).to_string();
     write(checkout, ".git/changes.json", &listed);
 }
 
 /// A branch from `start` with one commit, and that commit.
-fn change(checkout: &Path, branch: &str, start: &str) -> String {
+pub fn change(checkout: &Path, branch: &str, start: &str) -> String {
     git(checkout, &["checkout", "-q", "-b", branch, start]);
     write(checkout, &format!("{branch}.txt"), "new\n");
     git(checkout, &["add", "--all"]);

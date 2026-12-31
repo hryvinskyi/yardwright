@@ -1,0 +1,193 @@
+//! What a person decides on a proposed candidate.
+
+use yw_client::ClientError;
+use yw_client::api::{DecidedProposal, ProposalStage, ShownProposal};
+use yw_domain::proposal::{CandidateStart, ProposalEnd, ProposalWords};
+use yw_run_local::{CANDIDATE_VAR, RUN_VAR};
+
+use super::proposed::text;
+use crate::commands::consent::agreed;
+use crate::context::{Connection, Context};
+use crate::failure::{Failure, Kind};
+
+/// What the server refuses because the command names what is not there, or cannot be sent.
+const ASKED_WRONGLY: [&str; 4] = [
+    "ambiguous_candidate",
+    "unknown_recipient",
+    "proposal_incomplete",
+    "proposal_too_large",
+];
+
+/// Approves the candidate whose name begins with `start`, once the person has seen all of it and agreed;
+/// `is_agreed` says that they did so before.
+///
+/// # Errors
+/// A [`Failure`] when they do not agree, or the server refuses it.
+pub(super) async fn approve(
+    start: &CandidateStart,
+    is_agreed: bool,
+    ctx: &Context,
+) -> Result<(), Failure> {
+    not_within(&[RUN_VAR, CANDIDATE_VAR], ctx)?;
+    let connection = ctx.connect().await?;
+    let shown = found(&connection, start).await?;
+    let proposal = &shown.proposal;
+    if is_open(proposal.state) && !shown.approval_stands {
+        let question = format!(
+            "{}\n\nWhoever approves this lets exactly these commits be published to {} in this way.",
+            text(&shown),
+            proposal.recipient
+        );
+        agreed(&question, is_agreed, ctx)?;
+    }
+    let decided = connection.client.approve_proposal(proposal.id).await;
+    told(&connection, decided, ctx, |decided| {
+        let id = decided.shown.proposal.candidate.short();
+        let is_done = if decided.changed {
+            "is approved"
+        } else {
+            "was approved before"
+        };
+        format!("Candidate {id} {is_done}. To publish it: yw candidate publish {id}")
+    })
+}
+
+/// Declines the candidate whose name begins with `start`, and says `why`.
+///
+/// # Errors
+/// A [`Failure`] when the server refuses it.
+pub(super) async fn decline(
+    start: &CandidateStart,
+    why: &ProposalWords,
+    ctx: &Context,
+) -> Result<(), Failure> {
+    not_within(&[CANDIDATE_VAR], ctx)?;
+    let connection = ctx.connect().await?;
+    let shown = found(&connection, start).await?;
+    let decided = connection
+        .client
+        .decline_proposal(shown.proposal.id, why)
+        .await;
+    told(&connection, decided, ctx, |decided| {
+        let id = decided.shown.proposal.candidate.short();
+        if decided.changed {
+            format!("Candidate {id} is declined, and whoever proposed it is told why.")
+        } else {
+            format!("You declined candidate {id} before.")
+        }
+    })
+}
+
+/// Takes the proposal of the candidate whose name begins with `start` back, and says `why`. Once its
+/// publication began, the person has to agree, or have done so before as `is_agreed` says.
+///
+/// # Errors
+/// A [`Failure`] when they do not agree, or the server refuses it.
+pub(super) async fn withdraw(
+    start: &CandidateStart,
+    why: Option<&ProposalWords>,
+    is_agreed: bool,
+    ctx: &Context,
+) -> Result<(), Failure> {
+    not_within(&[CANDIDATE_VAR], ctx)?;
+    let connection = ctx.connect().await?;
+    let shown = found(&connection, start).await?;
+    let proposal = &shown.proposal;
+    if why.is_some() && matches!(proposal.state, ProposalStage::Publishing) {
+        let id = proposal.candidate.short();
+        let question = format!(
+            "{}\n\nIts publication began, and nobody knows how it ended. When you give it up, {} is free for another candidate. When candidate {id} is proposed again, its publication gets another key, by which the program cannot see what it did for this one: it may do that a second time.",
+            text(&shown),
+            proposal.recipient
+        );
+        agreed(&question, is_agreed, ctx)?;
+    }
+    let decided = connection.client.withdraw_proposal(proposal.id, why).await;
+    told(&connection, decided, ctx, |decided| {
+        let id = decided.shown.proposal.candidate.short();
+        if !decided.changed {
+            return format!("You took the proposal of candidate {id} back before.");
+        }
+        let end = decided.shown.proposal.end.as_ref();
+        if matches!(end, Some(ProposalEnd::Failed { .. })) {
+            format!(
+                "The publication of candidate {id} is given up. Look at the recipient yourself: yw does not know what works there."
+            )
+        } else {
+            format!("The proposal of candidate {id} is taken back.")
+        }
+    })
+}
+
+/// That a proposal can still be decided on.
+const fn is_open(stage: ProposalStage) -> bool {
+    match stage {
+        ProposalStage::Waiting | ProposalStage::Approved | ProposalStage::Publishing => true,
+        ProposalStage::Closed => false,
+    }
+}
+
+/// The proposal of the candidate whose name begins with `start`.
+///
+/// # Errors
+/// A [`Failure`] when there is none, or the server cannot say.
+pub(super) async fn found(
+    connection: &Connection,
+    start: &CandidateStart,
+) -> Result<ShownProposal, Failure> {
+    let shown = connection.client.proposal_of(start).await;
+    shown.map_err(|error| {
+        let failure = not_done(connection, error);
+        if failure.code != "not_found" {
+            return failure;
+        }
+        Failure::config(
+            "no_such_proposal",
+            format!(
+                "No candidate that was proposed begins with {start}. All of them: yw candidate proposals --all"
+            ),
+        )
+    })
+}
+
+/// Prints what was `decided`, in the words that `said` finds for a person.
+fn told(
+    connection: &Connection,
+    decided: Result<DecidedProposal, ClientError>,
+    ctx: &Context,
+    said: impl Fn(&DecidedProposal) -> String,
+) -> Result<(), Failure> {
+    let decided = decided.map_err(|error| not_done(connection, error))?;
+    ctx.printer.show(&decided, || said(&decided));
+    Ok(())
+}
+
+/// That the server did not do what a command asked of a proposal.
+pub(super) fn not_done(connection: &Connection, error: ClientError) -> Failure {
+    let failure = connection.failed(error);
+    if ASKED_WRONGLY.contains(&failure.code.as_str()) {
+        Failure {
+            kind: Kind::Config,
+            ..failure
+        }
+    } else {
+        failure
+    }
+}
+
+/// Refuses where one of the `variables` says that a run or the check of a candidate gave the command: these
+/// run the code of the changes that are decided on.
+///
+/// # Errors
+/// `not_from_here`.
+pub(super) fn not_within(variables: &[&str], ctx: &Context) -> Result<(), Failure> {
+    let Some(name) = variables.iter().find(|name| ctx.var(name).is_some()) else {
+        return Ok(());
+    };
+    Err(Failure::refused(
+        "not_from_here",
+        format!(
+            "{name} is set here, so a run or the check of a candidate gave this command. A person decides on candidates, in a terminal of their own."
+        ),
+    ))
+}

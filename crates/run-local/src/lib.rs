@@ -71,7 +71,7 @@ pub use comparison::{
     ConfiguredRun, Difference, Judge, Judged, KnownTask, Looked, NotLaid, ProjectFile,
     RepositoryError, Room, Sum, TaskSource, ToJudge, write_patch,
 };
-pub use environment::{Environment, Owner, RUN_VAR};
+pub use environment::{CANDIDATE_VAR, Environment, Owner, RUN_VAR};
 pub use extensions::{ExtensionRefused, Extensions};
 pub use gh::{CheckedPrStatus, CiJob, GhForge, ObservedPull, Rerun};
 pub use given::{AgentEnvironments, NoValue, NotGiven};

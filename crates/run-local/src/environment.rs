@@ -21,7 +21,7 @@ const KEYS_OF_SSH: &str = "SSH_AUTH_SOCK";
 pub const RUN_VAR: &str = "YW_RUN";
 
 /// The variable that tells the commands of a trial which candidate it is of.
-const CANDIDATE_VAR: &str = "YW_CANDIDATE";
+pub const CANDIDATE_VAR: &str = "YW_CANDIDATE";
 
 /// Whose work a command does, by the variable that says so to it.
 #[derive(Debug, Clone, Copy)]
