@@ -1,6 +1,6 @@
 //! The modules of a repository, and what the paths in manifests lead to.
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeSet, HashMap};
 
 use yw_code_model::names::{Directory, RelativePath};
 
@@ -12,13 +12,18 @@ use crate::typescript::{is_source, module_of};
 /// Every file of a repository that holds code.
 pub(super) struct Modules<'f> {
     files: &'f ManifestFiles,
-    modules: HashSet<String>,
+    /// What stands behind the name of each module in the paths of its files.
+    modules: HashMap<String, BTreeSet<String>>,
 }
 
 impl<'f> Modules<'f> {
     pub(super) fn of(files: &'f ManifestFiles) -> Self {
-        let own = files.paths().filter(|path| is_source(path.file_name()));
-        let modules = own.map(|path| module_of(path).join("/")).collect();
+        let mut modules: HashMap<String, BTreeSet<String>> = HashMap::new();
+        for path in files.paths().filter(|path| is_source(path.file_name())) {
+            let parts = module_of(path);
+            let behind = ending_of(path.as_str(), &parts);
+            modules.entry(parts.join("/")).or_default().insert(behind);
+        }
         Self { files, modules }
     }
 
@@ -31,7 +36,7 @@ impl<'f> Modules<'f> {
                 .path()
                 .map_or_else(String::new, |path| path.as_str().to_owned()),
         };
-        let is_there = self.modules.contains(&own);
+        let is_there = self.modules.contains_key(&own);
         is_there.then(|| Directory::try_from(own).ok()).flatten()
     }
 
@@ -49,7 +54,17 @@ impl<'f> Modules<'f> {
     /// Whether a file is this module, which is written as a directory.
     pub(super) fn is_module(&self, own: &Directory) -> bool {
         let own = own.path().map_or("", RelativePath::as_str);
-        self.modules.contains(own)
+        self.modules.contains_key(own)
+    }
+
+    /// The endings of the files that have the name of this module themselves. The first file of a
+    /// directory has not.
+    pub(super) fn endings(&self, own: &Directory) -> impl Iterator<Item = &str> {
+        let own = own.path().map_or("", RelativePath::as_str);
+        let behind = self.modules.get(own).into_iter().flatten();
+        behind
+            .map(String::as_str)
+            .filter(|one| one.starts_with('.'))
     }
 
     /// The names that a pattern describes among those of the modules in a directory. A `*` stands for

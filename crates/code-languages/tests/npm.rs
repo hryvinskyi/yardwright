@@ -128,7 +128,7 @@ type Imported<'a> = (&'a str, &'a [&'a str], Leading<'a>, &'a [&'a str]);
 #[test]
 fn a_name_inside_a_package_leads_to_what_the_package_offers_under_it_and_nowhere_else() {
     let app = r#"{"name": "app", "dependencies": {"kit": "file:../kit", "bag": "file:../kit"}}"#;
-    let cases: [Imported<'_>; 18] = [
+    let cases: [Imported<'_>; 20] = [
         (
             r#"{"name": "kit", "exports": {
                 ".": "./src/index.ts", "./button": "./src/parts/button.ts"}}"#,
@@ -313,6 +313,25 @@ fn a_name_inside_a_package_leads_to_what_the_package_offers_under_it_and_nowhere
                 ("kit/button", "Proven kit/src/button.js"),
                 ("kit/parts/a", "Proven kit/other/a.js"),
             ],
+            &[],
+        ),
+        // Nothing is left for it to take when each file of that name has an entry of its own for it.
+        (
+            r#"{"name": "kit", "exports": {"./*": "./src/*", "./home": "./other/home.js",
+                "./home.js": "./other/home.js"}}"#,
+            &["kit/src/home.js", "kit/other/home.js"],
+            &[
+                ("kit/home", "Proven kit/other/home.js"),
+                ("kit/home.js", "Proven kit/other/home.js"),
+            ],
+            &[],
+        ),
+        // The first file of a directory has the name of the directory only while no ending is written.
+        (
+            r#"{"name": "kit", "exports": {"./*": "./*", "./button": "./src/button.js",
+                "./made/*.mjs": "./src/*.mjs"}}"#,
+            &["kit/button/index.js", "kit/src/button.js", "kit/src/a.mjs"],
+            &[("kit/button", "Proven kit/src/button.js")],
             &[],
         ),
         // Of two patterns around a name the one with the longer beginning takes it, whether or not it has

@@ -175,38 +175,50 @@ fn leads_elsewhere(modules: &Modules<'_>, own: &Said, ending: &str, said: &[Said
         let is_shorter = prefix.len() < own.prefix.len();
         (is_shorter || !own.is_of_one()) && own.prefix.starts_with(prefix)
     });
-    if around.iter().any(|one| one.ending == ending) {
-        around.retain(|one| one.ending == ending);
+    let is_handed_on = !around.iter().any(|one| one.ending == ending);
+    around.retain(|one| {
+        if is_handed_on {
+            one.takes_endings
+        } else {
+            one.ending == ending
+        }
+    });
+    let mut there = led_around(around, &own.prefix);
+    if is_handed_on && own.is_of_one() {
+        // What it leads to has an ending then, and it is not one that an entry for this name writes.
+        let same = said
+            .iter()
+            .filter(|one| one.is_of_one() && one.prefix == own.prefix);
+        let written: BTreeSet<&str> = same.map(|one| one.ending.as_str()).collect();
+        there.retain(|directory| {
+            let mut endings = modules.endings(directory);
+            endings.any(|ending| !written.contains(ending))
+        });
     } else {
-        around.retain(|one| one.takes_endings);
+        there.retain(|directory| is_there(modules, directory, own.is_of_one()));
     }
-    let around = led_around(modules, around, &own.prefix, own.is_of_one());
-    !around.is_empty() && around != own.leads
+    !there.is_empty() && there != own.leads
 }
 
-/// Where these entries around a name lead it, as far as something stands there: a module when just this
-/// name is asked for, and otherwise the directory of the names behind it.
-fn led_around(
-    modules: &Modules<'_>,
-    around: Vec<&Said>,
-    name: &[String],
-    is_of_one: bool,
-) -> Vec<Directory> {
+/// Where these entries around a name lead it.
+fn led_around(around: Vec<&Said>, name: &[String]) -> Vec<Directory> {
     let there = around.into_iter().flat_map(|one| {
         let rest = name.iter().skip(one.prefix.len());
         let rest = rest.cloned().collect::<Vec<_>>().join("/");
         let leads = one.leads.iter();
         leads.filter_map(move |directory| resolved(directory, &rest))
     });
-    there
-        .filter(|directory| {
-            if is_of_one {
-                modules.is_module(directory)
-            } else {
-                modules.has_files(directory)
-            }
-        })
-        .collect()
+    there.collect()
+}
+
+/// Whether something stands where a name leads: a module when just this name is asked for, and otherwise
+/// anything in the directory of the names behind it.
+fn is_there(modules: &Modules<'_>, directory: &Directory, is_of_one: bool) -> bool {
+    if is_of_one {
+        modules.is_module(directory)
+    } else {
+        modules.has_files(directory)
+    }
 }
 
 /// The names that a pattern takes from the other entries. These are the modules that it describes
@@ -276,7 +288,8 @@ fn left_open(modules: &Modules<'_>, closed: &Said, said: &[Said]) -> Vec<Led> {
     let around = nearest(said.iter(), |prefix| {
         prefix.len() < name.len() && name.starts_with(prefix)
     });
-    let there = led_around(modules, around, name, !is_of_one);
+    let mut there = led_around(around, name);
+    there.retain(|directory| is_there(modules, directory, !is_of_one));
     there
         .into_iter()
         .map(|directory| Led {
