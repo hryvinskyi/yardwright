@@ -12,7 +12,7 @@ use yw_run_local::wishes_done;
 
 use super::super::journal::record::Record;
 use super::super::journal::{Journal, LastReport, ReportFate};
-use super::super::order::without_paths;
+use super::super::order::without_folders;
 use super::super::wording::why;
 
 /// Whether the server has yet to hear of the run or to get a picture of its story.
@@ -115,7 +115,7 @@ pub(super) fn report(
             round: run.fixes().saturating_add(1),
             checks,
         },
-        reason: why(record).and_then(|why| RunReason::of(&without_paths(&why, hidden))),
+        reason: why(record).and_then(|why| RunReason::of(&without_folders(&why, hidden))),
         items: RunItems::new(items).ok()?,
         machine: machine.cloned(),
         spending: Some(spending(record)),
@@ -509,12 +509,21 @@ mod tests {
     }
 
     #[test]
-    fn a_reason_names_no_path_of_the_machine() {
+    fn a_reason_keeps_what_a_program_said_and_names_no_folder_of_the_run() {
         let folder = "/Users/alice/Library/Application Support/yw/records";
-        let why = format!("What it printed is in {folder}/check-3 and {folder}/check-errors-3");
-        let record = record(vec![Step::Implemented, Step::HeldUp(why)], true);
-        let told = news(None, &record, None, &[PathBuf::from(folder)]).unwrap();
-        let reason = RunReason::of("What it printed is in check-3 and check-errors-3");
-        assert_eq!(told.report.reason, reason);
+        for (why, reason) in [
+            (
+                format!("What it printed is in {folder}/check-3 and {folder}/check-errors-3"),
+                "What it printed is in check-3 and check-errors-3",
+            ),
+            (
+                "May /admin/orders be open to guests?".to_owned(),
+                "May /admin/orders be open to guests?",
+            ),
+        ] {
+            let record = record(vec![Step::Implemented, Step::HeldUp(why)], true);
+            let told = news(None, &record, None, &[PathBuf::from(folder)]).unwrap();
+            assert_eq!(told.report.reason, RunReason::of(reason));
+        }
     }
 }

@@ -287,13 +287,17 @@ pub(super) fn extension_changed(
     let ExtensionPin { id, version, .. } = pin;
     let key = record.progress.run.key();
     let instead = without_what_it_began_with(record);
-    let why = why.map(|why| format!(" ({why})")).unwrap_or_default();
-    Failure::refused(
-        "run_policy_changed",
+    let because = |why: &str| {
         format!(
             "The extension '{id}' is not the one any more that run {key} works with{why}. Put its version {version} back as it was to continue{instead}"
-        ),
-    )
+        )
+    };
+    let refused = |why: &str| Failure::refused("run_policy_changed", because(why));
+    match why {
+        None => refused(""),
+        // The reason repeats lines of the manifest.
+        Some(why) => refused(&format!(" ({why})")).telling(because("")),
+    }
 }
 
 /// How the work of the run in `record` goes on without the settings and programs that it began with, to follow
@@ -320,6 +324,7 @@ mod tests {
     use std::collections::HashMap;
     use std::fs;
 
+    use serde_json::json;
     use yw_client::ClientOptions;
     use yw_domain::run::copied::CopiedPaths;
     use yw_domain::run::tools::VariableValue;
@@ -330,6 +335,7 @@ mod tests {
     use super::*;
     use crate::commands::run::journal::record::CiOutcome;
     use crate::commands::run::journal::record::tests::attempt;
+    use crate::commands::run::order::{Refusal, SAID_THERE};
     use crate::commands::run::sample::{published, record};
     use crate::output::Printer;
 
@@ -404,6 +410,25 @@ mod tests {
         assert_eq!(level.map(VariableValue::as_str), Some("warn"));
         let gone = at_its_turn(&pinned, &says("REGION = 'eu'")).unwrap_err();
         assert_eq!(gone.code, "run_policy_changed");
+    }
+
+    #[test]
+    fn what_a_manifest_holds_stays_on_the_machine_when_its_extension_is_another_one_now() {
+        let pin: ExtensionPin = serde_json::from_value(json!({
+            "id": "example.licences", "version": "1.4.0", "protocol": 1,
+            "manifest": "a".repeat(64), "program": "b".repeat(64),
+        }))
+        .unwrap();
+        let why = ExtensionRefused::NotGiven {
+            id: pin.id.clone(),
+            variable: "LICENCES_TOKEN".to_owned(),
+        };
+        let run = record(Vec::new(), true);
+        let known = Refusal::of(&extension_changed(&run, &pin, None), &[]);
+        assert!(known.why.contains("version 1.4.0 back"), "{known:?}");
+        let refusal = Refusal::of(&extension_changed(&run, &pin, Some(&why)), &[]);
+        assert!(refusal.in_full().contains("LICENCES_TOKEN"), "{refusal:?}");
+        assert_eq!(refusal.why, format!("{} {SAID_THERE}", known.why));
     }
 
     #[test]

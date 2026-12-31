@@ -2033,8 +2033,9 @@ starts and says what cannot begin: whoever chooses that pipeline gets a run all 
 | It failed itself, or its answer cannot be read | Calls it twice more, as after [status 75](#tell-a-failure-of-the-machine-from-a-failure-of-the-work), and is `held up` then. |
 
 Once the cause is settled, `yw run resume <run>` makes all checks of that step again. The agent does not work again for
-that, and no fix round is spent. The server keeps the reason and the question, without the paths of your machine. Only
-you read them there: the other members see that the run is `held up`, and not why.
+that, and no fix round is spent. The server keeps the reason and the question. A file in the records of the run, in its
+tree or in your checkout is told there by its name, without the folders. Only you read them there: the other members see
+that the run is `held up`, and not why.
 
 **A run keeps the program that it began with.** yw notes the SHA-256 of the manifest and of the program's file. When one
 of them is another by the time of a check, the run is held up. When it changed after the check and before the push, the
