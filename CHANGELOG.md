@@ -3,7 +3,7 @@
 What each release brings to the people who use it. The server shows this text at `/ui/new`, and the release on GitHub
 takes its description from here.
 
-## Unreleased
+## 0.10.0 (2026-12-31)
 
 ### New
 
