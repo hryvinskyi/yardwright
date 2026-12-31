@@ -10,7 +10,7 @@ use yw_supervise::{CaptureError, capture_into};
 
 use crate::empty_place::EmptyPlace;
 use crate::launch::private_record;
-use crate::trees::{by_entry, git_command};
+use crate::trees::{by_entry, git_as_committed};
 
 /// What the file is called. It lies in a folder of its own.
 pub(super) const NAMES: &str = "names";
@@ -64,13 +64,8 @@ pub(crate) fn list_files(
     stop: &AtomicBool,
 ) -> Result<(), CaptureError> {
     let mut names = BufWriter::new(private_record(to)?);
-    let mut command = git_command(tree);
-    command
-        .args(["ls-tree", "-r", "-z", "--full-tree", commit.as_str()])
-        // The names are those of the commit itself, whatever the repository has in its place, and git goes
-        // to no remote for what a partial clone lacks.
-        .env("GIT_NO_REPLACE_OBJECTS", "1")
-        .env("GIT_NO_LAZY_FETCH", "1");
+    let mut command = git_as_committed(tree);
+    command.args(["ls-tree", "-r", "-z", "--full-tree", commit.as_str()]);
     let take = by_entry(|entry| {
         let path = entry.splitn(2, |byte| *byte == b'\t').nth(1);
         if let Some(path) = path.filter(|_| entry.starts_with(REGULAR)) {

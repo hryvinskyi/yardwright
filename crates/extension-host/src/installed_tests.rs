@@ -131,6 +131,35 @@ fn a_program_that_the_work_could_change_is_refused_whatever_path_leads_to_it() {
             "{manifest}: {refused:?}"
         );
     }
+
+    let leads_on = |to: &str, from: &str| symlink(machine.at(to), machine.at(from)).unwrap();
+    fs::create_dir_all(machine.at("outside/bin")).unwrap();
+    machine.manifest("outside/extension.toml", "bin/licences", "check", 1);
+    machine.program("outside/bin/licences", "exit 0");
+    leads_on("outside", "work/out");
+    leads_on("work/out", "plugged/through");
+    leads_on("outside", "plugged/past");
+    machine.manifest("plugged/through.toml", "through/bin/licences", "check", 1);
+    let refused = machine.find("plugged/through/extension.toml");
+    let refused = refused.map(|found| found.pin());
+    assert!(
+        matches!(
+            &refused,
+            Err(NotInstalled::Manifest(FileRefused::ByWayOfTheWork { .. }))
+        ),
+        "{refused:?}"
+    );
+    let refused = machine
+        .find("plugged/through.toml")
+        .map(|found| found.pin());
+    assert!(
+        matches!(
+            &refused,
+            Err(NotInstalled::Program(FileRefused::ByWayOfTheWork { .. }))
+        ),
+        "{refused:?}"
+    );
+    machine.find("plugged/past/extension.toml").unwrap();
 }
 
 #[test]

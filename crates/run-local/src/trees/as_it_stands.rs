@@ -1,6 +1,7 @@
 //! A tree as a person has it: the commit that it stands at, and what in it is no part of that commit.
 
 use std::io;
+use std::os::unix::fs::MetadataExt as _;
 use std::path::{Path, PathBuf};
 
 use yw_domain::commit::CommitSha;
@@ -8,7 +9,7 @@ use yw_domain::commit::CommitSha;
 use super::TreeError;
 use super::brought_in::named;
 use super::copied::the_first;
-use super::git::{git, git_command};
+use super::git::{git, git_as_committed};
 use super::kept_out::{entries, in_words, untracked};
 use super::overlooked::Overlooked;
 
@@ -51,12 +52,10 @@ impl AsItStands {
             commit.as_str(),
             "--",
         ];
-        let compared = git_command(&top)
+        let compared = git_as_committed(&top)
+            // Otherwise a file with the text of a link counts as that link where the repository says so.
+            .args(["-c", "core.symlinks=true"])
             .args(compare)
-            // With the commit itself, whatever the repository has in its place, and without going to a remote
-            // for what a partial clone lacks.
-            .env("GIT_NO_REPLACE_OBJECTS", "1")
-            .env("GIT_NO_LAZY_FETCH", "1")
             .output()?;
         let words = |files: Vec<Vec<u8>>| files.iter().map(|file| in_words(file)).collect();
         Ok(Some(Self {
@@ -85,7 +84,7 @@ impl AsItStands {
     }
 }
 
-/// Whether `top`, a path without links, is where the tree around `folder` begins by its files. The setting
+/// Whether `top` is the folder where the tree around `folder` begins by its files. The setting
 /// `core.worktree` can have git name any other folder.
 fn is_top_of(top: &Path, folder: &Path) -> io::Result<bool> {
     let folder = folder.canonicalize()?;
@@ -93,7 +92,12 @@ fn is_top_of(top: &Path, folder: &Path) -> io::Result<bool> {
         let git = above.join(".git");
         git.is_file() || git.join("HEAD").symlink_metadata().is_ok()
     };
-    Ok(folder.ancestors().find(begins) == Some(top))
+    let Some(first) = folder.ancestors().find(begins) else {
+        return Ok(false);
+    };
+    // One folder can have two paths without links, as one on the volume of the data has on macOS.
+    let (first, top) = (first.metadata()?, top.metadata()?);
+    Ok((first.dev(), first.ino()) == (top.dev(), top.ino()))
 }
 
 fn in_short(files: &[String]) -> Option<String> {

@@ -176,9 +176,9 @@ const CHANGES_PATTERNS: [&str; 4] = [
 /// the tree, where an agent writes, and git runs one for as little as a look at the tree.
 ///
 /// An agent can change the settings of the repository as well. So none of them names a program that tells
-/// git which files were changed, or has git go by less of what the system says of a file. What says how a
-/// file is turned into what is committed (filters, line ends, encodings) and whether its mode counts is
-/// believed, since work can be right only with it.
+/// git which files were changed, or has git go by less than the system says of when a file was changed. What
+/// says how a file is turned into what is committed (filters, line ends, encodings), whether its mode counts
+/// and whether a file can stand for a link is believed, since work can be right only with it.
 pub(crate) fn git_command(dir: &Path) -> Command {
     let mut command = Command::new("git");
     command
@@ -192,5 +192,15 @@ pub(crate) fn git_command(dir: &Path) -> Command {
     for variable in LEADS_ELSEWHERE.into_iter().chain(CHANGES_PATTERNS) {
         command.env_remove(variable);
     }
+    command
+}
+
+/// [`git_command`] for what a commit itself holds, whatever the repository has in its place, and without
+/// going to a remote for what a partial clone lacks.
+pub(crate) fn git_as_committed(dir: &Path) -> Command {
+    let mut command = git_command(dir);
+    command
+        .env("GIT_NO_REPLACE_OBJECTS", "1")
+        .env("GIT_NO_LAZY_FETCH", "1");
     command
 }

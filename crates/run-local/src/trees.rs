@@ -62,7 +62,7 @@ pub use conflicting::Conflicts;
 pub use copied::{CopyError, NotCopied, Unfit};
 pub use error::TreeError;
 pub(crate) use error::without_names;
-pub(crate) use git::{by_entry, git_command};
+pub(crate) use git::{by_entry, git_as_committed, git_command};
 use git::{common_dir, git, has_commit, run};
 pub use gone_back::GoneBack;
 pub use let_go::{LetGo, OnlyHere};

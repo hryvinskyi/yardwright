@@ -55,6 +55,18 @@ pub enum FileRefused {
         /// The folder of the work.
         folder: PathBuf,
     },
+    /// Its path leads through where the work is done, so the work can have it lead to another file.
+    #[error(
+        "{} leads through {}, where the work is done: name it by a path that stays outside",
+        file.display(),
+        folder.display()
+    )]
+    ByWayOfTheWork {
+        /// The path.
+        file: PathBuf,
+        /// The folder of the work.
+        folder: PathBuf,
+    },
     /// It cannot be read.
     #[error("{} could not be read: {error}", file.display())]
     Unread {
@@ -120,44 +132,39 @@ impl Barred {
         Ok(self.holding(&real)?.is_some())
     }
 
-    /// The folder of these that the full `path` ends in or leads through.
-    fn passed_by(&self, path: &Path) -> io::Result<Option<&Path>> {
-        let mut places = Vec::new();
-        let real = led_by(path, |folder| places.push(folder.to_owned()))?;
-        places.push(real);
-        for place in &places {
-            if let Some(folder) = self.holding(place)? {
-                return Ok(Some(folder));
-            }
-        }
-        Ok(None)
-    }
-
     /// Whether the work can change neither the file at this full `path` nor which file the path leads to.
     ///
     /// # Errors
     /// [`FileRefused`] when it can, or that cannot be told.
     pub(crate) fn require_outside(&self, path: &Path) -> Result<(), FileRefused> {
-        match self.passed_by(path) {
-            Ok(None) => Ok(()),
-            Ok(Some(folder)) => Err(FileRefused::WithTheWork {
-                file: path.to_owned(),
+        let unread = |error| FileRefused::Unread {
+            file: path.to_owned(),
+            error,
+        };
+        let mut passed = Vec::new();
+        let real = led_by(path, |folder| passed.push(folder.to_owned())).map_err(unread)?;
+        if let Some(folder) = self.holding(&real).map_err(unread)? {
+            return Err(FileRefused::WithTheWork {
                 folder: folder.to_owned(),
-            }),
-            Err(error) => Err(FileRefused::Unread {
-                file: path.to_owned(),
-                error,
-            }),
+                file: real,
+            });
         }
+        for place in &passed {
+            if let Some(folder) = self.holding(place).map_err(unread)? {
+                return Err(FileRefused::ByWayOfTheWork {
+                    folder: folder.to_owned(),
+                    file: path.to_owned(),
+                });
+            }
+        }
+        Ok(())
     }
 
     /// The folders of a `path` in which programs may be looked for: those with a full path that are there,
     /// and of which the work can change neither what is in them nor which folder the path leads to.
     pub(crate) fn left_of(&self, path: &OsStr) -> OsString {
         let outside = |folder: &PathBuf| {
-            folder.is_absolute()
-                && folder.is_dir()
-                && self.passed_by(folder).is_ok_and(|barred| barred.is_none())
+            folder.is_absolute() && folder.is_dir() && self.require_outside(folder).is_ok()
         };
         // What was one entry of a path can be one again.
         env::join_paths(env::split_paths(path).filter(outside)).unwrap_or_default()
@@ -165,10 +172,10 @@ impl Barred {
 }
 
 impl OutsideFile {
-    /// The program at `path`, outside the `barred` folders.
+    /// The program at the full `path`, which neither lies in the `barred` folders nor is found by way of them.
     ///
     /// # Errors
-    /// [`FileRefused`] when it is not there, is no program or lies inside.
+    /// [`FileRefused`] when it is not there, is no program, or the work could change which one it is.
     pub fn program(path: &Path, barred: &Barred) -> Result<Self, FileRefused> {
         let (real, mut file) = opened(path, barred)?;
         let unread = |error| FileRefused::Unread {
@@ -192,8 +199,9 @@ impl OutsideFile {
         })
     }
 
-    /// The file at `path`, outside the `barred` folders, with what is in it. Of one that is longer than
-    /// `most` bytes, no more than one byte beyond them is read.
+    /// The file at the full `path`, which neither lies in the `barred` folders nor is found by way of them,
+    /// with what is in it. Of one that is longer than `most` bytes, no more than one byte beyond them is
+    /// read.
     pub(crate) fn with_text(
         path: &Path,
         barred: &Barred,
@@ -270,7 +278,8 @@ fn led_by(path: &Path, mut through: impl FnMut(&Path)) -> io::Result<PathBuf> {
     }
 }
 
-/// The regular file that `path` leads to, by its real path, when it lies outside the `barred` folders.
+/// The regular file that the full `path` leads to, by its real path, when the work in the `barred` folders
+/// can change neither the file nor which one it is.
 fn opened(path: &Path, barred: &Barred) -> Result<(PathBuf, File), FileRefused> {
     let unread = |error: io::Error| {
         if error.kind() == io::ErrorKind::NotFound {
@@ -283,12 +292,7 @@ fn opened(path: &Path, barred: &Barred) -> Result<(PathBuf, File), FileRefused> 
         }
     };
     let real = path.canonicalize().map_err(unread)?;
-    if let Some(folder) = barred.holding(&real).map_err(unread)? {
-        return Err(FileRefused::WithTheWork {
-            folder: folder.to_owned(),
-            file: real,
-        });
-    }
+    barred.require_outside(path)?;
     // Asked before it is opened: opening a pipe waits for whoever writes to it.
     if !fs::metadata(&real).map_err(unread)?.is_file() {
         return Err(FileRefused::NotAFile(real));

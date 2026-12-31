@@ -490,12 +490,12 @@ Some changes are not seen, because the settings of git say that they are none:
   ends of lines, and by an encoding. A file counts as unchanged as long as git makes the committed text of it.
 - With `core.fileMode` set to `false`, git does not look whether a file became executable.
 
-An agent can set all of these up without a commit. These commands show what is set, by you or by an agent. The second
-file is often not there:
+An agent can set all of these up without a commit. At the top of the checkout, the first command shows the settings, and
+the second one names each attribute that a file has, wherever it is set:
 
 ```sh
-git config --show-origin --get-regexp '^(filter\.|core\.(autocrlf|eol|filemode|attributesfile))'
-cat "$(git rev-parse --git-path info/attributes)"
+git config --show-origin --get-regexp '^(filter\.|core\.(autocrlf|eol|filemode))'
+git ls-files | git check-attr --stdin --all
 ```
 
 | Status | What it means |
@@ -639,9 +639,10 @@ the network or from other files of that person.
 |---|---|
 | `… is not there`, `… is no regular file` | Correct the path in `[[run.extensions]]`, or `program` or `module` in the manifest. |
 | `the manifest has to be named by its full path` | Write the path in `[[run.extensions]]` from the `/` on. `~` is not known there. |
-| `what runs it cannot be used: …` | A module and a check of yw are run by yw itself. The file of yw lies in the checkout or a worktree of it, where the work could change it. Install yw in a folder outside. |
+| `what runs it cannot be used: …` | A module and a check of yw are run by yw itself. The file of yw lies in the checkout or a worktree of it, or a link there leads to it, so the work could change it. Install yw in a folder outside, and start it by a path that does not lead through the checkout. |
 | `… is not executable` | `chmod +x` the program. A module needs no such right. |
 | `… lies in …, where the work is done: put it in a folder outside` | Move the program and its manifest out of the checkout and its worktrees. A link into them does not help. |
+| `… leads through …, where the work is done: name it by a path that stays outside` | The file lies outside, but a link in the checkout is on the way to it, and the work could change that link. Name the file by its own path. |
 | `the program is a link; …`, `the module is a link; …` | Name the file itself. When the program needs the link, as the interpreter of a virtual environment does, name a script that starts it. |
 | `its id begins with 'yw.', …` | Give it an `id` that begins with a name of your own. |
 | `it understands the protocols …, and only 1 is spoken here` | Name `1` in `protocols` and speak it. |
@@ -658,7 +659,7 @@ the network or from other files of that person.
 |---|---|
 | `The module cannot be run: …` | The file is no module, it needs more memory at its start than `memory_mib`, or it uses something that yw does not have, such as SIMD. Build it for WASI preview 1 without SIMD, or raise `memory_mib`. |
 | `…, where temporary files go, lies where the work is done` | Set `TMPDIR` to a folder outside the checkout and its worktrees. |
-| `git is told not to look for changes of …` | Undo that with `git update-index --no-assume-unchanged <file>` or `--no-skip-worktree <file>`, and look what changed with `git diff`. Bring the files back to the commit with `git checkout -- <file>`, or commit them when you call the extension by hand. |
+| `git is told not to look for changes of …` | Undo that with `git update-index --no-assume-unchanged <file>` or `--no-skip-worktree <file>`, and look what changed with `git diff`. Commit what you want to keep. Only then bring the other files back with `git checkout -- <file>`: it deletes the changes for good. |
 | `git is told to look for the files of this work in another folder` | `git config --show-origin core.worktree` names the file with that setting. Take it out there, then go on as in the row above. |
 | `git does not look at what stands in $Id: …$` | The files have the attribute `ident`, and somebody wrote in the place that git fills in. Delete the files and check them out again. |
 | `… is on a disk whose files a module cannot be given` | The folder is on a RAM disk of macOS. When it is one in `TMPDIR`, set `TMPDIR` to a folder on another disk. When it is the checkout, move the checkout. |
@@ -670,6 +671,6 @@ A run that is held up says why in `yw run status`:
 | `the extension '…' failed each time: it could not be run: …`, or `(exit status: 127)` in its place | The first line of a script names a program that is not on the machine, or that stands in the checkout. |
 | `the extension '…' says each time that it failed itself` | It answered `broken`. The file that the message names holds the reason. |
 | `the extension '…' failed each time: …` | The message names the files with what the program printed. [Call it on the checkout](#call-it-on-a-checkout) to see the same. |
-| `The check '…' was not made, since nothing says that the tree holds what the commit does: …` | An agent or a command hid a change from git. The message says how to undo that. Do it, and bring every file that `git status` names then back to the commit with `git checkout -- <file>`: a run that goes on with changed files ends. Then use `yw run resume <run>`. |
+| `The check '…' was not made, since nothing says that the tree holds what the commit does: …` | An agent or a command hid a change from git. The message says how to undo that. Do it, then make the tree what the commit has, because a run that goes on with changed files ends. `git status` names the files. Use `git checkout -- <file>` for a changed one, and move a new one, marked `??`, out of the tree. Then use `yw run resume <run>`. |
 | `The check '…' was not made: yw was updated while the run was at work, …` | Use `yw run resume <run>`. When the new yw has another version of a check of its own, the run goes on only with the earlier yw, and the next row holds. |
 | `the extension '…' is not the one any more that the run works with` | Its manifest, its program or its module changed, or is gone. Put the version back that the message names, then use `yw run resume <run>`. |

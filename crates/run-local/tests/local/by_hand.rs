@@ -1,6 +1,7 @@
 //! Work that a person has an extension judge.
 
 use std::fs::{self, File};
+use std::os::unix::fs::symlink;
 use std::path::Path;
 use std::sync::atomic::AtomicBool;
 use std::time::{Duration, SystemTime};
@@ -11,7 +12,7 @@ use yw_run_local::{CallByHand, NotCalled, TreeError, WorkByHand};
 
 use crate::extensions::{finder, plugged_in};
 use crate::programs::write_program;
-use crate::trees::{Bench, git};
+use crate::trees::{Bench, git, repository};
 
 /// Writes `text` into the file `name` and commits it.
 fn commit(dir: &Path, name: &str, text: &str) {
@@ -93,6 +94,24 @@ fn an_id_of_another_system_that_was_committed_is_no_change() {
     commit(dir, ".gitattributes", "*.rs ident\n");
     assert_eq!(git(dir, &["status", "--porcelain"]), "");
     assert!(refusal(&bench).is_none(), "{:?}", refusal(&bench));
+
+    // Only the one of several that differs is told.
+    for name in ["price.rs", "tax.rs"] {
+        commit(dir, name, &format!("// $Id$\nfn a() {{}}\n// {name}\n"));
+    }
+    fs::write(
+        dir.join("price.rs"),
+        "// $Id: MIT $\nfn a() {}\n// price.rs\n",
+    )
+    .unwrap();
+    git(dir, &["add", "price.rs"]);
+    assert_eq!(git(dir, &["status", "--porcelain"]), "");
+    let refused = refusal(&bench);
+    let Some(NotCalled::Overlooked(why)) = &refused else {
+        panic!("{refused:?}")
+    };
+    let named = ["fee.rs", "price.rs", "tax.rs"].map(|name| why.contains(name));
+    assert_eq!(named, [false, true, false], "{why}");
 }
 
 #[test]
@@ -118,6 +137,41 @@ fn files_that_git_looks_for_in_another_folder_are_not_taken_for_the_work() {
             "{has_link}: {refused:?}"
         );
     }
+}
+
+/// On macOS a folder has another path below the volume of the data, and no link leads from one to the other.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_tree_named_by_another_path_of_its_folder_is_the_same_tree() {
+    let root = tempfile::tempdir_in("/private/var/tmp").unwrap();
+    let dir = root.path().join("project");
+    fs::create_dir(&dir).unwrap();
+    repository(&dir);
+    let below = dir.strip_prefix("/").unwrap();
+    let other = Path::new("/System/Volumes/Data").join(below);
+    assert!(other.is_dir(), "{}", other.display());
+    let work = WorkByHand::at(&other).map(drop);
+    assert!(work.is_ok(), "{work:?}");
+}
+
+#[test]
+fn a_file_with_the_text_of_a_link_is_not_the_link_that_was_committed() {
+    let bench = Bench::new();
+    let dir = &bench.checkout;
+    let link = dir.join("latest");
+    symlink("fee.rs", &link).unwrap();
+    git(dir, &["add", "latest"]);
+    commit(dir, "fee.rs", "fn fee() {}\n");
+    assert!(refusal(&bench).is_none(), "{:?}", refusal(&bench));
+    git(dir, &["config", "core.symlinks", "false"]);
+    fs::remove_file(&link).unwrap();
+    fs::write(&link, "fee.rs").unwrap();
+    assert_eq!(git(dir, &["status", "--porcelain"]), "");
+    let refused = refusal(&bench);
+    assert!(
+        matches!(&refused, Some(NotCalled::NotCommitted(files)) if files == "latest"),
+        "{refused:?}"
+    );
 }
 
 #[test]

@@ -25,7 +25,7 @@ pub(crate) fn git(dir: &Path, arguments: &[&str]) -> String {
 }
 
 /// A repository with one commit on `main`.
-fn repository(dir: &Path) {
+pub(crate) fn repository(dir: &Path) {
     fs::create_dir_all(dir).unwrap();
     git(dir, &["init", "-q", "-b", "main"]);
     git(dir, &["config", "user.name", "Alice"]);

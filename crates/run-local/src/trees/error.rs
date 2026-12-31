@@ -116,8 +116,8 @@ pub enum TreeError {
     /// Git compares the files of another folder with the commit.
     #[error(
         "git is told to look for the files of this work in another folder; git config --show-origin \
-         core.worktree says where that is set: take it out there, and take back with git checkout what git \
-         status names then"
+         core.worktree says where that is set: take it out there, and see with git status what is not as \
+         the commit has it"
     )]
     Elsewhere,
     /// Git would take these for new, though they are no work: they stand where files are copied into the

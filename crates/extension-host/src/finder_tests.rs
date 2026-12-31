@@ -246,7 +246,10 @@ fn a_host_that_the_work_could_change_runs_nothing() {
             assert!(
                 matches!(
                     found,
-                    Ok(_) | Err(NotInstalled::Host(FileRefused::WithTheWork { .. }))
+                    Ok(_)
+                        | Err(NotInstalled::Host(
+                            FileRefused::WithTheWork { .. } | FileRefused::ByWayOfTheWork { .. }
+                        ))
                 ),
                 "{name}: {found:?}"
             );
