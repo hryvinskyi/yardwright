@@ -286,6 +286,7 @@ impl Drafts {
                 stage,
                 root,
                 kind,
+                name,
                 commands: draft.commands.into_iter().map(command).collect(),
                 runs: draft.does.iter().map(|does| beginning(does)).collect(),
                 said_by: draft.said_by,

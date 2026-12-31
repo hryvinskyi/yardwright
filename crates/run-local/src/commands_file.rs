@@ -158,6 +158,18 @@ impl CommandsFile {
         &self.standing
     }
 
+    /// The rows of a `part` that has names, each with its command; one that a program judges has none.
+    pub(crate) fn named(&self, part: CommandsPart) -> impl Iterator<Item = (&str, Option<&str>)> {
+        let rows = match self.said.get(&part) {
+            Some(Said::Named(rows)) => &**rows,
+            Some(Said::Texts(_)) | None => &[],
+        };
+        rows.iter().map(|row| {
+            let command = row.command().map(|check| &*check.command);
+            (row.name(), command)
+        })
+    }
+
     /// This file with the parts made what is `wanted`, asked for by a person who was shown the commands
     /// that `seen` tells.
     ///

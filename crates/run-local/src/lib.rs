@@ -27,6 +27,7 @@ mod environment;
 mod extensions;
 mod gh;
 mod given;
+mod init_answers;
 mod item_files;
 mod launch;
 mod metrics;
@@ -80,13 +81,17 @@ pub use extensions::by_hand::{
 pub use extensions::{ExtensionRefused, Extensions};
 pub use gh::{CheckedPrStatus, CiJob, GhForge, ObservedPull, Rerun};
 pub use given::{AgentEnvironments, NoValue, NotGiven};
+pub use init_answers::{
+    Answers, AnswersUnread, Choice, ChoiceRefused, Choices, Decided, Line, NotNamed, Offer, Offers,
+    Stands, as_rows,
+};
 pub use item_files::ItemFiles;
 pub use launch::{Agent, Agents, Launched, Outcome, Place};
 pub use metrics::{Stage, StageEvent, StageMetric, StageResult};
 pub use outputs::{Outputs, StageRecords};
 pub use pipelines::{PipelineFileError, read_pipeline};
-pub use project_files::{NoLook, ProjectLook, look_at_project};
 pub use programs::{ProgramError, Programs, choose, choose_explicit, program_in, version_of};
+pub use project_files::{NoLook, ProjectLook, look_at_project};
 pub use publish::{Publication, PublishError, Publisher, PushEvidence};
 pub use rounds::{
     CaptionedView, HOOKS_SEEN, Landed, Progress, PullSaid, Rounds, Worker, before_publication,

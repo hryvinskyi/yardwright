@@ -79,6 +79,8 @@ pub struct Proposal {
     /// The folder of the package that it is for, empty for the top.
     pub root: String,
     pub kind: String,
+    /// What it does, in a word of the project; empty for what makes a package ready.
+    pub name: String,
     /// What its row is called, each differently within a stage.
     pub row: String,
     /// The command; all that are possible when it is [`Certainty::Unclear`].
