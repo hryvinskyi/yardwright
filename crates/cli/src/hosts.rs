@@ -10,7 +10,7 @@ use yw_host_codex::Codex;
 #[cfg(unix)]
 use yw_run::AgentProgram;
 
-use crate::guard::remote::short_name;
+use crate::guard::session_names::short_name;
 
 /// The registry of every linked host.
 pub fn registry() -> HostRegistry {

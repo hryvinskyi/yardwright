@@ -43,6 +43,7 @@ pub mod retention;
 pub mod routes;
 pub mod serve;
 pub mod snapshot;
+mod state;
 pub mod stream;
 pub mod sweep;
 pub mod token_key;

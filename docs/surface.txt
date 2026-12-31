@@ -996,9 +996,9 @@ PUT /v1/tracker/token (bytes)
 [what the API answers]
 admin::DeletedAnswer.messages
 admin::DeletedAnswer.thread_id
-admin::ReleasedAnswer.claim: views::ClaimView
+admin::ReleasedAnswer.claim: claims::ClaimView
 admin::ReleasedAnswer.item: views::ItemNameView
-admin::TokenAnswer.token: views::TokenView
+admin::TokenAnswer.token: tokens::TokenView
 aggregate::FieldChange.after (may be null)
 aggregate::FieldChange.before (may be null)
 aggregate::FieldChange.field = title | priority | severity | module | environment | work_type | summary | areas_hint | parent | labels
@@ -1089,7 +1089,7 @@ claims::AnnouncedView.thread_id
 claims::AnnouncedView.to
 claims::ClaimAnswer.announced[]: claims::AnnouncedView
 claims::ClaimAnswer.blocked_by[]: views::ItemNameView
-claims::ClaimAnswer.claim: views::ClaimView
+claims::ClaimAnswer.claim: claims::ClaimView
 claims::ClaimAnswer.dropped_areas[]
 claims::ClaimAnswer.inside_wide[]: claims::InsideWideView
 claims::ClaimAnswer.issue: tracker::IssueView (may be absent)
@@ -1104,6 +1104,22 @@ claims::ClaimPassed.item
 claims::ClaimPassed.member
 claims::ClaimPassed.run
 claims::ClaimPassed.to = run | member
+claims::ClaimView.areas[]
+claims::ClaimView.branch_sources.<name> = pull_request | worktree | named | checkout
+claims::ClaimView.branches.<name>
+claims::ClaimView.claimed_at
+claims::ClaimView.holder
+claims::ClaimView.host
+claims::ClaimView.item
+claims::ClaimView.kind
+claims::ClaimView.last_seen
+claims::ClaimView.pending.<name>: claims::PendingView
+claims::ClaimView.renewed_at
+claims::ClaimView.review: claims::ReviewView (may be null)
+claims::ClaimView.run (may be absent)
+claims::ClaimView.session_id
+claims::ClaimView.state
+claims::ClaimView.wide: claims::WideScopeView (may be null)
 claims::Claimed.areas[]
 claims::Claimed.host
 claims::Claimed.item
@@ -1115,7 +1131,7 @@ claims::CompletedByClose.item
 claims::CompletedByClose.member
 claims::CompletedByMerge.item
 claims::CompletedByMerge.member
-claims::EndedAnswer.claim: views::ClaimView
+claims::EndedAnswer.claim: claims::ClaimView
 claims::EndedAnswer.item: views::ItemNameView
 claims::ForceReleased.by (may be null)
 claims::ForceReleased.item
@@ -1123,6 +1139,8 @@ claims::ForceReleased.member
 claims::HandedOverView.area
 claims::HandedOverView.holder
 claims::HandedOverView.to: views::ItemNameView
+claims::HeldItemView.claim: claims::ClaimView
+claims::HeldItemView.item: views::ItemView
 claims::InsideWideView.area
 claims::InsideWideView.holder
 claims::InsideWideView.item: views::ItemNameView
@@ -1130,15 +1148,28 @@ claims::InsideWideView.message_id (may be null)
 claims::ItemReopened.by
 claims::ItemReopened.item
 claims::NarrowAnswer.areas[]
-claims::NarrowAnswer.claim: views::ClaimView
+claims::NarrowAnswer.claim: claims::ClaimView
 claims::NarrowAnswer.handed_over[]: claims::HandedOverView
 claims::NarrowAnswer.item: views::ItemNameView
-claims::PassedAnswer.claim: views::ClaimView
+claims::OverlapItemView has the keys of views::ItemNameView
+claims::OverlapItemView.holder
+claims::OverlapOrderView.because = in_review | priority | older
+claims::OverlapOrderView.first
+claims::OverlapOrderView.tied
+claims::OverlapView.items[]: claims::OverlapItemView
+claims::OverlapView.kind = same_file | contract | main_moved
+claims::OverlapView.order: claims::OverlapOrderView (may be null)
+claims::OverlapView.paths[]
+claims::OverlapView.pr (may be null)
+claims::PassedAnswer.claim: claims::ClaimView
 claims::PassedAnswer.item: views::ItemNameView
 claims::PendingNoteView.area
 claims::PendingNoteView.asked
 claims::PendingNoteView.holder
 claims::PendingNoteView.item: views::ItemNameView
+claims::PendingView.asked_at (may be null)
+claims::PendingView.escalated_at (may be null)
+claims::PendingView.from
 claims::Released.item
 claims::Released.member
 claims::ReleasedStale.item
@@ -1149,10 +1180,13 @@ claims::Renewed.host
 claims::Renewed.item
 claims::Renewed.member
 claims::Renewed.session
+claims::ReviewView.more
+claims::ReviewView.prs[]
+claims::ReviewView.since
 claims::SimilarClosedView.item: views::ItemNameView
 claims::SimilarClosedView.pull_requests[]: items::PullRequestView
 claims::TakeOverAnswer.announced[]: claims::AnnouncedView
-claims::TakeOverAnswer.claim: views::ClaimView
+claims::TakeOverAnswer.claim: claims::ClaimView
 claims::TakeOverAnswer.dropped_areas[]
 claims::TakeOverAnswer.item: views::ItemNameView
 claims::TakeOverAnswer.previous_holder
@@ -1163,6 +1197,8 @@ claims::TakenOver.item
 claims::TakenOver.member
 claims::TakenOver.previous
 claims::TakenOver.session
+claims::WideScopeView.areas[]
+claims::WideScopeView.reason
 conflicts::BaseConflicts(in_files).files: tree_files::TreeFiles
 conflicts::BaseConflicts(none)
 conflicts::BaseConflicts(reckoning)
@@ -1201,6 +1237,52 @@ content::ProposedCheck.host
 content::WayToPublish.digest
 content::WayToPublish.program
 content::WayToPublish.version
+conversations::AckView.at
+conversations::AckView.member
+conversations::AckView.message
+conversations::AckView.thread
+conversations::DeliverableView.ack_grants
+conversations::DeliverableView.awaiting_ack
+conversations::DeliverableView.message: conversations::MessageView
+conversations::DeliverableView.thread: conversations::ThreadView
+conversations::MessageView.ack_required
+conversations::MessageView.acks[]: conversations::RecipientAckView (may be absent)
+conversations::MessageView.author
+conversations::MessageView.body
+conversations::MessageView.created_at
+conversations::MessageView.id
+conversations::MessageView.importance = normal | high | urgent
+conversations::MessageView.label
+conversations::MessageView.system
+conversations::MessageView.thread
+conversations::NoSessionAtWorkView.holds_live_claim
+conversations::NoSessionAtWorkView.member
+conversations::RecipientAckView.acked_at (may be null)
+conversations::RecipientAckView.member
+conversations::RecipientStatusView.acked_at (may be null)
+conversations::RecipientStatusView.member
+conversations::RecipientStatusView.read_at (may be null)
+conversations::ThreadSummaryView.awaiting_ack
+conversations::ThreadSummaryView.importance = normal | high | urgent
+conversations::ThreadSummaryView.last_message_at (may be null)
+conversations::ThreadSummaryView.last_unread_from (may be null)
+conversations::ThreadSummaryView.messages
+conversations::ThreadSummaryView.thread: conversations::ThreadView
+conversations::ThreadSummaryView.unread
+conversations::ThreadSummaryView.unread_from_dibs
+conversations::ThreadSummaryView.unread_from_people
+conversations::ThreadView.author
+conversations::ThreadView.created_at
+conversations::ThreadView.id
+conversations::ThreadView.item (may be null)
+conversations::ThreadView.subject
+conversations::ThreadView.system
+conversations::ThreadView.to[]
+conversations::ThreadView.to_project
+conversations::UnackedView.message: conversations::MessageView
+conversations::UnackedView.thread: conversations::ThreadView
+conversations::UnreadConversationsView.from_dibs
+conversations::UnreadConversationsView.from_people
 deletion::LostCommit.commit
 deletion::LostCommit.title
 deletion::WorkDeletion(deleted)
@@ -1300,7 +1382,7 @@ document::TrackerDocument.kind
 document::TrackerDocument.publish: document::PublishDocument (may be absent)
 document::TrackerDocument.reader
 document::TrackerDocument.repos[]
-edit_check::CheckAnswer.verdicts[]: views::PathVerdictView
+edit_check::CheckAnswer.verdicts[]: verdicts::PathVerdictView
 escalation::EscalationSubject.item
 escalation::EscalationSubject.slot
 escalation::EscalationSubject.thread
@@ -1489,7 +1571,12 @@ event::MemberRemoved.by (may be null)
 event::MemberRemoved.member
 event::Pruned.counts: retention::PruneCounts
 event::SettingsChanged.by
-events::EventsAnswer.events[]: views::EventView
+events::EventView has the keys of event::EventKind
+events::EventView.at
+events::EventView.id
+events::EventView.members.<name>
+events::EventView.message: conversations::MessageView (may be absent)
+events::EventsAnswer.events[]: events::EventView
 events::EventsAnswer.next (may be null)
 files::AttachedAnswer.existing
 files::AttachedAnswer.file: files::FileView
@@ -1514,9 +1601,24 @@ grants::AskAnswer.left_to_holder
 grants::AskAnswer.outcome
 grants::AskAnswer.thread_id (may be null)
 grants::GrantAnswer.created
-grants::GrantAnswer.grant: views::GrantView
+grants::GrantAnswer.grant: grants::GrantView
 grants::GrantAnswer.item: views::ItemNameView
-grants::RevokedAnswer.grant: views::GrantView
+grants::GrantAskView.area
+grants::GrantAskView.asked_at
+grants::GrantAskView.asker
+grants::GrantAskView.holder_item: views::ItemNameView
+grants::GrantAskView.item: views::ItemNameView
+grants::GrantAskView.left_to_holder
+grants::GrantAskView.message_id
+grants::GrantAskView.thread_id
+grants::GrantView.area
+grants::GrantView.created_at
+grants::GrantView.decided = holder | untouched | in_review | idle | waited
+grants::GrantView.from
+grants::GrantView.id
+grants::GrantView.item
+grants::GrantView.to
+grants::RevokedAnswer.grant: grants::GrantView
 hold::HoldKind(needs_person): hold::NeedsPerson
 hold::HoldKind(until_commit): hold::UntilCommit
 hold::HoldKind(until_item): hold::UntilItem
@@ -1679,7 +1781,7 @@ items::HandledFile.by
 items::HandledFile.file
 items::HandledFile.item
 items::HandledFile.name
-items::HistoryPageView.events[]: views::EventView
+items::HistoryPageView.events[]: events::EventView
 items::HistoryPageView.next (may be null)
 items::HistoryPageView.shrunk
 items::HoldLifted.by (may be null)
@@ -1695,7 +1797,7 @@ items::HoldView has the keys of hold::HoldKind
 items::HoldView.id
 items::HoldView.set_at
 items::HoldView.text
-items::ItemAnswer.claim: views::ClaimView (may be null)
+items::ItemAnswer.claim: claims::ClaimView (may be null)
 items::ItemAnswer.context: items::ContextView
 items::ItemAnswer.digest
 items::ItemAnswer.item: views::ItemView
@@ -1789,10 +1891,10 @@ items::QaTold.result = passed | failed | blocked
 items::QaTold.summary
 items::ReactionView.by[]
 items::ReactionView.reaction = agree | done | looking | thanks
-items::ReadyPageView.excluded[]: views::ExcludedItemView
+items::ReadyPageView.excluded[]: ready::ExcludedItemView
 items::ReadyPageView.excluded_left_out
 items::ReadyPageView.next (may be null)
-items::ReadyPageView.ready[]: views::ReadyItemView
+items::ReadyPageView.ready[]: ready::ReadyItemView
 items::ReadyPageView.shrunk
 items::RelatedView.closed
 items::RelatedView.id
@@ -1891,20 +1993,20 @@ members::RemovedAnswer.ui_sessions_ended
 members::RemovedAnswer.worktrees
 members::RoleAnswer.invitations_withdrawn
 members::RoleAnswer.member: views::MemberView
-messages::AckedAnswer.ack: views::AckView
+messages::AckedAnswer.ack: conversations::AckView
 messages::AckedAnswer.announcement_ended (may be absent)
 messages::AckedAnswer.created
-messages::AckedAnswer.granted[]: views::GrantView
+messages::AckedAnswer.granted[]: grants::GrantView
 messages::DeliveredAnswer.delivery: views::DeliveryView
-messages::StatusAnswer.message: views::MessageView
-messages::StatusAnswer.recipients[]: views::RecipientStatusView
-messages::StatusAnswer.thread: views::ThreadView
+messages::StatusAnswer.message: conversations::MessageView
+messages::StatusAnswer.recipients[]: conversations::RecipientStatusView
+messages::StatusAnswer.thread: conversations::ThreadView
 news::FollowAnswer.following
 news::NewsAnswer.more
 news::NewsAnswer.news[]: news::NewsView
 news::NewsAnswer.through (may be null)
 news::NewsView.by (may be null)
-news::NewsView.event: views::EventView
+news::NewsView.event: events::EventView
 news::NewsView.item: views::ItemNameView
 news::NewsView.other: views::ItemNameView (may be null)
 news::NewsView.read
@@ -2028,6 +2130,24 @@ radar::LiveClaimView.branches.<name>
 radar::LiveClaimView.holder
 radar::LiveClaimView.item
 radar::LiveClaimView.state
+ready::ExcludedItemView.item: views::ItemView
+ready::ExcludedItemView.link (may be null)
+ready::ExcludedItemView.reasons[]: ready::NotReadyView
+ready::NotReadyView(area_held).area
+ready::NotReadyView(area_held).holder
+ready::NotReadyView(area_held).item: views::ItemNameView
+ready::NotReadyView(blocked_by).items[]: views::ItemNameView
+ready::NotReadyView(claimed).holder
+ready::NotReadyView(held).holds[]
+ready::NotReadyView.reason = area_held
+ready::NotReadyView.reason = blocked_by
+ready::NotReadyView.reason = claimed
+ready::NotReadyView.reason = held
+ready::ReadyItemView.item: views::ItemView
+ready::ReadyItemView.link (may be null)
+ready::ReadyItemView.stale_holder (may be null)
+ready::ReadyView.excluded[]: ready::ExcludedItemView
+ready::ReadyView.ready[]: ready::ReadyItemView
 report::DayCounts.counts.<name>
 report::DayCounts.durations[]: report::HookDurations
 report::Feedback(conflict).area (may be null)
@@ -2101,7 +2221,7 @@ review::ReportAnswer.claim (may be absent)
 review::ReportAnswer.claims[]: review::SettledView (may be absent)
 review::ReportAnswer.item (may be absent)
 review::ReportAnswer.matched
-review::ReviewAnswer.claim: views::ClaimView
+review::ReviewAnswer.claim: claims::ClaimView
 review::ReviewAnswer.item: views::ItemNameView
 review::ReviewClaimView.branches.<name>
 review::ReviewClaimView.holder
@@ -2414,18 +2534,18 @@ status::HoldView.item
 status::StatusAnswer.escalations[]: status::EscalationView
 status::StatusAnswer.holds[]: status::HoldView
 status::StatusAnswer.integration_silent_since (may be null)
-status::StatusAnswer.live[]: views::HeldItemView
-status::StatusAnswer.overlaps[]: views::OverlapView
-status::StatusAnswer.ready: views::ReadyView
+status::StatusAnswer.live[]: claims::HeldItemView
+status::StatusAnswer.overlaps[]: claims::OverlapView
+status::StatusAnswer.ready: ready::ReadyView
 status::StatusAnswer.slots[]: slots::SlotView
-status::StatusAnswer.stale[]: views::HeldItemView
+status::StatusAnswer.stale[]: claims::HeldItemView
 status::StatusAnswer.wide[]: status::WideClaimView
 status::StatusAnswer.worktrees[]: worktrees::OwnPoolView
 status::WideAreaView.area
 status::WideAreaView.holder (may be null)
 status::WideAreaView.item (may be null)
 status::WideAreaView.state
-status::WideClaimView has the keys of views::HeldItemView
+status::WideClaimView has the keys of claims::HeldItemView
 status::WideClaimView.areas[]: status::WideAreaView
 texts::TextView.name
 texts::TextView.words
@@ -2436,35 +2556,39 @@ threads::Acked.thread
 threads::Escalated.by
 threads::Escalated.by_dibs
 threads::Escalated.subject: escalation::EscalationSubject
-threads::InboxAnswer.deliverable[]: views::DeliverableView (may be absent)
-threads::InboxAnswer.grant_asks[]: views::GrantAskView
+threads::InboxAnswer.deliverable[]: conversations::DeliverableView (may be absent)
+threads::InboxAnswer.grant_asks[]: grants::GrantAskView
 threads::InboxAnswer.offers[]: slots::PendingOfferView
-threads::InboxAnswer.threads[]: views::ThreadSummaryView
-threads::InboxAnswer.unacked[]: views::UnackedView (may be absent)
-threads::InboxAnswer.unread_conversations: views::UnreadConversationsView
+threads::InboxAnswer.threads[]: conversations::ThreadSummaryView
+threads::InboxAnswer.unacked[]: conversations::UnackedView (may be absent)
+threads::InboxAnswer.unread_conversations: conversations::UnreadConversationsView
 threads::MarkedAnswer.newly_read
 threads::MessagePosted.author (may be null)
 threads::MessagePosted.message
 threads::MessagePosted.thread
 threads::PostedAnswer.existing
-threads::PostedAnswer.message: views::MessageView
-threads::PostedAnswer.no_session_at_work[]: views::NoSessionAtWorkView
+threads::PostedAnswer.message: conversations::MessageView
+threads::PostedAnswer.no_session_at_work[]: conversations::NoSessionAtWorkView
 threads::StartedAnswer.existing
-threads::StartedAnswer.message: views::MessageView
-threads::StartedAnswer.no_session_at_work[]: views::NoSessionAtWorkView
-threads::StartedAnswer.thread: views::ThreadView
-threads::ThreadAnswer.messages[]: views::MessageView
-threads::ThreadAnswer.thread: views::ThreadView
+threads::StartedAnswer.message: conversations::MessageView
+threads::StartedAnswer.no_session_at_work[]: conversations::NoSessionAtWorkView
+threads::StartedAnswer.thread: conversations::ThreadView
+threads::ThreadAnswer.messages[]: conversations::MessageView
+threads::ThreadAnswer.thread: conversations::ThreadView
 threads::ThreadDeleted.by (may be null)
 threads::ThreadDeleted.thread
 threads::ThreadStarted.author (may be null)
 threads::ThreadStarted.item (may be null)
 threads::ThreadStarted.thread
-threads::ThreadsAnswer.threads[]: views::ThreadSummaryView
+threads::ThreadsAnswer.threads[]: conversations::ThreadSummaryView
 threads::YieldUnescalated.area
 threads::YieldUnescalated.from
 threads::YieldUnescalated.reason = no_arbiters
 threads::YieldUnescalated.to
+tokens::TokenView.created_at
+tokens::TokenView.member
+tokens::TokenView.prefix
+tokens::TokenView.revoked_at (may be null)
 tracker::ActionAnswer.action: tracker::ActionView
 tracker::ActionItemView.id
 tracker::ActionItemView.ref (may be null)
@@ -2538,65 +2662,41 @@ tree::RunTrees.opened: tree::OpenedTree
 tree::RunTrees.own (may be null)
 tree_files::TreeFiles.names[]
 tree_files::TreeFiles.whole
+verdicts::HolderView.holder
+verdicts::HolderView.item
+verdicts::HolderView.item_ref (may be null)
+verdicts::PathVerdictView has the keys of verdicts::VerdictView
+verdicts::PathVerdictView.path
+verdicts::PathVerdictView.repo
+verdicts::VerdictView(allowed)
+verdicts::VerdictView(allowed_with_note).note (may be null)
+verdicts::VerdictView(allowed_with_note).recipe (may be absent)
+verdicts::VerdictView(allowed_with_note).rule
+verdicts::VerdictView(allowed_with_note).touched_by[]: verdicts::HolderView
+verdicts::VerdictView(granted).area
+verdicts::VerdictView(granted).by (may be null)
+verdicts::VerdictView(held_by).area
+verdicts::VerdictView(held_by).claim (may be absent)
+verdicts::VerdictView(held_by).escalates_at (may be absent)
+verdicts::VerdictView(held_by).holder (may be null)
+verdicts::VerdictView(held_by).item
+verdicts::VerdictView(held_by).item_ref (may be null)
+verdicts::VerdictView(held_by).prs[] (may be absent)
+verdicts::VerdictView(held_by).reason
+verdicts::VerdictView(held_by).waiting: verdicts::HolderView (may be absent)
+verdicts::VerdictView(needs_claim)
+verdicts::VerdictView.verdict = allowed
+verdicts::VerdictView.verdict = allowed_with_note
+verdicts::VerdictView.verdict = granted
+verdicts::VerdictView.verdict = held_by
+verdicts::VerdictView.verdict = needs_claim
 version::VersionAnswer.latest_client (may be null)
 version::VersionAnswer.min_client (may be null)
 version::VersionAnswer.sending_keys
 version::VersionAnswer.server
-views::AckView.at
-views::AckView.member
-views::AckView.message
-views::AckView.thread
-views::ClaimView.areas[]
-views::ClaimView.branch_sources.<name> = pull_request | worktree | named | checkout
-views::ClaimView.branches.<name>
-views::ClaimView.claimed_at
-views::ClaimView.holder
-views::ClaimView.host
-views::ClaimView.item
-views::ClaimView.kind
-views::ClaimView.last_seen
-views::ClaimView.pending.<name>: views::PendingView
-views::ClaimView.renewed_at
-views::ClaimView.review: views::ReviewView (may be null)
-views::ClaimView.run (may be absent)
-views::ClaimView.session_id
-views::ClaimView.state
-views::ClaimView.wide: views::WideScopeView (may be null)
-views::DeliverableView.ack_grants
-views::DeliverableView.awaiting_ack
-views::DeliverableView.message: views::MessageView
-views::DeliverableView.thread: views::ThreadView
 views::DeliveryView.at
 views::DeliveryView.session_id
 views::DeliveryView.subject
-views::EventView has the keys of event::EventKind
-views::EventView.at
-views::EventView.id
-views::EventView.members.<name>
-views::EventView.message: views::MessageView (may be absent)
-views::ExcludedItemView.item: views::ItemView
-views::ExcludedItemView.link (may be null)
-views::ExcludedItemView.reasons[]: views::NotReadyView
-views::GrantAskView.area
-views::GrantAskView.asked_at
-views::GrantAskView.asker
-views::GrantAskView.holder_item: views::ItemNameView
-views::GrantAskView.item: views::ItemNameView
-views::GrantAskView.left_to_holder
-views::GrantAskView.message_id
-views::GrantAskView.thread_id
-views::GrantView.area
-views::GrantView.created_at
-views::GrantView.decided = holder | untouched | in_review | idle | waited
-views::GrantView.from
-views::GrantView.id
-views::GrantView.item
-views::GrantView.to
-views::HeldItemView.claim: views::ClaimView
-views::HeldItemView.item: views::ItemView
-views::HolderView.holder
-views::HolderView.item
-views::HolderView.item_ref (may be null)
 views::ItemNameView.id
 views::ItemNameView.link (may be null)
 views::ItemNameView.ref (may be null)
@@ -2619,112 +2719,12 @@ views::MemberView.display_name
 views::MemberView.external_login (may be null)
 views::MemberView.handle
 views::MemberView.role = admin | member | importer
-views::MessageView.ack_required
-views::MessageView.acks[]: views::RecipientAckView (may be absent)
-views::MessageView.author
-views::MessageView.body
-views::MessageView.created_at
-views::MessageView.id
-views::MessageView.importance = normal | high | urgent
-views::MessageView.label
-views::MessageView.system
-views::MessageView.thread
-views::NoSessionAtWorkView.holds_live_claim
-views::NoSessionAtWorkView.member
-views::NotReadyView(area_held).area
-views::NotReadyView(area_held).holder
-views::NotReadyView(area_held).item: views::ItemNameView
-views::NotReadyView(blocked_by).items[]: views::ItemNameView
-views::NotReadyView(claimed).holder
-views::NotReadyView(held).holds[]
-views::NotReadyView.reason = area_held
-views::NotReadyView.reason = blocked_by
-views::NotReadyView.reason = claimed
-views::NotReadyView.reason = held
-views::OverlapItemView has the keys of views::ItemNameView
-views::OverlapItemView.holder
-views::OverlapOrderView.because = in_review | priority | older
-views::OverlapOrderView.first
-views::OverlapOrderView.tied
-views::OverlapView.items[]: views::OverlapItemView
-views::OverlapView.kind = same_file | contract | main_moved
-views::OverlapView.order: views::OverlapOrderView (may be null)
-views::OverlapView.paths[]
-views::OverlapView.pr (may be null)
-views::PathVerdictView has the keys of views::VerdictView
-views::PathVerdictView.path
-views::PathVerdictView.repo
-views::PendingView.asked_at (may be null)
-views::PendingView.escalated_at (may be null)
-views::PendingView.from
-views::ReadyItemView.item: views::ItemView
-views::ReadyItemView.link (may be null)
-views::ReadyItemView.stale_holder (may be null)
-views::ReadyView.excluded[]: views::ExcludedItemView
-views::ReadyView.ready[]: views::ReadyItemView
-views::RecipientAckView.acked_at (may be null)
-views::RecipientAckView.member
-views::RecipientStatusView.acked_at (may be null)
-views::RecipientStatusView.member
-views::RecipientStatusView.read_at (may be null)
-views::ReviewView.more
-views::ReviewView.prs[]
-views::ReviewView.since
 views::SessionView.agent
 views::SessionView.host
 views::SessionView.label
 views::SessionView.last_seen
 views::SessionView.push
 views::SessionView.session_id
-views::ThreadSummaryView.awaiting_ack
-views::ThreadSummaryView.importance = normal | high | urgent
-views::ThreadSummaryView.last_message_at (may be null)
-views::ThreadSummaryView.last_unread_from (may be null)
-views::ThreadSummaryView.messages
-views::ThreadSummaryView.thread: views::ThreadView
-views::ThreadSummaryView.unread
-views::ThreadSummaryView.unread_from_dibs
-views::ThreadSummaryView.unread_from_people
-views::ThreadView.author
-views::ThreadView.created_at
-views::ThreadView.id
-views::ThreadView.item (may be null)
-views::ThreadView.subject
-views::ThreadView.system
-views::ThreadView.to[]
-views::ThreadView.to_project
-views::TokenView.created_at
-views::TokenView.member
-views::TokenView.prefix
-views::TokenView.revoked_at (may be null)
-views::UnackedView.message: views::MessageView
-views::UnackedView.thread: views::ThreadView
-views::UnreadConversationsView.from_dibs
-views::UnreadConversationsView.from_people
-views::VerdictView(allowed)
-views::VerdictView(allowed_with_note).note (may be null)
-views::VerdictView(allowed_with_note).recipe (may be absent)
-views::VerdictView(allowed_with_note).rule
-views::VerdictView(allowed_with_note).touched_by[]: views::HolderView
-views::VerdictView(granted).area
-views::VerdictView(granted).by (may be null)
-views::VerdictView(held_by).area
-views::VerdictView(held_by).claim (may be absent)
-views::VerdictView(held_by).escalates_at (may be absent)
-views::VerdictView(held_by).holder (may be null)
-views::VerdictView(held_by).item
-views::VerdictView(held_by).item_ref (may be null)
-views::VerdictView(held_by).prs[] (may be absent)
-views::VerdictView(held_by).reason
-views::VerdictView(held_by).waiting: views::HolderView (may be absent)
-views::VerdictView(needs_claim)
-views::VerdictView.verdict = allowed
-views::VerdictView.verdict = allowed_with_note
-views::VerdictView.verdict = granted
-views::VerdictView.verdict = held_by
-views::VerdictView.verdict = needs_claim
-views::WideScopeView.areas[]
-views::WideScopeView.reason
 word_pictures::RemovedAnswer.removed
 word_pictures::SentAnswer.picture: words::WordPicture
 words::SaidToRun.key

@@ -1,5 +1,4 @@
-//! The HTTP router: every route, the API's and the browser pages', the layers around them, and the
-//! state the handlers share.
+//! The HTTP router: every route, the API's and the browser pages', and the layers around them.
 //!
 //! Every answer carries `Cache-Control: no-store` unless its handler set its own, so a cache in
 //! front never keeps one. A request body is read up to [`BODY_LIMIT`]; a request is answered within
@@ -8,8 +7,9 @@
 //! they read as much as one file holds and have a longer time of their own ([`FileTrafficOptions`]).
 //! The log line of a request says how it was answered and how long that took. The method and the path are
 //! on its span, which the log does not print; no header is in either.
+//!
+//! [`FileTrafficOptions`]: crate::file_traffic::FileTrafficOptions
 
-use std::fmt;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -29,22 +29,17 @@ use tower_http::set_header::SetResponseHeaderLayer;
 use tower_http::trace::{DefaultOnResponse, TraceLayer};
 use tracing::Level;
 
-use yw_app::ports::{Clock, TokenGenerator};
-use yw_app::use_cases::{NewProjects, UseCases};
-use yw_domain::forge::ForgeRegistry;
-use yw_domain::ref_scheme::RefSchemeRegistry;
+use yw_app::use_cases::UseCases;
 use yw_search::SearchItems;
 
-use crate::adapters::{OsTokens, SystemClock};
-use crate::client_ip::ClientIpPolicy;
 use crate::deadline::Deadline;
 use crate::error::ApiError;
-use crate::file_traffic::{FileTraffic, FileTrafficOptions};
-use crate::rate_limit::{AuthLimiter, LimitPolicy};
 use crate::routes;
 use crate::stream::EventStreams;
 use crate::ui::{self, language};
-use crate::versions::{self, ClientVersions, VERSION_ROUTE};
+use crate::versions::{self, VERSION_ROUTE};
+
+pub use crate::state::{AppState, HttpOptions, REQUEST_TIMEOUT};
 
 /// The largest request body read, in bytes. A message of 16 KiB grows on the wire — JSON escapes a
 /// control character to six bytes, a form percent-encodes a non-ASCII byte to three — and still
@@ -55,107 +50,6 @@ pub const BODY_LIMIT: usize = 128 * 1024;
 /// each with a long title, its hints and its blockers.
 pub const IMPORT_BODY_LIMIT: usize = 2 * 1024 * 1024;
 
-/// How long a request may take when nothing else is configured.
-pub const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
-
-/// How the router treats the network around it, and the clock and secrets its pages use.
-#[derive(Clone)]
-pub struct HttpOptions {
-    /// How the client's address is told.
-    pub client_ip: ClientIpPolicy,
-    /// The limit on failed sign-ins.
-    pub limits: LimitPolicy,
-    /// The limit on links to sign in asked for by mail.
-    pub link_limits: LimitPolicy,
-    /// How long a request may take.
-    pub timeout: Duration,
-    /// How many files may be on their way at once, and for how long each.
-    pub files: FileTrafficOptions,
-    /// The time the pages show and count from.
-    pub clock: Arc<dyn Clock>,
-    /// Where the secrets of the sign-in form come from.
-    pub tokens: Arc<dyn TokenGenerator>,
-    /// The oldest client served and the client recommended.
-    pub versions: ClientVersions,
-    /// Who makes projects on this server.
-    pub new_projects: NewProjects,
-    /// Where the operator takes reports of problems with yw, when they take them themselves.
-    pub support_url: Option<String>,
-    /// The reference schemes the pages name tickets and trackers' pages by: the same registry the
-    /// use cases hold, so a page and an answer of the API read a reference alike.
-    pub ref_schemes: Arc<RefSchemeRegistry>,
-    /// The forges whose pages the pages link a repository's issues, branches, files and commits
-    /// to.
-    pub forges: Arc<ForgeRegistry>,
-}
-
-impl Default for HttpOptions {
-    fn default() -> Self {
-        Self {
-            client_ip: ClientIpPolicy::new(None),
-            limits: LimitPolicy::default(),
-            link_limits: LimitPolicy::for_links(),
-            timeout: REQUEST_TIMEOUT,
-            files: FileTrafficOptions::default(),
-            clock: Arc::new(SystemClock),
-            tokens: Arc::new(OsTokens),
-            versions: ClientVersions::default(),
-            new_projects: NewProjects::Operator,
-            support_url: None,
-            ref_schemes: Arc::new(RefSchemeRegistry::standard()),
-            forges: Arc::new(ForgeRegistry::standard()),
-        }
-    }
-}
-
-impl fmt::Debug for HttpOptions {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("HttpOptions")
-            .field("client_ip", &self.client_ip)
-            .field("limits", &self.limits)
-            .field("link_limits", &self.link_limits)
-            .field("timeout", &self.timeout)
-            .field("files", &self.files)
-            .field("versions", &self.versions)
-            .field("new_projects", &self.new_projects)
-            .field("support_url", &self.support_url)
-            .finish_non_exhaustive()
-    }
-}
-
-/// What every handler can reach.
-#[derive(Clone)]
-pub struct AppState {
-    /// The use cases.
-    pub(crate) app: Arc<UseCases>,
-    /// The search of a project's items.
-    pub(crate) search: Arc<SearchItems>,
-    /// The failed sign-ins per address.
-    pub(crate) limiter: Arc<AuthLimiter>,
-    /// The links to sign in asked for per address.
-    pub(crate) link_limiter: Arc<AuthLimiter>,
-    /// How the client's address is told.
-    pub(crate) client_ip: Arc<ClientIpPolicy>,
-    /// The event streams.
-    pub(crate) streams: EventStreams,
-    /// The time the pages show and count from.
-    pub(crate) clock: Arc<dyn Clock>,
-    /// Where the secrets of the sign-in form come from.
-    pub(crate) tokens: Arc<dyn TokenGenerator>,
-    /// The oldest client served and the client recommended.
-    pub(crate) versions: Arc<ClientVersions>,
-    /// Who makes projects on this server.
-    pub(crate) new_projects: NewProjects,
-    /// Where the operator takes reports of problems with yw, when they take them themselves.
-    pub(crate) support_url: Option<Arc<str>>,
-    /// The reference schemes the pages read references by.
-    pub(crate) ref_schemes: Arc<RefSchemeRegistry>,
-    /// The forges the pages link a repository's pages to.
-    pub(crate) forges: Arc<ForgeRegistry>,
-    /// The files on their way in and out.
-    pub(crate) files: Arc<FileTraffic>,
-}
-
 /// The router over these use cases and this search, its event streams woken and ended through
 /// `streams`.
 pub fn router(
@@ -164,23 +58,10 @@ pub fn router(
     streams: EventStreams,
     options: HttpOptions,
 ) -> Router {
-    let versions = Arc::new(options.versions);
-    let state = AppState {
-        app,
-        search,
-        limiter: Arc::new(AuthLimiter::new(options.limits)),
-        link_limiter: Arc::new(AuthLimiter::new(options.link_limits)),
-        client_ip: Arc::new(options.client_ip),
-        streams,
-        clock: options.clock,
-        tokens: options.tokens,
-        versions: versions.clone(),
-        new_projects: options.new_projects,
-        support_url: options.support_url.map(Arc::from),
-        ref_schemes: options.ref_schemes,
-        forges: options.forges,
-        files: Arc::new(FileTraffic::new(options.files)),
-    };
+    let timeout = options.timeout;
+    let files_timeout = options.files.timeout;
+    let state = AppState::new(app, search, streams, options);
+    let versions = state.versions.clone();
     let api = Router::new()
         .route("/health", get(routes::health))
         .route(VERSION_ROUTE, get(routes::version::version))
@@ -512,8 +393,8 @@ pub fn router(
                 .delete(routes::word_pictures::remove),
         )
         .merge(ui::files::routes(state.clone()));
-    within(options.timeout, api)
-        .merge(within(options.files.timeout, files))
+    within(timeout, api)
+        .merge(within(files_timeout, files))
         .fallback(no_route)
         .method_not_allowed_fallback(method_not_allowed)
         .with_state(state)
