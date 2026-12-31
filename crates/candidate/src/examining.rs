@@ -196,6 +196,13 @@ fn before_narrowing<T: Trials>(
             why: "a program that a command names is not on this machine, with the changes or without them"
                 .to_owned(),
         }),
+        Judged::Unclear if !has_started && !failure.is_started_in(&base) => {
+            Some(Verdict::NoAnswer {
+                why: "a program that a command names could not be started, and the base ended before it \
+                      showed whether this machine has the program"
+                    .to_owned(),
+            })
+        }
         Judged::Gone | Judged::Unclear => {
             attempts.tell_ahead();
             None

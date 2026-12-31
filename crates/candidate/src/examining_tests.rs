@@ -550,6 +550,44 @@ fn a_program_that_is_missing_is_the_machines_fault_unless_a_change_took_it_away(
 }
 
 #[test]
+fn a_program_that_is_missing_is_laid_to_no_change_where_the_base_ended_before_it_was_needed() {
+    let mut played = Played::new(|changes, _| {
+        if has(changes, &["2"]) {
+            all_but("tests", StepEnd::NotStarted)
+        } else {
+            install_fails()
+        }
+    });
+    let verdict = examined(&many(3), &mut played);
+    assert!(matches!(verdict, Verdict::NoAnswer { .. }), "{verdict:?}");
+    assert_eq!(sets(&played), ["1+2+3", "1+2+3", ""]);
+}
+
+#[test]
+fn a_program_that_the_base_starts_is_looked_for_where_the_trials_ended() {
+    // On the base the command passes, or fails after its program was started.
+    for base in [passes(), tests_fail()] {
+        let rule = |changes: &[&str], _| {
+            if has(changes, &["2", "3"]) {
+                all_but("tests", StepEnd::NotStarted)
+            } else {
+                base.clone()
+            }
+        };
+        let mut stopped = Played::new(rule);
+        examine(&many(4), &mut stopped, Vec::new(), 5).unwrap();
+        let mut whole = Played::new(rule);
+        let all = examine(&many(4), &mut whole, stopped.kept.clone(), 100).unwrap();
+        assert_eq!(names(&found(all.verdict).changes), ["2", "3"], "{base:?}");
+        let (known, made) = (sets(&stopped), sets(&whole));
+        assert!(
+            made.iter().all(|one| !known.contains(one)),
+            "{made:?} after {known:?}"
+        );
+    }
+}
+
+#[test]
 fn a_program_that_was_missing_is_looked_for_again_once_a_person_could_install_it() {
     let lacks_it = || all_but("tests", StepEnd::NotStarted);
     // The base lacked it too, or ended before that could show; it had no answer; it was not tried.

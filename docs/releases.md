@@ -243,10 +243,10 @@ yw candidate report <id>
 ```
 
 **Go on with a check** that was stopped, ran out of trials or time, or had a trial without an answer: give the same
-command with `--continue`. What was tried is not tried again, and `trials` and `timeout` count from the start. This
-holds only while the candidate is the same. Once `origin/main` or a branch moved, yw says that nothing is kept of this
-candidate and checks it from the start. For a long check, put the full commit in `base` and name the changes by their
-commits.
+command with `--continue`. What was tried is not tried again, but for trials without an answer or without a program that
+the machine may have by now. `trials` and `timeout` count from the start. This holds only while the candidate is the
+same. Once `origin/main` or a branch moved, yw says that nothing is kept of this candidate and checks it from the start.
+For a long check, put the full commit in `base` and name the changes by their commits.
 
 **Tell the work items** of the changes that break the candidate: `yw candidate tell <id>` writes one note on each. It
 needs a [list that names the `item`](#have-a-command-list-the-changes) of the changes. A note holds the commits, whether
