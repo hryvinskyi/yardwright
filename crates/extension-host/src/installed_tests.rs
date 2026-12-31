@@ -53,6 +53,14 @@ impl Machine {
     }
 }
 
+/// The digests of the manifest and of the program.
+fn made_of(pin: &Pin) -> (String, String) {
+    let MadeOf::Program { manifest, program } = pin.made_of.clone() else {
+        panic!("{pin:?}")
+    };
+    (manifest, program)
+}
+
 #[test]
 fn a_program_is_the_same_until_its_file_or_its_manifest_changes() {
     let machine = Machine::new();
@@ -67,15 +75,16 @@ fn a_program_is_the_same_until_its_file_or_its_manifest_changes() {
 
     machine.program("plugged/bin/licences", "exit 1");
     let other_program = pin();
-    assert_ne!(other_program.program, first.program);
-    assert_eq!(other_program.manifest, first.manifest);
+    let (one, other) = (made_of(&first), made_of(&other_program));
+    assert_ne!(other.1, one.1);
+    assert_eq!(other.0, one.0);
 
     machine.manifest("plugged/extension.toml", "./bin/licences", "check", 1);
     assert!(machine.find("plugged/extension.toml").is_err());
     let text = fs::read_to_string(machine.at("plugged/extension.toml")).unwrap();
     let text = text.replace("./bin", "bin") + "arguments = [\"--strict\"]\n";
     fs::write(machine.at("plugged/extension.toml"), text).unwrap();
-    assert_ne!(pin().manifest, first.manifest);
+    assert_ne!(made_of(&pin()).0, one.0);
 }
 
 #[test]

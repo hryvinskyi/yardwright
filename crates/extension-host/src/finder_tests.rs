@@ -1,0 +1,209 @@
+use std::borrow::Cow;
+use std::collections::BTreeMap;
+use std::fs::{self, File};
+use std::os::unix::fs::{PermissionsExt as _, symlink};
+use std::path::PathBuf;
+use std::sync::atomic::AtomicBool;
+use std::time::Duration;
+
+use tempfile::TempDir;
+use yw_extension::{CheckAnswer, CheckRequest, Protocol, Settings, Verdict};
+
+use super::*;
+use crate::call::{Call, Called};
+use crate::hosted::{Hosted, HostedModule, NotTheModule};
+use crate::outside::FileRefused;
+
+const MODULE: &str = "contract = 1\nid = \"example.licences\"\nversion = \"1.4.0\"\nprotocols = [1]\n\
+                      module = \"licences.wasm\"\narguments = [\"--strict\"]\n\
+                      operations = [\"check\"]\nvariables = [\"REGION\"]\nlimits = { memory_mib = 64 }\n";
+
+fn id(text: &str) -> ExtensionId {
+    text.to_owned().try_into().unwrap()
+}
+
+fn version(text: &str) -> ExtensionVersion {
+    text.to_owned().try_into().unwrap()
+}
+
+/// A host that keeps what it is told and lets all work pass, the folder `work`, and a module in `plugged`.
+struct Hosting {
+    root: TempDir,
+    finder: Finder,
+}
+
+impl Hosting {
+    fn new() -> Self {
+        let root = TempDir::new().unwrap();
+        for folder in ["work", "plugged", "records", "files"] {
+            fs::create_dir_all(root.path().join(folder)).unwrap();
+        }
+        let program = root.path().join("host");
+        let records = root.path().join("records");
+        let script = format!(
+            "#!/bin/sh\ncd '{}'\necho \"$1\" > command\nprintf %s \"$2\" > word\n\
+             echo '{{\"jsonrpc\":\"2.0\",\"id\":\"1\",\"result\":{{\"outcome\":\"passed\",\"covered\":\"all\"}}}}'\n",
+            records.display()
+        );
+        fs::write(&program, script).unwrap();
+        fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+        fs::write(root.path().join("plugged/extension.toml"), MODULE).unwrap();
+        fs::write(root.path().join("plugged/licences.wasm"), "a module").unwrap();
+        let finder = Finder {
+            host: Some(Host {
+                program,
+                name: "host",
+                command: "run-it",
+            }),
+            own: "host.",
+            built_in: vec![BuiltIn {
+                id: id("host.headers"),
+                version: version("2"),
+                settings: SettingsSchema::default(),
+            }],
+        };
+        Self { root, finder }
+    }
+
+    fn at(&self, path: &str) -> PathBuf {
+        self.root.path().join(path)
+    }
+
+    fn barred(&self) -> Barred {
+        Barred::of([self.at("work")]).unwrap()
+    }
+
+    fn find(&self, manifest: &str) -> Result<Installed, NotInstalled> {
+        let manifest = self.at(manifest);
+        self.finder
+            .find(&manifest, &[Operation::Check], &self.barred())
+    }
+
+    /// What the host was told by a call of this one that had 30 seconds.
+    fn told(&self, installed: &Installed) -> Hosted {
+        let [request, answer, errors] =
+            ["request", "answer", "errors"].map(|name| self.at("records").join(name));
+        for file in [&request, &answer, &errors] {
+            File::create(file).unwrap();
+        }
+        let asked = CheckRequest {
+            protocol: Protocol::SPOKEN[0],
+            check: "licences".into(),
+            tree: self.at("work").to_str().unwrap().to_owned().into(),
+            commit: "0c3b287".into(),
+            files: self.at("files/names").to_str().unwrap().to_owned().into(),
+            settings: Cow::Owned(Settings::new()),
+            seconds_left: 30,
+            context: Cow::Owned(BTreeMap::new()),
+        };
+        let call = Call {
+            environment: &[],
+            barred: &self.barred(),
+            request: &request,
+            answer: &answer,
+            errors: &errors,
+            time: Duration::from_secs(30),
+            grace: Duration::from_millis(200),
+            stop: &AtomicBool::new(false),
+        };
+        let called = installed.ask("1", &asked, call);
+        assert!(
+            matches!(
+                &called,
+                Called::Answered(CheckAnswer {
+                    verdict: Verdict::Passed { .. }
+                })
+            ),
+            "{called:?}"
+        );
+        let command = fs::read_to_string(self.at("records/command")).unwrap();
+        assert_eq!(command, "run-it\n");
+        Hosted::parse(&fs::read_to_string(self.at("records/word")).unwrap()).unwrap()
+    }
+}
+
+#[test]
+fn a_module_is_run_by_the_host_which_is_told_all_that_the_module_may_have() {
+    let hosting = Hosting::new();
+    let installed = hosting.find("plugged/extension.toml").unwrap();
+    let Hosted::Module(module) = hosting.told(&installed) else {
+        panic!("it is a module")
+    };
+    let file = hosting.at("plugged/licences.wasm");
+    let expected = HostedModule {
+        file: file.canonicalize().unwrap(),
+        sha256: module.sha256.clone(),
+        arguments: vec!["--strict".to_owned()],
+        reads: vec![hosting.at("work"), hosting.at("files")],
+        variables: vec!["REGION".to_owned()],
+        memory_mib: 64,
+        seconds: 35,
+    };
+    assert_eq!(module, expected);
+
+    assert_eq!(module.read().unwrap(), b"a module");
+    fs::write(&file, "another").unwrap();
+    let changed = module.read();
+    assert!(matches!(changed, Err(NotTheModule::Changed)), "{changed:?}");
+    assert_ne!(
+        hosting.find("plugged/extension.toml").unwrap().pin(),
+        installed.pin()
+    );
+}
+
+#[test]
+fn a_check_of_the_host_needs_no_manifest_and_no_manifest_can_take_its_place() {
+    let hosting = Hosting::new();
+    let headers = id("host.headers");
+    let told = hosting.told(&hosting.finder.built_in(&headers).unwrap());
+    let expected = Hosted::BuiltIn {
+        id: headers,
+        version: version("2"),
+        seconds: 35,
+    };
+    assert_eq!(told, expected);
+
+    let refused = hosting.finder.built_in(&id("host.nothing"));
+    let refused = refused.unwrap_err().to_string();
+    assert!(refused.ends_with("there are: host.headers"), "{refused}");
+    for (named, is_refused) in [("host.other", true), ("hosts.other", false)] {
+        let manifest = MODULE.replace("example.licences", named);
+        fs::write(hosting.at("plugged/named.toml"), manifest).unwrap();
+        let found = hosting.find("plugged/named.toml");
+        let own = matches!(found, Err(NotInstalled::OwnId("host.")));
+        assert_eq!(own, is_refused, "{named}: {found:?}");
+    }
+}
+
+#[test]
+fn a_module_that_cannot_be_run_is_told_before_it_is() {
+    let hosting = Hosting::new();
+    let refused = |file: &str| {
+        let manifest = MODULE.replace("licences.wasm", file);
+        fs::write(hosting.at("plugged/other.toml"), manifest).unwrap();
+        hosting.find("plugged/other.toml").unwrap_err()
+    };
+    let gone = refused("gone.wasm");
+    assert!(
+        matches!(gone, NotInstalled::Module(FileRefused::NotThere(_))),
+        "{gone}"
+    );
+    fs::write(hosting.at("work/licences.wasm"), "a module").unwrap();
+    symlink(hosting.at("work"), hosting.at("plugged/there")).unwrap();
+    let among = refused("there/licences.wasm");
+    assert!(
+        matches!(among, NotInstalled::Module(FileRefused::WithTheWork { .. })),
+        "{among}"
+    );
+    symlink(
+        hosting.at("plugged/licences.wasm"),
+        hosting.at("plugged/a.wasm"),
+    )
+    .unwrap();
+    let linked = refused("a.wasm");
+    assert!(matches!(linked, NotInstalled::ModuleLinked), "{linked}");
+
+    let manifest = hosting.at("plugged/extension.toml");
+    let nowhere = Installed::find(&manifest, &[Operation::Check], &hosting.barred());
+    assert!(matches!(nowhere, Err(NotInstalled::NoHost)), "{nowhere:?}");
+}

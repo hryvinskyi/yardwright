@@ -28,6 +28,8 @@
     )
 )]
 
+#[cfg(unix)]
+mod built_in;
 mod cli;
 mod commands;
 mod context;
@@ -152,6 +154,12 @@ fn main() -> ExitCode {
             old_names.add_renamed(started_as, terminal);
             old_names.to_person(printer);
             return finish(commands::secret::run(command, &env, printer), printer);
+        }
+        #[cfg(unix)]
+        Invocation::ExtensionHost(args) => {
+            old_names.to_log();
+            let ended = commands::extension_host::host(&args.call, &env);
+            return ended.unwrap_or_else(|failure| finish(Err(failure), printer));
         }
         Invocation::Service(command) => command,
     };

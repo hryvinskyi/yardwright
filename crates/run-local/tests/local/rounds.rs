@@ -30,6 +30,7 @@ use yw_run_local::{
     WordPictureFiles, Words,
 };
 
+use crate::extensions::finder;
 use crate::publish::{GH, fixture_forge};
 use crate::trees::{Bench, branch, git, key};
 
@@ -445,7 +446,8 @@ impl Factory {
         let agents = Agents::new(Environment::new(&own, variables), grace, Arc::clone(&stop));
         let checker = Checker::new(Environment::new(&own, variables), grace, Arc::clone(&stop))
             .trying_again_after(vec![Duration::from_millis(10); 2]);
-        let extensions = Extensions::find(&self.settings, &self.bench.trees, &[], &own).unwrap();
+        let extensions =
+            Extensions::find(&self.settings, &self.bench.trees, &finder("1"), &[], &own).unwrap();
         let base = self.bench.trees.forge_branch(&self.settings.base).unwrap();
         let forge = fixture_forge(&self.gh, &self.bench.checkout, base);
         let publisher = Publisher::new(&self.bench.trees, &forge);

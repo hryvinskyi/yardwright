@@ -82,9 +82,15 @@ path = "../host-codex/cli-tests/main.rs"
 [target."cfg(unix)".dependencies]
 nix = { version = "0.31.3", default-features = false, features = ["signal", "user"] }
 signal-hook = { version = "0.4.6", default-features = false }
+yw-check-headers = { path = "../check-headers" }
+yw-extension = { path = "../extension" }
+yw-extension-host = { path = "../extension-host" }
+yw-extension-kit = { path = "../extension-kit" }
+yw-extension-module = { path = "../extension-module" }
 
 [target."cfg(unix)".dev-dependencies]
 nix = { version = "0.31.3", default-features = false, features = ["term"] }
+wat = "1.264.0"
 
 # The host process the tests of `yw secret` talk to: the real one, with a made-up vault and person.
 [target.'cfg(target_os = "macos")'.dev-dependencies]

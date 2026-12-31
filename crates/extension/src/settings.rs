@@ -99,6 +99,13 @@ pub enum SettingsRefused {
     },
 }
 
+impl<N: Into<String>> FromIterator<(N, SettingRule)> for SettingsSchema {
+    fn from_iter<I: IntoIterator<Item = (N, SettingRule)>>(rules: I) -> Self {
+        let rules = rules.into_iter().map(|(name, rule)| (name.into(), rule));
+        Self(rules.collect())
+    }
+}
+
 impl SettingsSchema {
     /// Whether these `settings` are what the program takes.
     ///

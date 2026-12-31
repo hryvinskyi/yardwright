@@ -119,7 +119,7 @@ impl ReleaseProgram {
     ) -> Result<Self, ReleaseProgramRefused> {
         let (installed, _) = found(&publication.manifest, trees)?;
         let settings = &publication.settings;
-        installed.manifest().settings().accept(settings)?;
+        installed.settings().accept(settings)?;
         let variables = variables_of(&installed, &publication.variables, terminal)?;
         let pin = installed.pin();
         let way = way(&pin, settings, &variables)?;

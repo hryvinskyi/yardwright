@@ -23,7 +23,7 @@ pub(crate) fn variables_of(
     given: &[VariableName],
     terminal: &dyn Fn(&str) -> Option<OsString>,
 ) -> Result<Vec<String>, VariableRefused> {
-    let asked = program.manifest().variables();
+    let asked = program.variables();
     let mut names = given.iter().map(VariableName::as_str);
     if let Some(beside) = names.find(|name| !asked.contains(*name)) {
         return Err(VariableRefused::Unasked(beside.to_owned()));

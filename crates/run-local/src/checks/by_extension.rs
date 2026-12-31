@@ -173,7 +173,6 @@ impl ByExtension<'_> {
         output: String,
         number: OutputNumber,
     ) -> Said {
-        let manifest = ready.installed.manifest();
         Said::Judged(Check {
             name: self.check.name.clone(),
             expect: Expect::Pass,
@@ -181,8 +180,8 @@ impl ByExtension<'_> {
             output,
             whole: Some(number),
             by: Some(JudgedBy {
-                extension: manifest.id().to_string(),
-                version: manifest.version().to_string(),
+                extension: ready.installed.id().to_string(),
+                version: ready.installed.version().to_string(),
                 protocol: ready.installed.protocol().number(),
                 covered,
             }),

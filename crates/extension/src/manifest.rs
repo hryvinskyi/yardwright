@@ -1,4 +1,4 @@
-//! What a program that is plugged in says of itself.
+//! What a program or a module that is plugged in says of itself.
 
 use std::collections::BTreeSet;
 use std::fmt;
@@ -37,6 +37,9 @@ pub enum ManifestError {
     /// It is not the table it should be. The text says in which line, when it is one of them.
     #[error("{0}")]
     Form(String),
+    /// Some of its keys do not go together.
+    #[error("{0}")]
+    Together(&'static str),
     /// One of its values is not what it has to be.
     #[error("'{key}' has to be {wanted}")]
     Value {
@@ -53,7 +56,16 @@ const CONTRACT: i64 = 1;
 const ID: &str = "words of lowercase letters, digits and hyphens with dots between them, two words at \
                   least and 100 characters at most, like example.licences";
 const VERSION: &str = "1 to 50 letters, digits, '.', '-' and '+'";
-const PROGRAM: &str = "a file in the folder of the manifest or below it, by its path from there";
+const FILE: &str = "a file in the folder of the manifest or below it, by its path from there";
+const MEMORY: &str = "a whole number from 1 to 1024";
+const ONE_FILE: &str = "it has to name what is run by one of the keys 'program' and 'module'";
+const ONLY_A_MODULE: &str = "'limits' goes with 'module' only: a program uses as much of the machine as it wants, \
+                             and nothing here holds it back";
+const ONLY_CHECKS: &str = "a module can do a 'check' and nothing else, since it reaches nothing outside; have a \
+                           program publish";
+
+/// The memory of a module that says nothing of it, in MiB.
+const USUAL_MEMORY: u32 = 256;
 
 /// The file without the number of its rules.
 #[derive(Deserialize)]
@@ -62,23 +74,46 @@ struct Described {
     id: ExtensionId,
     version: ExtensionVersion,
     protocols: BTreeSet<u32>,
-    program: String,
+    program: Option<String>,
+    module: Option<String>,
     #[serde(default)]
     arguments: Vec<String>,
     operations: BTreeSet<String>,
     #[serde(default)]
     variables: BTreeSet<String>,
+    limits: Option<Limits>,
     #[serde(default)]
     settings: SettingsSchema,
 }
 
-/// What a program says of itself.
+/// What a module is held to.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Limits {
+    memory_mib: Option<u32>,
+}
+
+/// What is run for a call. The file lies in the folder of the manifest or below it, and is named from there.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Runs {
+    /// A program, which the system starts.
+    Program(String),
+    /// A WebAssembly module for WASI preview 1.
+    Module {
+        /// Its file.
+        file: String,
+        /// The memory it may have, in MiB.
+        memory_mib: u32,
+    },
+}
+
+/// What a program or a module says of itself.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Manifest {
     id: ExtensionId,
     version: ExtensionVersion,
     protocols: BTreeSet<u32>,
-    program: String,
+    runs: Runs,
     arguments: Vec<String>,
     operations: BTreeSet<String>,
     variables: BTreeSet<String>,
@@ -119,7 +154,27 @@ impl Manifest {
             "operations",
             "one operation at least",
         )?;
-        holds(lies_below(&table.program), "program", PROGRAM)?;
+        let runs = match (table.program, table.module, table.limits) {
+            (Some(program), None, None) => {
+                holds(lies_below(&program), "program", FILE)?;
+                Runs::Program(program)
+            }
+            (None, Some(file), limits) => {
+                holds(lies_below(&file), "module", FILE)?;
+                let memory_mib = limits.and_then(|limits| limits.memory_mib);
+                let memory_mib = memory_mib.unwrap_or(USUAL_MEMORY);
+                holds((1..=1024).contains(&memory_mib), "memory_mib", MEMORY)?;
+                let mut outside = [Operation::Publish, Operation::Published].iter();
+                if outside.any(|operation| table.operations.contains(operation.name())) {
+                    return Err(ManifestError::Together(ONLY_CHECKS));
+                }
+                Runs::Module { file, memory_mib }
+            }
+            (Some(_), None, Some(_)) => return Err(ManifestError::Together(ONLY_A_MODULE)),
+            (Some(_), Some(_), _) | (None, None, _) => {
+                return Err(ManifestError::Together(ONE_FILE));
+            }
+        };
         holds(
             table.variables.iter().all(|name| is_variable(name)),
             "variables",
@@ -129,7 +184,7 @@ impl Manifest {
             id: table.id,
             version: table.version,
             protocols: table.protocols,
-            program: table.program,
+            runs,
             arguments: table.arguments,
             operations: table.operations,
             variables: table.variables,
@@ -137,7 +192,7 @@ impl Manifest {
         })
     }
 
-    /// What tells the program from others.
+    /// What tells it from others.
     pub const fn id(&self) -> &ExtensionId {
         &self.id
     }
@@ -157,12 +212,12 @@ impl Manifest {
         Protocol::shared_with(&self.protocols)
     }
 
-    /// The file to start, from the folder of the manifest and in it or below it.
-    pub fn program(&self) -> &str {
-        &self.program
+    /// What is run for a call.
+    pub const fn runs(&self) -> &Runs {
+        &self.runs
     }
 
-    /// What the program is started with.
+    /// What it is started with.
     pub fn arguments(&self) -> &[String] {
         &self.arguments
     }

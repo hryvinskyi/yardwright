@@ -127,7 +127,7 @@ impl<'a> ReleaseCalls<'a> {
         let environment = Environment::new(self.terminal, self.program.variables());
         let means = Means {
             records: &self.records,
-            name: installed.manifest().id().as_str(),
+            name: installed.id().as_str(),
             files: kind.files,
             environment: &environment.of_source(),
             barred: &barred,

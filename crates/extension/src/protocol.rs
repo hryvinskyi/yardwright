@@ -2,6 +2,7 @@
 
 use std::collections::BTreeSet;
 use std::fmt;
+use std::path::Path;
 
 use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize};
@@ -121,6 +122,12 @@ pub trait Asking: Serialize {
             params: self,
         };
         serde_json::to_string(&request).map(|line| line + "\n")
+    }
+
+    /// The folders with everything that the request tells of. Whoever is held to what it is given to read
+    /// is given these.
+    fn reads(&self) -> Vec<&Path> {
+        Vec::new()
     }
 
     /// The answer to the request with this `id` in what a program `printed`.

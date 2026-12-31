@@ -15,7 +15,19 @@
 use std::io::{BufRead as _, BufReader, Read as _};
 
 use serde::Deserialize;
-use yw_extension_kit::{Finding, Unjudged, Verdict, Work, WorkFile};
+use yw_extension_kit::{Finding, SettingKind, SettingRule, Unjudged, Verdict, Work, WorkFile};
+
+/// Its version. When it judges the same work otherwise than before, it is another one.
+pub const VERSION: &str = "1.0.0";
+
+/// A list of texts that has to be there.
+const TEXTS: SettingRule = SettingRule {
+    r#type: SettingKind::Texts,
+    required: true,
+};
+
+/// The settings that it takes.
+pub const SETTINGS: [(&str, SettingRule); 2] = [("allow", TEXTS), ("endings", TEXTS)];
 
 /// What a line says before the licence.
 const MARK: &str = "SPDX-License-Identifier:";

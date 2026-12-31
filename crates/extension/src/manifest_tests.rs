@@ -27,7 +27,7 @@ fn a_manifest_says_what_the_program_is_and_how_it_is_started() {
     let manifest = Manifest::parse(LICENCES).unwrap();
     assert_eq!(manifest.id().as_str(), "example.licences");
     assert_eq!(manifest.version().as_str(), "1.4.0");
-    assert_eq!(manifest.program(), "bin/licences");
+    assert_eq!(manifest.runs(), &Runs::Program("bin/licences".to_owned()));
     assert_eq!(manifest.arguments(), ["--serve"]);
     assert!(manifest.variables().iter().eq(["LICENCES_TOKEN"]));
     assert!(manifest.does(Operation::Check));
@@ -36,6 +36,50 @@ fn a_manifest_says_what_the_program_is_and_how_it_is_started() {
     let other = with(r#"["check", "report"]"#, r#"["report"]"#).unwrap();
     assert!(!other.does(Operation::Check));
     assert_eq!(with("[1, 7]", "[7]").unwrap().protocol(), None);
+}
+
+#[test]
+fn a_manifest_names_a_module_with_the_memory_that_it_may_have() {
+    let program = "program = \"bin/licences\"\n";
+    let runs = |new: &str| with(program, new).map(|manifest| manifest.runs().clone());
+    let module = |memory_mib| {
+        let file = "licences.wasm".to_owned();
+        Ok(Runs::Module { file, memory_mib })
+    };
+    let named = "module = \"licences.wasm\"\n";
+    assert_eq!(runs(named), module(256));
+    let limited = |limit: &str| format!("{named}limits = {{ {limit} }}\n");
+    assert_eq!(runs(&limited("")), module(256));
+    assert_eq!(runs(&limited("memory_mib = 1")), module(1));
+    assert_eq!(runs(&limited("memory_mib = 1024")), module(1024));
+
+    for (new, why) in [
+        (String::new(), "one of the keys 'program' and 'module'"),
+        (
+            format!("{program}{named}"),
+            "one of the keys 'program' and 'module'",
+        ),
+        (
+            format!("{program}limits = {{}}\n"),
+            "'limits' goes with 'module' only",
+        ),
+        (limited("memory_mib = 0"), "'memory_mib' has to be"),
+        (limited("memory_mib = 1025"), "'memory_mib' has to be"),
+        (limited("network = true"), "line 6: unknown field `network`"),
+        (
+            "module = \"../licences.wasm\"\n".to_owned(),
+            "'module' has to be",
+        ),
+    ] {
+        let refused = runs(&new).unwrap_err().to_string();
+        assert!(refused.contains(why), "{new}: {refused}");
+    }
+    let module = LICENCES.replace(program, named);
+    for operation in ["publish", "published"] {
+        let publishes = module.replace("report", operation);
+        let refused = Manifest::parse(&publishes).unwrap_err().to_string();
+        assert!(refused.contains("a module can do a 'check'"), "{refused}");
+    }
 }
 
 #[test]

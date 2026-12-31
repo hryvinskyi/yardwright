@@ -52,4 +52,4 @@ mod work;
 
 pub use serve::serve;
 pub use work::{Unjudged, Work, WorkFile};
-pub use yw_extension::{CheckRequest, Finding, Verdict};
+pub use yw_extension::{CheckRequest, Finding, SettingKind, SettingRule, Verdict};

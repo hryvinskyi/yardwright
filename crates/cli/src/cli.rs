@@ -87,6 +87,10 @@ pub enum Invocation {
     /// values and approves the runs, in windows of the host process of yw secret.
     #[command(subcommand)]
     Secret(SecretCommand),
+    /// Make one call of an extension. yw starts this itself.
+    #[cfg(unix)]
+    #[command(hide = true)]
+    ExtensionHost(ExtensionHostArgs),
     /// The commands that talk to the server.
     #[command(flatten)]
     Service(Command),
@@ -110,6 +114,14 @@ pub struct DoctorArgs {
     /// Go ahead without asking.
     #[arg(long, requires = "reset_state")]
     pub yes: bool,
+}
+
+/// `yw extension-host`.
+#[cfg(unix)]
+#[derive(Debug, Args)]
+pub struct ExtensionHostArgs {
+    /// The call, as yw writes it.
+    pub call: String,
 }
 
 /// `yw hook`.

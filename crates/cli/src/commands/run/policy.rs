@@ -3,6 +3,7 @@
 use std::path::Path;
 
 use yw_client::git_dirs::GitDirs;
+use yw_extension_host::MadeOf;
 use yw_run::{Pipeline, RunKey, State, Step};
 use yw_run_local::{
     AgentEnvironments, ExtensionPin, ExtensionRefused, Extensions, Programs, RunFile, RunSettings,
@@ -277,7 +278,7 @@ pub(super) fn changed_policy(record: &Record) -> Failure {
     )
 }
 
-/// The same where the extension of this `pin`, which the run began with, is another program now, or cannot be
+/// The same where the extension of this `pin`, which the run began with, is another one now, or cannot be
 /// used any more for the reason `why`.
 pub(super) fn extension_changed(
     record: &Record,
@@ -287,10 +288,13 @@ pub(super) fn extension_changed(
     let ExtensionPin { id, version, .. } = pin;
     let key = record.progress.run.key();
     let instead = without_what_it_began_with(record);
-    let because = |why: &str| {
-        format!(
+    let because = |why: &str| match pin.made_of {
+        MadeOf::Program { .. } | MadeOf::Module { .. } => format!(
             "The extension '{id}' is not the one any more that run {key} works with{why}. Put its version {version} back as it was to continue{instead}"
-        )
+        ),
+        MadeOf::BuiltIn => format!(
+            "yw was updated since run {key} began, and its check '{id}' is not the version {version} any more that the run works with{why}. Go back to the yw that it began with to continue{instead}"
+        ),
     };
     let refused = |why: &str| Failure::refused("run_policy_changed", because(why));
     match why {

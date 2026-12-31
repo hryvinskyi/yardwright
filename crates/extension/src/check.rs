@@ -2,6 +2,7 @@
 
 use std::borrow::Cow;
 use std::collections::BTreeMap;
+use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
@@ -35,6 +36,14 @@ pub struct CheckRequest<'a> {
 impl Asking for CheckRequest<'_> {
     const OPERATION: Operation = Operation::Check;
     type Answer = CheckAnswer;
+
+    fn reads(&self) -> Vec<&Path> {
+        let files = Path::new(self.files.as_ref());
+        [Some(Path::new(self.tree.as_ref())), files.parent()]
+            .into_iter()
+            .flatten()
+            .collect()
+    }
 
     fn read(id: &str, printed: &[u8]) -> Result<CheckAnswer, AnswerError> {
         answer::<Said>(id, Self::OPERATION, printed)?.judged()

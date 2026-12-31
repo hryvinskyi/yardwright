@@ -344,9 +344,13 @@ impl Lab {
 
     /// The lab with the named server fixture.
     pub fn on(server: TestServer, programs: &[Program<'_>], checked: bool) -> Self {
+        Self::at(tempfile::tempdir().unwrap(), server, programs, checked)
+    }
+
+    /// The same, in the folder `root`.
+    pub fn at(root: TempDir, server: TestServer, programs: &[Program<'_>], checked: bool) -> Self {
         let alice = server.project("acme", "alice").unwrap();
         server.settings(&alice, two_repositories()).unwrap();
-        let root = tempfile::tempdir().unwrap();
         let api = root.path().join("api");
         let bin = root.path().join("bin");
         fs::create_dir_all(&bin).unwrap();

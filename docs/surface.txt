@@ -188,8 +188,11 @@ title (required)
 arguments[]
 contract = 1 (required)
 id (required)
+limits
+limits.memory_mib
+module
 operations[] (required)
-program (required)
+program
 protocols[] (required)
 settings
 settings.<name>.required

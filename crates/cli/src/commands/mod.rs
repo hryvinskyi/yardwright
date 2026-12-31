@@ -11,6 +11,8 @@ pub mod code;
 pub mod compare;
 mod consent;
 pub mod doctor;
+#[cfg(unix)]
+pub mod extension_host;
 pub mod feedback;
 pub mod files;
 pub mod graph;

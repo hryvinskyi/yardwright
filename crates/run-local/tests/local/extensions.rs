@@ -1,10 +1,12 @@
-//! Whether the programs that are plugged in can judge the work of a checkout.
+//! Whether the extensions of a project can judge the work of a checkout.
 
 use std::ffi::OsString;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use yw_run_local::{Extensions, RunFile, RunSettings};
+use yw_extension::{SettingKind, SettingRule};
+use yw_extension_host::{BuiltIn, Finder, Host};
+use yw_run_local::{ExtensionPin, Extensions, RunFile, RunSettings};
 
 use crate::programs::write_program;
 use crate::trees::{Bench, branch, git, key};
@@ -12,6 +14,28 @@ use crate::trees::{Bench, branch, git, key};
 /// What a manifest holds beside the operations, the variables and the settings.
 const LICENCES: &str = "contract = 1\nid = \"example.licences\"\nversion = \"1.4.0\"\nprotocols = [1]\n\
      program = \"judge\"\n";
+
+/// What finds extensions where a host has the check `host.headers` of this `version`, which needs the
+/// setting `allow`.
+pub(crate) fn finder(version: &str) -> Finder {
+    let allow = SettingRule {
+        r#type: SettingKind::Texts,
+        required: true,
+    };
+    Finder {
+        host: Some(Host {
+            program: "/opt/host/host".into(),
+            name: "host",
+            command: "run-it",
+        }),
+        own: "host.",
+        built_in: vec![BuiltIn {
+            id: "host.headers".to_owned().try_into().unwrap(),
+            version: version.to_owned().try_into().unwrap(),
+            settings: [("allow", allow)].into_iter().collect(),
+        }],
+    }
+}
 
 /// Plugs in a program that does what the `script` says, in the `folder`, and answers its manifest, which
 /// says `more` of it.
@@ -80,12 +104,22 @@ fn a_program_that_cannot_judge_the_work_is_refused_and_the_refusal_says_what_is_
         (by(&[&usual], given), Some("t-1"), "does not ask for"),
         (by(&[&asking], given), None, "has none or an empty one"),
         (by(&[&asking], given), empty, "has none or an empty one"),
+        (
+            licences("host.nothing", "", &[], ""),
+            None,
+            "no such check is built in; there are: host.headers",
+        ),
+        (
+            licences("host.headers", "", &[], ""),
+            None,
+            "does not take the settings of the check 'licences'",
+        ),
     ] {
         let terminal = |name: &str| {
             let token = token.filter(|_| name == "LICENCES_TOKEN");
             token.map(OsString::from)
         };
-        let refused = Extensions::find(&settings, &bench.trees, &[], &terminal).unwrap_err();
+        let refused = Extensions::find(&settings, &bench.trees, &finder("1"), &[], &terminal).unwrap_err();
         assert!(refused.to_string().contains(why), "{refused}");
         let leaves = refused.diagnostic();
         let place = bench.dir.path().display().to_string();
@@ -112,7 +146,7 @@ fn a_program_among_the_work_does_not_judge_it() {
     for folder in [&*bench.checkout, runs, &*elsewhere] {
         let manifest = plugged_in(&folder.join("tools"), "", "");
         let settings = licences("example.licences", "", &[&manifest], "");
-        let refused = Extensions::find(&settings, &bench.trees, &[], &|_| None).unwrap_err();
+        let refused = Extensions::find(&settings, &bench.trees, &finder("1"), &[], &|_| None).unwrap_err();
         let refused = refused.to_string();
         let place = manifest.display().to_string();
         assert!(refused.contains(&place), "{refused}");
@@ -126,6 +160,23 @@ fn no_manifest_is_looked_at_while_no_check_names_a_program() {
         "[[run.extensions]]\nmanifest = \"/opt/none/extension.toml\"\n\
          [[run.checks]]\nname = \"tests\"\ncommand = \"true\"\n",
     );
-    let found = Extensions::find(&settings.unwrap().settings, &bench.trees, &[], &|_| None);
+    let settings = settings.unwrap().settings;
+    let found = Extensions::find(&settings, &bench.trees, &finder("1"), &[], &|_| None);
     assert_eq!(found.unwrap(), Extensions::default());
+}
+
+#[test]
+fn a_run_goes_on_with_the_built_in_check_that_it_began_with_and_with_no_other_version_of_it() {
+    let bench = Bench::new();
+    let settings = licences("host.headers", "allow = [\"MIT\"]", &[], "");
+    let find = |version, pins: &[ExtensionPin]| {
+        Extensions::find(&settings, &bench.trees, &finder(version), pins, &|_| None)
+    };
+    let pins = find("1", &[]).unwrap().pins();
+    assert_eq!(find("1", &pins).unwrap().pins(), pins);
+    let changed = find("2", &pins).unwrap_err();
+    for told in [changed.to_string(), changed.diagnostic().into_owned()] {
+        assert!(told.contains("yw was updated"), "{told}");
+        assert!(told.contains("not the version 1 any more"), "{told}");
+    }
 }

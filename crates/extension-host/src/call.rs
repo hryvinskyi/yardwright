@@ -6,7 +6,7 @@ use std::fs::{self, File, OpenOptions};
 use std::io;
 use std::os::unix::process::CommandExt as _;
 use std::path::Path;
-use std::process::{Command, ExitStatus};
+use std::process::ExitStatus;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
@@ -87,7 +87,7 @@ impl Installed {
         let line = request.line(id).map_err(io::Error::from);
         let ended = line
             .map_err(Fault::Files)
-            .and_then(|line| self.follow(&line, call));
+            .and_then(|line| self.follow(&line, &request.reads(), call));
         match ended {
             Ok(Ended::Exited(status)) if status.success() => {
                 read::<R>(call.answer, id).map_or_else(Called::Failed, Called::Answered)
@@ -99,8 +99,8 @@ impl Installed {
         }
     }
 
-    /// Starts the program on the request in this `line`, and waits until it ended.
-    fn follow(&self, line: &str, call: Call<'_>) -> Result<Ended, Fault> {
+    /// Starts it on the request in this `line`, for which it `reads` these folders, and waits until it ended.
+    fn follow(&self, line: &str, reads: &[&Path], call: Call<'_>) -> Result<Ended, Fault> {
         fs::write(call.request, line).map_err(Fault::Files)?;
         let writes = |path: &Path| OpenOptions::new().append(true).open(path);
         let environment = call.environment.iter().map(|(name, value)| {
@@ -110,10 +110,8 @@ impl Installed {
                 (name, Cow::Borrowed(value.as_os_str()))
             }
         });
-        let mut command = Command::new(self.program().path());
+        let mut command = self.command(reads, call.time).map_err(Fault::NotRun)?;
         command
-            .args(self.manifest().arguments())
-            .current_dir(self.folder())
             .env_clear()
             .envs(environment)
             .stdin(File::open(call.request).map_err(Fault::Files)?)

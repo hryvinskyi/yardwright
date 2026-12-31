@@ -158,7 +158,7 @@ impl OutsideFile {
             Ok(text) => text,
             Err(error) => return Err(FileRefused::Unread { file: real, error }),
         };
-        let sha256 = hexadecimal(&Sha256::digest(&text));
+        let sha256 = sha256_of(&text);
         Ok((Self { path: real, sha256 }, text))
     }
 
@@ -211,6 +211,11 @@ pub(crate) fn beginning(file: File, most: usize) -> io::Result<Vec<u8>> {
     let most = u64::try_from(most).unwrap_or(u64::MAX);
     file.take(most.saturating_add(1)).read_to_end(&mut read)?;
     Ok(read)
+}
+
+/// The SHA-256 of the `bytes`, in lowercase hexadecimal digits.
+pub(crate) fn sha256_of(bytes: &[u8]) -> String {
+    hexadecimal(&Sha256::digest(bytes))
 }
 
 fn hexadecimal(digest: &[u8]) -> String {
