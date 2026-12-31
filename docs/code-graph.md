@@ -129,7 +129,8 @@ is told once for each import, with all of its requirements and locked versions.
   the same name in the same module. A name of the standard library that a module of the repository passes on is not
   recognized: it counts when a file imports it from that module instead. A name that stands for a whole module counts
   when it leads to another module. A module whose file was renamed is the same one when the import follows it. In a file
-  that moved, a name counts when what it led to stayed behind and the name does not lead there any more.
+  that moved, a name counts when what it led to stayed behind and the name does not lead there any more. Of a file
+  that yw leaves out, such as `data.json`, it is not known where it stands, so that its name does not count then.
 - **When the header of an `impl` block changed**, or its type or trait leads elsewhere, those who use its members depend
   on the block.
 - **A use leads nowhere** only when nothing that was not read or is not known could still hold its target. Otherwise the
