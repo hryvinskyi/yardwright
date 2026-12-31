@@ -74,8 +74,8 @@ const MEMORY: &str = "a whole number from 1 to 1024";
 const ONE_FILE: &str = "it has to name what is run by one of the keys 'program' and 'module'";
 const ONLY_A_MODULE: &str = "'limits' goes with 'module' only: a program uses as much of the machine as it wants, \
                              and nothing here holds it back";
-const ONLY_CHECKS: &str = "a module can do a 'check' and nothing else, since it reaches nothing outside; have a \
-                           program publish";
+const REACHES_NOTHING: &str = "a module can do a 'check' and a 'discover' and nothing else, since it reaches nothing \
+                               outside; have a program publish";
 
 /// The memory of a module that says nothing of it, in MiB.
 const USUAL_MEMORY: u32 = 256;
@@ -101,12 +101,12 @@ pub(crate) struct Described {
     /// `module` and `limits`.
     program: Option<String>,
     /// The WebAssembly module for WASI preview 1 that is run for a call, by its path from the folder of the
-    /// manifest. It goes without `program`, and with the operation `check` only.
+    /// manifest. It goes without `program`, and with the operations `check` and `discover` only.
     module: Option<String>,
     /// What it is started with.
     #[serde(default)]
     arguments: Vec<String>,
-    /// What it can be asked to do, one at least: `check`, `publish` or `published`.
+    /// What it can be asked to do, one at least: `check`, `discover`, `publish` or `published`.
     #[cfg_attr(feature = "schema", schemars(length(min = 1)))]
     operations: BTreeSet<String>,
     /// The names of the variables of the environment that it is given. Each has to be there for a call. A
@@ -207,7 +207,7 @@ impl Manifest {
                 holds((1..=1024).contains(&memory_mib), "memory_mib", MEMORY)?;
                 let mut outside = [Operation::Publish, Operation::Published].iter();
                 if outside.any(|operation| table.operations.contains(operation.name())) {
-                    return Err(ManifestError::Together(ONLY_CHECKS));
+                    return Err(ManifestError::Together(REACHES_NOTHING));
                 }
                 Runs::Module { file, memory_mib }
             }

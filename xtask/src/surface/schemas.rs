@@ -4,7 +4,9 @@
 use std::collections::BTreeMap;
 
 use serde_json::Value;
-use yw_extension::schema::{check_answer, check_request, manifest};
+use yw_extension::schema::{
+    check_answer, check_request, discover_answer, discover_request, manifest,
+};
 use yw_extension_stand::schema as cases;
 
 /// Each file in [`SCHEMAS`] with what it is to hold.
@@ -15,6 +17,14 @@ pub(super) fn rendered() -> Vec<(&'static str, String)> {
         ("docs/schemas/extension.schema.json", manifest()),
         ("docs/schemas/check-request.schema.json", check_request()),
         ("docs/schemas/check-answer.schema.json", check_answer()),
+        (
+            "docs/schemas/discover-request.schema.json",
+            discover_request(),
+        ),
+        (
+            "docs/schemas/discover-answer.schema.json",
+            discover_answer(),
+        ),
         ("docs/schemas/cases.schema.json", cases()),
     ];
     let rendered = schemas.map(|(file, schema)| (file, format!("{:#}\n", sorted(schema))));

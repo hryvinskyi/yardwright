@@ -103,11 +103,11 @@
       "description": "What a module is held to."
     },
     "module": {
-      "description": "The WebAssembly module for WASI preview 1 that is run for a call, by its path from the folder of the manifest. It goes without `program`, and with the operation `check` only.",
+      "description": "The WebAssembly module for WASI preview 1 that is run for a call, by its path from the folder of the manifest. It goes without `program`, and with the operations `check` and `discover` only.",
       "type": "string"
     },
     "operations": {
-      "description": "What it can be asked to do, one at least: `check`, `publish` or `published`.",
+      "description": "What it can be asked to do, one at least: `check`, `discover`, `publish` or `published`.",
       "items": {
         "type": "string"
       },

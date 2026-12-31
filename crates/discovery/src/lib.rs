@@ -6,7 +6,7 @@
 //! with is a proposal.
 //!
 //! A kind of component is one [`ecosystem`]: which files tell of it, what they say, and which commands of a
-//! workflow are its own.
+//! workflow are its own. What nothing here knows can be [`Told`] by another reader.
 //!
 //! Nothing here reads a disk, starts a program or looks at a clock.
 
@@ -29,6 +29,7 @@ mod look;
 mod naming;
 mod packages;
 mod proposals;
+mod told;
 mod tree;
 mod uncovered;
 mod wording;
@@ -42,3 +43,4 @@ pub use found::{
 };
 pub use look::{Bounds, Files, Project, look};
 pub use naming::free_name;
+pub use told::{Told, ToldCommand, ToldComponent};

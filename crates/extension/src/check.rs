@@ -6,7 +6,7 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
-use crate::protocol::{AnswerError, Asking, Operation, Protocol, answer};
+use crate::protocol::{AnswerError, Answering, Asking, Operation, Protocol, answer};
 use crate::settings::Settings;
 use crate::verdict::{CheckAnswer, Said};
 
@@ -48,6 +48,14 @@ impl Asking for CheckRequest<'_> {
 
     fn read(id: &str, printed: &[u8]) -> Result<CheckAnswer, AnswerError> {
         answer::<Said>(id, Self::OPERATION, printed)?.judged()
+    }
+}
+
+impl Answering for CheckRequest<'_> {
+    type Written = Said;
+
+    fn written(answer: CheckAnswer) -> Said {
+        answer.verdict.into()
     }
 }
 

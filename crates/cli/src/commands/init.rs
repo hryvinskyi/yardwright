@@ -2,7 +2,7 @@
 //! server.
 
 use std::collections::BTreeSet;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use serde::Serialize;
 use yw_client::private_file::Principal;
@@ -19,6 +19,7 @@ use crate::failure::{Failure, sentence};
 mod change;
 mod chosen;
 mod project_file;
+mod readers;
 mod refused;
 mod run_checks;
 mod shown;
@@ -59,13 +60,18 @@ pub fn init(args: &InitArgs, ctx: &Context) -> Result<(), Failure> {
         return run_checks(args.yes, ctx);
     }
     let principal = Principal::from_env(&|name| ctx.var(name));
-    let surveyed = Surveyed::around(&ctx.cwd, &principal, Instant::now() + LOOKS_FOR)?;
+    let mut readers = Vec::new();
+    let surveyed = Surveyed::around(&ctx.cwd, &principal, LOOKS_FOR, |files| {
+        let (told, asked) = readers::ask(&args.extension, files, ctx)?;
+        readers = asked;
+        Ok(told)
+    })?;
     let unread = surveyed.unread.as_ref().map(|why| {
         let known = "What you answered to yw init before is not known";
         sentence(&format!("{known}: {why}"))
     });
     let offers = surveyed.offers();
-    let shown = Shown::of(&surveyed, &offers, ctx.var("PATH").as_deref());
+    let shown = Shown::of(&surveyed, &offers, &readers, ctx.var("PATH").as_deref());
     if args.look {
         if let Some(why) = unread {
             ctx.printer.warn(&why);

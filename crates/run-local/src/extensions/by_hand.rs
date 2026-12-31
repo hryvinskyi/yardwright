@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 
 use thiserror::Error;
 use yw_domain::commit::CommitSha;
-use yw_extension::{CheckAnswer, Settings, SettingsRefused};
+use yw_extension::{Asking, CheckAnswer, Settings, SettingsRefused};
 use yw_extension_host::{Barred, Call, Called, Installed};
 use yw_supervise::CaptureError;
 
@@ -69,16 +69,9 @@ impl SurroundingsByHand {
         named: &[String],
         project: &str,
     ) -> Self {
-        let context = [
-            ("project", project),
-            ("run", NO_RUN),
-            ("step", "check"),
-            ("attempt", "1"),
-        ];
-        let context = context.map(|(name, value)| (name.to_owned(), value.to_owned()));
         Self {
-            environment: Environment::new(terminal, &[]).of_extension(Owner::NOBODY, named),
-            context: BTreeMap::from(context),
+            environment: environment_of(terminal, named),
+            context: context_of(project),
             grace: Agents::GRACE,
         }
     }
@@ -186,13 +179,10 @@ impl WorkByHand {
         by: &CallByHand<'_>,
     ) -> Result<JudgedByHand, NotCalled> {
         installed.settings().accept(by.settings)?;
-        let is_missing = |name: &&String| (by.terminal)(name).is_none_or(|value| value.is_empty());
-        if let Some(missing) = installed.variables().iter().find(is_missing) {
-            return Err(NotCalled::NotExported(missing.clone()));
-        }
+        has_variables(by.terminal, installed)?;
         let place = match by.keep {
             Some(folder) => Place::Kept(self.empty(folder)?),
-            None => Place::Passing(self.passing()?),
+            None => Place::Passing(passing_place(&self.barred)?),
         };
         let (called, errors) = match self.call(installed, by, place.path()) {
             Ok(told) => told,
@@ -207,15 +197,6 @@ impl WorkByHand {
             is_unchanged: AsItStands::of(&self.stands.top)
                 .is_ok_and(|now| now.as_ref() == Some(&self.stands)),
         })
-    }
-
-    /// A folder that is gone after the call.
-    fn passing(&self) -> Result<EmptyPlace, NotCalled> {
-        let temporary = path::absolute(env::temp_dir())?;
-        if self.barred.would_hold(&temporary)? {
-            return Err(NotCalled::PassingWithTheWork(temporary));
-        }
-        Ok(EmptyPlace::make(&temporary, "yw-extension-call")?)
     }
 
     /// Where the `folder` is, which is there and empty now.
@@ -249,41 +230,111 @@ impl WorkByHand {
         DirBuilder::new().mode(0o700).create(&files)?;
         let files = files.join(NAMES);
         list_files(tree, commit, &files, deadline, by.stop)?;
-        let [request, answer, errors] =
-            ["request", "answer", "errors"].map(|name| folder.join(name));
-        for file in [&request, &answer, &errors] {
-            private_record(file)?;
-        }
         let project = tree.file_name().unwrap_or_default().to_string_lossy();
-        let variables: Vec<String> = installed.variables().iter().cloned().collect();
-        let around = SurroundingsByHand::of(by.terminal, &variables, &project);
+        let context = context_of(&project);
         let asked = AskedAbout {
             check: by.check,
             settings: by.settings,
             tree,
             commit,
             files: &files,
-            context: &around.context,
+            context: &context,
         };
         let left = deadline.saturating_duration_since(Instant::now());
+        let call = OneCall {
+            barred: &self.barred,
+            folder,
+            terminal: by.terminal,
+            time: left,
+            stop: by.stop,
+        };
+        Ok(call.ask(installed, &asked.request(installed, left)?)?)
+    }
+}
+
+/// That the terminal has each variable that `installed` asks for.
+pub(super) fn has_variables(
+    terminal: &dyn Fn(&str) -> Option<OsString>,
+    installed: &Installed,
+) -> Result<(), NotCalled> {
+    let is_missing = |name: &&String| terminal(name).is_none_or(|value| value.is_empty());
+    match installed.variables().iter().find(is_missing) {
+        Some(missing) => Err(NotCalled::NotExported(missing.clone())),
+        None => Ok(()),
+    }
+}
+
+/// A folder outside the `barred` ones that is gone after a call.
+pub(super) fn passing_place(barred: &Barred) -> Result<EmptyPlace, NotCalled> {
+    let temporary = path::absolute(env::temp_dir())?;
+    if barred.would_hold(&temporary)? {
+        return Err(NotCalled::PassingWithTheWork(temporary));
+    }
+    Ok(EmptyPlace::make(&temporary, "yw-extension-call")?)
+}
+
+/// One call, whatever is asked.
+pub(super) struct OneCall<'a> {
+    pub(super) barred: &'a Barred,
+    /// Where the files of the call go.
+    pub(super) folder: &'a Path,
+    pub(super) terminal: &'a dyn Fn(&str) -> Option<OsString>,
+    pub(super) time: Duration,
+    pub(super) stop: &'a AtomicBool,
+}
+
+impl OneCall<'_> {
+    /// How the call of `installed` with this `request` ended, and what was printed beside the answer.
+    pub(super) fn ask<R: Asking>(
+        &self,
+        installed: &Installed,
+        request: &R,
+    ) -> io::Result<(Called<R::Answer>, String)> {
+        let [asked, answer, errors] =
+            ["request", "answer", "errors"].map(|name| self.folder.join(name));
+        for file in [&asked, &answer, &errors] {
+            private_record(file)?;
+        }
+        let variables: Vec<String> = installed.variables().iter().cloned().collect();
         let called = installed.ask(
             "1",
-            &asked.request(installed, left)?,
+            request,
             Call {
-                environment: &around.environment,
-                barred: &self.barred,
-                request: &request,
+                environment: &environment_of(self.terminal, &variables),
+                barred: self.barred,
+                request: &asked,
                 answer: &answer,
                 errors: &errors,
-                time: left,
-                grace: around.grace,
-                stop: by.stop,
+                time: self.time,
+                grace: Agents::GRACE,
+                stop: self.stop,
             },
         );
         let mut printed = Vec::new();
         File::open(&errors)?.take(TOLD).read_to_end(&mut printed)?;
         Ok((called, String::from_utf8_lossy(&printed).into_owned()))
     }
+}
+
+/// The environment of an extension on this `terminal`, of whose variables it gets the `named` ones beside what
+/// every one gets.
+fn environment_of(
+    terminal: &dyn Fn(&str) -> Option<OsString>,
+    named: &[String],
+) -> Vec<(String, OsString)> {
+    Environment::new(terminal, &[]).of_extension(Owner::NOBODY, named)
+}
+
+/// What an extension is told of work in this `project` beside where it lies.
+fn context_of(project: &str) -> BTreeMap<String, String> {
+    let context = [
+        ("project", project),
+        ("run", NO_RUN),
+        ("step", "check"),
+        ("attempt", "1"),
+    ];
+    let context = context.map(|(name, value)| (name.to_owned(), value.to_owned()));
+    BTreeMap::from(context)
 }
 
 /// Where the files of a call are.

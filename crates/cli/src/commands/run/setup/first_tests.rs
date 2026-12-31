@@ -71,9 +71,10 @@ impl Desk {
         is_despite_runs: bool,
         meanwhile: impl FnOnce(),
     ) -> Result<BTreeSet<RunKey>, NotPut> {
-        let deadline = Instant::now() + Duration::from_secs(20);
-        let surveyed = Surveyed::around(&self.checkout(), &self.principal, deadline)
-            .unwrap_or_else(|failure| panic!("{}", failure.message));
+        let time = Duration::from_secs(20);
+        let surveyed =
+            Surveyed::around(&self.checkout(), &self.principal, time, |_| Ok(Vec::new()))
+                .unwrap_or_else(|failure| panic!("{}", failure.message));
         let offers = surveyed.offers();
         let id = offers.all.first().unwrap().proposal.id.clone();
         let choices = Choices {

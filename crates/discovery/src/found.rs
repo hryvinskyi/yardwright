@@ -22,6 +22,8 @@ pub struct Component {
     pub holds: Holds,
     /// Whether anything here knows how such a component is judged.
     pub is_known: bool,
+    /// The other reader that told of it; none when the look found it.
+    pub by: Option<String>,
 }
 
 /// What a component has inside.
@@ -57,8 +59,9 @@ pub enum Certainty {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Command {
     pub text: String,
-    /// The program that it starts.
-    pub program: String,
+    /// The program that it starts, when that is one of the machine and not of the project, and when the line
+    /// is so plain that it can be told.
+    pub program: Option<String>,
 }
 
 /// The beginning of what a script of the project does.
@@ -93,6 +96,8 @@ pub struct Proposal {
     pub in_workflow: bool,
     /// Whether it is a good first answer.
     pub is_recommended: bool,
+    /// The other reader that told of it; none when the look found it.
+    pub by: Option<String>,
 }
 
 /// What the project leaves open.
@@ -147,6 +152,9 @@ pub struct NotLookedAt {
     pub components: usize,
     /// How many proposals are too many to show.
     pub proposals: usize,
+    /// How many components and commands of other readers are about files that are not there, or could not be
+    /// shown as they are told, by the names of the readers.
+    pub told: Vec<(String, usize)>,
 }
 
 /// What a look at a project finds.

@@ -70,7 +70,7 @@ enum Outcome {
 /// The result as it is written.
 #[derive(Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-pub(crate) struct Said {
+pub struct Said {
     /// The verdict, in one word.
     outcome: Outcome,
     /// What the program looked at. `passed` and `violated` need it.

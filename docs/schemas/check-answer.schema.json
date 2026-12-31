@@ -92,7 +92,7 @@
     }
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "description": "The line that a check prints on its standard output: an answer of JSON-RPC 2.0, of 1 MiB at most and with nothing after it. One with `error` in place of `result` is taken for a failure of the program itself.",
+  "description": "The line that a program prints on its standard output: an answer of JSON-RPC 2.0, of 1 MiB at most and with nothing after it. One with `error` in place of `result` is taken for a failure of the program itself.",
   "properties": {
     "id": {
       "description": "The `id` of the request.",
@@ -105,7 +105,7 @@
     },
     "result": {
       "$ref": "#/$defs/Said",
-      "description": "How the work was judged."
+      "description": "The answer itself."
     }
   },
   "required": [

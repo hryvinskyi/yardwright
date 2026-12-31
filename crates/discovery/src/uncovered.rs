@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use crate::documents::{DOCUMENTS, extension};
 use crate::found::Uncovered;
 use crate::packages::Packages;
+use crate::told::Taken;
 use crate::tree::{Tree, around, is_passed_over, parted};
 
 /// The ends of the names of files that are no code: data, settings, manifests, pictures and the like.
@@ -69,14 +70,14 @@ const NO_CODE: [&str; 58] = [
     "zip",
 ];
 
-pub(crate) fn uncovered(tree: &Tree, packages: &Packages) -> Vec<Uncovered> {
+pub(crate) fn uncovered(tree: &Tree, packages: &Packages, told: &Taken<'_>) -> Vec<Uncovered> {
     let mut kinds: BTreeMap<&str, Vec<usize>> = BTreeMap::new();
     for root in &packages.roots {
         kinds.entry(&root.folder).or_default().push(root.kind);
     }
     let covers = |folder: &str, end: &str| {
         let mut kinds = kinds.get(folder).into_iter().flatten();
-        kinds.any(|kind| packages.kinds[*kind].covers().contains(&end))
+        kinds.any(|kind| packages.kinds[*kind].covers().contains(&end)) || told.covers(folder, end)
     };
     let mut counts: BTreeMap<String, usize> = BTreeMap::new();
     for name in tree.names() {

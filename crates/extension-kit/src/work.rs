@@ -1,4 +1,4 @@
-//! The work that a program judges, as its author sees it.
+//! What a program is asked about, as its author sees it: work to judge, or a project to look at.
 
 use std::fs::{self, File};
 use std::io::{self, Read as _};
@@ -6,9 +6,9 @@ use std::path::Path;
 
 use serde::de::DeserializeOwned;
 use thiserror::Error;
-use yw_extension::CheckRequest;
+use yw_extension::{CheckRequest, DiscoverRequest};
 
-/// Why there is no judgement of the work.
+/// Why there is no judgement of the work, or no look at the project.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum Unjudged {
     /// What there is does not suffice for one, and why.
@@ -25,12 +25,67 @@ impl From<io::Error> for Unjudged {
     }
 }
 
+/// The files that a program is asked about.
+#[derive(Debug)]
+struct Listed<'a> {
+    /// The folder that they are named from.
+    tree: &'a Path,
+    /// Their names, each ended by a byte of zero.
+    names: Vec<u8>,
+}
+
+impl<'a> Listed<'a> {
+    /// The files in the folder `tree` that the file `list` names.
+    fn of(tree: &'a str, list: &str) -> Result<Self, Unjudged> {
+        let names = fs::read(list).map_err(|error| {
+            Unjudged::Broken(format!("The list of the files is unreadable: {error}."))
+        })?;
+        let tree = Path::new(tree);
+        Ok(Self { tree, names })
+    }
+
+    fn files(&self) -> impl Iterator<Item = WorkFile<'_>> {
+        let names = self.names.split(|byte| *byte == 0);
+        names.filter(|name| !name.is_empty()).map(|name| WorkFile {
+            tree: self.tree,
+            name,
+        })
+    }
+}
+
+/// The project that a program looks at.
+#[derive(Debug)]
+pub struct Project<'a> {
+    request: &'a DiscoverRequest<'a>,
+    listed: Listed<'a>,
+}
+
+impl<'a> Project<'a> {
+    /// The project that the `request` is about.
+    ///
+    /// # Errors
+    /// [`Unjudged::Broken`] when the list of its files cannot be read.
+    pub(crate) fn of(request: &'a DiscoverRequest<'a>) -> Result<Self, Unjudged> {
+        let listed = Listed::of(&request.tree, &request.files)?;
+        Ok(Self { request, listed })
+    }
+
+    /// All that was asked, word for word.
+    pub const fn request(&self) -> &DiscoverRequest<'a> {
+        self.request
+    }
+
+    /// Its files, new ones with them.
+    pub fn files(&self) -> impl Iterator<Item = WorkFile<'_>> {
+        self.listed.files()
+    }
+}
+
 /// The work.
 #[derive(Debug)]
 pub struct Work<'a> {
     request: &'a CheckRequest<'a>,
-    /// The names of its files, each ended by a byte of zero.
-    names: Vec<u8>,
+    listed: Listed<'a>,
 }
 
 impl<'a> Work<'a> {
@@ -39,12 +94,8 @@ impl<'a> Work<'a> {
     /// # Errors
     /// [`Unjudged::Broken`] when the list of its files cannot be read.
     pub(crate) fn of(request: &'a CheckRequest<'a>) -> Result<Self, Unjudged> {
-        let names = fs::read(Path::new(request.files.as_ref())).map_err(|error| {
-            Unjudged::Broken(format!(
-                "The list of the work's files is unreadable: {error}."
-            ))
-        })?;
-        Ok(Self { request, names })
+        let listed = Listed::of(&request.tree, &request.files)?;
+        Ok(Self { request, listed })
     }
 
     /// All that was asked, word for word.
@@ -67,19 +118,15 @@ impl<'a> Work<'a> {
     /// Its files. The folder holds others too, such as installed libraries, and they are not the
     /// work.
     pub fn files(&self) -> impl Iterator<Item = WorkFile<'_>> {
-        let names = self.names.split(|byte| *byte == 0);
-        names.filter(|name| !name.is_empty()).map(|name| WorkFile {
-            tree: Path::new(self.request.tree.as_ref()),
-            name,
-        })
+        self.listed.files()
     }
 }
 
-/// A file of the work.
+/// A file of the work or of the project.
 #[derive(Debug, Clone, Copy)]
 pub struct WorkFile<'w> {
     tree: &'w Path,
-    /// Its path from the top of the work, as git has it.
+    /// Its path from the top, as git has it.
     name: &'w [u8],
 }
 
@@ -89,7 +136,7 @@ impl WorkFile<'_> {
         self.name.ends_with(ending.as_bytes())
     }
 
-    /// Its path from the top of the work, as a finding names it.
+    /// Its path from the top, as an answer names it.
     ///
     /// # Errors
     /// [`Unjudged::Incomplete`] when the name is not UTF-8. No answer can name such a file.

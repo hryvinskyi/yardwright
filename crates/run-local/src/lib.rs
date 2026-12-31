@@ -78,6 +78,7 @@ pub use environment::{CANDIDATE_VAR, Environment, Owner, RUN_VAR};
 pub use extensions::by_hand::{
     CallByHand, JudgedByHand, NotCalled, SurroundingsByHand, WorkByHand,
 };
+pub use extensions::looking::{LookByHand, LookSaid, LookedAt, ProjectShown};
 pub use extensions::{ExtensionRefused, Extensions};
 pub use gh::{CheckedPrStatus, CiJob, GhForge, ObservedPull, Rerun};
 pub use given::{AgentEnvironments, NoValue, NotGiven};
@@ -91,7 +92,7 @@ pub use metrics::{Stage, StageEvent, StageMetric, StageResult};
 pub use outputs::{Outputs, StageRecords};
 pub use pipelines::{PipelineFileError, read_pipeline};
 pub use programs::{ProgramError, Programs, choose, choose_explicit, program_in, version_of};
-pub use project_files::{NoLook, ProjectLook, look_at_project};
+pub use project_files::{NoLook, ProjectFiles, ProjectLook};
 pub use publish::{Publication, PublishError, Publisher, PushEvidence};
 pub use rounds::{
     CaptionedView, HOOKS_SEEN, Landed, Progress, PullSaid, Rounds, Worker, before_publication,

@@ -36,7 +36,12 @@ pub fn run(
     match command {
         ExtensionCommand::Check(one) => {
             let installed = found(&one.extension, &[], &Barred::default())?;
-            let known = [Operation::Check, Operation::Publish, Operation::Published];
+            let known = [
+                Operation::Check,
+                Operation::Discover,
+                Operation::Publish,
+                Operation::Published,
+            ];
             let names = installed.operations();
             if !known.iter().any(|known| names.contains(known.name())) {
                 let known = known.map(Operation::name).join(", ");
@@ -53,14 +58,24 @@ pub fn run(
     }
 }
 
-/// What is `named`, by the identifier of a check that is built in or by the path of a manifest.
-fn found(named: &Path, operations: &[Operation], barred: &Barred) -> Result<Installed, Failure> {
+/// What is `named`, by the identifier of a check that is built in or by the path of a manifest, and can do
+/// these `operations`. It does not lie in the `barred` folders.
+pub(super) fn found(
+    named: &Path,
+    operations: &[Operation],
+    barred: &Barred,
+) -> Result<Installed, Failure> {
     let finder = finder();
     let id = named.to_str().map(str::to_owned).map(ExtensionId::try_from);
     if let Some(Ok(id)) = id
         && finder.is_own(&id)
     {
-        match finder.built_in(&id, barred) {
+        let does_all = |installed: Installed| {
+            let mut wanted = operations.iter();
+            let missing = wanted.find(|one| !installed.operations().contains(one.name()));
+            missing.map_or(Ok(installed), |one| Err(NotInstalled::DoesNot(*one)))
+        };
+        match finder.built_in(&id, barred).and_then(does_all) {
             Ok(installed) => return Ok(installed),
             // The name of a file can begin as such an identifier does.
             Err(NotInstalled::NotBuiltIn(_)) if named.is_file() => {}
@@ -72,7 +87,7 @@ fn found(named: &Path, operations: &[Operation], barred: &Barred) -> Result<Inst
     found.map_err(|why| unfit(&ExtensionRefused::Unfit { manifest, why }.to_string()))
 }
 
-fn unfit(why: &str) -> Failure {
+pub(super) fn unfit(why: &str) -> Failure {
     Failure::config("extension_unfit", sentence(why))
 }
 
@@ -104,17 +119,24 @@ fn call(
         .judge(&installed, &by)
         .map_err(|why| not_called(&why))?;
     let came = Came::of(&installed, &work, judged, args);
-    if !printer.is_json() && !came.errors.is_empty() {
-        printer.note("The extension printed this beside its answer:");
-        for line in came.errors.lines() {
-            eprintln!("  {}", plain_line(line));
-        }
-    }
+    tell_errors(installed.id().as_str(), &came.errors, printer);
     printer.show(&came, || came.text());
     Ok(came.end().exit_code())
 }
 
-fn not_called(why: &NotCalled) -> Failure {
+/// Shows a person the `errors` that the extension `id` printed beside its answer. Whoever reads the answer as
+/// JSON finds them there.
+pub(super) fn tell_errors(id: &str, errors: &str, printer: Printer) {
+    if printer.is_json() || errors.is_empty() {
+        return;
+    }
+    printer.note(&format!("{id} printed this beside its answer:"));
+    for line in errors.lines() {
+        eprintln!("  {}", plain_line(line));
+    }
+}
+
+pub(super) fn not_called(why: &NotCalled) -> Failure {
     Failure::config("extension_not_called", sentence(&why.to_string()))
 }
 

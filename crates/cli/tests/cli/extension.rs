@@ -159,7 +159,8 @@ fn a_manifest_is_found_by_whatever_name_it_has_and_does_something_that_yw_asks_f
     let refused = check.output().unwrap();
     assert_eq!(status(&refused), 2, "{refused:?}");
     let said = text(&refused.stderr);
-    assert!(said.contains("it asks for: check, publish"), "{said}");
+    let known = "it asks for: check, discover, publish, published";
+    assert!(said.contains(known), "{said}");
 }
 
 #[test]

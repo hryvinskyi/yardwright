@@ -20,6 +20,7 @@ use crate::trees::{TreeError, Trees};
 pub(crate) mod asked;
 pub(crate) mod by_hand;
 pub(crate) mod file_list;
+pub(crate) mod looking;
 pub(crate) mod recorded;
 pub(crate) mod variables;
 

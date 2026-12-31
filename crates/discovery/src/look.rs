@@ -5,8 +5,10 @@ use std::cell::RefCell;
 use crate::documents;
 use crate::ecosystem::is_opened;
 use crate::found::{Component, Found, Holds, NotLookedAt, NotRead, Question};
+use crate::naming::Names;
 use crate::packages::Packages;
 use crate::proposals::Drafts;
+use crate::told::{Taken, Told};
 use crate::tree::{Tree, depth, within};
 use crate::uncovered::uncovered;
 use crate::workflows;
@@ -38,6 +40,8 @@ pub struct Project<'a> {
     /// Whether a person who is shown a text sees all that is in it.
     pub is_seen_whole: &'a dyn Fn(&str) -> bool,
     pub bounds: Bounds,
+    /// What other readers say of it.
+    pub told: &'a [Told],
 }
 
 impl Project<'_> {
@@ -110,8 +114,12 @@ pub fn look(names: impl IntoIterator<Item = String>, project: &Project<'_>) -> F
             left.commands.push((name.to_owned(), others));
         }
     }
-    let (mut proposals, unfit) = drafts.proposals(&packages, project);
+    let taken = Taken::of(project.told, &tree, project);
+    let mut names = Names::default();
+    let (mut proposals, unfit) = drafts.proposals(&packages, project, &mut names);
+    taken.join_proposals(&mut proposals, &mut names, project);
     let mut components = components(&tree, &packages, project);
+    taken.join_components(&mut components, project);
     for name in workflows::UNREAD {
         if tree.has(name) {
             opened.tell("", name, NotRead::Unknown);
@@ -123,9 +131,10 @@ pub fn look(names: impl IntoIterator<Item = String>, project: &Project<'_>) -> F
     left.proposals = proposals.len().saturating_sub(MOST);
     components.truncate(MOST);
     proposals.truncate(MOST);
+    left.told.clone_from(&taken.unfit);
     Found {
         questions: questions(&packages, project),
-        uncovered: uncovered(&tree, &packages),
+        uncovered: uncovered(&tree, &packages, &taken),
         components,
         proposals,
         not_looked_at: left,
@@ -143,6 +152,7 @@ fn components(tree: &Tree, packages: &Packages, project: &Project<'_>) -> Vec<Co
         file: None,
         holds: Holds::Documents(documents),
         is_known: true,
+        by: None,
     });
     let packages = packages.roots.iter().map(|root| {
         let kind = &packages.kinds[root.kind];
@@ -157,6 +167,7 @@ fn components(tree: &Tree, packages: &Packages, project: &Project<'_>) -> Vec<Co
             file: Some(within(&root.folder, &root.manifest)),
             holds: Holds::Packages(root.packages),
             is_known: !kind.opens().is_empty(),
+            by: None,
         }
     });
     let mut components: Vec<_> = packages.chain(documents).collect();

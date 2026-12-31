@@ -54,6 +54,23 @@ impl Desk {
         write_program(&self.at("programs").join(name), &script);
     }
 
+    /// Puts the extension `example.zig` into the `folder`, which can do these `operations` and whose program
+    /// does what the `script` says once it has kept what it was asked. Its manifest.
+    fn has_extension(&self, folder: &str, operations: &str, script: &str) -> String {
+        let folder = self.at(folder);
+        let manifest = format!(
+            "contract = 1\nid = \"example.zig\"\nversion = \"1.4.0\"\nprotocols = [1]\n\
+             program = \"look\"\noperations = [\"{operations}\"]\n"
+        );
+        write(&folder, "extension.toml", &manifest);
+        // The list of the files is gone after the call.
+        let keeps = r#"cat > asked
+tr '\0' '\n' < "$(sed 's/.*"files":"\([^"]*\)".*/\1/' asked)" > names"#;
+        write_program(&folder.join("look"), &format!("{keeps}\n{script}"));
+        let manifest = folder.join("extension.toml");
+        manifest.to_str().unwrap().to_owned()
+    }
+
     /// `yw init` with these `arguments` in the project.
     fn init(&self, arguments: &[&str]) -> Output {
         let path = format!("{}:/usr/bin:/bin", self.at("programs").display());
@@ -257,6 +274,103 @@ fn no_name_in_a_project_reaches_the_terminal_with_what_a_terminal_obeys() {
 }
 
 /// A file that only the user who has it can read or change.
+/// The script of an extension that answers with this `result`.
+fn answers(result: &Value) -> String {
+    let answer = json!({ "jsonrpc": "2.0", "id": "1", "result": result });
+    format!("echo '{answer}'")
+}
+
+#[test]
+fn an_extension_adds_by_its_name_what_yw_does_not_know_and_only_a_person_takes_it() {
+    let desk = Desk::repository(&[PHP, ("build.zig", ""), ("engine/step.zig", "")]);
+    let check = |name: &str, file: &str| {
+        json!({
+            "stage": "check", "kind": "zig", "name": name, "commands": [format!("zig build {name}")],
+            "file": file, "line": 7, "certainty": "named",
+        })
+    };
+    let result = json!({
+        "components": [{ "kind": "zig", "file": "build.zig", "covers": ["zig"] }],
+        "commands": [check("test", "build.zig"), check("bench", "bench.zig")],
+    });
+    let manifest = desk.has_extension("zig", "discover", &answers(&result));
+    let alone = desk.found();
+    assert_eq!(each(&alone["uncovered"], "extension"), ["zig"]);
+
+    let asking = ["--look", "--json", "--extension", &manifest];
+    let found = json(&desk.init(&asking));
+    let reader = json!({
+        "id": "example.zig", "version": "1.4.0", "components": 1, "commands": 2, "left_out": 1,
+    });
+    assert_eq!(found["extensions"], json!([reader]));
+    assert_eq!(found["uncovered"], json!([]));
+    let own = alone["proposals"].as_array().unwrap();
+    let (first, told) = found["proposals"].as_array().unwrap().split_at(own.len());
+    assert_eq!(first, own);
+    assert_eq!(each(&json!(told), "id"), ["example.zig/check:.:zig:test"]);
+    assert_eq!(each(&json!(told), "by"), ["example.zig"]);
+    assert_eq!(each(&json!(told), "is_marked"), [false]);
+
+    let asked: Value = serde_json::from_slice(&fs::read(desk.at("zig/asked")).unwrap()).unwrap();
+    let top = fs::canonicalize(desk.project()).unwrap();
+    assert_eq!(asked["params"]["tree"], json!(top));
+    let names = fs::read_to_string(desk.at("zig/names")).unwrap();
+    assert_eq!(names, "build.zig\ncomposer.json\nengine/step.zig\n");
+
+    let said = text(&desk.init(&["--look", "--extension", &manifest]).stdout);
+    for line in [
+        "  example.zig 1.4.0 told of 1 component and 2 commands; 1 of them left out",
+        "  the top: zig, build.zig; told by example.zig",
+        "        told by example.zig, build.zig:7",
+    ] {
+        assert!(said.contains(line), "{said}");
+    }
+
+    let settings = desk.project().join(".git/yw/run.toml");
+    assert_eq!(status(&desk.init(&["--yes", "--extension", &manifest])), 0);
+    assert!(!fs::read_to_string(&settings).unwrap().contains("zig"));
+    let take = ["--take", "example.zig/check:.:zig:test"];
+    let taken = desk.init(&[&["--yes", "--extension", &manifest], &take[..]].concat());
+    assert_eq!(status(&taken), 0);
+    let written = fs::read_to_string(&settings).unwrap();
+    assert!(
+        written.contains("command = \"zig build test\""),
+        "{written}"
+    );
+}
+
+#[test]
+fn an_extension_that_fails_takes_nothing_from_the_look_and_one_that_cannot_be_used_is_not_asked() {
+    let desk = Desk::repository(&[PHP]);
+    let alone = desk.found();
+    let failing = desk.has_extension("zig", "discover", "echo 'No list of builds.' >&2; exit 3");
+    let looked = desk.init(&["--look", "--json", "--extension", &failing]);
+    assert_eq!(status(&looked), 0);
+    let mut found = json(&looked);
+    let asked = found.as_object_mut().unwrap().remove("extensions").unwrap();
+    assert_eq!(found, alone);
+    assert_eq!(asked[0]["errors"], "No list of builds.\n");
+    assert!(asked[0]["why"].as_str().unwrap().contains('3'), "{asked}");
+
+    let judges = desk.has_extension("judges", "check", "");
+    let inside = desk.has_extension("home/widgets/zig", "discover", "");
+    let unfit: [&[&str]; 4] = [
+        &["--extension", &judges],
+        &["--extension", &inside],
+        &["--extension", "yw.headers"],
+        &["--extension", &failing, "--extension", &failing],
+    ];
+    fs::remove_file(desk.at("zig/asked")).unwrap();
+    for extensions in unfit {
+        let refused = desk.init(&[&["--look", "--json"], extensions].concat());
+        assert_eq!(status(&refused), 2);
+        assert_eq!(json(&refused)["error"]["code"], "extension_unfit");
+    }
+    for folder in ["zig", "judges", "home/widgets/zig"] {
+        assert!(!desk.at(folder).join("asked").exists(), "{folder}");
+    }
+}
+
 fn is_private(path: &Path) -> bool {
     fs::metadata(path).unwrap().permissions().mode() & 0o077 == 0
 }

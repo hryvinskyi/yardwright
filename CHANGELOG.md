@@ -28,7 +28,8 @@ takes its description from here.
   installed, from the terminal and from the board.
 - **Run settings made for you.** `yw init` looks at a project, shows which of its own commands would judge the work of a
   run, and writes those you take into the run settings. Run it again when the project changed: it proposes the change
-  alone. `yw init --run-checks` runs the checks in your folder and says which of them pass.
+  alone. `yw init --run-checks` runs the checks in your folder and says which of them pass. For what yw does not know,
+  `--extension` has a program of yours look at the project too: an extension can do the new operation `discover`.
 - **A plan first.** Every machine has a pipeline in which a person approves the plan before the work begins.
 - **More of a machine from the browser.** With a code of its terminal you change its commands, its pool of worktrees,
   and the variables and tool servers its agents are given. The models of an agent are offered from those it knows.

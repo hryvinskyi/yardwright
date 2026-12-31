@@ -153,9 +153,11 @@ fn standing<'a>(
 }
 
 impl<'a> Offers<'a> {
-    /// The `proposals` beside the `file` of the run settings, if there is one, and the `answers`.
+    /// The `proposals` beside the `file` of the run settings, if there is one, and the `answers`. Of what other
+    /// readers of the project proposed before, only those in `told_by` can say that it is gone.
     pub fn of(
         proposals: Vec<Proposal>,
+        told_by: &[String],
         file: Option<&'a CommandsFile>,
         answers: &'a Answers,
     ) -> Self {
@@ -177,6 +179,7 @@ impl<'a> Offers<'a> {
         let counts = |answer: &&Answer| file.is_some() || answer.taken.is_none();
         let not_named = unasked
             .iter()
+            .filter(|answer| answer.by.as_ref().is_none_or(|by| told_by.contains(by)))
             .filter_map(|answer| {
                 let taken = answer.taken.as_ref()?;
                 let row = row_in(&rows, answer.part, |row| {
@@ -215,6 +218,7 @@ impl<'a> Offers<'a> {
                     Stands::New => file.is_none() && answer.is_none() && proposal.is_recommended,
                     Stands::Changed { .. } => {
                         proposal.commands.len() == 1
+                            && proposal.by.is_none()
                             && is_shown_whole
                             && file.is_none_or(|file| !file.standing().is_in_file(part))
                     }

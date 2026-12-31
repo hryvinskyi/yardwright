@@ -7,8 +7,9 @@ use serde_json::{Value, json};
 
 use crate::asked::Answered;
 use crate::check::CheckRequest;
+use crate::discovery::DiscoverRequest;
 use crate::manifest::{CONTRACT, Described};
-use crate::protocol::{Operation, Request, VERSION};
+use crate::protocol::{Answering, Request, VERSION};
 
 /// The schema of a manifest, as TOML has it.
 pub fn manifest() -> Value {
@@ -26,20 +27,40 @@ pub fn manifest() -> Value {
 
 /// The schema of the line that a check reads.
 pub fn check_request() -> Value {
-    let settings = SchemaSettings::draft2020_12().for_serialize();
-    let schema = settings.into_generator();
-    let schema = schema.into_root_schema_for::<Request<'static, CheckRequest<'static>>>();
-    let mut schema = schema.to_value();
-    in_one_line(&mut schema);
-    is_always(&mut schema, "jsonrpc", VERSION);
-    is_always(&mut schema, "method", Operation::Check.name());
-    schema
+    request::<CheckRequest<'static>>("Request to a check")
 }
 
 /// The schema of the line that a check prints.
 pub fn check_answer() -> Value {
-    let mut schema = of_written::<Answered<'static>>();
+    answer::<CheckRequest<'static>>("Answer of a check")
+}
+
+/// The schema of the line that is read by what looks at a project.
+pub fn discover_request() -> Value {
+    request::<DiscoverRequest<'static>>("Request to look at a project")
+}
+
+/// The schema of the line that is printed by what looks at a project.
+pub fn discover_answer() -> Value {
+    answer::<DiscoverRequest<'static>>("Answer to a look at a project")
+}
+
+fn request<R: Answering + JsonSchema + 'static>(title: &str) -> Value {
+    let settings = SchemaSettings::draft2020_12().for_serialize();
+    let schema = settings.into_generator();
+    let schema = schema.into_root_schema_for::<Request<'static, R>>();
+    let mut schema = schema.to_value();
+    in_one_line(&mut schema);
     is_always(&mut schema, "jsonrpc", VERSION);
+    is_always(&mut schema, "method", R::OPERATION.name());
+    schema["title"] = json!(title);
+    schema
+}
+
+fn answer<R: Answering<Written: JsonSchema>>(title: &str) -> Value {
+    let mut schema = of_written::<Answered<'static, R::Written>>();
+    is_always(&mut schema, "jsonrpc", VERSION);
+    schema["title"] = json!(title);
     schema
 }
 

@@ -291,7 +291,11 @@ fn read(root: &Path, written: &Written<'_>) -> Result<Vec<Part>, SurfaceError> {
             title: "what an extension is asked",
             lines: answers::answers(
                 &extension,
-                &[&["extension", "check"], &["extension", "publication"]],
+                &[
+                    &["extension", "check"],
+                    &["extension", "discovery"],
+                    &["extension", "publication"],
+                ],
             )?,
         },
         Part {
@@ -300,6 +304,7 @@ fn read(root: &Path, written: &Written<'_>) -> Result<Vec<Part>, SurfaceError> {
                 &extension,
                 &[
                     Form::new("", "Said"),
+                    Form::new("discover::", "DiscoverAnswer"),
                     Form::new("publish::", "PublishSaid"),
                     Form::new("published::", "PublishedSaid"),
                 ],

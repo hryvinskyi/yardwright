@@ -2,14 +2,17 @@ use std::borrow::Cow;
 use std::collections::BTreeMap;
 
 use super::*;
-use crate::{Finding, LONGEST_ANSWER, Protocol, Setting, Settings};
+use crate::{
+    Asking as _, CheckAnswer, CheckRequest, Finding, LONGEST_ANSWER, Protocol, Setting, Settings,
+    Verdict,
+};
 
 /// A request as yw writes it by the version 1 of the calls, and with keys that this version does not know.
 const ASKED: &str = r#"{"jsonrpc":"2.0","id":"7","method":"check","later":true,"params":{"protocol":1,
 "check":"licences","tree":"/work","commit":"0c3b287","files":"/files/names","settings":{"allow":["MIT"]},
 "seconds_left":90,"context":{"run":"r-1"},"later":{"cost":3}}}"#;
 
-fn read(line: &str) -> Result<Asked, NotAsked> {
+fn read(line: &str) -> Result<Asked<CheckRequest<'static>>, NotAsked> {
     Asked::read(line.as_bytes())
 }
 
@@ -49,7 +52,10 @@ fn whoever_asked_reads_the_verdict_that_was_given() {
         Verdict::Broken(text()),
         Verdict::Asks(text()),
     ] {
-        let line = asked.answer(verdict.clone()).unwrap();
+        let answer = CheckAnswer {
+            verdict: verdict.clone(),
+        };
+        let line = asked.answer(answer).unwrap();
         assert_eq!(line.matches('\n').count(), 1, "{line}");
         let answer = CheckRequest::read("7", line.as_bytes());
         assert_eq!(answer.map(|answer| answer.verdict), Ok(verdict));
@@ -59,14 +65,17 @@ fn whoever_asked_reads_the_verdict_that_was_given() {
 #[test]
 fn a_verdict_that_whoever_asked_would_not_take_is_not_given() {
     let asked = read(ASKED).unwrap();
-    let passed = |covered: String| asked.answer(Verdict::Passed { covered });
+    let passed = |covered: String| {
+        let verdict = Verdict::Passed { covered };
+        asked.answer(CheckAnswer { verdict })
+    };
     assert!(matches!(passed(" ".to_owned()), Err(AnswerError::Rule(_))));
     let long = passed("a".repeat(LONGEST_ANSWER));
     assert_eq!(long, Err(AnswerError::TooLong));
 }
 
 #[test]
-fn what_is_no_request_to_judge_work_is_refused_by_the_code_of_its_fault() {
+fn what_asks_for_something_else_is_refused_by_the_code_of_its_fault() {
     let but = |old: &str, new: &str| {
         assert_eq!(ASKED.matches(old).count(), 1, "{old}");
         ASKED.replace(old, new)

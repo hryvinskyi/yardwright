@@ -5,7 +5,7 @@ use std::fs;
 use serde::Deserialize;
 use tempfile::TempDir;
 use yw_extension::{
-    Asking as _, CheckRequest, Finding, LONGEST_ANSWER, Protocol, Setting, Settings,
+    Asking as _, CheckRequest, Finding, FoundComponent, LONGEST_ANSWER, Protocol, Setting, Settings,
 };
 
 use super::*;
@@ -138,7 +138,7 @@ fn a_program_that_fails_never_lets_the_work_pass() {
     assert!(nothing_said.contains("cannot be told"), "{nothing_said}");
     fs::remove_file(bench.0.path().join("names")).unwrap();
     let no_list = reason(bench.told(|_| Ok(passed("all"))));
-    assert!(no_list.contains("list of the work's files"), "{no_list}");
+    assert!(no_list.contains("list of the files"), "{no_list}");
 }
 
 #[test]
@@ -167,6 +167,63 @@ fn more_findings_than_an_answer_holds_are_told_as_far_as_they_fit_and_counted() 
     // Each takes a little more than its text of 1000 letters, and what is left holds no other.
     assert!((900..LONGEST_ANSWER / 1000).contains(&first), "{first}");
     assert!(findings.into_iter().eq((0..first).map(finding)));
+}
+
+#[test]
+fn a_look_at_a_project_is_told_as_it_was_found_or_not_at_all() {
+    let bench = Bench::new(&[(b"src/build.zig", Some("engine")), (b"notes.txt", None)]);
+    let at = |name| bench.0.path().join(name).to_str().unwrap().to_owned();
+    let request = DiscoverRequest {
+        protocol: Protocol::SPOKEN[0],
+        tree: at("work").into(),
+        files: at("names").into(),
+        seconds_left: 30,
+    };
+    let line = request.line(ID).unwrap();
+    let look = |project: &Project<'_>| {
+        let mut components = Vec::new();
+        for file in project.files().filter(|file| file.ends_with("build.zig")) {
+            components.push(FoundComponent {
+                root: "src".to_owned(),
+                kind: "zig".to_owned(),
+                name: Some(String::from_utf8(file.read()?).unwrap()),
+                file: file.name()?.to_owned(),
+                packages: 0,
+                covers: Vec::new(),
+            });
+        }
+        Ok(DiscoverAnswer {
+            components,
+            commands: Vec::new(),
+        })
+    };
+    let told = looked(line.as_bytes(), look).unwrap();
+    let found = DiscoverRequest::read(ID, told.as_bytes()).unwrap();
+    assert_eq!(found.components[0].name.as_deref(), Some("engine"));
+
+    let failed = |look: fn(&Project<'_>) -> Result<DiscoverAnswer, Unjudged>| {
+        let (why, told) = looked(line.as_bytes(), look).unwrap_err();
+        let answer = DiscoverRequest::read(ID, told.as_bytes());
+        assert_eq!(answer, Err(AnswerError::Refused(-32000)), "{why}");
+        why
+    };
+    let own = failed(|_| Err(Unjudged::Broken("No list of builds.".to_owned())));
+    assert_eq!(own, "No list of builds.");
+    let untold = failed(|_| {
+        let component = FoundComponent {
+            root: String::new(),
+            kind: String::new(),
+            name: None,
+            file: "build.zig".to_owned(),
+            packages: 0,
+            covers: Vec::new(),
+        };
+        Ok(DiscoverAnswer {
+            components: vec![component],
+            commands: Vec::new(),
+        })
+    });
+    assert!(untold.contains("cannot be told"), "{untold}");
 }
 
 #[test]

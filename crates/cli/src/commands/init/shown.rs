@@ -9,6 +9,7 @@ use yw_domain::run::commands::CommandsPart;
 use yw_run_local::{Offer, Offers, Stands, program_in};
 
 use super::super::run::Surveyed;
+use super::readers::{Reader, Said};
 
 /// All that was found.
 #[derive(Serialize)]
@@ -20,6 +21,9 @@ pub(super) struct Shown<'a> {
     /// The file of the run settings, or where it would be.
     pub(super) settings: Option<String>,
     pub(super) has_settings: bool,
+    /// The extensions that were asked.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(super) extensions: Vec<ShownReader<'a>>,
     pub(super) components: Vec<ShownComponent<'a>>,
     pub(super) proposals: Vec<ShownOffer<'a>>,
     /// How many proposals would be marked if a part of the settings could hold more rows.
@@ -28,6 +32,25 @@ pub(super) struct Shown<'a> {
     pub(super) questions: Vec<ShownQuestion<'a>>,
     pub(super) uncovered: Vec<ShownUncovered<'a>>,
     pub(super) not_read: NotRead<'a>,
+}
+
+/// An extension that was asked about the project.
+#[derive(Serialize)]
+pub(super) struct ShownReader<'a> {
+    pub(super) id: &'a str,
+    pub(super) version: &'a str,
+    /// How many components it told of.
+    pub(super) components: usize,
+    /// How many commands it told of.
+    pub(super) commands: usize,
+    /// How many of both are about files that are not there, or cannot be shown as they are told.
+    pub(super) left_out: usize,
+    /// Why it told nothing.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) why: Option<&'a str>,
+    /// The beginning of what it printed beside its answer.
+    #[serde(skip_serializing_if = "str::is_empty")]
+    pub(super) errors: &'a str,
 }
 
 /// A part of the project. Its root is empty for the top.
@@ -43,6 +66,9 @@ pub(super) struct ShownComponent<'a> {
     pub(super) holds: ShownHolds,
     /// Whether yw knows how such a component is judged.
     pub(super) is_known: bool,
+    /// The extension that told of it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) by: Option<&'a str>,
 }
 
 #[derive(Clone, Copy, Serialize)]
@@ -76,14 +102,20 @@ pub(super) struct ShownOffer<'a> {
     pub(super) now: Option<&'a str>,
     /// Whether it is taken when nothing is said about it.
     pub(super) is_marked: bool,
+    /// The extension that told of it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) by: Option<&'a str>,
 }
 
 #[derive(Serialize)]
 pub(super) struct ShownCommand<'a> {
     pub(super) text: &'a str,
-    pub(super) program: &'a str,
-    /// Whether the program is on this machine.
-    pub(super) is_here: bool,
+    /// The program that it starts, where the line plainly starts one of the machine.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) program: Option<&'a str>,
+    /// Whether that program is on this machine.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) is_here: Option<bool>,
 }
 
 #[derive(Serialize)]
@@ -175,8 +207,14 @@ pub(super) struct NotReadFile<'a> {
 }
 
 impl<'a> Shown<'a> {
-    /// What was `surveyed`, with what is offered of it; a program is looked for in the folders of `path`.
-    pub(super) fn of(surveyed: &'a Surveyed, offers: &'a Offers<'_>, path: Option<&str>) -> Self {
+    /// What was `surveyed`, with what is offered of it and the `readers` that were asked too; a program is
+    /// looked for in the folders of `path`.
+    pub(super) fn of(
+        surveyed: &'a Surveyed,
+        offers: &'a Offers<'_>,
+        readers: &'a [Reader],
+        path: Option<&str>,
+    ) -> Self {
         let look = &surveyed.look;
         let found = &look.found;
         let left = &found.not_looked_at;
@@ -193,6 +231,7 @@ impl<'a> Shown<'a> {
             files: look.files,
             settings: place.map(|place| place.settings.display().to_string()),
             has_settings: surveyed.file.is_some(),
+            extensions: readers.iter().map(|one| reader(one, &left.told)).collect(),
             components: found.components.iter().map(component).collect(),
             proposals: proposals.collect(),
             without_room: offers.without_room,
@@ -232,6 +271,26 @@ impl<'a> Shown<'a> {
     }
 }
 
+fn reader<'a>(reader: &'a Reader, left_out: &[(String, usize)]) -> ShownReader<'a> {
+    let (components, commands, why) = match &reader.said {
+        Said::Told {
+            components,
+            commands,
+        } => (*components, *commands, None),
+        Said::Nothing(why) => (0, 0, Some(why.as_str())),
+    };
+    let left_out = left_out.iter().find(|(by, _)| *by == reader.id);
+    ShownReader {
+        id: &reader.id,
+        version: &reader.version,
+        components,
+        commands,
+        left_out: left_out.map_or(0, |(_, count)| *count),
+        why,
+        errors: &reader.errors,
+    }
+}
+
 fn component(component: &Component) -> ShownComponent<'_> {
     ShownComponent {
         root: &component.root,
@@ -243,6 +302,7 @@ fn component(component: &Component) -> ShownComponent<'_> {
             Holds::Documents(documents) => ShownHolds::Documents(documents),
         },
         is_known: component.is_known,
+        by: component.by.as_deref(),
     }
 }
 
@@ -260,6 +320,7 @@ fn offer<'a>(offer: &'a Offer, is_here: &mut dyn FnMut(&'a str) -> bool) -> Show
         certainty,
         in_workflow,
         is_recommended: _,
+        by,
     } = &offer.proposal;
     let (stands, now) = match &offer.stands {
         Stands::New => (ShownStands::New, None),
@@ -277,8 +338,8 @@ fn offer<'a>(offer: &'a Offer, is_here: &mut dyn FnMut(&'a str) -> bool) -> Show
             .iter()
             .map(|command| ShownCommand {
                 text: &command.text,
-                program: &command.program,
-                is_here: is_here(&command.program),
+                program: command.program.as_deref(),
+                is_here: command.program.as_deref().map(&mut *is_here),
             })
             .collect(),
         runs: runs
@@ -300,6 +361,7 @@ fn offer<'a>(offer: &'a Offer, is_here: &mut dyn FnMut(&'a str) -> bool) -> Show
         stands,
         now: now.map(String::as_str),
         is_marked: offer.is_marked,
+        by: by.as_deref(),
     }
 }
 

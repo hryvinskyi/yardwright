@@ -1,4 +1,4 @@
-//! What a program that judges work is written with.
+//! What a program is written with that judges work or looks at a project.
 //!
 //! The author writes one function, which gets the [`Work`] and gives a [`Verdict`], and [`serve`]
 //! does the rest: it reads the request, has the function judge and prints the answer. A function
@@ -38,6 +38,9 @@
 //!     serve(judge)
 //! }
 //! ```
+//!
+//! What looks at a project is written the same way: its function gets the [`Project`] and gives a
+//! [`DiscoverAnswer`], and [`serve_look`] does the rest.
 
 #![cfg_attr(
     not(test),
@@ -53,6 +56,9 @@
 mod serve;
 mod work;
 
-pub use serve::serve;
-pub use work::{Unjudged, Work, WorkFile};
-pub use yw_extension::{CheckRequest, Finding, SettingKind, SettingRule, Verdict};
+pub use serve::{serve, serve_look};
+pub use work::{Project, Unjudged, Work, WorkFile};
+pub use yw_extension::{
+    CheckRequest, CommandCertainty, CommandStage, DiscoverAnswer, DiscoverRequest, Finding,
+    FoundCommand, FoundComponent, SettingKind, SettingRule, Verdict,
+};

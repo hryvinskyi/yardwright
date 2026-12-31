@@ -209,6 +209,10 @@ check::CheckRequest.protocol
 check::CheckRequest.seconds_left
 check::CheckRequest.settings
 check::CheckRequest.tree
+discovery::DiscoverRequest.files
+discovery::DiscoverRequest.protocol
+discovery::DiscoverRequest.seconds_left
+discovery::DiscoverRequest.tree
 publication::ChangeSent.name
 publication::ChangeSent.revision
 publication::ChangeSent.title
@@ -233,6 +237,22 @@ publication::PublishedRequest.settings
 
 [what an extension answers]
 covered
+discover::commands[]
+discover::commands[].certainty = named | usual (required)
+discover::commands[].commands[] (required)
+discover::commands[].file (required)
+discover::commands[].kind (required)
+discover::commands[].line
+discover::commands[].name
+discover::commands[].root
+discover::commands[].stage = prepare | check (required)
+discover::components[]
+discover::components[].covers[]
+discover::components[].file (required)
+discover::components[].kind (required)
+discover::components[].name
+discover::components[].packages
+discover::components[].root
 findings[]
 findings[].file (required)
 findings[].line

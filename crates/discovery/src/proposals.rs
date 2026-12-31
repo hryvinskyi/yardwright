@@ -4,12 +4,12 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::check_words::{Judges, judges};
 use crate::ecosystem::{Meant, Offer, Package, Script};
-use crate::found::{Certainty, Command, Proposal, Source, Stage};
+use crate::found::{Certainty, Proposal, Source, Stage};
 use crate::look::{Opened, Project};
-use crate::naming::{free_name, row_of};
+use crate::naming::Names;
 use crate::packages::Packages;
 use crate::tree::{Tree, depth, led_to};
-use crate::wording::{beginning, is_plain_name, quoted};
+use crate::wording::{beginning, command, is_plain_name, placed};
 use crate::workflows::Step;
 
 /// Which command something is about: that of a package, by what it does.
@@ -82,14 +82,6 @@ impl Draft {
                 .map(String::len)
                 .all(|bytes| bytes <= project.bounds.command_bytes)
     }
-}
-
-/// `command` of the package in the folder `root` as one from the top.
-fn placed(root: &str, command: &str) -> String {
-    if root.is_empty() {
-        return command.to_owned();
-    }
-    format!("cd {} && {command}", quoted(root))
 }
 
 /// The script as something to run, with the words `rest` after it.
@@ -251,11 +243,13 @@ impl Drafts {
         }
     }
 
-    /// What is proposed, and how many are not because they could not be shown as they are.
+    /// What is proposed, by `names` that nothing has yet, and how many are not because they could not be
+    /// shown as they are.
     pub(crate) fn proposals(
         self,
         packages: &Packages,
         project: &Project<'_>,
+        names: &mut Names,
     ) -> (Vec<Proposal>, usize) {
         let all = self.0.len();
         let mut drafts: Vec<Draft> = self
@@ -271,7 +265,6 @@ impl Drafts {
             (depth(root), root.clone(), *kind, *stage)
         });
         let first = first_answers(&drafts);
-        let mut names = Names::default();
         let proposals = drafts.into_iter().enumerate().map(|(at, draft)| {
             let About {
                 root,
@@ -281,7 +274,7 @@ impl Drafts {
             } = draft.about;
             let kind = packages.kinds[kind].kind().to_owned();
             Proposal {
-                id: names.id(&root, &kind, stage, &name),
+                id: names.id(None, &root, &kind, stage, &name),
                 row: names.row(&root, &kind, stage, &name, project.bounds.name_chars),
                 stage,
                 root,
@@ -293,17 +286,10 @@ impl Drafts {
                 certainty: draft.certainty,
                 in_workflow: draft.in_workflow,
                 is_recommended: first.contains(&at),
+                by: None,
             }
         });
         (proposals.collect(), unfit)
-    }
-}
-
-fn command(text: String) -> Command {
-    let own = text.split_once(" && ").map_or(&*text, |(_, own)| own);
-    Command {
-        program: own.split(' ').next().unwrap_or(own).to_owned(),
-        text,
     }
 }
 
@@ -327,38 +313,4 @@ fn first_answers(drafts: &[Draft]) -> BTreeSet<usize> {
         }
     }
     first.into_values().collect()
-}
-
-/// The names that were given already.
-#[derive(Default)]
-struct Names {
-    ids: BTreeSet<String>,
-    rows: BTreeSet<(Stage, String)>,
-}
-
-impl Names {
-    fn id(&mut self, root: &str, kind: &str, stage: Stage, name: &str) -> String {
-        let stage = match stage {
-            Stage::Prepare => "prepare",
-            Stage::Check => "check",
-        };
-        let root = if root.is_empty() { "." } else { root };
-        let mut plain = format!("{stage}:{root}:{kind}");
-        if !name.is_empty() {
-            plain.push(':');
-            plain.push_str(name);
-        }
-        let numbered = (2_u64..).map(|number| format!("{plain}-{number}"));
-        let mut ids = std::iter::once(plain.clone()).chain(numbered);
-        let id = ids.find(|id| !self.ids.contains(id)).unwrap_or_default();
-        self.ids.insert(id.clone());
-        id
-    }
-
-    fn row(&mut self, root: &str, kind: &str, stage: Stage, name: &str, longest: usize) -> String {
-        let is_taken = |row: &str| self.rows.contains(&(stage, row.to_owned()));
-        let row = free_name(&row_of(root, name, kind), kind, longest, is_taken);
-        self.rows.insert((stage, row.clone()));
-        row
-    }
 }

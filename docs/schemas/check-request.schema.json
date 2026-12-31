@@ -116,6 +116,6 @@
     "method",
     "params"
   ],
-  "title": "Request to an extension",
+  "title": "Request to a check",
   "type": "object"
 }

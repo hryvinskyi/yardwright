@@ -1,5 +1,7 @@
 //! The arguments of `yw init`.
 
+use std::path::PathBuf;
+
 use clap::Args;
 use yw_client::server_url::ServerUrl;
 use yw_domain::project::ProjectSlug;
@@ -19,6 +21,10 @@ pub struct InitArgs {
     /// Name also the commands that are in the run settings already, and those you left out before.
     #[arg(long)]
     pub all: bool,
+    /// Have an extension look at the project too, by the path of its manifest, which lies outside the project.
+    /// What it proposes is shown with its name, and yw init takes none of it unless you say --take.
+    #[arg(long, value_name = "MANIFEST")]
+    pub extension: Vec<PathBuf>,
     /// Take this command too.
     #[arg(long, value_name = "ID")]
     pub take: Vec<String>,
@@ -45,7 +51,8 @@ pub struct InitArgs {
     #[arg(
         long,
         conflicts_with_all = [
-            "look", "all", "take", "leave", "set", "check", "server", "despite_runs",
+            "look", "all", "extension", "take", "leave", "set", "check", "server",
+            "despite_runs",
         ]
     )]
     pub run_checks: bool,

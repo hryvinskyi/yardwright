@@ -9,12 +9,13 @@ use std::time::{Duration, Instant, SystemTime};
 use tempfile::TempDir;
 
 use yw_discovery::NotRead;
-use yw_run_local::{NoLook, ProjectLook, look_at_project};
+use yw_run_local::{NoLook, ProjectFiles, ProjectLook};
 
 use crate::trees::{git, repository};
 
 fn look(top: &Path, is_repository: bool) -> Result<ProjectLook, NoLook> {
-    look_at_project(top, is_repository, Instant::now() + Duration::from_secs(20))
+    let deadline = Instant::now() + Duration::from_secs(20);
+    Ok(ProjectFiles::of(top, is_repository, deadline)?.look(&[], deadline))
 }
 
 /// The folders of the components of what was found.
@@ -182,7 +183,7 @@ fn a_look_ends_when_its_time_is_up_or_git_refuses() {
     let dir = TempDir::new().unwrap();
     repository(dir.path());
     for is_repository in [true, false] {
-        let ended = look_at_project(dir.path(), is_repository, Instant::now());
+        let ended = ProjectFiles::of(dir.path(), is_repository, Instant::now());
         assert!(matches!(ended, Err(NoLook::OutOfTime)), "{ended:?}");
     }
     fs::write(dir.path().join(".git/config"), "[core").unwrap();

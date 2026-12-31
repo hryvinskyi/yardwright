@@ -2,7 +2,8 @@ use std::cell::RefCell;
 use std::collections::BTreeMap;
 
 use super::*;
-use crate::found::{Certainty, Proposal, Runs, Stage};
+use crate::found::{Certainty, Proposal, Runs, Source, Stage};
+use crate::told::{ToldCommand, ToldComponent};
 
 const CI: &str = ".github/workflows/ci.yml";
 
@@ -11,6 +12,7 @@ const CI: &str = ".github/workflows/ci.yml";
 struct Sample {
     files: BTreeMap<String, String>,
     opened: RefCell<Vec<String>>,
+    told: Vec<Told>,
 }
 
 impl Files for Sample {
@@ -49,6 +51,7 @@ impl Sample {
                 command_bytes: 200,
                 name_chars: 24,
             },
+            told: &self.told,
         };
         look(self.files.keys().cloned(), &project)
     }
@@ -533,6 +536,129 @@ fn a_look_shows_no_more_than_a_person_can_read() {
         (found.proposals.len(), found.not_looked_at.proposals),
         (200, 50)
     );
+}
+
+/// A check of the component of the kind `zig` in `root`, as another reader tells of it.
+fn told_check(root: &str, name: &str, commands: &[&str]) -> ToldCommand {
+    ToldCommand {
+        stage: Stage::Check,
+        root: root.to_owned(),
+        kind: "zig".to_owned(),
+        name: name.to_owned(),
+        commands: commands
+            .iter()
+            .map(|command| (*command).to_owned())
+            .collect(),
+        said_by: Source {
+            file: "build.zig".to_owned(),
+            line: Some(3),
+        },
+        certainty: Certainty::Named,
+    }
+}
+
+fn told_component(root: &str, kind: &str, file: &str) -> ToldComponent {
+    ToldComponent {
+        root: root.to_owned(),
+        kind: kind.to_owned(),
+        name: None,
+        file: file.to_owned(),
+        packages: 1,
+        covers: vec!["zig".to_owned()],
+    }
+}
+
+#[test]
+fn what_another_reader_tells_stands_by_its_name_and_is_no_first_answer() {
+    let mut sample = Sample::of(&[
+        (
+            "package.json",
+            r#"{ "scripts": { "test": "node --test" } }"#,
+        ),
+        ("package-lock.json", ""),
+        ("build.zig", ""),
+        ("engine/main.zig", ""),
+        ("go.mod", ""),
+        ("other/tool.sh", ""),
+    ]);
+    sample.told = vec![Told {
+        by: "example.zig".to_owned(),
+        components: vec![
+            told_component("", "zig", "build.zig"),
+            told_component("", "golang", "go.mod"),
+        ],
+        commands: vec![
+            told_check("", "test", &["zig build test"]),
+            told_check("engine", "test", &["zig test a.zig", "zig test b.zig"]),
+            // The look says so itself.
+            told_check("", "again", &["npm run test"]),
+        ],
+    }];
+    let found = sample.found();
+    let by = |by: &Option<String>| by.as_deref().unwrap_or("-").to_owned();
+    let components: Vec<_> = found
+        .components
+        .iter()
+        .map(|component| (&*component.kind, by(&component.by)))
+        .collect();
+    assert_eq!(
+        components,
+        [
+            ("npm", "-".to_owned()),
+            ("zig", "example.zig".to_owned()),
+            ("golang", "example.zig".to_owned()),
+        ]
+    );
+    assert_eq!(
+        proposals(&found),
+        [
+            "* prepare:.:npm = npm ci",
+            "* check:.:npm:test = npm run test",
+            "example.zig/check:.:zig:test = zig build test",
+            "example.zig/check:engine:zig:test = cd engine && zig test a.zig | cd engine && zig test b.zig",
+        ]
+    );
+    let rows: Vec<_> = found.proposals.iter().map(|one| &*one.row).collect();
+    assert_eq!(rows, ["npm", "test", "test-zig", "engine-test"]);
+    assert_eq!(found.proposals[3].certainty, Certainty::Unclear);
+    let uncovered: Vec<_> = found.uncovered.iter().map(|one| &*one.extension).collect();
+    assert_eq!(uncovered, ["sh"]);
+}
+
+#[test]
+fn what_another_reader_tells_is_left_out_where_it_is_not_of_this_project_or_hides_something() {
+    let mut sample = Sample::of(&[("build.zig", ""), ("engine/main.zig", "")]);
+    let long = "zig build ".repeat(30);
+    let elsewhere = Source {
+        file: "gone.zig".to_owned(),
+        line: None,
+    };
+    sample.told = vec![Told {
+        by: "example.zig".to_owned(),
+        components: vec![
+            told_component("", "zig", "gone.zig"),
+            told_component("gone", "zig", "build.zig"),
+            told_component("", "zig\u{1b}[2J", "build.zig"),
+        ],
+        commands: vec![
+            ToldCommand {
+                said_by: elsewhere,
+                ..told_check("", "test", &["zig build test"])
+            },
+            told_check("gone", "test", &["zig build test"]),
+            told_check("", "a b", &["zig build test"]),
+            told_check("", "test", &["zig build\n test"]),
+            told_check("", "test", &["zig build test", "zig\u{200b} build"]),
+            told_check("", "test", &[&long]),
+            told_check("engine", "test", &["zig build test"]),
+        ],
+    }];
+    let found = sample.found();
+    assert!(found.components.is_empty(), "{found:?}");
+    let kept = ["example.zig/check:engine:zig:test = cd engine && zig build test"];
+    assert_eq!(proposals(&found), kept);
+    let left_out = [("example.zig".to_owned(), 9)];
+    assert_eq!(found.not_looked_at.told, left_out);
 }
 
 #[test]

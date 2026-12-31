@@ -32,6 +32,9 @@ pub(super) struct Taken {
 pub(super) struct Answer {
     /// The part that the proposal was for.
     pub(super) part: CommandsPart,
+    /// The other reader of the project that made it; none when the look did.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) by: Option<String>,
     pub(super) root: String,
     pub(super) kind: String,
     pub(super) name: String,
@@ -47,6 +50,7 @@ impl Answer {
         let commands = proposal.commands.iter();
         Self {
             part: part_of(proposal.stage),
+            by: proposal.by.clone(),
             root: proposal.root.clone(),
             kind: proposal.kind.clone(),
             name: proposal.name.clone(),
@@ -64,6 +68,7 @@ impl Answer {
     /// Whether `proposal` is for the same package.
     fn is_beside(&self, proposal: &Proposal) -> bool {
         self.part == part_of(proposal.stage)
+            && self.by == proposal.by
             && self.root == proposal.root
             && self.kind == proposal.kind
     }
@@ -142,13 +147,19 @@ impl Answers {
                 |other: &Answer| other.is_beside(proposal) && other.name == proposal.name;
             let answers = left.iter().filter(|other| is_alike(other)).count();
             let is_so_too = |other: &&Proposal| {
-                (other.stage, &other.root, &other.kind, &other.name)
-                    == (
-                        proposal.stage,
-                        &proposal.root,
-                        &proposal.kind,
-                        &proposal.name,
-                    )
+                (
+                    other.stage,
+                    &other.by,
+                    &other.root,
+                    &other.kind,
+                    &other.name,
+                ) == (
+                    proposal.stage,
+                    &proposal.by,
+                    &proposal.root,
+                    &proposal.kind,
+                    &proposal.name,
+                )
             };
             let alike = proposals.iter().filter(is_so_too).count();
             if answer.is_none() && (answers, alike) == (1, 1) {

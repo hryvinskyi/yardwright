@@ -4,13 +4,14 @@
 use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use yw_client::git_dirs::GitDirs;
 use yw_client::private_file::{self, Principal};
+use yw_discovery::Told;
 use yw_domain::run::commands::{CommandsChange, RunsInTheWay};
 use yw_run::RunKey;
-use yw_run_local::{Answers, CommandsFile, Decided, Offers, ProjectLook, look_at_project};
+use yw_run_local::{Answers, CommandsFile, Decided, Offers, ProjectFiles, ProjectLook};
 
 use super::super::pipelines::is_link;
 use super::super::settings::{commands_file, path_of_settings, text_of};
@@ -70,23 +71,29 @@ impl Place {
 
 impl Surveyed {
     /// Looks at the project around the folder `within`: at the repository, or at the folder itself outside
-    /// one. It runs nothing but git.
+    /// one. It runs nothing but git, and has `ask` say what others tell of these files. The look itself may
+    /// take `time`.
     ///
     /// # Errors
-    /// A [`Failure`] when its files are not known by the `deadline`, and when there are run settings that no
-    /// run could follow.
+    /// A [`Failure`] when its files are not known in time, when `ask` gives one, and when there are run
+    /// settings that no run could follow.
     pub(in crate::commands) fn around(
         within: &Path,
         principal: &Principal,
-        deadline: Instant,
+        time: Duration,
+        ask: impl FnOnce(&ProjectFiles) -> Result<Vec<Told>, Failure>,
     ) -> Result<Self, Failure> {
+        let deadline = Instant::now() + time;
         let mut above = within.ancestors();
         let repository = above.find(|folder| fs::symlink_metadata(folder.join(".git")).is_ok());
         let top = repository.unwrap_or(within);
-        let look = look_at_project(top, repository.is_some(), deadline).map_err(|error| {
+        let files = ProjectFiles::of(top, repository.is_some(), deadline).map_err(|error| {
             let why = format!("{} cannot be looked at: {error}", top.display());
             Failure::config("no_look", sentence(&why))
         })?;
+        let left = deadline.saturating_duration_since(Instant::now());
+        let told = ask(&files)?;
+        let look = files.look(&told, Instant::now() + left);
         let mut surveyed = Self {
             top: top.to_owned(),
             look,
@@ -111,7 +118,12 @@ impl Surveyed {
     /// What is proposed, beside what is there.
     pub(in crate::commands) fn offers(&self) -> Offers<'_> {
         let proposals = self.look.found.proposals.clone();
-        Offers::of(proposals, self.file.as_ref(), &self.answers)
+        Offers::of(
+            proposals,
+            &self.look.told_by,
+            self.file.as_ref(),
+            &self.answers,
+        )
     }
 
     /// Writes what was `decided` to the `place` during the turn at the run settings, which have to be still

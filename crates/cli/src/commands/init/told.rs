@@ -4,7 +4,8 @@ use yw_domain::run::commands::CommandsPart;
 use yw_domain::run::story::plain_line;
 
 use super::shown::{
-    Shown, ShownCertainty, ShownComponent, ShownHolds, ShownOffer, ShownSource, ShownStands,
+    Shown, ShownCertainty, ShownCommand, ShownComponent, ShownHolds, ShownOffer, ShownReader,
+    ShownSource, ShownStands,
 };
 
 /// How many lines of a list that a person can do nothing about are written.
@@ -20,7 +21,7 @@ const PARTS: [(CommandsPart, &str); 3] = [
 impl Shown<'_> {
     /// The text; what is settled already is counted, and named only when `all` is asked for.
     pub(super) fn text(&self, all: bool) -> String {
-        let mut blocks = vec![self.where_it_looked(), self.consists_of()];
+        let mut blocks = vec![self.where_it_looked(), self.asked(), self.consists_of()];
         let is_shown = |offer: &&ShownOffer<'_>| match offer.stands {
             ShownStands::New | ShownStands::Changed | ShownStands::Yours => true,
             ShownStands::LeftOut | ShownStands::There => all,
@@ -52,6 +53,11 @@ impl Shown<'_> {
                 "{looked} It is no git repository: hidden folders and those of dependencies are left out."
             )
         }
+    }
+
+    fn asked(&self) -> String {
+        let readers: Vec<String> = self.extensions.iter().map(reader).collect();
+        under("Asked about it too:", &readers)
     }
 
     fn consists_of(&self) -> String {
@@ -253,6 +259,23 @@ fn place(root: &str) -> String {
     }
 }
 
+fn reader(reader: &ShownReader<'_>) -> String {
+    let who = format!("  {} {}", reader.id, plain_line(reader.version));
+    if let Some(why) = reader.why {
+        return format!("{who} told nothing: {}", plain_line(why));
+    }
+    let components = counted(reader.components, "component");
+    let commands = counted(reader.commands, "command");
+    let mut said = format!("{who} told of {components} and {commands}");
+    if reader.left_out > 0 {
+        said.push_str(&format!(
+            "; {} of them left out, as the files are not there or the text cannot be shown",
+            reader.left_out
+        ));
+    }
+    said
+}
+
 fn component(component: &ShownComponent<'_>) -> String {
     let mut said = format!(
         "  {}: {}",
@@ -274,6 +297,9 @@ fn component(component: &ShownComponent<'_>) -> String {
     }
     if !component.is_known {
         said.push_str("; yw does not know how it is judged");
+    }
+    if let Some(by) = component.by {
+        said.push_str(&format!("; told by {by}"));
     }
     said
 }
@@ -305,9 +331,13 @@ fn told(offer: &ShownOffer<'_>) -> String {
     }
     let said_by: Vec<String> = offer.said_by.iter().map(source).collect();
     let said_by = said_by.join(", ");
+    let told_by = offer.by.map(|by| format!("told by {by}, "));
+    let told_by = told_by.unwrap_or_default();
     say(match offer.certainty {
-        ShownCertainty::Named | ShownCertainty::Unclear => said_by,
-        ShownCertainty::Usual => format!("usual for {}: {said_by}", plain_line(offer.kind)),
+        ShownCertainty::Named | ShownCertainty::Unclear => format!("{told_by}{said_by}"),
+        ShownCertainty::Usual => {
+            format!("{told_by}usual for {}: {said_by}", plain_line(offer.kind))
+        }
     });
     for runs in &offer.runs {
         let more = match runs.more {
@@ -317,9 +347,15 @@ fn told(offer: &ShownOffer<'_>) -> String {
         say(format!("runs: {}{more}", plain_line(runs.text)));
     }
     let mut missing: Vec<&str> = Vec::new();
-    for command in offer.commands.iter().filter(|command| !command.is_here) {
-        if !missing.contains(&command.program) {
-            missing.push(command.program);
+    let gone = |command: &&ShownCommand<'_>| command.is_here == Some(false);
+    for program in offer
+        .commands
+        .iter()
+        .filter(gone)
+        .filter_map(|one| one.program)
+    {
+        if !missing.contains(&program) {
+            missing.push(program);
         }
     }
     for program in missing {

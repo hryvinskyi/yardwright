@@ -8,7 +8,7 @@ use crate::run_text::ChangeRefused;
 fn check(root: &str, name: &str, commands: &[&str]) -> Proposal {
     let command = |text: &&str| Command {
         text: (*text).to_owned(),
-        program: "npm".to_owned(),
+        program: Some("npm".to_owned()),
     };
     Proposal {
         id: format!("check:{root}:npm:{name}"),
@@ -26,6 +26,7 @@ fn check(root: &str, name: &str, commands: &[&str]) -> Proposal {
         certainty: Certainty::Named,
         in_workflow: false,
         is_recommended: true,
+        by: None,
     }
 }
 
@@ -57,7 +58,18 @@ struct Kept {
 
 impl Kept {
     fn offers(&self, proposals: &[Proposal]) -> Offers<'_> {
-        Offers::of(proposals.to_vec(), self.file.as_ref(), &self.answers)
+        self.offers_beside(&[], proposals)
+    }
+
+    /// The offers when these other readers told of the project too.
+    fn offers_beside(&self, told_by: &[&str], proposals: &[Proposal]) -> Offers<'_> {
+        let told_by: Vec<String> = told_by.iter().map(|by| (*by).to_owned()).collect();
+        Offers::of(
+            proposals.to_vec(),
+            &told_by,
+            self.file.as_ref(),
+            &self.answers,
+        )
     }
 
     /// Takes over what comes of the `choices`, as two files would keep it, and says which rows it changed.
@@ -303,6 +315,35 @@ fn what_the_project_says_no_more_is_named_and_what_it_says_anew_is_asked_again()
     // Without the settings what was taken is proposed as if for the first time.
     kept.file = None;
     assert_eq!(kept.stands(&[test], 0), (Stands::New, true));
+}
+
+#[test]
+fn what_another_reader_told_is_never_marked_and_is_gone_only_when_that_reader_says_so() {
+    let own = check("", "test", &["npm run test"]);
+    let told = |command: &str| Proposal {
+        id: "example.npm/check".to_owned(),
+        by: Some("example.npm".to_owned()),
+        ..not_recommended(check("", "test", &[command]))
+    };
+    let mut kept = Kept::default();
+    let take = choices([("example.npm/check", Choice::Take)]);
+    kept.decide(&[own.clone(), told("npm run test -- --all")], &take);
+    let there = |command: &str| {
+        let command = command.to_owned();
+        (Stands::There { command }, false)
+    };
+    let now = [own.clone(), told("npm run test -- --every")];
+    assert_eq!(kept.stands(&now, 0), there("npm run test"));
+    let command = "npm run test -- --all".to_owned();
+    assert_eq!(kept.stands(&now, 1), (Stands::Changed { command }, false));
+
+    // The answer of the look and the one of the other reader are two.
+    let same = [own.clone(), told("npm run test")];
+    assert_eq!(kept.stands(&same, 0), there("npm run test"));
+
+    let alone = [own];
+    let gone = |told_by: &[&str]| kept.offers_beside(told_by, &alone).not_named.len();
+    assert_eq!([gone(&[]), gone(&["example.npm"])], [0, 1]);
 }
 
 #[test]

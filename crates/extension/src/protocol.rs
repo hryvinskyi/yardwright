@@ -57,6 +57,8 @@ impl Protocol {
 pub enum Operation {
     /// To judge work that lies in a folder.
     Check,
+    /// To say what a project consists of and which commands judge it.
+    Discover,
     /// To publish changes that were joined.
     Publish,
     /// To tell what became of a publication.
@@ -68,6 +70,7 @@ impl Operation {
     pub const fn name(self) -> &'static str {
         match self {
             Self::Check => "check",
+            Self::Discover => "discover",
             Self::Publish => "publish",
             Self::Published => "published",
         }
@@ -142,14 +145,19 @@ pub trait Asking: Serialize {
     fn read(id: &str, printed: &[u8]) -> Result<Self::Answer, AnswerError>;
 }
 
+/// What a program that is written with these types answers.
+pub trait Answering: Asking {
+    /// The result as it is written.
+    type Written: Serialize;
+
+    /// This `answer` as it is written.
+    fn written(answer: Self::Answer) -> Self::Written;
+}
+
 /// The line that a program reads on its standard input: a request of JSON-RPC 2.0. It passes over keys that it
 /// does not know, as more of them can be added.
 #[derive(Serialize)]
-#[cfg_attr(
-    feature = "schema",
-    derive(schemars::JsonSchema),
-    schemars(title = "Request to an extension")
-)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub(crate) struct Request<'a, P: ?Sized> {
     /// The version of JSON-RPC.
     jsonrpc: &'static str,

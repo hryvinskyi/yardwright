@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Instant;
 
-use yw_discovery::{Bounds, Files, Found, NotRead, Project};
+use yw_discovery::{Bounds, Files, Found, NotRead, Project, Told};
 use yw_domain::run::commands::NamedCommand;
 use yw_domain::run::story::{plain_line, seen_text};
 use yw_supervise::{CaptureError, NEVER, capture_into};
@@ -58,48 +58,83 @@ pub struct ProjectLook {
     pub left_out: usize,
     /// The folders of other repositories in this one, which it did not look into.
     pub repositories: Vec<String>,
+    /// The other readers that told of the project.
+    pub told_by: Vec<String>,
 }
 
-/// Looks at the project in the folder `top`, which is the top of a work tree of git when it
-/// `is_repository`. It goes by the files that git tracks and by new ones that git does not ignore.
-///
-/// # Errors
-/// [`NoLook`] when the files are not known by the `deadline`.
-pub fn look_at_project(
-    top: &Path,
+/// The files of a project, by their names.
+#[derive(Debug)]
+pub struct ProjectFiles {
+    top: PathBuf,
     is_repository: bool,
-    deadline: Instant,
-) -> Result<ProjectLook, NoLook> {
-    let mut names = Names::default();
-    if is_repository {
-        names.of_git(top, deadline)?;
-    } else {
-        names.of_folder(top, deadline)?;
+    names: Names,
+}
+
+impl ProjectFiles {
+    /// Those in the folder `top`, which is the top of a work tree of git when it `is_repository`: the files
+    /// that git tracks, and new ones that git does not ignore.
+    ///
+    /// # Errors
+    /// [`NoLook`] when they are not known by the `deadline`.
+    pub fn of(top: &Path, is_repository: bool, deadline: Instant) -> Result<Self, NoLook> {
+        let mut names = Names::default();
+        if is_repository {
+            names.of_git(top, deadline)?;
+        } else {
+            names.of_folder(top, deadline)?;
+        }
+        Ok(Self {
+            top: top.to_owned(),
+            is_repository,
+            names,
+        })
     }
-    let files = OnDisk {
-        top,
-        deadline,
-        opened: Cell::new(0),
-        read: Cell::new(0),
-    };
-    let project = Project {
-        files: &files,
-        is_seen_whole: &|text| seen_text(text) == text,
-        bounds: Bounds {
-            command_bytes: NamedCommand::MAX_COMMAND_BYTES,
-            name_chars: NamedCommand::MAX_NAME_CHARS,
-        },
-    };
-    Ok(ProjectLook {
-        files: names.files.len(),
-        left_out: names.left_out,
-        repositories: names.repositories.into_iter().collect(),
-        found: yw_discovery::look(names.files, &project),
-    })
+
+    /// The folder that they are named from.
+    pub fn top(&self) -> &Path {
+        &self.top
+    }
+
+    /// Whether they are those of a work tree of git.
+    pub const fn is_repository(&self) -> bool {
+        self.is_repository
+    }
+
+    /// Their names.
+    pub(crate) fn names(&self) -> impl Iterator<Item = &str> {
+        self.names.files.iter().map(String::as_str)
+    }
+
+    /// Looks at what they say of the project, beside what other readers `told` of it. No file is opened after
+    /// the `deadline`.
+    pub fn look(self, told: &[Told], deadline: Instant) -> ProjectLook {
+        let files = OnDisk {
+            top: &self.top,
+            deadline,
+            opened: Cell::new(0),
+            read: Cell::new(0),
+        };
+        let project = Project {
+            files: &files,
+            is_seen_whole: &|text| seen_text(text) == text,
+            bounds: Bounds {
+                command_bytes: NamedCommand::MAX_COMMAND_BYTES,
+                name_chars: NamedCommand::MAX_NAME_CHARS,
+            },
+            told,
+        };
+        ProjectLook {
+            files: self.names.files.len(),
+            left_out: self.names.left_out,
+            repositories: self.names.repositories.into_iter().collect(),
+            told_by: told.iter().map(|one| one.by.clone()).collect(),
+            found: yw_discovery::look(self.names.files, &project),
+        }
+    }
 }
 
 /// The names of the files of a project, from its top.
-#[derive(Default)]
+#[derive(Debug, Default)]
 struct Names {
     files: BTreeSet<String>,
     left_out: usize,

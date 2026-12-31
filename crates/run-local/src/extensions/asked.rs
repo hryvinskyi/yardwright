@@ -51,13 +51,13 @@ impl<'a> AskedAbout<'a> {
 
 /// How many seconds there are `left`, a part of one counted as a whole one: whoever is told of none begins
 /// nothing.
-fn whole_seconds(left: Duration) -> u64 {
+pub(super) fn whole_seconds(left: Duration) -> u64 {
     let part = u64::from(left.subsec_nanos() > 0);
     left.as_secs().saturating_add(part)
 }
 
 /// The `path` as an extension is told it.
-fn as_text(path: &Path) -> io::Result<&str> {
+pub(super) fn as_text(path: &Path) -> io::Result<&str> {
     path.to_str()
         .ok_or_else(|| io::Error::other("the path of the work is not UTF-8"))
 }
