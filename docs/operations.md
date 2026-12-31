@@ -1287,6 +1287,100 @@ settlement. For a project without a tracker, an authorized importer or admin rep
 `POST /v1/prs/merged` with the forge's merge timestamp. Run `yw run status` again to record the checked evidence
 and finish settlement.
 
+### Have the run settings made for you
+
+`yw init` looks at the project in the folder that you are in, shows which of its own commands would judge the work of a
+run, and writes those that you agree to into `run.toml`. It needs no server and no sign-in, and works on macOS and
+Linux. While it looks, it changes nothing and starts no program but `git` and the extensions that you name.
+
+1. In the checkout, look first:
+
+   ```sh
+   yw init --look
+   ```
+
+   For a project in Rust with a web part, it prints this and more:
+
+   ```text
+   It consists of:
+     the top: cargo, Cargo.toml
+     docs: documents, 1 file
+     web: npm, web/package.json
+
+   To make a tree ready for work:
+     [x] cd web && npm ci
+           usual for npm: web/package-lock.json
+           id: prepare:web:npm
+
+   To judge the work:
+     [x] cargo test
+           usual for cargo: Cargo.toml
+           id: check:.:cargo:test
+     [x] cd web && npm run test
+           web/package.json:5
+           runs: node --test
+           id: check:web:npm:test
+   ```
+
+   Below each command you see where the project says so, what the script behind it does, and whether its program is
+   missing on this machine.
+
+2. Write it:
+
+   ```sh
+   yw init
+   ```
+
+   It shows the rows that it adds, asks, and ends with *Written to … run.toml*. In a script, `--yes` agrees.
+
+3. See whether the checks work in your folder:
+
+   ```sh
+   yw init --run-checks
+   ```
+
+   It asks, runs the checks one after another as a run would, and says of each whether it passed. A failed one shows its
+   last lines and names the file with the rest. The status is 1 when one of them did not pass. It does not run the
+   commands that make a tree ready, so install what the checks need first. Checks that an extension makes are left out.
+
+4. `yw run preflight` says whether a run can start here now.
+
+**What is taken.** `yw init` takes the commands marked `[x]`. Beside the commands of a workflow in `.github/workflows`
+it knows the scripts and the usual checks of Cargo, Composer and npm, with pnpm, Yarn and Bun. A command marked `[ ]`
+may need more than the code, such as a browser, or is one that yw is not sure of. `[?]` stands where the project does
+not decide, because it has the lock files of two package managers for example. You decide with these options, each of
+which you can give several times:
+
+| Option | What it does |
+|---|---|
+| `--take <id>` | Takes this command too. |
+| `--leave <id>` | Leaves it out. yw proposes it again only when the project says something else. |
+| `--set <id>='<command>'` | Takes your command in its place. |
+| `--check <name>='<command>'` | Adds a check of your own. |
+| `--extension <manifest>` | Has an [extension](extensions.md#say-what-a-project-consists-of) look at the project too, for what yw does not know. What it proposes bears its name, and you take each command with `--take`. |
+
+yw recognises projects in Python, Go, Gradle, Maven, Ruby, .NET, Swift, Elixir, Dart, Deno and CMake by the names of
+their files, and does not know how they are judged. Name their checks with `--check`, or ask an extension. A run needs
+one check at least: without any, no run settings are written.
+
+**When the project changes,** run `yw init` again. It compares the project with your settings and with your earlier
+answers, which it keeps in `init.toml` beside `run.toml`, and proposes the difference alone. It never removes a row, and
+changes one that you wrote or changed yourself only when you name it with `--take` or `--set`. A row that the project
+names no more is told, and stays until you delete it. `--look --all` also names what is in the settings already and what
+you left out. In settings that are there, a new command is not marked: take it with `--take`.
+
+**The file for everybody.** `yw init --server <url> --project <project>` also writes `.yw.toml` at the top of the
+checkout, which leads everybody who works in the repository to its project. Commit it: yw commits nothing.
+`--repo <name>` says which of the project's repositories this one is, where it has several.
+
+| Message | What to do |
+|---|---|
+| *There are no run settings to write: a run needs a check that judges the work, and none is chosen.* | Take a proposed one with `--take` or `--set`, or name your own: `--check tests='make test'`. |
+| *Nothing was written, for runs that are not over began with other commands: …* | Let these runs end first. With `--despite-runs` the change is made all the same, and such a run publishes nothing until the settings are again what it began with. |
+| *… was not changed: … These rows can be added there by hand: …* | `run.toml` is written in a way that yw does not change. Copy the rows into it. |
+| *Nothing was written: run.toml or init.toml in … is a link, and yw writes through none.* | Put the file itself there. |
+| *What you answered to yw init before is not known: …* | `init.toml` cannot be read. Put it right. Without the file, yw goes by the run settings alone. |
+
 ### Runs asked for in the browser
 
 A member runs `yw run listen` on their own machine, in the checkout the runs are to start from

@@ -127,7 +127,8 @@ yw try --remove                # remove the server, its data, the sign-in and th
 ```
 
 [A trial on your own computer](docs/operations.md#a-trial-on-your-own-computer) says what it makes and where. To work
-with others, set up a server and a client as below.
+with others, set up a server and a client as below. For work that agents do, have [the settings of
+runs](docs/operations.md#have-the-run-settings-made-for-you) made of what the project says of its own checks: `yw init`.
 
 **A server** (plain HTTP on the loopback address only; [docs/operations.md](docs/operations.md) has the real deployment):
 
@@ -370,6 +371,9 @@ repo = "api"                          # only in a project that lists several rep
 
 With `repo`, the checkout's `origin` must be the remote the project's settings give that repository; a file copied into
 another clone then governs nothing.
+
+On macOS and Linux, `yw init --server https://yw.example.com --project widgets` writes the file for you, and `--repo`
+adds the last line. It leaves a file that is there as it is.
 
 **Project settings** are a TOML file that an admin applies with `yw admin settings apply settings.toml`. A project
 with one repository declares its areas and rules at the top level:
@@ -678,13 +682,14 @@ reviews and merges, and yw never merges. Runs work on macOS and Linux.
 - A remote you can push to: the one `base` is a branch of, else `origin`. yw pushes the run's branch with your own
   git credentials. A run that [ends with an answer](docs/operations.md#end-a-run-with-an-answer) needs neither the
   remote nor `gh`.
-- The file `.git/yw/run.toml`, which names at least one check.
+- The file `.git/yw/run.toml`, which names at least one check. `yw init` looks at the project and [writes it for
+  you](docs/operations.md#have-the-run-settings-made-for-you).
 
 ### Settings: `.git/yw/run.toml`
 
 The file lies in the repository's git directory (`git rev-parse --git-common-dir`), where no branch can carry it,
-because it names commands that run as you. A run reads it when it starts and when it is resumed. Make it private to you
-(`chmod 600`).
+because it names commands that run as you. A run reads it when it starts and when it is resumed. `yw init` makes a first
+one of the project's own checks, private to you. When you write it yourself, make it private too (`chmod 600`).
 
 ```toml
 [run]
@@ -1605,6 +1610,10 @@ their limits (a hook's calls 2 seconds; the others 2 seconds to connect and 5 in
 yw try [--yes]                                  # a server for you alone on this computer, with this repository as its project
 yw try --stop                                   # stop that server; its data stays
 yw try --remove [--yes]                         # remove it with its data, the sign-in and the settings file
+yw init                                         # look at the project, and make the run settings of the checks it names; asks before it writes
+yw init --look [--all]                          # only say what the project consists of and which commands it proposes
+yw init --run-checks                            # run the checks of the run settings in this folder, and say which of them pass
+yw init --server <url> --project <project>      # write .yw.toml too, which leads the repository to its project
 yw login [--server <url>] [--keychain]          # sign in; the token comes from standard input
 yw whoami                                       # who the stored token signs in as, and where
 yw open [12] [--print]                          # the board, or an item's window, in your browser, signed in as you
