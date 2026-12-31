@@ -65,6 +65,11 @@ pub(super) fn render(parts: &[Part]) -> String {
     text
 }
 
+/// The `change` of a file that is told as a whole, when it does not hold what is `rendered`.
+pub(super) fn stale(held: &str, rendered: &str, change: Change) -> Option<Change> {
+    (held != rendered).then_some(change)
+}
+
 /// The lines that only one of the two texts has, each with the part it is in.
 pub(super) fn between(held: &str, rendered: &str) -> Vec<Change> {
     let (held, rendered) = (lines(held), lines(rendered));
@@ -125,5 +130,19 @@ mod tests {
             ]
         );
         assert_eq!(between(&held, &held), []);
+    }
+
+    #[test]
+    fn a_schema_that_holds_something_else_than_the_code_says_is_named() {
+        let of = |held| {
+            stale(
+                held,
+                "{ \"minimum\": 1 }\n",
+                Change::Schema("docs/schemas/a.json"),
+            )
+        };
+        let told = of("{ \"minimum\": 0 }\n").map(|change| change.to_string());
+        assert!(told.is_some_and(|told| told.contains("docs/schemas/a.json")));
+        assert_eq!(of("{ \"minimum\": 1 }\n"), None);
     }
 }

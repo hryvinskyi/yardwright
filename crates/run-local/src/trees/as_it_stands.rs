@@ -7,8 +7,9 @@ use yw_domain::commit::CommitSha;
 use super::TreeError;
 use super::brought_in::named;
 use super::copied::the_first;
-use super::git::git;
-use super::kept_out::{in_words, listed, untracked};
+use super::git::{git, git_command};
+use super::kept_out::{entries, in_words, untracked};
+use super::overlooked::Overlooked;
 
 /// A tree at one moment.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -19,6 +20,8 @@ pub(crate) struct AsItStands {
     pub(crate) commit: CommitSha,
     /// The files of the commit that are otherwise in the tree or in the index.
     changed: Vec<String>,
+    /// The files of the commit of which git does not say how they are.
+    overlooked: Overlooked,
     /// The files that git neither knows nor ignores.
     new: Vec<String>,
 }
@@ -44,9 +47,17 @@ impl AsItStands {
             commit.as_str(),
             "--",
         ];
+        let compared = git_command(&top)
+            .args(compare)
+            // With the commit itself, whatever the repository has in its place, and without going to a remote
+            // for what a partial clone lacks.
+            .env("GIT_NO_REPLACE_OBJECTS", "1")
+            .env("GIT_NO_LAZY_FETCH", "1")
+            .output()?;
         let words = |files: Vec<Vec<u8>>| files.iter().map(|file| in_words(file)).collect();
         Ok(Some(Self {
-            changed: words(listed(&top, "diff", &compare)?),
+            changed: words(entries("diff", compared)?),
+            overlooked: Overlooked::of(&top)?,
             new: words(untracked(&top, &[])?),
             commit,
             top,
@@ -57,6 +68,11 @@ impl AsItStands {
     /// all are.
     pub(crate) fn changed(&self) -> Option<String> {
         in_short(&self.changed)
+    }
+
+    /// Why git cannot say whether all are; none when it can.
+    pub(crate) fn overlooked(&self) -> Option<String> {
+        self.overlooked.why()
     }
 
     /// The first of the files that git neither knows nor ignores, and how many more there are.

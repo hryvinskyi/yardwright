@@ -12,6 +12,9 @@ use crate::empty_place::EmptyPlace;
 use crate::launch::private_record;
 use crate::trees::{by_entry, git_command};
 
+/// What the file is called. It lies in a folder of its own.
+pub(super) const NAMES: &str = "names";
+
 /// How git begins the entry of a regular file when it lists a commit. A link and a repository
 /// within the repository have other modes.
 const REGULAR: &[u8] = b"100";
@@ -44,7 +47,7 @@ impl FileList {
 
     /// Where it is.
     pub(crate) fn path(&self) -> PathBuf {
-        self.folder.path().join("names")
+        self.folder.path().join(NAMES)
     }
 }
 

@@ -103,7 +103,7 @@ What judges the work in one check: either a `command` or an `extension`.
 | `name` | a text, required | What a person calls it. No two checks have the same name. |
 | `command` | a text | The command, run by `sh` at the top of the tree. The work passes when it exits with status 0. |
 | `extension` | a text | The extension that judges the work, by its `id`: one of yw itself, such as `yw.headers`, or one whose manifest stands in `[[run.extensions]]`. |
-| `settings` | a table of texts, lists of texts, whole numbers and `true` or `false` | What the program is set to. Its manifest says which settings it takes. They go with an `extension`. |
+| `settings` | a table of texts, lists of texts, whole numbers and `true` or `false` | What the extension is set to. They go with an `extension`. `yw extension check` tells which settings one takes. |
 
 ## `[[run.extensions]]`
 

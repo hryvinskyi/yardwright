@@ -13,6 +13,10 @@ use crate::outside::{beginning, sha256_of};
 /// The longest module that is run, in bytes.
 pub(crate) const LONGEST_MODULE: usize = 64 * 1024 * 1024;
 
+/// What a host ends with when it does not know the call that it was started for, as another version of it may
+/// not. It ends with this for nothing else.
+pub const UNKNOWN_CALL: u8 = 70;
+
 /// The program that does it, started once for each call. After its `command` it gets one word more, which
 /// says what the call is: see [`Hosted::parse`].
 #[derive(Debug, Clone, PartialEq, Eq)]

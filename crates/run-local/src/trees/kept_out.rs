@@ -346,10 +346,15 @@ pub(super) fn listed(
     command: &str,
     arguments: &[&str],
 ) -> Result<Vec<Vec<u8>>, TreeError> {
-    let files = answered(command, run(tree, arguments)?)?;
-    let files = files.split(|byte| *byte == 0);
-    Ok(files
-        .filter(|file| !file.is_empty())
+    entries(command, run(tree, arguments)?)
+}
+
+/// What git `printed` for its `command`, entry by entry: a zero byte ends each.
+pub(super) fn entries(command: &str, printed: Output) -> Result<Vec<Vec<u8>>, TreeError> {
+    let printed = answered(command, printed)?;
+    let entries = printed.split(|byte| *byte == 0);
+    Ok(entries
+        .filter(|entry| !entry.is_empty())
         .map(<[u8]>::to_vec)
         .collect())
 }

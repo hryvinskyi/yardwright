@@ -5,6 +5,9 @@
 mod assembled_commits;
 #[cfg(test)]
 #[cfg(unix)]
+mod by_hand;
+#[cfg(test)]
+#[cfg(unix)]
 mod candidate_trials;
 #[cfg(test)]
 #[cfg(unix)]

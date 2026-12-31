@@ -174,11 +174,16 @@ const CHANGES_PATTERNS: [&str; 4] = [
 /// or a rebase: that would clear away the record of a worktree that is still being added. No hook
 /// runs unless the command names where its hooks are: a repository may keep them among the files of
 /// the tree, where an agent writes, and git runs one for as little as a look at the tree.
+///
+/// An agent can change the settings of the repository as well. So none of them names a program that git
+/// asks what was changed in the tree, or has git take a file for unchanged that is not.
 pub(crate) fn git_command(dir: &Path) -> Command {
     let mut command = Command::new("git");
     command
         .args(["-c", "maintenance.auto=false", "-c", "gc.auto=0"])
         .args(["-c", "core.hooksPath=/dev/null"])
+        .args(["-c", "core.fsmonitor=false", "-c", "core.ignoreStat=false"])
+        .args(["-c", "core.trustctime=true", "-c", "core.checkStat=default"])
         .arg("-C")
         .arg(dir)
         .env("GIT_TERMINAL_PROMPT", "0");

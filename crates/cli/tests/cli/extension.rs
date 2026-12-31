@@ -2,7 +2,7 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output, Stdio};
+use std::process::{Child, Command, Output, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -143,6 +143,37 @@ fn an_extension_is_described_without_being_started() {
 }
 
 #[test]
+fn a_manifest_is_found_by_whatever_name_it_has_and_does_something_that_yw_asks_for() {
+    let desk = Desk::new(PASSED, "");
+    let manifest = desk.at("licences/extension.toml");
+    let named = desk.at("licences/yw.toml");
+    fs::copy(&manifest, &named).unwrap();
+    let mut check = desk.command(&["check", "yw.toml", "--json"]);
+    let check = check.current_dir(desk.at("licences")).output().unwrap();
+    assert_eq!(status(&check), 0, "{check:?}");
+    assert_eq!(json(&check)["id"], "example.licences");
+
+    let later = fs::read_to_string(&manifest).unwrap();
+    fs::write(&manifest, later.replace("\"check\"", "\"rewrite\"")).unwrap();
+    let mut check = desk.command(&["check", "../licences/extension.toml"]);
+    let refused = check.output().unwrap();
+    assert_eq!(status(&refused), 2, "{refused:?}");
+    let said = text(&refused.stderr);
+    assert!(said.contains("it asks for: check, publish"), "{said}");
+}
+
+#[test]
+fn what_a_stranger_wrote_does_nothing_to_the_terminal_that_it_is_told_on() {
+    let desk = Desk::new(PASSED, "\"\\u001b[2J\" = 1\n");
+    let mut check = desk.command(&["check", "../licences/extension.toml"]);
+    let refused = check.output().unwrap();
+    assert_eq!(status(&refused), 2, "{refused:?}");
+    let said = text(&refused.stderr);
+    assert!(said.contains("[2J"), "{said:?}");
+    assert!(!said.contains('\u{1b}'), "{said:?}");
+}
+
+#[test]
 fn a_place_where_the_work_breaks_a_rule_is_shown_and_the_files_of_the_call_stay_where_they_are_wanted()
  {
     let finding =
@@ -229,6 +260,12 @@ fn nothing_is_called_when_the_work_the_settings_or_the_terminal_are_not_as_they_
     refuses(&["--keep", "kept/first"], "lies where the work is done");
     assert!(!desk.at("work/kept").exists());
     refuses(&["--keep", "../full"], "is not empty");
+    fs::create_dir(desk.at("work/passing")).unwrap();
+    let mut within = desk.command(&["call", "../licences/extension.toml"]);
+    let within = within.env("TMPDIR", desk.at("work/passing"));
+    let within = within.output().unwrap();
+    assert_eq!(status(&within), 2, "{within:?}");
+    assert!(text(&within.stderr).contains("set TMPDIR"), "{within:?}");
     refuses(&["--settings", "../wrong.toml"], "a list of texts");
     refuses(&["--settings", "../broken.toml"], "line 2");
     let mut without = desk.command(&["call", "../licences/extension.toml"]);
@@ -284,19 +321,27 @@ fn a_call_that_its_person_stops_ends_with_what_was_started_for_it() {
         .spawn()
         .unwrap();
     let sleeps = desk.at("licences/sleeps");
-    let deadline = Instant::now() + Duration::from_secs(30);
-    while !fs::read_to_string(&sleeps).is_ok_and(|pid| pid.ends_with('\n')) {
-        assert!(Instant::now() < deadline, "the program was not started");
-        thread::sleep(Duration::from_millis(20));
-    }
-    let signal = |arguments: &[&str]| {
-        let sent = Command::new("/bin/kill").args(arguments).output().unwrap();
-        sent.status.success()
-    };
-    assert!(signal(&["-TERM", &called.id().to_string()]));
-    let stopped = called.wait_with_output().unwrap();
+    let stopped = stopped_once(called, &sleeps);
     assert_eq!(status(&stopped), 4);
     assert_eq!(json(&stopped)["outcome"], "stopped");
     let pid = fs::read_to_string(&sleeps).unwrap();
-    assert!(!signal(&["-0", pid.trim()]), "it still sleeps");
+    assert!(!is_signalled(&["-0", pid.trim()]), "it still sleeps");
+}
+
+/// How `yw` ends when it is asked to, once the program that it `called` has written a line into the file
+/// `begun`.
+pub(crate) fn stopped_once(called: Child, begun: &Path) -> Output {
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while !fs::read_to_string(begun).is_ok_and(|line| line.ends_with('\n')) {
+        assert!(Instant::now() < deadline, "the program was not started");
+        thread::sleep(Duration::from_millis(20));
+    }
+    assert!(is_signalled(&["-TERM", &called.id().to_string()]));
+    called.wait_with_output().unwrap()
+}
+
+/// Whether `kill` could do what these `arguments` say.
+fn is_signalled(arguments: &[&str]) -> bool {
+    let sent = Command::new("/bin/kill").args(arguments).output().unwrap();
+    sent.status.success()
 }

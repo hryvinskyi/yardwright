@@ -100,9 +100,9 @@
           "type": "string"
         },
         "line": {
-          "description": "The line in it. It is not compared when it is left out.",
+          "description": "The line in it, from 1 on. It is not compared when it is left out.",
           "format": "uint32",
-          "minimum": 0,
+          "minimum": 1,
           "type": "integer"
         },
         "rule": {
@@ -152,7 +152,7 @@
       "properties": {
         "body": {
           "default": "",
-          "description": "The body of the answer.",
+          "description": "The body of the answer. One with the status 204 or 304 has none.",
           "type": "string"
         },
         "headers": {
@@ -165,7 +165,7 @@
         },
         "method": {
           "default": "GET",
-          "description": "The method of the request. When it says nothing, `GET`.",
+          "description": "The method of the request, in capital letters. When it says nothing, `GET`.",
           "type": "string"
         },
         "path": {
@@ -232,7 +232,8 @@
     }
   },
   "required": [
-    "contract"
+    "contract",
+    "cases"
   ],
   "title": "Cases of an extension",
   "type": "object"

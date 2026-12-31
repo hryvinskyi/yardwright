@@ -1,8 +1,10 @@
 //! The `yw` command-line binary and its composition root: it reads the environment once, takes
 //! each older `DIBS_<X>` for an unset `YW_<X>`, builds the client from it, runs one command, and
 //! exits `0` when it succeeded, `1` when the service refused, `2` for a usage or configuration
-//! error, `3` when the server, or the host process of `yw secret`, could not be reached. A command
-//! that runs another program exits with that program's status.
+//! error, `3` when the server, or the host process of `yw secret`, could not be reached, or when a
+//! person stopped it. A command that runs another program exits with that program's status.
+//! `yw extension call` and `yw extension test` end with `1` when the work or the extension is not as
+//! it has to be, and a call without a verdict with `4`.
 //!
 //! `yw hook` is the exception: it answers an agent host, and its status is the host adapter's,
 //! never `2`, whatever went wrong — a command line clap refuses included.

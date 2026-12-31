@@ -77,3 +77,15 @@ fn a_request_that_a_service_has_no_answer_for_is_named() {
     assert_eq!(names(&amiss), ["unanswered_request"]);
     assert!(amiss[0].to_string().contains("'POST /licences'"));
 }
+
+#[test]
+fn what_an_extension_keeps_of_a_commit_hides_nothing_the_next_time() {
+    // It mends what a call that was broken off had left, and does not judge by that.
+    let mends = "if [ ! -e \"$commit\" ]; then : > \"$commit\"; sleep 0.6; echo done > \"$commit\"\n\
+                 elif [ ! -s \"$commit\" ]; then echo done > \"$commit\"\n\
+                 says '{\"outcome\":\"broken\",\"reason\":\"Half of it\"}'; exit; fi\npasses";
+    let desk = Desk::new(mends, "");
+    for _ in 0..2 {
+        assert_eq!(names(&desk.tried(PASSES)), ["after_break_off"]);
+    }
+}

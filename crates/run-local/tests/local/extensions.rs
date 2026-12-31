@@ -153,6 +153,14 @@ fn a_program_among_the_work_does_not_judge_it() {
         let place = manifest.display().to_string();
         assert!(refused.contains(&place), "{refused}");
     }
+
+    let mut among = finder("1");
+    among.host.as_mut().unwrap().program = elsewhere.join("host");
+    let settings = licences("host.headers", "allow = [\"MIT\"]", &[], "");
+    let refused = Extensions::find(&settings, &bench.trees, &among, &[], &|_| None).unwrap_err();
+    assert!(refused.to_string().contains(path), "{refused}");
+    let leaves = refused.diagnostic();
+    assert!(leaves.contains("lies where the work is done"), "{leaves}");
 }
 
 #[test]

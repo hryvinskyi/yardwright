@@ -1,6 +1,7 @@
 //! The side of a program that judges work: the request as it reads it, and the answer as it prints
 //! it.
 
+use std::error::Error;
 use std::fmt;
 
 use serde::Serialize;
@@ -110,7 +111,7 @@ impl fmt::Display for NotAsked {
     }
 }
 
-impl std::error::Error for NotAsked {}
+impl Error for NotAsked {}
 
 #[cfg(test)]
 #[path = "asked_tests.rs"]

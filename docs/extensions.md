@@ -408,7 +408,8 @@ its date, to open a connection. There is no call to start a program, so a module
 - yw interprets a module, so it computes many times slower than a program. To read files and compare texts, that is
   enough.
 - On macOS a module cannot be given files from a RAM disk. The work must not lie on one, and neither must the files of
-  the call. `yw extension call` and `test` make those in `TMPDIR`.
+  the call. `yw extension call` and `test` make those in `TMPDIR`. Mount no RAM disk below the work either: yw does not
+  tell of one there before the call, and the module is ended when it comes to it.
 
 ## Try it on cases
 
@@ -441,7 +442,8 @@ answers = [
 ```
 
 An answer takes `path`, which is required, and `method` (`GET` without it), `status` (200 to 599, `200` without it),
-`headers` and `body`. What the extension asks for after a `?` is a part of `path`.
+`headers` and `body`. What the extension asks for after a `?` is a part of `path`. An answer with the status 204 or 304
+has no `body`.
 
 **What every case shows beside its outcome.** yw calls the extension up to seven times for each case, and looks whether
 it keeps six rules:
@@ -462,8 +464,8 @@ What yw does not see here:
 An extension that keeps the answers of a service in a file for later calls can pass while the service is away. yw tells
 that as a fault. Have such an extension keep them by the commit.
 
-The command ends with 0 when all cases are in order, 1 when one is not, and 2 when the extension cannot be plugged in or
-the file cannot be read. With `--json` it prints one object with all cases.
+The command ends with 0 when all cases are in order, 1 when one is not, 2 when the extension cannot be plugged in or
+the file cannot be read, and 3 when you stop it. With `--json` it prints one object with all cases.
 
 ## Call it on a checkout
 
@@ -478,8 +480,12 @@ asks no server and reads no settings of the project.
 | `--keep <folder>` | Leaves the request, the list of files, the answer and what was printed on standard error in this folder. It is new or empty, and lies outside the checkout. |
 
 The variables that the manifest names are taken from your terminal. A checkout with uncommitted changes is refused,
-because the request promises that the folder stands at the commit. New files that git does not know are not judged,
-and the command names them.
+because the request promises that the folder stands at the commit. So is one in which git was told not to look for the
+changes of a file, and a run waits then. New files that git does not know are not judged, and the command names them.
+
+One change is not seen. When a filter of git changes files as they are committed and checked out, as the one of Git LFS
+does, a file counts as unchanged as long as the filter makes the committed text of it. An agent can set up such a filter
+too: `git config --get-regexp '^filter'` shows them.
 
 | Status | What it means |
 |---|---|
@@ -622,6 +628,7 @@ the network or from other files of that person.
 |---|---|
 | `… is not there`, `… is no regular file` | Correct the path in `[[run.extensions]]`, or `program` or `module` in the manifest. |
 | `the manifest has to be named by its full path` | Write the path in `[[run.extensions]]` from the `/` on. `~` is not known there. |
+| `what runs it cannot be used: …` | A module and a check of yw are run by yw itself. The file of yw lies in the checkout or a worktree of it, where the work could change it. Install yw in a folder outside. |
 | `… is not executable` | `chmod +x` the program. A module needs no such right. |
 | `… lies in …, where the work is done: put it in a folder outside` | Move the program and its manifest out of the checkout and its worktrees. A link into them does not help. |
 | `the program is a link; …`, `the module is a link; …` | Name the file itself. When the program needs the link, as the interpreter of a virtual environment does, name a script that starts it. |
@@ -639,6 +646,9 @@ the network or from other files of that person.
 | Message | What to do |
 |---|---|
 | `The module cannot be run: …` | The file is no module, it needs more memory at its start than `memory_mib`, or it uses something that yw does not have, such as SIMD. Build it for WASI preview 1 without SIMD, or raise `memory_mib`. |
+| `…, where temporary files go, lies where the work is done` | Set `TMPDIR` to a folder outside the checkout and its worktrees. |
+| `git is told not to look for changes of …` | Undo that with `git update-index --no-assume-unchanged <file>` or `--no-skip-worktree <file>`, and look what changed. |
+| `git does not look at what stands in $Id: …$` | The files have the attribute `ident`, and somebody wrote in the place that git fills in. Delete the files and check them out again. |
 | `… is on a disk whose files a module cannot be given` | The folder is on a RAM disk of macOS. When it is one in `TMPDIR`, set `TMPDIR` to a folder on another disk. When it is the checkout, move the checkout. |
 
 A run that is held up says why in `yw run status`:
@@ -648,4 +658,6 @@ A run that is held up says why in `yw run status`:
 | `the extension '…' failed each time: it could not be run: …`, or `(exit status: 127)` in its place | The first line of a script names a program that is not on the machine, or that stands in the checkout. |
 | `the extension '…' says each time that it failed itself` | It answered `broken`. The file that the message names holds the reason. |
 | `the extension '…' failed each time: …` | The message names the files with what the program printed. [Call it on the checkout](#call-it-on-a-checkout) to see the same. |
+| `The check '…' was not made, since nothing says that the tree holds what the commit does: …` | An agent or a command hid a change from git. The message says how to undo that. Look at the files that it names, then use `yw run resume <run>`. |
+| `The check '…' was not made: yw was updated while the run was at work, …` | Use `yw run resume <run>`. When the new yw has another version of a check of its own, the next row holds. |
 | `the extension '…' is not the one any more that the run works with` | Its manifest, its program or its module changed, or is gone. Put the version back that the message names, then use `yw run resume <run>`. |

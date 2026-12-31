@@ -22,19 +22,23 @@ const LONGEST: u64 = 3600;
 /// The headers that say how long an answer is and that it is the last one.
 const OF_THE_SERVICE: [&str; 3] = ["content-length", "connection", "transfer-encoding"];
 
+/// The statuses of the answers that have no body by HTTP.
+pub(crate) const WITHOUT_BODY: [u16; 2] = [204, 304];
+
 /// The cases on which an extension is tried.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 #[cfg_attr(
     feature = "schema",
     derive(schemars::JsonSchema),
-    schemars(title = "Cases of an extension")
+    schemars(title = "Cases of an extension", extend("required" = ["contract", "cases"]))
 )]
 struct File {
     /// The number of the rules that the file is written by.
     #[cfg_attr(feature = "schema", schemars(extend("const" = CONTRACT)))]
     contract: i64,
     /// The cases, one at least.
+    // That there is none is told in words of its own.
     #[serde(default)]
     #[cfg_attr(feature = "schema", schemars(length(min = 1)))]
     cases: Vec<Case>,
@@ -102,7 +106,7 @@ pub struct CaseService {
 #[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct ServiceAnswer {
-    /// The method of the request. When it says nothing, `GET`.
+    /// The method of the request, in capital letters. When it says nothing, `GET`.
     #[serde(default = "get")]
     pub method: String,
     /// The path of the request, which begins with `/`, with what follows a `?`.
@@ -114,7 +118,7 @@ pub struct ServiceAnswer {
     /// The headers of the answer. The service adds `content-length` and `connection`.
     #[serde(default)]
     pub headers: BTreeMap<String, String>,
-    /// The body of the answer.
+    /// The body of the answer. One with the status 204 or 304 has none.
     #[serde(default)]
     pub body: String,
 }
@@ -126,7 +130,8 @@ pub struct ServiceAnswer {
 pub struct Expected {
     /// The file, from the top of the work.
     pub file: String,
-    /// The line in it. It is not compared when it is left out.
+    /// The line in it, from 1 on. It is not compared when it is left out.
+    #[cfg_attr(feature = "schema", schemars(range(min = 1)))]
     pub line: Option<u32>,
     /// The rule.
     pub rule: String,
@@ -278,6 +283,13 @@ impl Case {
                 return Err("findings goes with the outcome 'violated' only".to_owned());
             }
         }
+        let mut places = self.findings.iter().flatten();
+        if let Some(place) = places.find(|place| place.line == Some(0)) {
+            return Err(format!(
+                "findings names the line 0 of '{}', and the first line of a file is 1",
+                place.file
+            ));
+        }
         let mut named: BTreeSet<&str> = self.variables.keys().map(String::as_str).collect();
         for service in &self.services {
             if !named.insert(&service.variable) {
@@ -304,11 +316,24 @@ impl Case {
 impl ServiceAnswer {
     fn hold(&self) -> Result<(), String> {
         let is_line = |text: &str| !text.contains(|c: char| c.is_control());
+        let is_method = |byte: u8| byte.is_ascii_uppercase() || byte == b'-';
+        if self.method.is_empty() || !self.method.bytes().all(is_method) {
+            return Err(format!(
+                "'{}' is no method of a request, such as GET",
+                self.method
+            ));
+        }
         if !self.path.starts_with('/') || !is_line(&self.path) || self.path.contains(' ') {
             return Err(format!("'{}' is no path of a request", self.path));
         }
         if !(200..=599).contains(&self.status) {
             return Err("status has to be from 200 to 599".to_owned());
+        }
+        if WITHOUT_BODY.contains(&self.status) && !self.body.is_empty() {
+            return Err(format!(
+                "an answer with the status {} has no body",
+                self.status
+            ));
         }
         let is_name = |name: &str| {
             let is_part = |byte: u8| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_';

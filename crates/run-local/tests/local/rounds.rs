@@ -18,6 +18,7 @@ use yw_domain::ids::ItemId;
 use yw_domain::item::{FileKind, FileName, SendingKey};
 use yw_domain::review::PrRef;
 use yw_domain::run::words::{RunWords, SaidToRun, WordPicture, WordPictures};
+use yw_extension_host::Finder;
 use yw_run::sessions::{PutOff, RunSessions, SessionContext, SessionNumber, WhyPutOff};
 use yw_run::{
     AgentIsolation, AgentIsolationError, AgentKind, AgentProgram, AgentSession, Answer, Exit,
@@ -346,6 +347,8 @@ struct Factory {
     implementer: Scripted,
     reviewer: Scripted,
     settings: RunSettings,
+    /// What finds the extensions.
+    finder: Finder,
     /// What the agents are given.
     given: AgentEnvironments,
     /// What the terminal has beside the variables of the test itself.
@@ -385,6 +388,7 @@ impl Factory {
             bench,
             gh,
             settings,
+            finder: finder("1"),
             given: AgentEnvironments::default(),
             terminal: Vec::new(),
             stop_at: None,
@@ -447,7 +451,7 @@ impl Factory {
         let checker = Checker::new(Environment::new(&own, variables), grace, Arc::clone(&stop))
             .trying_again_after(vec![Duration::from_millis(10); 2]);
         let extensions =
-            Extensions::find(&self.settings, &self.bench.trees, &finder("1"), &[], &own).unwrap();
+            Extensions::find(&self.settings, &self.bench.trees, &self.finder, &[], &own).unwrap();
         let base = self.bench.trees.forge_branch(&self.settings.base).unwrap();
         let forge = fixture_forge(&self.gh, &self.bench.checkout, base);
         let publisher = Publisher::new(&self.bench.trees, &forge);

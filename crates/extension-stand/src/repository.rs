@@ -36,8 +36,8 @@ pub(crate) struct Repository {
 }
 
 impl Repository {
-    /// The `files` as a commit, by the git that is found in this `path`. Two of another `turn` are other
-    /// commits in other folders, whatever is in them.
+    /// The `files` as a commit, by the git that is found in this `path`. Each one is a commit that never was
+    /// before, in a folder of its own, whatever is in it: an extension may keep something of those it judged.
     pub(crate) fn of(
         files: &BTreeMap<String, String>,
         turn: u64,
@@ -64,18 +64,13 @@ impl Repository {
             names: Vec::new(),
         };
         let date = format!("{} +0000", FIRST + turn);
+        let message = format!("The case in {}", made.place.path().display());
         made.git(&["init", "--quiet", "--template=", "--initial-branch=main"])?;
         made.git(&["add", "--all", "--force"])?;
         made.answered(
-            made.command(&[
-                "commit",
-                "--quiet",
-                "--allow-empty",
-                "--message",
-                "The case",
-            ])
-            .env("GIT_AUTHOR_DATE", &date)
-            .env("GIT_COMMITTER_DATE", &date),
+            made.command(&["commit", "--quiet", "--allow-empty", "--message", &message])
+                .env("GIT_AUTHOR_DATE", &date)
+                .env("GIT_COMMITTER_DATE", &date),
         )?;
         made.commit = made.head()?;
         made.names = made.git(&["ls-tree", "-r", "-z", "--full-tree", "--name-only", "HEAD"])?;

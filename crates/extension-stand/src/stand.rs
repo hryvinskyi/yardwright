@@ -28,13 +28,16 @@ const ID: &str = "case-1";
 
 const POLL: Duration = Duration::from_millis(5);
 
+/// Gives the environment of a call for the variables that the extension is given.
+pub type EnvironmentOf<'a> = dyn Fn(&[(String, String)]) -> Vec<(String, OsString)> + 'a;
+
 /// Where an extension is tried. It is called there as it is elsewhere, and only its work is made up.
-#[derive(Debug, Clone, Copy)]
+#[derive(Clone, Copy)]
 pub struct Stand<'a> {
     /// The extension.
     pub installed: &'a Installed,
-    /// What is in the environment of each call, beside the variables of the case.
-    pub environment: &'a [(String, OsString)],
+    /// What is in the environment of a call for which the extension is given these variables.
+    pub environment: &'a EnvironmentOf<'a>,
     /// What each request tells of the work beside where it lies.
     pub context: &'a BTreeMap<String, String>,
     /// How long the extension has to end by itself when its time is up, or when it is stopped.
@@ -55,20 +58,24 @@ impl Stand<'_> {
     /// # Errors
     /// [`Stopped`] when a person stopped it. What was found by then says nothing.
     pub fn try_case(&self, case: &Case) -> Result<Vec<Amiss>, Stopped> {
-        let tried = match self.fitted(case) {
-            Ok(installed) => Trial {
-                stand: self,
-                case,
-                installed: &installed,
-                amiss: Vec::new(),
-            }
-            .tried(),
-            Err(why) => Ok(vec![Amiss::NotTried(why)]),
+        let installed = match self.fitted(case) {
+            Ok(installed) => installed,
+            Err(why) => return Ok(vec![Amiss::NotTried(why)]),
         };
+        let mut trial = Trial {
+            stand: self,
+            case,
+            installed: &installed,
+            amiss: Vec::new(),
+        };
+        let tried = trial.tried();
         if self.stop.load(Ordering::Relaxed) {
             return Err(Stopped);
         }
-        Ok(tried.unwrap_or_else(|error| vec![Amiss::NotTried(error.to_string())]))
+        if let Err(error) = tried {
+            trial.found(Amiss::NotTried(error.to_string()));
+        }
+        Ok(trial.amiss)
     }
 
     /// The extension as it is called for the `case`, when the case gives it what it needs and nothing that it
@@ -134,8 +141,8 @@ struct Once {
 }
 
 impl Trial<'_> {
-    /// What is amiss.
-    fn tried(mut self) -> io::Result<Vec<Amiss>> {
+    /// Makes all calls, and notes what is amiss.
+    fn tried(&mut self) -> io::Result<()> {
         let services = self.case.services.iter().map(|service| {
             let conduct = Conduct::Answers(service.answers.clone());
             Ok((service.variable.clone(), Service::begin(conduct)?))
@@ -157,7 +164,7 @@ impl Trial<'_> {
         // Without an answer, or on other work, the next calls would tell the same again.
         let has_changed = self.amiss.contains(&Amiss::WorkChanged);
         if has_changed || matches!(first.judged, Judged::Not(_)) {
-            return Ok(self.amiss);
+            return Ok(());
         }
 
         let again = self.call(&work, as_it_is)?.judged;
@@ -172,7 +179,7 @@ impl Trial<'_> {
             drop(services);
             self.go_without_services()?;
         }
-        Ok(self.amiss)
+        Ok(())
     }
 
     /// The variables of the case, with an address for each of its services by its place among them.
@@ -190,9 +197,9 @@ impl Trial<'_> {
 
     /// The work of the case, as another commit in another folder for each `turn`.
     fn work(&self, turn: u64) -> io::Result<Repository> {
-        let mut environment = self.stand.environment.iter();
+        let mut environment = (self.stand.environment)(&[]).into_iter();
         let path = environment.find(|(name, _)| name == "PATH");
-        Repository::of(&self.case.files, turn, path.map(|(_, path)| path.clone()))
+        Repository::of(&self.case.files, turn, path.map(|(_, path)| path))
     }
 
     /// Notes what is `amiss`, once.
@@ -331,15 +338,7 @@ impl Trial<'_> {
             seconds_left: self.case.seconds_left,
             context: Cow::Borrowed(self.stand.context),
         };
-        let given = how.variables.iter();
-        let given = given.map(|(name, value)| (name.clone(), OsString::from(value)));
-        let environment: Vec<_> = self
-            .stand
-            .environment
-            .iter()
-            .cloned()
-            .chain(given)
-            .collect();
+        let environment = (self.stand.environment)(how.variables);
         let barred = Barred::of([work.tree().to_owned()])?;
         let call = Call {
             environment: &environment,

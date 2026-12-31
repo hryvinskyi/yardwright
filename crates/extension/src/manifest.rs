@@ -109,8 +109,8 @@ pub(crate) struct Described {
     /// What it can be asked to do, one at least: `check`, `publish` or `published`.
     #[cfg_attr(feature = "schema", schemars(length(min = 1)))]
     operations: BTreeSet<String>,
-    /// The names of the variables of the environment that it is given beside the usual ones. Each has to be there
-    /// for a call.
+    /// The names of the variables of the environment that it is given. Each has to be there for a call. A
+    /// program gets the usual ones beside them, and a module gets no others.
     #[serde(default)]
     #[cfg_attr(
         feature = "schema",

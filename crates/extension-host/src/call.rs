@@ -17,6 +17,7 @@ use thiserror::Error;
 use yw_extension::{AnswerError, Asking, LONGEST_ANSWER};
 use yw_supervise::{Ended, follow};
 
+use crate::hosted::UNKNOWN_CALL;
 use crate::installed::Installed;
 use crate::outside::{Barred, beginning};
 
@@ -69,6 +70,9 @@ pub enum Fault {
     /// It ended as a program does that failed.
     #[error("it ended with a failure ({0})")]
     Status(ExitStatus),
+    /// What runs it is another version by now.
+    #[error("what runs it was replaced by another version, which does not know this call")]
+    UnknownCall,
     /// Its answer is none.
     #[error(transparent)]
     Answer(#[from] AnswerError),
@@ -92,10 +96,19 @@ impl Installed {
             Ok(Ended::Exited(status)) if status.success() => {
                 read::<R>(call.answer, id).map_or_else(Called::Failed, Called::Answered)
             }
-            Ok(Ended::Exited(status)) => Called::Failed(Fault::Status(status)),
+            Ok(Ended::Exited(status)) => Called::Failed(self.fault(status)),
             Ok(Ended::OutOfTime) => Called::OutOfTime,
             Ok(Ended::Stopped) => Called::Stopped,
             Err(fault) => Called::Failed(fault),
+        }
+    }
+
+    /// What this `status` of a failure says.
+    fn fault(&self, status: ExitStatus) -> Fault {
+        if self.has_host() && status.code() == Some(i32::from(UNKNOWN_CALL)) {
+            Fault::UnknownCall
+        } else {
+            Fault::Status(status)
         }
     }
 

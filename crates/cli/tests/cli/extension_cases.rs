@@ -2,11 +2,12 @@
 
 use std::fs;
 use std::path::PathBuf;
-use std::process::{Command, Output};
+use std::process::{Command, Output, Stdio};
 
 use serde_json::json;
 use tempfile::TempDir;
 
+use crate::extension::stopped_once;
 use crate::support::{json, status, text, write, write_program};
 
 /// Passes the work when its token is the one of the cases.
@@ -53,16 +54,20 @@ impl Author {
 
     /// `yw extension test` with these `arguments`, on a terminal with a token of the person.
     fn tests(&self, arguments: &[&str]) -> Output {
-        Command::new(env!("CARGO_BIN_EXE_yw"))
+        self.command(arguments).output().unwrap()
+    }
+
+    fn command(&self, arguments: &[&str]) -> Command {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_yw"));
+        command
             .args(["extension", "test"])
             .args(arguments)
             .current_dir(self.root.path())
             .env_clear()
             .envs([("PATH", "/usr/bin:/bin"), ("TOKEN", "t-1")])
             .env("HOME", self.at("home"))
-            .env("TMPDIR", self.root.path())
-            .output()
-            .unwrap()
+            .env("TMPDIR", self.root.path());
+        command
     }
 
     /// Puts `cases` beside the manifest.
@@ -139,4 +144,31 @@ fn a_module_is_tried_at_the_moment_that_its_case_names() {
         .wants("[[cases]]\nname = \"At noon\"\noutcome = \"passed\"\nnow = 2026-01-31T12:00:00Z\n");
     let tested = author.tests(&["token/extension.toml"]);
     assert_eq!(status(&tested), 0, "{tested:?}");
+}
+
+#[test]
+fn a_case_changes_nothing_of_what_yw_sets_for_every_extension() {
+    let manifest = "program = \"judge\"\nvariables = [\"GIT_SSH_COMMAND\"]\n";
+    let author = Author::new(TempDir::new().unwrap(), manifest);
+    let judge = JUDGE.replace("\"$TOKEN\" = made-up", "\"$GIT_SSH_COMMAND\" = false");
+    write_program(&author.at("token/judge"), &judge);
+    author.wants(
+        "[[cases]]\nname = \"No remote\"\noutcome = \"passed\"\n\
+         variables = { GIT_SSH_COMMAND = \"ssh\" }\n",
+    );
+    let tested = author.tests(&["token/extension.toml"]);
+    assert_eq!(status(&tested), 0, "{tested:?}");
+}
+
+#[test]
+fn a_test_that_its_person_stops_says_nothing_of_the_extension() {
+    let author = Author::new(TempDir::new().unwrap(), "program = \"judge\"\n");
+    write_program(&author.at("token/judge"), "echo > begun\nsleep 60");
+    author.wants("[[cases]]\nname = \"One\"\noutcome = \"passed\"\n");
+    let mut command = author.command(&["token/extension.toml"]);
+    let command = command.stdout(Stdio::piped()).stderr(Stdio::piped());
+    let stopped = stopped_once(command.spawn().unwrap(), &author.at("token/begun"));
+    assert_eq!(status(&stopped), 3, "{stopped:?}");
+    assert_eq!(text(&stopped.stdout), "");
+    assert!(text(&stopped.stderr).contains("after 0 of 1 cases"));
 }

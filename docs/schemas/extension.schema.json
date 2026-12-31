@@ -137,7 +137,7 @@
     },
     "variables": {
       "default": [],
-      "description": "The names of the variables of the environment that it is given beside the usual ones. Each has to be there for a call.",
+      "description": "The names of the variables of the environment that it is given. Each has to be there for a call. A program gets the usual ones beside them, and a module gets no others.",
       "items": {
         "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
         "type": "string"

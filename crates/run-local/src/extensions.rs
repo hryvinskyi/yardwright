@@ -164,8 +164,13 @@ impl ExtensionRefused {
             Self::Unknown { .. } => {
                 "a check names an extension, and no manifest in run.extensions is of it".into()
             }
+            Self::NotBuiltIn {
+                why: NotInstalled::NotBuiltIn(_),
+                ..
+            } => "a check names an extension that is not built into this yw".into(),
             Self::NotBuiltIn { .. } => {
-                "a check names an extension that is not built into this yw".into()
+                "yw cannot start its own checks: the file of yw is not known, or it lies where the work is done"
+                    .into()
             }
             Self::Settings { .. } => {
                 "an extension does not take the settings of the check that names it".into()
@@ -243,7 +248,7 @@ impl Extensions {
             .clone()
             .filter(|check| finder.is_own(&check.extension))
         {
-            match built_in(finder, check) {
+            match built_in(finder, check, &barred) {
                 Ok(one) => drop(installed.insert(check.extension.clone(), (None, one))),
                 Err(why) => drop(unfit.get_or_insert(why)),
             }
@@ -301,7 +306,7 @@ impl Extensions {
         let barred = Barred::of(trees.places_of_work()?)?;
         let now = match &found.manifest {
             Some(manifest) => find(&found.finder, manifest, &barred),
-            None => built_in(&found.finder, check),
+            None => built_in(&found.finder, check, &barred),
         };
         let installed = now.map_err(|why| changed(&found.pin, Some(why)))?;
         if installed.pin() != found.pin {
@@ -339,9 +344,13 @@ fn find(finder: &Finder, manifest: &Path, barred: &Barred) -> Result<Installed, 
     })
 }
 
-/// The one that is built in and that the `check` names.
-fn built_in(finder: &Finder, check: &ExtensionCheck) -> Result<Installed, ExtensionRefused> {
-    let found = finder.built_in(&check.extension);
+/// The one that is built in and that the `check` names, when what runs it lies outside the `barred` folders.
+fn built_in(
+    finder: &Finder,
+    check: &ExtensionCheck,
+    barred: &Barred,
+) -> Result<Installed, ExtensionRefused> {
+    let found = finder.built_in(&check.extension, barred);
     found.map_err(|why| ExtensionRefused::NotBuiltIn {
         check: check.name.clone(),
         id: check.extension.clone(),

@@ -41,7 +41,8 @@ pub(super) struct CheckTable {
     /// The extension that judges the work, by its `id`: one of yw itself, such as `yw.headers`, or one whose
     /// manifest stands in `[[run.extensions]]`.
     extension: Option<String>,
-    /// What the program is set to. Its manifest says which settings it takes. They go with an `extension`.
+    /// What the extension is set to. They go with an `extension`. `yw extension check` tells which settings one
+    /// takes.
     settings: Option<Settings>,
 }
 

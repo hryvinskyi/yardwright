@@ -49,16 +49,15 @@ impl Finder {
         Ok(found)
     }
 
-    /// The check of the host that goes by this `id`.
+    /// The check of the host that goes by this `id`, when the host lies outside the `barred` folders.
     ///
     /// # Errors
-    /// [`NotInstalled`] when the host has none, or is not known.
-    pub fn built_in(&self, id: &ExtensionId) -> Result<Installed, NotInstalled> {
+    /// [`NotInstalled`] when the host has none, or cannot be used.
+    pub fn built_in(&self, id: &ExtensionId, barred: &Barred) -> Result<Installed, NotInstalled> {
         let check = self.built_in.iter().find(|check| check.id == *id);
         let all = || self.built_in.iter().map(|check| check.id.to_string());
         let check = check.ok_or_else(|| NotInstalled::NotBuiltIn(all().collect()))?;
-        let host = self.host.as_ref().ok_or(NotInstalled::NoHost)?;
-        Ok(Installed::built_in(check, host))
+        Installed::built_in(check, self.host.as_ref(), barred)
     }
 
     /// Whether `id` can only be of one of its own checks.

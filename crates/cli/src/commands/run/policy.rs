@@ -14,6 +14,7 @@ use super::super::agents::{environments, programs};
 use super::super::journal::Journal;
 use super::super::journal::envelope::Unread;
 use super::super::journal::record::{Policy, Record};
+use super::super::plugged_in::in_words;
 use super::super::settings::{require_pool, run_file, usable_file};
 use super::super::wording::{a_run_from_its_work, by_hand, released_for_a_run_beside};
 use super::crew::{RunPrograms, judges};
@@ -300,7 +301,7 @@ pub(super) fn extension_changed(
     match why {
         None => refused(""),
         // The reason repeats lines of the manifest.
-        Some(why) => refused(&format!(" ({why})")).telling(because("")),
+        Some(why) => refused(&format!(" ({})", in_words(why))).telling(because("")),
     }
 }
 

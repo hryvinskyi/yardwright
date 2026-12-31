@@ -2125,8 +2125,9 @@ yw extension call yw.headers --settings settings.toml
 
 The check has a version of its own, which `yw extension check yw.headers` prints. A run is judged to its end by the one
 that it began with. When you update yw to one with another version of the check, a run that began before cannot go on:
-`yw was updated since the run began, …`. So let the runs of the checkout end before you update yw. Otherwise put the
-earlier yw back until they are over, or stop them and start new ones.
+`yw was updated since the run began, …`. A check that is due while yw is replaced is not made, and the run waits for
+`yw run resume <run>`. So let the runs of the checkout end before you update yw. Otherwise put the earlier yw back until
+they are over, or stop them and start new ones.
 
 ### Give an agent variables and tool servers
 

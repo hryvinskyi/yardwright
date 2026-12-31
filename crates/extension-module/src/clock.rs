@@ -2,6 +2,7 @@
 
 use std::time::{Duration, SystemTime};
 
+use cap_std::time::SystemTime as CapSystemTime;
 use wasmi_wasi::clocks_ctx;
 use wasmi_wasi::wasi_common::clocks::{WasiClocks, WasiSystemClock};
 
@@ -13,8 +14,8 @@ impl WasiSystemClock for Standing {
         Duration::from_nanos(1)
     }
 
-    fn now(&self, _precision: Duration) -> cap_std::time::SystemTime {
-        cap_std::time::SystemTime::from_std(self.0)
+    fn now(&self, _precision: Duration) -> CapSystemTime {
+        CapSystemTime::from_std(self.0)
     }
 }
 

@@ -5,7 +5,7 @@ use std::ffi::{OsStr, OsString};
 use std::fs::{self, File, Metadata};
 use std::io::{self, Read};
 use std::os::unix::fs::{MetadataExt as _, PermissionsExt as _};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 use sha2::{Digest as _, Sha256};
 use thiserror::Error;
@@ -47,7 +47,7 @@ pub enum FileRefused {
         folder.display()
     )]
     WithTheWork {
-        /// The file, by its real path.
+        /// The file.
         file: PathBuf,
         /// The folder of the work.
         folder: PathBuf,
@@ -108,14 +108,45 @@ impl Barred {
     /// # Errors
     /// What is there of the path cannot be looked at.
     pub fn would_hold(&self, path: &Path) -> io::Result<bool> {
+        self.holder_of(path).map(|folder| folder.is_some())
+    }
+
+    /// The folder of these in which a file at this full `path` lies, or would lie once it is made.
+    fn holder_of(&self, path: &Path) -> io::Result<Option<&Path>> {
         for there in path.ancestors() {
-            match there.canonicalize() {
-                Ok(real) => return self.holding(&real).map(|folder| folder.is_some()),
-                Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            let real = match there.canonicalize() {
+                Ok(real) => real,
+                Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
                 Err(error) => return Err(error),
+            };
+            let beyond = path.strip_prefix(there).unwrap_or(Path::new(""));
+            // The folders on the way are made too, and then `..` leads out of each of them.
+            if beyond.components().any(|part| part == Component::ParentDir) {
+                return self.holder_of(&led_on(real, beyond));
+            }
+            return self.holding(&real);
+        }
+        Ok(None)
+    }
+
+    /// Whether the work can change neither the file at this full `path` nor which file the path leads to.
+    ///
+    /// # Errors
+    /// [`FileRefused`] when it can, or that cannot be told.
+    pub(crate) fn require_outside(&self, path: &Path) -> Result<(), FileRefused> {
+        for place in path.parent().into_iter().chain([path]) {
+            let holder = self.holder_of(place).map_err(|error| FileRefused::Unread {
+                file: path.to_owned(),
+                error,
+            })?;
+            if let Some(folder) = holder {
+                return Err(FileRefused::WithTheWork {
+                    file: path.to_owned(),
+                    folder: folder.to_owned(),
+                });
             }
         }
-        Ok(false)
+        Ok(())
     }
 
     /// The folders of a `path` in which programs may be looked for: those with a full path that are there
@@ -193,6 +224,20 @@ impl OutsideFile {
     }
 }
 
+/// Where the path `beyond` leads from the folder `real`, when nothing on it is a link.
+fn led_on(mut real: PathBuf, beyond: &Path) -> PathBuf {
+    for part in beyond.components() {
+        match part {
+            Component::Normal(name) => real.push(name),
+            Component::ParentDir => {
+                real.pop();
+            }
+            Component::Prefix(_) | Component::RootDir | Component::CurDir => {}
+        }
+    }
+    real
+}
+
 /// The regular file that `path` leads to, by its real path, when it lies outside the `barred` folders.
 fn opened(path: &Path, barred: &Barred) -> Result<(PathBuf, File), FileRefused> {
     let unread = |error: io::Error| {
@@ -236,3 +281,7 @@ pub(crate) fn sha256_of(bytes: &[u8]) -> String {
 fn hexadecimal(digest: &[u8]) -> String {
     digest.iter().map(|byte| format!("{byte:02x}")).collect()
 }
+
+#[cfg(test)]
+#[path = "outside_tests.rs"]
+mod tests;

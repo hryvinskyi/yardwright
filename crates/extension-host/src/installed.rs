@@ -100,6 +100,9 @@ pub enum NotInstalled {
     /// It is not started as a program is, and what would run it is not known.
     #[error("only another program can run it, and none that does is known here")]
     NoHost,
+    /// What would run it cannot be taken.
+    #[error("what runs it cannot be used: {0}")]
+    Host(#[source] FileRefused),
     /// Its identifier is one of those that are built in, and it is not.
     #[error("no such check is built in; there are: {}", .0.join(", "))]
     NotBuiltIn(Vec<String>),
@@ -169,7 +172,7 @@ impl Installed {
                 arguments,
                 memory_mib: *memory_mib,
                 now: None,
-                host: host.cloned().ok_or(NotInstalled::NoHost)?,
+                host: host_outside(host, barred)?,
             },
         };
         Ok(Self {
@@ -183,18 +186,25 @@ impl Installed {
         })
     }
 
-    /// The `check` that the `host` has in it.
-    pub(crate) fn built_in(check: &BuiltIn, host: &Host) -> Self {
+    /// The `check` that the `host` has in it, when that lies outside the `barred` folders.
+    ///
+    /// # Errors
+    /// [`NotInstalled`] when there is no host, or it lies inside.
+    pub(crate) fn built_in(
+        check: &BuiltIn,
+        host: Option<&Host>,
+        barred: &Barred,
+    ) -> Result<Self, NotInstalled> {
         let [.., newest] = Protocol::SPOKEN;
-        Self {
+        Ok(Self {
             id: check.id.clone(),
             version: check.version.clone(),
             protocol: newest,
             operations: [Operation::Check.name().to_owned()].into(),
             variables: BTreeSet::new(),
             settings: check.settings.clone(),
-            starts: Starts::BuiltIn(host.clone()),
-        }
+            starts: Starts::BuiltIn(host_outside(host, barred)?),
+        })
     }
 
     /// What it is.
@@ -217,6 +227,14 @@ impl Installed {
         match &self.starts {
             Starts::Module { memory_mib, .. } => Some(*memory_mib),
             Starts::Program { .. } | Starts::BuiltIn(_) => None,
+        }
+    }
+
+    /// Whether another program runs it.
+    pub(crate) const fn has_host(&self) -> bool {
+        match &self.starts {
+            Starts::Module { .. } | Starts::BuiltIn(_) => true,
+            Starts::Program { .. } => false,
         }
     }
 
@@ -324,6 +342,14 @@ fn started_by(host: &Host, hosted: &Hosted, folder: &Path) -> io::Result<Command
         .args([host.command, &hosted.word()?])
         .current_dir(folder);
     Ok(command)
+}
+
+/// The `host`, which the work must not be able to change.
+fn host_outside(host: Option<&Host>, barred: &Barred) -> Result<Host, NotInstalled> {
+    let host = host.ok_or(NotInstalled::NoHost)?;
+    let outside = barred.require_outside(&host.program);
+    outside.map_err(NotInstalled::Host)?;
+    Ok(host.clone())
 }
 
 fn program_at(path: &Path, barred: &Barred) -> Result<OutsideFile, NotInstalled> {

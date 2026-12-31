@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use crate::cases::ServiceAnswer;
+use crate::cases::{ServiceAnswer, WITHOUT_BODY};
 
 /// The longest head of a request, in bytes.
 const LONGEST_HEAD: usize = 64 * 1024;
@@ -169,8 +169,8 @@ fn written(answer: Option<&ServiceAnswer>, method: &str) -> Vec<u8> {
     for (name, value) in answer.iter().flat_map(|answer| &answer.headers) {
         text.push_str(&format!("{name}: {value}\r\n"));
     }
-    // By HTTP these two have no body, and nothing tells its length.
-    if matches!(status, 204 | 304) {
+    // Nothing tells a length either.
+    if WITHOUT_BODY.contains(&status) {
         text.push_str("\r\n");
         return text.into_bytes();
     }

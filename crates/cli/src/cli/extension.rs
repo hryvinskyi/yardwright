@@ -8,7 +8,9 @@ use clap::{Args, Subcommand};
 #[derive(Debug, Subcommand)]
 pub enum ExtensionCommand {
     /// Look at an extension as yw does before a run: whether it can be plugged in, what it does, and which
-    /// settings and variables it takes. Starts nothing of it. Exits 2 when it cannot be plugged in.
+    /// settings and variables it takes. Starts nothing of it, and asks for no work: that the files of an
+    /// extension lie where the work is done is told by a call and by a run. Exits 2 when it cannot be plugged
+    /// in.
     Check(OneExtensionArgs),
     /// Have an extension judge once the commit that a tree stands at, as a check of a run would.
     ///
@@ -20,8 +22,8 @@ pub enum ExtensionCommand {
     /// does not know, changes nothing in the work, leaves nothing running, and passes nothing while a service
     /// that it asks is away. Each case is called several times.
     ///
-    /// Exits 0 when all is in order, 1 when something is not, and 2 when the extension cannot be plugged in or
-    /// the cases cannot be read.
+    /// Exits 0 when all is in order, 1 when something is not, 2 when the extension cannot be plugged in or the
+    /// cases cannot be read, and 3 when you stop it.
     Test(TestExtensionArgs),
 }
 

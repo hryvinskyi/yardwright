@@ -39,14 +39,22 @@ pub(super) fn test(
 ) -> Result<ExitCode, Failure> {
     let installed = found(&args.one.extension, &[Operation::Check], &Barred::default())?;
     let cases = cases_of(args, &installed)?;
-    let terminal = |name: &str| env.get(name).map(OsString::from);
-    let around = SurroundingsByHand::of(&terminal, &[], PROJECT);
+    let around = |given: &[(String, String)]| {
+        let terminal = |name: &str| {
+            let given = given.iter().find(|(known, _)| known == name);
+            let value = given.map(|(_, value)| value).or_else(|| env.get(name));
+            value.map(OsString::from)
+        };
+        let names: Vec<String> = given.iter().map(|(name, _)| name.clone()).collect();
+        SurroundingsByHand::of(&terminal, &names, PROJECT)
+    };
+    let SurroundingsByHand { context, grace, .. } = around(&[]);
     let (stop, _heard) = signals();
     let stand = Stand {
         installed: &installed,
-        environment: &around.environment,
-        context: &around.context,
-        grace: around.grace,
+        environment: &|given| around(given).environment,
+        context: &context,
+        grace,
         stop: &stop,
     };
     let mut tried = Vec::new();
@@ -54,7 +62,7 @@ pub(super) fn test(
         let amiss = stand.try_case(case).map_err(|_| {
             let (tried, all) = (tried.len(), cases.len());
             let why = format!("It was stopped after {tried} of {all} cases.");
-            Failure::refused("extension_test_stopped", why)
+            Failure::unreachable("extension_test_stopped", why)
         })?;
         let one = Tried::of(case, &amiss);
         printer.tell(&one.text());

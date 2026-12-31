@@ -17,7 +17,7 @@ use yw_extension_host::{Barred, Call, Called, Installed};
 use yw_supervise::CaptureError;
 
 use super::asked::AskedAbout;
-use super::file_list::list_files;
+use super::file_list::{NAMES, list_files};
 use crate::empty_place::EmptyPlace;
 use crate::environment::{Environment, NO_RUN, Owner};
 use crate::launch::{Agents, private_record};
@@ -107,6 +107,9 @@ pub enum NotCalled {
     /// The tree is not what its commit says.
     #[error("an extension judges a commit, and this is changed and not committed: {0}")]
     NotCommitted(String),
+    /// Nobody can tell whether it is.
+    #[error("an extension judges a commit, and nothing says that this is one: {0}")]
+    Overlooked(String),
     /// The extension does not take the settings.
     #[error("the extension does not take these settings: {0}")]
     Settings(#[from] SettingsRefused),
@@ -119,6 +122,12 @@ pub enum NotCalled {
     /// What is to stay would lie in the work.
     #[error("{} lies where the work is done; name a folder outside", .0.display())]
     KeptWithTheWork(PathBuf),
+    /// The files of the call would lie in the work for as long as it takes.
+    #[error(
+        "{}, where temporary files go, lies where the work is done; set TMPDIR to a folder outside",
+        .0.display()
+    )]
+    PassingWithTheWork(PathBuf),
     /// Something else is there already.
     #[error("{} is not empty; name an empty folder or a new one", .0.display())]
     KeptBefore(PathBuf),
@@ -142,6 +151,9 @@ impl WorkByHand {
         let stands = AsItStands::of(folder)?.ok_or(NotCalled::NoCommit)?;
         if let Some(changed) = stands.changed() {
             return Err(NotCalled::NotCommitted(changed));
+        }
+        if let Some(why) = stands.overlooked() {
+            return Err(NotCalled::Overlooked(why));
         }
         let places = Trees::new(&stands.top, &stands.top).places_of_work()?;
         let barred = Barred::of(places)?;
@@ -180,15 +192,30 @@ impl WorkByHand {
         }
         let place = match by.keep {
             Some(folder) => Place::Kept(self.empty(folder)?),
-            None => Place::Passing(EmptyPlace::make(&env::temp_dir(), "yw-extension-call")?),
+            None => Place::Passing(self.passing()?),
         };
-        let (called, errors) = self.call(installed, by, place.path())?;
+        let (called, errors) = match self.call(installed, by, place.path()) {
+            Ok(told) => told,
+            // That can be before the extension was asked: git names the files of the commit first.
+            Err(CaptureError::OutOfTime) => (Called::OutOfTime, String::new()),
+            Err(CaptureError::Stopped) => (Called::Stopped, String::new()),
+            Err(error @ (CaptureError::Io(_) | CaptureError::TooLarge)) => return Err(error.into()),
+        };
         Ok(JudgedByHand {
             called,
             errors,
             is_unchanged: AsItStands::of(&self.stands.top)
                 .is_ok_and(|now| now.as_ref() == Some(&self.stands)),
         })
+    }
+
+    /// A folder that is gone after the call.
+    fn passing(&self) -> Result<EmptyPlace, NotCalled> {
+        let temporary = path::absolute(env::temp_dir())?;
+        if self.barred.would_hold(&temporary)? {
+            return Err(NotCalled::PassingWithTheWork(temporary));
+        }
+        Ok(EmptyPlace::make(&temporary, "yw-extension-call")?)
     }
 
     /// Where the `folder` is, which is there and empty now.
@@ -220,7 +247,7 @@ impl WorkByHand {
         // A module is let into the folder of the list, and has nothing to look for among the other files.
         let files = folder.join("files");
         DirBuilder::new().mode(0o700).create(&files)?;
-        let files = files.join("names");
+        let files = files.join(NAMES);
         list_files(tree, commit, &files, deadline, by.stop)?;
         let [request, answer, errors] =
             ["request", "answer", "errors"].map(|name| folder.join(name));

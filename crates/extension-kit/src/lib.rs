@@ -23,6 +23,9 @@
 //!             });
 //!         }
 //!     }
+//!     if looked_at == 0 {
+//!         return Ok(Verdict::Incomplete("The work has no text file.".to_owned()));
+//!     }
 //!     let covered = format!("{looked_at} text files");
 //!     Ok(if findings.is_empty() {
 //!         Verdict::Passed { covered }

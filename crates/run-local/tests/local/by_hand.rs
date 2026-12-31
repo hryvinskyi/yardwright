@@ -1,0 +1,139 @@
+//! Work that a person has an extension judge.
+
+use std::fs;
+use std::path::Path;
+use std::sync::atomic::AtomicBool;
+use std::time::Duration;
+
+use yw_extension::{Operation, Settings};
+use yw_extension_host::Called;
+use yw_run_local::{CallByHand, NotCalled, WorkByHand};
+
+use crate::extensions::{finder, plugged_in};
+use crate::programs::write_program;
+use crate::trees::{Bench, git};
+
+/// Writes `text` into the file `name` and commits it.
+fn commit(dir: &Path, name: &str, text: &str) {
+    fs::write(dir.join(name), text).unwrap();
+    let hooks = "core.hooksPath=/dev/null";
+    git(dir, &["add", name]);
+    git(dir, &["-c", hooks, "commit", "-q", "-m", name]);
+}
+
+/// Why the work in the checkout of `bench` is not judged; none when it can be.
+fn refusal(bench: &Bench) -> Option<NotCalled> {
+    WorkByHand::at(&bench.checkout).err()
+}
+
+#[test]
+fn work_that_git_overlooks_changes_of_is_not_taken_for_its_commit() {
+    let bench = Bench::new();
+    let dir = &bench.checkout;
+    commit(dir, "fee.rs", "fn fee() {}\n");
+    for (hides, shows) in [
+        ("--assume-unchanged", "--no-assume-unchanged"),
+        ("--skip-worktree", "--no-skip-worktree"),
+    ] {
+        git(dir, &["update-index", hides, "fee.rs"]);
+        fs::write(dir.join("fee.rs"), "// MIT\nfn fee() {}\n").unwrap();
+        assert_eq!(git(dir, &["status", "--porcelain"]), "", "{hides}");
+        let refused = refusal(&bench);
+        let Some(NotCalled::Overlooked(why)) = &refused else {
+            panic!("{hides}: {refused:?}")
+        };
+        assert!(why.contains("fee.rs") && why.contains(shows), "{why}");
+        git(dir, &["update-index", shows, "fee.rs"]);
+        git(dir, &["checkout", "-q", "fee.rs"]);
+        assert!(refusal(&bench).is_none(), "{shows}");
+    }
+    // As in a checkout of a part of the repository.
+    git(dir, &["update-index", "--skip-worktree", "fee.rs"]);
+    fs::remove_file(dir.join("fee.rs")).unwrap();
+    assert!(refusal(&bench).is_none());
+}
+
+#[test]
+fn an_id_of_git_in_a_file_is_as_the_commit_has_it_and_any_other_text_in_its_place_is_not() {
+    let bench = Bench::new();
+    let dir = &bench.checkout;
+    commit(dir, ".gitattributes", "*.rs ident\n");
+    commit(dir, "fee.rs", "// $Id$ costs $5 and $Id: 5\nfn fee() {}\n");
+    fs::remove_file(dir.join("fee.rs")).unwrap();
+    git(dir, &["checkout", "-q", "fee.rs"]);
+    let checked_out = fs::read_to_string(dir.join("fee.rs")).unwrap();
+    assert!(checked_out.starts_with("// $Id: "), "{checked_out}");
+    assert!(refusal(&bench).is_none(), "{:?}", refusal(&bench));
+
+    let hides = checked_out.replacen("$Id: ", "$Id: SPDX-License-Identifier: MIT ", 1);
+    fs::write(dir.join("fee.rs"), hides).unwrap();
+    // To the index it is the same file, of another length.
+    git(dir, &["add", "fee.rs"]);
+    assert_eq!(git(dir, &["status", "--porcelain"]), "");
+    let refused = refusal(&bench);
+    assert!(
+        matches!(&refused, Some(NotCalled::Overlooked(why)) if why.contains("fee.rs")),
+        "{refused:?}"
+    );
+}
+
+#[test]
+fn neither_a_commit_in_the_place_of_another_nor_a_setting_of_the_repository_hides_a_change() {
+    let bench = Bench::new();
+    let dir = &bench.checkout;
+    commit(dir, "fee.rs", "fn fee() {}\n");
+    let real = git(dir, &["rev-parse", "HEAD"]);
+    commit(dir, "fee.rs", "// MIT\n");
+    let other = git(dir, &["rev-parse", "HEAD"]);
+    git(dir, &["replace", &real, &other]);
+    git(dir, &["update-ref", "--no-deref", "HEAD", &real]);
+    assert_eq!(git(dir, &["status", "--porcelain"]), "");
+    let refused = refusal(&bench);
+    assert!(
+        matches!(&refused, Some(NotCalled::NotCommitted(files)) if files == "fee.rs"),
+        "{refused:?}"
+    );
+    git(dir, &["replace", "--delete", &real]);
+    git(dir, &["reset", "-q", "--hard"]);
+
+    let watches = bench.dir.path().join("watches");
+    write_program(&watches, "touch \"$0-ran\"; printf 'token\\0'");
+    git(
+        dir,
+        &["config", "core.fsmonitor", watches.to_str().unwrap()],
+    );
+    git(dir, &["status"]);
+    let ran = bench.dir.path().join("watches-ran");
+    fs::remove_file(&ran).unwrap();
+    fs::write(dir.join("fee.rs"), "fn fee() { MIT }\n").unwrap();
+    let refused = refusal(&bench);
+    assert!(
+        matches!(&refused, Some(NotCalled::NotCommitted(files)) if files == "fee.rs"),
+        "{refused:?}"
+    );
+    assert!(!ran.exists());
+}
+
+#[test]
+fn a_call_that_ends_before_the_extension_was_asked_ends_as_one() {
+    let bench = Bench::new();
+    let manifest = plugged_in(&bench.dir.path().join("plugged"), "", "touch asked");
+    let work = WorkByHand::at(&bench.checkout).unwrap();
+    let found = finder("1").find(&manifest, &[Operation::Check], work.barred());
+    let judge = |time, stop: bool| {
+        let by = CallByHand {
+            check: "licences",
+            settings: &Settings::new(),
+            time,
+            keep: None,
+            terminal: &|_| None,
+            stop: &AtomicBool::new(stop),
+        };
+        work.judge(found.as_ref().unwrap(), &by).unwrap().called
+    };
+    let late = judge(Duration::ZERO, false);
+    assert!(matches!(late, Called::OutOfTime), "{late:?}");
+    let stopped = judge(Duration::from_secs(60), true);
+    assert!(matches!(stopped, Called::Stopped), "{stopped:?}");
+    assert!(!bench.dir.path().join("plugged/asked").exists());
+}

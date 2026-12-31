@@ -30,7 +30,7 @@ use thiserror::Error;
 use described::Page;
 use keys::{Form, Words};
 use source::Source;
-use upkeep::{between, held, render};
+use upkeep::{between, held, render, stale};
 pub use upkeep::{changes, write};
 
 /// The rendered file, relative to the repository's root.
@@ -159,18 +159,15 @@ fn compare(root: &Path) -> Result<Compared, SurfaceError> {
     let mut files = vec![(FILE, surface)];
     for (page, source) in PAGES.iter().zip([&run, &release, &comparison]) {
         let rendered = page.rendered(source)?;
-        if held(root, page.file)? != rendered {
-            changes.push(Change::Page {
-                page: page.file,
-                of: page.of,
-            });
-        }
+        let change = Change::Page {
+            page: page.file,
+            of: page.of,
+        };
+        changes.extend(stale(&held(root, page.file)?, &rendered, change));
         files.push((page.file, rendered));
     }
     for (file, rendered) in schemas::rendered() {
-        if held(root, file)? != rendered {
-            changes.push(Change::Schema(file));
-        }
+        changes.extend(stale(&held(root, file)?, &rendered, Change::Schema(file)));
         files.push((file, rendered));
     }
     Ok(Compared { changes, files })
@@ -213,7 +210,7 @@ fn read(root: &Path, written: &Written<'_>) -> Result<Vec<Part>, SurfaceError> {
         root,
         &[
             "crates/cli/src/failure.rs",
-            "crates/cli/src/commands/extension.rs",
+            "crates/cli/src/commands/extension/came.rs",
             "crates/cli/src/commands/extension/on_cases.rs",
         ],
     )?;

@@ -86,10 +86,15 @@ impl Desk {
         };
         let manifest = self.root.path().join("extension.toml");
         let installed = finder.find(&manifest, &[Operation::Check], &Barred::default());
-        let path = ("PATH".to_owned(), OsString::from("/usr/bin:/bin"));
+        let environment = |given: &[(String, String)]| {
+            let path = ("PATH".to_owned(), OsString::from("/usr/bin:/bin"));
+            let given = given.iter().cloned();
+            let given = given.map(|(name, value)| (name, value.into()));
+            [path].into_iter().chain(given).collect()
+        };
         let stand = Stand {
             installed: &installed.unwrap(),
-            environment: &[path],
+            environment: &environment,
             context: &BTreeMap::from([("project".to_owned(), "case".to_owned())]),
             grace: Duration::from_millis(200),
             stop,

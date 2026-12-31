@@ -10,8 +10,8 @@ use tempfile::TempDir;
 use yw_extension::{CheckAnswer, CheckRequest, Protocol, Settings, Verdict};
 
 use super::*;
-use crate::call::{Call, Called};
-use crate::hosted::{Hosted, HostedModule, NotTheModule};
+use crate::call::{Call, Called, Fault};
+use crate::hosted::{Hosted, HostedModule, NotTheModule, UNKNOWN_CALL};
 use crate::outside::FileRefused;
 
 const MODULE: &str = "contract = 1\nid = \"example.licences\"\nversion = \"1.4.0\"\nprotocols = [1]\n\
@@ -81,6 +81,22 @@ impl Hosting {
 
     /// What the host was told by a call of this one that had 30 seconds.
     fn told(&self, installed: &Installed) -> Hosted {
+        let called = self.call(installed);
+        assert!(
+            matches!(
+                &called,
+                Called::Answered(CheckAnswer {
+                    verdict: Verdict::Passed { .. }
+                })
+            ),
+            "{called:?}"
+        );
+        let command = fs::read_to_string(self.at("records/command")).unwrap();
+        assert_eq!(command, "run-it\n");
+        Hosted::parse(&fs::read_to_string(self.at("records/word")).unwrap()).unwrap()
+    }
+
+    fn call(&self, installed: &Installed) -> Called<CheckAnswer> {
         let [request, answer, errors] =
             ["request", "answer", "errors"].map(|name| self.at("records").join(name));
         for file in [&request, &answer, &errors] {
@@ -106,19 +122,11 @@ impl Hosting {
             grace: Duration::from_millis(200),
             stop: &AtomicBool::new(false),
         };
-        let called = installed.ask("1", &asked, call);
-        assert!(
-            matches!(
-                &called,
-                Called::Answered(CheckAnswer {
-                    verdict: Verdict::Passed { .. }
-                })
-            ),
-            "{called:?}"
-        );
-        let command = fs::read_to_string(self.at("records/command")).unwrap();
-        assert_eq!(command, "run-it\n");
-        Hosted::parse(&fs::read_to_string(self.at("records/word")).unwrap()).unwrap()
+        installed.ask("1", &asked, call)
+    }
+
+    fn built_in(&self, named: &str) -> Result<Installed, NotInstalled> {
+        self.finder.built_in(&id(named), &self.barred())
     }
 }
 
@@ -155,17 +163,15 @@ fn a_module_is_run_by_the_host_which_is_told_all_that_the_module_may_have() {
 #[test]
 fn a_check_of_the_host_needs_no_manifest_and_no_manifest_can_take_its_place() {
     let hosting = Hosting::new();
-    let headers = id("host.headers");
-    let told = hosting.told(&hosting.finder.built_in(&headers).unwrap());
+    let told = hosting.told(&hosting.built_in("host.headers").unwrap());
     let expected = Hosted::BuiltIn {
-        id: headers,
+        id: id("host.headers"),
         version: version("2"),
         seconds: 35,
     };
     assert_eq!(told, expected);
 
-    let refused = hosting.finder.built_in(&id("host.nothing"));
-    let refused = refused.unwrap_err().to_string();
+    let refused = hosting.built_in("host.nothing").unwrap_err().to_string();
     assert!(refused.ends_with("there are: host.headers"), "{refused}");
     for (named, is_refused) in [("host.other", true), ("hosts.other", false)] {
         let manifest = MODULE.replace("example.licences", named);
@@ -207,4 +213,49 @@ fn a_module_that_cannot_be_run_is_told_before_it_is() {
     let manifest = hosting.at("plugged/extension.toml");
     let nowhere = Installed::found(&manifest, &[Operation::Check], &hosting.barred(), None);
     assert!(matches!(nowhere, Err(NotInstalled::NoHost)), "{nowhere:?}");
+}
+
+#[test]
+fn a_host_that_the_work_could_change_runs_nothing() {
+    let mut hosting = Hosting::new();
+    let program = hosting.at("host");
+    fs::copy(&program, hosting.at("work/host")).unwrap();
+    symlink(hosting.at("work/host"), hosting.at("leads-inside")).unwrap();
+    symlink(&program, hosting.at("work/leads-outside")).unwrap();
+    for (name, is_taken) in [
+        ("host", true),
+        ("work/host", false),
+        ("leads-inside", false),
+        ("work/leads-outside", false),
+    ] {
+        let program = hosting.at(name);
+        hosting.finder.host.as_mut().unwrap().program = program;
+        for found in [
+            hosting.find("plugged/extension.toml"),
+            hosting.built_in("host.headers"),
+        ] {
+            assert_eq!(found.is_ok(), is_taken, "{name}: {found:?}");
+            assert!(
+                matches!(
+                    found,
+                    Ok(_) | Err(NotInstalled::Host(FileRefused::WithTheWork { .. }))
+                ),
+                "{name}: {found:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_host_that_is_another_version_by_now_is_told_from_a_check_that_failed() {
+    let hosting = Hosting::new();
+    let found = hosting.built_in("host.headers").unwrap();
+    for (status, is_other) in [(UNKNOWN_CALL, true), (1, false)] {
+        fs::write(hosting.at("host"), format!("#!/bin/sh\nexit {status}\n")).unwrap();
+        let called = hosting.call(&found);
+        let Called::Failed(fault) = called else {
+            panic!("{called:?}")
+        };
+        assert_eq!(matches!(fault, Fault::UnknownCall), is_other, "{fault}");
+    }
 }

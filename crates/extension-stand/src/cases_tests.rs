@@ -53,6 +53,21 @@ fn a_file_that_cannot_be_tried_is_refused_with_the_reason() {
             service("[cases.variables]\nREGISTRY = \"here\""),
             "REGISTRY is given twice",
         ),
+        (
+            with(
+                "violated",
+                "findings = [{ file = \"a\", line = 0, rule = \"licence\" }]",
+            ),
+            "the line 0 of 'a'",
+        ),
+        (
+            service("answers = [{ path = \"/\", method = \"get\" }]"),
+            "'get' is no method",
+        ),
+        (
+            service("answers = [{ path = \"/\", status = 204, body = \"MIT\" }]"),
+            "status 204 has no body",
+        ),
         (service("answers = [{ path = \"a\" }]"), "'a' is no path"),
         (service("answers = [{ path = \"/a b\" }]"), "is no path"),
         (

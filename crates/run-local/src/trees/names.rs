@@ -119,13 +119,10 @@ impl Looking<'_> {
         self.names(last)
     }
 
-    /// Git with these `arguments`. An agent can have changed the settings of the repository, so git starts
-    /// no program of theirs, and it goes to no remote for what a partial clone lacks.
+    /// Git with these `arguments`, which goes to no remote for what a partial clone lacks.
     fn git(&self, arguments: &[&str]) -> Command {
         let mut git = git_command(self.tree);
-        git.args(["-c", "core.fsmonitor=false"])
-            .args(arguments)
-            .env("GIT_NO_LAZY_FETCH", "1");
+        git.args(arguments).env("GIT_NO_LAZY_FETCH", "1");
         git
     }
 

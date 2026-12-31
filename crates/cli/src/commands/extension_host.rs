@@ -9,7 +9,7 @@ use std::thread;
 use std::time::{Duration, UNIX_EPOCH};
 
 use yw_extension::LONGEST_ANSWER;
-use yw_extension_host::{Hosted, HostedModule};
+use yw_extension_host::{Hosted, HostedModule, UNKNOWN_CALL};
 use yw_extension_kit::serve;
 use yw_extension_module::{Given, Limits, Streams, run};
 
@@ -25,7 +25,7 @@ const ERRORS: u64 = 8 * 1024 * 1024;
 /// A [`Failure`] when the call was not made, or the module did not come to its end.
 pub fn host(word: &str, env: &HashMap<String, String>) -> Result<ExitCode, Failure> {
     let hosted = Hosted::parse(word)
-        .map_err(|_| not_made("This version of yw does not know such a call of an extension."))?;
+        .map_err(|_| unknown("This version of yw does not know such a call of an extension."))?;
     end_after(hosted.seconds())
         .map_err(|error| not_made(&format!("The call could not be watched: {error}.")))?;
     match hosted {
@@ -35,11 +35,17 @@ pub fn host(word: &str, env: &HashMap<String, String>) -> Result<ExitCode, Failu
             version,
             seconds: _,
         } => judge_of(&id, &version).map(serve).ok_or_else(|| {
-            not_made(&format!(
+            unknown(&format!(
                 "This version of yw has no check '{id}' of the version {version}."
             ))
         }),
     }
+}
+
+/// The one that asked for the call is another version of yw, and tells by the status that this one was put
+/// in its place.
+fn unknown(why: &str) -> Failure {
+    Failure::passed(UNKNOWN_CALL, why)
 }
 
 fn not_made(why: &str) -> Failure {
@@ -80,7 +86,8 @@ fn call(module: &HostedModule, env: &HashMap<String, String>) -> Result<u8, Fail
     };
     let limits = Limits {
         memory_mib: module.memory_mib,
-        output: u64::try_from(LONGEST_ANSWER).unwrap_or(u64::MAX),
+        // One byte more shows whoever reads the answer that it is too long.
+        output: u64::try_from(LONGEST_ANSWER).map_or(u64::MAX, |longest| longest + 1),
         errors: ERRORS,
     };
     let streams = Streams {
@@ -88,5 +95,11 @@ fn call(module: &HostedModule, env: &HashMap<String, String>) -> Result<u8, Fail
         output: io::stdout(),
         errors: io::stderr(),
     };
-    run(&file, &given, limits, streams).map_err(|why| not_made(&sentence(&why.to_string())))
+    let ended = run(&file, &given, limits, streams);
+    match ended.map_err(|why| not_made(&sentence(&why.to_string())))? {
+        UNKNOWN_CALL => Err(not_made(&format!(
+            "The module ended with the status {UNKNOWN_CALL}, by which yw tells of itself."
+        ))),
+        status => Ok(status),
+    }
 }

@@ -6,8 +6,9 @@
 //! the host is called in the same way.
 //!
 //! A program that judges or publishes work must not be changed by that work. So it and its manifest lie
-//! outside the folders where the work is done, by their real paths, and it is started outside them too. That
-//! holds back nothing that runs as the same person: a file that such a program changes is told by its digest.
+//! outside the folders where the work is done, by their real paths, and it is started outside them too. So does
+//! the host. That holds back nothing that runs as the same person: a manifest, a program or a module that was
+//! changed is told by its digest. A host is not, as it can be updated while the work goes on.
 
 #![cfg_attr(
     not(test),
@@ -30,7 +31,7 @@ mod pin;
 
 pub use call::{Call, Called, Fault};
 pub use finder::{BuiltIn, Finder};
-pub use hosted::{Host, Hosted, HostedModule, NotTheModule};
+pub use hosted::{Host, Hosted, HostedModule, NotTheModule, UNKNOWN_CALL};
 pub use installed::{Installed, NotInstalled};
 pub use outside::{Barred, FileRefused, OutsideFile};
 pub use pin::{MadeOf, Pin};

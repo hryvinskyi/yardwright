@@ -20,6 +20,7 @@ use yw_domain::item::ItemStatus;
 use yw_domain::program::Sender;
 use yw_domain::radar::OverlapKind;
 use yw_domain::review::PrRef;
+use yw_domain::run::story::seen_text;
 #[cfg(unix)]
 use yw_domain::settings::format_duration;
 
@@ -127,7 +128,7 @@ impl Printer {
     /// already printed its answer, its code, its sentence and what the refusal names on standard
     /// output.
     pub fn failure(self, failure: &Failure) {
-        eprintln!("yw: {}", failure.message);
+        self.note(&failure.message);
         if self.json && !failure.answered {
             println!("{}", failure_json(failure));
         }
@@ -135,12 +136,12 @@ impl Printer {
 
     /// Prints a warning on standard error.
     pub fn warn(self, text: &str) {
-        eprintln!("warning: {text}");
+        eprintln!("warning: {}", seen_text(text));
     }
 
     /// Prints what yw is doing on standard error, out of the way of a command's own output.
     pub fn note(self, text: &str) {
-        eprintln!("yw: {text}");
+        eprintln!("yw: {}", seen_text(text));
     }
 }
 

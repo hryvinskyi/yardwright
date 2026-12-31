@@ -43,7 +43,10 @@ export function createSeen({ send, hidden, onSignedOut }) {
       send({ method: 'PUT', path: `${marksPath(run)}/seen`, body: { turned } }).then((answer) => {
         if (answer.kind === 'signed-out') {
           onSignedOut();
-        } else if ((answer.kind === 'unknown' || isUnheard(answer)) && told.get(run) === turned) {
+          return;
+        }
+        const isUntold = answer.kind === 'unknown' || isUnheard(answer);
+        if (isUntold && told.get(run) === turned) {
           told.delete(run);
         }
       }, (error) => console.error('yw: a run could not be marked as seen', error));

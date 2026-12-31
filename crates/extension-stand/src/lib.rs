@@ -32,4 +32,4 @@ pub use amiss::{Amiss, Judged};
 pub use cases::schema;
 pub use cases::{Case, CaseService, CasesError, Expected, Outcome, ServiceAnswer, cases_in};
 #[cfg(unix)]
-pub use stand::{Stand, Stopped};
+pub use stand::{EnvironmentOf, Stand, Stopped};

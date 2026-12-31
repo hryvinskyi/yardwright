@@ -193,6 +193,11 @@ fn a_failure_of_the_program_is_told_without_what_it_printed() {
             format!("{PASSED}\nkill -9 $$"),
             "it ended with a failure (signal: 9 (SIGKILL))",
         ),
+        // Only of a host does it say something else.
+        (
+            format!("exit {UNKNOWN_CALL}"),
+            "it ended with a failure (exit status: 70)",
+        ),
         (long, "its answer is longer than 1024 KiB"),
     ] {
         let called = Plugged::new(&script).called();

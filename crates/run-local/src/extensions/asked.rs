@@ -43,10 +43,17 @@ impl<'a> AskedAbout<'a> {
             commit: self.commit.as_str().into(),
             files: as_text(self.files)?.into(),
             settings: Cow::Borrowed(self.settings),
-            seconds_left: left.as_secs(),
+            seconds_left: whole_seconds(left),
             context: Cow::Borrowed(self.context),
         })
     }
+}
+
+/// How many seconds there are `left`, a part of one counted as a whole one: whoever is told of none begins
+/// nothing.
+fn whole_seconds(left: Duration) -> u64 {
+    let part = u64::from(left.subsec_nanos() > 0);
+    left.as_secs().saturating_add(part)
 }
 
 /// The `path` as an extension is told it.
@@ -54,3 +61,7 @@ fn as_text(path: &Path) -> io::Result<&str> {
     path.to_str()
         .ok_or_else(|| io::Error::other("the path of the work is not UTF-8"))
 }
+
+#[cfg(test)]
+#[path = "asked_tests.rs"]
+mod tests;

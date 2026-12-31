@@ -3,6 +3,7 @@
 use std::ffi::OsString;
 use std::path::Path;
 
+use yw_domain::run::story::plain_line;
 use yw_run_local::{ExtensionPin, ExtensionRefused, Extensions, RunSettings, Trees};
 
 use super::work::runs_root;
@@ -40,6 +41,34 @@ pub(super) fn plugged_in_again(
 
 /// What keeps a program from judging work, as the failure of a command.
 pub(super) fn unusable(refused: &ExtensionRefused) -> Failure {
-    Failure::config("extension_unusable", sentence(&refused.to_string()))
+    Failure::config("extension_unusable", sentence(&in_words(refused)))
         .telling(sentence(&refused.diagnostic()))
+}
+
+/// The same in words for a terminal. They repeat what a stranger wrote into a manifest.
+pub(super) fn in_words(refused: &ExtensionRefused) -> String {
+    plain_line(&refused.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use yw_extension::ManifestError;
+    use yw_extension_host::NotInstalled;
+
+    use super::*;
+
+    #[test]
+    fn what_a_manifest_holds_does_nothing_to_the_terminal_that_it_is_told_on() {
+        let form = ManifestError::Form("line 2: unknown field `\u{1b}[2J\n`".to_owned());
+        let refused = ExtensionRefused::Unfit {
+            manifest: "/opt/licences/extension.toml".into(),
+            why: NotInstalled::Said(form),
+        };
+        let told = unusable(&refused).message;
+        assert!(
+            told.contains("unknown field") && told.contains("[2J"),
+            "{told:?}"
+        );
+        assert!(!told.contains(char::is_control), "{told:?}");
+    }
 }

@@ -1,10 +1,12 @@
 //! Runs whose work is judged by a program that is plugged in.
 
 use serde_json::{Value, json};
+use yw_extension_host::UNKNOWN_CALL;
 use yw_run::{JudgedBy, Limit};
 
 use super::*;
 use crate::extensions::{licences, plugged_in};
+use crate::programs::write_program;
 
 /// Keeps what it is asked, and finds the tree there. `says` answers that call.
 const ASKED: &str = r#"read -r asked; echo "$asked" >> asked
@@ -203,4 +205,42 @@ fn a_program_that_changes_the_work_or_outlasts_the_time_of_the_run_ends_it() {
         *progress.run.state(),
         State::Failed(Failure::Limit(Limit::Time))
     );
+}
+
+#[test]
+fn work_of_which_git_is_told_to_overlook_changes_waits_for_a_person_and_is_not_judged() {
+    let (mut factory, folder) = judged_by(RIGHT, 1, "passes");
+    let marks = "[[run.checks]]\nname = \"tests\"\n\
+                 command = \"git update-index --assume-unchanged refund.rs\"\n";
+    let marks = RunFile::parse(marks).unwrap().settings.checks;
+    factory.settings.checks.splice(..0, marks);
+    let progress = factory.work();
+    assert_eq!(*progress.run.state(), State::Checking);
+    let why = progress.run.held_up().unwrap();
+    assert!(
+        why.contains("not to look for changes of refund.rs"),
+        "{why}"
+    );
+    assert_eq!(asked(&folder), Vec::<Value>::new());
+}
+
+#[test]
+fn a_check_of_a_host_that_was_replaced_meanwhile_is_not_taken_for_one_that_failed() {
+    let mut factory = Factory::new(RIGHT, APPROVE, 1);
+    let program = factory.bench.dir.path().join("host");
+    write_program(
+        &program,
+        &format!("echo x >> \"$0-calls\"; exit {UNKNOWN_CALL}"),
+    );
+    factory.finder.host.as_mut().unwrap().program = program;
+    factory.settings.checks = licences("host.headers", "allow = [\"MIT\"]", &[], "").checks;
+    let progress = factory.work();
+    assert_eq!(*progress.run.state(), State::Checking);
+    let why = progress.run.held_up().unwrap();
+    assert!(
+        why.contains("yw was updated") && why.contains("resume the run"),
+        "{why}"
+    );
+    let calls = fs::read_to_string(factory.bench.dir.path().join("host-calls")).unwrap();
+    assert_eq!(calls, "x\n");
 }
