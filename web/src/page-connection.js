@@ -2,11 +2,12 @@
 /**
  * The page's one connection to the server, put together: its question is the check of the session, which
  * the server answers whoever asks, and the browser tells when it went offline and came back. Everything the
- * page asks the server for goes through `fetch` here, so that each answer counts.
+ * page asks the server for goes through `fetch` here, so that each answer counts and is in the language of the page.
  */
 
 import { connection } from './connection.js';
 import { heardFetch, isFromServer } from './heard-fetch.js';
+import { askingIn } from './page-language.js';
 import { PAGE_TIMER } from './page-timer.js';
 
 /** How long the server may take to answer the page's question, in milliseconds. */
@@ -68,7 +69,7 @@ export function pageConnection(window, sessionUrl) {
     onChange: (standing) => watchers.forEach((told) => told(standing)),
   });
   const isLost = () => link.standing().link === 'lost';
-  const fetch = heardFetch((input, init) => window.fetch(input, init), link);
+  const fetch = heardFetch(askingIn((input, init) => window.fetch(input, init), window.document.documentElement.lang), link);
 
   window.addEventListener('offline', link.unanswered);
   window.addEventListener('online', () => {

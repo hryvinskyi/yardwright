@@ -5,7 +5,7 @@
  */
 
 import { filledWith } from './kanban-filled.js';
-import { findingKey, findingPlace, findingsOutlook, textOfFindings } from './kanban-findings.js';
+import { findingKey, findingsOutlook, textOfFindings } from './kanban-findings.js';
 import { h, useLayoutEffect, useState } from './preact.js';
 import { tr, trCount, trWith } from './translate.js';
 
@@ -47,7 +47,7 @@ export function usePicks(canPick) {
 export const FindingTick = ({ one, picks, describedBy }) => h('label', { class: 'check found__tick' }, h('input', {
   type: 'checkbox',
   checked: picks.has(one),
-  'aria-label': findingPlace(one.finding),
+  'aria-label': tr('{path}, line {line}', { path: one.finding.path, line: one.finding.line }),
   'aria-describedby': describedBy,
   onInput: () => picks.turn(one),
 }));

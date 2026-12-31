@@ -39,6 +39,7 @@ import { mountOwnWords } from './own-words.js';
 import { pageCommands } from './page-commands.js';
 import { pageConnection } from './page-connection.js';
 import { mountPageKeys } from './page-keys.js';
+import { pageLanguage } from './page-language.js';
 import { pageNotices } from './page-notices.js';
 import { mountPalette } from './palette.js';
 import { commandKeyOf } from './platform.js';
@@ -97,9 +98,10 @@ async function readTexts(door) {
  * Wires the live behaviour of a page drawn in the frame.
  * @param {HTMLElement} app the `.app` element
  * @param {import('./look.js').PageLook} look
+ * @param {import('./page-language.js').PageLanguage} language
  * @returns {void}
  */
-function startScreen(app, look) {
+function startScreen(app, look, language) {
   const doc = app.ownerDocument;
   const login = loginPathOf(app.dataset.loginUrl);
   const connection = pageConnection(window, required(app.dataset, 'sessionUrl'));
@@ -228,7 +230,7 @@ function startScreen(app, look) {
     });
   };
   const drawsItself = drawOwnScreen(app, {
-    ...ofPage, clock, subscribe, look, releases, sends, showHelp, places: machinePlaces(window), keyHelp, commands, offerActions: actions.offer,
+    ...ofPage, clock, subscribe, look, language, releases, sends, showHelp, places: machinePlaces(window), keyHelp, commands, offerActions: actions.offer,
   });
   if (!drawsItself) {
     startServed();
@@ -259,9 +261,10 @@ function start() {
   localizeTimes(document, clock);
   formatInPlace(document);
   const look = pageLook(window);
+  const language = pageLanguage(window);
   const app = document.querySelector('.app');
   if (app instanceof HTMLElement) {
-    startScreen(app, look);
+    startScreen(app, look, language);
   }
 }
 

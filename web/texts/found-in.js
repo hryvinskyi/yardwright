@@ -13,13 +13,19 @@ import { transformSync } from 'esbuild';
 
 /** A string of the source as `esbuild` prints it. */
 const STRING = String.raw`"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|${'`(?:[^`\\\\]|\\\\.)*`'}`;
+/** A pattern of the source, which may hold a quote that begins no string. It stands where a value does. */
+const PATTERN = String.raw`(?<=(?:[(,=:[!&|?{};>]|\breturn)\s*)/(?![/*])(?:[^/\\[\n]|\\.|\[(?:[^\]\\\n]|\\.)*\])+/[a-z]*`;
+const TOKEN = new RegExp(`${PATTERN}|(${STRING})`, 'g');
 const CALL = new RegExp(String.raw`\btr(Of|With|Count)?\(\s*(?:(${STRING})(?:\s*,\s*(${STRING}))?)?`, 'g');
 
 /**
- * Words in a row that begin with a capital or stand beside a value, or a sentence. Words in small letters alone
- * read like the names of classes.
+ * Words that begin with a capital, a sentence, or several words beside a value. Words in small letters alone read
+ * like the names of classes, and one of them before a value like a key.
  */
-const PROSE = /^[A-Z][a-z]+(?:$|[ ,.:…’'])|^[AI] [a-z]|[a-z] [a-z]+[.?!:…]|[a-z]{2} \$\{|\$\{[^}]*\} [a-z]{2,}(?:$|[ ,.:…])/;
+const PROSE = /^ ?[A-Z][a-z]+(?:$|[ ,.:…’'])|^ ?[AI] [a-z]|[a-z] [a-z]+[.?!:…]|[a-z]{2} [a-z]+ \$\{|\$\{[^}]*\} [a-z]{2,}(?:$|[ ,.:…])/;
+
+/** What a person runs in a terminal, or a part of it. */
+const COMMAND = /^(?: --|(?:yw|yw-server|git|ssh) )|&& git /;
 
 /** What a sign after a `\` stands for when it is not itself. */
 const ESCAPED = new Map([['n', '\n'], ['t', '\t']]);
@@ -47,9 +53,10 @@ export function foundIn(source) {
     }
     return '';
   });
-  for (const [literal] of rest.matchAll(new RegExp(STRING, 'g'))) {
-    if (PROSE.test(textOf(literal))) {
-      found.outside.push(textOf(literal));
+  for (const [, literal] of rest.matchAll(TOKEN)) {
+    const text = literal === undefined ? '' : textOf(literal);
+    if (PROSE.test(text) && !COMMAND.test(text)) {
+      found.outside.push(text);
     }
   }
   return found;

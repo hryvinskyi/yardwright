@@ -4,6 +4,7 @@ import { test } from 'node:test';
 
 import { faultsOf } from '../texts/faults.js';
 import { foundIn } from '../texts/found-in.js';
+import { untranslatedIn } from '../texts/stays.js';
 
 test('the texts of a script are found as they are said, and so are those that are not translated', () => {
   const found = foundIn(`
@@ -16,6 +17,18 @@ test('the texts of a script are found as they are said, and so are those that ar
   assert.deepEqual(found.counted, ['{count} runs']);
   assert.equal(found.unread.length, 2);
   assert.deepEqual(found.outside, ['Nothing to show yet.', 'Runs on ${host}', '${handle} is removed']);
+});
+
+test('neither a command nor a quote in a pattern is taken for a text, and what stands after them is found', () => {
+  const { outside } = foundIn("run(`yw run stop ${run}`); at(/[`'\"]+/, 'open'); say(half / whole, ' Nothing was sent.');");
+  assert.deepEqual(outside, [' Nothing was sent.']);
+});
+
+test('a text of a script that is not translated is a fault, unless it is said to stay as it is in that script', () => {
+  const stays = 'What I did:';
+  assert.deepEqual(untranslatedIn('problem-report.js', ['Escape', stays, 'Server: yw 1', 'Browser: b', 'What I expected:', 'What happened:']), []);
+  assert.deepEqual(untranslatedIn('any-other.js', ['Escape', stays]), ['not translated: What I did:']);
+  assert.ok(untranslatedIn('problem-report.js', []).includes('said to stay as it is, and not in it: What I did:'));
 });
 
 test('a language is held to the texts of the scripts, to their values and to its own amounts', () => {

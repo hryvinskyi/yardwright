@@ -17,6 +17,7 @@ import { Browser } from './settings-browser.js';
 import { NotKept, oneOf } from './settings-choices.js';
 import { Editor } from './settings-editor.js';
 import { Labels } from './settings-labels.js';
+import { PageLanguage } from './settings-language.js';
 import { Machines } from './settings-machines.js';
 import { Part } from './settings-part.js';
 import { Problems } from './settings-report.js';
@@ -29,6 +30,7 @@ import { tr, trOf } from './translate.js';
  * What the page reads and changes.
  * @typedef {object} SettingsPorts
  * @property {Pick<import('./look.js').PageLook, 'chosen' | 'choose' | 'foldRail'>} look
+ * @property {import('./settings-language.js').Language} language
  * @property {Pick<import('./first-steps-kept.js').CardChoice, 'chosen' | 'choose'>} firstSteps
  * @property {Pick<import('./send-key.js').SendKey, 'chosen' | 'choose'>} sends
  * @property {import('./settings-editor.js').Editors} editors
@@ -78,8 +80,8 @@ const You = ({ account }) => h(
   h('p', { class: 'hint' }, tr('Your old tokens stop working then: you sign in again, here and on your machines, and link your notification channels again.')),
 );
 
-/** @param {Pick<SettingsPorts, 'look' | 'firstSteps'>} props */
-function Appearance({ look, firstSteps }) {
+/** @param {Pick<SettingsPorts, 'look' | 'language' | 'firstSteps'>} props */
+function Appearance({ look, language, firstSteps }) {
   const [unkept, setUnkept] = useState(false);
   const { theme, isRailFolded } = look.chosen();
   const isLed = firstSteps.chosen() === 'shown';
@@ -87,6 +89,7 @@ function Appearance({ look, firstSteps }) {
     Part,
     { id: 'settings-look', title: tr('Appearance'), says: tr('Kept in this browser, for all its tabs.') },
     oneOf({ legend: tr('Colours'), name: 'theme', value: theme, options: THEMES, pick: look.choose }),
+    h(PageLanguage, { language }),
     h(Switch, { label: tr('Fold the left panel on wide screens'), checked: isRailFolded, turn: () => look.foldRail(!isRailFolded) }),
     h(Switch, {
       label: tr('Show the first steps on Now until each is taken'),

@@ -27,7 +27,7 @@ import { tr } from './translate.js';
 export const findingKey = ({ seq, place }) => `${seq} ${place}`;
 
 /** Where a finding is, in the words of a message. @param {Pick<Finding, 'path' | 'line'>} finding */
-export const findingPlace = ({ path, line }) => placeWords(path, lineWords({ side: 'now', line }));
+const findingPlace = ({ path, line }) => placeWords(path, lineWords({ side: 'now', line }));
 
 /**
  * What was found, as the agent reads it; where a part of it is missing, how much.

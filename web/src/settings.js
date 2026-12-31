@@ -43,6 +43,7 @@ import { textDesk } from './text-desk.js';
  * @property {import('./page-connection.js').PageConnection} connection
  * @property {import('./server-door.js').DoorOptions} door
  * @property {import('./look.js').PageLook} look
+ * @property {import('./page-language.js').PageLanguage} language
  * @property {import('./send-key.js').SendKey} sends
  * @property {import('./editors.js').EditorChoice} editors
  * @property {import('./browser-alerts.js').BrowserAlerts} alerts
@@ -73,7 +74,7 @@ const BURST_MS = 500;
  * @returns {() => void}
  * @throws {import('./shape.js').ContractError} when the page lacks its configuration
  */
-export function mountSettings(root, app, { window, subscribe, connection, door, look, sends, editors, alerts, releases, showHelp, onSignedOut }) {
+export function mountSettings(root, app, { window, subscribe, connection, door, look, language, sends, editors, alerts, releases, showHelp, onSignedOut }) {
   const { document } = window;
   const commandKey = commandKeyOf(window);
   const account = accountOf(root.dataset);
@@ -101,10 +102,10 @@ export function mountSettings(root, app, { window, subscribe, connection, door, 
   const checks = checkDesk(ofSealed);
   const ends = endDesk({ gateway, known: machines.state, look: readMachines, timer: PAGE_TIMER, onChange: () => draw(), onSignedOut });
   const firstSteps = firstStepsCard(window);
-  const kept = browserKept(window, { look, alerts });
+  const kept = browserKept(window, { look, language, alerts });
   const places = machinePlaces(window);
   const ofReport = { release: releases.release, browser: window.navigator.userAgent, support: root.dataset.support };
-  const ports = { look, firstSteps, sends, editors, places, alerts, kept, texts, labels, setups, commands, pools, tools, checks, ends, releases, showHelp };
+  const ports = { look, language, firstSteps, sends, editors, places, alerts, kept, texts, labels, setups, commands, pools, tools, checks, ends, releases, showHelp };
   /** An answer can come after the teardown: it draws nothing then. */
   const draw = () => {
     if (stands) {
@@ -149,6 +150,7 @@ export function mountSettings(root, app, { window, subscribe, connection, door, 
   const part = connection.part(read);
   const leaveConnection = connection.subscribe(draw);
   const leaveLook = look.subscribe(draw);
+  const leaveLanguage = language.subscribe(draw);
   const leaveFirstSteps = firstSteps.subscribe(draw);
   const leaveReleases = releases.subscribe(draw);
   const leaveSends = sends.subscribe(draw);
@@ -165,6 +167,7 @@ export function mountSettings(root, app, { window, subscribe, connection, door, 
     part.leave();
     leaveConnection();
     leaveLook();
+    leaveLanguage();
     leaveFirstSteps();
     leaveReleases();
     leaveSends();

@@ -1,13 +1,15 @@
 // @ts-check
 /**
  * Holds the texts of each language to those of the scripts, and ends with 1 when one is missing, is in no
- * script or lacks a value. With names of scripts it lists the texts in them that are not translated.
+ * script or lacks a value, or when a script has a text that no language can have. With names of scripts it lists
+ * all that is not translated in them, with what stays as it is.
  */
 
 import { readFileSync, readdirSync } from 'node:fs';
 import { TEXTS as uk } from '../src/texts-uk.js';
 import { faultsOf } from './faults.js';
 import { foundIn } from './found-in.js';
+import { untranslatedIn } from './stays.js';
 
 const SCRIPTS = new URL('../src/', import.meta.url);
 
@@ -21,6 +23,7 @@ const scripts = (named.length === 0 ? readdirSync(SCRIPTS).filter(isRead) : name
 const lines = named.length === 0
   ? [
     ...scripts.flatMap(({ name, unread }) => unread.map((call) => `${name}: the text is not written out: ${call}`)),
+    ...scripts.flatMap(({ name, outside }) => untranslatedIn(name, outside).map((fault) => `${name}: ${fault}`)),
     ...Object.entries({ uk }).flatMap(([language, texts]) => faultsOf(language, texts, {
       texts: scripts.flatMap((script) => script.texts),
       counted: scripts.flatMap((script) => script.counted),

@@ -1288,6 +1288,7 @@ button.ln:focus-visible { outline-offset: -2px; }
 .settings__part .hint { font-size: 12px; color: var(--text-2); }
 .settings__part > h2 + .hint { margin-top: -8px; }
 .settings__part .choices { width: min(420px, 100%); }
+.settings__part > [role="status"]:empty { position: absolute; }
 .settings__part .check { align-items: flex-start; }
 .settings__part .field-error { font-size: 13px; color: var(--danger); }
 .settings__machines { display: grid; gap: 12px; width: 100%; }

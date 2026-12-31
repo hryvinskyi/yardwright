@@ -29,7 +29,7 @@ function browser(stores) {
     localStorage: { get: store('local') },
     sessionStorage: { get: store('session') },
   });
-  const nothing = { look: { choose() {}, foldRail() {} }, alerts: { forget() {} } };
+  const nothing = { look: { choose() {}, foldRail() {} }, language: { choose() {} }, alerts: { forget() {} } };
   return browserKept(/** @type {Window & typeof globalThis} */ (/** @type {unknown} */ (win)), nothing);
 }
 

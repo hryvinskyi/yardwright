@@ -7,7 +7,7 @@ import { tr } from './translate.js';
 /**
  * One of a few.
  * @template {string} T
- * @param {{ legend: string, name: string, value: T, options: readonly { value: T, label: string, says?: string }[], pick: (value: T) => void }} props
+ * @param {{ legend: string, name: string, value: T, options: readonly { value: T, label: string, lang?: string, says?: string }[], pick: (value: T) => void }} props
  */
 export const oneOf = ({ legend, name, value, options, pick }) => h(
   'fieldset',
@@ -17,7 +17,7 @@ export const oneOf = ({ legend, name, value, options, pick }) => h(
     'label',
     { class: 'choice', key: option.value },
     h('input', { type: 'radio', name, value: option.value, checked: option.value === value, onChange: () => pick(option.value) }),
-    h('span', {}, h('b', {}, option.label), option.says === undefined ? null : h('small', {}, option.says)),
+    h('span', {}, h('b', { lang: option.lang }, option.label), option.says === undefined ? null : h('small', {}, option.says)),
   )),
 );
 
