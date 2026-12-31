@@ -122,6 +122,23 @@ async fn whoever_asked_a_checkout_to_end_hears_that_it_left_and_the_next_one_the
     );
     let given = listens().await.into_iter().map(|asked| asked.id);
     assert_eq!(given.collect::<Vec<_>>(), [read]);
+
+    // One more asks while the listener leaves, and is heard only after it left.
+    let late = scene
+        .setups
+        .ask(&alice.actor, checkout('a'), SetupWant::End);
+    let late = late.await.unwrap();
+    let mut tx = scene.env.deps.store.begin().await.unwrap();
+    let left = checkout('a');
+    let gone = tx.delete_run_listener(scene.env.project, alice.actor.member, &left);
+    gone.await.unwrap();
+    tx.commit().await.unwrap();
+    let given = listens().await.into_iter().map(|asked| asked.id);
+    assert_eq!(given.collect::<Vec<_>>(), [read]);
+    assert_eq!(
+        scene.reads_setup(alice, late).unwrap(),
+        Some(SetupAnswer::Ends)
+    );
 }
 
 #[tokio::test]

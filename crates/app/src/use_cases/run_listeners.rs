@@ -4,6 +4,8 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
+use time::OffsetDateTime;
+
 use yw_domain::first_steps::FirstStep;
 use yw_domain::hot_rule::HotRuleRegistry;
 use yw_domain::ids::RunOrderId;
@@ -140,6 +142,9 @@ impl RunListeners {
         let mut work = Work::begin_reading_for(&*self.store, actor).await?;
         work.require_here().await?;
         let kept = work.run_listeners_of(project, member).await?;
+        if !kept.iter().any(|kept| kept.checkout == said.checkout) {
+            self.say_that_it_ended(actor, &said.checkout, now);
+        }
         let setup_asks = self
             .setup_asks
             .waiting_for(asker(actor), &said.checkout, now);
@@ -204,14 +209,20 @@ impl RunListeners {
         work.delete_run_listener(actor.project, actor.member, checkout)
             .await?;
         work.commit_despite_move().await?;
-        let (asker, now) = (asker(actor), self.clock.now());
+        self.say_that_it_ended(actor, checkout, self.clock.now());
+        Ok(())
+    }
+
+    /// Answers who asked a checkout to end that it did. An ask can come in while the listener leaves, so
+    /// the next one that begins there does this as well before it is told what waits for it.
+    fn say_that_it_ended(&self, actor: &Actor, checkout: &CheckoutToken, now: OffsetDateTime) {
+        let asker = asker(actor);
         for Asked { ask, .. } in self.setup_asks.waiting_for(asker, checkout, now) {
             if ask.want == SetupWant::End {
                 self.setup_asks
                     .answer(asker, checkout, ask.id, SetupAnswer::Ends, now);
             }
         }
-        Ok(())
     }
 
     /// Gives an order to the checkout it was placed for, which begins `run` for it when it is a
