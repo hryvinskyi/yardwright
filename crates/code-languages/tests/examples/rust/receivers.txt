@@ -1,0 +1,35 @@
+A receiver nobody declared gives a possible target at most, and a chain of a builder keeps its last call.
+==> Cargo.toml
+[package]
+name = "receivers"
+version = "0.1.0"
+==> src/lib.rs
+pub struct Bag { items: Vec<u8> }
+impl Bag {
+    pub fn new() -> Self { Self { items: Vec::new() } }
+~ items references src/lib.rs#Bag::items
+~ new@2 nowhere
+    pub fn with(mut self, item: u8) -> Self { self.items.push(item); self }
+~ items references src/lib.rs#Bag::items
+~ push nowhere
+    pub fn finish(self) -> usize { self.items.len() }
+~ items references src/lib.rs#Bag::items
+}
+pub fn build() -> usize { Bag::new().with(1).with(2).finish() }
+~ new calls src/lib.rs#Bag::new
+~ with calls src/lib.rs#Bag::with
+~ with@2 calls src/lib.rs#Bag::with
+~ finish calls src/lib.rs#Bag::finish
+pub fn later(bags: Vec<Bag>) { for bag in bags { bag.finish(); } }
+~ finish may_call src/lib.rs#Bag::finish
+pub fn closure(run: impl Fn(Bag) -> usize) { let f = |bag| run(bag); let _ = f; }
+pub fn guess() { let f = |thing| thing.finish(); let _ = f; }
+~ finish gap unknown_receiver
+pub fn branch(first: bool) -> usize {
+    let bag = if first { Bag::new() } else { Bag::new().with(3) };
+~ new calls src/lib.rs#Bag::new
+~ new@2 calls src/lib.rs#Bag::new
+~ with calls src/lib.rs#Bag::with
+    bag.finish()
+~ finish calls src/lib.rs#Bag::finish
+}

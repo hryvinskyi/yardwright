@@ -1,0 +1,192 @@
+What a file gives another value is used by others under its name, and proves them nothing of what was declared under it.
+==> package.json
+{"name": "acme-letters", "version": "1.0.0"}
+==> lib/letters.js
+function send() {}
+function keep() {}
+class Shop {
+  open() {}
+  static make() { return new Shop(); }
+}
+class Desk {
+  open() {}
+  static make() { return new Desk(); }
+~ Desk calls lib/letters.js#Desk
+}
+send = other;
+Shop = other;
+module.exports = { send, keep, Shop, Desk };
+~ send references lib/letters.js#send
+~ keep references lib/letters.js#keep
+==> lib/run.cjs
+const { send, keep, Shop, Desk } = require('./letters.js');
+~ send references lib/letters.js#send
+~ keep references lib/letters.js#keep
+~ Shop references lib/letters.js#Shop
+~ Desk references lib/letters.js#Desk
+class Stall extends Shop {}
+class Table extends Desk {}
+~ Desk references lib/letters.js#Desk
+function run() {
+  send(); keep();
+~ send may_call lib/letters.js#send
+~ send gap dynamic_registration
+~ keep calls lib/letters.js#keep
+  new Shop().open(); new Desk().open();
+~ Shop may_call lib/letters.js#Shop
+~ open may_call lib/letters.js#Shop::open
+~ Desk calls lib/letters.js#Desk
+~ open@2 calls lib/letters.js#Desk::open
+  Shop.make(); Desk.make();
+~ Shop references lib/letters.js#Shop
+~ make may_call lib/letters.js#Shop::make
+~ Desk references lib/letters.js#Desk
+~ make@2 calls lib/letters.js#Desk::make
+  new Stall().open(); new Table().open();
+~ open may_call lib/letters.js#Shop::open
+~ open@2 calls lib/letters.js#Desk::open
+  return [send, keep];
+~ send references lib/letters.js#send
+~ keep references lib/letters.js#keep
+}
+==> src/post.ts
+stamp = other;
+export function stamp(): void {}
+export function seal(): void {}
+export default function post(): void {}
+export function change(): void { post = other; }
+==> src/run.ts
+import post, { seal, stamp } from './post';
+~ post references src/post.ts#post
+~ seal references src/post.ts#seal
+~ stamp references src/post.ts#stamp
+export function run(): void { post(); seal(); stamp(); }
+~ post may_call src/post.ts#post
+~ seal calls src/post.ts#seal
+~ stamp may_call src/post.ts#stamp
+==> lib/boxes.js
+exports.keep = exports.mark = void 0;
+function send() {}
+function post() {}
+function keep() {}
+exports.send = send;
+~ send@2 references lib/boxes.js#send
+exports.send = post;
+~ post references lib/boxes.js#post
+exports.wrap = function () {};
+exports.wrap = post;
+~ post references lib/boxes.js#post
+exports.seal = post;
+~ post references lib/boxes.js#post
+exports.seal = nobody;
+exports.keep = keep;
+~ keep@2 references lib/boxes.js#keep
+exports.mark = function () {};
+function lost() {}
+exports.lost = nobody;
+exports.late = keep;
+~ keep references lib/boxes.js#keep
+function change() { exports.late = other; }
+==> lib/compiled.js
+Object.defineProperty(exports, '__esModule', { value: true });
+exports.seal = exports.keep = void 0;
+const letters_1 = require('./letters.js');
+Object.defineProperty(exports, 'keep', { enumerable: true, get: function () { return letters_1.keep; } });
+~ keep@2 references lib/letters.js#keep
+__exportStar(require('./boxes.js'), exports);
+function seal() {}
+exports.seal = seal;
+~ seal@2 references lib/compiled.js#seal
+==> lib/thrown.js
+function send() {}
+function seal() {}
+function keep() {}
+exports.seal = seal;
+~ seal@2 references lib/thrown.js#seal
+Object.assign(exports, table);
+exports.keep = keep;
+~ keep@2 references lib/thrown.js#keep
+==> lib/away.js
+function send() {}
+module.exports = { keep: 1 };
+exports.send = send;
+~ send@2 references lib/away.js#send
+==> lib/ship.cjs
+const boxes = require('./boxes.js');
+function run() {
+  boxes.send(); boxes.wrap(); boxes.seal();
+~ send may_call lib/boxes.js#send
+~ send may_call lib/boxes.js#post
+~ wrap may_call lib/boxes.js#wrap
+~ wrap may_call lib/boxes.js#post
+~ seal may_call lib/boxes.js#post
+~ seal gap unresolved_name
+  boxes.late();
+~ late may_call lib/boxes.js#keep
+~ late gap unresolved_name
+  boxes.lost();
+~ lost nowhere
+  boxes.keep(); boxes.mark();
+~ keep calls lib/boxes.js#keep
+~ mark calls lib/boxes.js#mark
+}
+==> lib/dock.cjs
+const compiled = require('./compiled.js'), thrown = require('./thrown.js');
+const away = require('./away.js');
+function run() {
+  compiled.keep(); compiled.seal();
+~ keep calls lib/letters.js#keep
+~ seal calls lib/compiled.js#seal
+  thrown.keep(); thrown.seal(); away.send();
+~ keep calls lib/thrown.js#keep
+~ seal may_call lib/thrown.js#seal
+~ seal gap unresolved_name
+~ send nowhere
+}
+==> lib/turns.mjs
+export let send = () => 1;
+export let keep = () => 1;
+export let later = null;
+send = other;
+later = other;
+==> lib/turn.mjs
+import { send, keep, later } from './turns.mjs';
+~ send references lib/turns.mjs#send
+~ keep references lib/turns.mjs#keep
+~ later references lib/turns.mjs#later
+function run() { send(); keep(); later(); }
+~ send may_call lib/turns.mjs#send
+~ keep calls lib/turns.mjs#keep
+~ later calls lib/turns.mjs#later
+==> lib/within.js
+function send() {}
+class Shop {
+  open() {}
+  static make() {}
+}
+function run() {
+  send();
+~ send may_call lib/within.js#send
+  new Shop().open(); Shop.make();
+~ Shop may_call lib/within.js#Shop
+~ open may_call lib/within.js#Shop::open
+~ Shop@2 references lib/within.js#Shop
+~ make may_call lib/within.js#Shop::make
+}
+send = other;
+Shop = other;
+==> lib/fast.js
+class Slow { go() {} stop() {} }
+class Fast extends Slow {
+  constructor(fast) {
+    super();
+    if (fast) this.go = other;
+~ go references lib/fast.js#Fast::go
+    this.stop = other;
+~ stop references lib/fast.js#Fast::stop
+  }
+}
+function make() { new Fast(1).go(); new Fast(1).stop(); }
+~ go may_call lib/fast.js#Fast::go
+~ go may_call lib/fast.js#Slow::go
+~ stop calls lib/fast.js#Fast::stop

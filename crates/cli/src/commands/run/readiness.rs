@@ -7,7 +7,9 @@ use yw_run_local::{RunFile, RunSettings, Trees};
 use super::super::agents::{Proofs, Unusable};
 use super::super::pipelines::{Offer, Rows};
 use super::super::plugged_in::plugged_in;
-use super::super::settings::{NONE_YET, own_template, pipelines, require_pool, usable_file};
+use super::super::settings::{
+    NONE_YET, main_of, own_template, pipelines, require_pool, usable_file,
+};
 use super::destination::destination;
 use super::layout::runs_root;
 use super::means::{checkout_here, lacks_its_base};
@@ -39,7 +41,8 @@ pub(in crate::commands::run) fn ready(
 ) -> Result<Ready, Failure> {
     let (dirs, checkout) = checkout_here(ctx)?;
     let file = match usable_file(&dirs) {
-        Err(why) if takes_commands && why.code == NONE_YET && dirs.main_work_tree().is_some() => {
+        Err(why) if takes_commands && why.code == NONE_YET => {
+            main_of(&dirs)?;
             return Ok(Ready {
                 checkout,
                 amiss: Vec::new(),

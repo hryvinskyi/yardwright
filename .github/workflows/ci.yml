@@ -79,7 +79,7 @@ jobs:
       - name: Test the crates that run on a developer's machine
         shell: bash
         run: >-
-          cargo test -p yw-domain -p yw-client -p yw-agent-host -p 'yw-host-*' -p yw -p yw-run -p yw-run-local
+          cargo test --no-fail-fast -p yw-domain -p yw-client -p yw-agent-host -p 'yw-host-*' -p yw -p yw-run -p yw-run-local
           -p yw-settings-text -p yw-extension -p yw-extension-host -p yw-extension-kit -p yw-check-headers
           -p yw-extension-module -p yw-extension-stand
           -p yw-secret -p yw-secret-host -p yw-ratchet

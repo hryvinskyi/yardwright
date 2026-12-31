@@ -7,10 +7,11 @@ use std::time::{Duration, Instant};
 use yw_client::git_dirs::GitDirs;
 use yw_client::private_file::{self, Principal};
 use yw_discovery::Told;
-use yw_domain::run::story::plain_line;
-use yw_run_local::{Answers, CommandsFile, Decided, Offers, ProjectFiles, ProjectLook, usual_base};
+use yw_run_local::{
+    Answers, CommandsFile, Decided, Offers, ProjectFiles, ProjectLook, UsualBase, usual_base,
+};
 
-use super::super::settings::{commands_file, path_of_settings};
+use super::super::settings::{commands_file, main_of, path_of_settings};
 use crate::failure::{Failure, sentence};
 
 /// The file with what was answered. It lies beside the settings.
@@ -40,6 +41,14 @@ pub(in crate::commands) struct Place {
 }
 
 impl Place {
+    /// Proves that runs of this repository can work here.
+    ///
+    /// # Errors
+    /// A [`Failure`] when it has no main work tree.
+    pub(in crate::commands) fn takes_runs(&self) -> Result<(), Failure> {
+        main_of(&self.dirs).map(drop)
+    }
+
     pub(super) fn answers(&self) -> PathBuf {
         self.settings.with_file_name(ANSWERS)
     }
@@ -120,12 +129,11 @@ impl Surveyed {
         }
     }
 
-    /// The branch that new settings begin with; `None` where there are settings, and where none is known that
-    /// a person would see as it is written: such a one is theirs to write down.
+    /// The branch that work begins from by what the checkout says; `None` where there are settings.
     ///
     /// # Errors
     /// A [`Failure`] when git does not say.
-    pub(in crate::commands) fn base(&self) -> Result<Option<String>, Failure> {
+    pub(in crate::commands) fn base(&self) -> Result<Option<UsualBase>, Failure> {
         if self.file.is_some() {
             return Ok(None);
         }
@@ -133,7 +141,7 @@ impl Surveyed {
             let why = format!("The branch that work begins from is not known: {error}");
             Failure::config("no_base", sentence(&why))
         })?;
-        Ok(base.filter(|base| plain_line(base) == *base))
+        Ok(Some(base))
     }
 
     /// What is proposed, beside what is there.

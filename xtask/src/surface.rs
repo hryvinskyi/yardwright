@@ -190,7 +190,12 @@ fn read(root: &Path, written: &Written<'_>) -> Result<Vec<Part>, SurfaceError> {
     )?;
     let refused = Source::read(
         root,
-        &["crates/app/src", "crates/domain/src", "crates/search/src"],
+        &[
+            "crates/app/src",
+            "crates/code-team/src",
+            "crates/domain/src",
+            "crates/search/src",
+        ],
     )?;
     let server = Source::read(root, &["crates/server/src"])?;
     let api = Source::read(
@@ -202,6 +207,8 @@ fn read(root: &Path, written: &Written<'_>) -> Result<Vec<Part>, SurfaceError> {
             "crates/server/src/views.rs",
             "crates/server/src/views",
             "crates/app/src",
+            "crates/code-model/src",
+            "crates/code-team/src",
             "crates/domain/src",
         ],
     )?;
@@ -249,7 +256,7 @@ fn read(root: &Path, written: &Written<'_>) -> Result<Vec<Part>, SurfaceError> {
     let contract = written.comparison.number_of("ComparisonFile", "CONTRACT")?;
     comparison.insert(format!("contract = {contract} (required)"));
 
-    let mut codes = refusals::codes(&refused, &["AppError", "SearchError"])?;
+    let mut codes = refusals::codes(&refused, &["AppError", "CodeError", "SearchError"])?;
     codes.extend(refusals::codes_of_answers(&server)?);
     Ok(vec![
         Part {

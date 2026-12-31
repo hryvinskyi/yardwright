@@ -11,8 +11,9 @@ use yw_domain::run::machine_project::{
     ChoiceFault, ProjectAnswer, ProjectClosed, ProjectDigest, ProjectDraft, ProjectRefusal,
     StandingProject,
 };
+use yw_domain::run::story::plain_line;
 use yw_run::RunKey;
-use yw_run_local::{ChoiceRefused, Decided, Offers, as_rows};
+use yw_run_local::{ChoiceRefused, Decided, Offers, UsualBase, as_rows};
 
 use super::Setups;
 use super::at_work::OpenRuns;
@@ -158,6 +159,13 @@ impl Setups {
     ) -> Result<(Offers<'a>, StandingProject), Unchanged<ProjectAnswer>> {
         let base = surveyed.base();
         let base = base.map_err(|why| closed(ProjectClosed::NoLook, &why.message))?;
+        let base = base.and_then(|usual| match usual {
+            UsualBase::Named { base, .. } if plain_line(&base) == base => Some(base),
+            UsualBase::Named { .. }
+            | UsualBase::Unknown(_)
+            | UsualBase::AnyOf(_)
+            | UsualBase::NoRemote => None,
+        });
         let offers = surveyed.offers();
         let mut found = surveyed.found(&offers, path);
         found.not_read.proposals += fit(&mut found.proposals, PROPOSALS);

@@ -15,6 +15,7 @@ use serde_json::Value;
 use tempfile::TempDir;
 use time::OffsetDateTime;
 use time::macros::datetime;
+use tokio::sync::broadcast;
 use tower::ServiceExt;
 
 use yw_app::fakes::{Fakes, ScriptedVerifier};
@@ -33,7 +34,8 @@ use yw_domain::settings::SettingsDocument;
 use yw_fake_endpoints::{FakeGitHub, FakeHttp, FakeSmtp, HttpAnswer};
 use yw_notify::{Secret, SmtpSecurity, SmtpSettings};
 use yw_search::{Indexer, SearchItems, StoredSimilarity};
-use yw_server::adapters::BroadcastNotifier;
+use yw_server::adapters::{BroadcastNotifier, Wakeup};
+use yw_server::code_graphs::{CodeGraphs, GraphLimits};
 use yw_server::config::{NotifyConfig, SlackConfig, TelegramConfig};
 use yw_server::http::{HttpOptions, router};
 use yw_server::notify::notify_parts;
@@ -193,6 +195,8 @@ pub struct World {
     pub meaning: Meaning,
     /// The tracker tokens the use cases read.
     pub credentials: Arc<dyn TrackerCredentials>,
+    /// The graphs of code that the router serves; off unless the world is told to keep them.
+    pub graphs: CodeGraphs,
     notifier: Arc<BroadcastNotifier>,
     dir: Arc<TempDir>,
 }
@@ -322,8 +326,32 @@ impl World {
             shutdown: self.shutdown.clone(),
             meaning: self.meaning.clone(),
             credentials,
+            graphs: CodeGraphs::Off,
             notifier: self.notifier.clone(),
             dir: self.dir.clone(),
+        }
+    }
+
+    /// The same database, clock and ids, served by a server that keeps the graphs of code in the file
+    /// `code.db` beside the database: one that was started again, when this one kept them already.
+    pub fn keeping_graphs(mut self, limits: GraphLimits) -> Self {
+        // The file is kept by one server at a time.
+        self.router = Router::new();
+        self.graphs = CodeGraphs::Off;
+        let deps = Dependencies {
+            store: self.store.clone(),
+            ..self.fakes.dependencies()
+        };
+        self.graphs = CodeGraphs::open(&deps, &self.path("code.db"), limits, self.meaning.clone());
+        let tracker = TrackerTokens::Off(TrackerOff::NoKey);
+        let mut wiring = self.wiring(&tracker, true);
+        wiring.options.code = self.graphs.clone();
+        let (app, credentials, router) = wiring.wire();
+        Self {
+            app,
+            credentials,
+            router,
+            ..self
         }
     }
 
@@ -432,6 +460,7 @@ impl World {
             shutdown,
             meaning,
             credentials,
+            graphs: CodeGraphs::Off,
             notifier,
             dir: Arc::new(dir),
         }
@@ -440,6 +469,11 @@ impl World {
     /// A path in the directory of the database, whose file is `yw.db`.
     pub fn path(&self, name: &str) -> PathBuf {
         self.dir.path().join(name)
+    }
+
+    /// What tells of every write from now on.
+    pub fn wakeups(&self) -> broadcast::Receiver<Wakeup> {
+        self.notifier.subscribe()
     }
 
     /// Runs one pass of the search indexer, as the server runs it after writes.

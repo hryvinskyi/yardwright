@@ -5,6 +5,7 @@
 //! the configured timeout or refused with `timeout` — for the event stream, the time until its
 //! answer starts, not the stream that follows. The routes that carry a file's content stand apart:
 //! they read as much as one file holds and have a longer time of their own ([`FileTrafficOptions`]).
+//! So does the route that takes the packs of a code graph ([`PACK_TIMEOUT`]).
 //! The log line of a request says how it was answered and how long that took. The method and the path are
 //! on its span, which the log does not print; no header is in either.
 //!
@@ -32,6 +33,7 @@ use tracing::Level;
 use yw_app::use_cases::UseCases;
 use yw_search::SearchItems;
 
+use crate::code_graphs::PACK_TIMEOUT;
 use crate::deadline::Deadline;
 use crate::error::ApiError;
 use crate::routes;
@@ -373,6 +375,44 @@ pub fn router(
             "/v1/admin/worktrees/force-release",
             post(routes::worktrees::force_release),
         )
+        .route("/v1/code", get(routes::code::catalogue))
+        .route(
+            "/v1/code/{repo}/publications",
+            post(routes::code::publications::begin),
+        )
+        .route(
+            "/v1/code/{repo}/publications/{id}",
+            delete(routes::code::publications::abandon),
+        )
+        .route(
+            "/v1/code/{repo}/publications/{id}/missing",
+            get(routes::code::publications::missing),
+        )
+        .route(
+            "/v1/code/{repo}/publications/{id}/publish",
+            post(routes::code::publications::publish),
+        )
+        .route("/v1/code/{repo}/targets/back", post(routes::code::go_back))
+        .route(
+            "/v1/code/{repo}/explore",
+            get(routes::code::questions::explore),
+        )
+        .route(
+            "/v1/code/{repo}/impact",
+            get(routes::code::questions::impact),
+        )
+        .route(
+            "/v1/code/{repo}/type",
+            get(routes::code::questions::type_at),
+        )
+        .route(
+            "/v1/code/{repo}/snapshots/{digest}",
+            get(routes::code::packs::manifest),
+        )
+        .route(
+            "/v1/code/{repo}/snapshots/{digest}/packs/{kind}",
+            get(routes::code::packs::give),
+        )
         .merge(ui::routes(state.clone()))
         .layer(DefaultBodyLimit::max(BODY_LIMIT));
     let files = Router::new()
@@ -394,8 +434,13 @@ pub fn router(
                 .delete(routes::word_pictures::remove),
         )
         .merge(ui::files::routes(state.clone()));
+    let packs = Router::new().route(
+        "/v1/code/{repo}/publications/{id}/packs/{digest}",
+        put(routes::code::packs::take),
+    );
     within(timeout, api)
         .merge(within(files_timeout, files))
+        .merge(within(PACK_TIMEOUT, packs))
         .fallback(no_route)
         .method_not_allowed_fallback(method_not_allowed)
         .with_state(state)

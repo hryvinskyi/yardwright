@@ -25,7 +25,11 @@ embed = ["dep:yw-embed-candle"]
 askama = { version = "0.16.1", default-features = false, features = ["derive", "std", "urlencode"] }
 axum = "0.8.9"
 clap = { version = "4.6.7", features = ["derive"] }
+flate2 = "1.1.10"
 yw-app = { path = "../app" }
+yw-code-model = { path = "../code-model" }
+yw-code-store = { path = "../code-store" }
+yw-code-team = { path = "../code-team" }
 yw-domain = { path = "../domain" }
 yw-notify = { path = "../notify" }
 yw-store-sqlite = { path = "../store-sqlite" }
@@ -45,13 +49,14 @@ tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", features = ["json", "fmt"] }
 yw-search = { path = "../search" }
 yw-embed-candle = { path = "../embed-candle", optional = true }
-yw-token-cipher = { version = "0.9.1", path = "../token-cipher" }
+yw-token-cipher = { version = "0.10.0", path = "../token-cipher" }
 zeroize = "1.9.2"
-yw-tracker-github = { version = "0.9.1", path = "../tracker-github" }
+yw-tracker-github = { version = "0.10.0", path = "../tracker-github" }
 async-trait = "0.1.92"
 
 [dev-dependencies]
 yw-app = { path = "../app", features = ["fakes"] }
+yw-code-model = { path = "../code-model", features = ["fakes"] }
 yw-fake-endpoints = { path = "../fake-endpoints" }
 http-body-util = "0.1.5"
 tempfile = "3.27.0"

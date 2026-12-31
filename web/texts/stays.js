@@ -11,6 +11,7 @@ const NAMES = new Set([
 const UNSEEN = {
   'agents-office.js': ['${key} reviewer'],
   'kanban-together.js': ['no action is named '],
+  'latest-read.js': ['yw: ${what} could not be read'],
   'own-screens.js': ['yw: ${what} could not be drawn'],
   'view-config.js': ['a value holding ', 'a whole number from '],
 };

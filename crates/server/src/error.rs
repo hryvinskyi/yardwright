@@ -12,9 +12,11 @@ use serde::Serialize;
 use serde_json::{Map, Value, json};
 
 use yw_app::AppError;
+use yw_code_team::CodeError;
+use yw_domain::item::FileSize;
 
 use crate::ui::language::{refusal_words, too_large_words, tr, unfit_words};
-use refusals::{details_of, status_of};
+use refusals::{details_of, status_of, told};
 
 /// A refusal or failure as the client receives it.
 #[derive(Debug, Clone, PartialEq)]
@@ -74,15 +76,21 @@ impl ApiError {
 
     /// Too many failed sign-ins from one address; the client may try again after `seconds`.
     pub fn too_many_attempts(seconds: u64) -> Self {
-        let mut error = Self::new(
+        Self::new(
             StatusCode::TOO_MANY_REQUESTS,
             "too_many_attempts",
             tr!(
                 "too many attempts with an invalid token from this address; wait before trying again"
             ),
-        );
-        error.retry_after = Some(seconds);
-        error.with_detail("retry_after", seconds)
+        )
+        .with_retry_after(seconds)
+    }
+
+    /// Says that the same request may be sent again after `seconds`.
+    #[must_use]
+    pub fn with_retry_after(mut self, seconds: u64) -> Self {
+        self.retry_after = Some(seconds);
+        self.with_detail("retry_after", seconds)
     }
 
     /// The service failed in a way the caller cannot fix.
@@ -129,6 +137,31 @@ impl ApiError {
             &too_large_words(most),
         )
         .with_detail("limit", most)
+    }
+
+    /// A pack of a code graph is longer than the `most` bytes it may be, as it is sent or unpacked.
+    pub fn pack_too_large(most: u64) -> Self {
+        let sentence = format!("this pack may hold at most {}", FileSize(most));
+        Self::new(StatusCode::PAYLOAD_TOO_LARGE, "pack_too_large", &sentence)
+            .with_detail("limit", most)
+    }
+
+    /// This server keeps no graphs of code, because it was told not to.
+    pub fn code_graphs_off() -> Self {
+        Self::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "code_graph_unavailable",
+            "this server keeps no graphs of code; whoever runs it turns them on with YW_CODE_DATABASE",
+        )
+    }
+
+    /// The graphs of code cannot be read or written, for a reason that the log has.
+    pub fn code_graphs_unusable() -> Self {
+        Self::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "code_graph_unavailable",
+            "the graphs of code cannot be used now; whoever runs the server finds the reason in its log",
+        )
     }
 
     /// As many files are on their way in as the service, or the member, may have.
@@ -203,6 +236,12 @@ impl ApiError {
 impl From<AppError> for ApiError {
     fn from(error: AppError) -> Self {
         Self::from_app(error)
+    }
+}
+
+impl From<CodeError> for ApiError {
+    fn from(error: CodeError) -> Self {
+        told(error)
     }
 }
 

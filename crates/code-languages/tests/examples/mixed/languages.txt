@@ -1,0 +1,39 @@
+One name in five languages. A use belongs to its own language, and no name alone joins two of them.
+==> Cargo.toml
+[package]
+name = "mixed"
+version = "0.1.0"
+==> src/lib.rs
+pub fn send() {}
+pub fn run() { let saved = send; send(); let _ = saved; }
+~ send references src/lib.rs#send
+~ send@2 calls src/lib.rs#send
+==> client.ts
+export function send() {}
+export function run() { const saved = send; send(); return saved; }
+~ send references client.ts#send
+~ send@2 calls client.ts#send
+==> client.js
+export function send() {}
+export function run() { const saved = send; send(); return saved; }
+~ send references client.js#send
+~ send@2 calls client.js#send
+==> client.py
+def send(): pass
+def run():
+    saved = send
+~ send references client.py#send
+    send()
+~ send calls client.py#send
+    return saved
+==> client.php
+<?php
+function send() {}
+function run() { $saved = send(...); send(); return $saved; }
+~ send references client.php#send
+~ send@2 calls client.php#send
+==> notes.zig
+pub fn send() void {}
+==> answers
+ambiguous send = client.js#send, client.php#send, client.py#send, client.ts#send, src/lib.rs#send
+unknown zig

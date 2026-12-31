@@ -1,0 +1,38 @@
+An import under another name leads to what was imported, and a function of the same name elsewhere has no part in it.
+==> Cargo.toml
+[package]
+name = "post"
+version = "0.1.0"
+==> src/lib.rs
+mod a;
+mod b;
+mod c;
+mod d;
+use a::send as deliver;
+~ send references src/a.rs#send
+pub use b::send;
+~ send references src/b.rs#send
+pub fn run() {
+    deliver();
+~ deliver calls src/a.rs#send
+    b::send();
+~ send calls src/b.rs#send
+    crate::a::send();
+~ send calls src/a.rs#send
+}
+==> src/a.rs
+pub fn send() {}
+pub fn twice() { send(); self::send(); }
+~ send calls src/a.rs#send
+~ send@2 calls src/a.rs#send
+==> src/b.rs
+pub fn send() {}
+==> src/c/mod.rs
+use super::a::{self, send};
+~ send references src/a.rs#send
+pub fn nested() { send(); a::twice(); }
+~ send calls src/a.rs#send
+~ twice calls src/a.rs#twice
+==> src/d.rs
+pub fn through_the_root() { crate::send(); }
+~ send calls src/b.rs#send

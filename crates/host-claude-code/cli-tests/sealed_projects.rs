@@ -118,7 +118,7 @@ fn a_checkout_that_no_page_can_give_run_settings_does_not_listen_without_any() {
     let options = ["--commands-from-browser"];
     let (code, printed, errors) = Listener::begin_at_a_terminal(&lab, &options, &[]).ended();
     assert_eq!(code, Some(2), "{printed}{errors}");
-    assert!(errors.contains("run.toml does not exist"), "{errors}");
+    assert!(errors.contains("this one has none"), "{errors}");
 }
 
 #[test]

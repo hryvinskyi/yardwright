@@ -8,6 +8,7 @@
 //! that lends it.
 
 pub mod beats;
+mod holders;
 mod locks;
 pub mod pool;
 pub mod prepare;
@@ -26,7 +27,6 @@ use serde::Serialize;
 use yw_agent_host::ports::Clock as _;
 use yw_client::ClientError;
 use yw_client::api::{OwnWorktreeHold, ReleaseWorktreeRequest, WorktreeRelease, WorktreeReleased};
-use yw_client::host_process::HostProcesses;
 use yw_client::locations::Locations;
 use yw_client::state::{BrokenWorktree, WorktreeHoldRecord};
 use yw_domain::ids::SessionId;
@@ -154,7 +154,9 @@ async fn take(args: WorktreeTakeArgs, ctx: &Context, ids: &dyn IdGen) -> Result<
     let (pool, _, locations) = locate(ctx)?;
     let connection = ctx.connect_to(pool.checkout()).await?;
     let machine = machine(&locations)?;
-    let session = connection.session_as(host_session(ctx).as_ref()).await?;
+    let session = connection
+        .session_as(host_session(ctx, &locations).as_ref())
+        .await?;
     let (agent, minted) = match args.agent {
         Some(agent) => (agent, false),
         None => (minted(ids)?, true),
@@ -242,7 +244,9 @@ async fn release(args: WorktreeReleaseArgs, ctx: &Context) -> Result<(), Failure
     };
     let connection = ctx.connect_to(pool.checkout()).await?;
     let machine = machine(&locations)?;
-    let session = connection.session_as(host_session(ctx).as_ref()).await?;
+    let session = connection
+        .session_as(host_session(ctx, &locations).as_ref())
+        .await?;
     let release = match (named, args.agent) {
         (Some(worktree), _) => {
             is_releasable(&connection, &pool, &machine, &worktree).await?;
@@ -253,7 +257,9 @@ async fn release(args: WorktreeReleaseArgs, ctx: &Context) -> Result<(), Failure
             agent,
         },
     };
-    let released = release_hold(&connection, &pool, machine, session, release).await?;
+    let printer = ctx.printer;
+    let tell = |text: &str| printer.warn(text);
+    let released = release_hold(&connection, &pool, machine, session, release, &tell).await?;
     let name = &released.released.worktree;
     ctx.printer.show(&released, || format!("Released {name}."));
     Ok(())
@@ -287,20 +293,14 @@ async fn is_releasable(
 
 /// The agent host session this command runs in, when the environment names one: a take or a
 /// release from a shell the host started is that session's, as its hooks see it, and not the
-/// machine's command-line session. It is the session the host process runs now, as its hooks last
-/// reported it, which after a `/clear` is no longer the one the shell was started in.
-fn host_session(ctx: &Context) -> Option<HostSession> {
-    let registry = hosts::registry();
-    let named = hosts::session_named(None, &registry, |name| ctx.var(name))?;
-    let pid = hosts::host_process(named.host, &registry, |name| ctx.var(name), None);
-    let Ok(locations) = ctx.locations() else {
-        return Some(named);
-    };
-    Some(named.following(&HostProcesses::new(locations.state_dir()), pid, None))
+/// machine's command-line session.
+fn host_session(ctx: &Context, locations: &Locations) -> Option<HostSession> {
+    hosts::session_of_shell(|name| ctx.var(name), locations.state_dir())
 }
 
 /// Ends a hold of the pool for the caller's `session`, and forgets what this machine kept of it:
-/// the holder's record, and the sign of it being used.
+/// the holder's record, the sign of it being used, and what was learned of the code under it. `tell` is
+/// told what of that could not be deleted.
 ///
 /// # Errors
 /// The [`Failure`] of the server's refusal or silence.
@@ -310,6 +310,7 @@ pub async fn release_hold(
     machine: MachineId,
     session: SessionId,
     release: WorktreeRelease,
+    tell: &(dyn Fn(&str) + Sync),
 ) -> Result<WorktreeReleased, Failure> {
     let named = match &release {
         WorktreeRelease::Worktree { worktree } => Some(worktree.clone()),
@@ -336,7 +337,7 @@ pub async fn release_hold(
             {
                 return Ok(released);
             }
-            if let Err(error) = files.forget_hold(name) {
+            if let Err(error) = pool.forget_hold(name, tell) {
                 tracing::debug!(error = %error, "a worktree's holder could not be forgotten");
             }
             if let Err(error) = files.mark_free(name, SystemClock.now()) {
@@ -347,7 +348,7 @@ pub async fn release_hold(
         Err(error) => {
             if error.code() == "worktree_not_held"
                 && let Some(name) = &named
-                && let Err(io) = files.forget_hold(name)
+                && let Err(io) = pool.forget_hold(name, tell)
             {
                 tracing::debug!(error = %io, "a worktree's holder could not be forgotten");
             }

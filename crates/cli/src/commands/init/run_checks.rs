@@ -52,6 +52,7 @@ enum Came {
     Passed,
     Failed,
     OutOfTime,
+    NotBegun,
     Stopped,
     NoVerdict,
 }
@@ -104,7 +105,9 @@ pub(super) fn run_checks(is_agreed: bool, ctx: &Context) -> Result<(), Failure> 
     })?;
     let mut checks = Vec::new();
     for command in commands {
-        ctx.printer.note(&format!("{} runs …", command.name));
+        if runner.has_time() {
+            ctx.printer.note(&format!("{} runs …", command.name));
+        }
         let check = TriedCheck::of(command, runner.run(command));
         let is_stopped = check.came == Came::Stopped;
         checks.push(check);
@@ -122,7 +125,7 @@ pub(super) fn run_checks(is_agreed: bool, ctx: &Context) -> Result<(), Failure> 
         checks,
         skipped,
     };
-    ctx.printer.show(&tried, || tried.text());
+    ctx.printer.show_foreign(&tried, || tried.text());
     if is_stopped {
         Err(stopped().after_answer())
     } else if passed {
@@ -181,6 +184,7 @@ impl<'a> TriedCheck<'a> {
                 tried.ending = Some(ending);
             }
             CameByHand::OutOfTime => tried.came = Came::OutOfTime,
+            CameByHand::NotBegun => tried.came = Came::NotBegun,
             CameByHand::Stopped => tried.came = Came::Stopped,
             CameByHand::Nothing(why) => {
                 tried.came = Came::NoVerdict;
@@ -206,7 +210,14 @@ fn line(check: &TriedCheck<'_>) -> String {
     let mut said = match check.came {
         Came::Passed => format!("{name} passed, {took}."),
         Came::Failed => format!("{name} failed, {took}."),
-        Came::OutOfTime => format!("{name} took longer than a run may take, {took}."),
+        Came::OutOfTime => {
+            format!(
+                "{name} did not end within the time that a run has for all of its work, {took}."
+            )
+        }
+        Came::NotBegun => {
+            format!("{name} was not run: the time that a run has for all of its work was over.")
+        }
         Came::Stopped => format!("{name} was stopped."),
         Came::NoVerdict => format!("{name} says nothing of the work."),
     };

@@ -23,23 +23,6 @@ pub(super) const GUIDE: &str = "https://github.com/hryvinskyi/yardwright/blob/ma
 /// The status to exit with when a program's own does not fit, so that it is never taken for success.
 const ANOTHER_STATUS: u8 = 255;
 
-/// `value` as JSON. Every character outside ASCII is escaped, and the one control character inside it
-/// that JSON does not escape: a program reads the same text, and a terminal acts on none of it.
-pub(super) fn json(value: &Value) -> String {
-    let text = format!("{value:#}");
-    let mut safe = String::with_capacity(text.len());
-    for character in text.chars() {
-        if character.is_ascii() && character != '\u{7f}' {
-            safe.push(character);
-        } else {
-            for unit in character.encode_utf16(&mut [0; 2]) {
-                let _ = write!(safe, "\\u{unit:04x}");
-            }
-        }
-    }
-    safe
-}
-
 /// What came of a run, without the output: how the program ended, and where what it wrote is.
 pub(super) fn outcome(ran: &RunAnswer) -> String {
     let mut text = match ran.ended {

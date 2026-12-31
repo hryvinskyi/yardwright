@@ -4,6 +4,7 @@
 mod areas;
 mod candidates;
 mod claims;
+mod code;
 mod counted;
 mod frame;
 mod inbox;
@@ -35,6 +36,7 @@ pub const TABLE: Table = Table {
         questions::TEXTS,
         search::TEXTS,
         item::TEXTS,
+        code::TEXTS,
         refused::TEXTS,
     ],
     counted: counted::TEXTS,

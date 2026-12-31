@@ -61,9 +61,15 @@ fn agents(profile: Option<&ProfileName>, roles: &Roles, proven: &Proven) -> Vec<
 
 impl Report {
     /// What was found of a run here, with what is `proven` of the programs of its agents. Of settings that
-    /// cannot be used it says that alone, and nothing of what they would have named.
+    /// cannot be used it says that alone, and nothing of what they would have named. A base that is no branch
+    /// is told as a fault of the settings, which name it.
     pub(in crate::commands) fn parts(&self, proven: &Proven) -> Vec<CheckedPart> {
-        let mut parts = vec![self.settings.of(MachinePart::Settings)];
+        let settings = match (&self.settings.status, &self.base.status) {
+            (Status::Verified, Status::Blocked) => &self.base,
+            (Status::Verified, Status::Verified | Status::LiveOnly)
+            | (Status::Blocked | Status::LiveOnly, _) => &self.settings,
+        };
+        let mut parts = vec![settings.of(MachinePart::Settings)];
         parts.extend(PROGRAMS.into_iter().filter_map(|name| {
             let program = MachinePart::Program {
                 name: name.to_owned(),

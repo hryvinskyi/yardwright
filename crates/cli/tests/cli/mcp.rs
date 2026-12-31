@@ -16,7 +16,7 @@ use crate::support::{API_REMOTE, Setup, make_checkout, status, text};
 const WAIT: Duration = Duration::from_secs(30);
 
 /// The tools the server offers, by name.
-const TOOLS: [&str; 46] = [
+const TOOLS: [&str; 48] = [
     "yw_ack",
     "yw_ask_grant",
     "yw_check",
@@ -25,10 +25,12 @@ const TOOLS: [&str; 46] = [
     "yw_drop",
     "yw_edit",
     "yw_escalate",
+    "yw_explore",
     "yw_feedback",
     "yw_grant",
     "yw_history",
     "yw_hold",
+    "yw_impact",
     "yw_inbox",
     "yw_item",
     "yw_items",
@@ -92,6 +94,8 @@ pub(crate) struct Mcp {
     stdin: Option<ChildStdin>,
     lines: Receiver<String>,
     next_id: u64,
+    /// The requests whose responses came while another one was waited for.
+    answered: Vec<u64>,
     handshake: Value,
 }
 
@@ -101,7 +105,8 @@ impl Mcp {
         Self::spawn(setup.process_as(handle, cwd))
     }
 
-    fn spawn(mut command: std::process::Command) -> Self {
+    /// Starts `command mcp` and performs the handshake.
+    pub(crate) fn spawn(mut command: std::process::Command) -> Self {
         let mut child = command
             .arg("mcp")
             .stdin(Stdio::piped())
@@ -124,6 +129,7 @@ impl Mcp {
             stdin,
             lines,
             next_id: 0,
+            answered: Vec::new(),
             handshake: Value::Null,
         };
         mcp.handshake = mcp.request(
@@ -144,11 +150,38 @@ impl Mcp {
         stdin.flush().unwrap();
     }
 
-    /// Sends a request and answers the response to it, skipping anything else the server says.
-    fn request(&mut self, method: &str, params: Value) -> Value {
+    /// Calls a tool without waiting for its reply, and answers the id of the request.
+    #[cfg(unix)]
+    pub(crate) fn begin(&mut self, name: &str, arguments: Value) -> u64 {
+        self.ask("tools/call", json!({"name": name, "arguments": arguments}))
+    }
+
+    /// Whether the response to a request came while another one was waited for.
+    #[cfg(unix)]
+    pub(crate) fn is_answered(&self, id: u64) -> bool {
+        self.answered.contains(&id)
+    }
+
+    /// Says that nobody waits for the response to a request any more.
+    #[cfg(unix)]
+    pub(crate) fn give_up(&mut self, id: u64) {
+        let params = json!({"requestId": id});
+        self.send(&json!({
+            "jsonrpc": "2.0", "method": "notifications/cancelled", "params": params,
+        }));
+    }
+
+    /// Sends a request and answers its id.
+    fn ask(&mut self, method: &str, params: Value) -> u64 {
         self.next_id += 1;
         let id = self.next_id;
         self.send(&json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}));
+        id
+    }
+
+    /// Sends a request and answers the response to it, skipping anything else the server says.
+    pub(crate) fn request(&mut self, method: &str, params: Value) -> Value {
+        let id = self.ask(method, params);
         let deadline = Instant::now() + WAIT;
         loop {
             let left = deadline.saturating_duration_since(Instant::now());
@@ -162,6 +195,7 @@ impl Mcp {
             if message["id"] == json!(id) {
                 return message;
             }
+            self.answered.extend(message["id"].as_u64());
         }
     }
 
@@ -180,12 +214,31 @@ impl Mcp {
         }
     }
 
+    /// How the server introduced itself.
+    pub(crate) fn server(&self) -> &Value {
+        &self.handshake["result"]["serverInfo"]
+    }
+
     fn pid(&self) -> u32 {
         self.child.id()
     }
 
+    /// Sends the server the signal to end, and waits until it has. Its standard input stays open
+    /// meanwhile.
+    #[cfg(unix)]
+    pub(crate) fn terminate(mut self) {
+        let mut sends = std::process::Command::new("kill");
+        let sent = sends.args(["-TERM", &self.pid().to_string()]).status();
+        assert!(sent.unwrap().success());
+        let deadline = Instant::now() + WAIT;
+        while self.child.try_wait().unwrap().is_none() {
+            assert!(Instant::now() < deadline, "the signal did not end it");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
     /// Closes standard input and answers the exit status once the server has ended.
-    fn finish(mut self) -> Option<i32> {
+    pub(crate) fn finish(mut self) -> Option<i32> {
         drop(self.stdin.take());
         let deadline = Instant::now() + WAIT;
         while Instant::now() < deadline {
@@ -251,7 +304,7 @@ fn local_code_tools_and_direct_commands_share_the_checkout_without_signing_in() 
     assert_eq!(json(&["code", "index"])["parsed"], 1);
     assert_eq!(json(&["code", "sync"])["reused"], 1);
     let direct = json(&["explore", "send"]);
-    assert_eq!(direct["result"]["edges"][0]["kind"], "may_call");
+    assert_eq!(direct["result"]["links"][0]["relation"], "calls");
     let mut serve = command();
     serve.arg("code");
     let mut mcp = Mcp::spawn(serve);
@@ -261,8 +314,11 @@ fn local_code_tools_and_direct_commands_share_the_checkout_without_signing_in() 
     assert_eq!(answer.ok()["result"], direct["result"]);
     crate::support::write(&repo, "lib.rs", "fn start(){send();} fn send(){return;}");
     let impact = mcp.tool("yw_impact", json!({}));
-    assert_eq!(impact.ok()["changes"][0]["kind"], "body");
-    assert_eq!(impact.ok()["changes"], json(&["impact"])["changes"]);
+    assert_eq!(impact.ok()["result"]["changes"][0]["kind"], "body");
+    assert_eq!(
+        impact.ok()["result"]["changes"],
+        json(&["impact"])["result"]["changes"]
+    );
     assert_eq!(mcp.finish(), Some(0));
     crate::support::write(
         &repo,

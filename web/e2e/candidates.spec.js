@@ -141,6 +141,39 @@ test('words that somebody marks while the page is read again stay marked', async
   await expect(page.getByText('Something changed.')).toBeHidden();
 });
 
+test('words that somebody marks while a tab that shows again is read stay marked', async ({ page, yw }) => {
+  await openApproved(page, yw);
+  const marked = () => page.evaluate(() => String(document.getSelection()));
+  /** @param {boolean} hidden */
+  const hide = (hidden) => page.evaluate((value) => {
+    Object.defineProperty(document, 'hidden', { value, configurable: true });
+    document.dispatchEvent(new Event('visibilitychange'));
+  }, hidden);
+  /** @type {(value: null) => void} */
+  let answer = () => {};
+  const answered = new Promise((resolve) => {
+    answer = resolve;
+  });
+  await page.route('**/ui/candidates/*', async (route) => {
+    await answered;
+    await route.continue();
+  });
+  await hide(true);
+  await page.clock.fastForward(20_000);
+  const asked = page.waitForRequest('**/ui/candidates/*');
+  await hide(false);
+  await page.clock.runFor(1000);
+  await asked;
+  await inspector(page).getByRole('heading', { level: 2 }).selectText();
+  const words = await marked();
+  const response = page.waitForResponse('**/ui/candidates/*');
+  answer(null);
+  await (await response).finished();
+  await page.clock.runFor(1000);
+  expect(words).not.toBe('');
+  expect(await marked()).toBe(words);
+});
+
 test('a page on which somebody types is not read again when nothing tells of a change', async ({ page, yw }) => {
   const read = await openApproved(page, yw);
   await page.locator('[data-region="rail"]').getByRole('searchbox').focus();

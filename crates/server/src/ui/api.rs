@@ -76,6 +76,7 @@ pub fn routes(state: AppState) -> Router<AppState> {
         .route("/ui/api/first-steps", get(first_steps::read))
         .route("/ui/api/kanban", get(kanban::board))
         .route("/ui/api/kanban/items/{id}", get(kanban::item))
+        .route("/ui/api/kanban/items/{id}/impact", get(kanban::impact))
         .route("/ui/api/runs", get(run_list::list))
         .route("/ui/api/runs/{run}", patch(run_marks::change))
         .route("/ui/api/runs/{run}/seen", put(run_marks::seen))

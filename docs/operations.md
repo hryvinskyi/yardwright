@@ -4,8 +4,8 @@ The server is one process on one SQLite file. It speaks plain HTTP on port 8080 
 terminate TLS. This page covers the image, a trial on your own computer, the compose example behind Caddy in both TLS
 modes, running behind a CDN, configuration, notifications through Slack, Telegram and email, the GitHub tokens of
 members, turning the tracker on and what it writes and reads, members joining and leaving, making, naming and deleting
-projects, how long records are kept, snapshots and restore, moving a project to another server, matching by meaning,
-upgrades, upgrading from dibs, the lock file and the GHCR package.
+projects, how long records are kept, code graphs, snapshots and restore, moving a project to another server, matching by
+meaning, upgrades, upgrading from dibs, the lock file and the GHCR package.
 
 ## The image
 
@@ -186,6 +186,7 @@ variable, or remove it.
 | Variable | Default | Meaning |
 |---|---|---|
 | `YW_DATABASE` | none; required | The path of the SQLite database file. Created by `admin init` when it does not exist. When it names a `yw.db` that does not exist and a `dibs.db` sits beside it, every command but `restore` opens that `dibs.db`, logs at start-up that it does, and never renames it. |
+| `YW_CODE_DATABASE` | the path in `YW_DATABASE` with `.code` added | The file of the [code graphs](#code-graphs) members share, or `off` to keep none. Refused when it is the database, its lock file or the snapshot directory. |
 | `YW_LISTEN` | `0.0.0.0:8080` | The address and port to listen on. |
 | `YW_TRUST_PROXY` | `0` | `1` to take the client's address from a proxy; needs `YW_TRUSTED_PROXIES`. |
 | `YW_TRUSTED_PROXIES` | none | The proxies' addresses, comma-separated, each an IP or a CIDR block (`172.31.250.0/24`). |
@@ -1134,6 +1135,30 @@ another server therefore take them along, and nothing else has to be copied.
 - **What a browser does with a file.** It shows a picture and saves everything else. A file runs no script, whatever it
   is called. yw does not scan files for malware, and hands a photo over with whatever data the camera wrote into it.
 
+## Code graphs
+
+Members publish the [code graphs](code-graph.md) of the project's repositories, and the server keeps them in a file of
+their own beside the database: `/data/yw.db.code` in the image. It is created when the server starts. `YW_CODE_DATABASE`
+names another file, and `off` keeps no graphs at all.
+
+- **It is no store of record.** Everything in it is made from the code, and the next publications fill an empty file
+  again. No snapshot holds it, a move to another server leaves it behind, and it needs no backup.
+- **Room.** The settings of a repository say how many generations of each branch are kept (`keep`, 5 by default). The
+  newest generation of a commit also stays while a kept branch, or one that is being published, is compared with it. A
+  generation shares with the others what did not change. Once an hour the server deletes what no generation needs any
+  more: older generations, publications that ended, branches other than the default one that nobody published to for 30
+  days and no live claim records, and the graphs of projects and repositories that are gone. The file does not shrink;
+  new data takes the room.
+- **One server.** The server holds `<file>.lock` as it holds that of the database (see [The lock file](#the-lock-file)).
+  A second server with the same file serves everything but the graphs.
+- **When the file cannot be used**, the server starts and serves everything else, and the routes under `/v1/code` answer
+  `503 code_graph_unavailable`. The log says why, in a line with *the file named by YW_CODE_DATABASE cannot be used*. For
+  a damaged file, or one that a newer release wrote: stop the server, move the file away with its `-wal` and `-shm`
+  files, and start the server. For a file that another process holds, give this server one of its own.
+- **A proxy of your own** in front of the server has to let a body of 2 MiB through and wait 30 seconds for it. It also
+  has to take a long address: a question about code stands in the address of its request, and 2000 characters can make
+  24 KB of it. The server writes no question to its log. Many proxies write whole addresses to theirs.
+
 ## Snapshots
 
 With `YW_SNAPSHOT_DIR` set, a background task writes a consistent copy of the database (`VACUUM INTO`) every
@@ -1204,6 +1229,23 @@ sha256sum -c /path/to/yw/deploy/embed-model.sha256
 - An item matches by meaning when the cosine between its vector and the phrase's is at least 0.55. `yw new` and a claim
   use the same bar to find similar items, so a phrase that shares no word with an item (`night theme` against `Dark
   mode`) still brings it up. The bar is part of the server and is not set.
+
+The same model serves questions about published code that name no definition (see
+[Ask without a checkout](code-graph.md#ask-without-a-checkout)). For them the server describes the definitions of each
+repository in the background, and keeps their vectors in the file of the [code graphs](#code-graphs):
+
+- **What is described**: the newest commit that was published of the default branch, and at most 50 000 definitions of a
+  repository, functions, methods and types first. Other branches and older commits are found by words only.
+- **What the model reads**: what a definition is, the words of its name and of what holds it, and the name of its
+  package. It reads no code, no comment and no path, and nothing of this leaves the server.
+- **Items go first.** The model gets at most 32 definitions at a time, and an item that is written meanwhile waits for
+  one such batch at most. Until all definitions of a commit are described, an answer says that meaning was not ready.
+- **Room**: the vector of a definition has 384 numbers of 4 bytes, so 50 000 of them take about 75 MB in the file of the
+  graphs. This is calculated, not measured. A definition that did not change shares its vector with the commit before,
+  and the hourly deletion lets go of the vectors that no kept commit needs.
+- **Another model** describes every definition again, as it embeds every item again.
+- **A question waits** one second for the model at most, and is then answered by words only. When the model fails for
+  the definitions, the log says so and the server tries again.
 
 ## Slots
 
@@ -1331,7 +1373,11 @@ Linux. While it looks, it changes nothing and starts no program but `git` and th
    yw init
    ```
 
-   It shows the rows that it adds, asks, and ends with *Written to … run.toml*. In a script, `--yes` agrees.
+   It shows the rows that it adds, asks, and ends with *Written to … run.toml*. In a script, `--yes` agrees. New
+   settings also get the branch that work begins from, `base`, when your clone says which branch of its remote is the
+   first one. The remote is `origin`, or the only one there is. When the clone does not say it, runs begin from
+   `origin/main`. For another branch, and for a remote with another name, write `base = "<remote>/<branch>"` under
+   `[run]`. In a repository without a remote, write `base = "<branch>"`: a run that only answers can begin then.
 
 3. See whether the checks work in your folder:
 
@@ -1340,16 +1386,19 @@ Linux. While it looks, it changes nothing and starts no program but `git` and th
    ```
 
    It asks, runs the checks one after another as a run would, and says of each whether it passed. A failed one shows its
-   last lines and names the file with the rest. The status is 1 when one of them did not pass. It does not run the
-   commands that make a tree ready, so install what the checks need first. Checks that an extension makes are left out.
+   last lines and names the file with the rest. The status is 1 when one of them did not pass. All of them together
+   have the time that one run has for all of its work: `time` under `[run]`, an hour without it. A check for
+   which none is left is not run. The commands that make a tree ready are not run either, so install what the checks
+   need first. Checks that an extension makes are left out.
 
 4. `yw run preflight` says whether a run can start here now.
 
 **What is taken.** `yw init` takes the commands marked `[x]`. Beside the commands of a workflow in `.github/workflows`
 it knows the scripts and the usual checks of Cargo, Composer and npm, with pnpm, Yarn and Bun. A command marked `[ ]`
-may need more than the code, such as a browser, or is one that yw is not sure of. `[?]` stands where the project does
-not decide, because it has the lock files of two package managers for example. You decide with these options, each of
-which you can give several times:
+may need more than the code, such as a browser, or is one that yw is not sure of. A script that changes the work or
+never ends, as far as its words tell, is marked so too: `eslint . --fix`, `php-cs-fixer fix` or `jest --watch`. `[?]`
+stands where the project does not decide, because it has the lock files of two package managers for example. You decide
+with these options, each of which you can give several times:
 
 | Option | What it does |
 |---|---|
@@ -1379,6 +1428,8 @@ checkout, which leads everybody who works in the repository to its project. Comm
 | *Nothing was written, for runs that are not over began with other commands: …* | Let these runs end first. With `--despite-runs` the change is made all the same, and such a run publishes nothing until the settings are again what it began with. |
 | *… was not changed: … These rows can be added there by hand: …* | `run.toml` is written in a way that yw does not change. Copy the rows into it. |
 | *Nothing was written: run.toml or init.toml in … is a link, and yw writes through none.* | Put the file itself there. |
+| *Runs work beside the main work tree of a repository, and this one has none: …* | You are in a work tree of a bare repository, for example. Clone the repository without `--bare`, and run `yw init` there. |
+| *… .yw.toml is there and holds nothing that yw can read, …* | Something that is no file has this name, such as a link that leads nowhere. Remove it, and give the command again. |
 | *What you answered to yw init before is not known: …* | `init.toml` cannot be read. Put it right. Without the file, yw goes by the run settings alone. |
 
 ### Runs asked for in the browser
@@ -2449,8 +2500,9 @@ unfinished run](#follow-the-checks-on-the-pull-request) from publishing or going
 
 #### When an agent does not get them
 
-`yw run preflight` and `yw doctor` say what is wrong and start nothing: the reason stands under the line it is about, in
-the words that `yw run <item>` and `yw run listen` would use. With `--json` it is in `why`, beside `status` and `code`.
+`yw run preflight` and `yw doctor` say what is wrong and start nothing but `git`: the reason stands under the line it is
+about, in the words that `yw run <item>` and `yw run listen` would use. With `--json` it is in `why`, beside `status`
+and `code`.
 One fault of an agent is told at a time, and the options that its program does not take come first: put it right, then
 run the preflight again.
 
@@ -4440,6 +4492,11 @@ The snapshot is copied under a hidden name beside the target, opened there and b
 only then renamed to the target, so the target appears whole and migrated or not at all. The snapshot is never written
 to. To keep the old database in place instead, restore to another path and point `YW_DATABASE` at it in `.env`.
 
+The [code graphs](#code-graphs) are not in a snapshot. A server that finds no file of them begins with an empty one, and
+the next publication of each branch fills it. The commands above move the file aside with the database, since its name
+begins with `yw.db` too. When `YW_CODE_DATABASE` names another file, move that one aside as well: it is of a later state
+than the database.
+
 ## Moving a project to another server
 
 One command writes a project to a file on the server it leaves, and one reads that file on the server it comes to. A
@@ -4948,6 +5005,50 @@ right and cut at the edge of their panel. Only the server's pages change, so upg
 migration: going back to 0.9.0 needs only its image. A 0.9.0 client works with it as before, and a client of 0.9.1 does
 the same as one of 0.9.0.
 
+**0.10.0, sessions of an agent, releases that a person approves, and the code graphs of a team.** The server migrates the
+database (migrations 56 to 73: what a machine lets its member change and shows of itself, pictures in what a run is told,
+the sessions and the starting points of runs, invitations, signing in by mail, the first steps of a member, and proposed
+releases). It also keeps the graphs that members publish in a new file beside the database (see
+[Code graphs](#code-graphs)). On deploy:
+
+1. Take a [snapshot](#snapshots), and verify that the current image can [restore](#restoring) it into a separate empty
+   directory. Going back to 0.9.1 needs that snapshot.
+2. Look at the free space of the disk that holds the database, or name a file on another disk in `YW_CODE_DATABASE`.
+   `off` keeps no graphs. The file is in no snapshot and needs no backup.
+3. A proxy of your own in front of the server has to let a body of 2 MiB through and wait 30 seconds for it, and has to
+   take an address of 24 KB. The Caddy files of `deploy/` need no change.
+4. On a server that sends mail, members may sign in with a link once they turned that on in their settings. Set
+   `YW_MAIL_SIGN_IN=off` when you do not want this (see [Signing in by mail](#signing-in-by-mail)).
+5. Upgrade the server before any client. A 0.9.1 client works with it as before, without the new actions. `yw code
+   publish` and `yw explore --repo` need a server of 0.10.0. The graph of a checkout needs none. Once the release's
+   binaries are published, set `YW_LATEST_CLIENT` to 0.10.0 (see [Client versions](#client-versions)).
+6. On every machine that runs agents, let the runs under way end, then `yw self-update`, and start `yw run listen` again
+   where it ran. Its member changes commands, worktrees and agent tools from the browser only when it is started with
+   `--commands-from-browser` (see [Runs asked for in the browser](#runs-asked-for-in-the-browser)).
+7. An older yw refuses a `run.toml` with `copy`, `[[run.clean_up]]`, `environment`, `tool_servers`,
+   `[[run.tool_servers]]`, `[[run.extensions]]` or a check with `extension`. Use these only once every yw on that machine
+   is upgraded. A `base` that is no branch, such as `HEAD`, `origin/HEAD`, a tag or a commit, is refused now.
+8. An older yw does not go on with a run that has a second session, another agent, a review that was asked for, a start
+   from a pull request or from another run, an answer in place of a pull request, or a check by an extension. It may leave
+   such a run out of `yw run status`. Nothing is lost: go on with it with 0.10.0.
+9. A client older than 0.10.0 refuses a settings file with `code` or `recipients`, and is shown the project's settings
+   without them. From the first use of either, change the settings with 0.10.0 only.
+10. Every member reads every graph that is published, unless the settings of the repository name its `readers`. Name them
+    before the first publication of a repository that not every member may read (see [the settings](api.md#settings)),
+    and keep them in the settings file: a file without them, applied later, opens the graph to every member.
+11. Have a job publish the default branch after each merge (see
+    [Publish from continuous integration](code-graph.md#publish-from-continuous-integration)). Until something is
+    published, questions about the code of the team find nothing.
+
+These things change without anybody's doing:
+
+- Where the project's `tracker` table has yw read GitHub, an open pull request whose branch or title names an item by its
+  number is recorded on its author's claim of that item. *Take back…* beside it in the window of the item undoes that.
+- `yw-server admin member remove` refuses to remove the only admin of a project, and a new token for an admin withdraws
+  the invitations they made.
+- yw did not keep the GitHub login of a member who was removed before the upgrade. Look on GitHub yourself before you
+  retry one of their comments or issues.
+
 The schema is migrated by the server when it opens the database, so a start on a new release migrates the file.
 Migrations only go forward: a server refuses a database that a newer release has migrated, so going back from a release
 that migrated the schema means restoring the snapshot taken before the upgrade onto the older release; what changed
@@ -5089,7 +5190,8 @@ file. `restore` and `migrate` take the same lock while they run, so they refuse 
 second server refuses it too: *another process holds the database*. A restore into `yw.db` or `dibs.db` also takes the
 lock of the other name beside it (`/data/dibs.db.lock`), creating that lock file when it is not there. The operating
 system releases the lock when the process ends, however it ends, so a crashed server leaves nothing to clean up. The
-lock file itself stays and is reused; do not delete it while a process runs. The `admin` commands only read and write
+lock file itself stays and is reused; do not delete it while a process runs. The file of the [code graphs](#code-graphs)
+has a lock of its own beside it (`/data/yw.db.code.lock`). The `admin` commands only read and write
 rows through SQLite and do not take it, which is why they work against a running server.
 
 Keep the database on a local disk. Locks and SQLite's write-ahead log are unreliable on network filesystems.
@@ -5121,6 +5223,7 @@ the repository.
 | A client reports `503` with `too_many_streams` | A member holds 8 event streams open, or the server 128. |
 | A member reads that the project's files hold as much as they may (`files_full`) | Files were removed too seldom, or the limit is too low: remove some, or raise `YW_FILES_LIMIT` and restart the server (see [Files](#files)). |
 | Under a field in which a person types `@`, the page says *No files: … could not list them* | Git did not list the files of that checkout within 5 seconds, or failed. Run `git status` there: it names what is wrong, or shows that Git is slow in this repository. |
+| A client is answered `503` with `code_graph_unavailable` | The server keeps no code graphs (`YW_CODE_DATABASE=off`), or it cannot use their file: the log says why (see [Code graphs](#code-graphs)). |
 | A file never arrives, and the page or `yw file add` says that no answer came | A proxy in front of the server refuses a body of 10 MB, or closes a request that takes longer than it allows (see [Files](#files)). |
 | Now shows an *Integration* card, *The pull request integration has been silent since …* | Claims wait in review, or pull requests get a status, and no `importer` token has called for 15 minutes: the worker is down, its token was revoked, or it cannot reach the server. Merges complete no claims until it calls again. |
 | An integration reports `410` with `cursor_expired` | It was off for longer than the log keeps most events (90 days; an item's history stays); it reads the state again and follows the log from `after=0`. |

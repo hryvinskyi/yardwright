@@ -1,0 +1,58 @@
+A check for null narrows the type on its own branch and nowhere else. A type that only a comment states proves no call.
+==> composer.json
+{"name": "acme/cart", "autoload": {"psr-4": {"Acme\\": "src/"}}}
+==> src/Cart.php
+<?php
+namespace Acme;
+class Cart {
+    public function __construct(private Finder $finder) {}
+    public function total(): void {
+        $store = $this->finder->find();
+~ finder references src/Cart.php#Cart::finder
+~ find calls src/Finder.php#Finder::find
+        $store;
+~ $store type Store | null
+        if ($store !== null) {
+            $store->open();
+~ $store type Store
+~ open calls src/Store.php#Store::open
+        }
+        $store;
+~ $store type Store | null
+        if ($store === null) { return; }
+        $store->open();
+~ $store type Store
+~ open calls src/Store.php#Store::open
+    }
+    public function either(Store|Shop $place): void {
+        $place->open();
+~ open may_call src/Store.php#Store::open
+~ open may_call src/Shop.php#Shop::open
+        if ($place instanceof Shop) { $place->open(); }
+~ open calls src/Shop.php#Shop::open
+        else { $place->open(); }
+~ open calls src/Store.php#Store::open
+    }
+    /** @param Store[] $stores */
+    public function each(array $stores): void {
+        foreach ($stores as $store) { $store->open(); }
+~ open may_call src/Store.php#Store::open
+    }
+    public function safe(?Store $store): void { $store?->open(); }
+~ open calls src/Store.php#Store::open
+}
+==> src/Finder.php
+<?php
+namespace Acme;
+interface Finder { public function find(): ?Store; }
+class ShelfFinder implements Finder { public function find(): ?Store { return null; } }
+==> src/Store.php
+<?php
+namespace Acme;
+class Store { public function open(): void {} }
+==> src/Shop.php
+<?php
+namespace Acme;
+class Shop { public function open(): void {} }
+==> answers
+implementations src/Finder.php#Finder::find = src/Finder.php#ShelfFinder::find

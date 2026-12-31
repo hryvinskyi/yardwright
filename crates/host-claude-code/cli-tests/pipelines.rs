@@ -1,6 +1,7 @@
 //! Runs that follow a pipeline of their own: which one a run follows, and what becomes of its work.
 
 use super::checks::append;
+use super::diagnostics::json;
 use super::*;
 use approvals::succeeded;
 
@@ -351,6 +352,10 @@ fn where_nothing_can_be_published_a_run_begins_only_to_answer_and_from_a_base_th
     for base in ["origin/main", "HEAD", "refs/heads/main", "main~0"] {
         has_no(base);
     }
+    let preflight = json(&lab.yw(&["run", "preflight", "--json"]));
+    assert_eq!(preflight["base"]["code"], "base_is_no_branch");
+    let why = preflight["base"]["why"].as_str().unwrap();
+    assert!(why.contains("name main~0 as the base"), "{why}");
     let remote = lab.remote();
     git(
         &lab.api,

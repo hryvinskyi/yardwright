@@ -77,6 +77,7 @@ async fn a_write_wakes_the_indexer_long_before_its_schedule_and_it_stops_when_to
     let shutdown = Shutdown::new();
     let task = tokio::spawn(run_indexer(
         Arc::new(Indexer::new(store.clone(), Meaning::Off)),
+        None,
         Duration::from_secs(3600),
         notifier.subscribe(),
         shutdown.signal(),

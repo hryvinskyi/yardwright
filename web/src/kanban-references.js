@@ -38,7 +38,7 @@ import { isLocalPath } from './view-config.js';
  */
 
 /** @type {import('./shape.js').Parse<Link>} */
-const link = (value, path) => {
+export const link = (value, path) => {
   const raw = record(value, path);
   const href = text(raw.href, `${path}.href`);
   const outside = flag(raw.outside, `${path}.outside`);

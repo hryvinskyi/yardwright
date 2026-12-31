@@ -1,0 +1,46 @@
+One name in two packages stays two declarations, and a dependency inside the workspace is followed.
+==> Cargo.toml
+[workspace]
+members = ["crates/*"]
+==> crates/mail/Cargo.toml
+[package]
+name = "acme-mail"
+version = "1.2.0"
+==> crates/mail/src/lib.rs
+mod queue;
+pub use queue::push;
+~ push references crates/mail/src/queue.rs#push
+pub fn send() { push(); }
+~ push calls crates/mail/src/queue.rs#push
+==> crates/mail/src/queue.rs
+pub fn push() {}
+==> crates/chat/Cargo.toml
+[package]
+name = "acme-chat"
+version = "0.3.0"
+==> crates/chat/src/lib.rs
+pub fn send() {}
+==> crates/app/Cargo.toml
+[package]
+name = "acme-app"
+version = "0.1.0"
+[dependencies]
+post = { package = "acme-mail", path = "../mail" }
+acme-chat = { path = "../chat" }
+serde = "1"
+==> crates/app/src/main.rs
+use serde::Serialize;
+~ Serialize gap external_package
+fn main() {
+    post::send(); post::push(); acme_chat::send();
+~ send calls crates/mail/src/lib.rs#send
+~ push calls crates/mail/src/queue.rs#push
+~ send@2 calls crates/chat/src/lib.rs#send
+}
+==> crates/app/tests/smoke.rs
+fn send() {}
+#[test]
+fn sends() { send(); }
+~ send calls crates/app/tests/smoke.rs#send
+==> answers
+ambiguous send = crates/app/tests/smoke.rs#send, crates/chat/src/lib.rs#send, crates/mail/src/lib.rs#send

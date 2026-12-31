@@ -12,6 +12,19 @@ is merged until a person merges it.
 **Side by side** shows the old lines beside the new ones. **Files on** and the name of the machine says where the files
 lie, and opens them in the [editor you chose](machines.md#suit-the-pages-to-yourself).
 
+## See what the changes affect
+
+While somebody holds the item, its window has the section **What it affects**, if the code of the repository is
+published to yw. It names the definitions that changed, and under each of them who uses it.
+
+1. Press the name of a change to see its uses and its tests.
+2. Look at the uses under **Possible** yourself: yw could not prove them.
+3. Press the place of a use to open its lines on GitHub.
+4. Read the last line. It says how many things are not known, so a use may be missing.
+
+**Read again** asks for it anew after the agent changed something. When nothing is published of the branch, the section
+shows the command that publishes it.
+
 ## Ask for changes
 
 1. Under **Changes**, press the number of a line.

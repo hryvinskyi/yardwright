@@ -1,6 +1,9 @@
 //! The settings with what an older client cannot read left out.
 
-use super::{DEFAULT_GRANT_AFTER, DEFAULT_IDLE_AREA_AFTER, ProjectSettings, default_release_after};
+use super::{
+    CodeSettings, DEFAULT_GRANT_AFTER, DEFAULT_IDLE_AREA_AFTER, ProjectSettings,
+    default_release_after,
+};
 use crate::hot_rule::HotRuleSpec;
 use crate::protection::RefKind;
 use crate::slot::SlotCatalog;
@@ -28,6 +31,18 @@ impl ProjectSettings {
                 .into_iter()
                 .map(HotRuleSpec::without_recipe)
                 .collect();
+        }
+        kept
+    }
+
+    /// The same settings with what every repository says of its code graph set to its default: what a
+    /// reader that knows no code graph can parse, since [`ProjectSettings::to_document`] leaves the
+    /// default out.
+    #[must_use]
+    pub fn without_code(&self) -> Self {
+        let mut kept = self.clone();
+        for repo in &mut kept.repos {
+            repo.code = CodeSettings::default();
         }
         kept
     }

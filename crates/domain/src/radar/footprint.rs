@@ -10,7 +10,7 @@ use crate::claim::Claim;
 use crate::commit::CommitSha;
 use crate::ids::{ItemId, MemberId};
 use crate::paths::{RelPath, RepoPath};
-use crate::radar::BranchName;
+use crate::radar::{BranchName, Contract};
 use crate::repo::RepoId;
 use crate::settings::ProjectSettings;
 
@@ -105,6 +105,27 @@ pub struct Footprint {
     pub path_count: usize,
     /// What the radar reads of its paths.
     pub digest: FootprintDigest,
+}
+
+impl Footprint {
+    /// Whether the branch changes work that relies on these contracts, where what they cover lies in
+    /// `area`: a path of another area that is declared as depending on that one, or a path of a
+    /// consumer that a contract names. A consumer that is a whole repository counts with its paths in
+    /// no area too.
+    pub fn relies_on(
+        &self,
+        contracts: &[&Contract],
+        area: Option<&QualifiedArea>,
+        settings: &ProjectSettings,
+    ) -> bool {
+        let consumers = || contracts.iter().flat_map(|contract| &contract.consumers);
+        let mut others = self.digest.areas.iter().filter(|own| area != Some(*own));
+        others.any(|own| {
+            area.is_some_and(|area| settings.depends(own, area))
+                || consumers().any(|consumer| consumer.covers_area(own))
+        }) || (self.digest.unzoned
+            && consumers().any(|consumer| consumer.covers_unzoned(&self.repo)))
+    }
 }
 
 /// One path of one footprint.

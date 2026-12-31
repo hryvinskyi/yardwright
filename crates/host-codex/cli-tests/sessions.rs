@@ -72,6 +72,31 @@ fn a_worktree_taken_by_a_tool_call_or_from_the_shell_is_the_calling_sessions_own
 }
 
 #[test]
+fn the_code_of_a_worktree_is_told_only_to_the_session_whose_tool_call_took_it() {
+    let setup = Setup::new();
+    let checkout = setup.pool();
+    let taken = Mcp::start(&setup, &checkout).tool(
+        SESSION,
+        AGENT,
+        "yw_worktree_take",
+        &json!({"purpose": "fix totals"}),
+    );
+    let tree = PathBuf::from(taken["path"].as_str().unwrap());
+    let explored = |session: &str| {
+        let mut explore = setup.yw("bob", &tree);
+        explore
+            .env("CODEX_SESSION_ID", session)
+            .args(["explore", "totals"]);
+        fed(explore, "")
+    };
+    succeeded(&explored(SESSION));
+    let refused = explored(OTHER);
+    assert_eq!(refused.status.code(), Some(1));
+    let why = String::from_utf8_lossy(&refused.stderr);
+    assert!(why.contains("of another session"), "{why}");
+}
+
+#[test]
 fn every_configured_hook_is_answered_and_the_sessions_end_lets_go_of_its_worktree() {
     let setup = Setup::new();
     let checkout = setup.pool();

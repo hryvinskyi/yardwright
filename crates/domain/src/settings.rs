@@ -1,5 +1,6 @@
 //! A project's settings: timing, edit policy, and per repository its areas and hot-file rules.
 
+mod code;
 mod document;
 mod duration;
 mod lists;
@@ -17,11 +18,12 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use time::Duration;
 
+pub use code::CodeSettings;
 pub use document::{
-    AreaDocument, BoardDocument, CloseDocument, ColumnsDocument, CommandDocument, ContractDocument,
-    FieldsDocument, HotRuleDocument, ListsDocument, PrStatusDocument, ProtectedRefDocument,
-    PublishDocument, RecipientDocument, RepoDocument, SettingsDocument, SlotDocument,
-    TrackerDocument,
+    AreaDocument, BoardDocument, CloseDocument, CodeDocument, ColumnsDocument, CommandDocument,
+    ContractDocument, FieldsDocument, HotRuleDocument, ListsDocument, PrStatusDocument,
+    ProtectedRefDocument, PublishDocument, RecipientDocument, RepoDocument, SettingsDocument,
+    SlotDocument, TrackerDocument,
 };
 pub use duration::{DurationError, format_duration, parse_duration};
 pub(crate) use lists::is_list_name;
@@ -41,6 +43,7 @@ use crate::hot_rule::{HotRuleRefused, HotRuleRegistry, NoteError, RecipeError};
 use crate::item::{SourceStatus, SourceStatusError};
 use crate::paths::{PathGlobError, RepoPath};
 use crate::protection::{ProtectedTarget, ProtectedTargetError};
+use crate::radar::BranchNameError;
 use crate::repo::{RemoteUrl, RemoteUrlError, RepoId, RepoIdError};
 use crate::review::PrRef;
 use crate::slot::SlotCatalog;
@@ -145,12 +148,35 @@ pub enum SettingsError {
     /// `raised_per_hour` is outside 1 to 1000.
     #[error("raised_per_hour is between 1 and 1000")]
     RaisedPerHourOutOfRange,
-    /// Top-level areas, hot rules, protected refs, a pull-request status, contracts or area
-    /// dependencies sit beside a `repos` list.
+    /// Top-level areas, hot rules, protected refs, a pull-request status, contracts, area
+    /// dependencies or a code graph sit beside a `repos` list.
     #[error(
-        "areas, hot rules, protected refs, pr_status, contracts and area_deps are declared either at the top level, for a project with one repository, or inside each entry of repos, never both"
+        "areas, hot rules, protected refs, pr_status, contracts, area_deps and code are declared either at the top level, for a project with one repository, or inside each entry of repos, never both"
     )]
     MixedLayout,
+    /// A reader of a repository's code graph is no handle.
+    #[error("code of repository '{repo}': reader '{text}' is not a member's handle")]
+    CodeReader {
+        /// The repository.
+        repo: RepoId,
+        /// The reader as written.
+        text: String,
+    },
+    /// `keep` of a repository's code graph is outside 1 to 50.
+    #[error("code of repository '{repo}': keep is between 1 and 50")]
+    CodeKeepOutOfRange {
+        /// The repository.
+        repo: RepoId,
+    },
+    /// The default branch of a repository's code graph is no branch name.
+    #[error("code of repository '{repo}': branch: {error}")]
+    CodeBranch {
+        /// The repository.
+        repo: RepoId,
+        /// What is wrong with it.
+        #[source]
+        error: BranchNameError,
+    },
     /// A repository id is invalid.
     #[error("repository '{id}': {error}")]
     RepoId {
@@ -486,11 +512,13 @@ impl ProjectSettings {
     /// pull-request status whose context is 1 to 100 characters (off, `dibs` and not describing the
     /// holder by default); per repository, contracts each with at least one valid glob and
     /// consumers that name a listed repository (`repo:*`) or a declared area, and area
-    /// dependencies from a declared area of the repository to other declared areas; under `lists`,
+    /// dependencies from a declared area of the repository to other declared areas; per repository,
+    /// a code graph whose readers are named by handle (every member by default), which keeps between
+    /// 1 and 50 generations (default 5) and no texts by default; under `lists`,
     /// the modules, environments and work types items may name, each 1 to 40 lowercase letters,
     /// digits or dashes and each once in its list (default none); under `tracker`, the rules of
-    /// [`TrackerSettings`] (default none). Whether an arbiter, a pusher, an approver or the
-    /// tracker's reader is a member is for the project to say, not the document.
+    /// [`TrackerSettings`] (default none). Whether an arbiter, a pusher, an approver, a reader of a
+    /// code graph or the tracker's reader is a member is for the project to say, not the document.
     ///
     /// # Errors
     /// The first [`SettingsError`] found, in document order.
@@ -554,7 +582,8 @@ impl ProjectSettings {
             || !document.protected_refs.is_empty()
             || document.pr_status.is_some()
             || !document.contracts.is_empty()
-            || !document.area_deps.is_empty();
+            || !document.area_deps.is_empty()
+            || document.code.is_some();
         if lists_repositories && top_level_repo {
             return Err(SettingsError::MixedLayout);
         }
@@ -571,6 +600,7 @@ impl ProjectSettings {
                     pr_status: repo.pr_status.as_ref(),
                     contracts: &repo.contracts,
                     area_deps: &repo.area_deps,
+                    code: repo.code.as_ref(),
                 })
                 .collect()
         } else {
@@ -583,6 +613,7 @@ impl ProjectSettings {
                 pr_status: document.pr_status.as_ref(),
                 contracts: &document.contracts,
                 area_deps: &document.area_deps,
+                code: document.code.as_ref(),
             }]
         };
         let mut repos: Vec<RepoSpec> = Vec::with_capacity(inputs.len());
@@ -906,6 +937,7 @@ impl ProjectSettings {
                     pr_status: status(repo),
                     contracts: contracts(repo),
                     area_deps: area_deps(repo),
+                    code: code::code_document(&repo.code),
                 })
                 .collect();
         } else if let Some(repo) = self.repos.first() {
@@ -915,6 +947,7 @@ impl ProjectSettings {
             document.pr_status = status(repo);
             document.contracts = contracts(repo);
             document.area_deps = area_deps(repo);
+            document.code = code::code_document(&repo.code);
         }
         document
     }
@@ -965,6 +998,8 @@ fn parse_in_range(
     Ok(value)
 }
 
+#[cfg(test)]
+mod code_tests;
 #[cfg(test)]
 mod lists_tests;
 #[cfg(test)]

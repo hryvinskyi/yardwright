@@ -5,7 +5,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use yw_run::output::OutputStage;
 
@@ -21,7 +21,8 @@ use crate::settings::CheckCommand;
 pub struct ChecksByHand<'a> {
     checker: Checker<'a>,
     folder: &'a Path,
-    time: Duration,
+    /// When the time of all of them is over.
+    until: Instant,
     /// Where what they print lies.
     kept: EmptyPlace,
     records: StageRecords,
@@ -43,13 +44,16 @@ pub enum CameByHand {
     /// With the last lines that it printed.
     Failed(String),
     OutOfTime,
+    /// No time was left to begin it.
+    NotBegun,
     Stopped,
     /// It said nothing of the work; why.
     Nothing(String),
 }
 
 impl<'a> ChecksByHand<'a> {
-    /// Runs checks in the `folder` with this `environment`, each for `time` at most, until `stop` is raised.
+    /// Runs checks in the `folder` with this `environment`, for `time` from now at most, all of them together,
+    /// and until `stop` is raised.
     ///
     /// # Errors
     /// No place can be made for what they print.
@@ -66,21 +70,38 @@ impl<'a> ChecksByHand<'a> {
         Ok(Self {
             checker: checker.trying_again_after(Vec::new()),
             folder,
-            time,
+            until: Instant::now() + time,
             kept,
             records,
         })
     }
 
-    /// Runs the `check`.
+    fn left(&self) -> Duration {
+        self.until.saturating_duration_since(Instant::now())
+    }
+
+    /// Whether time is left to begin a check.
+    pub fn has_time(&self) -> bool {
+        !self.left().is_zero()
+    }
+
+    /// Runs the `check`, unless no time is left for it.
     pub fn run(&self, check: &CheckCommand) -> CheckByHand {
+        let time = self.left();
+        if time.is_zero() {
+            return CheckByHand {
+                took: time,
+                came: CameByHand::NotBegun,
+                printed: None,
+            };
+        }
         let place = Place {
             owner: Owner::NOBODY,
             tree: self.folder,
             records: &self.records,
         };
         let commands = std::slice::from_ref(check);
-        let checked = self.checker.run(commands, place, self.time);
+        let checked = self.checker.run(commands, place, time);
         let came = match checked.outcome {
             CheckedOutcome::Ran(checks) => {
                 let failed = checks.all().iter().find(|check| !check.passed);

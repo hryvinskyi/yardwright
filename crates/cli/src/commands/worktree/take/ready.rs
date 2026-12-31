@@ -258,8 +258,15 @@ impl<P: ProjectCommands> Taker<'_, P> {
             managed_run,
             taken_at,
             reset_done: done,
+            code_key: None,
         };
-        if let Err(error) = self.pool.remember_hold(name, &record) {
+        // The record is written up to three times in one take, and what stays undeleted is told once.
+        let tell = |text: &str| {
+            if done {
+                (self.notes)(text);
+            }
+        };
+        if let Err(error) = self.pool.remember_hold(name, &record, &tell) {
             tracing::debug!(error = %error, "a worktree's holder could not be recorded");
         }
     }

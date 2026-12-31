@@ -1,0 +1,40 @@
+The type of a call is the declared result of what is called, over files and through `Option`, `Result` and `?`.
+==> Cargo.toml
+[package]
+name = "results"
+version = "0.1.0"
+==> src/lib.rs
+mod map;
+use map::ModuleMap;
+pub struct App { map: ModuleMap }
+impl App {
+    pub fn new() -> Self { Self { map: ModuleMap::load() } }
+~ map references src/lib.rs#App::map
+~ load calls src/map.rs#ModuleMap::load
+    fn module_map(&self) -> &ModuleMap { &self.map }
+~ map references src/lib.rs#App::map
+    pub fn dirs(&self) -> usize { self.module_map().dirs() }
+~ module_map calls src/lib.rs#App::module_map
+~ dirs@2 calls src/map.rs#ModuleMap::dirs()
+    fn find(&self) -> Option<ModuleMap> { None }
+    pub fn found(&self) -> Option<usize> {
+        if let Some(map) = self.find() { return Some(map.dirs()); }
+~ find calls src/lib.rs#App::find
+~ dirs may_call src/map.rs#ModuleMap::dirs()
+        let map = self.find()?;
+~ find calls src/lib.rs#App::find
+        Some(map.dirs())
+~ dirs may_call src/map.rs#ModuleMap::dirs()
+    }
+}
+pub fn start() { let app = App::new(); app.dirs(); }
+~ new calls src/lib.rs#App::new
+~ dirs calls src/lib.rs#App::dirs
+==> src/map.rs
+pub struct ModuleMap { pub dirs: usize }
+impl ModuleMap {
+    pub fn load() -> ModuleMap { ModuleMap { dirs: 0 } }
+~ dirs references src/map.rs#ModuleMap::dirs
+    pub fn dirs(&self) -> usize { self.dirs }
+~ dirs@2 references src/map.rs#ModuleMap::dirs
+}

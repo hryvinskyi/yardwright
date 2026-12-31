@@ -5,6 +5,7 @@
 //! The language belongs to the request that is answered, and every text of the answer reads it from there.
 
 mod amounts;
+mod code;
 mod events;
 mod reasons;
 mod refusals;
@@ -22,6 +23,7 @@ use crate::ui::assets::BUNDLE;
 use crate::ui::cookies;
 
 pub use amounts::{Amount, size_words};
+pub use code::{change_words, gap_words, origin_words, result_words, step_words, stop_words};
 pub use events::event_words;
 pub use reasons::{granted_because, lands_first_because};
 pub use refusals::{refusal_words, rule_words, too_large_words, unfit_words};

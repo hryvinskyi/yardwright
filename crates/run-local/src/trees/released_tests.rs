@@ -56,6 +56,8 @@ fn a_word_puts_a_tag_before_the_version_unless_it_is_one_for_what_comes_after() 
         "2.0-M1",
         "2.0-b.1",
         "2.0.a.2",
+        "2.0-b-1",
+        "2.0_b_1",
         "2.0-milestone2",
         "2.0-ea",
         "2.0-next.3",
@@ -69,6 +71,7 @@ fn a_word_puts_a_tag_before_the_version_unless_it_is_one_for_what_comes_after() 
         "2.0-1",
         "2.0a",
         "2.0b",
+        "2.0-b+1",
         "2.0_fix",
         "2.0.Final",
         "2.0+tryout.5",
@@ -79,7 +82,9 @@ fn a_word_puts_a_tag_before_the_version_unless_it_is_one_for_what_comes_after() 
     let stages = ["2.0.dev4", "2.0a2", "2.0-beta1", "2.0-pre1", "2.0-rc1"];
     let letters = ["2.0", "2.0a", "2.0a.1", "2.0b", "2.0z", "2.0.1"];
     let patches = ["2.0", "2.0-p", "2.0-p1", "2.0-p.2", "2.0-p3"];
-    for pair in [&stages[..], &letters, &patches]
+    let betas = ["2.0-b.1", "2.0-b-2", "2.0b3", "2.0_b_4", "2.0-b5"];
+    let candidates = ["2.0-rc1", "2.0-rc-2", "2.0rc-3", "2.0-rc.4", "2.0"];
+    for pair in [&stages[..], &letters, &patches, &betas, &candidates]
         .iter()
         .flat_map(|all| all.windows(2))
     {
@@ -101,6 +106,18 @@ fn the_names_leave_open_how_a_word_that_is_not_known_or_another_one_stands_to_th
     assert_eq!(told("2.0-p1", "2.0-2"), None);
     assert_eq!(told("2.0a", "2.0-p1"), None);
     assert_eq!(told("2.0a", "2.0-2"), None);
+    // A number behind a word counts it, and another word there says nothing beside that. So does one in front.
+    for (numbered, named) in [
+        ("2.0-hotfix-3", "2.0-hotfix-login"),
+        ("2.0-hotfix3", "2.0-hotfix-login"),
+        ("2.0-rc-1", "2.0-rc-final"),
+        ("2.0-rc-1", "2.0-rc-a"),
+        ("k8s-app-1.9", "k8s-app-v2.0"),
+        ("app-1.9", "app-v2.0"),
+        ("1.9", "v2.0"),
+    ] {
+        assert_eq!(told(numbered, named), None, "{numbered} {named}");
+    }
 }
 
 #[test]

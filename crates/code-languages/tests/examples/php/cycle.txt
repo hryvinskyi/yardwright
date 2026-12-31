@@ -1,0 +1,14 @@
+Results that nobody declared and that rest on each other end with the place where the search came round.
+==> composer.json
+{"name": "acme/cycle", "autoload": {"psr-4": {"Acme\\": "src/"}}}
+==> src/cycle.php
+<?php
+namespace Acme;
+function left() { return right(); }
+~ right calls src/cycle.php#right
+function right() { return left(); }
+~ left calls src/cycle.php#left
+function ask() { $x = left(); $x->open(); }
+~ left calls src/cycle.php#left
+~ open gap type_cycle
+class Door { public function open(): void {} }

@@ -12,6 +12,7 @@ use yw_search::SearchItems;
 
 use crate::adapters::{OsTokens, SystemClock};
 use crate::client_ip::ClientIpPolicy;
+use crate::code_graphs::CodeGraphs;
 use crate::file_traffic::{FileTraffic, FileTrafficOptions};
 use crate::rate_limit::{AuthLimiter, LimitPolicy};
 use crate::stream::EventStreams;
@@ -49,6 +50,8 @@ pub struct HttpOptions {
     /// The forges whose pages the pages link a repository's issues, branches, files and commits
     /// to.
     pub forges: Arc<ForgeRegistry>,
+    /// The graphs of code that the team shares.
+    pub code: CodeGraphs,
 }
 
 impl Default for HttpOptions {
@@ -66,6 +69,7 @@ impl Default for HttpOptions {
             support_url: None,
             ref_schemes: Arc::new(RefSchemeRegistry::standard()),
             forges: Arc::new(ForgeRegistry::standard()),
+            code: CodeGraphs::default(),
         }
     }
 }
@@ -116,6 +120,8 @@ pub struct AppState {
     pub(crate) forges: Arc<ForgeRegistry>,
     /// The files on their way in and out.
     pub(crate) files: Arc<FileTraffic>,
+    /// The graphs of code that the team shares.
+    pub(crate) code: CodeGraphs,
 }
 
 impl AppState {
@@ -141,6 +147,7 @@ impl AppState {
             ref_schemes: options.ref_schemes,
             forges: options.forges,
             files: Arc::new(FileTraffic::new(options.files)),
+            code: options.code,
         }
     }
 }

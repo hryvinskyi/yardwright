@@ -1,4 +1,22 @@
-use super::remotes::Wanted;
+use super::remotes::{Remotes, Wanted};
+
+#[test]
+fn a_base_is_of_the_remote_whose_whole_name_it_begins_with() {
+    let remotes = Remotes::new(["origin", "team", "team/widgets"].map(str::to_owned));
+    for (base, remote, branch) in [
+        ("origin/alice/42-refund", Some("origin"), "alice/42-refund"),
+        ("team/widgets/main", Some("team/widgets"), "main"),
+        ("team/main", Some("team"), "main"),
+        ("origins/main", None, "origins/main"),
+        ("main", None, "main"),
+    ] {
+        assert_eq!(
+            remotes.split(base),
+            (remote.map(str::to_owned), branch),
+            "{base}"
+        );
+    }
+}
 
 #[test]
 fn a_branch_is_in_the_way_of_its_own_name_and_of_those_on_its_path() {

@@ -59,6 +59,22 @@ pub fn secret_shown(terminal: bool, sentence: &str, secret: &str) -> SecretShown
     }
 }
 
+/// `json` with every character outside ASCII escaped, and the one control character inside it that JSON
+/// does not escape: a program reads the same text, and a terminal acts on none of it.
+pub fn escaped_json(json: &str) -> String {
+    let mut safe = String::with_capacity(json.len());
+    for character in json.chars() {
+        if character.is_ascii() && character != '\u{7f}' {
+            safe.push(character);
+        } else {
+            for unit in character.encode_utf16(&mut [0; 2]) {
+                let _ = write!(safe, "\\u{unit:04x}");
+            }
+        }
+    }
+    safe
+}
+
 impl Printer {
     /// A printer of JSON when `json`, of text otherwise; `terminal` says whether standard output
     /// is a terminal.
@@ -74,6 +90,18 @@ impl Printer {
     /// Whether a person reads what it prints: standard output is a terminal.
     pub fn is_at_terminal(self) -> bool {
         self.terminal
+    }
+
+    /// Prints an answer with texts that somebody else chose, such as those of a repository. In JSON they
+    /// are escaped here; `human` has to have made them safe.
+    pub fn show_foreign<T: Serialize>(self, value: &T, human: impl FnOnce() -> String) {
+        if !self.json {
+            return self.show(value, human);
+        }
+        match serde_json::to_string_pretty(value) {
+            Ok(text) => println!("{}", escaped_json(&text)),
+            Err(error) => tracing::debug!(error = %error, "an answer could not be written"),
+        }
     }
 
     /// Prints `value` as JSON, or the text `human` writes for it.

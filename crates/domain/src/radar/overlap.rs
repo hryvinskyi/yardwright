@@ -14,7 +14,7 @@ use crate::ids::ItemId;
 use crate::message::Importance;
 use crate::paths::{RelPath, RepoPath};
 use crate::radar::{
-    BranchName, BranchSource, Consumer, Footprint, FootprintEntry, Landing, OverlapOrder,
+    BranchName, BranchSource, Contract, Footprint, FootprintEntry, Landing, OverlapOrder,
     learned_head,
 };
 use crate::repo::RepoId;
@@ -465,7 +465,9 @@ impl RadarScene<'_> {
                         made_by.can_overlap(claim)
                             && !branches.shared(producer.item, claim.item, &producer.repo)
                     });
-                    if other.is_some() && self.consumes(consumer, &scope) {
+                    let area = scope.area.as_ref();
+                    if other.is_some() && consumer.relies_on(&scope.contracts, area, self.settings)
+                    {
                         let pair = ordered(producer.item, consumer.item);
                         pairs
                             .entry(pair)
@@ -486,10 +488,9 @@ impl RadarScene<'_> {
             .collect()
     }
 
-    /// The contract paths of a footprint, grouped by the area each lies in and who consumes the
-    /// contracts that cover it. A path no contract of the current settings covers any more is left
-    /// out.
-    fn contract_scopes<'f>(&self, footprint: &'f Footprint) -> Vec<(Scope, Vec<&'f RelPath>)> {
+    /// The contract paths of a footprint, grouped by the area each lies in and the contracts that
+    /// cover it. A path no contract of the current settings covers any more is left out.
+    fn contract_scopes<'f>(&self, footprint: &'f Footprint) -> Vec<(Scope<'_>, Vec<&'f RelPath>)> {
         let Some(spec) = self.settings.repo(&footprint.repo) else {
             return Vec::new();
         };
@@ -512,40 +513,13 @@ impl RadarScene<'_> {
         groups
             .into_iter()
             .map(|((area, covering), paths)| {
-                let mut consumers: Vec<Consumer> = Vec::new();
-                for index in covering {
-                    if let Some(contract) = spec.contracts.get(index) {
-                        consumers.extend(contract.consumers.iter().cloned());
-                    }
-                }
-                (Scope { area, consumers }, paths)
+                let contracts = covering.into_iter();
+                let contracts = contracts
+                    .filter_map(|index| spec.contracts.get(index))
+                    .collect();
+                (Scope { area, contracts }, paths)
             })
             .collect()
-    }
-
-    /// Whether `footprint` touches a path of another area than the scope's that consumes it.
-    fn consumes(&self, footprint: &Footprint, scope: &Scope) -> bool {
-        let digest = &footprint.digest;
-        let by_area = digest
-            .areas
-            .iter()
-            .filter(|area| scope.area.as_ref() != Some(*area))
-            .any(|area| {
-                scope
-                    .area
-                    .as_ref()
-                    .is_some_and(|own| self.settings.depends(area, own))
-                    || scope
-                        .consumers
-                        .iter()
-                        .any(|consumer| consumer.covers_area(area))
-            });
-        by_area
-            || (digest.unzoned
-                && scope
-                    .consumers
-                    .iter()
-                    .any(|consumer| consumer.covers_unzoned(&footprint.repo)))
     }
 
     /// The moved bases a merge brings: each live claim whose footprint in the merge's repository
@@ -613,11 +587,10 @@ impl FootprintBranches<'_> {
     }
 }
 
-/// Who consumes a group of contract paths: the area they lie in, whose dependents consume it, and
-/// the consumers their contracts name.
-struct Scope {
+/// Where a group of contract paths lies, and the contracts that cover them.
+struct Scope<'s> {
     area: Option<QualifiedArea>,
-    consumers: Vec<Consumer>,
+    contracts: Vec<&'s Contract>,
 }
 
 fn ordered(a: ItemId, b: ItemId) -> (ItemId, ItemId) {

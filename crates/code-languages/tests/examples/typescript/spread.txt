@@ -1,0 +1,37 @@
+An object has the members of what is spread in it, which take the place of those that are written before it.
+==> package.json
+{"name": "acme-parcels", "version": "1.0.0"}
+==> src/mail.ts
+export function post(): void {}
+==> src/passed.ts
+import * as mail from './mail';
+export { mail };
+==> src/objects.ts
+import * as whole from './mail';
+import { mail } from './passed';
+export const over = { sendA(): void {}, sendB(): void {} };
+export const api = { sendA(): void {}, ...over, sendC(): void {} };
+export const made = { sendC(): void {}, ...make() };
+export const held = { ...made.inner };
+export const sent = { ...whole, sendC(): void {} };
+export const again = { ...mail };
+export const replaced = { post(): void {}, ...whole };
+function make() { return over; }
+==> src/run.ts
+import { again, api, held, made, replaced, sent } from './objects';
+export function run(): void {
+  api.sendA(); api.sendB(); api.sendC();
+~ sendA may_call src/objects.ts#api::sendA
+~ sendA may_call src/objects.ts#over::sendA
+~ sendB calls src/objects.ts#over::sendB
+~ sendC calls src/objects.ts#api::sendC
+  made.sendC(); made.sendB(); held.sendB();
+~ sendC may_call src/objects.ts#made::sendC
+~ sendB gap unresolved_name
+~ sendB@2 gap unresolved_name
+  sent.post(); again.post(); replaced.post();
+~ post calls src/mail.ts#post
+~ post@2 calls src/mail.ts#post
+~ post@3 may_call src/objects.ts#replaced::post
+~ post@3 may_call src/mail.ts#post
+}

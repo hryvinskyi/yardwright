@@ -4,9 +4,10 @@
 
 use serde::Serialize;
 
-pub use crate::client::{Followed, ItemsTable};
+pub use crate::client::{Followed, ItemsTable, PackedPack};
 
 mod claims;
+mod code;
 mod edit_check;
 mod escalations;
 mod events;
@@ -42,6 +43,12 @@ pub use claims::{
     InsideWide, NarrowRequest, Narrowed, OwnedClaim, PassBackRequest, PassedClaim, PendingArea,
     PendingNote, ReviewInfo, ReviewRequest, Reviewed, TakeOnRequest, TakeOverRequest, TakenOver,
     WideArea, WideAreaState, WideClaim, WideRequest, WideScope, WorkState,
+};
+pub use code::{
+    BeforeBranch, BranchGround, BranchImpact, CodeCatalogue, CodeMove, CodePublication,
+    CodeRepository, CodeTarget, DefaultBranch, ExploreCode, GoBackRequest, ImpactOfBranch,
+    MissingBase, PublishState, RelatedBranch, RelatedWork, SharedGround, SharedPlace, TeamAnswer,
+    TypeInCode,
 };
 pub use edit_check::{
     EditCheck, EditCheckRequest, HeldReason, InWorktree, OnBranch, PathVerdict, RuleKind, Toucher,

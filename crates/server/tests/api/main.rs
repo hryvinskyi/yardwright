@@ -5,6 +5,8 @@
 #[cfg(test)]
 mod captured;
 #[cfg(test)]
+mod publisher;
+#[cfg(test)]
 mod support;
 
 #[cfg(test)]
@@ -15,6 +17,12 @@ mod admin;
 mod auth;
 #[cfg(test)]
 mod claims;
+#[cfg(test)]
+mod code_meaning;
+#[cfg(test)]
+mod code_publish;
+#[cfg(test)]
+mod code_read;
 #[cfg(test)]
 mod deliveries;
 #[cfg(test)]
@@ -127,6 +135,8 @@ mod ui_candidates;
 mod ui_claims;
 #[cfg(test)]
 mod ui_files;
+#[cfg(test)]
+mod ui_impact;
 #[cfg(test)]
 mod ui_inbox;
 #[cfg(test)]

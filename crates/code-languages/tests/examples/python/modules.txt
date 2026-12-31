@@ -1,0 +1,45 @@
+Imports under other names, relative ones, and names that a package passes on.
+==> pyproject.toml
+[project]
+name = "acme-post"
+version = "1.0.0"
+dependencies = ["requests>=2"]
+==> src/acme/__init__.py
+from .post import send as dispatch
+~ send references src/acme/post.py#send
+==> src/acme/post.py
+def send():
+    pass
+
+
+def twice():
+    saved = send
+~ send references src/acme/post.py#send
+    send()
+~ send calls src/acme/post.py#send
+    return saved
+==> src/acme/other.py
+def send():
+    pass
+==> src/acme/app.py
+import requests
+~ requests gap external_package
+from acme import dispatch
+~ dispatch references src/acme/post.py#send
+from acme.post import send as deliver
+~ send references src/acme/post.py#send
+from . import other
+import acme.post as post
+
+
+def run():
+    deliver()
+~ deliver calls src/acme/post.py#send
+    dispatch()
+~ dispatch calls src/acme/post.py#send
+    other.send()
+~ send calls src/acme/other.py#send
+    post.send()
+~ send calls src/acme/post.py#send
+    requests.get("https://example.com")
+~ get gap external_package

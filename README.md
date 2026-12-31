@@ -17,6 +17,7 @@ each other. Once a person approved the result, it has your own program [publish 
 model or an instruction, `yw compare` [has agents do tasks again](docs/comparisons.md) that your team solved before, and
 shows what each got right, what it broke and what it cost. When a rule of yours is more than a command can tell,
 [write a check](docs/extensions.md) that names the file and the line, and try it with `yw extension test`.
+A team can also [share its code graphs](docs/code-graph.md#share-the-graph-with-your-team) through the server.
 
 > Status: early development. The interfaces may still change before a first stable release.
 

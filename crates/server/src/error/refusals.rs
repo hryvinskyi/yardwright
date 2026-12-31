@@ -1,6 +1,9 @@
 //! The table of refusals: the HTTP status of each one, and what it names that the caller can act on.
 
 mod candidates;
+mod code;
+#[cfg(test)]
+mod code_tests;
 mod items;
 mod tracker;
 
@@ -46,6 +49,7 @@ use crate::views::items::SimilarItemView;
 use crate::views::tracker::IssueView;
 
 use candidates::{candidate_details, candidate_status};
+pub(super) use code::told;
 use items::{file_status, item_status};
 use tracker::{tracker_details, tracker_status, tracker_token_status};
 

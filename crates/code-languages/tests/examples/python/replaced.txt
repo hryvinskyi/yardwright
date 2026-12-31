@@ -1,0 +1,200 @@
+A name that is imported and then given something else, or imported only sometimes, no longer surely leads to what was imported.
+==> pyproject.toml
+[project]
+name = "acme-replaced"
+version = "1.0.0"
+==> fast.py
+def push() -> None:
+    pass
+==> slow.py
+def push() -> None:
+    pass
+==> spare.py
+def other() -> None:
+    pass
+==> named.py
+from fast import push
+~ push references fast.py#push
+from spare import other
+~ other references spare.py#other
+push = other
+~ other references spare.py#other
+
+
+def inside() -> None:
+    push()
+~ push gap unresolved_name
+==> starred.py
+from fast import push
+~ push references fast.py#push
+from slow import *
+from spare import other
+~ other references spare.py#other
+push = other
+~ other references spare.py#other
+
+
+def inside() -> None:
+    push()
+~ push gap unresolved_name
+==> looped.py
+from fast import push
+~ push references fast.py#push
+for push in range(3):
+    pass
+==> swapped.py
+from fast import push
+~ push references fast.py#push
+
+
+def swap() -> None:
+    global push
+    push = None
+==> removed.py
+from fast import push
+~ push references fast.py#push
+del push
+~ push references fast.py#push
+==> emptied.py
+from fast import push
+~ push references fast.py#push
+push = None
+==> optional.py
+try:
+    from fast import push
+~ push references fast.py#push
+except ImportError:
+    push = None
+==> behind.py
+from spare import other
+~ other references spare.py#other
+push = other
+~ other references spare.py#other
+from fast import push
+~ push references fast.py#push
+==> before.py
+push = None
+try:
+    from fast import push
+~ push references fast.py#push
+except ImportError:
+    pass
+==> pairs.py
+try:
+    from fast import push
+~ push references fast.py#push
+    from spare import other
+~ other references spare.py#other
+except ImportError:
+    push, other = None, None
+==> sometimes.py
+from spare import other
+~ other references spare.py#other
+push = other
+~ other references spare.py#other
+if other:
+~ other references spare.py#other
+    from fast import push
+~ push references fast.py#push
+==> every.py
+from fast import *
+for push in range(3):
+    pass
+==> reset.py
+from fast import *
+
+
+def reset() -> None:
+    global push
+    push = None
+==> imported.py
+from fast import push
+~ push references fast.py#push
+
+
+def swap() -> None:
+    global push
+    from spare import other as push
+~ other references spare.py#other
+==> imported_over_star.py
+from fast import *
+
+
+def swap() -> None:
+    global push
+    from spare import other as push
+~ other references spare.py#other
+==> defined.py
+from fast import push
+~ push references fast.py#push
+
+
+def swap() -> None:
+    global push
+
+    def push() -> None:
+        pass
+==> users.py
+import before
+import behind
+import defined
+import emptied
+import every
+import imported
+import imported_over_star
+import looped
+import named
+import optional
+import pairs
+import removed
+import reset
+import sometimes
+import starred
+import swapped
+
+
+def run() -> None:
+    named.push()
+~ push may_call fast.py#push
+~ push may_call spare.py#other
+    starred.push()
+~ push may_call fast.py#push
+~ push may_call spare.py#other
+    looped.push()
+~ push may_call fast.py#push
+~ push gap unresolved_name
+    swapped.push()
+~ push may_call fast.py#push
+~ push gap unresolved_name
+    removed.push()
+~ push may_call fast.py#push
+~ push gap unresolved_name
+    emptied.push()
+~ push may_call fast.py#push
+~ push gap unresolved_name
+    optional.push()
+~ push may_call fast.py#push
+    behind.push()
+~ push calls fast.py#push
+    before.push()
+~ push may_call fast.py#push
+    pairs.push()
+~ push may_call fast.py#push
+    sometimes.push()
+~ push may_call fast.py#push
+~ push may_call spare.py#other
+    every.push()
+~ push may_call fast.py#push
+~ push gap unresolved_name
+    reset.push()
+~ push may_call fast.py#push
+~ push gap unresolved_name
+    imported.push()
+~ push may_call fast.py#push
+~ push may_call spare.py#other
+    imported_over_star.push()
+~ push may_call fast.py#push
+~ push may_call spare.py#other
+    defined.push()
+~ push may_call fast.py#push
+~ push gap unresolved_name

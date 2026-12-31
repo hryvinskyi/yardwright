@@ -10,6 +10,11 @@ members = [
     "crates/candidate",
     "crates/check-headers",
     "crates/code-graph",
+    "crates/code-model",
+    "crates/code-engine",
+    "crates/code-store",
+    "crates/code-languages",
+    "crates/code-team",
     "crates/comparison",
     "crates/discovery",
     "crates/extension",
@@ -40,7 +45,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.9.1"
+version = "0.10.0"
 edition = "2024"
 rust-version = "1.99.1"
 license = "MIT"

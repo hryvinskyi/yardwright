@@ -122,6 +122,9 @@ export function mountScreen(app, deps) {
 
   const refreshes = scheduleRefreshes({ windowMs: BURST_MS, timer: PAGE_TIMER, state, run: () => refresh(), onError });
 
+  /** What leaves the page as it is when it is read once it shows again; null while no such reading is owed. @type {(() => boolean) | null} */
+  let owedUnless = null;
+
   const end = () => {
     if (ended) {
       return;
@@ -205,8 +208,14 @@ export function mountScreen(app, deps) {
   };
 
   doc.addEventListener('visibilitychange', () => {
-    if (!doc.hidden) {
-      refreshes.shown();
+    if (doc.hidden) {
+      return;
+    }
+    refreshes.shown();
+    const isInUse = owedUnless;
+    owedUnless = null;
+    if (isInUse !== null && !ended) {
+      refresh(isInUse).catch(onError);
     }
   }, { signal });
 
@@ -251,7 +260,7 @@ export function mountScreen(app, deps) {
     readUnless: (isInUse) => {
       const { hidden } = state();
       if (hidden) {
-        refreshes.request();
+        owedUnless = isInUse;
       } else if (!ended) {
         refresh(isInUse).catch(onError);
       }

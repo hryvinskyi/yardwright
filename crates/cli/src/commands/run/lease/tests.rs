@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 
 use yw_client::ClientOptions;
 use yw_client::api::{NewItem, ReleaseWorktreeRequest, WorktreeRelease};
+use yw_code_graph::worktree_key;
 use yw_domain::ids::{ItemId, SessionId};
 use yw_domain::item::Title;
 use yw_domain::worktree::WorktreeName;
@@ -255,6 +256,8 @@ fn a_run_reuses_its_prepared_pool_lease_and_cannot_release_a_replacement_holder(
                 state: pool.state(),
                 sender: first,
                 machine: &machine_id,
+                state_base: locations.state_dir(),
+                tell: &|text| panic!("{text}"),
             }
             .send(time::OffsetDateTime::now_utc())
             .await
@@ -288,10 +291,15 @@ fn a_run_reuses_its_prepared_pool_lease_and_cannot_release_a_replacement_holder(
                 released.is_err(),
                 "the release was applied but its response was lost"
             );
+            let learned = locations.state_dir().join("code");
+            let learned = learned.join(worktree_key(&expected).unwrap());
+            fs::create_dir_all(learned.join("0".repeat(64))).unwrap();
             replacement
                 .release(&connection, &trees, &ctx)
                 .await
                 .unwrap();
+            let left = fs::read_dir(&learned).unwrap().count();
+            assert_eq!(left, 0, "nothing learned of the code outlives the run");
 
             server.refuse_response_once("POST", "/v1/worktrees/take");
             assert!(take(first, &first_key).await.is_err());

@@ -1,4 +1,4 @@
-//! What a run needs of this machine and whether it is there, told without starting anything.
+//! What a run needs of this machine and whether it is there, told without starting anything but git.
 
 use std::collections::{BTreeMap, HashMap};
 use std::ffi::{OsStr, OsString};
@@ -13,7 +13,7 @@ use yw_domain::run::agents::ProfileName;
 use yw_domain::run::setup::RunRole;
 use yw_run::{AgentKind, AgentProfile, Spent};
 use yw_run_local::{
-    AgentEnvironments, Environment, ProgramError, RunFile, RunSettings, WorktreeMode,
+    AgentEnvironments, Environment, ProgramError, RunFile, RunSettings, Trees, WorktreeMode,
 };
 
 pub(in crate::commands) use super::agents::Proven;
@@ -21,7 +21,7 @@ use super::agents::{Unusable, executable, select};
 use super::pipelines::Rows;
 use super::plugged_in::plugged_in;
 use super::settings::{NONE_YET, missing_pool, own_template, pipelines, usable_file};
-use super::work::GH;
+use super::work::{BaseIsOf, GH, base_is_of, lacks_its_base, runs_root};
 use crate::failure::Failure;
 
 mod pool;
@@ -201,6 +201,40 @@ fn roles(file: &RunFile, settings: &RunSettings, lookup: &dyn Fn(&str) -> Option
     ])
 }
 
+/// Whether a run can begin from the base of these `settings` in the `checkout`.
+fn base(checkout: &Path, settings: &RunSettings) -> Finding {
+    let trees = Trees::new(checkout, &runs_root(checkout));
+    let looked = || {
+        if let Some(why) = lacks_its_base(&trees, settings)? {
+            let why = format!(
+                "No run can begin: {why} Set base under [run] in the run settings, or add --base <BRANCH> to yw run."
+            );
+            return Ok((Status::Blocked, "base_is_no_branch", Some(why)));
+        }
+        Ok(match base_is_of(&trees, settings)? {
+            BaseIsOf::Checkout => (Status::Verified, "base_is_here", None),
+            BaseIsOf::Remote { was_fetched: true } => {
+                (Status::LiveOnly, "requires_base_at_remote", None)
+            }
+            BaseIsOf::Remote { was_fetched: false } => {
+                let why = format!(
+                    "This checkout has not fetched {} yet. If the remote has no such branch, no run can begin: set \
+                     another base under [run] in the run settings.",
+                    settings.base
+                );
+                (Status::LiveOnly, "base_not_fetched", Some(why))
+            }
+        })
+    };
+    match looked() {
+        Ok((status, code, why)) => Finding {
+            why,
+            ..Finding::new(status, code)
+        },
+        Err(failure) => Finding::stopped("base_not_known", &failure),
+    }
+}
+
 /// What can be told of the checks before a run makes them, with the programs of `path`. A program plugged in
 /// that is `unusable` stops no run where the settings lead only to runs that `only_answer`.
 fn checks(path: Option<&OsStr>, unusable: Option<&Failure>, only_answer: bool) -> Finding {
@@ -217,10 +251,12 @@ fn checks(path: Option<&OsStr>, unusable: Option<&Failure>, only_answer: bool) -
     finding
 }
 
-/// What can be established without starting programs or contacting the server.
+/// What can be established without starting another program than git or contacting the server.
 #[derive(Serialize)]
 pub(in crate::commands) struct Report {
     settings: Finding,
+    /// Whether a run can begin from the branch that the settings name.
+    base: Finding,
     dependencies: BTreeMap<&'static str, Finding>,
     profiles: Roles,
     /// The agents of each profile a run can be started with, by the profile's name.
@@ -243,13 +279,17 @@ pub(in crate::commands) fn inspect(cwd: &Path, env: &HashMap<String, String>) ->
                 .main_work_tree()
                 .unwrap_or_else(|| dirs.work_tree().to_path_buf());
             let unusable = plugged_in(&file.settings, &checkout, &lookup).err();
-            Ok((file, may_publish, unusable))
+            let base = base(&checkout, &file.settings);
+            Ok((file, may_publish, unusable, base))
         },
     );
-    let only_answers = matches!(read, Ok((_, false, _)));
-    let (file, unusable) = match read {
-        Ok((file, _, unusable)) => (Ok(file), unusable),
-        Err(failure) => (Err(failure), None),
+    let only_answers = matches!(read, Ok((_, false, ..)));
+    let (file, unusable, base) = match read {
+        Ok((file, _, unusable, base)) => (Ok(file), unusable, base),
+        Err(failure) => {
+            let base = Finding::new(Status::Blocked, "run_settings_unavailable");
+            (Err(failure), None, base)
+        }
     };
     let path = env.get("PATH").map(OsStr::new);
     let mut dependencies: BTreeMap<_, _> = ["git", GH, "sh"]
@@ -382,6 +422,7 @@ pub(in crate::commands) fn inspect(cwd: &Path, env: &HashMap<String, String>) ->
     };
     Report {
         settings: config,
+        base,
         dependencies,
         profiles,
         named_profiles,

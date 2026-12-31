@@ -50,7 +50,7 @@ impl<P: ProjectCommands> Taker<'_, P> {
             .is_some_and(|record| record.is_of(ask.session, ask.agent.as_ref()));
         if is_released && is_recorded {
             let lock = self.pool.lock(name, Duration::ZERO).await;
-            if let Err(error) = files.forget_hold(name) {
+            if let Err(error) = self.pool.forget_hold(name, self.notes) {
                 tracing::debug!(error = %error, "a worktree's holder could not be forgotten");
             }
             if let Ok(Some(_lock)) = lock

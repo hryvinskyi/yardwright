@@ -7,6 +7,19 @@ takes its description from here.
 
 ### New
 
+- **Run settings made in the browser.** *Look at the project…* in the settings shows which commands of the project would
+  judge the work of a run on that machine, and writes those you take, as `yw init` does in the terminal. It works also
+  where a machine has no run settings yet, and asks for the code of its terminal.
+
+### Fixed
+
+- `yw init` names the unfinished runs in the way of the first run settings of a checkout too, and writes nothing until
+  you agree with `--despite-runs`.
+
+## 0.10.0 (2026-12-31)
+
+### New
+
 - **Start without help.** `yw try` starts a server on your own computer with the repository as its project, and takes it
   away again. `yw open` shows the board in the browser, signed in as you. The card *Get started* on Now leads a new
   member to their first run.
@@ -30,8 +43,6 @@ takes its description from here.
   run, and writes those you take into the run settings. Run it again when the project changed: it proposes the change
   alone. `yw init --run-checks` runs the checks in your folder and says which of them pass. For what yw does not know,
   `--extension` has a program of yours look at the project too: an extension can do the new operation `discover`.
-  From the browser, *Look at the project…* proposes these commands and writes them, also where a machine has no run
-  settings yet. It asks for the code of the terminal.
 - **A plan first.** Every machine has a pipeline in which a person approves the plan before the work begins.
 - **More of a machine from the browser.** With a code of its terminal you change its commands, its pool of worktrees,
   and the variables and tool servers its agents are given. The models of an agent are offered from those it knows.
@@ -49,7 +60,20 @@ takes its description from here.
 - **Marks in what you write.** Bold, italic, code and lists have buttons and keys, and a description is looked at before
   it is saved. It holds up to 8000 characters.
 - **Remarks on the story of a change.** You remark on a point of the story and on a picture, as you do on a line.
-- **The project's code.** `yw explore` finds where a name is defined, and `yw impact` what a change of it touches.
+- **Questions about the code.** `yw explore` finds where a name is defined and who uses it, and `yw impact` shows whom your
+  changes reach, with the tests. Both work in any checkout without a server, for Rust, Python, TypeScript, JavaScript
+  and PHP. Each answer says what it rests on, tells a use that is only possible apart from one that is proven, and
+  names what it could not find out. `yw code type` names the type of a value.
+- **The code graph of a team.** `yw code publish` shares the graph of a commit through your server. After that anyone who
+  may read the repository asks about it without a checkout, over several repositories at once. The project's settings
+  say who reads and who publishes.
+- **What a branch affects, on the board.** The window of an item that somebody holds shows what its branch changes, who
+  uses that, and the other items at the same places.
+- **Agents ask about the code.** They have the tools `yw_explore` and `yw_impact`, in their checkout and over what the
+  team published.
+- **More proof for the graph.** It takes in the index of your own build (`yw code import-scip`), a report of what the
+  tests ran, and the answers of a language server or of another program that you allow on your machine.
+- **Notes that quote code.** `yw code check-anchors` says which definitions named in your notes have changed since.
 - **Changes that go out together.** `yw candidate check` joins the changes of a release or a test build, runs your
   checks on the result, and finds the changes that break each other. `yw candidate tell` writes that on their work
   items. yw merges nothing.
@@ -85,7 +109,8 @@ takes its description from here.
 - The page of an item is no longer cut at the edge of a phone.
 - `yw doctor` says that it does not know whether you are signed in when the credential store of the computer does not
   answer in time. It said that you are not.
-- `yw run preflight` says why no worktree of the pool is ready for a run.
+- `yw run preflight` says why no worktree of the pool is ready for a run, and that the base in the run settings is no
+  branch.
 - `yw sync` says so when the credential store of the computer fails or does not answer in time. It said that no token
   is stored.
 - With `bring_in_base` a run goes on after GitHub merged the base also where a merge program of your own is set up in
@@ -112,6 +137,11 @@ takes its description from here.
   did not keep their login.
 - An older `yw` refuses a `run.toml` with `copy`, `[[run.clean_up]]`, `environment`, `tool_servers` or
   `[[run.extensions]]`.
+- The code graphs of the team lie in a new file beside the database, `<YW_DATABASE>.code`, which needs no backup. Look at the
+  free space of that disk, or name another file in `YW_CODE_DATABASE`; `off` keeps none. A proxy of your own has to let
+  a body of 2 MiB through and wait 30 seconds for it.
+- Every member reads every graph that is published, unless the settings of the repository name its `readers`. Name them
+  before the first `yw code publish`. An older `yw` refuses a settings file with `code`.
 - An older `yw` is not shown `[[recipients]]`. Once your project names some, change its settings with the new one only.
 - A pull request whose branch names an item by its number is now recorded on your claim by itself.
 - `yw-server admin member remove` no longer removes the only admin of a project, and a new token for an admin withdraws

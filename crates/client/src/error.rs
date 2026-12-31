@@ -7,11 +7,13 @@
 //! at debug level and never shown, and every caller that fails open treats it like an unreachable
 //! server.
 
-use serde::de::DeserializeOwned;
-use serde::{Deserialize, Serialize};
+use serde::de::{DeserializeOwned, Error as _};
+use serde::{Deserialize, Deserializer, Serialize};
+use serde_json::{Map, Value};
 use thiserror::Error;
 use time::OffsetDateTime;
 
+use yw_code_model::publication::Pointer;
 use yw_domain::area::QualifiedArea;
 use yw_domain::handle::Handle;
 use yw_domain::ids::ItemId;
@@ -286,6 +288,9 @@ pub struct ErrorDetails {
     /// The open items similar to a new one that wait for an answer, most similar first.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub similar: Vec<FoundItem>,
+    /// Where the target of a code graph stands, when it moved meanwhile.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub now: Option<Pointer>,
 }
 
 #[derive(Deserialize)]
@@ -297,8 +302,19 @@ struct ErrorBody {
 struct ErrorFields {
     code: String,
     message: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "those_read")]
     details: ErrorDetails,
+}
+
+/// The details of a refusal without those in a shape that this client does not read. Its code and its
+/// sentence hold without them.
+fn those_read<'de, D: Deserializer<'de>>(from: D) -> Result<ErrorDetails, D::Error> {
+    let mut details = Map::deserialize(from)?;
+    details.retain(|name, value| {
+        let alone = Map::from_iter([(name.clone(), value.clone())]);
+        ErrorDetails::deserialize(Value::Object(alone)).is_ok()
+    });
+    ErrorDetails::deserialize(Value::Object(details)).map_err(D::Error::custom)
 }
 
 /// A response as the client received it.
@@ -474,6 +490,19 @@ mod tests {
         assert_eq!(details.holder.as_ref().map(Handle::as_str), Some("bob"));
         assert_eq!(details.item, Some(ItemId(4)));
         assert!(!conflict.is_unavailable());
+
+        // The server gives another shape to a name that this client knows from elsewhere.
+        for unread in [
+            json!({"now": "admin", "holder": "bob"}),
+            json!({"candidates": ["4f2a"], "holder": "bob"}),
+        ] {
+            let conflict = error_body(409, "role_changed_meanwhile", unread);
+            let ClientError::Conflict { code, details, .. } = &conflict else {
+                panic!("{conflict:?}");
+            };
+            assert_eq!(code, "role_changed_meanwhile");
+            assert_eq!(details.holder.as_ref().map(Handle::as_str), Some("bob"));
+        }
 
         let forbidden = error_body(403, "not_holder", json!({"holder": "bob"}));
         assert!(matches!(

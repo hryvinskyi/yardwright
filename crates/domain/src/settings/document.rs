@@ -73,6 +73,9 @@ pub struct SettingsDocument {
     /// Which areas of the project's only repository depend on which others, each area by its name.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub area_deps: BTreeMap<String, Vec<String>>,
+    /// Who reads the published code graph of the project's only repository, and what is kept of it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub code: Option<CodeDocument>,
     /// The project's repositories, when it has several.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub repos: Vec<RepoDocument>,
@@ -206,6 +209,29 @@ pub struct RepoDocument {
     /// by their name in this repository or as `repo:area` in another.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub area_deps: BTreeMap<String, Vec<String>>,
+    /// Who reads its published code graph, and what is kept of it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub code: Option<CodeDocument>,
+}
+
+/// What is said of a repository's published code graph, as written.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CodeDocument {
+    /// The handles of the members who read it (every member when it is not written; nobody when it
+    /// is empty).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub readers: Option<Vec<String>>,
+    /// Whether texts of the source are kept and shown beside the graph (default false).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub texts: Option<bool>,
+    /// How many generations of each target are kept (1 to 50; default 5).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub keep: Option<u32>,
+    /// The default branch, which a question that names no branch is about (`main`; without it, the
+    /// one the forge names, and else `main`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch: Option<String>,
 }
 
 /// One published contract as written.

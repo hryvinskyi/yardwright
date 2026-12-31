@@ -36,7 +36,10 @@ pub use claims::{
     AskGrantArgs, CheckArgs, ClaimAction, ClaimArgs, GrantArgs, NarrowArgs, ReviewArgs,
     RevokeGrantArgs, TakeoverArgs,
 };
-pub use code::{CodeCommand, CodeOperation};
+pub use code::{
+    AdapterCommand, AllowAdapter, CodeCommand, CodeOperation, Elsewhere, MeasureCode, PublishCode,
+    RestoreCode, Walk,
+};
 pub use compare::{CompareCommand, ComparedArgs, OneComparisonArgs, RunComparisonArgs};
 pub use extension::{CallExtensionArgs, ExtensionCommand, TestExtensionArgs};
 pub use init::InitArgs;
@@ -75,7 +78,7 @@ pub struct Cli {
 /// Every command: the ones that run on their own, and the ones that talk to the server.
 #[derive(Debug, Subcommand)]
 pub enum Invocation {
-    /// Explore code locally without signing in to a server.
+    /// Explore the code of a checkout without a server, or what the team published of it.
     #[command(flatten)]
     Code(CodeOperation),
     /// Refuse a change that raises a count which may only go down, as `.yw-ratchet.toml` says: silenced

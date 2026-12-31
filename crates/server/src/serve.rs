@@ -7,25 +7,30 @@
 //! before the database is touched. That one connection checks every token stored, writes to the
 //! tracker and reads its boards, each call under the token of the member it is made for. The
 //! embedding model, when one is configured, is loaded before the address is bound; a model that
-//! cannot be loaded leaves items matched by their words. A server holds its
+//! cannot be loaded leaves items and definitions of code matched by their words. A server holds its
 //! database file for as long as it runs (see [`crate::hold`]), so a second server, a restore or a
-//! migration refuses that file meanwhile.
+//! migration refuses that file meanwhile. The graphs of code stand in a file of their own, which is
+//! held in the same way; when it cannot be used, everything else is served (see
+//! [`crate::code_graphs`]).
+//!
 //! Stopping goes in this order: the listener closes, so no connection is accepted any more; the
 //! event streams end; the requests in flight are given [`SHUTDOWN_GRACE`] to finish; the sweep
 //! stops, finishing a sweep it is running, the tracker worker stops, finishing a pass it is
-//! running, the tracker ingest and the forge stop, each finishing a pass it is running, the
-//! search indexer stops, finishing a pass it is
-//! running, the notifier stops, finishing a pass it is running and
-//! recording what it sent, the retention stops, finishing a pass it is running, and the snapshot
-//! schedule stops, finishing a snapshot it is writing; the write-ahead log is checkpointed into
-//! the database; the store closes.
+//! running, the tracker ingest and the forge stop, each finishing a pass it is running, the checks
+//! and the sweep of the code graphs stop, each finishing a pass it is running, the search indexer
+//! stops, finishing a pass over the items or the batch of definitions it is at, the notifier stops,
+//! finishing a pass it is running and recording what it sent, the retention stops, finishing a pass
+//! it is running, and the snapshot schedule stops, finishing a snapshot it is writing; the
+//! write-ahead log is checkpointed into the database; the store closes.
 
 use std::net::SocketAddr;
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
 use thiserror::Error;
 use tokio::net::TcpListener;
+use tokio::task::spawn_blocking;
 
 use yw_app::Dependencies;
 use yw_app::ports::{Meaning, TrackerOff, TrackerTokens};
@@ -41,6 +46,9 @@ use crate::adapters::{
     BroadcastNotifier, OsTokens, Sha256Hasher, SystemClock, TimeIds, TimerPacer,
 };
 use crate::client_ip::ClientIpPolicy;
+use crate::code_graphs::{
+    CHECK_AGAIN, CodeGraphs, GraphLimits, SWEEP_GRAPHS_EVERY, run_checks, run_graph_sweep,
+};
 use crate::config::Config;
 use crate::hold::{DatabaseHold, HoldError};
 use crate::http::{HttpOptions, router};
@@ -137,6 +145,15 @@ pub fn use_cases_with(
     notifier: Arc<BroadcastNotifier>,
     outside: Outside,
 ) -> UseCases {
+    UseCases::new(&dependencies(store, notifier, outside))
+}
+
+/// What the use cases over a store are built from, as [`use_cases_with`] says.
+fn dependencies(
+    store: Arc<SqliteStore>,
+    notifier: Arc<BroadcastNotifier>,
+    outside: Outside,
+) -> Dependencies {
     let Outside {
         ref_schemes,
         notify,
@@ -146,7 +163,7 @@ pub fn use_cases_with(
         files_limit,
         mail_sign_in,
     } = outside;
-    let deps = Dependencies {
+    Dependencies {
         similarity: Arc::new(StoredSimilarity::new(store.clone(), meaning)),
         erasing: store.clone(),
         store,
@@ -178,8 +195,7 @@ pub fn use_cases_with(
         review_reader: github.map(|github| -> Arc<dyn yw_app::ports::ReviewReader> { github }),
         pacer: Arc::new(TimerPacer),
         files_limit,
-    };
-    UseCases::new(&deps)
+    }
 }
 
 /// Builds the outside channels, takes the hold on the database, opens the store, starts the
@@ -229,7 +245,7 @@ pub async fn serve(
             .map_err(ServeError::Database)?,
     );
     let embed = config.embed.clone();
-    let meaning = match tokio::task::spawn_blocking(move || meaning(embed.as_ref())).await {
+    let meaning = match spawn_blocking(move || meaning(embed.as_ref())).await {
         Ok(meaning) => meaning,
         Err(error) => {
             tracing::error!(error = %error, "matching by meaning is off; loading the embedding model ended abnormally");
@@ -238,7 +254,7 @@ pub async fn serve(
     };
     let notifier = Arc::new(BroadcastNotifier::new(WAKEUP_BACKLOG));
     let ref_schemes = Arc::new(RefSchemeRegistry::standard());
-    let app = Arc::new(use_cases_with(
+    let deps = dependencies(
         store.clone(),
         notifier.clone(),
         Outside {
@@ -250,7 +266,9 @@ pub async fn serve(
             files_limit: config.files_limit,
             mail_sign_in: config.mail_sign_in,
         },
-    ));
+    );
+    let app = Arc::new(UseCases::new(&deps));
+    let code = code_graphs(deps, config.code_database, meaning.clone()).await;
     let search = Arc::new(SearchItems::new(store.clone(), meaning.clone()));
     let stopping = Shutdown::new();
     let sweeper = tokio::spawn(run_sweeper(app.clone(), SWEEP_EVERY, stopping.signal()));
@@ -279,8 +297,25 @@ pub async fn serve(
             async move { app.tracker_forge.execute().await }
         },
     ));
+    let graphs = if let CodeGraphs::On(graphs) = &code {
+        vec![
+            tokio::spawn(run_checks(graphs.clone(), CHECK_AGAIN, stopping.signal())),
+            tokio::spawn(run_graph_sweep(
+                graphs.clone(),
+                SWEEP_GRAPHS_EVERY,
+                stopping.signal(),
+            )),
+        ]
+    } else {
+        Vec::new()
+    };
+    let definitions = match &code {
+        CodeGraphs::On(graphs) => graphs.describing(),
+        CodeGraphs::Off | CodeGraphs::Unusable => None,
+    };
     let indexer = tokio::spawn(run_indexer(
         Arc::new(Indexer::new(store.clone(), meaning)),
+        definitions,
         INDEX_EVERY,
         notifier.subscribe(),
         stopping.signal(),
@@ -314,6 +349,7 @@ pub async fn serve(
         new_projects: config.new_projects,
         support_url: config.support_url,
         ref_schemes,
+        code,
         ..HttpOptions::default()
     };
     let listener = TcpListener::bind(config.listen)
@@ -355,6 +391,11 @@ pub async fn serve(
     if let Err(error) = forge.await {
         tracing::error!(error = %error, "the forge ended abnormally");
     }
+    for task in graphs {
+        if let Err(error) = task.await {
+            tracing::error!(error = %error, "the work that keeps the code graphs in order ended abnormally");
+        }
+    }
     if let Err(error) = indexer.await {
         tracing::error!(error = %error, "the search indexer ended abnormally");
     }
@@ -393,6 +434,19 @@ pub async fn serve(
     drop(hold);
     tracing::info!("stopped");
     served
+}
+
+/// The graphs of code in this file, unless they are turned off.
+async fn code_graphs(deps: Dependencies, file: Option<PathBuf>, meaning: Meaning) -> CodeGraphs {
+    let Some(file) = file else {
+        tracing::info!("no graphs of code are kept; YW_CODE_DATABASE turns them off");
+        return CodeGraphs::Off;
+    };
+    let open = move || CodeGraphs::open(&deps, &file, GraphLimits::default(), meaning);
+    spawn_blocking(open).await.unwrap_or_else(|error| {
+        tracing::error!(error = %error, "opening the graphs of code ended abnormally; everything else is served");
+        CodeGraphs::Unusable
+    })
 }
 
 /// Resolves when the process is asked to stop: Ctrl-C, or `SIGTERM` where there are signals.

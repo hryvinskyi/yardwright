@@ -12,7 +12,7 @@ use yw_domain::worktree::WorktreeName;
 
 use super::*;
 
-fn json(output: &Output) -> Value {
+pub(super) fn json(output: &Output) -> Value {
     assert!(output.status.success(), "{}", text(&output.stderr));
     serde_json::from_slice(&output.stdout)
         .unwrap_or_else(|_| panic!("not JSON: {}", text(&output.stdout)))
@@ -64,6 +64,7 @@ fn preflight_and_doctor_read_the_same_run_policy_without_launching_or_connecting
     assert!(doctor["hosts"].is_array());
     assert_eq!(doctor["checkout"]["signed_in"], true);
     assert_eq!(preflight["settings"]["status"], "verified");
+    assert_eq!(preflight["base"]["code"], "base_is_here");
     assert_eq!(preflight["checks"]["required"], 1);
     assert_eq!(preflight["checks"]["views"], 1);
     assert_eq!(

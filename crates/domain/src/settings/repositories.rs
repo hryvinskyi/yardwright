@@ -3,8 +3,10 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use super::code::{self, CodeSettings};
 use super::document::{
-    AreaDocument, ContractDocument, HotRuleDocument, PrStatusDocument, ProtectedRefDocument,
+    AreaDocument, CodeDocument, ContractDocument, HotRuleDocument, PrStatusDocument,
+    ProtectedRefDocument,
 };
 use super::{SettingsError, radar, review};
 use crate::area::{Area, AreaName, QualifiedArea};
@@ -17,7 +19,8 @@ use crate::repo::{RemoteUrl, RepoId};
 use crate::slot::RepoRef;
 
 /// One repository of a project: its remote, areas, hot-file rules, protected branches, how its
-/// pull requests get a status, its published contracts and which of its areas depend on which.
+/// pull requests get a status, its published contracts, which of its areas depend on which, and its
+/// published code graph.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RepoSpec {
     /// The repository's id.
@@ -38,6 +41,8 @@ pub struct RepoSpec {
     /// For each of its areas that depends on others, those areas, of any repository; an area
     /// never depends on itself.
     pub area_deps: BTreeMap<AreaName, BTreeSet<QualifiedArea>>,
+    /// Who reads its published code graph, and what is kept of it.
+    pub code: CodeSettings,
 }
 
 impl RepoSpec {
@@ -149,6 +154,7 @@ pub(super) struct RepoInput<'a> {
     pub(super) pr_status: Option<&'a PrStatusDocument>,
     pub(super) contracts: &'a [ContractDocument],
     pub(super) area_deps: &'a BTreeMap<String, Vec<String>>,
+    pub(super) code: Option<&'a CodeDocument>,
 }
 
 pub(super) fn parse_repo(
@@ -185,6 +191,7 @@ pub(super) fn parse_repo(
     let protected_refs = review::parse_protected_refs(&id, input.protected_refs)?;
     let pr_status = review::parse_pr_status(&id, input.pr_status)?;
     let contracts = radar::parse_contracts(&id, input.contracts)?;
+    let code = code::parse_code(&id, input.code)?;
     let mut repo = RepoSpec {
         id,
         remote,
@@ -194,6 +201,7 @@ pub(super) fn parse_repo(
         pr_status,
         contracts,
         area_deps: BTreeMap::new(),
+        code,
     };
     repo.area_deps = radar::parse_area_deps(&repo, input.area_deps)?;
     for (index, written) in input.hot.iter().enumerate() {

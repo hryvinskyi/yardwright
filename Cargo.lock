@@ -2520,6 +2520,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "lz4_flex"
+version = "1.0.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8c3c60ef283d6bf3869b85affecc9245a1ea7ca0c428df9a4e201c2a8bf06d8c"
+
+[[package]]
 name = "macro_rules_attribute"
 version = "0.2.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5705,7 +5711,7 @@ checksum = "3ad82d2a33cdc9674dc7465672f271e096168fcdbe0f799d9e6db8c5892679dc"
 
 [[package]]
 name = "xtask"
-version = "0.9.1"
+version = "0.10.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -5743,7 +5749,7 @@ dependencies = [
 
 [[package]]
 name = "yw"
-version = "0.9.1"
+version = "0.10.0"
 dependencies = [
  "assert_cmd",
  "clap",
@@ -5766,6 +5772,7 @@ dependencies = [
  "time",
  "tokio",
  "toml",
+ "toml_edit",
  "tracing",
  "tracing-subscriber",
  "url",
@@ -5775,6 +5782,7 @@ dependencies = [
  "yw-check-headers",
  "yw-client",
  "yw-code-graph",
+ "yw-code-model",
  "yw-comparison",
  "yw-discovery",
  "yw-domain",
@@ -5791,13 +5799,14 @@ dependencies = [
  "yw-run-local",
  "yw-secret",
  "yw-secret-host",
+ "yw-supervise",
  "yw-test-server",
  "zeroize",
 ]
 
 [[package]]
 name = "yw-agent-host"
-version = "0.9.1"
+version = "0.10.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -5810,7 +5819,7 @@ dependencies = [
 
 [[package]]
 name = "yw-app"
-version = "0.9.1"
+version = "0.10.0"
 dependencies = [
  "async-lock",
  "async-trait",
@@ -5828,7 +5837,7 @@ dependencies = [
 
 [[package]]
 name = "yw-candidate"
-version = "0.9.1"
+version = "0.10.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -5838,7 +5847,7 @@ dependencies = [
 
 [[package]]
 name = "yw-check-headers"
-version = "0.9.1"
+version = "0.10.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -5848,7 +5857,7 @@ dependencies = [
 
 [[package]]
 name = "yw-client"
-version = "0.9.1"
+version = "0.10.0"
 dependencies = [
  "apple-native-keyring-store",
  "base64 0.23.1",
@@ -5877,6 +5886,7 @@ dependencies = [
  "url",
  "windows-native-keyring-store",
  "windows-permissions",
+ "yw-code-model",
  "yw-domain",
  "yw-fake-endpoints",
  "yw-settings-text",
@@ -5886,27 +5896,96 @@ dependencies = [
 ]
 
 [[package]]
+name = "yw-code-engine"
+version = "0.10.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror 2.0.27",
+ "yw-code-model",
+]
+
+[[package]]
 name = "yw-code-graph"
-version = "0.9.1"
+version = "0.10.0"
 dependencies = [
  "prost",
- "rusqlite",
  "serde",
  "serde_json",
  "sha2 0.11.3",
  "tempfile",
  "thiserror 2.0.27",
+ "time",
+ "yw-code-engine",
+ "yw-code-languages",
+ "yw-code-model",
+ "yw-code-store",
+]
+
+[[package]]
+name = "yw-code-languages"
+version = "0.10.0"
+dependencies = [
+ "saphyr-parser",
+ "serde_json",
+ "thiserror 2.0.27",
+ "toml",
  "tree-sitter",
  "tree-sitter-javascript",
  "tree-sitter-php",
  "tree-sitter-python",
  "tree-sitter-rust",
  "tree-sitter-typescript",
+ "yw-code-engine",
+ "yw-code-model",
+]
+
+[[package]]
+name = "yw-code-model"
+version = "0.10.0"
+dependencies = [
+ "base64 0.23.1",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "thiserror 2.0.27",
+]
+
+[[package]]
+name = "yw-code-store"
+version = "0.10.0"
+dependencies = [
+ "flate2",
+ "lz4_flex",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.27",
+ "yw-code-model",
+]
+
+[[package]]
+name = "yw-code-team"
+version = "0.10.0"
+dependencies = [
+ "async-trait",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.27",
+ "time",
+ "tokio",
+ "yw-app",
+ "yw-code-engine",
+ "yw-code-model",
+ "yw-code-store",
+ "yw-domain",
 ]
 
 [[package]]
 name = "yw-comparison"
-version = "0.9.1"
+version = "0.10.0"
 dependencies = [
  "serde",
  "thiserror 2.0.27",
@@ -5914,7 +5993,7 @@ dependencies = [
 
 [[package]]
 name = "yw-discovery"
-version = "0.9.1"
+version = "0.10.0"
 dependencies = [
  "globset",
  "saphyr-parser",
@@ -5925,7 +6004,7 @@ dependencies = [
 
 [[package]]
 name = "yw-domain"
-version = "0.9.1"
+version = "0.10.0"
 dependencies = [
  "globset",
  "regex",
@@ -5938,7 +6017,7 @@ dependencies = [
 
 [[package]]
 name = "yw-e2e"
-version = "0.9.1"
+version = "0.10.0"
 dependencies = [
  "serde_json",
  "tempfile",
@@ -5946,7 +6025,7 @@ dependencies = [
 
 [[package]]
 name = "yw-embed-candle"
-version = "0.9.1"
+version = "0.10.0"
 dependencies = [
  "async-trait",
  "candle-core",
@@ -5968,7 +6047,7 @@ dependencies = [
 
 [[package]]
 name = "yw-extension"
-version = "0.9.1"
+version = "0.10.0"
 dependencies = [
  "schemars",
  "serde",
@@ -5979,7 +6058,7 @@ dependencies = [
 
 [[package]]
 name = "yw-extension-host"
-version = "0.9.1"
+version = "0.10.0"
 dependencies = [
  "nix 0.31.3",
  "serde",
@@ -5994,7 +6073,7 @@ dependencies = [
 
 [[package]]
 name = "yw-extension-kit"
-version = "0.9.1"
+version = "0.10.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -6005,7 +6084,7 @@ dependencies = [
 
 [[package]]
 name = "yw-extension-module"
-version = "0.9.1"
+version = "0.10.0"
 dependencies = [
  "async-trait",
  "cap-std",
@@ -6018,7 +6097,7 @@ dependencies = [
 
 [[package]]
 name = "yw-extension-stand"
-version = "0.9.1"
+version = "0.10.0"
 dependencies = [
  "nix 0.31.3",
  "schemars",
@@ -6034,14 +6113,14 @@ dependencies = [
 
 [[package]]
 name = "yw-fake-endpoints"
-version = "0.9.1"
+version = "0.10.0"
 dependencies = [
  "serde_json",
 ]
 
 [[package]]
 name = "yw-host-claude-code"
-version = "0.9.1"
+version = "0.10.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -6053,7 +6132,7 @@ dependencies = [
 
 [[package]]
 name = "yw-host-codex"
-version = "0.9.1"
+version = "0.10.0"
 dependencies = [
  "nix 0.32.0",
  "serde",
@@ -6066,7 +6145,7 @@ dependencies = [
 
 [[package]]
 name = "yw-notify"
-version = "0.9.1"
+version = "0.10.0"
 dependencies = [
  "async-trait",
  "lettre",
@@ -6084,7 +6163,7 @@ dependencies = [
 
 [[package]]
 name = "yw-ratchet"
-version = "0.9.1"
+version = "0.10.0"
 dependencies = [
  "globset",
  "regex",
@@ -6096,7 +6175,7 @@ dependencies = [
 
 [[package]]
 name = "yw-run"
-version = "0.9.1"
+version = "0.10.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -6107,7 +6186,7 @@ dependencies = [
 
 [[package]]
 name = "yw-run-local"
-version = "0.9.1"
+version = "0.10.0"
 dependencies = [
  "httpdate",
  "nix 0.31.3",
@@ -6134,7 +6213,7 @@ dependencies = [
 
 [[package]]
 name = "yw-search"
-version = "0.9.1"
+version = "0.10.0"
 dependencies = [
  "async-trait",
  "tempfile",
@@ -6149,7 +6228,7 @@ dependencies = [
 
 [[package]]
 name = "yw-secret"
-version = "0.9.1"
+version = "0.10.0"
 dependencies = [
  "hmac 0.13.0",
  "serde",
@@ -6163,7 +6242,7 @@ dependencies = [
 
 [[package]]
 name = "yw-secret-host"
-version = "0.9.1"
+version = "0.10.0"
 dependencies = [
  "chacha20poly1305",
  "close_fds",
@@ -6186,7 +6265,7 @@ dependencies = [
 
 [[package]]
 name = "yw-secret-macos"
-version = "0.9.1"
+version = "0.10.0"
 dependencies = [
  "apple-localauthentication",
  "block2",
@@ -6203,12 +6282,13 @@ dependencies = [
 
 [[package]]
 name = "yw-server"
-version = "0.9.1"
+version = "0.10.0"
 dependencies = [
  "askama",
  "async-trait",
  "axum",
  "clap",
+ "flate2",
  "futures-util",
  "http-body-util",
  "lru",
@@ -6226,6 +6306,9 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "yw-app",
+ "yw-code-model",
+ "yw-code-store",
+ "yw-code-team",
  "yw-domain",
  "yw-embed-candle",
  "yw-fake-endpoints",
@@ -6239,7 +6322,7 @@ dependencies = [
 
 [[package]]
 name = "yw-settings-text"
-version = "0.9.1"
+version = "0.10.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -6250,7 +6333,7 @@ dependencies = [
 
 [[package]]
 name = "yw-store-sqlite"
-version = "0.9.1"
+version = "0.10.0"
 dependencies = [
  "async-trait",
  "serde",
@@ -6268,7 +6351,7 @@ dependencies = [
 
 [[package]]
 name = "yw-supervise"
-version = "0.9.1"
+version = "0.10.0"
 dependencies = [
  "nix 0.31.3",
  "thiserror 2.0.27",
@@ -6277,7 +6360,7 @@ dependencies = [
 
 [[package]]
 name = "yw-test-server"
-version = "0.9.1"
+version = "0.10.0"
 dependencies = [
  "axum",
  "futures-util",
@@ -6298,7 +6381,7 @@ dependencies = [
 
 [[package]]
 name = "yw-token-cipher"
-version = "0.9.1"
+version = "0.10.0"
 dependencies = [
  "chacha20poly1305",
  "sha2 0.11.3",
@@ -6310,7 +6393,7 @@ dependencies = [
 
 [[package]]
 name = "yw-tracker-github"
-version = "0.9.1"
+version = "0.10.0"
 dependencies = [
  "async-trait",
  "reqwest",

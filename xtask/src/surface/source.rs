@@ -118,6 +118,14 @@ impl Source {
             .flat_map(|file| &file.items)
     }
 
+    /// The items `within` this module as [`Source::items_within`] finds them, each with its file.
+    pub fn placed_within(&self, within: &[&str]) -> impl Iterator<Item = (Place, &Item)> {
+        let files = self.files.iter().enumerate();
+        files
+            .filter(|(_, file)| file.is_within(within))
+            .flat_map(|(at, file)| file.items.iter().map(move |item| (Place(at), item)))
+    }
+
     /// The types declared `within` this module, the directory of its crate first.
     pub fn types_within(&self, within: &[&str]) -> impl Iterator<Item = Declared<'_>> {
         self.types(|file| file.is_within(within))
@@ -208,6 +216,19 @@ impl Source {
                 }
             });
         one(&format!("{module}::{name}"), found)
+    }
+
+    /// The free function `name` of this file.
+    pub fn function_beside(&self, Place(at): Place, name: &str) -> Option<&ItemFn> {
+        self.files.get(at)?.items.iter().find_map(|item| {
+            if let Item::Fn(found) = item
+                && found.sig.ident == name
+            {
+                Some(found)
+            } else {
+                None
+            }
+        })
     }
 
     /// The methods that the type `of` has itself, outside of every trait, each with its file.
@@ -436,7 +457,7 @@ fn one<T>(name: &str, mut found: impl Iterator<Item = T>) -> Result<Option<T>, S
     Ok(first)
 }
 
-/// Adds the Rust files at `place` to `files`, in the order of their names and without those that hold
+/// Adds the Rust files at `place` to `files`, in the order of their names and without those that serve
 /// tests alone.
 fn files_in(place: &Path, files: &mut Vec<PathBuf>) -> Result<(), SurfaceError> {
     if !place.is_dir() {
@@ -463,7 +484,9 @@ fn files_in(place: &Path, files: &mut Vec<PathBuf>) -> Result<(), SurfaceError> 
 fn holds_tests(path: &Path) -> bool {
     path.file_stem()
         .and_then(OsStr::to_str)
-        .is_some_and(|name| name == "tests" || name.ends_with("_tests"))
+        .is_some_and(|name| {
+            ["tests", "testing", "fakes"].contains(&name) || name.ends_with("_tests")
+        })
 }
 
 fn unreadable(path: &Path, error: std::io::Error) -> SurfaceError {

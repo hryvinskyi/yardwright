@@ -15,6 +15,8 @@
 
 mod processes;
 
+pub use processes::Descendants;
+
 use std::io::{self, Read, Write};
 use std::os::fd::OwnedFd;
 use std::os::unix::net::UnixStream;
@@ -25,7 +27,7 @@ use std::time::{Duration, Instant};
 use nix::sys::signal::Signal;
 use thiserror::Error;
 
-use crate::processes::{Descendants, send};
+use crate::processes::send;
 
 /// How often a running command is looked at.
 const POLL: Duration = Duration::from_millis(50);

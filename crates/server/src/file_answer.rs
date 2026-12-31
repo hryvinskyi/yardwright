@@ -84,7 +84,7 @@ pub async fn serve(
     content: impl Future<Output = Result<Vec<u8>, AppError>>,
 ) -> Result<Response, ApiError> {
     let mut headers = file_headers(served);
-    if has_it(asked, served) {
+    if holds(asked, &served.tag) {
         return Ok((StatusCode::NOT_MODIFIED, headers).into_response());
     }
     let turn = files.downloads.take(actor).await;
@@ -145,21 +145,21 @@ fn disposition(shown: &str, name: &str) -> Option<HeaderValue> {
     .ok()
 }
 
-/// Whether the asker has the content already, by the tags it names.
-fn has_it(asked: &HeaderMap, served: &Served) -> bool {
+/// Whether the asker has the content of this tag already, by the tags that the request names.
+pub fn holds(asked: &HeaderMap, tag: &str) -> bool {
     let mut named = asked
         .get_all(header::IF_NONE_MATCH)
         .iter()
         .filter_map(|value| value.to_str().ok())
         .flat_map(|value| value.split(','))
         .map(str::trim);
-    named.any(|named| named == "*" || named.strip_prefix("W/").unwrap_or(named) == served.tag)
+    named.any(|named| named == "*" || named.strip_prefix("W/").unwrap_or(named) == tag)
 }
 
 /// The content as the body of an answer, handed over as fast as it is taken. The file keeps its
 /// `place` until then; one not taken whole within `limit` is broken off, so that a reader who
 /// stopped reading holds neither.
-fn file_body(content: Vec<u8>, place: Place, limit: Duration) -> Body {
+pub fn file_body(content: Vec<u8>, place: Place, limit: Duration) -> Body {
     let (sender, receiver) = mpsc::channel::<Bytes>(1);
     let until = Instant::now() + limit;
     tokio::spawn(async move {
@@ -282,13 +282,13 @@ mod tests {
         let asks = |tags: &str| {
             let mut asked = HeaderMap::new();
             asked.insert(header::IF_NONE_MATCH, HeaderValue::from_str(tags).unwrap());
-            has_it(&asked, &served)
+            holds(&asked, &served.tag)
         };
         assert!(asks("\"1-21\""));
         assert!(asks("\"1-20\", W/\"1-21\""));
         assert!(asks("*"));
         assert!(!asks("\"2-21\""));
         assert!(!asks("1-21"));
-        assert!(!has_it(&HeaderMap::new(), &served));
+        assert!(!holds(&HeaderMap::new(), &served.tag));
     }
 }

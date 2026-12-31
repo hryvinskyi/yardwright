@@ -120,6 +120,7 @@ export function harness({ href = 'https://yw.example.com/ui/kanban', change = { 
       },
       changes: (run) => new Promise((resolve) => changes.push({ run, answer: resolve })),
       reviewers: (run) => new Promise((resolve) => reviewers.push({ run, answer: resolve })),
+      impact: async () => ({ kind: 'failed' }),
       control: async () => {
         reads.control += 1;
         const answer = controls.length > 1 ? controls.shift() : controls[0];

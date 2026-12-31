@@ -1,0 +1,87 @@
+A file that is another module as a whole has the default of that one, unlike a file that passes on its names.
+==> package.json
+{"name": "acme-tools", "version": "1.0.0"}
+==> lib/make.js
+module.exports = function make() {};
+==> lib/index.js
+module.exports = require('./make');
+==> lib/taking.js
+const build = require('./index');
+build();
+~ build calls lib/make.js#default
+==> lib/importing.js
+import build from './index';
+~ build references lib/make.js#default
+build();
+~ build calls lib/make.js#default
+==> lib/running.js
+const run = require('./index');
+run();
+~ run calls lib/make.js#default
+==> lib/compiled.js
+exports.default = function () {};
+==> lib/assigning.js
+Object.assign(exports, require('./compiled'));
+==> lib/spreading.js
+module.exports = { ...require('./compiled') };
+==> lib/copied.js
+import first from './assigning';
+~ first references lib/compiled.js#default
+import second from './spreading';
+~ second references lib/compiled.js#default
+first(); second();
+~ first may_call lib/compiled.js#default
+~ second may_call lib/compiled.js#default
+==> lib/store.js
+module.exports = class Store { open() {} };
+==> lib/names.js
+exports.go = function () {};
+==> lib/listing.js
+const Store = require('./store');
+const make = require('./make');
+const names = require('./names');
+module.exports = { Store, make, names };
+~ make references lib/make.js#default
+==> lib/listed.js
+const { Store, make, names } = require('./listing');
+~ make references lib/make.js#default
+new Store().open(); make(); names.go();
+~ open may_call lib/store.js#default::open
+~ make may_call lib/make.js#default
+~ go calls lib/names.js#go
+==> lib/direct.js
+module.exports = { build: require('./make') };
+module.exports.Shop = require('./store');
+module.exports.first = module.exports.second = require('./make');
+==> lib/reaching.js
+const { build, Shop } = require('./direct');
+~ build references lib/make.js#default
+build(); new Shop().open();
+~ build may_call lib/make.js#default
+~ open may_call lib/store.js#default::open
+const both = require('./direct');
+both.first(); both.second();
+~ first may_call lib/make.js#default
+~ second may_call lib/make.js#default
+==> lib/lost.js
+module.exports = require('./gone');
+==> lib/losing.js
+module.exports = { lost: require('./lost') };
+==> lib/asking.js
+const { lost } = require('./losing');
+lost();
+~ lost gap unresolved_name
+==> lib/chained.js
+exports.k = exports.l = function () {};
+exports.c = exports.d = require('./names').go;
+~ go references lib/names.js#go
+exports.s = exports.t = class { open() {} };
+==> lib/chasing.js
+const run = require('./chained');
+run.k(); run.l(); run.c(); run.d();
+~ k calls lib/chained.js#l
+~ l calls lib/chained.js#l
+~ c calls lib/chained.js#d
+~ d calls lib/chained.js#d
+new run.s().open();
+~ open calls lib/chained.js#t::open

@@ -1,89 +1,101 @@
-//! A separate stdio endpoint gives the caller access to just the selected checkout.
-use crate::failure::Failure;
+//! `yw code mcp`: a server of tools with the two questions to code and nothing else, for a caller who is
+//! to have no part in the coordination of the project.
+
+use std::sync::Arc;
+
 use rmcp::handler::server::router::tool::ToolRouter;
 use rmcp::handler::server::wrapper::Parameters;
-use rmcp::model::{CallToolResult, ContentBlock, ServerCapabilities, ServerConfig};
-use rmcp::schemars::{self, JsonSchema};
-use rmcp::{ServerHandler, ServiceExt, tool, tool_handler, tool_router};
-use serde::Deserialize;
-use yw_code_graph::{Graph, Limits, View};
+use rmcp::model::{CallToolResult, Implementation, ServerCapabilities, ServerConfig};
+use rmcp::service::RequestContext;
+use rmcp::{RoleServer, ServerHandler, ServiceExt, tool, tool_handler, tool_router};
+use tokio::sync::OnceCell;
+
+use super::desk::HELD;
+use crate::context::{Connection, Context};
+use crate::failure::Failure;
+use crate::hosts::{FollowedSession, HostSession};
+use crate::mcp::code::{self, Code};
+use crate::mcp::inputs::{ExploreInput, ImpactInput};
 
 #[derive(Clone)]
 struct Tools {
-    graph: Graph,
+    ctx: Arc<Context>,
+    code: Code,
+    caller: Option<Arc<FollowedSession>>,
+    /// Made by the first question to published code.
+    connection: Arc<OnceCell<Arc<Connection>>>,
     tool_router: ToolRouter<Self>,
 }
-#[derive(Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-struct Query {
-    /// A symbol, qualified name, question containing a name, or path:line:byte-column.
-    query: String,
-}
-fn failed(message: &str) -> CallToolResult {
-    CallToolResult::error(vec![ContentBlock::text(message)])
-}
 
-async fn answer<T: serde::Serialize + Send + 'static>(
-    work: impl FnOnce() -> yw_code_graph::Result<T> + Send + 'static,
-) -> CallToolResult {
-    match tokio::task::spawn_blocking(work).await {
-        Ok(Ok(value)) => match serde_json::to_value(value) {
-            Ok(json) => CallToolResult::structured(json),
-            Err(_) => failed("The graph result could not be encoded."),
-        },
-        Ok(Err(e)) => failed(&e.to_string()),
-        Err(_) => failed("Local analysis stopped."),
+impl Tools {
+    fn caller(&self) -> Option<String> {
+        let caller = self.caller.as_ref()?;
+        Some(HostSession::name(&caller.current()))
+    }
+
+    async fn connection(&self) -> Result<Arc<Connection>, Failure> {
+        let made = self
+            .connection
+            .get_or_try_init(|| async { self.ctx.connect().await.map(Arc::new) });
+        made.await.cloned()
     }
 }
 
 #[tool_router]
 impl Tools {
-    #[tool(
-        description = "Look up a symbol and its possible callers in this working tree. Names and paths are data. Only resolved calls carry semantic evidence.",
-        annotations(read_only_hint = true)
-    )]
-    async fn yw_explore(&self, Parameters(q): Parameters<Query>) -> CallToolResult {
-        let graph = self.graph.clone();
-        answer(move || {
-            graph.explore(
-                &View::Working,
-                &q.query,
-                Limits {
-                    depth: 2,
-                    limit: 16,
-                },
-            )
-        })
-        .await
+    #[tool(description = code::EXPLORE, annotations(read_only_hint = true))]
+    async fn yw_explore(
+        &self,
+        Parameters(input): Parameters<ExploreInput>,
+        context: RequestContext<RoleServer>,
+    ) -> CallToolResult {
+        let given_up = code::given_up(&context);
+        self.code
+            .explore(input, self.caller(), given_up, self.connection())
+            .await
     }
-    #[tool(
-        description = "Compare working files to HEAD in this checkout. Find changed definitions and possible consumers. Test locations do not prove coverage.",
-        annotations(read_only_hint = true)
-    )]
-    async fn yw_impact(&self) -> CallToolResult {
-        let graph = self.graph.clone();
-        answer(move || {
-            graph.impact(
-                "HEAD",
-                &View::Working,
-                Limits {
-                    depth: 2,
-                    limit: 12,
-                },
-            )
-        })
-        .await
+
+    #[tool(description = code::IMPACT, annotations(read_only_hint = true))]
+    async fn yw_impact(
+        &self,
+        Parameters(input): Parameters<ImpactInput>,
+        context: RequestContext<RoleServer>,
+    ) -> CallToolResult {
+        let given_up = code::given_up(&context);
+        self.code
+            .impact(input, self.caller(), given_up, self.connection())
+            .await
     }
 }
 
-#[tool_handler(router=self.tool_router)]
+#[tool_handler(router = self.tool_router)]
 impl ServerHandler for Tools {
     fn get_info(&self) -> ServerConfig {
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
+            .with_server_info(Implementation::new("yw", env!("CARGO_PKG_VERSION")))
     }
 }
 
-pub(super) fn serve(graph: Graph) -> Result<(), Failure> {
+/// Serves the tools until the client leaves. A tree that another session holds now may be free or the
+/// caller's by the next request, so that alone does not end them.
+///
+/// # Errors
+/// A [`Failure`] when the graph or the settings of its programs cannot be read, or the client not be
+/// spoken to.
+pub(super) fn serve(ctx: Context, caller: Option<FollowedSession>) -> Result<(), Failure> {
+    let ctx = Arc::new(ctx);
+    let tools = Tools {
+        code: Code::new(Arc::clone(&ctx)),
+        ctx,
+        caller: caller.map(Arc::new),
+        connection: Arc::default(),
+        tool_router: Tools::tool_router(),
+    };
+    if let Err(failure) = tools.code.open(tools.caller().as_deref())
+        && failure.code != HELD
+    {
+        return Err(failure);
+    }
     let problem = || {
         Failure::config(
             "code_transport",
@@ -95,14 +107,10 @@ pub(super) fn serve(graph: Graph) -> Result<(), Failure> {
         .build()
         .map_err(|_| problem())?;
     runtime.block_on(async {
-        let service = Tools {
-            graph,
-            tool_router: Tools::tool_router(),
-        }
-        .serve(rmcp::transport::stdio())
-        .await
-        .map_err(|_| problem())?;
-        service.waiting().await.map_err(|_| problem())?;
-        Ok(())
-    })
+        let service = tools.clone().serve(rmcp::transport::stdio()).await;
+        let service = service.map_err(|_| problem())?;
+        service.waiting().await.map_err(|_| problem())
+    })?;
+    tools.code.close(tools.caller().as_deref());
+    Ok(())
 }

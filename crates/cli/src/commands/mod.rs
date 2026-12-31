@@ -25,6 +25,7 @@ pub mod item;
 mod items_table;
 #[cfg(unix)]
 mod kept;
+mod kept_code;
 pub mod labels;
 pub mod login;
 pub mod messages;

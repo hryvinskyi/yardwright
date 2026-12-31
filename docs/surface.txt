@@ -313,6 +313,18 @@ contract = 1 (required)
 /v1/admin/worktrees/force-release POST
 /v1/candidates/{start}/proposal GET
 /v1/claims GET
+/v1/code GET
+/v1/code/{repo}/explore GET
+/v1/code/{repo}/impact GET
+/v1/code/{repo}/publications POST
+/v1/code/{repo}/publications/{id} DELETE
+/v1/code/{repo}/publications/{id}/missing GET
+/v1/code/{repo}/publications/{id}/packs/{digest} PUT
+/v1/code/{repo}/publications/{id}/publish POST
+/v1/code/{repo}/snapshots/{digest} GET
+/v1/code/{repo}/snapshots/{digest}/packs/{kind} GET
+/v1/code/{repo}/targets/back POST
+/v1/code/{repo}/type GET
 /v1/edit-check POST
 /v1/escalations POST
 /v1/events GET
@@ -445,6 +457,28 @@ DELETE /v1/items/{id}/links ?reason
 DELETE /v1/items/{id}/links ?to
 DELETE /v1/labels ?name
 DELETE /v1/runs/{run}/words ?key
+GET /v1/code/{repo}/explore ?across
+GET /v1/code/{repo}/explore ?branch
+GET /v1/code/{repo}/explore ?bytes
+GET /v1/code/{repo}/explore ?continue
+GET /v1/code/{repo}/explore ?depth
+GET /v1/code/{repo}/explore ?limit
+GET /v1/code/{repo}/explore ?query
+GET /v1/code/{repo}/explore ?revision
+GET /v1/code/{repo}/impact ?across
+GET /v1/code/{repo}/impact ?base
+GET /v1/code/{repo}/impact ?branch
+GET /v1/code/{repo}/impact ?bytes
+GET /v1/code/{repo}/impact ?continue
+GET /v1/code/{repo}/impact ?depth
+GET /v1/code/{repo}/impact ?limit
+GET /v1/code/{repo}/impact ?revision
+GET /v1/code/{repo}/publications/{id}/missing ?after
+GET /v1/code/{repo}/publications/{id}/missing ?kind = facts | texts (required)
+GET /v1/code/{repo}/snapshots/{digest}/packs/{kind} ?after
+GET /v1/code/{repo}/type ?at
+GET /v1/code/{repo}/type ?branch
+GET /v1/code/{repo}/type ?revision
 GET /v1/events ?after
 GET /v1/events ?limit
 GET /v1/events/stream ?after
@@ -517,6 +551,47 @@ POST /v1/admin/worktrees/force-release member
 POST /v1/admin/worktrees/force-release reason
 POST /v1/admin/worktrees/force-release session_id
 POST /v1/admin/worktrees/force-release worktree
+POST /v1/code/{repo}/publications base
+POST /v1/code/{repo}/publications manifest (required)
+POST /v1/code/{repo}/publications manifest.built_at
+POST /v1/code/{repo}/publications manifest.inputs (required)
+POST /v1/code/{repo}/publications manifest.inputs.adapters.<name>
+POST /v1/code/{repo}/publications manifest.inputs.artifacts.<name>
+POST /v1/code/{repo}/publications manifest.inputs.build
+POST /v1/code/{repo}/publications manifest.inputs.evidence
+POST /v1/code/{repo}/publications manifest.inputs.facts (required)
+POST /v1/code/{repo}/publications manifest.inputs.files (required)
+POST /v1/code/{repo}/publications manifest.inputs.grammars.<name>
+POST /v1/code/{repo}/publications manifest.inputs.interfaces (required)
+POST /v1/code/{repo}/publications manifest.inputs.packages (required)
+POST /v1/code/{repo}/publications manifest.inputs.repository (required)
+POST /v1/code/{repo}/publications manifest.inputs.resolver (required)
+POST /v1/code/{repo}/publications manifest.inputs.revision (required)
+POST /v1/code/{repo}/publications manifest.inputs.selection (required)
+POST /v1/code/{repo}/publications manifest.packs.<name> (required)
+POST /v1/code/{repo}/publications manifest.packs.<name>.digest (required)
+POST /v1/code/{repo}/publications manifest.packs.<name>.packs (required)
+POST /v1/code/{repo}/publications manifest.packs.<name>.rows (required)
+POST /v1/code/{repo}/publications manifest.texts
+POST /v1/code/{repo}/publications manifest.unread
+POST /v1/code/{repo}/publications out_of_order
+POST /v1/code/{repo}/publications replaces
+POST /v1/code/{repo}/publications replaces.generation (required)
+POST /v1/code/{repo}/publications replaces.moved (required)
+POST /v1/code/{repo}/publications replaces.revision (required)
+POST /v1/code/{repo}/publications requirements
+POST /v1/code/{repo}/publications requirements.languages.<name> = syntax | declared | semantic
+POST /v1/code/{repo}/publications target (required)
+POST /v1/code/{repo}/publications target.base_of
+POST /v1/code/{repo}/publications target.branch
+POST /v1/code/{repo}/targets/back expected (required)
+POST /v1/code/{repo}/targets/back expected.generation (required)
+POST /v1/code/{repo}/targets/back expected.moved (required)
+POST /v1/code/{repo}/targets/back expected.revision (required)
+POST /v1/code/{repo}/targets/back target (required)
+POST /v1/code/{repo}/targets/back target.base_of
+POST /v1/code/{repo}/targets/back target.branch
+POST /v1/code/{repo}/targets/back to (required)
 POST /v1/edit-check branch
 POST /v1/edit-check checkout
 POST /v1/edit-check paths[]
@@ -860,6 +935,11 @@ PUT /v1/admin/settings area_deps.<name>[]
 PUT /v1/admin/settings areas[]
 PUT /v1/admin/settings areas[].name (required)
 PUT /v1/admin/settings areas[].paths[]
+PUT /v1/admin/settings code
+PUT /v1/admin/settings code.branch
+PUT /v1/admin/settings code.keep
+PUT /v1/admin/settings code.readers[]
+PUT /v1/admin/settings code.texts
 PUT /v1/admin/settings contracts[]
 PUT /v1/admin/settings contracts[].consumers[]
 PUT /v1/admin/settings contracts[].paths[]
@@ -897,6 +977,11 @@ PUT /v1/admin/settings repos[].area_deps.<name>[]
 PUT /v1/admin/settings repos[].areas[]
 PUT /v1/admin/settings repos[].areas[].name (required)
 PUT /v1/admin/settings repos[].areas[].paths[]
+PUT /v1/admin/settings repos[].code
+PUT /v1/admin/settings repos[].code.branch
+PUT /v1/admin/settings repos[].code.keep
+PUT /v1/admin/settings repos[].code.readers[]
+PUT /v1/admin/settings repos[].code.texts
 PUT /v1/admin/settings repos[].contracts[]
 PUT /v1/admin/settings repos[].contracts[].consumers[]
 PUT /v1/admin/settings repos[].contracts[].paths[]
@@ -953,6 +1038,7 @@ PUT /v1/admin/settings tracker.publish.when
 PUT /v1/admin/settings tracker.reader (required)
 PUT /v1/admin/settings tracker.repos[]
 PUT /v1/admin/settings yield_escalates_after
+PUT /v1/code/{repo}/publications/{id}/packs/{digest} (bytes)
 PUT /v1/items complete
 PUT /v1/items items[]
 PUT /v1/items items[].areas_hint[]
@@ -1044,6 +1130,24 @@ PUT /v1/texts/{name} words
 PUT /v1/tracker/token (bytes)
 
 [what the API answers]
+adapter::AdapterProgram.id
+adapter::AdapterProgram.mark
+adapter::AdapterProgram.version
+address::Address.digest
+address::Address.extent: place::Span
+address::Address.module: modules::FileModule
+address::Address.path
+address::Address.qualified
+address::Address.repository
+address::Address.site: place::Site
+address::Node.address: address::Address
+address::Node.body
+address::Node.conditions[] (may be absent)
+address::Node.key
+address::Node.kind = function | method | field | constant | type | interface | trait | enum | variant | alias | module | implementation | other
+address::Node.package (may be absent)
+address::Node.signature
+address::Node.test
 admin::DeletedAnswer.messages
 admin::DeletedAnswer.thread_id
 admin::ReleasedAnswer.claim: claims::ClaimView
@@ -1113,11 +1217,15 @@ ask::RunWant.want = files
 ask::RunWant.want = open_tree
 ask::RunWant.want = outputs
 ask::RunWant.want = trees
+asks::TeamAnswer.answer: envelope::Answer
+asks::TeamAnswer.branch: branches::DefaultBranch (may be absent)
 branches::BranchRecorded.branch
 branches::BranchRecorded.item
 branches::BranchRecorded.member
 branches::BranchRecorded.repo
 branches::BranchRecorded.source = pull_request | worktree | named | checkout
+branches::DefaultBranch.ground = settings | forge | assumed
+branches::DefaultBranch.name
 branches::FootprintChanged.branch
 branches::FootprintChanged.item
 branches::FootprintChanged.member
@@ -1151,6 +1259,43 @@ candidates::CandidateRefusal.not_started
 candidates::CandidateRefusal.runs
 candidates::CandidateRefusal.too_late
 candidates::CandidateRefusal.unreadable
+catalogue::Catalogue.repositories[]: catalogue::RepositoryEntry
+catalogue::Generation.base (may be null)
+catalogue::Generation.built_at (may be null)
+catalogue::Generation.bytes
+catalogue::Generation.coverage: rows::Coverage
+catalogue::Generation.files
+catalogue::Generation.number
+catalogue::Generation.revision
+catalogue::Generation.snapshot
+catalogue::Generation.texts
+catalogue::MoveEntry.at
+catalogue::MoveEntry.back
+catalogue::MoveEntry.by (may be absent)
+catalogue::MoveEntry.generation
+catalogue::MoveEntry.moved
+catalogue::MoveEntry.out_of_order
+catalogue::MoveEntry.replaced (may be absent)
+catalogue::Receipt.was_there
+catalogue::RepositoryEntry.branch: branches::DefaultBranch
+catalogue::RepositoryEntry.publications[]: publishing::PublicationView (may be absent)
+catalogue::RepositoryEntry.readable
+catalogue::RepositoryEntry.repository
+catalogue::RepositoryEntry.targets[]: catalogue::TargetEntry
+catalogue::RepositoryEntry.texts
+catalogue::TargetEntry.generations[]: catalogue::Generation (may be absent)
+catalogue::TargetEntry.moves[]: catalogue::MoveEntry (may be absent)
+catalogue::TargetEntry.pointer: target::Pointer
+catalogue::TargetEntry.target: target::Target
+checking::PublishState(checking)
+checking::PublishState(published).generation
+checking::PublishState(published).pointer: target::Pointer
+checking::PublishState(published).was_there
+checking::PublishState(refused).faults: fault::Faults
+checking::PublishState(refused).reason = incomplete | damaged | coverage | moved | other
+checking::PublishState.state = checking
+checking::PublishState.state = published
+checking::PublishState.state = refused
 claims::AnnouncedView.acked_by_dibs = holder | untouched | in_review | idle | waited (may be null)
 claims::AnnouncedView.areas[]
 claims::AnnouncedView.message_id
@@ -1376,6 +1521,10 @@ document::BoardDocument.number
 document::BoardDocument.owner
 document::BoardDocument.owner_type
 document::CloseDocument.on (may be absent)
+document::CodeDocument.branch (may be absent)
+document::CodeDocument.keep (may be absent)
+document::CodeDocument.readers[] (may be absent)
+document::CodeDocument.texts (may be absent)
 document::ColumnsDocument.claimed (may be absent)
 document::ColumnsDocument.in_review (may be absent)
 document::ColumnsDocument.published (may be absent)
@@ -1409,6 +1558,7 @@ document::RecipientDocument.publishers[] (may be absent)
 document::RecipientDocument.second_person (may be absent)
 document::RepoDocument.area_deps.<name>[] (may be absent)
 document::RepoDocument.areas[]: document::AreaDocument (may be absent)
+document::RepoDocument.code: document::CodeDocument (may be absent)
 document::RepoDocument.contracts[]: document::ContractDocument (may be absent)
 document::RepoDocument.hot[]: document::HotRuleDocument (may be absent)
 document::RepoDocument.id
@@ -1418,6 +1568,7 @@ document::RepoDocument.remote
 document::SettingsDocument.arbiters[] (may be absent)
 document::SettingsDocument.area_deps.<name>[] (may be absent)
 document::SettingsDocument.areas[]: document::AreaDocument (may be absent)
+document::SettingsDocument.code: document::CodeDocument (may be absent)
 document::SettingsDocument.contracts[]: document::ContractDocument (may be absent)
 document::SettingsDocument.edit_policy = require-claim | advise (may be absent)
 document::SettingsDocument.free_areas_at[] (may be absent)
@@ -1455,6 +1606,19 @@ document::TrackerDocument.publish: document::PublishDocument (may be absent)
 document::TrackerDocument.reader
 document::TrackerDocument.repos[]
 edit_check::CheckAnswer.verdicts[]: verdicts::PathVerdictView
+envelope::Answer.actual: snapshot::Version
+envelope::Answer.also[]: snapshot::Version (may be absent)
+envelope::Answer.base: snapshot::Version (may be absent)
+envelope::Answer.found = yes | no | ambiguous | incomplete
+envelope::Answer.gaps[]: gaps::Gap (may be absent)
+envelope::Answer.more (may be absent)
+envelope::Answer.requested: envelope::Requested
+envelope::Answer.restricted
+envelope::Answer.result
+envelope::Answer.said[]: said::Said (may be absent)
+envelope::Answer.stopped = depth | nodes | time | size | other (may be absent)
+envelope::Requested
+envelope::Requested: snapshot::Version
 escalation::EscalationSubject.item
 escalation::EscalationSubject.slot
 escalation::EscalationSubject.thread
@@ -1652,6 +1816,115 @@ events::EventView.members.<name>
 events::EventView.message: conversations::MessageView (may be absent)
 events::EventsAnswer.events[]: events::EventView
 events::EventsAnswer.next (may be null)
+evidence::Evidence(adapter).id
+evidence::Evidence(adapter).local (may be absent)
+evidence::Evidence(adapter).revision
+evidence::Evidence(adapter).version
+evidence::Evidence(build).build
+evidence::Evidence(build).indexer
+evidence::Evidence(build).revision
+evidence::Evidence(build).version
+evidence::Evidence(coverage).report
+evidence::Evidence(coverage).result = passed | failed | unknown
+evidence::Evidence(coverage).revision
+evidence::Evidence(coverage).test (may be absent)
+evidence::Evidence(declared).steps[]: evidence::Step
+evidence::Evidence(interface).provided: evidence::InterfaceDocument
+evidence::Evidence(interface).used: evidence::InterfaceDocument
+evidence::Evidence(manifest).locked[] (may be absent)
+evidence::Evidence(manifest).package
+evidence::Evidence(manifest).path
+evidence::Evidence(manifest).provided (may be absent)
+evidence::Evidence(manifest).required (may be absent)
+evidence::Evidence(name)
+evidence::Evidence(other)
+evidence::Evidence.kind = adapter
+evidence::Evidence.kind = build
+evidence::Evidence.kind = coverage
+evidence::Evidence.kind = declared
+evidence::Evidence.kind = interface
+evidence::Evidence.kind = manifest
+evidence::Evidence.kind = name
+evidence::Evidence.kind = other
+evidence::InterfaceDocument.document
+evidence::InterfaceDocument.repository
+evidence::InterfaceDocument.version (may be absent)
+evidence::Step.address: address::Address (may be absent)
+evidence::Step.origin = declared | inferred | assumed
+evidence::Step.path
+evidence::Step.site: place::Site
+evidence::Step.what = same_file | import | same_module | glob | ambient | reexport | dependency | type | result | member | supertype | implementation | element | awaited | narrowed | argument | bound | other
+exploration::Exploration.fragments[]: exploration::Fragment (may be absent)
+exploration::Exploration.implementations[]: exploration::Implementation (may be absent)
+exploration::Exploration.links[]: link::Link
+exploration::Exploration.meaning = used | off | not_ready (may be absent)
+exploration::Exploration.meaning_left_out (may be absent)
+exploration::Exploration.nodes[]: address::Node
+exploration::Exploration.paths[]: exploration::PathBetween (may be absent)
+exploration::Exploration.roots[]: exploration::Root
+exploration::Exploration.tests[]: exploration::RelatedTest (may be absent)
+exploration::Fragment.address: address::Address
+exploration::Fragment.local: exploration::LocalDifference (may be absent)
+exploration::Fragment.origin = checkout | revision | archive | none
+exploration::Fragment.text (may be absent)
+exploration::Implementation.chosen_by (may be absent)
+exploration::Implementation.confidence = proven | observed | possible
+exploration::Implementation.contract
+exploration::Implementation.evidence[]: evidence::Evidence
+exploration::Implementation.implementation
+exploration::LocalDifference(changed).extent: place::Span
+exploration::LocalDifference(changed).site: place::Site
+exploration::LocalDifference(changed).text
+exploration::LocalDifference(definition_missing)
+exploration::LocalDifference(file_missing)
+exploration::LocalDifference(not_compared)
+exploration::LocalDifference.state = changed
+exploration::LocalDifference.state = definition_missing
+exploration::LocalDifference.state = file_missing
+exploration::LocalDifference.state = not_compared
+exploration::PathBetween.found = yes | no | ambiguous | incomplete
+exploration::PathBetween.from
+exploration::PathBetween.links[]: link::Link (may be absent)
+exploration::PathBetween.to
+exploration::RelatedTest.evidence[]: evidence::Evidence
+exploration::RelatedTest.name (may be absent)
+exploration::RelatedTest.observed
+exploration::RelatedTest.of
+exploration::RelatedTest.test (may be absent)
+exploration::Root.address: address::Address
+exploration::Root.found_by = address | name | words | meaning | other
+fault::Fault(coverage).files
+fault::Fault(coverage).language
+fault::Fault(covered).path
+fault::Fault(declaration).end: rows::FactsEnd
+fault::Fault(facts).facts
+fault::Fault(facts).path
+fault::Fault(inputs)
+fault::Fault(order).path
+fault::Fault(pack).kind = files | facts | packages | interfaces | witnesses | bindings | observations | gaps | texts
+fault::Fault(pack).place
+fault::Fault(packs).kind = files | facts | packages | interfaces | witnesses | bindings | observations | gaps | texts
+fault::Fault(reference).end: rows::FactsEnd
+fault::Fault(report).report
+fault::Fault(rules).path
+fault::Fault(text).content
+fault::Fault(text).path
+fault::Fault(witness).source: rows::BindingSource
+fault::Fault.fault = coverage
+fault::Fault.fault = covered
+fault::Fault.fault = declaration
+fault::Fault.fault = facts
+fault::Fault.fault = inputs
+fault::Fault.fault = order
+fault::Fault.fault = pack
+fault::Fault.fault = packs
+fault::Fault.fault = reference
+fault::Fault.fault = report
+fault::Fault.fault = rules
+fault::Fault.fault = text
+fault::Fault.fault = witness
+fault::Faults.count
+fault::Faults.first[]: fault::Fault
 files::AttachedAnswer.existing
 files::AttachedAnswer.file: files::FileView
 files::FileView.at
@@ -1665,6 +1938,11 @@ files::FileView.size
 files::FilesAnswer.digest
 files::FilesAnswer.files[]: files::FileView
 files::RemovedAnswer.removed
+gaps::Gap.detail (may be absent)
+gaps::Gap.path (may be absent)
+gaps::Gap.reason = unknown_language | grammar_error | file_too_large | too_many_facts | term_too_large | conditional | macro_call | dynamic_name | dynamic_registration | unknown_receiver | unresolved_name | member_not_here | not_stated | external_package | several_targets | type_cycle | conflicting_evidence | no_semantic_index | adapter_missing | adapter_failed | adapter_silent | version_unknown | base_moved | no_snapshot | text_unavailable | restricted | operations_unread | names_unread | other
+gaps::Gap.repository (may be absent)
+gaps::Gap.site: place::Site (may be absent)
 grants::AskAnswer.area
 grants::AskAnswer.decided = holder | untouched | in_review | idle | waited (may be null)
 grants::AskAnswer.grant_id (may be null)
@@ -1717,6 +1995,20 @@ here::KeptCandidate(unreadable).candidate
 here::KeptCandidate(unreadable).why
 here::KeptCandidate.kind = read
 here::KeptCandidate.kind = unreadable
+here::LackingVariables.changes: lists::FirstOf
+here::LackingVariables.checks: lists::FirstOf
+here::LackingVariables.publication: lists::FirstOf
+here::OfferedBase.ref
+here::OfferedBase.tag
+here::OfferedScenario.base: here::OfferedBase
+here::OfferedScenario.checks: lists::FirstOf
+here::OfferedScenario.lacks: here::LackingVariables
+here::OfferedScenario.lists_changes
+here::OfferedScenario.minutes
+here::OfferedScenario.name
+here::OfferedScenario.publication = none | terminal | browser
+here::OfferedScenario.recipient
+here::OfferedScenario.trials
 here::ProcessState(done)
 here::ProcessState(refused): here::Said
 here::ProcessState(runs)
@@ -1754,6 +2046,43 @@ hold::UntilCommit.environment
 hold::UntilCommit.repo
 hold::UntilItem.item
 hold::UntilItem.reaches
+impact::Before(compared).version: snapshot::Version
+impact::Before(default_branch)
+impact::Before(missing): impact::MissingBase
+impact::Before.state = compared
+impact::Before.state = default_branch
+impact::Before.state = missing
+impact::BranchImpact.actual: snapshot::Version
+impact::BranchImpact.before: impact::Before
+impact::BranchImpact.branch
+impact::BranchImpact.impact: envelope::Answer (may be absent)
+impact::BranchImpact.related: related::RelatedWork (may be absent)
+impact::Change.after: address::Address (may be absent)
+impact::Change.before: address::Address (may be absent)
+impact::Change.dependency: impact::DependencyChange (may be absent)
+impact::Change.detail (may be absent)
+impact::Change.grounds[] = same_body | same_signature | file_renamed | other (may be absent)
+impact::Change.kind = added | removed | signature | body | renamed | moved | dependency | configuration | evidence | other
+impact::Change.partners[]: address::Address (may be absent)
+impact::Change.path (may be absent)
+impact::Consumer.broken
+impact::Consumer.link: link::Link
+impact::Consumer.side = before | after
+impact::DependencyChange.after[] (may be absent)
+impact::DependencyChange.before[] (may be absent)
+impact::DependencyChange.ecosystem
+impact::DependencyChange.package
+impact::Impact.after: snapshot::Version
+impact::Impact.before: snapshot::Version
+impact::Impact.changes[]: impact::Change
+impact::Impact.consumers[]: impact::Consumer
+impact::Impact.fragments[]: exploration::Fragment (may be absent)
+impact::Impact.implementations[]: exploration::Implementation (may be absent)
+impact::Impact.nodes[]: address::Node
+impact::Impact.tests[]: exploration::RelatedTest (may be absent)
+impact::MissingBase.command (may be absent)
+impact::MissingBase.gap: gaps::Gap
+impact::MissingBase.revision (may be null)
 invitations::InvitationAnswer.invitation: invitations::InvitationView
 invitations::InvitationView.by
 invitations::InvitationView.ended_at (may be null)
@@ -2056,6 +2385,14 @@ left_out::LeftChange.title
 left_out::LeftOut.base: left_out::LeftBase (may be null)
 left_out::LeftOut.changes[]: left_out::LeftChange
 left_out::LeftOut.since
+link::Link.at: place::Site
+link::Link.confidence = proven | observed | possible
+link::Link.distance
+link::Link.evidence[]: evidence::Evidence
+link::Link.from
+link::Link.path
+link::Link.relation = defines | references | implements | calls | may_call | depends_on | tested_by | other
+link::Link.to
 lists::FirstOf.first[]
 lists::FirstOf.more
 machines::FeedbackGiven.about: report::Feedback
@@ -2082,6 +2419,11 @@ machines::WorktreeTaken.host
 machines::WorktreeTaken.member
 machines::WorktreeTaken.purpose
 machines::WorktreeTaken.worktree
+manifest::Manifest.built_at (may be absent)
+manifest::Manifest.inputs: snapshot::SnapshotInputs
+manifest::Manifest.packs.<name>: pack::PackSummary
+manifest::Manifest.texts
+manifest::Manifest.unread
 me::MeAnswer.member: views::MemberView
 me::MeAnswer.project: me::ProjectView
 me::MeAnswer.repos[]: me::RepoView
@@ -2124,6 +2466,8 @@ messages::DeliveredAnswer.delivery: views::DeliveryView
 messages::StatusAnswer.message: conversations::MessageView
 messages::StatusAnswer.recipients[]: conversations::RecipientStatusView
 messages::StatusAnswer.thread: conversations::ThreadView
+modules::FileModule.named[]
+modules::FileModule.tree[]
 news::FollowAnswer.following
 news::NewsAnswer.more
 news::NewsAnswer.news[]: news::NewsView
@@ -2165,6 +2509,9 @@ output::WantedOutput.place: output::OutputPlace
 outside::DoneOutside.asked_until (may be null)
 outside::DoneOutside.begun (may be null)
 outside::DoneOutside.taken (may be null)
+pack::PackSummary.digest
+pack::PackSummary.packs
+pack::PackSummary.rows
 people::InvitationMade.by
 people::InvitationMade.role = admin | member
 people::InvitationWithdrawn.by
@@ -2183,6 +2530,12 @@ people::ProjectEnding.by (may be null)
 people::ProjectKept.by (may be null)
 place::FieldRefused.field
 place::FieldRefused.why
+place::Place.column
+place::Place.line
+place::Site.place: place::Place
+place::Site.span: place::Span
+place::Span.end
+place::Span.start
 project::ClosedAnswer.closed: project::ClosedView (may be null)
 project::ClosedView.ends: project::EndsView
 project::ClosedView.moved.to (may be null)
@@ -2251,6 +2604,14 @@ proposals::ShownView.proposal: proposals::ProposalView
 proposals::ShownView.proposed: content::ProposedCandidate
 proposals::ShownView.refused (may be null)
 proposals::ShownView.thread_id (may be null)
+publishing::PublicationView.begun
+publishing::PublicationView.by (may be absent)
+publishing::PublicationView.faults: fault::Faults
+publishing::PublicationView.id
+publishing::PublicationView.revision
+publishing::PublicationView.state: state::PublicationState
+publishing::PublicationView.target: target::Target
+publishing::PublicationView.touched
 radar::ClaimsAnswer.claims[]: radar::LiveClaimView
 radar::FootprintAnswer.changed (may be absent)
 radar::FootprintAnswer.reason (may be absent)
@@ -2277,6 +2638,16 @@ ready::ReadyItemView.link (may be null)
 ready::ReadyItemView.stale_holder (may be null)
 ready::ReadyView.excluded[]: ready::ExcludedItemView
 ready::ReadyView.ready[]: ready::ReadyItemView
+related::RelatedItem.branch
+related::RelatedItem.item
+related::RelatedItem.more_shared
+related::RelatedItem.repository (may be absent)
+related::RelatedItem.shared[]: related::Shared
+related::RelatedWork.items[]: related::RelatedItem
+related::RelatedWork.left_out
+related::RelatedWork.not_compared
+related::Shared.ground = declaration | consumer | contract | other
+related::Shared.path
 report::DayCounts.counts.<name>
 report::DayCounts.durations[]: report::HookDurations
 report::Feedback(conflict).area (may be null)
@@ -2380,6 +2751,22 @@ reviews::ReviewStarted.item
 reviews::ReviewStarted.member
 reviews::ReviewStarted.prs[]
 routes::HealthAnswer.ok
+rows::BindingSource.adapter has the keys of adapter::AdapterProgram
+rows::BindingSource.adapter.local (may be absent)
+rows::BindingSource.build.artifact
+rows::BindingSource.build.build
+rows::BindingSource.build.indexer
+rows::BindingSource.build.version
+rows::Coverage.languages.<name>: rows::LanguageCoverage
+rows::Coverage.unread
+rows::FactsEnd.facts
+rows::FactsEnd.local
+rows::FactsEnd.path
+rows::LanguageCoverage.declared
+rows::LanguageCoverage.semantic
+rows::LanguageCoverage.syntax
+rows::Page.more
+rows::Page.rows[]
 run_asks::Asked.ask
 run_asks::Read.answer: ask::MachineAnswer (may be null)
 run_changes::ChangesAnswer.changes (may be null)
@@ -2461,6 +2848,12 @@ runs::Capabilities.sessions
 runs::TakenAnswer.seq
 runs::TakenAnswer.taken
 runs::TakenAnswer.wanted[] (may be absent)
+said::Said.about: address::Address (may be absent)
+said::Said.operation = implementations | consumers | overview | other
+said::Said.places[]: types::Location (may be absent)
+said::Said.program
+said::Said.text (may be absent)
+said::Said.version
 search::SearchAnswerView.items[]: items::SimilarItemView
 search::SearchAnswerView.meaning
 search::SearchAnswerView.shrunk
@@ -2612,6 +3005,34 @@ slots::WaiterView.member
 slots::WaiterView.purpose
 slots::WaiterView.since
 slots::WaiterView.slot
+snapshot::Layer(other)
+snapshot::Layer(published).generation
+snapshot::Layer(revision)
+snapshot::Layer(staged)
+snapshot::Layer(working)
+snapshot::Layer.kind = other
+snapshot::Layer.kind = published
+snapshot::Layer.kind = revision
+snapshot::Layer.kind = staged
+snapshot::Layer.kind = working
+snapshot::SnapshotInputs.adapters.<name>
+snapshot::SnapshotInputs.artifacts.<name>
+snapshot::SnapshotInputs.build (may be absent)
+snapshot::SnapshotInputs.evidence
+snapshot::SnapshotInputs.facts
+snapshot::SnapshotInputs.files
+snapshot::SnapshotInputs.grammars.<name>
+snapshot::SnapshotInputs.interfaces
+snapshot::SnapshotInputs.packages
+snapshot::SnapshotInputs.repository
+snapshot::SnapshotInputs.resolver
+snapshot::SnapshotInputs.revision
+snapshot::SnapshotInputs.selection
+snapshot::Version.built_at (may be absent)
+snapshot::Version.layer: snapshot::Layer
+snapshot::Version.repository
+snapshot::Version.revision
+snapshot::Version.snapshot
 start_point::Agreed.fork_code
 start_point::Agreed.their_branch
 start_point::FromPull.agreed: start_point::Agreed
@@ -2649,6 +3070,18 @@ state::Liveness(until_run).workflow
 state::Liveness.mode = run
 state::Liveness.mode = session
 state::Liveness.mode = until_run
+state::PublicationState(abandoned)
+state::PublicationState(checking)
+state::PublicationState(other)
+state::PublicationState(published).generation
+state::PublicationState(receiving)
+state::PublicationState(refused).reason = incomplete | damaged | coverage | moved | other
+state::PublicationState.state = abandoned
+state::PublicationState.state = checking
+state::PublicationState.state = other
+state::PublicationState.state = published
+state::PublicationState.state = receiving
+state::PublicationState.state = refused
 state::RunExit.code
 state::RunExit.conclusion
 state::RunExit.signal
@@ -2679,6 +3112,11 @@ status::WideAreaView.item (may be null)
 status::WideAreaView.state
 status::WideClaimView has the keys of claims::HeldItemView
 status::WideClaimView.areas[]: status::WideAreaView
+target::Pointer.generation
+target::Pointer.moved
+target::Pointer.revision
+target::Target.base_of
+target::Target.branch
 texts::TextView.name
 texts::TextView.words
 texts::TextsAnswer.texts[]: texts::TextView
@@ -2794,6 +3232,15 @@ tree::RunTrees.opened: tree::OpenedTree
 tree::RunTrees.own (may be null)
 tree_files::TreeFiles.names[]
 tree_files::TreeFiles.whole
+types::Location.path
+types::Location.site: place::Site
+types::TypeAnswer.at: types::Location
+types::TypeAnswer.steps[]: evidence::Step
+types::TypeAnswer.variants[]: types::Variant
+types::Variant.address: address::Address (may be absent)
+types::Variant.confidence = proven | observed | possible
+types::Variant.name
+types::Variant.steps[]: evidence::Step (may be absent)
 verdicts::HolderView.holder
 verdicts::HolderView.item
 verdicts::HolderView.item_ref (may be null)
@@ -2956,6 +3403,8 @@ channel_unreachable
 claim_stale
 claimed_item_cannot_be_dropped
 client_too_old
+code_graph_busy
+code_graph_unavailable
 code_too_soon
 comment_key_taken
 confirm_exhausted
@@ -2985,6 +3434,7 @@ internal
 invalid_answer
 invalid_area
 invalid_batch
+invalid_continuation
 invalid_environment
 invalid_evidence
 invalid_file_kind
@@ -2995,9 +3445,12 @@ invalid_link_kind
 invalid_milestone
 invalid_name
 invalid_note
+invalid_pack
+invalid_publication
 invalid_qa_result
 invalid_qa_summary
 invalid_query
+invalid_question
 invalid_rank
 invalid_reaction
 invalid_reason
@@ -3029,6 +3482,8 @@ no_arbiters
 no_claim
 no_confirmed_address
 no_recipients
+no_snapshot
+no_such_place
 nobody_listens
 not_a_picture
 not_a_publisher
@@ -3053,6 +3508,8 @@ own_claim
 own_hold
 own_parent
 own_proposal
+pack_taken
+pack_too_large
 parent_cycle
 picture_gone
 picture_mismatch
@@ -3073,10 +3530,13 @@ proposal_too_large
 publication_began
 publication_led_elsewhere
 publication_runs
+publication_state
 publication_still_asked
 publication_taken
+publication_too_large
 publication_went_on
 qa_not_accepted
+question_stopped
 ranks_out_of_order
 recipient_moved
 recipient_written_otherwise
@@ -3115,6 +3575,7 @@ run_words_heard
 run_words_not_understood
 run_words_wait
 run_worktree_required
+scope_changed
 self_dependency
 self_grant
 self_removal
@@ -3128,8 +3589,10 @@ stale
 starts_unsupported
 store_busy
 taken_over
+target_moved
 text_name_taken
 texts_full
+texts_off
 ticket_gone
 timeout
 token_login_mismatch
@@ -3141,6 +3604,7 @@ too_many_attempts
 too_many_downloads
 too_many_files
 too_many_pictures
+too_many_publications
 too_many_sessions
 too_many_streams
 too_many_uploads
@@ -3164,6 +3628,7 @@ unknown_slot
 unknown_work_type
 unlisted_repository
 unsupported_media_type
+view_expired
 wide_and_held
 wide_overlap
 withdrawal_needs_words
@@ -3210,6 +3675,17 @@ yw_escalate item
 yw_escalate reason (required)
 yw_escalate slot
 yw_escalate thread
+yw_explore
+yw_explore across
+yw_explore branch
+yw_explore continue
+yw_explore depth
+yw_explore limit
+yw_explore query (required)
+yw_explore repo
+yw_explore revision
+yw_explore staged
+yw_explore verify
 yw_feedback
 yw_feedback kind (required)
 yw_feedback path
@@ -3231,6 +3707,17 @@ yw_hold reaches
 yw_hold text (required)
 yw_hold until_commit
 yw_hold until_item
+yw_impact
+yw_impact across
+yw_impact base
+yw_impact branch
+yw_impact continue
+yw_impact depth
+yw_impact limit
+yw_impact repo
+yw_impact revision
+yw_impact staged
+yw_impact verify
 yw_inbox
 yw_inbox unacked
 yw_inbox unread

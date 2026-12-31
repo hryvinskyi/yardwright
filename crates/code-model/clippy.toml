@@ -1,0 +1,13 @@
+# Clippy reads this file in place of the one at the top of the repository, so what that one says of
+# tests is said here again.
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+allow-panic-in-tests = true
+
+# The time comes in as an argument, or through a port.
+disallowed-methods = [
+    "std::time::Instant::now",
+    "std::time::SystemTime::now",
+    "time::OffsetDateTime::now_utc",
+    "time::UtcDateTime::now",
+]

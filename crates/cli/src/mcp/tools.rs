@@ -25,11 +25,13 @@ use crate::failure::Failure;
 use crate::guard::ledger::SessionLedgers;
 use crate::hosts::{CallNames, FollowedSession, HostSession};
 use crate::mcp::answer;
+use crate::mcp::code::{self, Code};
 use crate::mcp::inputs::{
-    AckInput, AskGrantInput, CheckInput, ClaimInput, EscalateInput, FeedbackInput, GrantInput,
-    InboxInput, ItemsInput, KeyInput, NarrowInput, NewInput, NotifyInput, ReadInput, ReviewInput,
-    RevokeGrantInput, SearchInput, SendInput, SlotInput, SlotTakeInput, TakeoverInput, ThreadInput,
-    TrackerInput, TrackerTokenInput, WorktreeReleaseInput, WorktreeTakeInput,
+    AckInput, AskGrantInput, CheckInput, ClaimInput, EscalateInput, ExploreInput, FeedbackInput,
+    GrantInput, ImpactInput, InboxInput, ItemsInput, KeyInput, NarrowInput, NewInput, NotifyInput,
+    ReadInput, ReviewInput, RevokeGrantInput, SearchInput, SendInput, SlotInput, SlotTakeInput,
+    TakeoverInput, ThreadInput, TrackerInput, TrackerTokenInput, WorktreeReleaseInput,
+    WorktreeTakeInput,
 };
 use crate::mcp::inputs::{
     DoneInput, DropInput, EditInput, HistoryInput, HoldInput, LiftInput, LinkInput, MoveInput,
@@ -46,6 +48,7 @@ const INSTRUCTIONS: &str = "yw coordinates who works on what, so that people and
 pub struct Tools {
     ctx: Arc<Context>,
     link: Arc<Mutex<Option<Arc<Link>>>>,
+    code: Code,
     tool_router: ToolRouter<Self>,
     push: Option<Arc<dyn McpExtension>>,
     pusher: Option<Pusher>,
@@ -58,8 +61,10 @@ impl Tools {
     /// A tool server that signs in as `ctx` says, acts as the host session `paired` when the host
     /// names one, and pushes to a session waiting for its person as `pusher` says, when it does.
     pub fn new(ctx: Context, pusher: Option<Pusher>, paired: Option<FollowedSession>) -> Self {
+        let ctx = Arc::new(ctx);
         Self {
-            ctx: Arc::new(ctx),
+            code: Code::new(Arc::clone(&ctx)),
+            ctx,
             link: Arc::new(Mutex::new(None)),
             tool_router: Self::tool_router(),
             push: pusher.as_ref().map(Pusher::extension),
@@ -107,6 +112,16 @@ impl Tools {
         if let Err(failure) = self.link().await {
             tracing::debug!(code = %failure.code, "the connection could not be opened at start");
         }
+    }
+
+    /// The name of the session that a call works in, as its label has it after the machine.
+    fn session_name(&self) -> String {
+        self.registration().name
+    }
+
+    /// Lets go of what the questions to code opened.
+    pub fn close(&self) {
+        self.code.close(Some(&self.session_name()));
     }
 
     /// The connection and session, opened now if they are not yet, and opened again under the
@@ -574,6 +589,30 @@ impl Tools {
         self.perform(|link| async move { link.worktrees().await })
             .await
     }
+
+    #[tool(description = code::EXPLORE, annotations(read_only_hint = true))]
+    async fn yw_explore(
+        &self,
+        Parameters(input): Parameters<ExploreInput>,
+        context: RequestContext<RoleServer>,
+    ) -> CallToolResult {
+        let given_up = code::given_up(&context);
+        self.code
+            .explore(input, Some(self.session_name()), given_up, self.link())
+            .await
+    }
+
+    #[tool(description = code::IMPACT, annotations(read_only_hint = true))]
+    async fn yw_impact(
+        &self,
+        Parameters(input): Parameters<ImpactInput>,
+        context: RequestContext<RoleServer>,
+    ) -> CallToolResult {
+        let given_up = code::given_up(&context);
+        self.code
+            .impact(input, Some(self.session_name()), given_up, self.link())
+            .await
+    }
 }
 
 #[tool_handler(router = self.tool_router)]
@@ -862,10 +901,12 @@ mod tests {
                 "yw_drop",
                 "yw_edit",
                 "yw_escalate",
+                "yw_explore",
                 "yw_feedback",
                 "yw_grant",
                 "yw_history",
                 "yw_hold",
+                "yw_impact",
                 "yw_inbox",
                 "yw_item",
                 "yw_items",
@@ -1034,7 +1075,9 @@ mod tests {
             read_only,
             BTreeSet::from([
                 "yw_check",
+                "yw_explore",
                 "yw_history",
+                "yw_impact",
                 "yw_inbox",
                 "yw_item",
                 "yw_items",
