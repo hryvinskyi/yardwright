@@ -50,6 +50,7 @@ fn a_mark_in_code_or_in_prose_is_an_example() {
         "- <!-- made:start facts -->",
         "<!-- made:started facts -->",
         "<!-- made:start\nfacts -->",
+        "<script>\n<!-- made:end -->\n</script>",
     ] {
         let note = read(text);
         assert_eq!((note.regions, note.faults), (vec![], vec![]), "{text}");
@@ -63,6 +64,12 @@ fn only_what_stands_between_sound_marks_is_replaced() {
         replaced(TEXT, &[new]),
         TEXT.replace("- old", "- new\n- newer")
     );
+    let html = "<table>\n<!-- a remark -->\n</table>\n";
+    let table = regenerated(TEXT, &MARKS, "facts", html).unwrap();
+    let text = replaced(TEXT, &[table]);
+    assert_eq!(text, TEXT.replace("- old\n", html));
+    let again = regenerated(&text, &MARKS, "facts", "- old").unwrap();
+    assert_eq!(replaced(&text, &[again]), TEXT);
     let empty = regenerated(TEXT, &MARKS, "facts", "").unwrap();
     assert_eq!(replaced(TEXT, &[empty]), TEXT.replace("- old\n", ""));
     let missing = regenerated(TEXT, &MARKS, "other", "");
@@ -94,6 +101,7 @@ fn only_what_stands_between_sound_marks_is_replaced() {
 fn a_new_text_that_would_not_stay_between_the_marks_is_refused() {
     for new in [
         "<!-- made:end -->",
+        "<div>\n<!-- made:end -->\n</div>",
         "<!-- made:start more -->\n<!-- made:end -->",
         "```\nnever closed",
         "<!-- never closed",

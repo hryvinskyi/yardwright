@@ -4,7 +4,8 @@ mod body;
 mod front;
 mod pieces;
 
-use crate::change::Replacement;
+use crate::change::{Replacement, replaced};
+use crate::front::front_of;
 use crate::note::Note;
 use crate::place::Span;
 use crate::region::Marks;
@@ -38,8 +39,20 @@ pub fn merged(marks: &Marks<'_>, base: &str, current: &str, other: &str) -> Merg
     };
     let (base, current, other) = (read(base), read(current), read(other));
     let mut merged = Merged::default();
-    front::merge(&base, &current, &other, &mut merged);
+    let has_front = front::merge(&base, &current, &other, &mut merged);
     body::merge(&base, &current, &other, &mut merged);
+    // A rule that comes to stand first would begin metadata, and a later one would end them.
+    if !has_front
+        && front_of(&replaced(current.text, &merged.changes))
+            .0
+            .is_some()
+    {
+        let empty = Replacement {
+            at: Span::empty(current.head()),
+            text: current.line_end().to_owned(),
+        };
+        merged.changes.insert(0, empty);
+    }
     merged
 }
 
@@ -50,17 +63,19 @@ struct Text<'t> {
 }
 
 impl<'t> Text<'t> {
-    /// Where the text begins that is no metadata.
-    fn body(&self) -> usize {
-        let head = if self.text.starts_with('\u{feff}') {
+    /// Where the text begins.
+    fn head(&self) -> usize {
+        if self.text.starts_with('\u{feff}') {
             '\u{feff}'.len_utf8()
         } else {
             0
-        };
-        self.note
-            .front
-            .as_ref()
-            .map_or(head, |front| front.span.end)
+        }
+    }
+
+    /// Where the text begins that is no metadata.
+    fn body(&self) -> usize {
+        let front = self.note.front.as_ref();
+        front.map_or(self.head(), |front| front.span.end)
     }
 
     /// How its lines end.

@@ -17,7 +17,7 @@ fn metadata_say_words_and_lists_of_words_and_keep_the_text_of_the_rest() {
         ("tags: 'a: b'\n", Value::Word("a: b".to_owned())),
         ("tags:\n", Value::Word(String::new())),
     ] {
-        let text = format!("---\ndate: 2026-01-02\n{yaml}status: done\n---\n# Title\n");
+        let text = format!("---\nназва: кава\n{yaml}status: done\n---\n# Title\n");
         let front = read(&text).front.unwrap();
         assert_eq!(front.value("tags"), Some(&value), "{yaml}");
         assert_eq!(front.entries[1].span.of(&text), yaml);
@@ -51,6 +51,12 @@ fn metadata_that_cannot_be_read_are_a_fault_and_the_rest_is_read() {
         ("---\ndate: 2026-01-02\n# Title\n", "---\n", true),
         ("---\ndate: [1\n---\n# Title\n", "date: [1\n", false),
         ("---\n- a\n---\n# Title\n", "- a\n", false),
+        ("---\n- a: 1\n---\n# Title\n", "- a: 1\n", false),
+        (
+            "---\na: 1\n...\n\nText.\n\n---\n# Title\n",
+            "a: 1\n...\n\nText.\n\n",
+            false,
+        ),
         (&long, &long[4..long.len() - 12], false),
     ] {
         let note = read(text);
@@ -73,7 +79,11 @@ fn only_the_first_line_begins_metadata() {
         (None, 2, 1)
     );
 
-    for empty in ["---\n---\nText\n", "\u{feff}---\r\n---\r\nText\r\n"] {
+    for empty in [
+        "---\n---\nText\n",
+        "---\n# a remark\n---\nText\n",
+        "\u{feff}---\r\n---\r\nText\r\n",
+    ] {
         let note = read(empty);
         assert_eq!(note.front.unwrap().entries, []);
         assert_eq!((note.faults, note.paragraphs.len()), (vec![], 1));

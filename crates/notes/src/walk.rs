@@ -1,11 +1,12 @@
 //! One pass over the Markdown of a document: its outermost blocks, its links, and what of its text does not
 //! count when a paragraph is known again.
 
+use std::collections::HashMap;
 use std::ops::Range;
 
 use pulldown_cmark::{CodeBlockKind, Event, OffsetIter, Options, Parser, Tag, TagEnd};
 
-use crate::link::{Link, OpenLink};
+use crate::link::{Link, OpenLink, WrittenTarget};
 use crate::mention::{Mention, code_said, mentions_of};
 use crate::place::Span;
 
@@ -106,6 +107,10 @@ struct Walk<'t> {
     /// The links that are open, one inside another.
     links: Vec<OpenLink>,
     wiki: usize,
+    /// What the definitions lead to, by where they stand.
+    definitions: HashMap<usize, Option<WrittenTarget>>,
+    /// Where the words end before each end of something that has a label.
+    ends: HashMap<usize, usize>,
 }
 
 impl<'t> Walk<'t> {
@@ -127,6 +132,8 @@ impl<'t> Walk<'t> {
             struck: 0,
             links: Vec::new(),
             wiki: 0,
+            definitions: HashMap::new(),
+            ends: HashMap::new(),
         }
     }
 
@@ -308,7 +315,11 @@ impl<'t> Walk<'t> {
                     self.wiki -= usize::from(open.is_wiki());
                     let link = open.closed(self.text, self.struck > 0, |label| {
                         let definition = events.reference_definitions().get(label)?;
-                        Some(self.placed(&definition.span))
+                        let place = self.placed(&definition.span);
+                        let known = self.definitions.entry(place.start);
+                        known
+                            .or_insert_with(|| WrittenTarget::defined(self.text, place))
+                            .clone()
                     });
                     self.found.links.extend(link);
                 }
@@ -458,11 +469,13 @@ impl<'t> Walk<'t> {
     }
 
     fn label(&mut self, span: Span, names: Span) {
+        let end = self.ends.entry(names.end);
+        let end = *end.or_insert_with(|| trimmed(self.text, Span::new(0, names.end)).end);
         self.found.dress.push((span, Dress::Other));
         self.found.labels.push(Label {
             name: span.of(self.text).trim_start_matches('^').to_owned(),
             span,
-            names: trimmed(self.text, names),
+            names: Span::new(names.start, end.max(names.start)),
         });
     }
 

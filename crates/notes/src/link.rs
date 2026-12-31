@@ -2,11 +2,11 @@
 
 use std::borrow::Cow;
 
-use pulldown_cmark::LinkType;
+use pulldown_cmark::{Event, LinkType, Parser};
 use thiserror::Error;
 
-use crate::change::Replacement;
-use crate::front::{Front, Quote};
+use crate::change::{Replacement, replaced};
+use crate::front::{Front, Quote, front_of};
 use crate::place::Span;
 
 /// A link to another document, to a file, or to a place in this document. What leads out of them, by an
@@ -68,18 +68,21 @@ impl Link {
             Written::In(Quote::Single) => Ok(to.replace('\'', "''")),
             Written::In(Quote::Double) => Ok(to.replace('\\', "\\\\").replace('"', "\\\"")),
             Written::Percent => Ok(percent_encoded(to, |sign| {
-                sign.is_whitespace() || matches!(sign, '(' | ')' | '<' | '>' | '\\' | '"')
+                sign.is_whitespace() || matches!(sign, '(' | ')' | '"')
             })),
-            Written::Angled => Ok(percent_encoded(to, |sign| matches!(sign, '<' | '>' | '\\'))),
+            Written::Angled => Ok(percent_encoded(to, |_| false)),
         }
     }
 }
 
-/// What makes the links of a document lead where `to` says; those of which it says nothing stay.
+/// What makes the `links` of `text`, whose metadata are `front`, lead where `to` says; those of which it says
+/// nothing stay.
 ///
 /// # Errors
 /// A new target that a link cannot name in the signs it is written with.
 pub(crate) fn retargeted(
+    text: &str,
+    front: Option<&Front>,
     links: &[Link],
     mut to: impl FnMut(&Link) -> Option<String>,
 ) -> Result<Vec<Replacement>, Unlinkable> {
@@ -94,7 +97,39 @@ pub(crate) fn retargeted(
     }
     changes.sort_by_key(|change| change.at);
     changes.dedup_by_key(|change| change.at);
-    Ok(changes)
+    match front.and_then(|front| broken_by(text, front, &changes)) {
+        Some(name) => Err(Unlinkable(name)),
+        None => Ok(changes),
+    }
+}
+
+/// The first new name with which the metadata would say something else: without quotes YAML takes some signs
+/// for its own.
+fn broken_by(text: &str, front: &Front, changes: &[Replacement]) -> Option<String> {
+    let head = text.get(..front.span.end)?;
+    let count = changes.partition_point(|change| change.at.end <= front.span.end);
+    let is_sound = |count: usize| {
+        let new = replaced(head, changes.get(..count).unwrap_or_default());
+        let (read, _, fault) = front_of(&new);
+        let keys = |front: &Front| -> Vec<String> {
+            let entries = front.entries.iter();
+            entries.map(|entry| entry.key.clone()).collect()
+        };
+        fault.is_none() && read.is_some_and(|read| keys(&read) == keys(front))
+    };
+    if count == 0 || front.entries.is_empty() || is_sound(count) {
+        return None;
+    }
+    let (mut sound, mut broken) = (0, count);
+    while broken - sound > 1 {
+        let middle = sound.midpoint(broken);
+        if is_sound(middle) {
+            sound = middle;
+        } else {
+            broken = middle;
+        }
+    }
+    changes.get(sound).map(|change| change.text.clone())
 }
 
 /// A link whose end is not read yet.
@@ -137,14 +172,14 @@ impl OpenLink {
         self.holds = self.holds.max(end);
     }
 
-    /// The link once its end is read; `definition` says where the definition of a label stands.
+    /// The link once its end is read; `definition` says what the definition of a label leads to.
     pub(crate) fn closed(
         self,
         text: &str,
         is_struck: bool,
-        definition: impl Fn(&str) -> Option<Span>,
+        definition: impl FnOnce(&str) -> Option<WrittenTarget>,
     ) -> Option<Link> {
-        let target = match self.kind {
+        let written = match self.kind {
             LinkType::WikiLink { .. } => {
                 return wiki(text, self.span, self.is_embed, is_struck);
             }
@@ -155,21 +190,18 @@ impl OpenLink {
             LinkType::Inline => {
                 let behind = Span::new(self.holds, self.span.end);
                 let start = behind.start + behind.of(text).find("](")? + 2;
-                written_target(text, Span::new(start, self.span.end))
+                WrittenTarget::at(text, Span::new(start, self.span.end))
             }
             LinkType::Reference | LinkType::Collapsed | LinkType::Shortcut => {
-                let place = definition(&self.label)?;
-                let start = place.start + place.of(text).find("]:")? + 2;
-                written_target(text, Span::new(start, place.end))
+                definition(&self.label)?
             }
         };
-        if leads_out(&self.target) {
+        if leads_out(&self.target) || written.said != self.target {
             return None;
         }
         let shown = Span::new(self.span.start + 1 + usize::from(self.is_embed), self.holds);
-        let (whole, written) = target;
-        let name = whole.of(text).split('#').next().unwrap_or_default();
         let (path, place) = self.target.split_once('#').unwrap_or((&self.target, ""));
+        let (path, _query) = path.split_once('?').unwrap_or((path, ""));
         let (headings, label) = place_of(&percent_decoded(place));
         Some(Link {
             kind: LinkKind::Markdown,
@@ -180,10 +212,108 @@ impl OpenLink {
             headings,
             label,
             shown: (!shown.is_empty()).then_some(shown),
-            target_span: Span::new(whole.start, whole.start + name.len()),
-            written,
+            target_span: written.name,
+            written: written.by,
         })
     }
+}
+
+/// The target of a Markdown link as it is written.
+#[derive(Debug, Clone)]
+pub(crate) struct WrittenTarget {
+    /// Without the query and the place that follow it.
+    name: Span,
+    by: Written,
+    /// What all of it says.
+    said: String,
+}
+
+impl WrittenTarget {
+    /// The target at the head of `within`.
+    fn at(text: &str, within: Span) -> Self {
+        let words = within.of(text);
+        let mut rest = words.trim_start();
+        // On its next line a quote begins with its signs again.
+        if words
+            .get(..words.len() - rest.len())
+            .is_some_and(|space| space.contains('\n'))
+        {
+            rest = rest.trim_start_matches(|sign: char| sign == '>' || sign.is_whitespace());
+        }
+        let (rest, by) = match rest.strip_prefix('<') {
+            Some(angled) => (angled, Written::Angled),
+            None => (rest, Written::Percent),
+        };
+        let end = unescaped(rest, |sign, open| match by {
+            Written::Angled => sign == '>',
+            Written::Plain | Written::In(_) | Written::Percent => {
+                sign.is_whitespace() || (sign == ')' && open == 0)
+            }
+        });
+        let (said, name) = said_by(rest.get(..end).unwrap_or_default());
+        let start = within.end - rest.len();
+        Self {
+            name: Span::new(start, start + name),
+            by,
+            said,
+        }
+    }
+
+    /// The target of the definition that stands at `place`.
+    pub(crate) fn defined(text: &str, place: Span) -> Option<Self> {
+        let words = place.of(text);
+        let label = words.find('[')? + 1;
+        let end = label + unescaped(words.get(label..)?, |sign, _| sign == ']');
+        let behind = words.get(end..)?.strip_prefix("]:")?;
+        Some(Self::at(
+            text,
+            Span::new(place.end - behind.len(), place.end),
+        ))
+    }
+}
+
+/// What a target says in Markdown, and how much of it stands before its query or its place.
+fn said_by(target: &str) -> (String, usize) {
+    let mut said = String::with_capacity(target.len());
+    let mut name = None;
+    let mut rest = target;
+    while let Some(sign) = rest.chars().next() {
+        let escaped = rest
+            .strip_prefix('\\')
+            .and_then(|behind| behind.chars().next())
+            .filter(char::is_ascii_punctuation);
+        let (sign, length) = match (sign, escaped) {
+            (_, Some(escaped)) => (String::from(escaped), 2),
+            ('&', None) => named_sign(rest).unwrap_or((String::from('&'), 1)),
+            (sign, None) => (String::from(sign), sign.len_utf8()),
+        };
+        if name.is_none() && sign.contains(['#', '?']) {
+            name = Some(target.len() - rest.len());
+        }
+        said.push_str(&sign);
+        rest = rest.get(length..).unwrap_or_default();
+    }
+    (said, name.unwrap_or(target.len()))
+}
+
+/// The sign that `words` begin with by its name, as `&amp;` or `&#38;`, and how long the name is.
+fn named_sign(words: &str) -> Option<(String, usize)> {
+    const LONGEST: usize = 40;
+    let end = words.bytes().take(LONGEST).position(|sign| sign == b';')?;
+    let name = words.get(..=end)?;
+    let is_name = name
+        .bytes()
+        .all(|sign| sign.is_ascii_alphanumeric() || b"&#;".contains(&sign));
+    if !is_name {
+        return None;
+    }
+    let mut said = String::new();
+    for event in Parser::new(name) {
+        if let Event::Text(words) = event {
+            said.push_str(&words);
+        }
+    }
+    (!said.is_empty() && said != name).then_some((said, name.len()))
 }
 
 /// The links `[[…]]` in the metadata.
@@ -223,11 +353,7 @@ fn property(front: &Front, text: &str, span: Span) -> Option<Link> {
         .filter(|quoted| quoted.span.holds(span));
     let link = wiki(text, span, false, false)?;
     let by = quoted.map(|quoted| quoted.by);
-    let unquoted = |words: String| match by {
-        None => words,
-        Some(Quote::Single) => words.replace("''", "'"),
-        Some(Quote::Double) => words.replace("\\\"", "\"").replace("\\\\", "\\"),
-    };
+    let unquoted = |words: String| by.and_then(|by| by.unquoted(&words)).unwrap_or(words);
     Some(Link {
         kind: LinkKind::Property,
         written: by.map_or(Written::Plain, Written::In),
@@ -287,21 +413,6 @@ fn place_of(place: &str) -> (Vec<String>, Option<String>) {
     (headings, label)
 }
 
-/// Where the target stands at the head of `within`, and the signs it is written with.
-fn written_target(text: &str, within: Span) -> (Span, Written) {
-    let words = within.of(text);
-    let start = within.start + words.len() - words.trim_start().len();
-    let words = words.trim_start();
-    if let Some(angled) = words.strip_prefix('<') {
-        let end = unescaped(angled, |sign, _| sign == '>');
-        return (Span::new(start + 1, start + 1 + end), Written::Angled);
-    }
-    let end = unescaped(words, |sign, open| {
-        sign.is_whitespace() || (sign == ')' && open == 0)
-    });
-    (Span::new(start, start + end), Written::Percent)
-}
-
 /// Where the first sign stands that ends something, told how many parentheses are open before it.
 fn unescaped(words: &str, ends: impl Fn(char, usize) -> bool) -> usize {
     let mut open = 0_usize;
@@ -335,10 +446,15 @@ fn leads_out(target: &str) -> bool {
     scheme || target.starts_with("//")
 }
 
+/// `path` without the signs that a link, Markdown around it or a table takes for its own, and those that
+/// `is_encoded` names.
 fn percent_encoded(path: &str, is_encoded: impl Fn(char) -> bool) -> String {
     let mut encoded = String::with_capacity(path.len());
-    for sign in path.chars() {
-        if matches!(sign, '%' | '#' | '?') || sign.is_control() || is_encoded(sign) {
+    for (at, sign) in path.char_indices() {
+        let is_own = "%#?:&<>\\`|".contains(sign) || sign.is_control();
+        // Two of them at the head name a host.
+        let is_of_host = at == 0 && path.starts_with("//");
+        if is_own || is_of_host || is_encoded(sign) {
             for byte in sign.encode_utf8(&mut [0; 4]).bytes() {
                 encoded.push_str(&format!("%{byte:02X}"));
             }

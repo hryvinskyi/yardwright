@@ -1,11 +1,14 @@
 //! Generated regions: what a program writes between two marks, each a comment on a line of its own.
 
+use std::collections::HashSet;
+
 use thiserror::Error;
 
 use crate::change::{Replacement, replaced};
 use crate::fault::{Fault, FaultKind};
 use crate::note::Note;
 use crate::place::Span;
+use crate::walk::trimmed;
 
 /// The words of the comments that begin and end a generated region.
 #[derive(Debug, Clone, Copy)]
@@ -42,6 +45,7 @@ pub enum RegionRefused {
 #[derive(Default)]
 pub(crate) struct Regions {
     all: Vec<Region>,
+    kinds: HashSet<String>,
     faults: Vec<Fault>,
     open: Option<Region>,
     /// Whether another one began in the open region.
@@ -96,7 +100,7 @@ impl Regions {
             inside: Span::new(open.inside.start, end.start),
             ..open
         };
-        if self.all.iter().any(|one| one.kind == region.kind) {
+        if !self.kinds.insert(region.kind.clone()) {
             self.fault(FaultKind::RegionTwice(region.kind.clone()), region.span);
         }
         self.all.push(region);
@@ -112,6 +116,39 @@ impl Regions {
         }
         (self.all, self.faults)
     }
+}
+
+/// The pieces of the block of HTML at `html`: each mark on its line, and what stands between them. Such a
+/// block goes on up to an empty line, whatever its lines are; but what is a comment or a script to its end is
+/// one piece.
+pub(crate) fn by_marks(text: &str, html: Span, marks: &Marks<'_>) -> Vec<Span> {
+    let words = html.of(text);
+    let begin = words.trim_start().to_ascii_lowercase();
+    let is_closed = ["<script", "<pre", "<style", "<textarea"]
+        .iter()
+        .any(|tag| {
+            let behind = begin.strip_prefix(tag);
+            behind.is_some_and(|behind| {
+                !behind.starts_with(|sign: char| sign.is_alphanumeric() || sign == '-')
+            })
+        });
+    if is_closed || begin.starts_with("<!") || begin.starts_with("<?") {
+        return vec![html];
+    }
+    let mut pieces = Vec::new();
+    let mut rest = Span::empty(html.start);
+    for line in words.split_inclusive('\n') {
+        let said = line.trim_end();
+        let at = Span::new(rest.end, rest.end + said.len());
+        rest.end += line.len();
+        if mark_of(said, marks).is_some() {
+            pieces.extend([trimmed(text, Span::new(rest.start, at.start)), at]);
+            rest.start = rest.end;
+        }
+    }
+    pieces.push(trimmed(text, rest));
+    pieces.retain(|piece| !piece.is_empty());
+    pieces
 }
 
 fn mark_of<'t>(block: &'t str, marks: &Marks<'_>) -> Option<Mark<'t>> {

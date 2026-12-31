@@ -70,6 +70,14 @@ fn changes_of_different_pieces_go_together() {
             ),
             ("- two", "- 2"),
         ),
+        (
+            ("date: 2026-01-02\n", "date: 2026-01-02\n\n"),
+            ("open", "done"),
+        ),
+        (
+            ("date: 2026-01-02\n", "date: 2026-01-02\n\n"),
+            ("2026-01-02", "2026-01-03"),
+        ),
     ] {
         let (current, other) = (with(BASE, mine.0, mine.1), with(BASE, theirs.0, theirs.1));
         let both = with(&current, theirs.0, theirs.1);
@@ -132,6 +140,16 @@ fn one_piece_that_both_changed_stays_as_it_is_and_is_told_in_three_texts() {
             ("# Title", "# Word"),
             ["# Title\n", "# Name\n", "# Word\n"],
         ),
+        (
+            ("Second paragraph.\n\n", ""),
+            ("Second paragraph.\n", "Second paragraph.\n===\n"),
+            ["Second paragraph.\n", "", "Second paragraph.\n===\n"],
+        ),
+        (
+            ("Third   paragraph.", "Third one."),
+            ("\nThird   paragraph.\n", ""),
+            ["Third   paragraph.\n", "Third one.\n", ""],
+        ),
     ] {
         let (current, other) = (with(BASE, mine.0, mine.1), with(BASE, theirs.0, theirs.1));
         let conflict = conflict.map(str::to_owned);
@@ -156,6 +174,99 @@ fn the_same_change_of_both_is_one() {
         assert_eq!(of(BASE, &both, &both), (both.clone(), vec![]), "{from}");
         assert_eq!(of(BASE, &both, BASE), (both.clone(), vec![]), "{from}");
         assert_eq!(of(BASE, BASE, &both), (both, vec![]), "{from}");
+    }
+}
+
+#[test]
+fn what_both_put_in_is_there_once_whatever_else_one_of_them_did_beside_it() {
+    for (base, one, other, both) in [
+        (
+            "A\n\nB\n",
+            "A\n\nX\n\nB\n",
+            "A\n\nX\n\nB2\n",
+            "A\n\nX\n\nB2\n",
+        ),
+        (
+            "A\n\nB\n",
+            "A\n\nX\n\nB\n",
+            "A2\n\nX\n\nB\n",
+            "A2\n\nX\n\nB\n",
+        ),
+        ("A\n", "A\n\nX\n", "A\n\nX\n\nY\n", "A\n\nX\n\nY\n"),
+        ("A\n", "X\n\nA\n", "Y\n\nX\n\nA\n", "Y\n\nX\n\nA\n"),
+    ] {
+        for (current, other) in [(one, other), (other, one)] {
+            assert_eq!(
+                of(base, current, other),
+                (both.to_owned(), vec![]),
+                "{current:?} {other:?}"
+            );
+        }
+    }
+    let each_wrote_more = of("A\n", "A\n\nX\n\nY\n", "A\n\nX\n\nZ\n");
+    assert_eq!(each_wrote_more, ("A\n\nX\n\nY\n\nZ\n".to_owned(), vec![]));
+    let each_ended_with_a_rule = of("A\n", "A\n\nY\n\n---\n", "A\n\nZ\n\n---\n");
+    assert_eq!(
+        each_ended_with_a_rule,
+        ("A\n\nY\n\n---\n\nZ\n\n---\n".to_owned(), vec![])
+    );
+}
+
+#[test]
+fn what_is_put_in_stays_what_it_is_and_under_its_heading() {
+    for (base, current, other, both) in [
+        (
+            "Intro.\n# Old\n\nText.\n",
+            "Intro.\n# Old\nNew.\n\nText.\n",
+            "Intro.\n\nText.\n",
+            "Intro.\n\nNew.\n\nText.\n",
+        ),
+        (
+            "Intro.\n# Old\n\nText.\n",
+            "Intro.\n\nText.\n",
+            "Intro.\n# Old\nNew.\n\nText.\n",
+            "Intro.\n\nNew.\n\nText.\n",
+        ),
+        ("A\n\nB\n", "A\n\nX\n\nB\n", "A\n", "A\n\nX\n"),
+        ("A\n\nB\n", "A\n", "A\n\nX\n\nB\n", "A\n\nX\n"),
+        (
+            "A\n\n[a]: 1\n",
+            "A\n\n[a]: 1\n\nX\n",
+            "A\n\n[a]: 1\n[b]: 2\n",
+            "A\n\n[a]: 1\n\nX\n\n[b]: 2\n",
+        ),
+        (
+            "# H\n\nB\n",
+            "# H\nX\n\nB\n",
+            "# H\n---\n\nB\n",
+            "# H\nX\n\n---\n\nB\n",
+        ),
+        ("a\n", "a\n\nX\n", "a\n===\n", "a\n===\n\nX\n"),
+        ("a\n", "a\n\nX\n", "```\na\n```\n", "```\na\n```\n\nX\n"),
+        (
+            "# H\n\nA\n",
+            "# H\n\nA\n\n## I\n\nB\n",
+            "# H\n\nA\n\nX\n",
+            "# H\n\nA\n\nX\n\n## I\n\nB\n",
+        ),
+        (
+            "A\n\n---\n\nB\n",
+            "---\n\nB\n",
+            "A\n\n---\n\nB\n\n---\n",
+            "\n---\n\nB\n\n---\n",
+        ),
+        (
+            "- a\n- b\n",
+            "- a\n- b\n\nX\n",
+            "- a\n- b\n\n^one\n",
+            "- a\n- b\n\n^one\n\nX\n",
+        ),
+    ] {
+        assert_eq!(
+            of(base, current, other),
+            (both.to_owned(), vec![]),
+            "{current:?} {other:?}"
+        );
     }
 }
 
@@ -288,6 +399,60 @@ impl Drawn {
         }
         lines
     }
+}
+
+#[test]
+fn what_either_wrote_is_there_once_and_what_either_took_away_is_gone() {
+    const FORMS: [(&str, &str); 6] = [
+        ("words ", "\n\n"),
+        ("# head ", "\n"),
+        ("- item ", "\n"),
+        ("> quote ", "\n\n"),
+        ("```\ncode ", "\n```\n"),
+        ("[name]: file-", "\n"),
+    ];
+    let mut drawn = Drawn(11);
+    let mut merges = 0;
+    for _ in 0..4000 {
+        let mut count = 0;
+        let mut block = |drawn: &mut Drawn| {
+            count += 1;
+            let (begin, end) = FORMS[drawn.next(6)];
+            format!("{begin}{count:02}.{end}")
+        };
+        let base: Vec<_> = (0..=drawn.next(6)).map(|_| block(&mut drawn)).collect();
+        let sides = [(), ()].map(|()| {
+            let mut side = base.clone();
+            for _ in 0..=drawn.next(3) {
+                let at = drawn.next(side.len() + 1);
+                let end = (at + drawn.next(2)).min(side.len());
+                let new: Vec<_> = (0..drawn.next(3)).map(|_| block(&mut drawn)).collect();
+                side.splice(at..end, new);
+            }
+            side
+        });
+        let [current, other] = sides.each_ref().map(|side| side.concat());
+        let (text, conflicts) = of(&base.concat(), &current, &other);
+        if !conflicts.is_empty() {
+            continue;
+        }
+        merges += 1;
+        for number in 1..=count {
+            let number = format!("{number:02}.\n");
+            let has = |blocks: &[String]| blocks.iter().any(|block| block.contains(&number));
+            let stays = if has(&base) {
+                sides.iter().all(|side| has(side))
+            } else {
+                sides.iter().any(|side| has(side))
+            };
+            assert_eq!(
+                text.matches(&number).count(),
+                usize::from(stays),
+                "{number:?} of {base:?} {current:?} {other:?}: {text:?}"
+            );
+        }
+    }
+    assert!(merges > 1000, "{merges}");
 }
 
 #[test]

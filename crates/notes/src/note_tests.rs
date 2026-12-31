@@ -129,6 +129,12 @@ fn a_fingerprint_is_of_what_a_paragraph_says_and_not_of_how_its_lines_stand() {
         ("```\na:\n  b\n```", "```\na:\nb\n```", false),
         ("```sh\na\n```", "```py\na\n```", false),
         ("> ```\n> a  b\n> ```", "> ```\n> a b\n> ```", false),
+        ("| a |\n|---|\n| b |", "| a |\n|---|\n| b |\n^label", true),
+        (
+            "- s\n  ```\n  x\n  ```\n  b\n  ```\n  y\n  ```",
+            "- s\n  ~~~\n  x\n  ```\n  b\n  ```\n  y\n  ~~~",
+            false,
+        ),
     ] {
         assert_eq!(print(one) == print(other), is_same, "{one:?} and {other:?}");
     }
@@ -143,6 +149,7 @@ fn a_label_names_the_block_it_ends_or_stands_below() {
         ("- a\n  - b ^one\n- c", "- b ^one"),
         ("- a\n- b\n\n^one", "- a\n- b"),
         ("| a |\n|---|\n| b |\n\n^one", "| a |\n|---|\n| b |"),
+        ("| a |\n|---|\n| b |\n^one", "| a |\n|---|\n| b |"),
         ("> said\n\n^one\n\nMore", "> said"),
         ("```\na\n```\n^one", "```\na\n```"),
     ] {

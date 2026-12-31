@@ -50,6 +50,22 @@ pub(crate) enum Quote {
     Double,
 }
 
+impl Quote {
+    /// What `words` say between such quotes; nothing where YAML does not read them.
+    pub(crate) fn unquoted(self, words: &str) -> Option<String> {
+        match self {
+            Self::Single => Some(words.replace("''", "'")),
+            Self::Double => {
+                let quoted = format!("\"{words}\"");
+                Parser::new_from_str(&quoted).find_map(|event| match event {
+                    Ok((Event::Scalar(said, ..), _)) => Some(said.into_owned()),
+                    Ok(_) | Err(_) => None,
+                })
+            }
+        }
+    }
+}
+
 impl Front {
     /// What the metadata say under `key`.
     pub fn value(&self, key: &str) -> Option<&Value> {
@@ -129,6 +145,7 @@ fn read(yaml: &str, from: usize) -> Result<(Vec<Entry>, Vec<Quoted>), String> {
     let mut entries: Vec<Entry> = Vec::new();
     let mut quoted = Vec::new();
     let mut open: Vec<Open> = Vec::new();
+    let mut is_ended = false;
     for event in Parser::new_from_str(yaml) {
         let (event, span) = event.map_err(|error| error.to_string())?;
         let place = Span::new(byte(span.start.index()), byte(span.end.index()));
@@ -156,16 +173,24 @@ fn read(yaml: &str, from: usize) -> Result<(Vec<Entry>, Vec<Quoted>), String> {
             },
             Event::MappingEnd => {
                 open.pop();
+                if open.is_empty() {
+                    continue;
+                }
                 Value::Raw
             }
-            Event::DocumentEnd => break,
+            Event::DocumentStart(_) if is_ended => {
+                return Err("more follows after their end".to_owned());
+            }
+            Event::DocumentEnd => {
+                is_ended = true;
+                continue;
+            }
             Event::Nothing | Event::StreamStart | Event::StreamEnd | Event::DocumentStart(_) => {
                 continue;
             }
         };
         let is_top = open.len() == 1;
         match open.last_mut() {
-            None if matches!(done, Value::Raw) => {}
             None => return Err("they are no list of keys with values".to_owned()),
             Some(Open::List(values)) => values.push(done),
             Some(Open::Map(key)) => match (key.take(), done) {

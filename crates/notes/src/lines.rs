@@ -42,6 +42,21 @@ pub(crate) fn hunks(old: &[usize], new: &[usize]) -> Vec<Hunk> {
     hunks
 }
 
+/// What stands in both sequences, by its places in each: `hunks` are all that is not, and `length` is that of
+/// the old one.
+pub(crate) fn same(hunks: &[Hunk], length: usize) -> impl Iterator<Item = (usize, usize)> {
+    let mut at = (0, 0);
+    let ends = hunks
+        .iter()
+        .map(|hunk| (hunk.old.start, hunk.old.end, hunk.new.end));
+    ends.chain([(length, length, 0)])
+        .flat_map(move |(end, next, next_new)| {
+            let (old, new) = at;
+            at = (next, next_new);
+            (old..end).zip(new..)
+        })
+}
+
 /// Moves what only came or only went to where it begins and ends well: with `a a b` in place of `a b` either
 /// `a` can be the new one. Of several places it is the last, and the last of all where none is good.
 pub(crate) fn settle(

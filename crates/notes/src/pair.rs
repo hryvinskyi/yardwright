@@ -1,10 +1,11 @@
 //! Which paragraph of a text is which of the next one.
 
 use std::collections::{BTreeSet, HashMap, VecDeque};
+use std::hash::Hash;
 use std::ops::Range;
 
-use crate::lines::hunks;
-use crate::note::Note;
+use crate::lines::{hunks, same};
+use crate::note::{Headings, Note};
 use crate::paragraph::{Fingerprint, Paragraph, ParagraphKind};
 
 /// A paragraph of two texts, by its number in each.
@@ -36,16 +37,27 @@ const NEIGHBOURS: usize = 32;
 const ALIKE: usize = 40;
 
 /// Which paragraph of `old` is which of `new`, by the order of `new`, and then those that are gone.
-pub fn paired((old_text, old): (&str, &Note), (new_text, new): (&str, &Note)) -> Vec<Pair> {
+///
+/// Of paragraphs that say the same, the headings above them tell which is which.
+pub fn paired<'n>(
+    (old_text, old): (&str, &'n Note),
+    (new_text, new): (&str, &'n Note),
+) -> Vec<Pair> {
+    let mut headings = Headings::default();
     let mut numbers = HashMap::new();
-    let mut numbered = |paragraphs: &[Paragraph]| -> Vec<usize> {
+    let mut numbered = |note: &'n Note| -> Vec<usize> {
+        let places = headings.above(&note.sections);
         let number = |paragraph: &Paragraph| {
+            let place = paragraph.section.and_then(|at| places.get(at).copied());
             let next = numbers.len();
-            *numbers.entry(paragraph.fingerprint).or_insert(next)
+            *numbers
+                .entry((place, paragraph.fingerprint))
+                .or_insert(next)
         };
-        paragraphs.iter().map(number).collect()
+        note.paragraphs.iter().map(number).collect()
     };
-    let hunks = hunks(&numbered(&old.paragraphs), &numbered(&new.paragraphs));
+    let (old_places, new_places) = (numbered(old), numbered(new));
+    let hunks = hunks(&old_places, &new_places);
     let mut was_of: Vec<Option<Pair>> = Vec::with_capacity(new.paragraphs.len());
     let mut at = 0;
     for hunk in &hunks {
@@ -58,25 +70,24 @@ pub fn paired((old_text, old): (&str, &Note), (new_text, new): (&str, &Note)) ->
     was_of.extend(same.map(|(old, new)| Some(Pair::Same { old, new })));
 
     let mut gone: BTreeSet<usize> = hunks.iter().flat_map(|hunk| hunk.old.clone()).collect();
-    let mut by_print: HashMap<Fingerprint, VecDeque<usize>> = HashMap::new();
-    for &number in &gone {
-        if let Some(paragraph) = old.paragraphs.get(number) {
-            by_print
-                .entry(paragraph.fingerprint)
-                .or_default()
-                .push_back(number);
+    find_moved(&old_places, &new_places, &mut gone, &mut was_of);
+    let prints = |note: &Note| -> Vec<Fingerprint> {
+        let paragraphs = note.paragraphs.iter();
+        paragraphs.map(|paragraph| paragraph.fingerprint).collect()
+    };
+    let (old_prints, new_prints) = (prints(old), prints(new));
+    for hunk in &hunks {
+        // The headings above them are others, and they stand where they stood.
+        let left: Vec<_> = gone.range(hunk.old.clone()).copied().collect();
+        let came = open_in(&was_of, &hunk.new);
+        for (old, new) in in_order(&left, &came, &old_prints, &new_prints) {
+            if let Some(pair) = was_of.get_mut(new) {
+                gone.remove(&old);
+                *pair = Some(Pair::Same { old, new });
+            }
         }
     }
-    for (new, (paragraph, pair)) in new.paragraphs.iter().zip(&mut was_of).enumerate() {
-        if pair.is_none()
-            && let Some(old) = by_print
-                .get_mut(&paragraph.fingerprint)
-                .and_then(VecDeque::pop_front)
-        {
-            gone.remove(&old);
-            *pair = Some(Pair::Moved { old, new });
-        }
-    }
+    find_moved(&old_prints, &new_prints, &mut gone, &mut was_of);
     for hunk in &hunks {
         let left: Vec<_> = gone.range(hunk.old.clone()).copied().collect();
         let came: Vec<_> = open_in(&was_of, &hunk.new);
@@ -103,6 +114,51 @@ pub fn paired((old_text, old): (&str, &Note), (new_text, new): (&str, &Note)) ->
     pairs
         .map(|(new, pair)| pair.unwrap_or(Pair::Added(new)))
         .chain(gone.into_iter().map(Pair::Gone))
+        .collect()
+}
+
+/// Pairs those of `gone` with those that have no pair yet and say the same, each with the first that is left.
+fn find_moved<T: Copy + Eq + Hash>(
+    old: &[T],
+    new: &[T],
+    gone: &mut BTreeSet<usize>,
+    pairs: &mut [Option<Pair>],
+) {
+    let mut left: HashMap<T, VecDeque<usize>> = HashMap::new();
+    for &number in gone.iter() {
+        if let Some(&says) = old.get(number) {
+            left.entry(says).or_default().push_back(number);
+        }
+    }
+    for (new, (says, pair)) in new.iter().zip(pairs).enumerate() {
+        if pair.is_none()
+            && let Some(old) = left.get_mut(says).and_then(VecDeque::pop_front)
+        {
+            gone.remove(&old);
+            *pair = Some(Pair::Moved { old, new });
+        }
+    }
+}
+
+/// Those of `left` and of `came` that say the same in the same order.
+fn in_order(
+    left: &[usize],
+    came: &[usize],
+    old: &[Fingerprint],
+    new: &[Fingerprint],
+) -> Vec<(usize, usize)> {
+    let mut numbers = HashMap::new();
+    let mut numbered = |places: &[usize], prints: &[Fingerprint]| -> Vec<usize> {
+        let prints = places.iter().filter_map(|&at| prints.get(at));
+        let number = |print: &Fingerprint| {
+            let next = numbers.len();
+            *numbers.entry(*print).or_insert(next)
+        };
+        prints.map(number).collect()
+    };
+    let hunks = hunks(&numbered(left, old), &numbered(came, new));
+    let same = same(&hunks, left.len());
+    same.filter_map(|(old, new)| Some((*left.get(old)?, *came.get(new)?)))
         .collect()
 }
 
@@ -168,7 +224,10 @@ impl Words {
     /// How many of all words both have, of 100.
     fn likeness(&self, other: &Self) -> usize {
         let count = self.all.len() + other.all.len();
-        if self.kind != other.kind || count == 0 {
+        let most = (self.all.len().min(other.all.len()) * 200)
+            .checked_div(count)
+            .unwrap_or_default();
+        if self.kind != other.kind || most < ALIKE {
             return 0;
         }
         let mut both = 0;

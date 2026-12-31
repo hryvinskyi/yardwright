@@ -59,6 +59,15 @@ fn a_link_says_what_it_leads_to_the_place_there_and_what_it_shows() {
         ("[shown](a(b).md \"Title\")", "markdown a(b).md | shown"),
         ("![](picture.png)", "markdown !picture.png"),
         (
+            "![](picture.png?raw=true#part)",
+            "markdown !picture.png # part",
+        ),
+        ("[x](it&#39;s%3F.md)", "markdown it's?.md | x"),
+        (
+            "---\nby: \"[[\\u041d\\x41\\/a|\\\"it\\\"]]\"\n---\n",
+            "property НA/a | \\\"it\\\"",
+        ),
+        (
             "[shown][Label]\n\n[label]: file.md#part",
             "markdown file.md # part | shown",
         ),
@@ -135,22 +144,75 @@ fn a_new_target_changes_the_target_alone() {
             "New",
             "[x] [y][x]\n\n[x]: New 'Old'\n",
         ),
+        ("[x](Old?raw=1#part)", "a?", "[x](a%3F?raw=1#part)"),
+        ("[x](O&#108;d)", "New", "[x](New)"),
+        ("> [x](\n> Old)", "New", "> [x](\n> New)"),
+        (
+            "> [x]\n>\n> [x]:\n> Old\n",
+            "New",
+            "> [x]\n>\n> [x]:\n> New\n",
+        ),
+        (
+            "[a\\]: b]\n\n[a\\]: b]: Old\n",
+            "New",
+            "[a\\]: b]\n\n[a\\]: b]: New\n",
+        ),
+        ("[x](Old)", "ADR: a.md", "[x](ADR%3A%20a.md)"),
+        ("[x](<Old>)", "a&amp;b: c", "[x](<a%26amp;b%3A c>)"),
+        ("[x](Old)", "//host/`a`", "[x](%2F/host/%60a%60)"),
+        (
+            "| a |\n|---|\n| [x](Old) |",
+            "a|b.md",
+            "| a |\n|---|\n| [x](a%7Cb.md) |",
+        ),
+        (
+            "---\nby: a, [[Old]]\n---\n",
+            "@alice, bob",
+            "---\nby: a, [[@alice, bob]]\n---\n",
+        ),
+        (
+            "---\nby: \"[[Old]]\"\n---\n",
+            "Plan: next",
+            "---\nby: \"[[Plan: next]]\"\n---\n",
+        ),
     ] {
-        let to = |link: &crate::Link| (link.target == "Old").then(|| to.to_owned());
-        let changes = read(text).retargeted(to).unwrap();
-        assert_eq!(replaced(text, &changes), becomes);
+        let there = |link: &crate::Link| link.target == "Old";
+        let count = read(text).links.iter().filter(|link| there(link)).count();
+        let changes = read(text).retargeted(text, |link| there(link).then(|| to.to_owned()));
+        let new = replaced(text, &changes.unwrap());
+        assert_eq!(new, becomes);
+        let links = read(&new).links;
+        let renamed = links.iter().filter(|link| link.target == to);
+        assert_eq!(
+            (renamed.count(), links.len()),
+            (count, read(text).links.len())
+        );
     }
     let text = "[[Old]] [[Other]]";
-    let kept = read(text).retargeted(|link| (link.target == "Other").then(|| "New".to_owned()));
+    let kept = read(text).retargeted(text, |link| {
+        (link.target == "Other").then(|| "New".to_owned())
+    });
     assert_eq!(replaced(text, &kept.unwrap()), "[[Old]] [[New]]");
 }
 
 #[test]
 fn a_name_that_a_link_cannot_say_is_refused_there_and_goes_into_one_that_can() {
     let to = |_: &crate::Link| Some("a#b|c".to_owned());
-    let refused = read("[[Old]]").retargeted(to).unwrap_err();
+    let refused = read("[[Old]]").retargeted("[[Old]]", to).unwrap_err();
     assert_eq!(refused.0, "a#b|c");
+    for (yaml, to) in [
+        ("status: superseded by [[Old]]", "Plan: next"),
+        ("by: [[Old]]", "@alice"),
+        ("by: [[Old]]", "{a"),
+    ] {
+        let text = format!("---\ndate: 2026-01-02\nof: [[Other]]\n{yaml}\n---\n");
+        let refused = read(&text).retargeted(&text, |link| {
+            let new = if link.target == "Old" { to } else { "New" };
+            Some(new.to_owned())
+        });
+        assert_eq!(refused.unwrap_err().0, to, "{yaml}");
+    }
     let text = "[x](Old)";
-    let changes = read(text).retargeted(to).unwrap();
+    let changes = read(text).retargeted(text, to).unwrap();
     assert_eq!(told(&replaced(text, &changes)), ["markdown a#b|c | x"]);
 }

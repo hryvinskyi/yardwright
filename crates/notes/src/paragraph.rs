@@ -168,11 +168,12 @@ impl Words {
     /// Code as it is, on lines of its own.
     fn push_code(&mut self, language: &str, code: &str) {
         let code = code.replace("\r\n", "\n");
+        let (language, code) = (language.trim(), code.trim_end());
         self.said.truncate(self.said.trim_end().len());
-        self.said.push_str("\n```");
-        self.said.push_str(language.trim());
-        self.said.push('\n');
-        self.said.push_str(code.trim_end());
-        self.said.push_str("\n```\n");
+        // By the lengths nothing that the code says looks like its end.
+        let (of_language, of_code) = (language.len(), code.len());
+        self.said.push_str(&format!(
+            "\n```{of_language} {of_code}\n{language}\n{code}\n"
+        ));
     }
 }

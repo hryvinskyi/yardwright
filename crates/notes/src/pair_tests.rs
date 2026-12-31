@@ -71,3 +71,21 @@ fn paragraphs_that_say_the_same_keep_their_order() {
         [Same { old: 0, new: 0 }, Same { old: 2, new: 1 }, Gone(1)]
     );
 }
+
+#[test]
+fn of_paragraphs_that_say_the_same_the_headings_above_tell_which_is_which() {
+    let old = ["# A", "None.", "# B", "None."];
+    for (new, pairs_now) in [
+        (vec!["# B", "None."], vec![Same { old: 1, new: 0 }, Gone(0)]),
+        (
+            vec!["# Another", "None.", "# B", "None."],
+            vec![Same { old: 0, new: 0 }, Same { old: 1, new: 1 }],
+        ),
+        (
+            vec!["# B", "None.", "# C", "None.", "# A", "None."],
+            vec![Same { old: 1, new: 0 }, Added(1), Moved { old: 0, new: 2 }],
+        ),
+    ] {
+        assert_eq!(pairs(&old, &new), pairs_now, "{new:?}");
+    }
+}

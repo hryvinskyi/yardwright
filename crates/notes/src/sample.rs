@@ -38,6 +38,10 @@ pub(crate) fn read(text: &str) -> Note {
             .flat_map(|one| [one.span, one.target_span])
             .collect(),
         note.links.iter().filter_map(|one| one.shown).collect(),
+        note.front
+            .iter()
+            .flat_map(|front| front.entries.iter().map(|one| one.span))
+            .collect(),
         note.mentions.iter().map(|one| one.span).collect(),
         note.regions
             .iter()

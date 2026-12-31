@@ -47,6 +47,9 @@ fn code_in_backticks_is_an_address_by_its_form() {
         (".gitignore", vec![file(".gitignore")]),
         ("src/lib.rs:12", vec![lines("src/lib.rs", 12, 12)]),
         ("lib.rs:12-20", vec![lines("lib.rs", 12, 20)]),
+        ("404.html", vec![file("404.html")]),
+        ("v2.rs:12", vec![lines("v2.rs", 12, 12)]),
+        ("list.test.js:3", vec![lines("list.test.js", 3, 3)]),
         (
             "src/lib.rs::Queue::run",
             vec![in_file("src/lib.rs", &["Queue", "run"])],
@@ -127,6 +130,16 @@ fn numbers_tags_and_commits_are_each_their_own() {
             vec![("#тег", tag("тег")), ("#a/b-c_1", tag("a/b-c_1"))],
         ),
         ("**#42a**", vec![("#42a", tag("42a"))]),
+        (
+            "#42/#43, a/b#7-#9",
+            vec![
+                ("#42", item(None, 42)),
+                ("#43", item(None, 43)),
+                ("a/b#7", item(Some("a/b"), 7)),
+                ("#9", item(None, 9)),
+            ],
+        ),
+        ("#a/#43 b-#43", vec![("#a", tag("a"))]),
         (
             "In `0a1b2c3`.",
             vec![("0a1b2c3", Said::Commit("0a1b2c3".to_owned()))],

@@ -27,6 +27,16 @@ fn a_text_of_a_mebibyte_is_read_in_time_whatever_it_is() {
     let definitions: String = (0..LENGTH / 24)
         .map(|at| format!("[a{at}]: b\n\n[a{at}]\n\n"))
         .collect();
+    let far = format!(
+        "[a]:{}b\n\n{}",
+        " ".repeat(LENGTH / 2),
+        "[a] ".repeat(LENGTH / 8)
+    );
+    let labels_above_nothing = format!(
+        "- a\n\n{}{}",
+        "  a ^b\n\n".repeat(LENGTH / 16),
+        "\n".repeat(LENGTH / 2)
+    );
     let equal: String = "# A\n\nb\n\n".repeat(LENGTH / 8);
     let texts = [
         ("[", full("[")),
@@ -60,11 +70,15 @@ fn a_text_of_a_mebibyte_is_read_in_time_whatever_it_is() {
                 .collect(),
         ),
         ("definitions", definitions),
+        ("a definition far from its target", far),
+        ("links with a character by its name", full("[](&#97;) ")),
         ("equal", equal),
         ("#", full(" #a")),
         ("numbers", full("a/b#1 ")),
         ("a/a", full("a/")),
         ("labels", full("a ^b\n\n")),
+        ("labels and empty lines", labels_above_nothing),
+        ("lines that end as they once did", full("a\r\r")),
         ("one line", full("a")),
         (
             "one metadata",
@@ -94,6 +108,20 @@ fn two_texts_of_a_mebibyte_with_nothing_in_common_are_compared_in_time() {
         let took = begun.elapsed();
         assert!(took < LIMIT, "{took:?}");
     }
+    let (words, word) = (full("zz\n\n"), full("a "));
+    let begun = Instant::now();
+    paired((&words, &read(&words)), (&word, &read(&word)));
+    assert!(begun.elapsed() < LIMIT, "{:?}", begun.elapsed());
+    let metadata = format!(
+        "---\n{}---\n",
+        "- '[[a]]'\n".repeat(6000).replacen("- ", "a:\n- ", 1)
+    );
+    let begun = Instant::now();
+    let renamed = read(&metadata)
+        .retargeted(&metadata, |_| Some("b".to_owned()))
+        .unwrap();
+    assert_eq!(renamed.len(), 6000);
+    assert!(begun.elapsed() < LIMIT, "{:?}", begun.elapsed());
     let blank = "\n".repeat(LENGTH);
     let begun = Instant::now();
     merged(&MARKS, &blank, &full("a\n"), &blank[1..]);

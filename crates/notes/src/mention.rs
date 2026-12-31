@@ -152,8 +152,9 @@ fn is_path(word: &str) -> bool {
 /// Whether `word` counts versions, as in `1.2.x`.
 fn is_version(word: &str) -> bool {
     let word = word.strip_prefix('v').unwrap_or(word);
-    let first = word.split('.').next().unwrap_or_default();
-    !first.is_empty() && first.bytes().all(|sign| sign.is_ascii_digit())
+    let is_number = |part: &str| part.bytes().all(|sign| sign.is_ascii_digit());
+    word.split('.')
+        .all(|part| part == "x" || (!part.is_empty() && is_number(part)))
 }
 
 /// The names that `words` consist of, parted by `::`, `\`, `->`, `#` or a dot, without the `()` behind them.
@@ -208,10 +209,11 @@ pub(crate) fn mentions_of(text: &str, run: Span, mentions: &mut Vec<Mention>) {
             .find(|sign| !is_of_word(sign))
             .unwrap_or(behind.len());
         let word = behind.get(..end).unwrap_or_default();
-        let number = word
+        let digits = word.trim_end_matches(['/', '-']);
+        let number = digits
             .bytes()
             .all(|sign| sign.is_ascii_digit())
-            .then(|| word.parse().ok())
+            .then(|| digits.parse().ok())
             .flatten()
             .filter(|&number| number > 0);
         let repository = repository_at_end(before);
@@ -220,7 +222,12 @@ pub(crate) fn mentions_of(text: &str, run: Span, mentions: &mut Vec<Mention>) {
             .get(..start)
             .and_then(|before| before.chars().next_back())
             .is_none_or(|sign| sign.is_whitespace() || "([{\"'«„“”‘’*_~|>,;:–—".contains(sign));
-        if !is_apart {
+        // The next one of a row, as in `#42/#43`.
+        let is_next = before.ends_with(['/', '-'])
+            && mentions.last().is_some_and(|last| {
+                matches!(last.said, Said::Item { .. }) && last.span.end + 1 == start
+            });
+        if !is_apart && !is_next {
             continue;
         }
         let said = match (number, repository) {
@@ -235,7 +242,7 @@ pub(crate) fn mentions_of(text: &str, run: Span, mentions: &mut Vec<Mention>) {
         };
         let length = match &said {
             Said::Tag(tag) => tag.len(),
-            Said::Item { .. } | Said::Code(_) | Said::Commit(_) => word.len(),
+            Said::Item { .. } | Said::Code(_) | Said::Commit(_) => digits.len(),
         };
         mentions.push(Mention {
             span: Span::new(start, hash + 1 + length),

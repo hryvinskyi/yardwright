@@ -9,7 +9,7 @@ use crate::link::{Link, Unlinkable, links_of, retargeted};
 use crate::mention::Mention;
 use crate::paragraph::{Paragraph, ParagraphKind, fingerprint, number};
 use crate::place::Span;
-use crate::region::{Marks, Region, Regions};
+use crate::region::{Marks, Region, Regions, by_marks};
 use crate::walk::{BlockKind, Label, trimmed, walked};
 
 /// What a document consists of. It is of the text that it was read from, and of no other.
@@ -91,23 +91,30 @@ impl Note {
                 open_section(&mut sections, title, level, span);
                 continue;
             };
-            if kind == ParagraphKind::Html && regions.take(text, span, marks) {
-                parts.push(PartKind::Mark, span);
-                continue;
+            let pieces = if kind == ParagraphKind::Html {
+                by_marks(text, span, marks)
+            } else {
+                vec![span]
+            };
+            for span in pieces {
+                if kind == ParagraphKind::Html && regions.take(text, span, marks) {
+                    parts.push(PartKind::Mark, span);
+                    continue;
+                }
+                parts.push(PartKind::Paragraph(paragraphs.len()), span);
+                paragraphs.push(Paragraph {
+                    kind,
+                    span,
+                    section: sections.len().checked_sub(1),
+                    fingerprint: fingerprint(text, &walked, kind, span),
+                    nth: 0,
+                });
             }
-            parts.push(PartKind::Paragraph(paragraphs.len()), span);
-            paragraphs.push(Paragraph {
-                kind,
-                span,
-                section: sections.len().checked_sub(1),
-                fingerprint: fingerprint(text, &walked, kind, span),
-                nth: 0,
-            });
         }
         for section in &mut sections {
             section.span.end = section.span.end.min(text.len());
         }
-        let places = places_of(&sections);
+        let places = Headings::default().above(&sections);
         number(&mut paragraphs, |section| {
             section
                 .and_then(|section| places.get(section))
@@ -144,15 +151,17 @@ impl Note {
         path
     }
 
-    /// What makes the links lead where `to` says; those of which it says nothing stay.
+    /// What makes the links of `text`, which the document was read from, lead where `to` says; those of which
+    /// it says nothing stay.
     ///
     /// # Errors
     /// A new target that a link cannot name in the signs it is written with.
     pub fn retargeted(
         &self,
+        text: &str,
         to: impl FnMut(&Link) -> Option<String>,
     ) -> Result<Vec<Replacement>, Unlinkable> {
-        retargeted(&self.links, to)
+        retargeted(text, self.front.as_ref(), &self.links, to)
     }
 
     /// What is wrong with the generated regions, the first of it.
@@ -183,20 +192,22 @@ fn open_section(sections: &mut Vec<Section>, title: String, level: u8, heading: 
     });
 }
 
-/// A number for the titles that lead to each section: sections with the same ones have the same number.
-fn places_of(sections: &[Section]) -> Vec<usize> {
-    let mut known: HashMap<(Option<usize>, &str), usize> = HashMap::new();
-    let mut places: Vec<usize> = Vec::with_capacity(sections.len());
-    for section in sections {
-        let inside = section.inside.and_then(|at| places.get(at).copied());
-        let next = known.len();
-        places.push(
-            *known
-                .entry((inside, section.title.as_str()))
-                .or_insert(next),
-        );
+/// Numbers for the titles that lead to a section: sections with the same ones have the same number.
+#[derive(Default)]
+pub(crate) struct Headings<'n>(HashMap<(Option<usize>, &'n str), usize>);
+
+impl<'n> Headings<'n> {
+    /// The number of each of the `sections` of one text.
+    pub(crate) fn above(&mut self, sections: &'n [Section]) -> Vec<usize> {
+        let mut places: Vec<usize> = Vec::with_capacity(sections.len());
+        for section in sections {
+            let inside = section.inside.and_then(|at| places.get(at).copied());
+            let next = self.0.len();
+            let place = self.0.entry((inside, section.title.as_str()));
+            places.push(*place.or_insert(next));
+        }
+        places
     }
-    places
 }
 
 /// The pieces of a text as they come, with what lies between them.
@@ -217,6 +228,9 @@ impl<'t> Parts<'t> {
 
     /// Adds the lines on which `span` stands.
     fn push(&mut self, kind: PartKind, span: Span) {
+        if span.end <= self.end {
+            return;
+        }
         let before = self.text.get(self.end..span.start).unwrap_or_default();
         let start = before
             .rfind('\n')
