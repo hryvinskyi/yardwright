@@ -1190,8 +1190,10 @@ Listening on alice-mac for widgets, as alice. Start, stop and resume runs from t
 ```
 
 `yw run listen` stays in the foreground and prints a line for each thing it was asked to do. It begins when a run could
-start here with the agents of `[run]` or of any profile, and otherwise says why none can. A run it starts is the one
-`yw run 12` starts: the same `run.toml`, checks, limits and rules, on the same machine, as you.
+start here with the agents of `[run]` or of any profile, and otherwise says why none can. Without a `run.toml` it begins
+only with `--commands-from-browser`, to have one [made in the
+browser](docs/operations.md#take-the-commands-of-the-project-in-the-browser). A run it starts is the one `yw run 12`
+starts: the same `run.toml`, checks, limits and rules, on the same machine, as you.
 
 - **Start.** On the Kanban screen open a card and choose *Claim it…*, then *My agents*. With several machines or
   checkouts that listen, choose one. The form shows the description your agents will work by. *Start from* offers the
@@ -1230,6 +1232,9 @@ start here with the agents of `[run]` or of any profile, and otherwise says why 
   beside it does the same for the [pool of worktrees](docs/operations.md#change-the-worktree-pool-from-the-browser), and
   *Agent tools…* for the [variables and tool servers of
   agents](docs/operations.md#change-what-agents-are-given-from-the-browser).
+- **Have yw find the commands in the project** with *Look at the project…*, in the same place and with the same code. It
+  proposes [what `yw init` proposes](docs/operations.md#take-the-commands-of-the-project-in-the-browser), and makes the
+  first run settings of a checkout that has none. It starts no extension and runs no check.
 - **Check the machine** with *Check this machine…*, in the same place and with the same code. It shows what `yw doctor`
   and `yw run preflight` find there, and whether the programs of its agents can be kept apart from your own setup:
   first what stops its runs, then what only a run shows.
@@ -1358,7 +1363,7 @@ start here with the agents of `[run]` or of any profile, and otherwise says why 
 
 One checkout has one listener. Only you see your machines and your requests, and only you can ask them for anything.
 Whoever has your yw token can sign in as you and ask them too, for all but the commands of `run.toml`, what it gives
-agents and the pool of worktrees: see [Who can start a run on your
+agents, the pool of worktrees and a look at the project: see [Who can start a run on your
 machine](docs/operations.md#who-can-start-a-run-on-your-machine).
 
 ### Read the results in a script
@@ -1371,7 +1376,8 @@ one, no agent program it may start), 1 when the run is at work in another proces
 asks nothing, and 3 when the server cannot be reached. `yw run listen` exits 0 when a signal or *Stop listening…* ended
 it, 1 when the checkout listens already, 2 when no run could start in the checkout, your token was revoked or
 `--commands-from-browser` has no terminal to show its code in, and 3 when the server is too old for it or cannot be
-reached as it starts. Once it listens, it waits out a server that does not answer.
+reached as it starts. With `--commands-from-browser` it also begins where only `run.toml` is missing, since the browser
+can make that. Once it listens, it waits out a server that does not answer.
 
 A summary, which is also the `run` of the log, tells of the last review that you asked for in `review_on_request`.
 `ended` is `approve`, `revise`, `stopped` or what kept the reviewer from a decision, such as `time_limit` or
@@ -1714,7 +1720,7 @@ yw run tell <run> --take-back                   # take back what it has not hear
 yw run bring-in-base <run>                      # merge the base into the branch of a run whose pull request waits for you
 yw run watch <run>                              # pick up browser answers on the run's machine
 yw run listen [--at-once 3]                     # start, stop and resume runs here as you ask on the Kanban screen
-yw run listen --commands-from-browser           # the same, with a code for the commands, agent tools and the pool
+yw run listen --commands-from-browser           # the same, with a code for commands, project, agent tools and pool
 yw mcp [--host <host>]                          # the same operations as MCP tools on stdin and stdout
 yw hook <host> <event>                          # answer an agent host's hook
 yw doctor                                       # the agent hosts this build supports
@@ -1995,9 +2001,11 @@ drawn in one frame:
   there](docs/operations.md#change-how-runs-work-from-the-browser), in its `.git/yw/run.toml`, and with a code from the
   machine's terminal *Commands…* [what they execute](docs/operations.md#change-the-commands-of-runs-from-the-browser),
   *Worktrees…* [the pool they work in](docs/operations.md#change-the-worktree-pool-from-the-browser) and *Agent tools…*
-  [what their agents are given](docs/operations.md#change-what-agents-are-given-from-the-browser). *Check this machine…*
-  says what it lacks for a run, and *Stop listening…* has it listen no more. Each machine shows its version of yw. *A
-  computer was lost or stolen…* says how to cut it off.
+  [what their agents are given](docs/operations.md#change-what-agents-are-given-from-the-browser). With the same code,
+  *Look at the project…* [finds the commands in the
+  project](docs/operations.md#take-the-commands-of-the-project-in-the-browser), and *Check this machine…* says what the
+  machine lacks for a run. *Stop listening…* has it listen no more. Each machine shows its version of yw. *A computer
+  was lost or stolen…* says how to cut it off.
 - **What is new** (`/ui/new`): what each release of yw brought, from 0.9.0 on, and what to do when you upgrade. The
   same text is in [`CHANGELOG.md`](CHANGELOG.md). *Settings*, under *Release*, says which one your server runs.
 - **Help** (`/ui/help`): six short pages on how to do things here, with pictures in the colours you see the pages in. They

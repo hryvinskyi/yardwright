@@ -1910,14 +1910,15 @@ not say, and no run can be asked for with a pipeline. `answer_only` names those 
 runs change no code and open no pull request: the web page offers them also at a machine that `lacks` something. Left
 out, there is none, as an older yw says. `shows_setup` is `true` when the checkout answers `setup_asks`; left out, it
 does not, and none is placed. `takes_commands` is `true` when it also opens those that are [sealed](#sealed-asks); left
-out, it does not, and the settings offer no form of its commands, none of what its agents are given and none of its
-worktree pool. `names_files` is `true` when it answers asks for `files`; left out, it does not, and none is placed.
-`begins_from` is `true` when the checkout begins a run from a pull request or from another run, names its branch and
-opens its pull request as asked, and does what `publish`, `retarget`, `go_on_from`, `conflicts`, `delete_work` and
-`starts` ask; left out, it does not. `ends_and_checks` is `true` when it ends when asked to, and, with `takes_commands`,
-looks its machine over; left out, it does neither. `keeps_candidates` is `true` when it answers asks for `candidates`;
-left out, it does not, and none is placed. The server keeps the version of yw that the `User-Agent` of the request
-names, and shows it to the member. A checkout that sends nothing for 45 seconds does not count as listening. Answers
+out, it does not, and the settings offer no form of its commands, none of what its project proposes, none of what its
+agents are given and none of its worktree pool. `names_files` is `true` when it answers asks for `files`; left out, it
+does not, and none is placed. `begins_from` is `true` when the checkout begins a run from a pull request or from another
+run, names its branch and opens its pull request as asked, and does what `publish`, `retarget`, `go_on_from`,
+`conflicts`, `delete_work` and `starts` ask; left out, it does not. `ends_and_checks` is `true` when it ends when asked
+to, and, with `takes_commands`, looks its machine over; left out, it does neither. `keeps_candidates` is `true` when it
+answers asks for `candidates`; left out, it does not, and none is placed. The server keeps the version of yw that the
+`User-Agent` of the request names, and shows it to the member. A checkout that sends nothing for 45 seconds does not
+count as listening. Answers
 
 ```json
 { "waiting": [{ "id": 7, "kind": "start", "item": 42, "areas": ["web:orders"], "seen": "9f2c…",
@@ -2354,10 +2355,10 @@ and other lines have 300 characters at most. The body holds 2 MiB at most.
 
 #### Sealed asks
 
-What runs execute in a checkout, what their agents are given, its pool of worktrees, and what its machine lacks for a
-run pass the server sealed: only the member's page and the listener open them. The server judges the length and the
-characters of a sealed text and nothing else. It keeps it in memory as it keeps the other asks, and writes it to no
-database and no log.
+What runs execute in a checkout, what their agents are given, its pool of worktrees, what its project proposes, and what
+its machine lacks for a run pass the server sealed: only the member's page and the listener open them. The server judges
+the length and the characters of a sealed text and nothing else. It keeps it in memory as it keeps the other asks, and
+writes it to no database and no log.
 
 ```json
 { "id": 54, "want": "sealed", "sealed": "--_-AQIDBAUGBwj_Vx6_KsHn2IJfVgAmNiwwi7k76w2T2uVfXCRgnZSg3Bs9cos0RADUrVI_NGkYgQALY1us0BzYJE4Sv3ACCmxPZ9Fb" }
@@ -2406,8 +2407,8 @@ answer arrives, and somebody else can send it once more: do nothing for it again
 `yw run listen` keeps the last 16 answers, and says `not_opened` to an older ask. A page takes an answer without a seal
 for no word on what became of a change, and asks for that under the seal.
 
-**Under the seal** a body is JSON. An ask says what it is `about`, which is `commands`, `tools` or `pool`, and what is
-wanted. One about the commands:
+**Under the seal** a body is JSON. An ask says what it is `about`, which is `commands`, `tools`, `pool`, `project` or
+`check`, and what is wanted. One about the commands:
 
 ```json
 { "about": "commands", "want": "change", "key": "5f0c2a9e7b1d4c36",
@@ -2581,6 +2582,101 @@ The `why` of a field is `empty`, `long`, `character` (one that cannot stand ther
 `no_names` (`prefix` makes no names of worktrees), `no_duration`, `no_ref` (`base` is an option or not one word),
 `inside_checkout`, `around_checkout` (the checkout lies in `root`), `no_parent` (the directory above `root` is not
 there), `not_writable` or `in_file` (the field is changed in the file alone).
+
+**About the project.** An ask `about` `project` has the listener look at the project in its checkout, as [`yw
+init`](operations.md#have-the-run-settings-made-for-you) does, and take commands of it into `run.toml`. It is a `read`
+or a `change` as above, with `gives_up` and `despite` of the same meaning, and its keys count in the same list as those
+of the commands:
+
+```json
+{ "about": "project", "want": "change", "key": "5f0c2a9e7b1d4c36",
+  "seen": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "wanted": {
+    "proposals": { "check:.:npm:test": "take", "check:web:npm:e2e": "leave",
+                   "check:web:npm:lint": { "set": "cd web && npm run lint" } },
+    "checks": [{ "name": "spelling", "command": "./scripts/spelling" }] },
+  "despite": ["r-000000000001"] }
+```
+
+`proposals` of `wanted` says by the `id` of a proposal what becomes of it: `take`, `leave`, or `set` with the command to
+take in its place. One that is not named is taken when it `is_marked`. `checks` adds checks of the member's own. Both
+can be left out, and no other key is taken.
+
+The answer is `"not_understood"` as above, or `{ "project": … }` with one of three. `stands` says what was found,
+beside the settings as they are now:
+
+```json
+{ "project": { "stands": {
+    "folder": "/home/alice/widgets", "files": 214, "has_settings": true,
+    "components": [
+      { "root": "", "kind": "npm", "name": "widgets", "file": "package.json", "packages": 0, "is_known": true }],
+    "proposals": [
+      { "id": "check:.:npm:test", "root": "", "kind": "npm", "name": "test",
+        "commands": [{ "text": "npm run test", "program": "npm", "is_here": true }],
+        "runs": [{ "text": "node --test", "more": 0 }],
+        "said_by": [{ "file": "package.json", "line": 5 }],
+        "certainty": "named", "in_workflow": true, "part": "checks", "row": "test",
+        "stands": "changed", "now": "npm test", "is_marked": true }],
+    "without_room": 0,
+    "not_named": [{ "part": "checks", "row": "types", "command": "npm run types" }],
+    "questions": [{ "root": "web", "kind": "npm", "files": ["package-lock.json", "yarn.lock"] }],
+    "uncovered": [{ "extension": "sh", "files": 3 }],
+    "not_read": { "files": [{ "file": "tools/package.json", "why": "it is no text" }],
+                  "commands": { ".github/workflows/ci.yml": 2 }, "unfit_commands": 0, "packages": 0,
+                  "components": 0, "proposals": 0, "unnamed_files": 0, "repositories": ["vendor/other"] },
+    "base": "origin/main", "not_told": 0,
+    "digest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "made": ["5f0c2a9e7b1d4c36"] } } }
+```
+
+| Field | Says |
+|---|---|
+| `folder`, `files`, `has_settings` | The folder of the checkout, how many files the look went by, and whether there is a `run.toml`. |
+| `components` | What the project consists of. `root` is a folder from the top of the checkout, and `""` the top. Each has `packages`, the number of packages below its own, or `documents`, the number of its files. `is_known` is `false` for a `kind` that yw does not know how to judge. `name` and `file` are left out where there is none. |
+| `proposals` | The commands of the project, as the next table says. |
+| `without_room` | How many more proposals would be marked if their part of `run.toml` had room for them. |
+| `not_named` | The rows of `run.toml` that were taken from the project, which does not name them any more. |
+| `questions` | The components in whose folder these `files` contradict each other. |
+| `uncovered` | How many files belong to no component, by the end of their names. |
+| `not_read` | What was left aside: the `files` that were not read, and `why`; how many `commands` of each workflow yw does not know; how many commands cannot be shown as they are (`unfit_commands`); how many `packages` lie among code of others, samples and built files; how many more `components` and `proposals` there are; how many files are too many or have a name that is no text (`unnamed_files`); and the folders of other `repositories`. |
+| `base` | The branch that runs begin from when the settings are made now. Left out when none is known. |
+| `not_told` | How many entries of the lists after `proposals` are left out, because the answer has no room for them. |
+| `digest` | A SHA-256, 64 lowercase hexadecimal digits, of the proposals, `base`, all of `run.toml` and what was answered of the project before. |
+| `made` | As in the answer about the commands. |
+
+| Field of a proposal | Says |
+|---|---|
+| `id`, `root`, `kind`, `name` | What `wanted` names it by; the folder of its component, `""` for the top; the kind of that; and what the command does, in a word of the project, `""` for one that makes a tree ready. |
+| `commands` | The command, or each of several when the project does not decide. `program` is the one that a command plainly starts, and `is_here` whether that machine has it. Both are left out otherwise. |
+| `runs` | The beginning of what the scripts behind it do, and how many characters come after it (`more`). |
+| `said_by` | The files that name it, each with its `line` where that is known. |
+| `certainty` | `named` by the project, `usual` for its kind, or `unclear`: the project does not decide between the `commands`. |
+| `in_workflow` | Whether a workflow of the project runs it. |
+| `part`, `row` | The part of `run.toml` and the name that its row has, or would have. |
+| `stands` | `new`; `left_out` before; `there`, so its row runs it; `changed`, so its row runs what the project said before; or `yours`, so its row runs what a person wrote. `now` is what the row runs, left out when there is none. |
+
+`closed` says why nothing is shown. The terminal says more of the first three:
+
+| `closed` | Means |
+|---|---|
+| `"no_look"` | Git did not name the files within 10 seconds, or failed. |
+| `"unusable"` | `run.toml` cannot be used. |
+| `"answers_unread"` | `init.toml`, which keeps what was answered before, cannot be read. |
+| `"too_long"` | It is more than a sealed text holds. |
+
+A checkout without a `run.toml` is no reason: the first `change` makes the file. `refused` says why nothing was changed:
+
+| `refused` | Means |
+|---|---|
+| `{ "changed": … }` | It is not what `seen` tells any more. Holds what `stands` holds. |
+| `{ "choice": "no_check" }` | There would be no check, and a run needs one. |
+| `{ "choice": { "unknown": "check:.:npm:test" } }` | The project proposes nothing by this `id`. |
+| `{ "choice": { "open": "check:.:npm:test" } }` | It has several `commands`, so it is taken with `set` alone. |
+| `{ "choice": { "is_there": "check:.:npm:test" } }` | It cannot be left out, as its row is in `run.toml`: an ask about the commands removes that. |
+| `{ "choice": { "name_taken": "spelling" } }` | Another check has the name of this one of the member's own. |
+| `{ "choice": { "row": { "name": "lint", "place": { "part": "checks", "row": 1, "field": "command" }, "why": "long" } } }` | This row cannot be so. `place` and `why` are those of a `field` in the answer about the commands, with the place that the row would have. `name` is left out for a part as a whole. |
+| `{ "by_hand": { "rows": "[[run.checks]]\nname = …" } }` | `run.toml` is written in a way that yw does not change. A person puts these `rows` into it, each in the place of the one with its name where the part has that. |
+| `{ "runs_at_work": … }`, `"linked"`, `"not_written"` | As in the answer about the commands. |
 
 **About the machine.** An ask `about` `check` has no other field: `{ "about": "check" }`. It has the listener look at
 all that `yw doctor` and `yw run preflight` look at there, adds what it found when it last started the programs of its

@@ -11,7 +11,9 @@ runs](https://github.com/hryvinskyi/yardwright#what-a-run-needs) says how to set
 - The `yw` program, signed in as you with `yw login`.
 - A program for the agents, prepared for runs.
 - GitHub's program `gh`, signed in as you. Only a run that ends with an answer does without it.
-- The file `.git/yw/run.toml` in the folder with the code, which names at least one check.
+- The file `.git/yw/run.toml` in the folder with the code, which names at least one check. When it is not there, run
+  `yw run listen --commands-from-browser` in place of steps 2 and 3, and [have yw find the checks of the
+  project](machines.md#have-yw-find-the-checks-of-a-project).
 
 Then have it listen:
 
@@ -35,13 +37,36 @@ The runs that begin next work so. Those at work go on as they began.
 
 ## Change what runs execute
 
-**Commands…**, **Worktrees…** and **Agent tools…** change what runs on your computer, so the page asks for a code
-that only the computer shows.
+**Commands…**, **Look at the project…**, **Worktrees…** and **Agent tools…** change what runs on your computer, so the
+page asks for a code that only the computer shows.
 
 1. On that computer, press Ctrl-C to end the listening, and run `yw run listen --commands-from-browser`.
 2. In **Settings**, press the button at that machine.
 3. Type the code from the terminal, and press **Open**.
 4. Make the change, and press **Save**.
+
+## Have yw find the checks of a project
+
+A check is a command that says whether the work of a run is good, such as the tests. A run needs one at least. yw finds
+the checks that the project names in its own files, and makes the run settings when the machine has none.
+
+1. Have the machine listen with a code, as in [Change what runs execute](machines.md#change-what-runs-execute).
+2. In **Settings**, press **Look at the project…** at that machine.
+3. If the page asks for the code, type it from the terminal, and press **Open**.
+4. Under **Checks** and **Before the work**, see which commands are ticked. Tick those that runs are to execute, and
+   take the tick from the others. Below each stands where the project names it, and what is not installed on that
+   computer.
+5. Where the page says **The project does not say which**, press the command to take.
+6. If a check is missing, press **Add a check of your own**, and write its **Name** and its **Command**.
+7. Read what stands under **What changes in .git/yw/run.toml**, and press **Save**.
+
+The page says **Saved. The runs that begin next use what .git/yw/run.toml says now.** yw also remembers which commands
+you left without a tick, and does not propose the same ones again. When there was nothing to decide, the form only
+closes.
+
+Do it again when the project changed. Look through the whole list then: a new command has no tick, and neither has every
+one that the project words differently. What runs execute already stands under **In the settings already**, and what you
+left out under **Left out before**. To change a command later or to remove one, press **Commands…**.
 
 ## Find out what a machine lacks
 

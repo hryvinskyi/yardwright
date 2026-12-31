@@ -1434,8 +1434,11 @@ to the machine.
   whoever types the code of its terminal into the web *Settings* (see [Change the commands of runs from the
   browser](#change-the-commands-of-runs-from-the-browser), [Change what agents are given from the
   browser](#change-what-agents-are-given-from-the-browser) and [Change the worktree pool from the
-  browser](#change-the-worktree-pool-from-the-browser)). With *Check this machine…* it looks at what `yw doctor` and `yw
-  run preflight` look at, for 20 seconds at most, changes nothing, and tells what it found: whether yw and `gh` are
+  browser](#change-the-worktree-pool-from-the-browser)). With *Look at the project…* it [reads the files of the project
+  that say how it is judged](#take-the-commands-of-the-project-in-the-browser), and tells the commands in them, the
+  beginning of the scripts behind these, and the names of the files. With *Check this machine…* it looks at what `yw
+  doctor` and `yw run preflight` look at, for 20 seconds at most, changes nothing, and tells what it found: whether yw
+  and `gh` are
   signed in, which programs are missing, and why an agent of your settings cannot work, with the names and the paths
   that such a reason holds. Both the ask and the answer pass through the server sealed with that code, and it cannot
   open them.
@@ -1598,8 +1601,9 @@ While `yw run listen` runs in a checkout, its member changes these settings of i
 | *Work begins from* | `base`: another branch of the same remote, or of the checkout where it names no remote |
 | *Branches of runs begin with* | `branch_prefix` |
 
-Three more forms ask for a code: one for [the commands around the work, the variables passed on and the copied
-files](#change-the-commands-of-runs-from-the-browser), one for [the variables and tool servers of
+Four more forms ask for a code: one for [the commands around the work, the variables passed on and the copied
+files](#change-the-commands-of-runs-from-the-browser), one for [what the project
+proposes](#take-the-commands-of-the-project-in-the-browser), one for [the variables and tool servers of
 agents](#change-what-agents-are-given-from-the-browser) and one for [the worktree
 pool](#change-the-worktree-pool-from-the-browser). Everything else is changed in the file alone: the views, `[run.ci]`,
 `[run.labels]`, the limits, the timeouts, the remote of the base, and which label leads to which pipeline.
@@ -1654,8 +1658,9 @@ pool](#change-the-worktree-pool-from-the-browser). Everything else is changed in
   is. A change of `run.toml` is also refused when some of its lines end as on Windows and others do not: give all its
   lines the same end. For this and any other reason except a link, the terminal of `yw run listen` says why.
 - **When the form does not open.** *Too old to change this from here* means that an older yw listens: run
-  `yw self-update` on the machine and start `yw run listen` again. When the checkout has no `run.toml`, or one that
-  cannot be used, put that right on the machine first: `yw run preflight` says what is wrong.
+  `yw self-update` on the machine and start `yw run listen` again. When the checkout has no `run.toml`, have it made
+  first: with [*Look at the project…*](#take-the-commands-of-the-project-in-the-browser), which asks for a code, or with
+  `yw init` on the machine. One that cannot be used is put right on the machine: `yw run preflight` says what is wrong.
 - **An older yw on the same machine.** yw 0.8.0 and older refuses a `run.toml` with `branch_prefix` or
   `template = "own"`, and starts no run with it. Update every yw that works in the checkout first.
 
@@ -1670,8 +1675,8 @@ yw run listen --commands-from-browser
 
 ```text
 Listening on alice-mac for widgets, as alice. Start, stop and resume runs from the board; press Ctrl-C to stop listening.
-The commands that runs execute on this machine, what their agents are given and the pool of worktrees they work in can be read and changed in the browser with this code: 7KQ2-M9XD-RT4H-B3WP
-Type it in the web Settings, under My machines, where you change how runs work here. It is good until this listening ends. Whoever has it and your token changes what runs execute here and reads what their agents are given, passwords too, so give it to nobody.
+The commands that runs execute on this machine, what their agents are given and the pool of worktrees they work in can be read and changed in the browser, and the project here can be looked at for commands to take, with this code: 7KQ2-M9XD-RT4H-B3WP
+Type it in the web Settings, under My machines, where you change how runs work here. It is good until this listening ends. Whoever has it and your token changes what runs execute here, sees what the project says of its commands, and reads what the agents are given, passwords too. Give it to nobody.
 ```
 
 In the web *Settings*, under *My machines*, press *Commands…* at the machine, type the code and press *Open*. Small
@@ -1718,9 +1723,9 @@ tab. No list holds the same row twice.
 - The page keeps it in its memory alone. Reload the page, and it asks for the code again. When the listener was started
   again, the page asks for the new one.
 - `yw run listen --commands-from-browser` does not start when its output is not a terminal, as in a service, under
-  `nohup` or in a pipe. It exits with status 2 and says *The code that opens the commands, the worktrees and what agents
-  are given on this machine is shown in a terminal alone*. Without the option it starts there, and shows no commands in
-  the browser.
+  `nohup` or in a pipe. It exits with status 2 and says *The code that opens the commands, the worktrees, the project
+  and what agents are given on this machine is shown in a terminal alone*. Without the option it starts there, and shows
+  no commands in the browser.
 - To make a code worthless, end the listener and start it again.
 
 **When a run is in the way**, nothing is written at first. The form names the runs that are not over and would not end
@@ -1755,6 +1760,44 @@ runs that a change was saved despite.
 
 yw 0.9.0 and older refuses a `run.toml` with `copy` or `[[run.clean_up]]`. The form says so before you save the first of
 them: update every yw that works in the checkout first.
+
+#### Take the commands of the project in the browser
+
+*Look at the project…* at a machine in the web *Settings* does there what [`yw
+init`](#have-the-run-settings-made-for-you) does in a terminal: it shows which commands of the project would judge the
+work of a run, and writes those that you tick into `run.toml`. The code is that of the commands. Start the listener as
+[above](#change-the-commands-of-runs-from-the-browser), with `--commands-from-browser`. It then also starts in a
+checkout that has no `run.toml`, except in a worktree of a bare repository. Such a machine takes no run until you save
+the first settings.
+
+1. In the web *Settings*, under *My machines*, press *Look at the project…* at the machine. When the page asks for the
+   code, type it and press *Open*.
+2. Go through *Checks* and *Before the work*. What yw would take is ticked. Under each command you see where the project
+   names it, what the script behind it does, and whether its program is missing on that machine.
+3. Tick a command to take it. You can change it in its field: it then counts as your own. Where the project does not
+   decide between several, press the one to take. *Add a check of your own* adds what the project does not name.
+4. Read *What changes in .git/yw/run.toml*, and press *Save*.
+
+The rules are those of `yw init`: what is ticked, what is proposed again when the project changes, and that no row is
+removed. Both keep your answers in the same `init.toml`, so what you leave out here is not proposed in the terminal
+either. What differs:
+
+- **The look takes 10 seconds at most**, and that of `yw init` 20. When the time is up while files are read, the form
+  opens all the same, and names those left under *Not looked at, or not known*.
+- **It starts no extension and no check.** For these use `yw init --extension` and `yw init --run-checks` in the
+  terminal.
+- **It writes no `.yw.toml`.** The checkout of a machine that listens is led to its project already.
+- **Runs in the way** are named as in the form of the [commands](#change-the-commands-of-runs-from-the-browser), with
+  *Save anyway*.
+
+| The page says | What it means, and what to do |
+|---|---|
+| *The machine could not look at its project: Git failed there, or took too long.* | Git did not name the files within 10 seconds, or failed. The terminal of the listener says more. Put it right, or run `yw init` there. |
+| *What was left out there before cannot be read, so nothing is taken from here.* | `init.toml` beside `run.toml` is damaged. The terminal of the listener says how. Put it right, or remove it: yw then goes by `run.toml` alone. |
+| *There is more in this project than an answer to this page holds.* | Run `yw init` in the checkout. |
+| *Not saved. The project or its settings changed after you opened this.* | What you chose stays, beside what the project proposes now. Look it over and save again. |
+| *Not saved. The file is written in a way that only you change.* | Put the rows that the page shows into `run.toml`. Where the part has a row with the same name already, change its `command` and add no second one. |
+| Anything else | As for [the commands](#change-the-commands-of-runs-from-the-browser). |
 
 #### Change what agents are given from the browser
 
@@ -1815,8 +1858,8 @@ Any other value, one more variable, and any other change of the tool servers are
 The [pool of worktrees](../README.md#worktree-pools) that the checkout lends is made and changed in the browser with the
 same code as the commands. Start the listener as [above](#change-the-commands-of-runs-from-the-browser), with
 `--commands-from-browser`: without it there is no button for this. In the web *Settings*, under *My machines*, press
-*Worktrees…* at the machine, type the code and press *Open*. A code that opened one of the three forms opens the others
-as well, until you reload the page. The form changes the table `[worktrees]` of the checkout's `.git/yw/worktrees.toml`:
+*Worktrees…* at the machine, type the code and press *Open*. A code that opened one of these forms opens the others as
+well, until you reload the page. The form changes the table `[worktrees]` of the checkout's `.git/yw/worktrees.toml`:
 
 | In the form | In `worktrees.toml` | What the form takes |
 |---|---|---|
@@ -1990,12 +2033,14 @@ paths itself.
 A change of the settings with *Change…* carries no command and no path either, and needs no code. A program is one that
 yw knows how to run, by its name in `run.toml`. A model and a reasoning effort are words of letters, digits, `-`, `.`,
 `_`, `/` and `:`. The base stays on its remote, so work goes to no other repository. The files that are written, with
-the code too, are always `run.toml`, `pull_request.md`, `worktrees.toml`, `run.toml.changes` and
-`worktrees.toml.changes` in `.git/yw`; the last two hold only the random names of the last 16 changes each. Beside them
-lies `run.toml.lock`, which is empty: by it a change and a run that begins wait for each other. The text of the template
-reaches the implementer of every later run that fills it. The agent is told that a template says how to describe the
-work and never what to do, but no program holds it to that. A change can turn `describe` on, and the title of the item
-and the agent's account of the work then go into pull requests; in a public repository everybody reads them.
+the code too, are always `run.toml`, `pull_request.md`, `worktrees.toml`, `init.toml`, `run.toml.changes` and
+`worktrees.toml.changes` in `.git/yw`. The last two hold only the random names of the last 16 changes each. `init.toml`
+is written by *Look at the project…* and `yw init`: it holds the commands that the project proposed, and which of them
+you took. Beside them lies `run.toml.lock`, which is empty: by it a change and a run that begins wait for each other.
+The text of the template reaches the implementer of every later run that fills it. The agent is told that a template
+says how to describe the work and never what to do, but no program holds it to that. A change can turn `describe` on,
+and the title of the item and the agent's account of the work then go into pull requests; in a public repository
+everybody reads them.
 
 Where your `run.toml` leads labels to [pipelines](#give-runs-an-order-of-their-own), a label of the item in yw or of its
 issue chooses among the rows you wrote. Every member of the yw project, and whoever may set labels in the repository,
@@ -2017,30 +2062,31 @@ program that reads your token and calls the server.
 
 What a run may do is decided on the machine, by `.git/yw/run.toml` and the settings of the agent's program (see
 [What an agent of a run may do](../README.md#what-an-agent-of-a-run-may-do)). Words said to a run change neither. Of the
-four forms, *Commands…* changes the checks and the commands an agent may run, and *Agent tools…* the programs that are
-started for it as [tool servers](#what-a-tool-server-can-do). Both ask for the code.
+five forms, *Commands…* and *Look at the project…* change the commands around the work: what prepares it, the checks and
+what runs before the push. *Commands…* also changes those that an agent may run, and *Agent tools…* the programs that
+are started for it as [tool servers](#what-a-tool-server-can-do). All three ask for the code.
 
 To limit what can happen:
 
 - run `yw run listen` only while you want runs from the browser, with `--at-once` as low as you need: it counts the runs
   of one project, so listeners of two projects allow twice as many;
 - give the listener `--commands-from-browser` only while you want to change commands, what agents are given or the
-  worktree pool from the browser, or have the machine checked there;
+  worktree pool from the browser, or have the project looked at or the machine checked there;
 - keep `time` and `budget_usd` in `run.toml` at what one run may cost you: they hold for each run, not for all of them;
 - read the terminal: every request the machine took has a line there, and so has every change of `run.toml` and
   `worktrees.toml`;
 - if a token may have leaked, stop the listener and have an admin rotate the token (see [Rotating a
   token](#rotating-a-token)). That also forgets every request no run began for. A listener with a revoked token ends by
-  itself. Look at `yw run status` for runs you did not ask for, and at `run.toml`, `pull_request.md` and
+  itself. Look at `yw run status` for runs you did not ask for, and at `run.toml`, `init.toml`, `pull_request.md` and
   `worktrees.toml` for changes you did not make: a new token takes none of them back.
 
 #### What the code of the terminal protects
 
-The code of `yw run listen --commands-from-browser` keeps the forms *Commands…*, *Agent tools…* and *Worktrees…*, and
-what *Check this machine…* finds, from whoever has your token and nothing more: somebody who got the token elsewhere, or
-a program of an agent that reads files and uses the network but writes nothing outside its tree. Without the code they
-can neither make a change of their own nor read what the forms show. What passes between the page and the machine is
-sealed, and shows only its time and its length.
+The code of `yw run listen --commands-from-browser` keeps the forms *Commands…*, *Look at the project…*, *Agent tools…*
+and *Worktrees…*, and what *Check this machine…* finds, from whoever has your token and nothing more: somebody who got
+the token elsewhere, or a program of an agent that reads files and uses the network but writes nothing outside its tree.
+Without the code they can neither make a change of their own nor read what the forms show. What passes between the page
+and the machine is sealed, and shows only its time and its length.
 
 Whoever has both your sign-in and the code reads the value of every variable that `run.toml` gives an agent, passwords
 too. A password that stays in the terminal and is only named in `variables` is in no form.
@@ -5070,7 +5116,7 @@ the repository.
 | A member's channel shows `broken` | The channel answered that the address is gone. The member sets it again with `yw notify`. |
 | A client reports a `429` with `too_many_attempts` | Ten failed sign-ins from one address within a minute. If every client shares one address, the proxy's, `YW_TRUST_PROXY` and `YW_TRUSTED_PROXIES` are not set as above. |
 | On one computer, `yw` or a hook goes on telling of a claim or a message that the web pages do not show | What it remembers of the project there is out of date, for example after a [restore](#restoring). In a checkout of the project there, run `yw doctor --reset-state` (see [What yw remembers](../README.md#configuring-a-client)). |
-| *Stop listening…* is not at a machine in the web *Settings* | The yw that listens there is too old: `yw self-update`, then start `yw run listen` again. *Check this machine…*, *Commands…*, *Worktrees…* and *Agent tools…* need `--commands-from-browser` as well. |
+| *Stop listening…* is not at a machine in the web *Settings* | The yw that listens there is too old: `yw self-update`, then start `yw run listen` again. *Check this machine…*, *Look at the project…*, *Commands…*, *Worktrees…* and *Agent tools…* need `--commands-from-browser` as well. |
 | A machine listens again right after *Stop listening…* | A service starts it whatever its exit status: see [Keep a machine listening with a service](#keep-a-machine-listening-with-a-service). |
 | A client reports `503` with `too_many_streams` | A member holds 8 event streams open, or the server 128. |
 | A member reads that the project's files hold as much as they may (`files_full`) | Files were removed too seldom, or the limit is too low: remove some, or raise `YW_FILES_LIMIT` and restart the server (see [Files](#files)). |
