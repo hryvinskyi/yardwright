@@ -71,6 +71,14 @@ pub const TEXTS: &[(&str, [&str; 3])] = &[
         ],
     ),
     (
+        "{count} candidates wait for your approval",
+        [
+            "{count} кандидат чекає на ваше схвалення",
+            "{count} кандидати чекають на ваше схвалення",
+            "{count} кандидатів чекають на ваше схвалення",
+        ],
+    ),
+    (
         "{count} pairs of claims touch the same code",
         [
             "{count} пара взятих задач зачіпає той самий код",

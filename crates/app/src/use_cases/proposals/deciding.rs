@@ -9,7 +9,7 @@ use yw_domain::proposal::{
 };
 
 use super::people::People;
-use super::telling::{Told, tell_of, tell_who_approve};
+use super::telling::{Told, page_of, tell_of, tell_who_approve};
 use super::{DecidedProposal, Proposals, existing, keep, log_move, shown};
 use crate::actor::Actor;
 use crate::error::{AppError, CandidateRefused};
@@ -68,8 +68,9 @@ impl Proposals {
         let mut proposal =
             Proposal::new(id, proposed, actor.member, now).map_err(CandidateRefused::from)?;
         let to = people.who_approve(&proposal, rule);
+        let page = page_of(proposal.id, self.public_url.as_ref());
         proposal.thread =
-            tell_who_approve(&mut work, &*self.ids, &people, &proposal, &to, now).await?;
+            tell_who_approve(&mut work, &*self.ids, &people, &proposal, &to, &page, now).await?;
         work.insert_proposal(actor.project, &proposal).await?;
         log_move(&mut work, None, &proposal, actor.member, now).await?;
         let shown = shown(&mut work, &people, proposal, actor, now).await?;

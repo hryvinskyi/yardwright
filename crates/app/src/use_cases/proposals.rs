@@ -20,6 +20,7 @@ use crate::actor::Actor;
 use crate::dependencies::Dependencies;
 use crate::error::{AppError, CandidateRefused, Missing};
 use crate::ports::{Clock, EventNotifier, IdGen, ProposalsListed, PublicationEnd, Store};
+use crate::public_url::PublicUrl;
 use crate::work::Work;
 
 pub use leading::Leads;
@@ -80,6 +81,8 @@ pub struct Proposals {
     ids: Arc<dyn IdGen>,
     notifier: Arc<dyn EventNotifier>,
     hot_rules: Arc<HotRuleRegistry>,
+    /// Where the pages are, for the messages that lead to one.
+    public_url: Option<PublicUrl>,
 }
 
 impl Proposals {
@@ -91,6 +94,7 @@ impl Proposals {
             ids: deps.ids.clone(),
             notifier: deps.notifier.clone(),
             hot_rules: deps.hot_rules.clone(),
+            public_url: deps.public_url.clone(),
         }
     }
 

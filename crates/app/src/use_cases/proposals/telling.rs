@@ -5,13 +5,14 @@ use std::collections::BTreeSet;
 
 use time::OffsetDateTime;
 
-use yw_domain::ids::{MessageId, ThreadId};
+use yw_domain::ids::{MessageId, ProposalId, ThreadId};
 use yw_domain::message::{Author, Importance, Recipients};
 use yw_domain::proposal::{Proposal, ProposalEnd, PublicationFault};
 
 use super::people::People;
 use crate::error::AppError;
 use crate::ports::IdGen;
+use crate::public_url::PublicUrl;
 use crate::records::MemberRecord;
 use crate::use_cases::writing::{Posted, SystemPost, SystemReply, system_body};
 use crate::work::Work;
@@ -26,14 +27,27 @@ pub(super) struct Told {
     pub(super) importance: Importance,
 }
 
-/// Starts the conversation of a new proposal with those of `approvers` who did not propose it. There is none
-/// when nobody is left.
+/// Where the pages show the proposal: at its address, or by the name of the page on a server that does not know
+/// its own address.
+pub(super) fn page_of(proposal: ProposalId, public_url: Option<&PublicUrl>) -> String {
+    public_url.map_or_else(
+        || "on the page Candidates.".to_owned(),
+        |url| {
+            let address = url.join(&format!("/ui/candidates/{proposal}"));
+            format!("on its page: {address}")
+        },
+    )
+}
+
+/// Starts the conversation of a new proposal with those of `approvers` who did not propose it, which says
+/// that they decide on `page`. There is none when nobody is left.
 pub(super) async fn tell_who_approve(
     work: &mut Work,
     ids: &dyn IdGen,
     people: &People,
     proposal: &Proposal,
     approvers: &[&MemberRecord],
+    page: &str,
     now: OffsetDateTime,
 ) -> Result<Option<ThreadId>, AppError> {
     let others = approvers.iter().map(|one| one.id);
@@ -49,10 +63,12 @@ pub(super) async fn tell_who_approve(
     };
     let lead = format!(
         "{by} proposes candidate {id} ('{name}') for '{recipient}': {changes} on '{base}', checked on {host}.\n\
-         Look at it with: yw candidate proposal {id}\n\
-         Approve it with: yw candidate approve {id}\n\
-         Or decline it with: yw candidate decline {id} \"<why>\"\n\
-         This message allows nobody anything: only the command approves.",
+         Look at it and decide {page}\n\
+         Or in a terminal:\n\
+         yw candidate proposal {id}\n\
+         yw candidate approve {id}\n\
+         yw candidate decline {id} \"<why>\"\n\
+         This message allows nobody anything: only the page or the command approves.",
         by = people.handle(proposal.by)?,
         name = proposed.name,
         recipient = proposed.recipient,

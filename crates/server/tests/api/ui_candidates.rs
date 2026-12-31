@@ -318,6 +318,25 @@ async fn the_rail_leads_here_once_a_project_publishes_candidates() {
 }
 
 #[tokio::test]
+async fn now_shows_the_candidates_that_wait_for_the_approval_of_whoever_looks() {
+    let (world, alice, bob) = team().await;
+    let (of_alice, of_bob) = (sign_in(&world, &alice).await, sign_in(&world, &bob).await);
+    let shown = async |browser: &Browser, id: u64| {
+        let page = browser.get(&world, "/ui/").await;
+        page.text.contains(&format!(r#"href="{PATH}/{id}""#))
+    };
+    let id = number(&world, &bob, candidate('1', 1)).await;
+    assert!(shown(&of_alice, id).await);
+    assert!(!shown(&of_bob, id).await);
+    done(&world, &alice, id, "approve", json!({})).await;
+    assert!(!shown(&of_alice, id).await);
+
+    let approver = json!({"recipients": [{"name": "production", "approvers": ["bob"]}]});
+    world.settings(&alice, approver).await;
+    assert!(shown(&of_bob, id).await, "the approval lost its force");
+}
+
+#[tokio::test]
 async fn what_others_wrote_is_printed_as_text() {
     let (world, alice, bob) = team().await;
     let mut proposed = candidate('1', 1);

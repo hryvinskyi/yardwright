@@ -37,6 +37,7 @@ use crate::ui::shell::{self, Here, ShellView};
 use crate::ui::signed_page;
 
 pub use deciding::{approve, decline, give_up, withdraw};
+pub(super) use list::address_of;
 
 #[derive(Template)]
 #[template(path = "screens/candidates.html")]

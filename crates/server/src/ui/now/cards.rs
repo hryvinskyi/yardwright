@@ -9,13 +9,14 @@ use time::{Duration, OffsetDateTime};
 
 use yw_app::named::NamedSummary;
 use yw_app::use_cases::{
-    HeldItem, InboxView, NamedOverlap, OpenEscalation, PendingGrantAsk, StatusView,
+    HeldItem, InboxView, NamedOverlap, OpenEscalation, PendingGrantAsk, ProposalsGlance, StatusView,
 };
 use yw_domain::area::QualifiedArea;
 use yw_domain::handle::Handle;
 use yw_domain::ids::ThreadId;
 use yw_domain::radar::{OverlapKind, OverlapOrder};
 
+use crate::ui::candidates::address_of;
 use crate::ui::claims::classify::{finished, held_over_a_week, other_ticket, silent};
 use crate::ui::claims::view::{ClaimView, OtherTicket, Scene};
 use crate::ui::inbox::summary::{ConversationSummary, unread_people, waiting_grants};
@@ -36,6 +37,8 @@ pub(crate) struct Facts<'a> {
     /// The viewer's unread conversations, those waiting for their acknowledgement and the grant
     /// requests waiting for them.
     pub(crate) inbox: &'a InboxView,
+    /// The candidates that wait for the viewer's approval.
+    pub(crate) proposals: &'a ProposalsGlance,
     /// The member signed in.
     pub(crate) viewer: &'a Handle,
     /// The time the page is rendered at.
@@ -50,6 +53,7 @@ impl<'a> Facts<'a> {
         Self {
             status: &loaded.status,
             inbox: &loaded.unread,
+            proposals: &loaded.proposals,
             viewer: &loaded.me.member.handle,
             now: loaded.now,
             stale_after: loaded.me.settings.stale_after(),
@@ -103,6 +107,13 @@ pub(crate) enum Card {
         total: usize,
         /// The oldest first.
         lines: Lines<Ask>,
+    },
+    /// Candidates that wait for the approval of the viewer.
+    Approve {
+        /// How many.
+        total: usize,
+        /// The oldest first.
+        lines: Lines<Proposed>,
     },
     /// Escalations no arbiter has acknowledged.
     Arbitrate {
@@ -201,6 +212,18 @@ pub(crate) struct Ask {
     pub(crate) asked: Moment,
 }
 
+/// A candidate that was proposed for approval.
+#[derive(Debug, Clone)]
+pub(crate) struct Proposed {
+    pub(crate) by: PersonView,
+    /// The candidate, as people name it.
+    pub(crate) candidate: String,
+    pub(crate) recipient: String,
+    /// The address of the page that shows it.
+    pub(crate) href: String,
+    pub(crate) at: Moment,
+}
+
 /// An escalation waiting for an arbiter.
 #[derive(Debug, Clone)]
 pub(crate) struct Dispute {
@@ -284,7 +307,7 @@ struct Need {
 }
 
 /// The cards, in the order the page shows them.
-static NEEDS: [Need; 9] = [
+static NEEDS: [Need; 10] = [
     Need {
         shown: |facts| {
             let unread = answers(facts);
@@ -295,6 +318,10 @@ static NEEDS: [Need; 9] = [
     Need {
         shown: |facts| !decisions(facts).is_empty(),
         card: decide,
+    },
+    Need {
+        shown: |facts| !facts.proposals.waiting.is_empty(),
+        card: approve,
     },
     Need {
         shown: |facts| !facts.status.escalations.is_empty(),
@@ -502,6 +529,21 @@ fn arbitrate(facts: &Facts<'_>, links: &LinkContext) -> Card {
     }
 }
 
+/// The card of the candidates that wait for the viewer's approval.
+fn approve(facts: &Facts<'_>, _: &LinkContext) -> Card {
+    let waiting: Vec<_> = facts.proposals.waiting.iter().collect();
+    Card::Approve {
+        total: waiting.len(),
+        lines: lines(waiting, |one| Proposed {
+            by: PersonView::of(&one.by),
+            candidate: one.candidate.short().to_owned(),
+            recipient: one.recipient.to_string(),
+            href: address_of(one.id),
+            at: moment(one.at, facts.now),
+        }),
+    }
+}
+
 /// The overlaps between two live claims: the same files, or a published contract.
 fn collisions<'a>(facts: &Facts<'a>) -> Vec<&'a NamedOverlap> {
     facts
@@ -653,19 +695,21 @@ mod tests {
 
     use yw_app::named::{AuthorName, ItemName, NamedClaim, NamedItem, NamedThread};
     use yw_app::records::{ItemRecord, ThreadRecord};
-    use yw_app::use_cases::{ReadyView, UnreadConversations};
+    use yw_app::use_cases::{ReadyView, UnreadConversations, WaitingProposal};
     use yw_domain::claim::{Claim, ClaimAreas};
     use yw_domain::escalation::EscalationSubject;
     use yw_domain::forge::ForgeRegistry;
     use yw_domain::handover::ClaimKind;
     use yw_domain::hot_rule::HotRuleRegistry;
-    use yw_domain::ids::{ItemId, MemberId, MessageId, SessionId, ThreadId};
+    use yw_domain::ids::{ItemId, MemberId, MessageId, ProposalId, SessionId, ThreadId};
     use yw_domain::item::{ExternalRef, ItemRepository, ItemStatus, Title};
     use yw_domain::message::{Author, Importance, Recipients, Subject};
     use yw_domain::paths::RepoPath;
+    use yw_domain::proposal::CandidateDigest;
     use yw_domain::radar::{
         BranchName, BranchSource, OrderRule, Overlap, OverlapOrder, RecordedBranch,
     };
+    use yw_domain::recipient::RecipientName;
     use yw_domain::ref_scheme::RefSchemeRegistry;
     use yw_domain::repo::RepoId;
     use yw_domain::review::{ClaimState, PrRef, Review};
@@ -733,6 +777,7 @@ mod tests {
     struct World {
         status: StatusView,
         inbox: InboxView,
+        proposals: ProposalsGlance,
         viewer: Handle,
     }
 
@@ -741,6 +786,7 @@ mod tests {
             Self {
                 status: empty_status(),
                 inbox: empty_inbox(),
+                proposals: ProposalsGlance::default(),
                 viewer: handle("alice"),
             }
         }
@@ -749,6 +795,7 @@ mod tests {
             Facts {
                 status: &self.status,
                 inbox: &self.inbox,
+                proposals: &self.proposals,
                 viewer: &self.viewer,
                 now: NOW,
                 stale_after: Duration::days(1),
@@ -1691,12 +1738,20 @@ mod tests {
         world.status.integration_silent_since = Some(NOW - Duration::hours(1));
         world.inbox.threads = vec![talk(1, Some("bob"), 1, Duration::minutes(1))];
         world.inbox.every_grant_ask = vec![left_ask(8, Duration::hours(1))];
+        world.proposals.waiting = vec![WaitingProposal {
+            id: ProposalId(4),
+            candidate: CandidateDigest::parse(&"c".repeat(64)).unwrap(),
+            recipient: RecipientName::parse("production").unwrap(),
+            by: handle("bob"),
+            at: NOW - Duration::hours(1),
+        }];
         let labels: Vec<&str> = world
             .cards()
             .iter()
             .map(|card| match card {
                 Card::Answer { .. } => "answer",
                 Card::Decide { .. } => "decide",
+                Card::Approve { .. } => "approve",
                 Card::Arbitrate { .. } => "arbitrate",
                 Card::Overlap { .. } => "overlap",
                 Card::Release { .. } => "release",
@@ -1711,6 +1766,7 @@ mod tests {
             [
                 "answer",
                 "decide",
+                "approve",
                 "arbitrate",
                 "overlap",
                 "release",
@@ -1720,9 +1776,9 @@ mod tests {
                 "integration"
             ]
         );
-        assert_eq!(count(&world.facts()), 9);
+        assert_eq!(count(&world.facts()), 10);
         let page = world.page();
-        assert_eq!(page.matches(r#"<article class="need">"#).count(), 9);
+        assert_eq!(page.matches(r#"<article class="need">"#).count(), 10);
         assert!(page.starts_with(r#"<div class="needs">"#), "{page}");
     }
 

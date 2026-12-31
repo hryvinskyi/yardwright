@@ -149,7 +149,7 @@ async fn those_who_may_approve_are_told_of_a_candidate_and_then_of_what_became_o
     assert!(
         asks.starts_with(
             "bob proposes candidate 111111111111 ('release') for 'production': 1 change on 'main', \
-             checked on alice-mac.\n"
+             checked on alice-mac.\nLook at it and decide on the page Candidates.\n"
         ) && asks.contains("yw candidate approve 111111111111\n"),
         "{asks}"
     );
@@ -161,6 +161,16 @@ async fn those_who_may_approve_are_told_of_a_candidate_and_then_of_what_became_o
             "bob published it: version '1.4.0' works at 'production'.",
         ]
     );
+}
+
+#[tokio::test]
+async fn a_server_that_knows_its_address_leads_whoever_approves_to_the_proposal() {
+    let mut env = Env::new().await;
+    env.deps.public_url = Some(PublicUrl::parse("https://yw.example.com").unwrap());
+    let proposal = proposed(&env, &env.bob.actor, candidate('1')).await;
+    let messages = told(&env, &env.alice.actor, proposal.thread.unwrap()).await;
+    let address = format!("https://yw.example.com/ui/candidates/{}\n", proposal.id);
+    assert!(messages[0].1.contains(&address), "{}", messages[0].1);
 }
 
 #[tokio::test]

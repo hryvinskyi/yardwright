@@ -40,6 +40,15 @@ pub const TEXTS: &[(&str, &str)] = &[
         "yw лишає запит вам, коли ви раніше відкликали дозвіл цьому учаснику на цю ділянку. Ви можете дати дозвіл або відповісти в розмові.",
     ),
     ("See them", "Переглянути"),
+    (
+        "for {recipient}: {candidate}",
+        "для {recipient}: {candidate}",
+    ),
+    (
+        "Nothing is published without an approval. The page of a candidate shows what is in it, how it was checked and the way back.",
+        "Без схвалення нічого не публікують. На сторінці кандидата видно, що в ньому, як його перевірено і який є шлях назад.",
+    ),
+    ("Open the candidates", "Відкрити кандидатів"),
     ("Arbitrate", "Розсудити"),
     ("raised by yw", "від yw"),
     ("Waiting for {arbiters}.", "Чекає на: {arbiters}."),
