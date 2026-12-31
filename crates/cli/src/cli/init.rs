@@ -22,7 +22,8 @@ pub struct InitArgs {
     #[arg(long)]
     pub all: bool,
     /// Have an extension look at the project too, by the path of its manifest, which lies outside the project.
-    /// What it proposes is shown with its name, and yw init takes none of it unless you say --take.
+    /// It gets every variable of this terminal that its manifest names. What it proposes is shown with its name, and
+    /// yw init takes none of it unless you say --take.
     #[arg(long, value_name = "MANIFEST")]
     pub extension: Vec<PathBuf>,
     /// Take this command too.
