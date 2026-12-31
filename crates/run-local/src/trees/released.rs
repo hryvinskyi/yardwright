@@ -294,6 +294,23 @@ const fn sign(one: char) -> Sign {
     }
 }
 
+/// Whether the run at `place` only parts a word from its number, as in `2.0-b.1` and `2.0-rc-1`. The letter
+/// of `1.1a.1` counts by itself, and what stands behind a plus tells how the version was built.
+fn parts_a_number(runs: &[(Sign, String)], place: usize) -> bool {
+    let at = |place: Option<usize>| place.and_then(|place| runs.get(place));
+    let is_digit = |run: Option<&(Sign, String)>| run.is_some_and(|(sign, _)| *sign == Sign::Digit);
+    let is_word = at(place.checked_sub(1)).is_some_and(|(sign, word)| {
+        let is_apart = !is_digit(at(place.checked_sub(2)));
+        *sign == Sign::Letter && (is_apart || word.chars().nth(1).is_some())
+    });
+    let can_part = at(Some(place)).is_some_and(|(sign, run)| match sign {
+        Sign::Point => true,
+        Sign::Plus => !run.contains('+'),
+        Sign::Digit | Sign::Letter => false,
+    });
+    is_word && can_part && is_digit(at(Some(place + 1)))
+}
+
 fn parts(tag: &str) -> Vec<Part> {
     let signs: Vec<char> = tag.chars().collect();
     let runs = signs.chunk_by(|one, next| sign(*one) == sign(*next));
@@ -311,7 +328,9 @@ fn parts(tag: &str) -> Vec<Part> {
             Sign::Point => {}
             Sign::Plus => {
                 is_built |= run.contains('+');
-                parts.push(Part::Added);
+                if !(is_version && parts_a_number(&runs, place)) {
+                    parts.push(Part::Added);
+                }
             }
             Sign::Digit => {
                 is_version = true;
@@ -324,11 +343,8 @@ fn parts(tag: &str) -> Vec<Part> {
                     parts.push(Part::Word(word));
                     continue;
                 }
-                // The number of `2.0-b.1` stands behind a point. The letter of `1.1a.1` counts by itself.
-                let is_apart = place.checked_sub(1).and_then(sign_at) != Some(Sign::Digit);
-                let is_pointed = is_apart && sign_at(place + 1) == Some(Sign::Point);
-                let number = if is_pointed { place + 2 } else { place + 1 };
-                let is_numbered = sign_at(number) == Some(Sign::Digit);
+                let is_numbered =
+                    sign_at(place + 1) == Some(Sign::Digit) || parts_a_number(&runs, place + 1);
                 let meaning = if is_built {
                     Meaning::Later
                 } else {

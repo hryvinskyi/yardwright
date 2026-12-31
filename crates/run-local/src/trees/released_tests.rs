@@ -56,6 +56,8 @@ fn a_word_puts_a_tag_before_the_version_unless_it_is_one_for_what_comes_after() 
         "2.0-M1",
         "2.0-b.1",
         "2.0.a.2",
+        "2.0-b-1",
+        "2.0_b_1",
         "2.0-milestone2",
         "2.0-ea",
         "2.0-next.3",
@@ -69,6 +71,7 @@ fn a_word_puts_a_tag_before_the_version_unless_it_is_one_for_what_comes_after() 
         "2.0-1",
         "2.0a",
         "2.0b",
+        "2.0-b+1",
         "2.0_fix",
         "2.0.Final",
         "2.0+tryout.5",
@@ -79,7 +82,9 @@ fn a_word_puts_a_tag_before_the_version_unless_it_is_one_for_what_comes_after() 
     let stages = ["2.0.dev4", "2.0a2", "2.0-beta1", "2.0-pre1", "2.0-rc1"];
     let letters = ["2.0", "2.0a", "2.0a.1", "2.0b", "2.0z", "2.0.1"];
     let patches = ["2.0", "2.0-p", "2.0-p1", "2.0-p.2", "2.0-p3"];
-    for pair in [&stages[..], &letters, &patches]
+    let betas = ["2.0-b.1", "2.0-b-2", "2.0b3", "2.0_b_4", "2.0-b5"];
+    let candidates = ["2.0-rc1", "2.0-rc-2", "2.0rc-3", "2.0-rc.4", "2.0"];
+    for pair in [&stages[..], &letters, &patches, &betas, &candidates]
         .iter()
         .flat_map(|all| all.windows(2))
     {
