@@ -64,9 +64,9 @@ export function useBeginning({ kanban, pick, item, control }) {
 }
 
 /** What is said over the runs that a machine named. @param {import('./kanban-starts.js').Starts} told @param {Machine} on */
-const aboutRuns = ({ runs, allRuns }, on) => [
-  runs.length === 0 ? tr('{host} named no run that another can begin from.', { host: on.host }) : null,
-  allRuns ? null : whyNotEveryRun(on),
+const aboutRuns = (told, on) => [
+  told.runs.length === 0 ? tr('{host} named no run that another can begin from.', { host: on.host }) : null,
+  told.allRuns ? null : whyNotEveryRun(told, on),
 ].filter((words) => words !== null).join(' ');
 
 /** The runs whose work another can begin from. @param {PlaceProps & { cards: readonly import('./kanban-cards.js').Card[] }} props */

@@ -24,6 +24,9 @@ const LEAVES_MS = 1000;
  */
 const LOOKS = 50;
 
+/** How long after a look that read no list the next is made, in milliseconds. */
+const UNREAD_MS = 5000;
+
 /** What is asked of a run and only a machine that knows of other places to begin from does. @type {readonly Order['kind'][]} */
 const NEED_BEGINS_FROM = ['publish', 'retarget', 'go_on_from'];
 
@@ -138,19 +141,43 @@ export function endDesk({ gateway, known, look, timer, onChange, onSignedOut }) 
 
   /**
    * That nobody listens on a machine is over once it listens again. A list from before that was said can still
-   * name it: only one that `isNewer`, or that comes after one without the machine, tells that it is back.
-   * @param {boolean} isNewer
+   * name it, so one that does counts only after one without the machine.
    */
-  const takeBack = (isNewer) => {
+  const takeBack = () => {
     if (known().status !== 'shown') {
       return;
     }
     for (const { machine: { listener }, why } of missed.values()) {
       if (!isThere(listener)) {
         gone.add(listener);
-      } else if (why === 'nobody' && (isNewer || gone.has(listener))) {
+      } else if (why === 'nobody' && gone.has(listener)) {
         forget(listener);
       }
+    }
+  };
+
+  /** Reads the list again, and says whether it is known now. */
+  const isRead = async () => await look() && known().status === 'shown';
+
+  /**
+   * Looks whether a machine on which nobody listened is there, until a list was read that is newer than that.
+   * @param {Missed} one
+   */
+  const lookAfter = async (one) => {
+    const { listener } = one.machine;
+    const stands = () => one.why === 'nobody' && missed.get(listener) === one && !leaving.signal.aborted;
+    let isNew = await isRead();
+    while (!isNew && stands()) {
+      await pause(timer, UNREAD_MS, leaving.signal);
+      isNew = await isRead();
+    }
+    if (!stands()) {
+      return;
+    }
+    if (isThere(listener)) {
+      forget(listener);
+    } else {
+      gone.add(listener);
     }
   };
 
@@ -179,7 +206,7 @@ export function endDesk({ gateway, known, look, timer, onChange, onSignedOut }) 
     missed: () => [...missed.values()].filter(({ machine, why }) => why !== 'nobody' || known().status !== 'shown' || !isThere(machine.listener)),
 
     /** Something new is known of which machines listen. */
-    heard: () => takeBack(false),
+    heard: takeBack,
 
     /** Takes away what was said of a machine whose window is closed. @param {string} listener */
     unsay(listener) {
@@ -220,17 +247,17 @@ export function endDesk({ gateway, known, look, timer, onChange, onSignedOut }) 
         close(listener);
         return;
       }
-      const why = unheardOf(heard);
+      const one = { machine, why: unheardOf(heard) };
       if (opened.has(listener)) {
-        set(listener, { isAsked: false, unheard: why });
+        set(listener, { isAsked: false, unheard: one.why });
       } else {
-        missed.set(listener, { machine, why });
+        missed.set(listener, one);
         onChange();
       }
       if (heard.kind === 'signed-out') {
         onSignedOut();
       } else {
-        takeBack(await look());
+        await lookAfter(one);
       }
     },
 

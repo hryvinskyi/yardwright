@@ -131,6 +131,12 @@ test('a place that another run began from and none can begin from now gives way 
     `The earlier one was to begin from the work of ${RUN}, which is not among the runs alice-mac named. Not every run is here.`,
   );
   assert.match(settledPoint(fromRun, toldOf({ allRuns: false }), { ...mac, lacks: ['forge_tool'] }).gone ?? '', / named\. On alice-mac gh is not installed, so no run with a pull request is named\.$/);
+  const lookedAtNothing = { pulls: { ...listed([]), why: 'origin/\u202Emain is no branch.' }, allBranches: false, allRuns: false };
+  assert.match(
+    settledPoint(fromRun, toldOf(lookedAtNothing), { ...mac, lacks: ['forge_tool'] }).gone ?? '',
+    / named\. origin\/\[U\+202E\]main is no branch\.$/,
+    'where nothing of the checkout could be told, the machine says why',
+  );
 
   const older = settledPoint(fromPull, NOT_ASKED, machine());
   assert.deepEqual(older.point, AT_BASE);

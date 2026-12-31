@@ -3,6 +3,7 @@
  * What keeps the runs of a machine from opening their pull requests, in words, and what changes it. Pure.
  */
 
+import { withSignsShown } from './hidden-signs.js';
 import { tr } from './translate.js';
 
 /** A command to run on a machine, and the words that say where. @typedef {{ words: string, command: string }} Remedy */
@@ -35,7 +36,11 @@ export const LACKING = Object.freeze({
 export const lackOf = ({ lacks: [lack] }) => (lack === undefined ? null : LACKING[lack]);
 
 /**
- * Why a machine may have a run that is not among those it named for another to begin from.
+ * Why a machine may have a run that is not among those it named for another to begin from. One that named not
+ * even a branch looked at nothing, and says why where it tells of the pull requests.
+ * @param {Pick<import('./kanban-starts.js').Starts, 'pulls' | 'branches' | 'allBranches'>} told
  * @param {Pick<import('./kanban-control.js').Machine, 'lacks' | 'host'>} machine
  */
-export const whyNotEveryRun = (machine) => lackOf(machine)?.ofRuns(machine.host) ?? tr('Not every run is here.');
+export const whyNotEveryRun = ({ pulls: { why }, branches, allBranches }, machine) => (why !== null && branches.length === 0 && !allBranches
+  ? withSignsShown(why)
+  : lackOf(machine)?.ofRuns(machine.host) ?? tr('Not every run is here.'));

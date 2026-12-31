@@ -131,8 +131,8 @@ test('one read is under way at a time, and word of news meanwhile is waited for 
   const { feed, asked, answer } = watching();
   feed.news();
   let heard = false;
-  feed.news().then(() => {
-    heard = true;
+  feed.news().then((isMade) => {
+    heard = isMade;
   });
   assert.equal(asked.length, 1);
   await answer(told([]));
@@ -149,7 +149,7 @@ test('nothing is asked while the page is hidden, and at once when it shows', asy
   await answer(told(OPEN));
   seen.hidden = true;
   ring();
-  await feed.news();
+  assert.equal(await feed.news(), false, 'it says that nothing was read');
   assert.equal(asked.length, 1);
   seen.hidden = false;
   feed.news();

@@ -39,7 +39,7 @@ const refused = (code) => ({ kind: 'refused', code, message: 'It cannot be.', de
  * A desk over a server that a case plays.
  * @param {{ made?: ChangeOutcome, answer?: () => Promise<'ends' | null>, looks?: readonly (Known | null)[], now?: Known }} [given] `made`
  *   is what comes of every change, `answer` what the machine says to the ask, `now` what is known at first, and `looks`
- *   what each look finds, one after the other; `null` where it reads nothing
+ *   what each look finds, one after the other; `null` where it reads nothing and an earlier read ends
  */
 function desk({ made = { kind: 'ok', body: { ask: 1 } }, answer = async () => 'ends', looks = [], now = FIRST } = {}) {
   /** @type {import('../src/kanban-gateway.js').Change[]} */
@@ -50,7 +50,7 @@ function desk({ made = { kind: 'ok', body: { ask: 1 } }, answer = async () => 'e
     const found = looks[seen.looks];
     now = found ?? now;
     seen.looks += 1;
-    if (now !== before) {
+    if (now !== before || found === null) {
       one.heard();
     }
     return found !== null;
@@ -167,8 +167,13 @@ test('whoever closed the window meanwhile is told that the machine did not stop,
 });
 
 test('that nobody listens there is said no more once the machine listens again, and why it did not stop still is', async () => {
-  for (const [code, why, stays] of /** @type {const} */ ([['nobody_listens', 'nobody', false], ['end_unsupported', 'old', true]])) {
-    const at = desk({ made: refused(code), looks: [known([]), known([MACHINE]), UNREAD, known([])] });
+  const without = known([]);
+  for (const [code, why, stays, now] of /** @type {const} */ ([
+    ['nobody_listens', 'nobody', false, FIRST],
+    ['nobody_listens', 'nobody', false, without],
+    ['end_unsupported', 'old', true, FIRST],
+  ])) {
+    const at = desk({ made: refused(code), now, looks: [without, known([MACHINE]), UNREAD, known([])] });
     await at.one.open(MACHINE);
     const asked = at.one.agree(LISTENER);
     at.one.close(LISTENER);
@@ -181,14 +186,16 @@ test('that nobody listens there is said no more once the machine listens again, 
   }
 });
 
-test('that nobody listens there is not said of a machine that was back at once', async () => {
-  const at = desk({ made: refused('nobody_listens'), looks: [FIRST, UNREAD] });
-  await at.one.open(MACHINE);
-  const asked = at.one.agree(LISTENER);
-  at.one.close(LISTENER);
-  await asked;
-  await at.look();
-  assert.deepEqual(at.one.missed(), []);
+test('that nobody listens there is over with the first list read after it that names the machine, however late that one comes', async () => {
+  for (const unheard of [[], [null, null], [UNREAD, UNREAD]]) {
+    const at = desk({ made: refused('nobody_listens'), looks: [...unheard, known([MACHINE]), known([])] });
+    await at.one.open(MACHINE);
+    const asked = at.one.agree(LISTENER);
+    at.one.close(LISTENER);
+    await asked;
+    await at.look();
+    assert.deepEqual([at.one.missed(), at.seen.looks], [[], unheard.length + 2]);
+  }
 });
 
 test('that nobody listens there outlives a list from before it, which still names the machine', async () => {
@@ -197,9 +204,7 @@ test('that nobody listens there outlives a list from before it, which still name
   const asked = at.one.agree(LISTENER);
   at.one.close(LISTENER);
   await asked;
-  at.one.heard();
-  await at.look();
-  assert.deepEqual(at.one.missed(), [{ machine: MACHINE, why: 'nobody' }]);
+  assert.deepEqual([at.one.missed(), at.seen.looks], [[{ machine: MACHINE, why: 'nobody' }], 2]);
 });
 
 test('what was said of a machine is taken away for it alone', async () => {

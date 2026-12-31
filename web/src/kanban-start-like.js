@@ -210,7 +210,7 @@ const PLACE_GONE = Object.freeze({
     }
     return told.allRuns
       ? tr('The earlier one was to begin from the work of {run}, which {host} does not offer now.', { run: point.run ?? '', host })
-      : `${tr('The earlier one was to begin from the work of {run}, which is not among the runs {host} named.', { run: point.run ?? '', host })} ${whyNotEveryRun(on)}`;
+      : `${tr('The earlier one was to begin from the work of {run}, which is not among the runs {host} named.', { run: point.run ?? '', host })} ${whyNotEveryRun(told, on)}`;
   },
 });
 
