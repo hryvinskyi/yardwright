@@ -45,6 +45,7 @@ pub mod paths;
 pub mod pr_status;
 pub mod program;
 pub mod project;
+pub mod proposal;
 pub mod protection;
 pub mod push;
 pub mod radar;

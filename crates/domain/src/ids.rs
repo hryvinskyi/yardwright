@@ -74,6 +74,10 @@ id_type!(
     SetupAskId
 );
 id_type!(
+    /// A candidate put before those who may approve it.
+    ProposalId
+);
+id_type!(
     /// A conversation.
     ThreadId
 );
