@@ -193,16 +193,16 @@ fn change(change: &ShownChange) -> Result<ProposedChange, Failure> {
         name: named(change.name.as_str())?,
         revision: commit_of(&change.revision)?,
         title: ForeignLine::of(&change.title),
-        item: change.item.as_deref().and_then(reference),
+        item: change.item.as_deref().map_or(Ok(None), reference)?,
         adds: u32::try_from(change.adds).unwrap_or(u32::MAX),
     })
 }
 
 /// The name that the item has outside the server.
-fn reference(item: &str) -> Option<ExternalRef> {
+fn reference(item: &str) -> Result<Option<ExternalRef>, Failure> {
     match ItemKey::parse(item) {
-        Ok(ItemKey::External(reference)) => Some(reference),
-        Ok(ItemKey::Local(_)) | Err(_) => None,
+        Ok(ItemKey::External(_)) => said(item, ExternalRef::parse_seen).map(Some),
+        Ok(ItemKey::Local(_)) | Err(_) => Ok(None),
     }
 }
 
@@ -220,4 +220,36 @@ fn said<T, E: Display>(text: &str, read: impl Fn(&str) -> Result<T, E>) -> Resul
         let message = format!("'{}' cannot stand in a proposal: {why}.", plain_line(text));
         Failure::config("candidate_not_proposable", message)
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn whoever_proposes_is_told_of_the_item_that_holds_what_nobody_sees() {
+        let with = |item: &str| {
+            let shown = json!({
+                "name": "#42",
+                "revision": "2".repeat(40),
+                "adds": 1,
+                "title": "Taxes",
+                "item": item,
+                "needs": [],
+            });
+            change(&serde_json::from_value(shown).unwrap())
+        };
+        let item = with("gh:acme/widgets#7").unwrap().item;
+        assert_eq!(item.unwrap().to_string(), "gh:acme/widgets#7");
+        assert!(with("7").unwrap().item.is_none());
+        let refused = with("desk:7\u{200b}").unwrap_err();
+        assert_eq!(refused.code, "candidate_not_proposable");
+        assert!(
+            refused.message.contains("'desk:7' cannot stand"),
+            "{}",
+            refused.message
+        );
+    }
 }

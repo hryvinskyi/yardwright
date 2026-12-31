@@ -64,7 +64,7 @@ pub fn still_same(trees: &Trees, checked: &CheckedCandidate<'_>, now: &SaidNow<'
         Ok(what) if what.is_empty() => Sameness::Same,
         Ok(what) => Sameness::Changed { what },
         Err(NotCompared::Placing(PlacingError::Misplaced(wrong)))
-            if !wrong.iter().any(is_from_a_remote) =>
+            if !wrong.iter().any(is_left_open) =>
         {
             let what = wrong.iter().map(ToString::to_string).collect();
             Sameness::Changed { what }
@@ -75,12 +75,14 @@ pub fn still_same(trees: &Trees, checked: &CheckedCandidate<'_>, now: &SaidNow<'
     }
 }
 
-/// Whether it says that a remote was not read, and nothing of the project.
-const fn is_from_a_remote(wrong: &Misplaced) -> bool {
+/// Whether it says that something could not be found out, and nothing of the project.
+const fn is_left_open(wrong: &Misplaced) -> bool {
     match wrong {
         Misplaced::NotFetched(_)
         | Misplaced::TagsNotRead(_)
         | Misplaced::NoRemoteOfTags { .. }
+        | Misplaced::NoRemoteToAsk { .. }
+        | Misplaced::TagsInNoOrder { .. }
         | Misplaced::NoSuchRevision { .. } => true,
         Misplaced::NoSuchChange(_)
         | Misplaced::NoBase(_)

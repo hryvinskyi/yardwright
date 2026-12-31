@@ -9,6 +9,17 @@ use yw_domain::commit::CommitSha;
 use super::git::{git, has_commit, run};
 use super::{TreeError, Trees};
 
+/// What came of looking for a commit.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Obtained {
+    /// The checkout has it.
+    Here,
+    /// It does not, and no remote that was asked gave it.
+    NotGiven,
+    /// It does not, and nothing says which of these remotes to ask.
+    NotAsked(Vec<String>),
+}
+
 impl Trees {
     /// Fetches `base` when it is a remote's branch.
     pub(super) fn refresh(&self, base: &str) -> Result<(), TreeError> {
@@ -73,20 +84,37 @@ impl Trees {
         Ok(Some(CommitSha::parse(found.trim_end())?))
     }
 
-    /// Whether the checkout has `commit`, once it was asked for at the remote that `base` is a branch of, or
-    /// else at the usual one. No ref changes for that.
+    /// Looks for `commit` in the checkout, and then at the remote that `base` is a branch of and at the usual
+    /// one. No ref changes for that.
     ///
     /// # Errors
     /// [`TreeError`] when git could not be run, or the time was up.
-    pub fn obtain(&self, commit: &CommitSha, base: &str) -> Result<bool, TreeError> {
+    pub fn obtain(&self, commit: &CommitSha, base: &str) -> Result<Obtained, TreeError> {
+        if has_commit(self.checkout(), commit)? {
+            return Ok(Obtained::Here);
+        }
+        let remotes = self.remotes()?;
+        let named = remotes.split(base).0;
+        let usual = remotes
+            .usual()
+            .filter(|usual| named.as_ref() != Some(usual));
+        if named.is_none() && usual.is_none() {
+            return Ok(Obtained::NotAsked(remotes.names()));
+        }
+        for remote in named.iter().chain(&usual) {
+            if self.obtain_from(commit, remote)? {
+                return Ok(Obtained::Here);
+            }
+        }
+        Ok(Obtained::NotGiven)
+    }
+
+    /// Whether the checkout has `commit`, once the `remote` was asked for it. No ref changes for that.
+    pub(super) fn obtain_from(&self, commit: &CommitSha, remote: &str) -> Result<bool, TreeError> {
         if has_commit(self.checkout(), commit)? {
             return Ok(true);
         }
-        let remotes = self.remotes()?;
-        let Some(remote) = remotes.split(base).0.or_else(|| remotes.usual()) else {
-            return Ok(false);
-        };
-        match self.fetch(self.checkout(), &remote, commit.as_str()) {
+        match self.fetch(self.checkout(), remote, commit.as_str()) {
             Ok(()) => Ok(has_commit(self.checkout(), commit)?),
             Err(TreeError::Refused { .. }) => Ok(false),
             Err(error) => Err(error),

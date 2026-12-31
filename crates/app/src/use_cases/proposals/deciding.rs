@@ -19,9 +19,9 @@ impl Proposals {
     ///
     /// # Errors
     /// [`AppError::Forbidden`] for an integration; [`AppError::Candidate`] when the project's settings do
-    /// not name the recipient, when they name none and this one is only another spelling of one in use, when
-    /// the candidate is proposed with something else about it, and when that is more than a proposal holds or
-    /// not enough; [`AppError::Store`] when the store fails.
+    /// not name the recipient, when that is only another spelling of one in use, when the candidate is
+    /// proposed with something else about it, and when that is more than a proposal holds or not enough;
+    /// [`AppError::Store`] when the store fails.
     pub async fn propose(
         &self,
         actor: &Actor,

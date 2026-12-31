@@ -15,7 +15,6 @@ use crate::paths::RelPath;
 use crate::recipient::RecipientName;
 use crate::run::foreign_line::ForeignLine;
 use crate::session::HostName;
-use crate::text::hides_or_breaks;
 
 /// All that somebody approves.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -88,14 +87,9 @@ pub struct ProposedCheck {
 
 /// Reads the reference of a work item that whoever decides sees whole.
 fn read_item<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<ExternalRef>, D::Error> {
-    let item = Option::<ExternalRef>::deserialize(deserializer)?;
-    let is_hidden = |item: &ExternalRef| item.value().contains(hides_or_breaks);
-    if item.as_ref().is_some_and(is_hidden) {
-        return Err(D::Error::custom(
-            "the reference of an item in a proposal holds no hidden character",
-        ));
-    }
-    Ok(item)
+    let item = Option::<String>::deserialize(deserializer)?;
+    let item = item.map(|item| ExternalRef::parse_seen(&item)).transpose();
+    item.map_err(D::Error::custom)
 }
 
 /// Reads the name of a machine that whoever decides sees whole.

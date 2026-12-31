@@ -56,6 +56,7 @@ pub(crate) use assembled::Added;
 pub use assembled::{Assembled, Assembly};
 pub use brought_back::{Standing, branch_at};
 pub use came_in::Known;
+pub use commits::Obtained;
 pub use conflicting::Conflicts;
 pub use copied::{CopyError, NotCopied, Unfit};
 pub use error::TreeError;

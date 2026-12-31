@@ -100,8 +100,8 @@ pub use setup::{Catalogue, MachineProgram, SetupFile};
 pub use tools_file::{ToolsFile, ToolsUnread};
 pub use trees::{
     Assembled, Assembly, Bases, BranchPlace, Closed, Conflicts, CopyError, GoneBack, Known, Leaves,
-    LetGo, NewFiles, NotBeside, NotCopied, Obstacle, OnlyHere, Parts, Remotes, Saved, Standing,
-    StartBranch, TreeError, TreeStart, Trees, Unfit, branch_at, git_version, named_files,
+    LetGo, NewFiles, NotBeside, NotCopied, Obstacle, Obtained, OnlyHere, Parts, Remotes, Saved,
+    Standing, StartBranch, TreeError, TreeStart, Trees, Unfit, branch_at, git_version, named_files,
     remakes_merges,
 };
 pub use verification::{

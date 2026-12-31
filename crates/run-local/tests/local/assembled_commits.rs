@@ -7,7 +7,7 @@ use std::path::Path;
 use std::process::Command;
 
 use yw_domain::commit::CommitSha;
-use yw_run_local::{Assembled, Parts, Trees};
+use yw_run_local::{Assembled, Obtained, Parts, Trees};
 
 use crate::trees::{Bench, git};
 
@@ -196,11 +196,12 @@ fn a_commit_that_only_the_remote_has_is_brought_and_no_ref_changes() {
     );
     let later = commit(&bench.remote, "later");
     let refs = git(&bench.checkout, &["for-each-ref"]);
-    assert!(bench.trees.obtain(&later, "origin/main").unwrap());
+    let obtain = |commit| bench.trees.obtain(commit, "origin/main").unwrap();
+    assert_eq!(obtain(&later), Obtained::Here);
     assert!(bench.trees.knows(&later).unwrap());
     assert_eq!(git(&bench.checkout, &["for-each-ref"]), refs);
     let nowhere = CommitSha::parse(&"1".repeat(40)).unwrap();
-    assert!(!bench.trees.obtain(&nowhere, "origin/main").unwrap());
+    assert_eq!(obtain(&nowhere), Obtained::NotGiven);
 }
 
 #[test]

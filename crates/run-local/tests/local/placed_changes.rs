@@ -139,11 +139,75 @@ fn the_last_release_is_asked_of_the_only_remote_whatever_it_is_called() {
 
     let there = bench.remote.to_str().unwrap();
     git(&bench.checkout, &["remote", "add", "fork", there]);
+    let remotes = vec!["fork".to_owned(), "upstream".to_owned()];
     let nobody_says = Misplaced::NoRemoteOfTags {
         pattern: "v*".to_owned(),
-        remotes: vec!["fork".to_owned(), "upstream".to_owned()],
+        remotes: remotes.clone(),
     };
     assert_eq!(place(&bench, "tag v*", &list).unwrap_err(), [nobody_says]);
+    git(far, &["commit", "-q", "--allow-empty", "-m", "Not fetched"]);
+    let later = commit(far, "release");
+    let not_asked = Misplaced::NoRemoteToAsk {
+        change: name("#2"),
+        revision: Revision::parse(later.as_str()).unwrap(),
+        remotes,
+    };
+    let list = [listed("#2", later.as_str(), &[])];
+    assert_eq!(place(&bench, "tag v*", &list).unwrap_err(), [not_asked]);
+}
+
+#[test]
+fn a_tag_is_no_branch_of_a_remote_that_is_called_like_its_first_part() {
+    let bench = bench();
+    let far = &bench.remote;
+    let elsewhere = bench.dir.path().join("elsewhere");
+    git(
+        &bench.checkout,
+        &["init", "-q", elsewhere.to_str().unwrap()],
+    );
+    git(
+        &bench.checkout,
+        &["remote", "add", "web", elsewhere.to_str().unwrap()],
+    );
+    for name in ["one", "release"] {
+        git(far, &["checkout", "-q", "-b", name, "main"]);
+        git(far, &["commit", "-q", "--allow-empty", "-m", name]);
+    }
+    git(far, &["update-ref", "refs/tags/web/v3", "release"]);
+    let list = [listed("#1", commit(far, "one").as_str(), &[])];
+    let placed = place(&bench, "tag web/v*", &list).unwrap();
+    assert_eq!(placed.base.name, "web/v3");
+}
+
+#[test]
+fn a_tag_with_a_word_that_is_not_known_is_placed_by_its_commit() {
+    let bench = bench();
+    let far = &bench.remote;
+    let tag = |name: &str, at: &str| {
+        git(far, &["update-ref", &format!("refs/tags/{name}"), at]);
+    };
+    let last = || place(&bench, "tag v*", &[]).map(|placed| placed.base.name);
+    tag("v2.0-tryout1", "main~1");
+    tag("v2.0-same", "main");
+    tag("v2.0", "main");
+    assert_eq!(last().unwrap(), "v2.0");
+    for fix in ["v2.0-hf1", "v2.0-hf2"] {
+        git(far, &["checkout", "-q", "-B", "fixes"]);
+        git(far, &["commit", "-q", "--allow-empty", "-m", fix]);
+        tag(fix, "fixes");
+        assert_eq!(last().unwrap(), fix);
+    }
+
+    git(far, &["checkout", "-q", "-b", "aside", "main~1"]);
+    git(far, &["commit", "-q", "--allow-empty", "-m", "Aside"]);
+    tag("v2.0-aside", "aside");
+    let in_no_order = Misplaced::TagsInNoOrder {
+        one: "v2.0-aside".to_owned(),
+        other: "v2.0".to_owned(),
+    };
+    assert_eq!(last().unwrap_err(), [in_no_order]);
+    tag("v2.0.1", "main");
+    assert_eq!(last().unwrap(), "v2.0.1");
 }
 
 #[test]

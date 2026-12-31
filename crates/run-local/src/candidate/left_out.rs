@@ -7,7 +7,7 @@ use thiserror::Error;
 use yw_domain::commit::CommitSha;
 use yw_domain::proposal::{HowLeft, LeftBase, LeftChange, LeftOut, ProposedCandidate};
 
-use crate::trees::{Added, Assembly, TreeError, Trees};
+use crate::trees::{Added, Assembly, Obtained, TreeError, Trees};
 
 /// Why a candidate could not be held against the version before it.
 #[derive(Debug, Error)]
@@ -113,11 +113,10 @@ impl Looking<'_> {
     /// How much of `commit` the candidate holds.
     fn at(&self, commit: &CommitSha) -> Result<Held, TreeError> {
         let whole = &self.proposed.commit;
-        if !self
-            .trees
-            .obtain(commit, self.proposed.base.name.as_str())?
-        {
-            return Ok(Held::NotHere);
+        let near = self.proposed.base.name.as_str();
+        match self.trees.obtain(commit, near)? {
+            Obtained::Here => {}
+            Obtained::NotGiven | Obtained::NotAsked(_) => return Ok(Held::NotHere),
         }
         if !self.trees.are_related(whole, commit)? {
             return Ok(Held::Disputed);

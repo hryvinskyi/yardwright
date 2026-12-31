@@ -28,7 +28,7 @@ use crate::member::Role;
 use crate::ref_scheme::{RefSchemeRegistry, shipped_canonical};
 use crate::repo::{RemoteUrl, RepoId};
 use crate::settings::{AreaLookupError, ProjectSettings};
-use crate::text::{has_control, is_slug, string_value};
+use crate::text::{has_control, hides_or_breaks, is_slug, string_value};
 
 pub use aggregate::{
     FieldChange, FieldEdit, Item, ItemChanges, ItemField, ItemState, Queued, placement,
@@ -85,6 +85,9 @@ pub enum ExternalRefError {
         "a reference value is 1 to 200 characters, with no control characters and no spaces at either end"
     )]
     InvalidValue,
+    /// The value has a character that nobody sees, where people decide by the reference.
+    #[error("it holds a character that nobody sees")]
+    Hidden,
     /// The value does not have the shape its scheme gives its values.
     #[error("a '{scheme}' reference is written {scheme}:{shape}")]
     Refused {
@@ -135,6 +138,18 @@ impl ExternalRef {
             scheme: scheme.to_owned(),
             value,
         })
+    }
+
+    /// Parses the reference of an item by which other people decide something: they see every character of it.
+    ///
+    /// # Errors
+    /// [`ExternalRefError`] when the text is no reference, or its value holds a hidden character.
+    pub fn parse_seen(text: &str) -> Result<Self, ExternalRefError> {
+        let reference = Self::parse(text)?;
+        if reference.value.contains(hides_or_breaks) {
+            return Err(ExternalRefError::Hidden);
+        }
+        Ok(reference)
     }
 
     /// A reference this crate built from parts that already hold its scheme's rules and its

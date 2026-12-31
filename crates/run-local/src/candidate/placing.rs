@@ -12,7 +12,7 @@ use yw_domain::run::story::plain_line;
 use super::scenario::ReleaseBase;
 use super::source::ListedChange;
 use super::trials::{commit_of, revision_of};
-use crate::trees::{ReleaseNotKnown, TreeError, Trees};
+use crate::trees::{Obtained, ReleaseNotKnown, TreeError, Trees};
 
 /// How a person is told that a change needs one whose commits it holds.
 const BY_HISTORY: &str = "git: its history holds the other";
@@ -54,6 +54,19 @@ pub enum Misplaced {
         /// The commit it is to be at.
         revision: Revision,
     },
+    /// The commit of a change is not here, and nothing says which remote to ask for it.
+    #[error(
+        "{change} is at {revision}, which is not here, and none of the remotes {} is called origin",
+        .remotes.join(", ")
+    )]
+    NoRemoteToAsk {
+        /// The change.
+        change: ChangeName,
+        /// The commit it is to be at.
+        revision: Revision,
+        /// The remotes.
+        remotes: Vec<String>,
+    },
     /// The remote gave no branch by the name.
     #[error("{0} could not be fetched: the remote has no such branch, or does not let you read it")]
     NotFetched(String),
@@ -68,6 +81,16 @@ pub enum Misplaced {
         "the tags like {0} could not be read: the remote does not answer, or does not let you read it"
     )]
     TagsNotRead(String),
+    /// Neither the names of two tags nor their commits say which of them is the later release.
+    #[error(
+        "which of the tags {one} and {other} is the later release is not known, and neither holds the commit of the other; name a base"
+    )]
+    TagsInNoOrder {
+        /// One of them.
+        one: String,
+        /// The other.
+        other: String,
+    },
     /// Nothing says which remote has the tags.
     #[error(
         "the tags like {pattern} could not be read: none of the remotes {} is called origin",
@@ -158,11 +181,20 @@ pub fn place_changes(
     };
     for change in listed {
         let commit = commit_of(&change.revision)?;
-        if !trees.obtain(&commit, near)? {
-            wrong.push(Misplaced::NoSuchRevision {
-                change: change.name.clone(),
-                revision: change.revision.clone(),
-            });
+        let (name, revision) = (&change.name, &change.revision);
+        match trees.obtain(&commit, near)? {
+            Obtained::Here => {}
+            Obtained::NotAsked(remotes) if !remotes.is_empty() => {
+                wrong.push(Misplaced::NoRemoteToAsk {
+                    change: name.clone(),
+                    revision: revision.clone(),
+                    remotes,
+                });
+            }
+            Obtained::NotGiven | Obtained::NotAsked(_) => wrong.push(Misplaced::NoSuchRevision {
+                change: name.clone(),
+                revision: revision.clone(),
+            }),
         }
         commits.push(commit);
     }
@@ -224,6 +256,9 @@ fn found(trees: &Trees, base: &ReleaseBase) -> Result<(String, CommitSha), Placi
             Err(ReleaseNotKnown::NoRemote(remotes)) => {
                 let pattern = pattern.clone();
                 (None, Misplaced::NoRemoteOfTags { pattern, remotes })
+            }
+            Err(ReleaseNotKnown::InNoOrder { one, other }) => {
+                (None, Misplaced::TagsInNoOrder { one, other })
             }
             Err(ReleaseNotKnown::Git(TreeError::Refused { .. })) => {
                 (None, Misplaced::TagsNotRead(pattern.clone()))
