@@ -69,6 +69,7 @@ pub use let_go::{LetGo, OnlyHere};
 pub use names::named_files;
 pub use obstacles::Obstacle;
 pub use opened::Closed;
+pub(crate) use placed::opened_in;
 pub use released::ReleaseNotKnown;
 pub use remade_merges::{git_version, remakes_merges};
 pub use remotes::{Bases, BranchPlace, NotBeside, Remotes};

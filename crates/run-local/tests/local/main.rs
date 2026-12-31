@@ -73,6 +73,9 @@ mod prepared_tree;
 mod programs;
 #[cfg(test)]
 #[cfg(unix)]
+mod project_files;
+#[cfg(test)]
+#[cfg(unix)]
 mod publish;
 #[cfg(test)]
 #[cfg(unix)]

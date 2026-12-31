@@ -25,6 +25,7 @@ tracing = "0.1.44"
 unicode-normalization = "0.1.26"
 yw-candidate = { path = "../candidate" }
 yw-comparison = { path = "../comparison" }
+yw-discovery = { path = "../discovery" }
 yw-domain = { path = "../domain" }
 yw-extension = { path = "../extension" }
 yw-extension-host = { path = "../extension-host" }

@@ -38,6 +38,7 @@ mod pipelines;
 mod pipelines_tests;
 mod private_files;
 mod programs;
+mod project_files;
 mod publish;
 mod rounds;
 mod run_rows;
@@ -84,6 +85,7 @@ pub use launch::{Agent, Agents, Launched, Outcome, Place};
 pub use metrics::{Stage, StageEvent, StageMetric, StageResult};
 pub use outputs::{Outputs, StageRecords};
 pub use pipelines::{PipelineFileError, read_pipeline};
+pub use project_files::{NoLook, ProjectLook, look_at_project};
 pub use programs::{ProgramError, Programs, choose, choose_explicit, program_in, version_of};
 pub use publish::{Publication, PublishError, Publisher, PushEvidence};
 pub use rounds::{

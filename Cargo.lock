@@ -6122,6 +6122,7 @@ dependencies = [
  "unicode-normalization",
  "yw-candidate",
  "yw-comparison",
+ "yw-discovery",
  "yw-domain",
  "yw-extension",
  "yw-extension-host",
