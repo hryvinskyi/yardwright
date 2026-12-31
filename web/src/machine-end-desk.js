@@ -20,7 +20,7 @@ const LEAVES_MS = 1000;
 
 /**
  * How often that is looked for. One that left without a word counts as listening for 45 seconds more, so a machine
- * that is still there after the last look has come back.
+ * that a look still finds after that has come back.
  */
 const LOOKS = 50;
 
@@ -41,6 +41,8 @@ const takesOver = ({ beginsFrom }, kind) => kind !== 'start' && (beginsFrom || !
  * @typedef {{ atWork: number | null, items: ReadonlyMap<number, { ticket: string, title: string }>, isAsked: boolean, unheard: import('./machine-form-desk.js').Unheard | null, kept: string | null }} Card
  */
 
+/** A machine that was asked to end while its window was closed, and why it did not. @typedef {{ machine: Machine, why: import('./machine-form-desk.js').Unheard }} Missed */
+
 /** @typedef {ReturnType<typeof endDesk>} EndDesk */
 
 /**
@@ -60,6 +62,8 @@ export function endDesk({ gateway, known, look, timer, onChange, onSignedOut }) 
   const asked = new Set();
   /** The machines that said they end. @type {Map<string, Machine>} */
   const ended = new Map();
+  /** Those that did not, for whoever closed the window. @type {Map<string, Missed>} */
+  const missed = new Map();
   /** Ends every wait once the page is left. */
   const leaving = new AbortController();
 
@@ -113,8 +117,10 @@ export function endDesk({ gateway, known, look, timer, onChange, onSignedOut }) 
       return;
     }
     const asking = new AbortController();
+    const unheard = missed.get(listener)?.why ?? null;
     ended.delete(listener);
-    opened.set(listener, { machine, card: { atWork: null, items: new Map(), isAsked: asked.has(listener), unheard: null, kept: null }, asking });
+    missed.delete(listener);
+    opened.set(listener, { machine, card: { atWork: null, items: new Map(), isAsked: asked.has(listener), unheard, kept: null }, asking });
     onChange();
     const [atWork, items] = await Promise.all([countAtWork(machine, asking.signal), nameItems(machine, asking.signal)]);
     if (!asking.signal.aborted) {
@@ -136,8 +142,11 @@ export function endDesk({ gateway, known, look, timer, onChange, onSignedOut }) 
     /** What is open, in the order it was opened. @returns {readonly { machine: Machine, card: Card }[]} */
     opened: () => [...opened.values()],
 
-    /** The machines that said they end, each with whether it listens again. */
-    ended: () => [...ended.values()].map((machine) => ({ machine, isBack: isThere(machine.listener) })),
+    /** The machines that said they end, each with whether it listens again; `null` while that is not known. */
+    ended: () => [...ended.values()].map((machine) => ({ machine, isBack: known().status === 'shown' ? isThere(machine.listener) : null })),
+
+    /** The machines that did not end, and whose window was closed by then. @returns {readonly Missed[]} */
+    missed: () => [...missed.values()],
 
     waiting,
 
@@ -172,10 +181,14 @@ export function endDesk({ gateway, known, look, timer, onChange, onSignedOut }) 
         close(listener);
         return;
       }
-      // Whoever closed the window takes it that the machine stops.
-      const reopened = open(machine);
-      set(listener, { isAsked: false, unheard: unheardOf(heard) });
-      await Promise.all([reopened, heard.kind === 'signed-out' ? onSignedOut() : look()]);
+      const why = unheardOf(heard);
+      if (opened.has(listener)) {
+        set(listener, { isAsked: false, unheard: why });
+      } else {
+        missed.set(listener, { machine, why });
+        onChange();
+      }
+      await (heard.kind === 'signed-out' ? onSignedOut() : look());
     },
 
     /** Takes back a request that waits for a machine. @param {string} listener @param {Order} order */

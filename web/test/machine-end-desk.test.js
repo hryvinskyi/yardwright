@@ -138,13 +138,22 @@ test('why a machine was not asked is said in its window, which stays', async () 
   }
 });
 
-test('whoever closed the window meanwhile sees it again when the machine did not stop', async () => {
+test('whether a machine that stopped is back is not known while the server cannot be asked', async () => {
+  const at = desk({ looks: Array.from({ length: 60 }, () => ({ ...known([MACHINE]), status: 'failed' })) });
+  await at.one.open(MACHINE);
+  await at.one.agree(LISTENER);
+  assert.deepEqual(at.one.ended(), [{ machine: MACHINE, isBack: null }]);
+});
+
+test('whoever closed the window meanwhile is told that the machine did not stop, and its window stays closed', async () => {
   const at = desk({ made: refused('nobody_listens') });
   await at.one.open(MACHINE);
   const asked = at.one.agree(LISTENER);
   at.one.close(LISTENER);
   await asked;
-  assert.deepEqual([at.card()?.isAsked, at.card()?.unheard], [false, 'nobody']);
+  assert.deepEqual([at.one.opened(), at.one.missed()], [[], [{ machine: MACHINE, why: 'nobody' }]]);
+  await at.one.open(MACHINE);
+  assert.deepEqual([at.card()?.isAsked, at.card()?.unheard, at.one.missed()], [false, 'nobody', []]);
 });
 
 test('a request that waits is taken back there, and one that was not says why', async () => {

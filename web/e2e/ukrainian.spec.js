@@ -26,7 +26,8 @@ async function signInUkrainian(page, yw) {
 const SAME_IN_BOTH = [
   /Run r-\w+ waits for the answers to its questions in a note \(turn \d+\)/g,
   /\br-[0-9a-f]{12}\b/g,
-  /\b(?:Yardwright|GitHub|Telegram|yw|alice-laptop|alice|bob|widgets|api|web|billing|search|main|pull request|AL|BO)\b/g,
+  /\bCtrl\b/g,
+  /\b(?:Yardwright|GitHub|Telegram|QA|yw|alice-laptop|alice|bob|widgets|api|web|billing|search|main|pull request|AL|BO)\b/g,
 ];
 
 /**
@@ -53,6 +54,7 @@ test('on a phone, from the board to a started run and the answer to its question
   const machine = await offeringStarts(yw.url, yw.memberToken);
   await signInUkrainian(page, yw);
   await page.goto(`${yw.url}/ui/kanban`);
+  await expect(page.getByRole('link', { name: /widgets#42/ }).first()).toBeVisible();
   await isUkrainianAndFits(page.locator('.app'));
 
   await page.goto(`${yw.url}/ui/kanban/items/${item}`);

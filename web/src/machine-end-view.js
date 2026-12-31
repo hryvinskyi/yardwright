@@ -106,8 +106,8 @@ export function MachineEnd({ machine, card: { atWork, items, isAsked, unheard, k
   );
 }
 
-/** A machine that said it ends. @param {{ machine: Machine, isBack: boolean }} props */
-function Ended({ machine, isBack }) {
+/** What is said of a machine that is asked to end once its window is closed. @param {{ children: import('./preact.js').ComponentChildren }} props */
+function Said({ children }) {
   const element = useRef(/** @type {HTMLParagraphElement | null} */ (null));
   // The card that had the focus is gone with the machine.
   useLayoutEffect(() => {
@@ -115,11 +115,27 @@ function Ended({ machine, isBack }) {
       element.current?.focus();
     }
   }, []);
-  const named = { machine: `${machine.host} · ${machine.repository}` };
-  return h('p', { role: 'status', tabIndex: -1, ref: element }, isBack
-    ? tr('{machine} stopped, and listens again: a service or somebody started it.', named)
-    : [tr('{machine} listens no more.', named), h(ToRun, { remedy: { words: tr('To have it listen again, run in its checkout:'), command: commandOf(machine) } })]);
+  return h('p', { role: 'status', tabIndex: -1, ref: element }, children);
 }
 
-/** The machines that said they end. @param {{ desk: EndDesk }} props */
-export const EndedMachines = ({ desk }) => desk.ended().map(({ machine, isBack }) => h(Ended, { key: machine.listener, machine, isBack }));
+/** @param {Machine} machine */
+const named = ({ host, repository }) => ({ machine: `${host} · ${repository}` });
+
+/** What became of a machine that said it ends. @param {Machine} machine @param {boolean | null} isBack */
+const endedWords = (machine, isBack) => {
+  if (isBack === null) {
+    return tr('{machine} stopped. Whether it listens again is not known now.', named(machine));
+  }
+  return isBack
+    ? tr('{machine} stopped, and listens again: a service or somebody started it.', named(machine))
+    : [tr('{machine} listens no more.', named(machine)), h(ToRun, { remedy: { words: tr('To have it listen again, run in its checkout:'), command: commandOf(machine) } })];
+};
+
+/** The machines that were asked to end, and what came of it. @param {{ desk: EndDesk }} props */
+export const EndedMachines = ({ desk }) => [
+  ...desk.ended().map(({ machine, isBack }) => h(Said, { key: machine.listener, children: endedWords(machine, isBack) })),
+  ...desk.missed().map(({ machine, why }) => h(Said, {
+    key: machine.listener,
+    children: [tr('You asked {machine} to stop listening.', named(machine)), ' ', h(Told, { obstacle: unheardWhile(commandOf(machine))[why] })],
+  })),
+];

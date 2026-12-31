@@ -70,23 +70,31 @@ const ADVICE = Object.freeze({
   forge_sign_in: { words: tr('gh is not signed in there.'), remedy: { words: tr('Sign it in there:'), command: 'gh auth login' } },
 });
 
-/** Which runs an agent that cannot work stops; `null` when that is every one. @param {Extract<CheckedPart, { part: 'agent' }>} part */
-function stoppedBy({ role, profile }) {
+/**
+ * Which runs an agent that cannot work stops; `null` when that is every one.
+ * @param {Extract<CheckedPart, { part: 'agent' }>} part
+ * @param {boolean} hasProfiles whether the machine has profiles, each with agents of its own
+ */
+function stoppedBy({ role, profile }, hasProfiles) {
   if (role === 'reviewer') {
-    return profile === null
-      ? tr('This stops only the runs that have a review and name no profile.')
-      : tr('This stops only the runs that have a review and are started with the profile {profile}.', { profile });
+    if (profile !== null) {
+      return tr('This stops only the runs that have a review and are started with the profile {profile}.', { profile });
+    }
+    return hasProfiles ? tr('This stops only the runs that have a review and name no profile.') : tr('This stops only the runs that have a review.');
   }
-  return profile === null ? null : tr('This stops only the runs that are started with the profile {profile}.', { profile });
+  if (profile !== null) {
+    return tr('This stops only the runs that are started with the profile {profile}.', { profile });
+  }
+  return hasProfiles ? tr('This stops only the runs that name no profile.') : null;
 }
 
-/** Why a part is not as it should be, and which runs that stops where it is not all of them. @param {{ part: CheckedPart }} props */
-const Why = ({ part }) => {
+/** Why a part is not as it should be, and which runs that stops where it is not all of them. @param {{ part: CheckedPart, hasProfiles: boolean }} props */
+const Why = ({ part, hasProfiles }) => {
   const advice = ADVICE[part.part];
   return [
     part.why === null ? null : h('p', { key: 'why', class: 'checked__why' }, part.why),
     part.why !== null || advice === undefined ? null : h('p', { key: 'advice' }, advice.words, h(ToRun, { remedy: advice.remedy })),
-    part.part !== 'agent' || part.standing !== 'amiss' ? null : h('p', { key: 'stops' }, stoppedBy(part)),
+    part.part !== 'agent' || part.standing !== 'amiss' ? null : h('p', { key: 'stops' }, stoppedBy(part, hasProfiles)),
   ];
 };
 
@@ -113,6 +121,7 @@ function Found({ parts, again, close }) {
       summary.current?.focus();
     }
   }, []);
+  const hasProfiles = parts.some((part) => part.part === 'agent' && part.profile !== null);
   return h(
     'div',
     { class: 'setup checked' },
@@ -125,7 +134,7 @@ function Found({ parts, again, close }) {
         'li',
         { key: nameOf(part) },
         h('span', { class: part.part === 'program' ? 'mono' : undefined }, nameOf(part)),
-        standing === 'amiss' || standing === 'absent' ? h(Why, { part }) : null,
+        standing === 'amiss' || standing === 'absent' ? h(Why, { part, hasProfiles }) : null,
       ))),
     )),
     h(

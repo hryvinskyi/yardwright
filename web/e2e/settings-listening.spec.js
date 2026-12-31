@@ -68,6 +68,7 @@ test('a machine looks itself over for whoever has its code, and says first what 
     { part: 'sign_in', standing: 'fit' },
     { part: 'hooks', standing: 'absent' },
     { part: 'program', name: 'git', standing: 'fit' },
+    { part: 'agent', agent: { role: 'implementer' }, standing: 'amiss', why: 'Some Agent is not installed.' },
     { part: 'agent', agent: { role: 'reviewer', profile: 'quick' }, standing: 'amiss', why: 'None of its programs is installed.' },
     { part: 'forge_sign_in', standing: 'amiss' },
     { part: 'checks', count: 3, standing: 'unseen' },
@@ -78,12 +79,13 @@ test('a machine looks itself over for whoever has its code, and says first what 
   await expect(page.getByRole('textbox', { name: 'Code from the terminal of yw run listen' })).toBeFocused();
   await page.keyboard.type(CODE);
   await page.keyboard.press('Enter');
-  const sum = page.getByRole('status').filter({ hasText: '2 things stop its runs.' });
+  const sum = page.getByRole('status').filter({ hasText: '3 things stop its runs.' });
   await expect(sum).toBeFocused();
   const card = page.getByRole('listitem').filter({ has: page.getByRole('heading', { name: NAMED }) });
   await expect(card.getByRole('heading', { level: 4 })).toHaveText(['This stops its runs', 'Only a run shows this', 'This is in order', 'Not there, and a run can do without it']);
   await expect(card).toContainText('Review: no agent · quickNone of its programs is installed.');
   await expect(card).toContainText('This stops only the runs that have a review and are started with the profile quick.');
+  await expect(card).toContainText('Some Agent is not installed.This stops only the runs that name no profile.');
   await expect(card).toContainText('YW_OFF is set there, which switches them off for the agents you start yourself.');
   await expect(card).toContainText('gh is not signed in there. Sign it in there: gh auth login');
 

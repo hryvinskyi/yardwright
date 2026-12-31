@@ -71,6 +71,8 @@ export const TEXTS = Object.freeze({
   'gh is not signed in there.': 'Там не виконано вхід у gh.',
   'It is not installed there.': 'Там цього не встановлено.',
   'YW_OFF is set there, which switches them off for the agents you start yourself. Those of its runs keep them.': 'Там задано YW_OFF, тому для агентів, яких ви запускаєте самі, їх вимкнено. В агентів її прогонів вони працюють.',
+  'This stops only the runs that have a review.': 'Це зупиняє лише прогони, які мають рев’ю.',
+  'This stops only the runs that name no profile.': 'Це зупиняє лише прогони, які не називають профілю.',
   'This stops only the runs that have a review and name no profile.': 'Це зупиняє лише прогони, які мають рев’ю і не називають профілю.',
   'This stops only the runs that have a review and are started with the profile {profile}.': 'Це зупиняє лише прогони, які мають рев’ю і починаються з профілем {profile}.',
   'This stops only the runs that are started with the profile {profile}.': 'Це зупиняє лише прогони, які починаються з профілем {profile}.',
@@ -114,6 +116,8 @@ export const TEXTS = Object.freeze({
   'To start it, run in its checkout:': 'Щоб запустити, виконайте в її робочій копії:',
   'To have it listen again, run in its checkout:': 'Щоб знову слухала, виконайте в її робочій копії:',
   '{machine} stopped, and listens again: a service or somebody started it.': '{machine} припинила і вже знову слухає: її запустила служба або хтось інший.',
+  '{machine} stopped. Whether it listens again is not known now.': '{machine} припинила слухати. Чи слухає вона знову, зараз невідомо.',
+  'You asked {machine} to stop listening.': 'Ви просили {machine} припинити слухати.',
 
   // A computer that was lost or stolen
   'A computer was lost or stolen…': 'Комп’ютер загублено або вкрадено…',
