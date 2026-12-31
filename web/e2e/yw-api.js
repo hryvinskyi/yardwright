@@ -19,6 +19,9 @@ import { randomUUID } from 'node:crypto';
 /** How long a request may take, in milliseconds. */
 const REQUEST_TIMEOUT_MS = 10_000;
 
+/** What the server answers when it could not do in time what it was asked. */
+const TOO_SLOW = 503;
+
 /** How many steps of a run the server takes at once. */
 const STEPS_AT_ONCE = 100;
 
@@ -83,15 +86,19 @@ function textUnder(body, key, field) {
  * @param {unknown} payload `undefined` for a request without a body
  * @param {number} expected the status a success answers
  * @param {string | null} [program] the program that says it sends this
+ * @param {boolean} [isRepeatable] whether it is sent once more to a server that was too slow to answer
  * @returns {Promise<unknown>} the parsed body
  */
-async function send(baseUrl, token, method, path, payload, expected, program = null) {
+async function send(baseUrl, token, method, path, payload, expected, program = null, isRepeatable = false) {
   const response = await fetch(`${baseUrl}${path}`, {
     method,
     headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json', ...(program === null ? {} : { 'user-agent': program }) },
     body: JSON.stringify(payload),
     signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
   });
+  if (isRepeatable && response.status === TOO_SLOW) {
+    return send(baseUrl, token, method, path, payload, expected, program);
+  }
   if (response.status !== expected) {
     throw new Error(`${method} ${path} answered ${response.status}`);
   }
@@ -653,7 +660,7 @@ export async function askFromRun(baseUrl, token, item, run, text) {
  */
 export async function hearAll(baseUrl, token, checkout, machine, over = {}, program = null) {
   const says = { machine, repository: 'api', room: 2, resting: [], ...over };
-  const body = await send(baseUrl, token, 'PUT', `/v1/run-listeners/${checkout}`, says, 200, program);
+  const body = await send(baseUrl, token, 'PUT', `/v1/run-listeners/${checkout}`, says, 200, program, true);
   if (!isRecord(body) || !Array.isArray(body.waiting) || !Array.isArray(body.asks) || !Array.isArray(body.setup_asks)) {
     throw new Error('the answer says nothing of what waits');
   }

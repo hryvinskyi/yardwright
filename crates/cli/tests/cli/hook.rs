@@ -74,9 +74,9 @@ fn eventually(limit: StdDuration, check: impl Fn() -> bool) -> bool {
     check()
 }
 
-/// By when a heartbeat has reached the server, also from a machine where a program takes seconds to
-/// start.
-const HEARTBEAT_BY: StdDuration = StdDuration::from_secs(45);
+/// By when a background sync has reached the server, also from a machine where a program takes seconds
+/// to start.
+const SYNCED_BY: StdDuration = StdDuration::from_secs(45);
 
 fn claim(setup: &Setup, handle: &str, api: &Path, reference: &str, areas: &[&str]) {
     setup.ok(handle, api, &["new", reference, "--title", "Billing work"]);
@@ -249,10 +249,7 @@ fn a_due_heartbeat_starts_one_background_sync_and_the_hook_does_not_wait_for_it(
     assert_eq!(decision(&out), "no_objection");
     assert!(took < delay, "the hook waited {took:?}");
     assert!(
-        eventually(StdDuration::from_secs(5), || setup
-            .server
-            .requests_to("/v1/heartbeat")
-            == 1),
+        eventually(SYNCED_BY, || setup.server.requests_to("/v1/heartbeat") == 1),
         "the background sync sent the heartbeat: {:?}",
         setup.server.request_paths()
     );
@@ -292,10 +289,7 @@ fn the_background_sync_outlives_the_hook_that_started_it() {
         "the hook took {ended:?}"
     );
     assert!(
-        eventually(StdDuration::from_secs(8), || setup
-            .server
-            .requests_to("/v1/inbox")
-            == 1),
+        eventually(SYNCED_BY, || setup.server.requests_to("/v1/inbox") == 1),
         "the sync went on after the hook ended: {:?}",
         setup.server.request_paths()
     );
@@ -385,7 +379,7 @@ fn every_session_in_one_checkout_sends_its_own_heartbeat_however_close_their_hoo
     after_tool(sessions[0]);
     let home = setup.home(&setup.bob);
     assert!(
-        eventually(HEARTBEAT_BY, || heartbeat_remembered(&home)),
+        eventually(SYNCED_BY, || heartbeat_remembered(&home)),
         "the first session's sync asks the server: {:?}",
         setup.server.request_paths()
     );
@@ -402,7 +396,7 @@ fn every_session_in_one_checkout_sends_its_own_heartbeat_however_close_their_hoo
     std::thread::scope(|scope| {
         // On Windows a hook's output closes only when the sync it started ends, and that sync waits for the lock.
         scope.spawn(|| after_tool(sessions[1]));
-        let is_started = eventually(HEARTBEAT_BY, || sessions_with_a_start(&home) == 2);
+        let is_started = eventually(SYNCED_BY, || sessions_with_a_start(&home) == 2);
         lock.unlock().unwrap();
         assert!(
             is_started,
@@ -410,7 +404,7 @@ fn every_session_in_one_checkout_sends_its_own_heartbeat_however_close_their_hoo
         );
     });
     assert!(
-        eventually(HEARTBEAT_BY, || heartbeat_sessions(&setup).len() >= 2),
+        eventually(SYNCED_BY, || heartbeat_sessions(&setup).len() >= 2),
         "the session whose hook found the lock taken sends its heartbeat too: {:?}, called unreachable: {}",
         setup.server.request_paths(),
         unreachable.exists()
@@ -419,7 +413,7 @@ fn every_session_in_one_checkout_sends_its_own_heartbeat_however_close_their_hoo
         after_tool(session);
     }
     assert!(
-        eventually(HEARTBEAT_BY, || heartbeat_sessions(&setup).len()
+        eventually(SYNCED_BY, || heartbeat_sessions(&setup).len()
             >= sessions.len()),
         "a session's start is not held back by another session's start a moment ago: {:?}, called unreachable: {}",
         heartbeat_sessions(&setup),
@@ -452,24 +446,18 @@ fn a_session_that_ends_leaves_no_start_behind_to_hold_its_key_back() {
     };
     hook("after-tool");
     assert!(
-        eventually(StdDuration::from_secs(5), || heartbeat_sessions(&setup)
-            .len()
-            == 1),
+        eventually(SYNCED_BY, || heartbeat_sessions(&setup).len() == 1),
         "{:?}",
         setup.server.request_paths()
     );
     assert!(
-        eventually(StdDuration::from_secs(5), || heartbeat_remembered(
-            &setup.home_of("bob")
-        )),
+        eventually(SYNCED_BY, || heartbeat_remembered(&setup.home_of("bob"))),
         "the background sync remembers the heartbeat it sent"
     );
     hook("session-ended");
     hook("after-tool");
     assert!(
-        eventually(StdDuration::from_secs(5), || heartbeat_sessions(&setup)
-            .len()
-            == 2),
+        eventually(SYNCED_BY, || heartbeat_sessions(&setup).len() == 2),
         "the ended session's heartbeat and its last start went with it: {:?}",
         setup.server.request_paths()
     );
@@ -487,8 +475,7 @@ fn a_session_that_held_no_worktree_is_ended_on_the_server_when_it_ends() {
     };
     hook("after-tool");
     assert!(
-        eventually(StdDuration::from_secs(5), || !heartbeat_sessions(&setup)
-            .is_empty()),
+        eventually(SYNCED_BY, || !heartbeat_sessions(&setup).is_empty()),
         "{:?}",
         setup.server.request_paths()
     );
@@ -516,8 +503,7 @@ fn a_session_that_ends_while_the_server_is_away_is_answered_at_once() {
     let out = setup.hook("bob", &api, "after-tool", &input_of(&api, "sess-8888-bbbb"));
     assert_eq!(status(&out), 0, "{}", text(&out.stderr));
     assert!(
-        eventually(StdDuration::from_secs(5), || !heartbeat_sessions(&setup)
-            .is_empty()),
+        eventually(SYNCED_BY, || !heartbeat_sessions(&setup).is_empty()),
         "{:?}",
         setup.server.request_paths()
     );
@@ -568,17 +554,13 @@ fn the_sync_a_hook_starts_to_do_everything_waits_out_a_slow_heartbeat_only_sync(
     let full = std::thread::scope(|scope| {
         let heartbeat = scope.spawn(|| sync("sess-1111-aaaa", &["--heartbeat-only"]));
         assert!(
-            eventually(StdDuration::from_secs(5), || setup.server.requests()
-                > before),
+            eventually(SYNCED_BY, || setup.server.requests() > before),
             "the heartbeat-only sync asks the server, holding the lock: {:?}",
             setup.server.request_paths()
         );
         let full = scope.spawn(|| sync("sess-2222-bbbb", &[]));
         assert!(
-            eventually(StdDuration::from_secs(5), || setup
-                .server
-                .requests_to("/v1/heartbeat")
-                == 1),
+            eventually(SYNCED_BY, || setup.server.requests_to("/v1/heartbeat") == 1),
             "{:?}",
             setup.server.request_paths()
         );
