@@ -126,9 +126,10 @@ is told once for each import, with all of its requirements and locked versions.
   meaning. For a type that it states this is `signature changed`, for a name inside it `body changed`. The answer names
   the first such name: "Order leads elsewhere now". A name that is imported by another way and still means the same
   definition does not count. For a package that is not in the repository, and for the standard library of Rust, that is
-  the same name in the same module. A name that stands for a whole module counts when it leads to another module. A
-  module whose file was renamed is the same one when the import follows it. In a file that moved, a name counts when
-  what it led to stayed behind and the name does not lead there any more.
+  the same name in the same module. A name of the standard library that a module of the repository passes on is not
+  recognized: it counts when a file imports it from that module instead. A name that stands for a whole module counts
+  when it leads to another module. A module whose file was renamed is the same one when the import follows it. In a file
+  that moved, a name counts when what it led to stayed behind and the name does not lead there any more.
 - **When the header of an `impl` block changed**, or its type or trait leads elsewhere, those who use its members depend
   on the block.
 - **A use leads nowhere** only when nothing that was not read or is not known could still hold its target. Otherwise the
@@ -139,7 +140,7 @@ is told once for each import, with all of its requirements and locked versions.
   - a directory that yw may not open;
   - a macro that is called outside of functions, when the file with the call or the one that declares the macro is new
     or has another text. The macro has to be given the name of the target or of its type, also under another name that
-    an import, or a type alias in a new or changed file, gives the type;
+    an import or a type alias gives the type;
   - for a method of a Rust type, an attribute or a `derive` that neither the type nor the block had before. One of the
     standard library, such as `derive(Clone)`, counts only for the methods of its own trait. An attribute that stood
     there before does not count, also when its arguments or the code of its macro changed;
@@ -238,9 +239,9 @@ A use is proven when the code leaves nothing else that could run there. In these
 | PHP | The nearest member of the name is private or protected, and the code may not name it there. What a class further up has is not told |
 | PHP | `static::` names a private member, and a class below has one of the same name. Both are told |
 | Python | A value of a tuple is taken after a star, or with a number that is not written out. It may be any of the values. Otherwise a part of a tuple has the type of its place. A tuple type with a star in it, as `tuple[A, *tuple[B, ...]]`, tells no place apart |
-| Python | A name is given by `from x import *` under a condition, or only under a condition after such an import. Without a condition, a later `from x import *` replaces a name that the module had before, but not one that a function gives it. A name that it surely brings into a package also stands before a file of the package with that name. When the module behind the star has the name only under a condition, what the file had before stays possible too. Where the module also gives the name another value, the name stays possible |
+| Python | A name is given by `from x import *` under a condition, or only under a condition after such an import. Without a condition, a later `from x import *` replaces a name that the module had before, but not one that a function gives it. A package may also have a file with the name that it takes in so, as `pkg/run.py` beside `from .core import *`. Then the name may be either of the two, unless it comes out of that very file. When the module behind the star has the name only under a condition, what the file had before stays possible too. Where the module also gives the name another value, the name stays possible |
 | Python | A name is imported and then given another value, by an assignment, a loop, `del`, or a function with `global`, which may also import or declare it. `None` under a condition, as after `except ImportError`, does not count |
-| Python | A method checks an attribute of its object, as in `if isinstance(self.store, Shelf)`. From there on the attribute may be a `Shelf`, or whatever its class gives it, and so may what the method assigns to it after a check. When the method makes the next value out of the attribute itself, as in `self.store = self.store.next()`, that value is told from what the class gives and what was checked, and not from what the method assigned before. When the class itself says that it is a `Shelf` and nothing else, the use stays proven. `if self.store` and `if self.store is not None` change nothing. A local variable keeps what the check says |
+| Python | A method checks an attribute of its object, as in `if isinstance(self.store, Shelf)`. From there on the attribute may be a `Shelf`, or whatever its class gives it, and so may what the method assigns to it after a check. When the method makes a value out of an attribute that it checked, as in `self.store = self.store.next()` or `self.db = self.up.make()`, that value is told from what the class gives the attribute and what was checked, and not from what the method assigned to it before. When the class itself says that it is a `Shelf` and nothing else, the use stays proven. `if self.store` and `if self.store is not None` change nothing. A local variable keeps what the check says |
 | Python | A module defines or imports a name only under a condition, in a loop, in `try`, `except` or `with`, or in `match`, and another file uses it. In the same file a use under the same condition stays proven, and so does the use of a name that is imported this way, as under `if TYPE_CHECKING` |
 | Python | A variable or an attribute that holds a class is used as a type or as the base of a class, as in `Late = Store` and `class Special(Late)`. What such a class has may run in place of what the base has, and is told there as possible. Another name that is stated as a type, as in `Late: TypeAlias = Store`, is the class itself, and the use stays proven |
 | Python, TypeScript, JavaScript, PHP | A class has a base that yw could not follow for certain, and a member is found behind that base. This also holds when the base is one of several classes, as after `try` and `except ImportError`, and one of them has no such member |
@@ -257,7 +258,8 @@ that takes a name apart, such as `./*-icon`, lead nowhere, and "Not known" says 
 `./icons/*.js`, speaks only of names that are written with it. yw knows the names of modules without their endings. When
 a manifest leads one name to different places, depending on the ending that it is written with, the name leads nowhere.
 So it is too when one of the entries for just that name points to nothing, or when an entry for one name, such as
-`./home`, stands beside a pattern, such as `./*.js`, that leads to another file. `export *` does not pass on `default`.
+`./home`, stands beside a pattern, such as `./*.js` or `./*`, that leads to another file. `export *` does not pass on
+`default`.
 
 **Types inside another type.** The type of a value may stand in a namespace, a class or an enum of another file, as in
 `options: Api.Options` after `import { Api } from './api'`. The type is found. The members of the value are not, and
@@ -637,7 +639,7 @@ file, as `server.pem.bak` and `secrets.yml.erb`: endings such as `bak`, `old`, `
 are taken off first, and the name in front of them decides. A program, a page, a template of pages, a style or a schema
 is not left out because its name begins with `secret`, `credentials`, `id_` or `auth.json`, as `SecretStore.java`,
 `credentials.html` and `auth.json.ts` do. A file with settings that is filled in by the means of a page is no page:
-`secrets.yml.mustache` and `production.env.hbs` are not read.
+`secrets.yml.mustache`, `secrets.yml.example.hbs` and `production.env.hbs` are not read.
 
 A directory that yw may not open is named as a gap, because new files in it are not known. A directory that is left out
 anyway, such as `vendor`, is not named.
