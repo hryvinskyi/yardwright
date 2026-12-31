@@ -54,7 +54,10 @@ mod word_pictures;
 mod words;
 
 pub use branch_name::branch_for;
-pub use candidate::{Bounds, Follows, GaveUp, TreeTrials};
+pub use candidate::{
+    Bounds, CandidateFault, ChangesCommand, Follows, GaveUp, ListedChange, ReleaseBase, ReleaseError,
+    ReleaseFile, ReleaseScenario, SourceError, TreeTrials,
+};
 pub use changes::changes;
 pub use checks::{Checked, CheckedOutcome, Checker};
 pub use cleaning::{NotCleaned, WhyNotCleaned};

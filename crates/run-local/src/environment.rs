@@ -14,6 +14,9 @@ use crate::settings::AgentEnvironment;
 /// agent nor its code.
 const OF_HOOKS: [&str; 2] = ["YW_CONFIG_DIR", "YW_STATE_DIR"];
 
+/// Where the program answers that holds the person's keys for ssh.
+const KEYS_OF_SSH: &str = "SSH_AUTH_SOCK";
+
 /// The variable that names the run to every command of it, the hooks of its agents included.
 pub const RUN_VAR: &str = "YW_RUN";
 
@@ -112,6 +115,19 @@ impl<'a> Environment<'a> {
             .iter()
             .map(|(name, value)| (name.to_string(), OsString::from(value.as_str())));
         passed.chain(given).chain(set_by_yw(owner)).collect()
+    }
+
+    /// The whole environment of a command of the person's own that asks a remote for something. It runs no
+    /// code of the work, so it may sign in there, and only the question for a password is left out.
+    pub(crate) fn of_source(&self) -> Vec<(String, OsString)> {
+        let passed = PASSED_ON
+            .into_iter()
+            .chain(OF_HOOKS)
+            .chain([KEYS_OF_SSH])
+            .chain(self.also.iter().map(String::as_str))
+            .filter_map(|name| Some((name.to_owned(), (self.own)(name)?)));
+        let silent = ("GIT_TERMINAL_PROMPT".to_owned(), OsString::from("0"));
+        passed.chain([silent]).collect()
     }
 
     /// The whole environment of a program that is plugged in and does something for `owner`: what every

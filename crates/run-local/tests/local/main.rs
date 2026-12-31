@@ -44,6 +44,9 @@ mod launch;
 mod let_go_branches;
 #[cfg(test)]
 #[cfg(unix)]
+mod listed_changes;
+#[cfg(test)]
+#[cfg(unix)]
 mod opened_trees;
 #[cfg(all(test, unix))]
 mod prepared_tree;
