@@ -71,3 +71,17 @@ module.exports = { lost: require('./lost') };
 const { lost } = require('./losing');
 lost();
 ~ lost gap unresolved_name
+==> lib/chained.js
+exports.k = exports.l = function () {};
+exports.c = exports.d = require('./names').go;
+~ go references lib/names.js#go
+exports.s = exports.t = class { open() {} };
+==> lib/chasing.js
+const run = require('./chained');
+run.k(); run.l(); run.c(); run.d();
+~ k calls lib/chained.js#l
+~ l calls lib/chained.js#l
+~ c calls lib/chained.js#d
+~ d calls lib/chained.js#d
+new run.s().open();
+~ open calls lib/chained.js#t::open

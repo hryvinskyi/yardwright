@@ -843,6 +843,9 @@ fn a_value_that_comes_from_further_down_is_not_told_as_the_one_above() {
             "$x@3",
             either,
         ),
+        // A target that is read may have been given its value by the one before it.
+        ("$x = new A; [$x, $x->n] = [new B, 1];", "$x@3", either),
+        ("$x = new A; foreach ($u as [$x, $x->n]) {}", "$x@3", either),
         // After it, what either way made of it.
         (
             "$x = new A; while ($u) { $x = new B; } $x;",
@@ -1120,6 +1123,7 @@ fn a_property_that_runs_code_is_where_that_code_stands() {
 fn a_digest_changes_with_what_users_depend_on_and_with_what_runs() {
     let base = "<?php /** @return Shop[] */ function get(array $a = [1]) { return go(\"a $b\"); }";
     let class = "<?php class Own { use Loud; private int $size = 1; public Shop $shop { get => 1; } const TOP = 1; }";
+    let adapted = "<?php class Own { use Loud { go as public; stop as public end; } }";
     let free = "<?php function get() { return new Shop; }";
     let constant = "<?php const MAIN = new Shop;";
     let ends = "<?php function run(): mixed {
@@ -1141,6 +1145,25 @@ fn a_digest_changes_with_what_users_depend_on_and_with_what_runs() {
         (free, "get", "new Shop", "new Mail", false, false),
         (class, "Own", "use Loud", "use Quiet", false, true),
         (class, "Own", "int $size", "string $size", true, true),
+        // Who may name a method of a trait is said by a member that has no name of its own, unless it
+        // gives the method another one.
+        (
+            adapted,
+            "Own",
+            "go as public",
+            "go as protected",
+            false,
+            true,
+        ),
+        (adapted, "Own", "public end", "protected end", true, true),
+        (
+            adapted,
+            "Own::end",
+            "public end",
+            "protected end",
+            false,
+            true,
+        ),
         (
             class,
             "Own::size",

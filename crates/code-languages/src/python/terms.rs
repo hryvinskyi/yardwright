@@ -5,7 +5,7 @@ use yw_code_model::terms::{Term, TermKind};
 
 pub(super) use crate::parts::terms::{
     assumed, builtin, class, function, inferred, is_deferred, is_unknown, member, named, nameless,
-    null, result_of, result_of_member, stated, union, unknown, value_of,
+    null, result_of, result_of_member, stated, union, unknown, value_of, without_places,
 };
 
 /// What `async def` gives before it is waited for.

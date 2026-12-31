@@ -1,4 +1,4 @@
-What an annotation says beside a type is used as any other value is, and a class around a type is used with it. A type may be held by a variable, also by one of another file.
+What an annotation says beside a type is used as any other value is, and a class around a type is used with it. A type may be held by a variable, also by one of another file, and by a class, also by one of the same file.
 ==> pyproject.toml
 [project]
 name = "acme-asked"
@@ -59,3 +59,28 @@ def owned(x: OwnerId, y: "list[OwnerId]") -> None:
 ~ OwnerId references kinds.py#OwnerId
 ~ OwnerId@2 references kinds.py#OwnerId
     pass
+==> held.py
+class Store:
+    def save(self) -> None:
+        pass
+
+
+class Holder:
+    Kind = Store
+
+    class Inner:
+        def go(self) -> None:
+            pass
+
+
+class Kid(Holder.Kind):
+    pass
+
+
+def run(kind: Holder.Kind, inner: Holder.Inner, kid: Kid) -> None:
+    kind.save()
+~ save may_call held.py#Store::save
+    inner.go()
+~ go calls held.py#Holder::Inner::go
+    kid.save()
+~ save may_call held.py#Store::save

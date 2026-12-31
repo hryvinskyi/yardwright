@@ -318,27 +318,15 @@ impl<'t> Reader<'t, '_> {
         let Some(site) = self.source.site(at).filter(|_| is_name(name)) else {
             return;
         };
-        let conditions = self.conditions_behind_star(usize::try_from(at.start).unwrap_or(0));
         self.facts.refer(Reference {
             id: LocalId(0),
             source: self.holder(),
             name: name.to_owned(),
             role,
             target,
-            conditions,
+            conditions: self.standing.conditions(),
             site,
         });
-    }
-
-    /// Under what a place of the module stands, where a star import before it may have given its
-    /// names. Without one nothing else could give them.
-    pub(super) fn conditions_behind_star(&self, at: usize) -> Vec<Condition> {
-        let first = self.outline.globs.first();
-        if first.is_some_and(|glob| glob.at < at) {
-            self.standing.conditions()
-        } else {
-            Vec::new()
-        }
     }
 
     /// The module of the library and the name in it that an expression stands for, when an import

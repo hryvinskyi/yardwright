@@ -11,7 +11,7 @@ use super::{Gives, Reader, first_value, taken, taken_value, terms};
 use crate::parts::checks::Checks;
 use crate::parts::walk::Open;
 use crate::php::outline::Change;
-use crate::php::written::{is_inclusion, variable};
+use crate::php::written::{is_inclusion, is_member_written, variable};
 
 /// How many loops may lie in each other within a function until what the inner ones change is taken
 /// from the outer ones.
@@ -198,11 +198,20 @@ impl<'t> Reader<'t, '_> {
                     self.apply(checks.unwrap_or_default().when_true);
                 }
             }
+            // The object of a member is read when the variables before it have their values.
+            ("assignment_expression" | "reference_assignment_expression", Some("left"))
+                if is_member_written(node) =>
+            {
+                self.doubt(around.byte_range());
+            }
             ("foreach_statement", Some("body")) => self.go_through(above),
             ("foreach_statement", None) if !above.parts.is_empty() => {
                 if !self.has_opened(around, Opened::Loop) {
                     self.enter_loop(around, node.start_byte()..around.end_byte());
                     self.targets.push((around.id(), node));
+                    if is_member_written(node) {
+                        self.doubt(around.byte_range());
+                    }
                 }
             }
             ("switch_statement", Some("body")) => {

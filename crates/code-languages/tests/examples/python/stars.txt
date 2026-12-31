@@ -1,4 +1,4 @@
-Star imports that run only sometimes, and definitions that do so behind one.
+What a module binds only sometimes, by a star import or by a name, is only possible, and leaves what was there before a star.
 ==> pyproject.toml
 [project]
 name = "acme-stars"
@@ -48,7 +48,42 @@ else:
 
 def go() -> None:
     load()
-~ load calls alone.py#load
+~ load may_call alone.py#load
+==> sometimes.py
+import json
+
+if json:
+    def send() -> None:
+        pass
+
+    send()
+~ send calls sometimes.py#send
+==> behind_sometimes.py
+from slow import send
+~ send references slow.py#send
+from sometimes import *
+
+
+def go() -> None:
+    send()
+~ send may_call slow.py#send
+~ send may_call sometimes.py#send
+==> tried.py
+try:
+    from fast import send
+~ send references fast.py#send
+except ImportError:
+    send = None
+==> behind_tried.py
+from slow import send
+~ send references slow.py#send
+from tried import *
+
+
+def go() -> None:
+    send()
+~ send may_call slow.py#send
+~ send may_call fast.py#send
 ==> computed.py
 from fast import send as _send
 ~ send references fast.py#send
@@ -75,4 +110,4 @@ def run() -> None:
 ~ star may_call fast.py#star
 ~ star may_call fallback.py#star
     alone.load()
-~ load calls alone.py#load
+~ load may_call alone.py#load

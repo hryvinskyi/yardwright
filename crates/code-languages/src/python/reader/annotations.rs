@@ -586,13 +586,16 @@ fn chain_of(node: Node<'_>) -> Option<(Node<'_>, Vec<Node<'_>>)> {
     Some((inner, chain))
 }
 
-/// The module that a name stands for. An imported name that a name is taken of is read as one.
+/// The module that a name stands for. A name that is imported or declared here, and that a name is
+/// taken of, is read as one.
 fn module_inside(path: &NamePath, module: Option<ModuleRef>) -> Option<ModuleRef> {
     if module.is_some() {
         return module;
     }
     match path.candidates.as_slice() {
-        [first] if first.ground == NameGround::Import => joined(&first.module, &first.name),
+        [first] if matches!(first.ground, NameGround::Import | NameGround::SameFile) => {
+            joined(&first.module, &first.name)
+        }
         _ => None,
     }
 }

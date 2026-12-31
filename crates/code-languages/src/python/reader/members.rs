@@ -4,7 +4,7 @@ use tree_sitter::Node;
 use yw_code_model::facts::{NameGround, NamePath, ReferenceRole, Target};
 use yw_code_model::gaps::GapReason;
 use yw_code_model::place::Span;
-use yw_code_model::terms::{Call, Callee, Term, TermKind};
+use yw_code_model::terms::{Call, Callee, MOST_TERM_NODES, Term, TermKind};
 
 use super::super::terms;
 use super::super::written::parts;
@@ -16,6 +16,16 @@ use super::values::operated;
 /// How many classes above one are looked at for a method that is given another value.
 const MOST_BASES: usize = 64;
 
+/// Adds one to the types that something may be of.
+pub(super) fn add_type(types: &mut Vec<Term>, term: Term) {
+    let own = terms::without_places(&term);
+    let is_known = |known: &Term| terms::without_places(known) == own;
+    // One more than a type can hold says that they are too many.
+    if types.len() <= MOST_TERM_NODES && !types.iter().any(is_known) {
+        types.push(term);
+    }
+}
+
 impl<'t> Reader<'t, '_> {
     /// An attribute that is given a value.
     pub(super) fn write_attribute(
@@ -25,7 +35,6 @@ impl<'t> Reader<'t, '_> {
         annotation: Option<Term>,
         is_annotated: bool,
     ) {
-        self.forget_checks();
         let Some(owner) = self.owners.remove(&node.id()) else {
             return;
         };
@@ -40,6 +49,7 @@ impl<'t> Reader<'t, '_> {
         let is_own = self.is_receiver(object);
         if !is_own && self.is_patched(&owner.term, name) {
             self.gap(GapReason::DynamicRegistration, self.source.span(node));
+            self.facts.word(name);
             return;
         }
         // What the constructor gives the object stands beside what its class has of the name, and
@@ -52,8 +62,7 @@ impl<'t> Reader<'t, '_> {
                 .last()
                 .is_some_and(|class| class.given.contains(name));
         if is_own {
-            let place = self.source.text(node);
-            self.hold(place, name, value, annotation, is_annotated, at);
+            self.hold(name, value, annotation, is_annotated, at);
         }
         if !is_given_to_object {
             self.doubt_written(object, &owner.term, name);
@@ -69,16 +78,16 @@ impl<'t> Reader<'t, '_> {
     /// away or only stated.
     pub(super) fn hold(
         &mut self,
-        place: &str,
         name: &'t str,
         value: Option<Term>,
         annotation: Option<Term>,
         is_annotated: bool,
         at: Span,
     ) {
-        if self.is_checked(place) {
+        let checked = self.frames.last_mut();
+        if let Some(types) = checked.and_then(|frame| frame.checked.get_mut(name)) {
             let term = value.clone().unwrap_or_else(|| terms::unknown(at));
-            self.scopes.assign(place, term);
+            add_type(types, terms::assumed(term));
         }
         if let Some(class) = self.classes.last_mut() {
             let types = class.types.entry(name).or_default();
@@ -117,9 +126,33 @@ impl<'t> Reader<'t, '_> {
             *read = held;
         }
         let made = operated(statement, &parts, at).term;
-        let place = self.source.text(target);
-        self.hold(place, name, Some(made), None, false, at);
+        self.hold(name, Some(made), None, false, at);
         self.doubt(&terms::stated(TermKind::This, at), name);
+    }
+
+    /// The types that the present method checked an attribute of its object for, and what it gave it
+    /// since; none for any other expression. The first check that is reached begins them.
+    pub(super) fn checked(&mut self, node: Node<'t>) -> Option<&mut Vec<Term>> {
+        let object = node.child_by_field_name("object")?;
+        let attribute = node.child_by_field_name("attribute")?;
+        if !self.is_receiver(object) {
+            return None;
+        }
+        let name = self.source.text(attribute);
+        Some(self.frames.last_mut()?.checked.entry(name).or_default())
+    }
+
+    /// What an attribute of the own object is where it is read: what its class gives it, or one of
+    /// the types that the method checked it for.
+    pub(super) fn or_checked(&self, read: Term, name: &str, at: Span) -> Term {
+        let types = self.frames.last().and_then(|frame| frame.checked.get(name));
+        let types = types.map(Vec::as_slice).unwrap_or_default();
+        let narrowed = types.iter().map(|kept| {
+            let (term, kept) = (Box::new(read.clone()), Box::new(kept.clone()));
+            terms::stated(TermKind::Only { term, kept }, at)
+        });
+        let all = terms::union(std::iter::once(read.clone()).chain(narrowed), at);
+        all.unwrap_or(read)
     }
 
     /// Whether an expression is the name by which the present method names its object.

@@ -6,7 +6,7 @@ use std::rc::Rc;
 
 use yw_code_model::facts::{Condition, ModuleRef, NameGround, NamePath};
 
-use super::library::{PACKAGE, is_in_prelude, is_package, macro_named};
+use super::library::{PACKAGE, is_derived, is_in_prelude, is_package, macro_named};
 use super::outline::{ItemKind, Outline, Space};
 use super::written::{Written, is_type_name};
 use crate::parts::limits::MOST_SEGMENTS;
@@ -251,6 +251,30 @@ impl<'t, 'o> Lookup<'t, 'o> {
         !is_declared && !self.outward(name, Space::Macro, scope).settled
     }
 
+    /// Whether a path in a derive can only mean a macro of the library that does no more than fulfil the
+    /// contract of its name. Whatever else has the name may be a macro too.
+    pub(super) fn only_fulfils(&self, path: &'t str, scope: usize) -> bool {
+        let names: Vec<&'t str> = path.split("::").map(str::trim).collect();
+        let Some(name) = names.last().copied().filter(|name| is_derived(name)) else {
+            return false;
+        };
+        let (leads, is_lost) = if names.len() == 1 {
+            let seen = self.outward(name, Space::Any, scope);
+            (seen.leads.clone(), seen.lost)
+        } else {
+            let mut search = Search::default();
+            let leads = self.follow(&mut search, &names, false, Space::Any, scope);
+            (leads, search.lost)
+        };
+        let is_of_the_library = |lead: &Lead<'t>| match &lead.found {
+            Found::Elsewhere(ModuleRef::Package { name: package, .. }, own) => {
+                package == PACKAGE && *own == name
+            }
+            Found::Elsewhere(..) | Found::Item(_) | Found::Variant(..) => false,
+        };
+        !is_lost && leads.iter().all(is_of_the_library)
+    }
+
     /// The module of a scope.
     pub(super) fn module(&self, scope: usize) -> ModuleRef {
         let inside = self.outline.scopes.get(scope).map(|scope| &scope.path);
@@ -287,16 +311,17 @@ impl<'t, 'o> Lookup<'t, 'o> {
             return Leads::default();
         }
         let mut leads = seen.leads.clone();
-        if !seen.settled {
-            let ambient = |path: &[&str]| Lead {
-                rank: seen.next,
-                ..Lead::of(Found::Elsewhere(package(path), name), NameGround::Ambient)
-            };
-            if is_in_prelude(name, space) {
-                leads.push(ambient(&["prelude", "v1"]));
-            } else if space == Space::Macro && macro_named(name).is_some() {
-                leads.push(ambient(&[]));
-            }
+        let ambient = |path: &[&str], rank| Lead {
+            rank,
+            ..Lead::of(Found::Elsewhere(package(path), name), NameGround::Ambient)
+        };
+        if space == Space::Macro && macro_named(name).is_some() {
+            // An import of the name may be that of a function or of a module, and hides no macro then.
+            let last = leads.iter().map(|lead| lead.rank).max();
+            let behind = last.map_or(0, |last| last.saturating_add(1));
+            leads.push(ambient(&[], behind.max(seen.next)));
+        } else if !seen.settled && is_in_prelude(name, space) {
+            leads.push(ambient(&["prelude", "v1"], seen.next));
         }
         if leads.is_empty() {
             // Only a macro could have declared it here.

@@ -8,7 +8,9 @@ use yw_code_model::terms::Term;
 
 use super::values::{Tag, Value, taken};
 use super::{Left, Reader, terms};
-use crate::typescript::written::{Fixed, first_child, is_optional, named_children};
+use crate::typescript::written::{
+    Fixed, first_child, is_no_expression, is_optional, named_children, own_child,
+};
 
 /// How a member is taken.
 #[derive(Debug, Clone, Copy)]
@@ -64,7 +66,7 @@ impl<'t> Reader<'t, '_> {
         let at = self.source.span(node);
         let role = self.role_of(node);
         let of = self.taken_value(left, "object");
-        let name = node.child_by_field_name("property");
+        let name = own_child(node, "property");
         let Some((name, place)) = name.and_then(|name| self.member_name(name)) else {
             return Value::unknown(at);
         };
@@ -151,6 +153,8 @@ impl<'t> Reader<'t, '_> {
         let node = left.node;
         let at = self.source.span(node);
         match node.child_by_field_name("function").map(|own| own.kind()) {
+            // A type names what the module has, and waits for nothing.
+            Some("import") if is_no_expression(node) => return self.require(node),
             Some("import") => return self.import_later(node),
             Some("super") => {
                 let own = self.classes.last().and_then(|class| class.parent.clone());

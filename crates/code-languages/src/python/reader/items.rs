@@ -14,7 +14,6 @@ use super::super::outline::{Kind, parameter_name};
 use super::super::terms;
 use super::super::written::{is_builtin, is_dunder, keeps, only, parts, standard};
 use super::annotations::Depth;
-use super::changes::Held;
 use super::classes::{Attribute, MOST_WRITES};
 use super::flow::Closer;
 use super::{Declared, Reader};
@@ -33,8 +32,9 @@ pub(super) struct Frame<'t> {
     /// Whether it is the method that makes its object.
     pub(super) is_constructor: bool,
     annotated: Option<Term>,
-    /// The attributes of its object that it checks.
-    pub(super) held: Vec<Held<'t>>,
+    /// The attributes of its object of which a check was reached, each with the types that it may be
+    /// of beside what its class gives it.
+    pub(super) checked: HashMap<&'t str, Vec<Term>>,
     /// The types that annotations state of its variables.
     pub(super) annotations: HashMap<&'t str, Term>,
 }
@@ -75,7 +75,7 @@ impl<'t> Reader<'t, '_> {
         let at_module = self.holder().is_none();
         let is_held_name = !(name.starts_with("__") && !name.ends_with("__")) && name != "__init__";
         let conditions = if at_module {
-            self.conditions_behind_star(name_node.start_byte())
+            self.standing.conditions()
         } else {
             Vec::new()
         };
@@ -103,6 +103,7 @@ impl<'t> Reader<'t, '_> {
             supertypes: Vec::new(),
             target: None,
             contract: None,
+            attributes: Vec::new(),
         })?;
         self.told.declarations.push(Declared {
             nodes: vec![nodes],
@@ -357,10 +358,9 @@ impl<'t> Reader<'t, '_> {
             is_property: decorated.is_property,
             is_constructor: is_method && name == "__init__",
             annotated,
-            held: Vec::new(),
+            checked: HashMap::new(),
             annotations: HashMap::new(),
         });
-        self.hold_checked(node.id());
         self.closers.push((
             node.id(),
             Closer::Function {

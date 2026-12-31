@@ -346,8 +346,8 @@ fn an_import_leads_to_the_module_that_python_would_load() {
 }
 
 #[test]
-fn what_a_star_may_give_too_says_under_which_condition_it_stands() {
-    let star = "from base import *\n";
+fn what_a_module_binds_only_sometimes_says_under_which_condition() {
+    let mut wrong = Vec::new();
     for (text, expected) in [
         ("from a import *", vec![]),
         (
@@ -367,36 +367,44 @@ fn what_a_star_may_give_too_says_under_which_condition_it_stands() {
             "if FAST:\n    for one in names:\n        from a import *",
             vec!["if FAST", "for one in names"],
         ),
-        // Without a star before it nothing else could give the name.
-        ("if FAST:\n    from a import send", vec![]),
         (
-            &format!("{star}if FAST:\n    from a import send"),
+            "match FAST:\n    case 1:\n        from a import *",
+            vec!["case 1"],
+        ),
+        // A name that is taken in alone is there no more surely than all of them.
+        ("if FAST:\n    from a import send", vec!["if FAST"]),
+        ("from a import send", vec![]),
+        // The value that takes the place of what was imported stands behind it.
+        (
+            "from a import send\nif FAST:\n    send = make()",
             vec!["if FAST"],
         ),
     ] {
         let facts = facts(&format!("{text}\n"));
         let last = facts.imports.last().unwrap();
         let told: Vec<_> = last.conditions.iter().map(|one| one.as_str()).collect();
-        assert_eq!(told, expected, "{text}");
+        if told != expected {
+            wrong.push(format!(
+                "{text}\n  told: {told:?}\n  expected: {expected:?}"
+            ));
+        }
     }
     for (text, expected) in [
-        ("if FAST:\n    def send(): pass".to_owned(), vec![]),
-        (format!("{star}def send(): pass"), vec![]),
-        (
-            format!("{star}if FAST:\n    def send(): pass"),
-            vec!["if FAST"],
-        ),
-        (
-            format!("{star}if FAST:\n    class send: pass"),
-            vec!["if FAST"],
-        ),
-        (format!("{star}if FAST:\n    send = 1"), vec!["if FAST"]),
+        ("def send(): pass", vec![]),
+        ("if FAST:\n    def send(): pass", vec!["if FAST"]),
+        ("if FAST:\n    class send: pass", vec!["if FAST"]),
+        ("if FAST:\n    send = 1", vec!["if FAST"]),
     ] {
         let facts = facts(&format!("{text}\n"));
         let own = &declared(&facts, "send").conditions;
         let told: Vec<_> = own.iter().map(|one| one.as_str()).collect();
-        assert_eq!(told, expected, "{text}");
+        if told != expected {
+            wrong.push(format!(
+                "{text}\n  told: {told:?}\n  expected: {expected:?}"
+            ));
+        }
     }
+    assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
 }
 
 #[test]
@@ -894,6 +902,9 @@ fn a_patched_module_leaves_a_gap_and_its_name_leads_nowhere() {
     assert_eq!(target(&called[0].target), "?DynamicRegistration . connect");
     let class = "from a import C\nC.go = fake\nc = C()\ndef f():\n    x = C()\n    x.go()\n";
     assert_eq!(leads_from(FILE, class, "go@2"), "?DynamicRegistration . go");
+    // A search for what the class is given still finds this file.
+    let given = facts_of(FILE, b"from a import C\nC.go = fake\n");
+    assert_eq!(given.words, ["go"]);
 }
 
 #[test]
@@ -1142,6 +1153,12 @@ fn a_name_in_an_annotation_means_what_it_means_around_what_is_annotated() {
             "class Row: pass\nclass C:\n    for Row in kinds: pass\n    row: Row",
             "Row@3",
             own,
+        ),
+        // A type may be taken of a class of the file as of one that is imported.
+        (
+            "class Shelf:\n    Kind = Base\ndef run(row: Shelf.Kind): pass",
+            "Kind@2",
+            "import app/Shelf#Kind",
         ),
         // An alias is a type as a class is.
         (
@@ -1394,7 +1411,7 @@ fn a_name_that_a_module_or_a_class_holds_has_the_type_of_what_states_it() {
 fn what_a_check_says_is_told_where_it_holds() {
     let start = "from .db import A, B\ndef run(a: A | None, b: A | B):\n";
     let not_null = "((db#A | null) - null)";
-    for (body, mark, expected) in [
+    let rows = [
         ("if a is None:\n        return\n    a", "a@2", not_null),
         ("if a is not None:\n        a", "a@2", not_null),
         ("if a != None:\n        a", "a@2", not_null),
@@ -1442,6 +1459,65 @@ fn what_a_check_says_is_told_where_it_holds() {
             "b@3",
             "(db#A | db#B | ?UnknownReceiver)",
         ),
+        // The guard of a `case` and the expression of an `except` ran on the ways behind them too.
+        (
+            "match a:\n        case 1 if (b := B()):\n            return\n    b",
+            "b@2",
+            "(db#A | db#B | ?UnknownReceiver)",
+        ),
+        (
+            "match a:\n        case 1 if (b := B()):\n            return\n        case _:\n            b",
+            "b@2",
+            "(db#A | db#B | ?UnknownReceiver)",
+        ),
+        (
+            "match a:\n        case b if a:\n            return\n    b",
+            "b@2",
+            "(db#A | db#B | ?UnknownReceiver)",
+        ),
+        (
+            "try:\n        a\n    except (b := B()):\n        return\n    except KeyError:\n        b",
+            "b@2",
+            "(db#A | db#B | ?UnknownReceiver)",
+        ),
+        // Of `except*` a later clause may run behind the body of an earlier one.
+        (
+            "try:\n        a\n    except* A:\n        b = B()\n    except* B:\n        b",
+            "b@2",
+            "(db#A | db#B | ?UnknownReceiver)",
+        ),
+        // The body ran in the rounds before, and a loop inside does not make the check again.
+        (
+            "[(b.go(), (b := B())) for x in a if isinstance(b, A) for y in x]",
+            "b",
+            "(db#A | db#B | ?UnknownReceiver)",
+        ),
+        (
+            "[y.go() for y in a if isinstance(y, A) for y in b]",
+            "y",
+            "each (db#A | db#B)",
+        ),
+        // A target that is read may have been given its value by the one before it.
+        (
+            "for b.size in a:\n        b = B()",
+            "b",
+            "(db#A | db#B | ?UnknownReceiver)",
+        ),
+        (
+            "with a as (b, b.size):\n        pass",
+            "b@2",
+            "(db#A | db#B | ?UnknownReceiver)",
+        ),
+        (
+            "b, b.size = B(), 1",
+            "b@2",
+            "(db#A | db#B | ?UnknownReceiver)",
+        ),
+        (
+            "b = b.size = B()",
+            "b@2",
+            "(db#A | db#B | ?UnknownReceiver)",
+        ),
         // These conditions run before what stands to the left of them.
         (
             "b.go() if (b := B()) else None",
@@ -1455,7 +1531,8 @@ fn what_a_check_says_is_told_where_it_holds() {
         ),
         // Where the ways meet, what was checked on one of them says nothing.
         ("if a is None:\n        pass\n    a", "a@2", "(db#A | null)"),
-    ] {
+    ];
+    let told = rows.map(|(body, mark, expected)| {
         let text = format!("{start}    {body}\n");
         let at = u32::try_from(start.len() + 4).unwrap() + offset(body, mark);
         let facts = facts(&text);
@@ -1464,162 +1541,129 @@ fn what_a_check_says_is_told_where_it_holds() {
             .iter()
             .find(|local| local.site.span.start == at)
             .unwrap_or_else(|| panic!("no variable at {mark} in {body}"));
-        assert_eq!(term(&found.term), expected, "{body}");
-    }
+        (body, term(&found.term), expected)
+    });
+    assert_rows(told.into());
 }
 
 #[test]
-fn a_member_that_a_check_narrows_stays_so_until_something_else_may_run() {
+fn a_check_of_an_attribute_adds_a_type_that_it_may_be_of_and_takes_none_away() {
+    // What one method checks says nothing in another one.
     let start = "\
-from .db import Db
+from .db import A, B, Db
 class C(Up):
-    def __init__(self, db: Db | None):
+    def __init__(self, db: A | B | None):
         self.db = db
-        self.steps = [self.clear]
 
-    def clear(self):
-        self.db = None
+    def look(self):
+        assert isinstance(self.db, B)
 
     async def run(self, u):
 ";
-    let checked = "if self.db is None:\n            return\n        ";
-    let narrowed = "(this.db - null) . open";
     let stated = "this.db . open";
-    let open = "\n        self.db.open()";
-    let behind = |ran: &str| format!("{ran}{open}");
-    let mut rows = vec![
-        (checked, "self.db.open()".to_owned(), narrowed),
-        // What is called and what it is given are read before it runs.
-        (checked, "u(self.db.open())".to_owned(), narrowed),
-        (checked, "self.db.open(u())".to_owned(), narrowed),
-        // The body of a function does not run where it stands.
-        (
-            checked,
-            behind("def inner():\n            u()\n        later = lambda: u()"),
-            narrowed,
-        ),
-        // It holds in a loop as long as nothing there can end it for the next round.
-        (
-            checked,
-            "while u:\n            x = self.db.open".to_owned(),
-            narrowed,
-        ),
-        (
-            checked,
-            "while u:\n            self.db.open()".to_owned(),
-            stated,
-        ),
-        (
-            checked,
-            "while u:\n            x = self.db.open\n            def inner(y=u()): pass".to_owned(),
-            stated,
-        ),
-        // A check that is made anew each round holds in that round.
+    let added = "(this.db | (this.db & db#A~)) . open";
+    let given = "(this.db | (this.db & db#Db()~)) . open";
+    let is_a = "if not isinstance(self.db, A):\n            return\n        ";
+    let rows = [
+        // The check in each place where a condition may stand.
         (
             "",
-            "while self.db:\n            self.db.open()".to_owned(),
-            narrowed,
+            "if isinstance(self.db, A):\n            self.db.open()",
+            added,
         ),
         (
             "",
-            "[self.db.open() for _ in u if self.db]".to_owned(),
-            narrowed,
-        ),
-        (checked, "[self.db.open() for _ in u]".to_owned(), stated),
-        (
-            checked,
-            "for _ in u:\n            self.db.open()".to_owned(),
-            stated,
-        ),
-        // What a condition runs is behind what was checked to the left of it or above it.
-        (
-            "",
-            "if self.db is not None and u():\n            self.db.open()".to_owned(),
-            stated,
+            "if u:\n            pass\n        elif isinstance(self.db, A):\n            self.db.open()",
+            added,
         ),
         (
             "",
-            behind("if self.db is None:\n            return\n        elif u():\n            pass"),
-            stated,
+            "while isinstance(self.db, A):\n            self.db.open()",
+            added,
         ),
-        // These are written to the left of what runs before them.
-        (
-            checked,
-            "self.db.open() if u() else None".to_owned(),
-            stated,
-        ),
-        (checked, "self.db.open = u()".to_owned(), stated),
-        (checked, "self.db.open()[0] = u()".to_owned(), stated),
-        // What was tried may have run up to any place of it.
-        (
-            checked,
-            "try:\n            u()\n        except KeyError:\n            self.db.open()"
-                .to_owned(),
-            stated,
-        ),
-        // The end of a `with` runs code too.
+        ("", "isinstance(self.db, A) and self.db.open()", added),
         (
             "",
-            behind("with u:\n            if self.db is None:\n                return"),
-            stated,
+            "self.db.open() if isinstance(self.db, A) else None",
+            added,
         ),
-        (
-            checked,
-            "with u, self.db.open():\n            pass".to_owned(),
-            stated,
-        ),
-        // It runs at another time than the check.
-        (checked, "later = lambda: self.db.open()".to_owned(), stated),
-        // Checked on one of two ways only.
         (
             "",
-            behind("if u:\n            if self.db is None:\n                return"),
+            "[self.db.open() for _ in u if isinstance(self.db, A)]",
+            added,
+        ),
+        (
+            "",
+            "assert isinstance(self.db, A)\n        self.db.open()",
+            added,
+        ),
+        (
+            "",
+            "if isinstance(self.db, (A, B)):\n            self.db.open()",
+            "(this.db | (this.db & (db#A | db#B)~)) . open",
+        ),
+        (
+            is_a,
+            "if isinstance(self.db, B):\n            self.db.open()",
+            "(this.db | (this.db & db#A~) | (this.db & db#B~)) . open",
+        ),
+        // What its class states stays beside it on every way behind the check, whatever runs there.
+        (is_a, "self.db.open()", added),
+        (
+            "",
+            "if isinstance(self.db, A):\n            pass\n        else:\n            self.db.open()",
+            added,
+        ),
+        (is_a, "u()\n        self.db.open()", added),
+        (is_a, "while u:\n            self.db.open()", added),
+        (is_a, "later = lambda: self.db.open()", added),
+        (
+            is_a,
+            "match u:\n            case 1 if u():\n                return\n        self.db.open()",
+            added,
+        ),
+        (
+            is_a,
+            "try:\n            pass\n        except u():\n            return\n        except KeyError:\n            self.db.open()",
+            added,
+        ),
+        (
+            "",
+            "[(self.db.open(), u()) for a in u if isinstance(self.db, A) for c in a]",
+            added,
+        ),
+        (is_a, "u.step, self.db.open = 1, 2", added),
+        // Before the check nothing is told of it.
+        (
+            "",
+            "self.db.open()\n        assert isinstance(self.db, A)",
             stated,
         ),
-        // What the attribute is given is what it holds.
-        (checked, behind("self.db = Db()"), "db#Db() . open"),
+        // That it is there says nothing that its class does not.
+        (
+            "",
+            "if self.db is None:\n            return\n        self.db.open()",
+            stated,
+        ),
+        ("", "if self.db:\n            self.db.open()", stated),
+        // What it is given behind a check is one more type that it may be of.
+        (
+            is_a,
+            "self.db = Db()\n        self.db.open()",
+            "(this.db | (this.db & db#A~) | (this.db & db#Db()~)) . open",
+        ),
+        (
+            "",
+            "if self.db is None:\n            self.db = Db()\n        self.db.open()",
+            given,
+        ),
+        ("", "self.db = Db()\n        self.db.open()", stated),
     ];
-    for looks in [
-        "isinstance(u, Db)",
-        "len(u)",
-        "id(u)",
-        "type(u)",
-        "hasattr(u, 'one')",
-        "callable(u)",
-    ] {
-        rows.push((checked, behind(looks), narrowed));
-    }
-    for runs in [
-        "self.db.ping()",
-        "self.steps[0]()",
-        "getattr(self, u)()",
-        "print(u)",
-        "await u",
-        "yield u",
-        "for _ in u:\n            pass",
-        "import tools",
-        "from .tools import one",
-        "del u",
-        "u.step = self.clear",
-        "u[0] = self.clear",
-        "x, u.step = u, self.clear",
-        "u[0] += 1",
-        "@hook\n        def inner(): pass",
-        "def inner(x=u()): pass",
-        "class Own(u): pass",
-    ] {
-        rows.push((checked, behind(runs), stated));
-    }
-    let told = rows.iter().map(|(check, body, expected)| {
+    let told = rows.map(|(check, body, expected)| {
         let text = format!("{start}        {check}{body}\n");
-        (body.as_str(), leads_from(FILE, &text, "open"), *expected)
+        (body, leads_from(FILE, &text, "open"), expected)
     });
-    let mut told: Vec<_> = told.collect();
-    // A function that only looks is known by its name, which the module may give to another one.
-    let body = behind("len(u)");
-    let text = format!("from .tools import len\n{start}        {checked}{body}\n");
-    told.push((&text, leads_from(FILE, &text, "open"), stated));
-    assert_rows(told);
+    assert_rows(told.into());
 }
 
 #[test]
@@ -1686,26 +1730,19 @@ class C:
         if self.a is None:
             return
 ";
-    let narrowed = "(this.a - null) . show";
-    let used = |body: &str| leads_from(FILE, &format!("{start}        {body}\n"), "show");
-    assert_eq!(used("self.a.show()"), narrowed);
-    for body in [
-        "self.a += 1\n        self.a.show()",
-        "del self.a\n        self.a.show()",
-        "delattr(self, 'a')\n        self.a.show()",
-        "setattr(self, 'a', u)\n        self.a.show()",
-    ] {
-        assert_eq!(used(body), not_told, "{body}");
-    }
-    // At the top of a loop it counts as an assignment does.
-    let below = |write: &str| {
-        used(&format!(
-            "while u:\n            self.a.show()\n            {write}"
-        ))
-    };
-    assert_ne!(below("self.a = u"), narrowed);
-    assert_eq!(below("setattr(self, 'a', u)"), below("self.a = u"));
-    assert_eq!(below("delattr(self, 'a')"), below("self.a = u"));
+    // Of an attribute that was checked before, what its class states stays beside that.
+    let doubted = "(this.a | (this.a & ?UnknownReceiver)) . show";
+    let told = [
+        "self.a += 1",
+        "del self.a",
+        "delattr(self, 'a')",
+        "setattr(self, 'a', u)",
+    ]
+    .map(|write| {
+        let text = format!("{start}        {write}\n        self.a.show()\n");
+        (write, leads_from(FILE, &text, "show"), doubted)
+    });
+    assert_rows(told.into());
 }
 
 #[test]

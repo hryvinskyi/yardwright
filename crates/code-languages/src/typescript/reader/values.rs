@@ -50,10 +50,31 @@ pub(in crate::typescript) struct Value<'t> {
     pub(super) within: Option<Within>,
     /// The module that waiting for it gives.
     pub(super) promised: Option<Within>,
-    /// The types of its parts, when it is a list that is written out.
-    pub(super) parts: Option<Vec<Term>>,
+    pub(super) listed: Option<Listed>,
     /// Whether it is taken apart into the list that it stands in.
     pub(super) is_spread: bool,
+}
+
+/// The values of a list that is written out.
+#[derive(Debug, Clone)]
+pub(super) struct Listed {
+    /// Those whose places are known, which no list that is spread and no empty place stands before.
+    first: Vec<Term>,
+    /// What any place behind them may hold; none when the list ends there.
+    behind: Option<Term>,
+}
+
+impl Listed {
+    /// The value at a place.
+    pub(super) fn at(&self, index: usize) -> Option<Term> {
+        self.first.get(index).or(self.behind.as_ref()).cloned()
+    }
+
+    /// The value at a place or at any behind it.
+    pub(super) fn from(&self, index: usize, at: Span) -> Option<Term> {
+        let known = self.first.iter().skip(index);
+        terms::union(known.chain(&self.behind).cloned(), at)
+    }
 }
 
 impl<'t> Value<'t> {
@@ -77,7 +98,7 @@ impl<'t> Value<'t> {
             bare: None,
             within: None,
             promised: None,
-            parts: None,
+            listed: None,
             is_spread: false,
         }
     }
@@ -278,19 +299,28 @@ impl<'t> Reader<'t, '_> {
 
     fn array(&self, left: &mut Left<'t>) -> Value<'t> {
         let at = self.source.span(left.node);
-        let mut is_whole = true;
-        let mut own = Vec::new();
-        for part in left.parts.drain(..) {
+        let (mut own, mut first) = (Vec::new(), Vec::new());
+        let (mut place, mut is_known) = (0, true);
+        let mut cursor = left.node.walk();
+        let mut parts = left.parts.drain(..).peekable();
+        for child in left.node.children(&mut cursor) {
+            place += usize::from(child.kind() == ",");
+            let Some(part) = parts.next_if(|part| part.node == child) else {
+                continue;
+            };
             let value = *part.gives;
-            if value.is_spread {
-                is_whole = false;
-                own.push(terms::element(&value.term, value.at));
+            is_known &= !value.is_spread && place == own.len();
+            let term = if value.is_spread {
+                terms::element(&value.term, value.at)
             } else {
-                own.push(value.term);
-            }
+                value.term
+            };
+            first.extend(is_known.then(|| term.clone()));
+            own.push(term);
         }
-        let has_holes = own.len() != left.node.named_child_count();
-        let held = terms::union(own.iter().cloned(), at);
+        // A comma may stand behind the last value.
+        is_known &= place <= own.len();
+        let held = terms::union(own, at);
         // In JavaScript nothing keeps it from being given something else later.
         let held = if self.file.hears {
             held.map(terms::inferred)
@@ -301,8 +331,9 @@ impl<'t> Reader<'t, '_> {
             || terms::nameless("Array", Vec::new(), at),
             |held| terms::array_of(held, at),
         );
+        let behind = (!is_known).then(|| terms::inferred(terms::element(&term, at)));
         Value {
-            parts: (is_whole && !has_holes).then_some(own),
+            listed: Some(Listed { first, behind }),
             ..Value::of(term, at)
         }
     }

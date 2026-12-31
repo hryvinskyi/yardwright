@@ -123,6 +123,16 @@ pub struct Parameter {
     pub term: Term,
 }
 
+/// A macro that stands at a declaration as an attribute and may give its type more than the text has.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub struct Attribute {
+    /// Its path as the text has it.
+    pub name: String,
+    /// Whether it does no more than fulfil the contract of its own name.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub only_fulfils: bool,
+}
+
 /// One thing that a file declares.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Declaration {
@@ -191,6 +201,9 @@ pub struct Declaration {
     /// Of an implementation, the interface or the trait it fulfils.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub contract: Option<NamePath>,
+    /// The macros at it that may give its type more members than the text has.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub attributes: Vec<Attribute>,
 }
 
 const fn yes() -> bool {

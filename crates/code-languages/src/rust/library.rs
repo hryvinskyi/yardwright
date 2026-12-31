@@ -13,6 +13,14 @@ pub(super) fn is_package(name: &str) -> bool {
     matches!(name, "std" | "core" | "alloc" | "proc_macro" | "test")
 }
 
+/// Whether the library has a macro of this name that derives the trait of the same name and nothing else.
+pub(super) fn is_derived(name: &str) -> bool {
+    matches!(
+        name,
+        "Clone" | "Copy" | "Debug" | "Default" | "Eq" | "Hash" | "Ord" | "PartialEq" | "PartialOrd"
+    )
+}
+
 /// Whether the prelude brings a name into every module.
 pub(super) fn is_in_prelude(name: &str, space: Space) -> bool {
     let is_type = matches!(

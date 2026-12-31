@@ -20,6 +20,7 @@ mod variables;
 mod variants;
 
 use std::collections::{HashMap, HashSet};
+use std::ops::Range;
 
 use tree_sitter::Node;
 use yw_code_model::facts::{LocalId, NamePath, Reference, ReferenceRole, Target};
@@ -33,7 +34,7 @@ use super::comments::Comment;
 use super::outline::{BindingId, Outline};
 use super::portions::Marked;
 use super::terms;
-use super::written::{first_child, named_children};
+use super::written::{first_child, is_no_expression, named_children};
 use crate::parts::digests::Portion;
 use crate::parts::gathering::Gathering;
 use crate::parts::limits::is_name;
@@ -125,10 +126,14 @@ pub(super) struct Reader<'t, 'r> {
     stated: HashSet<BindingId>,
     /// The declarations of variables that are there for the whole file.
     constants: HashMap<BindingId, LocalId>,
+    /// Where the names lead that `import a = B.c` gives to what a namespace holds.
+    renamed: HashMap<BindingId, NamePath>,
     /// What calling a variable gives.
     called: HashMap<BindingId, Term>,
     /// Where each variable was last given a value.
     changed: HashMap<&'t str, usize>,
+    /// The rest of the target behind each variable in it, where the variable has its new value.
+    renewed: HashMap<&'t str, Range<usize>>,
     /// The values that parts of patterns have when nothing is given for them.
     defaults: HashMap<usize, Term>,
     /// The types that comments give to values.
@@ -186,8 +191,10 @@ impl<'t, 'r> Reader<'t, 'r> {
             whole: HashMap::new(),
             stated: HashSet::new(),
             constants: HashMap::new(),
+            renamed: HashMap::new(),
             called: HashMap::new(),
             changed: HashMap::new(),
+            renewed: HashMap::new(),
             defaults: HashMap::new(),
             casts: HashMap::new(),
             said: HashMap::new(),
@@ -326,6 +333,23 @@ fn goes_before(kind: &str) -> bool {
     )
 }
 
+/// Whether a node is all of a type like `import('./x').A`, and neither a part of one nor a value that
+/// `typeof` or a decorator takes.
+fn is_type(node: Node<'_>, around: Option<Node<'_>>) -> bool {
+    let is_part = around.is_some_and(|around| {
+        matches!(
+            around.kind(),
+            "type_query"
+                | "decorator"
+                | "member_expression"
+                | "subscript_expression"
+                | "call_expression"
+                | "instantiation_expression"
+        )
+    });
+    is_no_expression(node) && !is_part
+}
+
 impl<'t> Reader<'t, '_> {
     /// Says what holds in a node that the walk is about to go into.
     fn begin(
@@ -387,7 +411,10 @@ impl<'t> Reader<'t, '_> {
             "shorthand_property_identifier" => return self.meet_shorthand(node, around),
             "pair" => self.enter_pair(node, around, comment),
             "spread_element" => self.enter_spread(node, around),
-            "assignment_expression" => return self.enter_assignment(node),
+            "assignment_expression" => {
+                self.renew(node);
+                return self.enter_assignment(node);
+            }
             "augmented_assignment_expression" => self.enter_change(node),
             "call_expression" => {
                 self.mark_called(node);
@@ -431,9 +458,12 @@ impl<'t> Reader<'t, '_> {
                 self.mark_head(node);
                 self.enter_block(node);
             }
+            "for_in_statement" => {
+                self.renew(node);
+                self.enter_block(node);
+            }
             "program"
             | "statement_block"
-            | "for_in_statement"
             | "catch_clause"
             | "switch_body"
             | "function_type"
@@ -496,6 +526,17 @@ impl<'t> Reader<'t, '_> {
             }
             "type_identifier" => {
                 self.refer_to_type(left, around);
+                None
+            }
+            "lookup_type" => {
+                self.refer_to_looked_up(left.node);
+                None
+            }
+            // What stands around it takes no value from a type.
+            "member_expression" | "call_expression" if is_type(left.node, around) => {
+                let role = self.roles.entry(left.node.id());
+                role.or_insert(ReferenceRole::Type);
+                self.value(left);
                 None
             }
             "assignment_pattern" | "object_assignment_pattern" => {

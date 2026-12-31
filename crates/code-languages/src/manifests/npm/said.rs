@@ -13,6 +13,9 @@ use crate::manifests::paths::resolved;
 pub(super) struct Said {
     pub(super) prefix: Vec<String>,
     pub(super) names: ReachedNames,
+    /// What its names are written with at their end. The names of modules have no ending here, so that
+    /// it is not known of any of them whether the entry speaks of it. Empty when they need none.
+    pub(super) ending: String,
     /// The modules or the directories that it leads to; none when it leads nowhere.
     pub(super) leads: Vec<Directory>,
 }
@@ -44,8 +47,12 @@ impl Said {
     }
 
     /// Whether it says more of a name than a pattern whose own names stand behind `other`: it is of
-    /// that name alone, or it speaks of all names behind a longer beginning.
+    /// that name alone, or it speaks of all names behind a longer beginning. One whose names have an
+    /// ending may not speak of the name at all.
     fn is_more_exact(&self, other: &[String], name: &[String]) -> bool {
+        if !self.ending.is_empty() {
+            return false;
+        }
         match self.names {
             ReachedNames::Itself => self.prefix == name,
             ReachedNames::Everything | ReachedNames::Inside | ReachedNames::Nothing => {
@@ -79,8 +86,15 @@ pub(super) fn led(
     mut said: Vec<Said>,
     unread: &[Unread],
 ) -> Vec<Led> {
+    close_unsure(modules, &mut said);
     for pattern in unread {
         let closed = closed_by(modules, pattern, &said);
+        // One of the same names that is still there has an ending, and does not say where they lead
+        // without it.
+        said.retain(|one| {
+            let is_it = |name: &Said| name.prefix == one.prefix && name.names == one.names;
+            !closed.iter().any(is_it)
+        });
         said.extend(closed);
     }
     let mut found = Vec::new();
@@ -104,11 +118,74 @@ pub(super) fn led(
     found
 }
 
+/// Takes from the entries whose names have an ending where they lead, when another entry leads the same
+/// names without it to something else. So it is with every entry for just these names.
+fn close_unsure(modules: &Modules<'_>, said: &mut [Said]) {
+    let unsure = said.iter().filter(|one| {
+        // The name of the package itself has no ending, whatever the entry says of its first file.
+        let is_of_package = one.prefix.is_empty() && one.is_of_one();
+        !one.ending.is_empty() && !is_of_package && leads_elsewhere(modules, one, said)
+    });
+    let unsure: Vec<_> = unsure
+        .map(|one| (one.prefix.clone(), one.is_of_one()))
+        .collect();
+    for one in said {
+        let is_unsure = |(prefix, is_of_one): &(Vec<String>, bool)| {
+            one.prefix == *prefix && one.is_of_one() == *is_of_one
+        };
+        if unsure.iter().any(is_unsure) {
+            one.leads.clear();
+        }
+    }
+}
+
+/// Whether the names of an entry lead to something else when they are written with another ending or
+/// with none.
+fn leads_elsewhere(modules: &Modules<'_>, own: &Said, said: &[Said]) -> bool {
+    let others = || said.iter().filter(|other| other.ending != own.ending);
+    let is_beside =
+        |other: &&Said| other.prefix == own.prefix && other.is_of_one() == own.is_of_one();
+    let beside = others().filter(is_beside);
+    let mut there: Vec<_> = beside.flat_map(|other| other.leads.clone()).collect();
+    if !others().any(|other| is_beside(&other)) {
+        there = led_around(modules, others(), &own.prefix, own.is_of_one());
+    }
+    !there.is_empty() && there != own.leads
+}
+
+/// Where the nearest of these entries around a name lead it, as far as something stands there: a module
+/// when just this name is asked for, and otherwise the directory of the names behind it.
+fn led_around<'s>(
+    modules: &Modules<'_>,
+    said: impl Iterator<Item = &'s Said>,
+    name: &[String],
+    is_of_one: bool,
+) -> Vec<Directory> {
+    let around = nearest(said, |prefix| {
+        prefix.len() < name.len() && name.starts_with(prefix)
+    });
+    let there = around.into_iter().flat_map(|one| {
+        let rest = name.iter().skip(one.prefix.len());
+        let rest = rest.cloned().collect::<Vec<_>>().join("/");
+        let leads = one.leads.iter();
+        leads.filter_map(move |directory| resolved(directory, &rest))
+    });
+    there
+        .filter(|directory| {
+            if is_of_one {
+                modules.is_module(directory)
+            } else {
+                modules.has_files(directory)
+            }
+        })
+        .collect()
+}
+
 /// The names that a pattern takes from the other entries. These are the modules that it describes
 /// where the nearest entry for many names leads. When that entry has a shorter prefix, and the pattern
 /// may lead somewhere, they are all names behind the prefix of the pattern.
 fn closed_by(modules: &Modules<'_>, pattern: &Unread, said: &[Said]) -> Vec<Said> {
-    let nearest = nearest(said, |prefix| pattern.prefix.starts_with(prefix));
+    let nearest = nearest(said.iter(), |prefix| pattern.prefix.starts_with(prefix));
     let is_beside = nearest
         .first()
         .is_some_and(|one| one.prefix == pattern.prefix);
@@ -116,6 +193,7 @@ fn closed_by(modules: &Modules<'_>, pattern: &Unread, said: &[Said]) -> Vec<Said
         return vec![Said {
             prefix: pattern.prefix.clone(),
             names: ReachedNames::Inside,
+            ending: String::new(),
             leads: Vec::new(),
         }];
     }
@@ -136,15 +214,18 @@ fn closed_by(modules: &Modules<'_>, pattern: &Unread, said: &[Said]) -> Vec<Said
         .map(|prefix| Said {
             prefix,
             names: ReachedNames::Itself,
+            ending: String::new(),
             leads: Vec::new(),
         })
         .collect()
 }
 
 /// The entries for all names behind a prefix that is asked for, those with the longest one.
-fn nearest(said: &[Said], is_asked: impl Fn(&[String]) -> bool) -> Vec<&Said> {
-    let asked = said.iter();
-    let mut asked: Vec<&Said> = asked
+fn nearest<'s>(
+    said: impl Iterator<Item = &'s Said>,
+    is_asked: impl Fn(&[String]) -> bool,
+) -> Vec<&'s Said> {
+    let mut asked: Vec<&Said> = said
         .filter(|one| !one.is_of_one() && is_asked(&one.prefix))
         .collect();
     let longest = asked.iter().map(|one| one.prefix.len()).max();
@@ -161,23 +242,9 @@ fn left_open(modules: &Modules<'_>, closed: &Said, said: &[Said]) -> Vec<Led> {
     if said.iter().any(is_said) {
         return Vec::new();
     }
-    let around = nearest(said, |prefix| {
-        prefix.len() < closed.prefix.len() && closed.prefix.starts_with(prefix)
-    });
-    let there = around.into_iter().flat_map(|one| {
-        let rest = closed.prefix.iter().skip(one.prefix.len());
-        let rest = rest.cloned().collect::<Vec<_>>().join("/");
-        let leads = one.leads.iter();
-        leads.filter_map(move |directory| resolved(directory, &rest))
-    });
-    let there = there.filter(|directory| {
-        if is_of_one {
-            modules.has_files(directory)
-        } else {
-            modules.is_module(directory)
-        }
-    });
+    let there = led_around(modules, said.iter(), &closed.prefix, !is_of_one);
     there
+        .into_iter()
         .map(|directory| Led {
             prefix: closed.prefix.clone(),
             names: if is_of_one {

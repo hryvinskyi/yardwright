@@ -7,7 +7,7 @@ use yw_code_model::place::Span;
 use yw_code_model::terms::{Term, TermKind};
 
 use super::super::terms;
-use super::super::written::{literal, only, only_looks, parts, standard};
+use super::super::written::{literal, only, parts, standard};
 use super::Reader;
 use super::annotations::joined;
 use super::names::Meaning;
@@ -130,15 +130,9 @@ impl<'t> Reader<'t, '_> {
         if let Some(module) = &owner.module {
             return self.module_member(node, module, name, at, role);
         }
-        // What a check left of an attribute of the own object is its type from there on.
-        let place = self.source.text(node);
-        let narrowed = self.scopes.get(place);
-        let narrowed = narrowed
-            .filter(|_| self.is_receiver(object) && self.is_checked(place))
-            .cloned();
         let mut value = self.member_of(owner.term, name, at, role);
-        if let Some(narrowed) = narrowed {
-            value.term = narrowed;
+        if self.is_receiver(object) {
+            value.term = self.or_checked(value.term, name, at);
         }
         value
     }
@@ -208,9 +202,6 @@ impl<'t> Reader<'t, '_> {
         let name = self.source.text(named);
         let is_builtin = named.kind() == "identifier"
             && matches!(self.meaning(name, named.start_byte()), Meaning::Builtin);
-        if !(is_builtin && only_looks(name)) {
-            self.forget_checks();
-        }
         if !is_builtin {
             return Value::of(self.call_of_named(node, named, &function, at));
         }
@@ -235,7 +226,12 @@ impl<'t> Reader<'t, '_> {
             }
             "super" => terms::stated(TermKind::Parent, at),
             "str" | "int" | "float" | "bool" | "bytes" => terms::builtin(name, at),
-            "isinstance" | "issubclass" | "hasattr" | "callable" => terms::builtin("bool", at),
+            "isinstance" => {
+                // Wherever it stands, it says of an attribute what that may be.
+                self.checks(node);
+                terms::builtin("bool", at)
+            }
+            "issubclass" | "hasattr" | "callable" => terms::builtin("bool", at),
             "len" => terms::builtin("int", at),
             "list" | "set" | "tuple" | "dict" => terms::nameless(name, Vec::new(), at),
             _ => terms::unknown(at),
@@ -389,14 +385,13 @@ impl<'t> Reader<'t, '_> {
         if let Some(object) = written.first() {
             self.doubt_written(*object, &owner.term, name);
         }
-        let receiver = self.frames.last().and_then(|frame| frame.receiver);
+        let frame = self.frames.last();
         if matches!(owner.term.kind, TermKind::This)
-            && let Some(receiver) = receiver
+            && frame.is_some_and(|frame| frame.receiver.is_some())
         {
             let value = given.get(2).map(|value| value.term.clone());
             let value = (!is_removal).then(|| value.unwrap_or_else(|| terms::unknown(span)));
-            let place = format!("{receiver}.{name}");
-            self.hold(&place, name, value, None, false, span);
+            self.hold(name, value, None, false, span);
         }
         let target = Target::Member {
             receiver: owner.term.clone(),

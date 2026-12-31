@@ -16,7 +16,7 @@ use crate::parts::limits::{MOST_SEGMENTS, is_name, shortened};
 use crate::parts::scopes::Reach;
 use crate::typescript::modules::whole;
 use crate::typescript::outline::{Binding, BindingId, Imported, Kind, What};
-use crate::typescript::written::{DEFAULT, Holds};
+use crate::typescript::written::{DEFAULT, Holds, named_children};
 
 /// Something whose members are names: a module, or a namespace of the file.
 #[derive(Debug, Clone)]
@@ -113,6 +113,16 @@ impl<'t> Reader<'t, '_> {
             if binding.is_type() {
                 self.types.entry(binding.name).or_default().push(*id);
             }
+        }
+        for id in own {
+            let binding = self.outline.binding(*id);
+            let given = binding.filter(|own| own.node.kind() == "import_alias");
+            let Some(target) = given.and_then(|own| named_children(own.node).last().copied())
+            else {
+                continue;
+            };
+            let path = self.path_of_renamed(self.source.text(target));
+            self.renamed.insert(*id, path);
         }
         // A type or a value may be told by names that are declared behind it.
         for id in own {
@@ -263,7 +273,14 @@ impl<'t> Reader<'t, '_> {
         };
         match &own.kind {
             Kind::Import(import) => path_of_import(import, own.name),
-            Kind::Parameter(_) | Kind::Hidden => nowhere(own.name),
+            Kind::Parameter(_) => nowhere(own.name),
+            Kind::Hidden => {
+                let renamed = self.renamed.get(&id).map(|path| NamePath {
+                    written: shortened(own.name),
+                    ..path.clone()
+                });
+                renamed.unwrap_or_else(|| nowhere(own.name))
+            }
             Kind::Variable if !own.is_item => nowhere(own.name),
             Kind::Variable
             | Kind::Function
@@ -316,12 +333,15 @@ impl<'t> Reader<'t, '_> {
                 };
                 Some(terms::value_of(path, at))
             }
+            Kind::Hidden => {
+                let path = Some(self.path(id)).filter(|path| !path.candidates.is_empty());
+                path.map(|path| terms::value_of(path, at))
+            }
             Kind::Interface
             | Kind::Alias
             | Kind::Namespace(_)
             | Kind::Parameter(_)
-            | Kind::Said
-            | Kind::Hidden => None,
+            | Kind::Said => None,
         }
     }
 
@@ -419,6 +439,12 @@ impl<'t> Reader<'t, '_> {
                 if !matches!(import.what, What::Named(_)) {
                     value.within = import.module.clone().map(Within::of_module);
                 }
+                self.refer(role, name, Target::Path(path), at);
+            }
+            Kind::Hidden if self.renamed.contains_key(&id) => {
+                let path = self.path(id);
+                value.called = Some(terms::result_of(path.clone(), at));
+                value.takes_types = true;
                 self.refer(role, name, Target::Path(path), at);
             }
             Kind::Interface | Kind::Alias | Kind::Parameter(_) | Kind::Said | Kind::Hidden => {

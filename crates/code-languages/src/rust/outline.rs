@@ -267,17 +267,18 @@ impl<'t> Reading<'t, '_> {
         self.source.name(name).map(plain)
     }
 
-    /// Opens a scope at a node.
-    fn open(&mut self, node: Node<'t>, module: Option<(&'t str, Own<'t>)>) {
+    /// Opens a scope at a node: that of a module by its name, and whether its files stand elsewhere, or that
+    /// of a block.
+    fn open(&mut self, node: Node<'t>, module: Option<(&'t str, bool)>) {
         let around = self.scope();
         let at = self.outline.scopes.len();
         let outer = self.outline.scopes.get(around);
         let mut path = outer.map(|outer| outer.path.clone()).unwrap_or_default();
         let mut moved = outer.is_some_and(|outer| outer.moved);
         let within = outer.map_or(0, |outer| outer.module);
-        if let Some((name, own)) = module {
+        if let Some((name, is_moved)) = module {
             path.push(name);
-            moved |= own.moved.is_some();
+            moved |= is_moved;
         }
         self.outline.scopes.push(Scope {
             path,
@@ -359,7 +360,7 @@ impl<'t> Reading<'t, '_> {
                     (Some(_), Some(name)) if !is_deep => {
                         let scope = self.outline.scopes.len();
                         self.item(Some(name), ItemKind::Inside(scope));
-                        self.open(node, Some((name, own)));
+                        self.open(node, Some((name, moved)));
                         return Way::Into;
                     }
                     (Some(_), _) => {}

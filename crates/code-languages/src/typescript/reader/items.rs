@@ -18,7 +18,9 @@ use crate::parts::limits::is_name;
 use crate::parts::scopes::Reach;
 use crate::typescript::comments::Comment;
 use crate::typescript::outline::Kind;
-use crate::typescript::written::{child_of, literal, member_name, named_children, token};
+use crate::typescript::written::{
+    child_of, first_child, literal, member_name, named_children, token,
+};
 
 /// What makes two parts of the text one declaration.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -144,6 +146,7 @@ impl<'t> Reader<'t, '_> {
             supertypes: Vec::new(),
             target: None,
             contract: None,
+            attributes: Vec::new(),
         })?;
         self.nodes.push(node.into_iter().collect());
         self.keys.insert(key, id);
@@ -314,12 +317,18 @@ impl<'t> Reader<'t, '_> {
         self.later(node, Opened::Held);
     }
 
-    /// Marks the statements of a namespace that are no declarations. Its users see neither what it
-    /// takes in for itself nor by which word a variable is declared. What only runs is its body.
+    /// Marks the statements of a namespace that are no declarations, and the words `declare`,
+    /// `const`, `let` and `var` before those that are. What only runs is its body.
     fn mark_statements(&mut self, body: Node<'t>) {
         for statement in named_children(body) {
             let offered = statement.child_by_field_name("declaration");
-            let own = offered.unwrap_or(statement);
+            let mut own = offered.unwrap_or(statement);
+            if own.kind() == "ambient_declaration" {
+                if let Some(word) = token(own, "declare") {
+                    self.mark(word, Portion::Nothing);
+                }
+                own = first_child(own).unwrap_or(own);
+            }
             match own.kind() {
                 "lexical_declaration" | "variable_declaration" => {
                     let mut words = ["const", "let", "var"].into_iter();

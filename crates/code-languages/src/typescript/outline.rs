@@ -141,6 +141,12 @@ impl<'t> Outline<'t> {
         self.offers.value(assignment, source)
     }
 
+    /// The assignment that declares what is written out at the end of a chain; none when that has a
+    /// name already.
+    pub(super) fn declaring(&self, value: Node<'t>) -> Option<Node<'t>> {
+        self.offers.declaring(value)
+    }
+
     /// Whether an assignment or a call puts something where nobody finds it.
     pub(super) fn is_lost(&self, node: Node<'t>) -> bool {
         self.offers.is_lost(node)

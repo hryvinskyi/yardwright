@@ -34,7 +34,7 @@ pub(super) fn portion(
     match (node.kind(), field) {
         // A comment, and what stands between the parts of a program.
         ("comment" | ";", _) => Portion::Nothing,
-        // The text by which a class or a function is described says as little.
+        // The text by which a class or a function is described is there for whoever reads the code.
         ("expression_statement", _) if is_text_alone(node) => Portion::Nothing,
         // Among the members of a class this only says that no other one comes.
         ("pass_statement" | "expression_statement", _)

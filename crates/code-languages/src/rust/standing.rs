@@ -37,12 +37,24 @@ struct Said<'t> {
 }
 
 /// What attributes say of the item alone that they stand at.
-#[derive(Debug, Default, Clone, Copy)]
+#[derive(Debug, Default)]
 pub(super) struct Own<'t> {
     /// The attribute that says where the file of a module stands.
     pub(super) moved: Option<&'t str>,
     /// Whether it gives a macro to other packages.
     pub(super) exported: bool,
+    /// Whether the compiler calls it as a macro.
+    pub(super) is_macro: bool,
+    /// The macros that are called at it.
+    pub(super) macros: Vec<MacroAbove<'t>>,
+}
+
+/// A macro that is called by an attribute.
+#[derive(Debug)]
+pub(super) struct MacroAbove<'t> {
+    /// Its path as the text has it.
+    pub(super) path: &'t str,
+    pub(super) is_derived: bool,
 }
 
 impl<'t> Standing<'t> {
@@ -126,7 +138,8 @@ impl<'t> Said<'t> {
         else {
             return;
         };
-        let (name, rest) = split_name(source.text(attribute));
+        let written = source.text(attribute);
+        let (name, rest) = split_name(written);
         match name.as_str() {
             "cfg" => {
                 if let Some(condition) = inside(rest) {
@@ -136,20 +149,38 @@ impl<'t> Said<'t> {
             }
             "cfg_attr" => self.read_conditional(rest, source.text(item)),
             "macro_export" => self.own.exported = true,
-            _ => self.read_plain(&name, source.text(item)),
+            _ => self.read_plain(written, source.text(item)),
         }
     }
 
     /// Reads an attribute that says the same whether or not a condition stands at it.
-    fn read_plain(&mut self, name: &str, item: &'t str) {
+    fn read_plain(&mut self, written: &'t str, item: &'t str) {
+        let (name, rest) = split_name(written);
+        let name = name.as_str();
+        if name == "derive" {
+            let derived = inside(rest).map(parts).unwrap_or_default().into_iter();
+            self.own.macros.extend(derived.map(|path| MacroAbove {
+                path,
+                is_derived: true,
+            }));
+        } else if !is_of_the_language(name) {
+            self.own.macros.push(MacroAbove {
+                path: written.strip_suffix(rest).unwrap_or(written),
+                is_derived: false,
+            });
+        }
         if name == "path" {
             self.own.moved = Some(item);
         }
+        self.own.is_macro |= matches!(
+            name,
+            "proc_macro" | "proc_macro_attribute" | "proc_macro_derive"
+        );
         self.test |= name == "test" || name.ends_with("::test");
     }
 
     /// Reads the attributes that are there only under a condition.
-    fn read_conditional(&mut self, arguments: &str, item: &'t str) {
+    fn read_conditional(&mut self, arguments: &'t str, item: &'t str) {
         let Some(arguments) = inside(arguments) else {
             return;
         };
@@ -160,7 +191,7 @@ impl<'t> Said<'t> {
         for part in parts {
             let (name, rest) = split_name(part);
             if name != "cfg" {
-                self.read_plain(&name, item);
+                self.read_plain(part, item);
             } else if let Some(second) = inside(rest) {
                 // Where the first does not hold there is no second one to fulfil.
                 let either = format!("any(not({condition}),{second})");
@@ -168,6 +199,28 @@ impl<'t> Said<'t> {
             }
         }
     }
+}
+
+/// Whether an attribute that may stand at a type or at a block of it is one of the language or speaks to
+/// a tool, so that it gives the type nothing.
+fn is_of_the_language(name: &str) -> bool {
+    let tools = ["clippy", "diagnostic", "miri", "rust_analyzer", "rustfmt"];
+    let of_a_tool = name.split_once("::");
+    of_a_tool.is_some_and(|(tool, _)| tools.contains(&tool))
+        || matches!(
+            name,
+            "allow"
+                | "automatically_derived"
+                | "deny"
+                | "deprecated"
+                | "doc"
+                | "expect"
+                | "forbid"
+                | "must_use"
+                | "non_exhaustive"
+                | "repr"
+                | "warn"
+        )
 }
 
 /// The path that an attribute begins with, and what follows it.

@@ -8,7 +8,6 @@ use yw_code_model::facts::ModuleRef;
 
 use super::super::written::parts;
 use super::Reading;
-use super::objects::Run;
 use crate::parts::limits::MOST_CANDIDATES;
 
 /// What one import binds.
@@ -158,12 +157,6 @@ pub(in crate::python) struct Block<'t> {
     pub(in crate::python) shared: HashSet<&'t str>,
     /// Where which name is given a value, in the order of the text.
     pub(super) changes: Vec<(usize, &'t str)>,
-    /// Where other code may run, in the order of the text.
-    pub(super) runs: Vec<Run<'t>>,
-    /// Where the body of a function or of a lambda begins.
-    pub(super) body: usize,
-    /// The attributes of its object that a method checks, each where it does so first.
-    pub(in crate::python) checked: Vec<(&'t str, Node<'t>)>,
     /// The name of a function.
     pub(super) name: &'t str,
     /// The name by which a method names its object or its class.
@@ -171,7 +164,7 @@ pub(in crate::python) struct Block<'t> {
 }
 
 impl<'t> Block<'t> {
-    fn new(kind: Kind, name: &'t str, body: usize) -> Self {
+    fn new(kind: Kind, name: &'t str) -> Self {
         Self {
             kind,
             bindings: HashMap::new(),
@@ -179,9 +172,6 @@ impl<'t> Block<'t> {
             nonlocals: HashSet::new(),
             shared: HashSet::new(),
             changes: Vec::new(),
-            runs: Vec::new(),
-            body,
-            checked: Vec::new(),
             name,
             receiver: None,
         }
@@ -263,9 +253,9 @@ impl<'t> Reading<'_, 't> {
 
     pub(super) fn open_block(&mut self, node: Node<'t>, kind: Kind, name: &'t str) {
         self.open.push(node.id());
-        let body = node.child_by_field_name("body").unwrap_or(node);
-        let block = Block::new(kind, name, body.start_byte());
-        self.outline.blocks.insert(node.id(), block);
+        self.outline
+            .blocks
+            .insert(node.id(), Block::new(kind, name));
     }
 
     /// The names that a `nonlocal` statement gives to functions around.

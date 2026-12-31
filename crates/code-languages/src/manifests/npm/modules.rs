@@ -90,6 +90,13 @@ pub(super) fn all_in(path: &str) -> Option<&str> {
     (is_module && (above.is_empty() || above.ends_with('/'))).then_some(above)
 }
 
+/// What stands in a name of a module behind the parts by which it is known here, as the ending of its
+/// file; nothing when the name is written without one.
+pub(super) fn ending_of(name: &str, parts: &[String]) -> String {
+    let behind = name.strip_prefix(&parts.join("/"));
+    behind.unwrap_or_default().to_owned()
+}
+
 /// The parts of a path.
 pub(super) fn segments(path: &str) -> Vec<String> {
     let parts = path.split('/').filter(|part| !part.is_empty());

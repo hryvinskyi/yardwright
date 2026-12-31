@@ -11,14 +11,12 @@ mod exports;
 mod given;
 mod imports;
 mod names;
-mod objects;
 
 use anew::Anew;
 pub(super) use classes::{FieldSite, Shape, parameter_name};
 pub(super) use imports::taken;
 pub(super) use names::{Block, Bound, Imported, Kind};
 use names::{Given, What};
-use objects::Run;
 
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
@@ -111,19 +109,6 @@ impl<'t> Outline<'t> {
         inside.map(|(_, name)| *name).collect()
     }
 
-    /// The places within a part of a block at which other code may run.
-    pub(super) fn runs_in(
-        &self,
-        block: usize,
-        range: Range<usize>,
-    ) -> impl Iterator<Item = &Run<'t>> {
-        let runs = self.blocks.get(&block).map(|own| own.runs.as_slice());
-        let runs = runs.unwrap_or_default();
-        let start = runs.partition_point(|run| run.at < range.start);
-        let inside = runs.iter().skip(start);
-        inside.take_while(move |run| run.at < range.end)
-    }
-
     /// The names of the bases of the classes of a name.
     pub(super) fn bases_of(&self, class: &str) -> &[&'t str] {
         self.bases.get(class).map_or(&[], Vec::as_slice)
@@ -187,7 +172,6 @@ impl<'t> Visitor<'t> for Reading<'_, 't> {
         if self.is_at_module() {
             self.standing.enter(node, above, self.source);
         }
-        self.runs(node);
         match kind {
             "module" => self.open_block(node, Kind::Module, ""),
             "block" => self.depth = self.depth.saturating_add(1),
@@ -222,31 +206,11 @@ impl<'t> Visitor<'t> for Reading<'_, 't> {
                 if function == "setattr" {
                     self.written_by_name(node);
                 }
-                self.checked_by_call(node, function);
                 if self.is_at_module() && matches!(function, "__all__.append" | "__all__.extend") {
                     let arguments = node.child_by_field_name("arguments");
                     let first = arguments.and_then(only);
                     self.list_names(first, function == "__all__.append");
                 }
-            }
-            "attribute"
-                if above.is_some_and(|above| {
-                    matches!(
-                        above.kind(),
-                        "if_statement"
-                            | "elif_clause"
-                            | "while_statement"
-                            | "if_clause"
-                            | "assert_statement"
-                            | "conditional_expression"
-                            | "boolean_operator"
-                            | "not_operator"
-                            | "comparison_operator"
-                            | "parenthesized_expression"
-                    )
-                }) =>
-            {
-                self.checked(node);
             }
             "delete_statement" => self.removals(node),
             "for_statement" | "for_in_clause" => {

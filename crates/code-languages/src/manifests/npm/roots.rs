@@ -9,7 +9,7 @@ use yw_code_model::packages::{Reach, ReachedNames, SourceRoot};
 
 use super::Repository;
 use super::config::Names;
-use super::modules::{all_in, is_code, segments};
+use super::modules::{all_in, ending_of, is_code, segments};
 use super::said::{Said, Unread, led};
 use crate::manifests::json::Json;
 use crate::manifests::manifest::Manifest;
@@ -66,6 +66,7 @@ pub(super) fn roots(
                 Offer::Names {
                     inside,
                     names,
+                    ending,
                     leads,
                 } => {
                     let leads = match leads {
@@ -79,6 +80,7 @@ pub(super) fn roots(
                     said.push(Said {
                         prefix: inside,
                         names,
+                        ending,
                         leads,
                     });
                 }
@@ -110,6 +112,8 @@ enum Offer<'m> {
     Names {
         inside: Vec<String>,
         names: ReachedNames,
+        /// What the names are written with at their end, as [`Said`] has it.
+        ending: String,
         leads: Leads<'m>,
     },
     /// The names of a pattern that is not understood, with the entry as it is written.
@@ -138,6 +142,7 @@ impl Reading<'_> {
         let itself = |paths| Offer::Names {
             inside: Vec::new(),
             names: ReachedNames::Itself,
+            ending: String::new(),
             leads: self.first(paths),
         };
         let Some(exports) = root.get(EXPORTS) else {
@@ -155,12 +160,13 @@ impl Reading<'_> {
         for entry in by_name {
             let paths = targets(&entry.value);
             let name = entry.key().trim_start_matches('.').trim_start_matches('/');
-            let offer = if name.contains('*') {
+            let offer = if let Some((_, behind)) = name.split_once('*') {
                 let is_closed = paths.is_empty();
                 if let Some(above) = all_in(name) {
                     Offer::Names {
                         inside: segments(above),
                         names: ReachedNames::Inside,
+                        ending: behind.to_owned(),
                         leads: self.first_of_all(paths),
                     }
                 } else if is_closed || is_code(name) || paths.iter().any(|(path, _)| is_code(path))
@@ -171,8 +177,10 @@ impl Reading<'_> {
                     continue;
                 }
             } else {
+                let inside = module_in(name);
                 Offer::Names {
-                    inside: module_in(name),
+                    ending: ending_of(name, &inside),
+                    inside,
                     names: ReachedNames::Itself,
                     leads: self.first(paths),
                 }

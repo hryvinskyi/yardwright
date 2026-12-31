@@ -1,6 +1,6 @@
 use super::{
-    DeclarationKind, FactsError, FileFacts, FileModule, LocalId, MOST_FACTS, MOST_NAME_BYTES,
-    MOST_TEXT_BYTES, ModuleRef, NameGround, ReferenceRole, Target,
+    Attribute, DeclarationKind, FactsError, FileFacts, FileModule, LocalId, MOST_FACTS,
+    MOST_NAME_BYTES, MOST_TEXT_BYTES, ModuleRef, NameGround, ReferenceRole, Target,
 };
 use crate::fakes::{FactsBuilder, leads_to, segments};
 use crate::gaps::{Gap, GapReason};
@@ -61,7 +61,7 @@ fn facts_that_do_not_hold_together_are_refused() {
         start: 0,
         end: 9_999,
     };
-    let cases: [(&str, Edit, FactsError); 23] = [
+    let cases: [(&str, Edit, FactsError); 25] = [
         (
             "a declaration under the id of another",
             |it| it.declarations[2].id = LocalId(1),
@@ -162,6 +162,16 @@ fn facts_that_do_not_hold_together_are_refused() {
             FactsError::Name,
         ),
         (
+            "an attribute without a name",
+            |it| {
+                it.declarations[0].attributes = vec![Attribute {
+                    name: String::new(),
+                    only_fulfils: false,
+                }];
+            },
+            FactsError::Name,
+        ),
+        (
             "a text that is too long",
             |it| {
                 it.gaps.push(Gap {
@@ -194,11 +204,16 @@ fn facts_that_do_not_hold_together_are_refused() {
         (
             "a word that stands there twice",
             |it| it.words.push("shop".into()),
-            FactsError::Word("shop".into()),
+            FactsError::Word(1),
         ),
         (
             "words of a plain text that is not named",
             |it| it.language = Language::text(),
+            FactsError::WordsOfText,
+        ),
+        (
+            "words of a source text that a program failed on, which is not named",
+            |it| it.gaps.push(Gap::new(GapReason::AdapterFailed)),
             FactsError::WordsOfText,
         ),
         (
@@ -208,11 +223,22 @@ fn facts_that_do_not_hold_together_are_refused() {
         ),
     ];
     assert_eq!(facts().check(), Ok(()));
+    let mut wrong = Vec::new();
     for (what, edit, expected) in cases {
         let mut broken = facts();
         edit(&mut broken);
-        assert_eq!(broken.check(), Err(expected), "{what}");
+        let found = broken.check();
+        if found != Err(expected) {
+            wrong.push(format!("{what}: {found:?}"));
+        }
+        // What is wrong is told to people who may not see the words of the file.
+        if let Err(error) = found
+            && error.to_string().contains("shop")
+        {
+            wrong.push(format!("{what} quotes the file: {error}"));
+        }
     }
+    assert_eq!(wrong, [""; 0]);
 }
 
 #[test]

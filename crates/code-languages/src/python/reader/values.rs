@@ -96,15 +96,11 @@ impl<'t> Reader<'t, '_> {
                 }
             }
             "parenthesized_expression" | "keyword_argument" | "with_item" | "dictionary_splat" => {
-                if node.kind() == "with_item" {
-                    self.forget_checks();
-                }
                 let part = left.parts.into_iter().next_back();
                 part.map_or_else(|| Value::unknown(at), |part| part.gives)
             }
             "subscript" => self.subscript(left),
             "await" => {
-                self.forget_checks();
                 let of = left.parts.first();
                 let term = of.map_or_else(
                     || terms::unknown(at),
@@ -123,12 +119,6 @@ impl<'t> Reader<'t, '_> {
             "binary_operator" | "unary_operator" => operated(node, &terms_of(left.parts), at),
             "decorator" => {
                 self.decorates(&left);
-                return None;
-            }
-            // A decorator is called with what stands under it, what is above a class is told of it, and
-            // what a `with` entered is left at its end.
-            "decorated_definition" | "class_definition" | "with_statement" => {
-                self.forget_checks();
                 return None;
             }
             "augmented_assignment" => {
@@ -155,7 +145,6 @@ impl<'t> Reader<'t, '_> {
                 return None;
             }
             "yield" => {
-                self.forget_checks();
                 if let Some(frame) = self.frames.last_mut() {
                     frame.yields = true;
                 }

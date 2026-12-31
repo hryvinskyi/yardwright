@@ -111,6 +111,8 @@ pub(super) struct Reader<'t, 'a> {
     aliases: HashSet<usize>,
     /// The parts that were read before the walk came to them.
     read_ahead: HashSet<usize>,
+    /// Where the present statement starts, when it is an expression or an assignment.
+    statement: usize,
     /// How many loops are around the present node.
     loops: usize,
     /// Whether the `with` that the walk is in waits for what it enters.
@@ -159,6 +161,7 @@ impl<'t, 'a> Reader<'t, 'a> {
             above_definition: None,
             aliases: HashSet::new(),
             read_ahead: HashSet::new(),
+            statement: 0,
             loops: 0,
             is_async_with: false,
             is_wrapped: false,
@@ -292,12 +295,10 @@ impl<'t> Reader<'t, '_> {
         match node.kind() {
             "import_statement" | "import_from_statement" => {
                 self.import(node);
-                self.forget_checks();
                 return Way::Past;
             }
             "type_alias_statement" => {
                 self.type_alias(node);
-                self.forget_checks();
                 return Way::Past;
             }
             "function_definition" => self.enter_function(node, above),
@@ -317,6 +318,7 @@ impl<'t> Reader<'t, '_> {
                     return Way::Past;
                 }
             }
+            "expression_statement" => self.statement = node.start_byte(),
             "assignment" => self.enter_assignment(node),
             "delete_statement" => self.mark_removed(node),
             "augmented_assignment" => {

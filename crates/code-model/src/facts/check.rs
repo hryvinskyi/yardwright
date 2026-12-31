@@ -9,6 +9,7 @@ use super::{
     Candidate, Condition, Declaration, DeclarationKind, FileFacts, FileModule, Import, LocalId,
     ModuleRef, NamePath, Reference, Target,
 };
+use crate::gaps::GapReason;
 use crate::names::Language;
 use crate::place::{Place, Site, Span};
 use crate::terms::{Call, Callee, Term, TermKind};
@@ -66,10 +67,11 @@ pub enum FactsError {
     #[error("a gap in the facts of a file names a file or a repository")]
     Elsewhere,
     /// A word is listed twice.
-    #[error("the word {0:?} is listed twice")]
-    Word(String),
-    /// A plain text has words, and nothing says which text they are of, so they would be told to others.
-    #[error("the words of a plain text stand without the digest of that text")]
+    #[error("the word at position {0} is listed twice")]
+    Word(usize),
+    /// A file that was not read as code has words, and nothing says which text they are of, so they would
+    /// be told to others.
+    #[error("the words of a file that was not read as code stand without the digest of its text")]
     WordsOfText,
 }
 
@@ -120,17 +122,23 @@ impl FileFacts {
             gap.site.iter().try_for_each(|site| self.site(site))?;
             gap.detail.iter().try_for_each(|detail| text(detail))?;
         }
-        if self.language == Language::text() && self.unread.is_none() && !self.words.is_empty() {
+        if self.is_not_read_as_code() && self.unread.is_none() && !self.words.is_empty() {
             return Err(FactsError::WordsOfText);
         }
         let mut words = BTreeSet::new();
-        for word in &self.words {
+        for (position, word) in self.words.iter().enumerate() {
             name(word)?;
             if !words.insert(word) {
-                return Err(FactsError::Word(word.clone()));
+                return Err(FactsError::Word(position));
             }
         }
         Ok(())
+    }
+
+    /// Whether the facts say of themselves that only the names in the text are known.
+    fn is_not_read_as_code(&self) -> bool {
+        let mut gaps = self.gaps.iter();
+        self.language == Language::text() || gaps.any(|gap| gap.reason == GapReason::AdapterFailed)
     }
 
     fn check_declaration(&self, position: usize, declaration: &Declaration) -> Checked {
@@ -169,6 +177,9 @@ impl FileFacts {
         for supertype in &declaration.supertypes {
             path(&supertype.path)?;
             self.site(&supertype.site)?;
+        }
+        for attribute in &declaration.attributes {
+            name(&attribute.name)?;
         }
         declaration
             .target

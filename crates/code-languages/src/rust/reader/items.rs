@@ -3,14 +3,15 @@
 use tree_sitter::Node;
 use yw_code_model::digest::Digest;
 use yw_code_model::facts::{
-    ChildModule, Declaration, DeclarationKind, Import, LocalId, NameGround, NamePath, Parameter,
-    ReferenceRole, Supertype, SupertypeRole, Target, Visibility,
+    Attribute, ChildModule, Declaration, DeclarationKind, Import, LocalId, NameGround, NamePath,
+    Parameter, ReferenceRole, Supertype, SupertypeRole, Target, Visibility,
 };
 use yw_code_model::gaps::GapReason;
 use yw_code_model::place::Span;
 use yw_code_model::terms::{Term, TermKind};
 
 use super::{Gives, Held, HeldKind, Reader, Undo, terms};
+use crate::parts::limits::is_name;
 use crate::parts::paths::NamePathBuilder;
 use crate::parts::scopes::Reach;
 use crate::parts::walk::{Open, Way};
@@ -83,7 +84,7 @@ impl<'t> Reader<'t, '_> {
             return None;
         }
         match node.kind() {
-            "mod_item" => return Some(self.enter_module(node, own)),
+            "mod_item" => return Some(self.enter_module(node, &own)),
             "use_declaration" | "extern_crate_declaration" => {
                 self.import(node);
                 return Some(Way::Past);
@@ -99,8 +100,10 @@ impl<'t> Reader<'t, '_> {
                 self.words(node);
                 return Some(Way::Past);
             }
-            "impl_item" => return Some(self.enter_implementation(node)),
-            "struct_item" | "union_item" | "enum_item" | "trait_item" => self.enter_type(node),
+            "impl_item" => return Some(self.enter_implementation(node, &own)),
+            "struct_item" | "union_item" | "enum_item" | "trait_item" => {
+                self.enter_type(node, &own);
+            }
             "type_item" | "associated_type" => {
                 self.read_generics(node, self.is_in_type());
                 self.enter_member(node, DeclarationKind::Alias);
@@ -109,7 +112,7 @@ impl<'t> Reader<'t, '_> {
                 self.enter_member(node, DeclarationKind::Constant);
                 self.open(Reach::Function);
             }
-            "function_item" | "function_signature_item" => self.enter_function(node),
+            "function_item" | "function_signature_item" => self.enter_function(node, &own),
             "enum_variant" => self.enter_variant(node),
             "field_declaration" => self.enter_member(node, DeclarationKind::Field),
             "foreign_mod_item" => {}
@@ -133,7 +136,7 @@ impl<'t> Reader<'t, '_> {
                 }
             }
             "function_item" | "function_signature_item" => {
-                if let Some(term) = gave("return_type") {
+                if let Some(term) = gave("return_type").filter(|_| !self.is_in_macro()) {
                     self.state_result(self.returned(node, term));
                 }
             }
@@ -150,6 +153,13 @@ impl<'t> Reader<'t, '_> {
         if let Some(own) = own.and_then(|id| self.facts.declaration(id)) {
             own.result = result;
         }
+    }
+
+    /// Whether the present declaration is a macro, of which nobody knows what it gives.
+    fn is_in_macro(&mut self) -> bool {
+        let own = self.held.last().map(|held| held.id);
+        let own = own.and_then(|id| self.facts.declaration(id));
+        own.is_some_and(|own| own.result == Term::unknown(GapReason::MacroCall, None))
     }
 
     /// Adds a parameter to the function that the walk is in.
@@ -177,7 +187,7 @@ impl<'t> Reader<'t, '_> {
         terms::stated(future_of(term), at)
     }
 
-    fn enter_module(&mut self, node: Node<'t>, own: Own<'t>) -> Way<'t> {
+    fn enter_module(&mut self, node: Node<'t>, own: &Own<'t>) -> Way<'t> {
         let Some(name) = self.name_in(node) else {
             return Way::Past;
         };
@@ -206,7 +216,7 @@ impl<'t> Reader<'t, '_> {
     }
 
     /// States a module that another file holds.
-    fn child(&mut self, name: Segment<'t>, own: Own<'t>) {
+    fn child(&mut self, name: Segment<'t>, own: &Own<'t>) {
         let scope = self.place();
         let is_moved = self
             .lookup
@@ -231,7 +241,7 @@ impl<'t> Reader<'t, '_> {
         }
     }
 
-    fn enter_implementation(&mut self, node: Node<'t>) -> Way<'t> {
+    fn enter_implementation(&mut self, node: Node<'t>, own: &Own<'t>) -> Way<'t> {
         let (Some(of), Some(body)) = (
             node.child_by_field_name("type"),
             node.child_by_field_name("body"),
@@ -273,6 +283,7 @@ impl<'t> Reader<'t, '_> {
                 contract,
             },
         );
+        self.state_macros(id, own);
         self.hold(id, HeldKind::Methods, members);
         Way::Into
     }
@@ -313,7 +324,7 @@ impl<'t> Reader<'t, '_> {
         (nowhere(written), of)
     }
 
-    fn enter_type(&mut self, node: Node<'t>) {
+    fn enter_type(&mut self, node: Node<'t>, own: &Own<'t>) {
         self.read_generics(node, false);
         let (kind, held) = match node.kind() {
             "enum_item" => (DeclarationKind::Enum, HeldKind::Other),
@@ -323,6 +334,7 @@ impl<'t> Reader<'t, '_> {
         let visibility = self.visibility_of(node);
         let nothing = Term::unknown(GapReason::Other, None);
         let id = self.declare_named(node, kind, visibility, nothing);
+        self.state_macros(id, own);
         // The fields of a structure say for themselves who may use them.
         let members = (kind != DeclarationKind::Type).then_some(visibility);
         self.hold(id, held, members);
@@ -333,6 +345,22 @@ impl<'t> Reader<'t, '_> {
         let supertypes = self.supertypes(bounds);
         if let Some(own) = id.and_then(|id| self.facts.declaration(id)) {
             own.supertypes = supertypes;
+        }
+    }
+
+    /// States the macros at a type or at a block of it. One whose name no fact can hold counts all the same.
+    fn state_macros(&mut self, id: Option<LocalId>, own: &Own<'t>) {
+        let scope = self.place();
+        let macros = own.macros.iter().map(|one| {
+            let name: String = one.path.split_whitespace().collect();
+            Attribute {
+                name: if is_name(&name) { name } else { "_".to_owned() },
+                only_fulfils: one.is_derived && self.lookup.only_fulfils(one.path, scope),
+            }
+        });
+        let macros = macros.collect();
+        if let Some(own) = id.and_then(|id| self.facts.declaration(id)) {
+            own.attributes = macros;
         }
     }
 
@@ -360,7 +388,7 @@ impl<'t> Reader<'t, '_> {
         self.hold(id, HeldKind::Other, None);
     }
 
-    fn enter_function(&mut self, node: Node<'t>) {
+    fn enter_function(&mut self, node: Node<'t>, own: &Own<'t>) {
         let is_method = self.is_in_type();
         self.read_generics(node, is_method);
         let kind = if is_method {
@@ -369,7 +397,9 @@ impl<'t> Reader<'t, '_> {
             DeclarationKind::Function
         };
         let at = self.source.span(node);
-        let result = if node.child_by_field_name("return_type").is_some() {
+        let result = if own.is_macro {
+            Term::unknown(GapReason::MacroCall, None)
+        } else if node.child_by_field_name("return_type").is_some() {
             Term::unknown(GapReason::TooManyFacts, None)
         } else {
             self.returned(node, unit(at))
@@ -538,6 +568,7 @@ impl<'t> Reader<'t, '_> {
             supertypes: Vec::new(),
             target: new.target.clone(),
             contract: new.contract.clone(),
+            attributes: Vec::new(),
         })?;
         self.nodes.push(node.id());
         Some(id)

@@ -1,11 +1,14 @@
 //! Where ways part and meet, and what a variable is on each of them.
 
+use std::collections::HashSet;
+use std::ops::Range;
+
 use tree_sitter::Node;
 
 use super::super::outline::{Kind, parameter_name};
 use super::super::terms;
 use super::super::written::{is_part_written, only, parts};
-use super::changes::Changed;
+use super::changes::drop_changed;
 use super::values::Value;
 use super::{DEEPEST_WALKS, Reader};
 use crate::parts::checks::{Check, Checks};
@@ -34,23 +37,26 @@ pub(super) enum Closer<'t> {
     /// The ways meet.
     Join,
     /// The ways of the `except` clauses meet.
-    Catches,
+    Catches {
+        /// What the clauses so far may have changed for those behind them.
+        changed: HashSet<&'t str>,
+    },
     /// Ways meet, of which the other one does nothing.
     BranchJoin,
     If {
         falses: Vec<Check<'t>>,
         /// What the conditions behind the first one change, which run on the ways that come yet.
-        changed: Changed<'t>,
+        changed: HashSet<&'t str>,
         has_else: bool,
     },
     Loop,
     Match {
         takes_all: bool,
+        /// What the patterns and the guards so far change, which run on the ways that come yet.
+        changed: HashSet<&'t str>,
     },
     /// A lambda or a comprehension ends.
     Isolated,
-    /// A target ends that was read as what runs before it left things.
-    Target,
 }
 
 impl<'t> Reader<'t, '_> {
@@ -63,12 +69,12 @@ impl<'t> Reader<'t, '_> {
 
     /// The same for a node that may be passed by.
     fn guard(&mut self, node: Node<'t>, checks: &[Check<'t>]) {
-        self.guard_behind(node, &Changed::default(), checks);
+        self.guard_behind(node, &HashSet::new(), checks);
     }
 
     /// The same for a node that stands before a condition which runs before it, with what that
     /// condition changes.
-    fn guard_behind(&mut self, node: Node<'t>, changed: &Changed<'t>, checks: &[Check<'t>]) {
+    fn guard_behind(&mut self, node: Node<'t>, changed: &HashSet<&'t str>, checks: &[Check<'t>]) {
         if !changed.is_empty() || !checks.is_empty() {
             self.scopes.fork();
             self.scopes.branch();
@@ -87,7 +93,7 @@ impl<'t> Reader<'t, '_> {
                 self.part(&checks.when_true);
                 let closer = Closer::If {
                     falses: checks.when_false,
-                    changed: Changed::default(),
+                    changed: HashSet::new(),
                     has_else: false,
                 };
                 self.closers.push((around.id(), closer));
@@ -110,8 +116,8 @@ impl<'t> Reader<'t, '_> {
                     .rev()
                     .find(|(_, closer)| matches!(closer, Closer::If { .. }))
                 {
-                    anew.drop_from(falses);
-                    changed.add(anew);
+                    drop_changed(falses, &anew);
+                    changed.extend(anew);
                     falses.extend(checks.when_false);
                     falses.truncate(MOST_FALSES);
                 }
@@ -121,25 +127,34 @@ impl<'t> Reader<'t, '_> {
                 let checks = self.condition(around);
                 self.guard(node, &checks.when_true);
             }
-            ("assignment", Some("left")) => self.reach_target(node, around),
-            ("for_statement", Some("left")) if is_part_written(node) => self.read_behind(node),
+            // What a target is a part of is read when the names before it have their values, and in
+            // a loop behind the rounds before.
+            ("assignment", Some("left")) if is_part_written(node) => {
+                self.widen(self.statement..around.end_byte());
+            }
+            ("for_statement", Some("left")) | ("as_pattern", Some("alias"))
+                if is_part_written(node) =>
+            {
+                self.widen(around.byte_range());
+            }
             ("for_statement", Some("body")) => self.enter_for(node, above),
-            // What a class is made of may run code before its body and behind it.
             ("class_definition", Some("body")) => {
                 self.told.marks.members.insert(node.id());
-                self.forget_checks();
             }
-            // What a `with` enters has run by then.
-            ("as_pattern", Some("alias")) if is_part_written(node) => self.forget_checks(),
             ("try_statement", _) => self.arrive_in_try(around, node, field),
             ("match_statement", Some("body")) => {
                 self.scopes.fork();
                 let closer = Closer::Match {
                     takes_all: parts(node).into_iter().any(takes_all),
+                    changed: HashSet::new(),
                 };
                 self.closers.push((node.id(), closer));
             }
-            ("block", _) if node.kind() == "case_clause" => self.scopes.branch(),
+            ("block", _) if node.kind() == "case_clause" => {
+                let body = node.child_by_field_name("consequence");
+                let end = body.map_or(node.end_byte(), |body| body.start_byte());
+                self.next_clause(node.start_byte()..end);
+            }
             ("boolean_operator", Some("right")) => {
                 let checks = around
                     .child_by_field_name("left")
@@ -165,18 +180,22 @@ impl<'t> Reader<'t, '_> {
                 | "generator_expression",
                 Some("body"),
             ) => {
+                // Each round begins behind all that the rounds before it changed.
+                let changed = self.changed_in(around.byte_range());
                 let mut held = Vec::new();
                 for clause in parts(around) {
-                    if clause.kind() == "if_clause"
+                    if clause.kind() == "for_in_clause" {
+                        // No check that stands before it is made again in its rounds.
+                        drop_changed(&mut held, &changed);
+                        let own = self.outline.changed_in(around.id(), clause.byte_range());
+                        drop_changed(&mut held, &own);
+                    } else if clause.kind() == "if_clause"
                         && let Some(condition) = only(clause)
                     {
-                        let changed = self.changed_in(condition.byte_range());
-                        changed.drop_from(&mut held);
+                        drop_changed(&mut held, &self.changed_in(condition.byte_range()));
                         held.extend(self.checks(condition).when_true);
                     }
                 }
-                // Each round begins behind all that the rounds before it changed.
-                let changed = self.changed_in(around.byte_range());
                 self.guard_behind(node, &changed, &held);
             }
             _ => {}
@@ -214,6 +233,20 @@ impl<'t> Reader<'t, '_> {
         }
     }
 
+    /// A `case` or an `except` begins, on whose way the clauses before it were tried. This part of it
+    /// may have run when the next one is.
+    fn next_clause(&mut self, tried: Range<usize>) {
+        self.scopes.branch();
+        let anew = self.changed_in(tried);
+        if let Some((_, Closer::Match { changed, .. } | Closer::Catches { changed })) =
+            self.closers.last_mut()
+        {
+            let before = changed.clone();
+            changed.extend(anew);
+            self.widen_changed(&before);
+        }
+    }
+
     fn enter_loop(&mut self, closed_at: Node<'t>, body: Node<'t>) {
         self.scopes.enter_loop();
         self.loops += 1;
@@ -225,8 +258,6 @@ impl<'t> Reader<'t, '_> {
 
     /// The body of a `for`, with what its names are given by each round.
     fn enter_for(&mut self, body: Node<'t>, statement: &Open<'t, Value>) {
-        // Each round asks for the next value, and so does the end of the loop.
-        self.forget_checks();
         self.enter_loop(body, body);
         let at = self.source.span(body);
         let over = statement.gave("right").map(|value| value.term.clone());
@@ -259,10 +290,13 @@ impl<'t> Reader<'t, '_> {
                     self.scopes.branch();
                     self.widen(range);
                     self.scopes.fork();
-                    self.closers.push((statement.id(), Closer::Catches));
+                    let changed = HashSet::new();
+                    self.closers
+                        .push((statement.id(), Closer::Catches { changed }));
                 }
                 if self.waits(statement, true) {
-                    self.scopes.branch();
+                    // Of `except*` each clause may run behind the ones before it.
+                    self.next_clause(node.byte_range());
                 }
             }
             "else_clause" => {
@@ -303,7 +337,7 @@ impl<'t> Reader<'t, '_> {
         self.closers.last().is_some_and(|(at, closer)| {
             *at == statement.id()
                 && if for_catches {
-                    matches!(closer, Closer::Catches)
+                    matches!(closer, Closer::Catches { .. })
                 } else {
                     matches!(closer, Closer::Join)
                 }
@@ -351,7 +385,7 @@ impl<'t> Reader<'t, '_> {
                 Closer::Source => {
                     self.sources.pop();
                 }
-                Closer::Join | Closer::Catches => self.scopes.join(),
+                Closer::Join | Closer::Catches { .. } => self.scopes.join(),
                 Closer::BranchJoin => {
                     self.scopes.branch();
                     self.scopes.join();
@@ -372,13 +406,13 @@ impl<'t> Reader<'t, '_> {
                     self.loops = self.loops.saturating_sub(1);
                     self.scopes.leave_loop();
                 }
-                Closer::Match { takes_all } => {
+                Closer::Match { takes_all, changed } => {
                     if !takes_all {
                         self.scopes.branch();
+                        self.widen_changed(&changed);
                     }
                     self.scopes.join();
                 }
-                Closer::Target => self.scopes.close(),
                 Closer::Isolated => {
                     self.blocks.pop();
                     self.scopes.close();
@@ -409,8 +443,6 @@ impl<'t> Reader<'t, '_> {
             }
         }
         self.isolate(node);
-        // By the time that it runs, what is checked here may be so no longer.
-        self.hold_anew();
         for parameter in parameters {
             if let Some(name) = parameter_name(parameter) {
                 let at = self.source.span(name);
@@ -429,7 +461,6 @@ impl<'t> Reader<'t, '_> {
             .first()
             .and_then(|clause| clause.child_by_field_name("right"));
         let mut first = over.map(|over| self.evaluate(over));
-        self.forget_checks();
         self.isolate(node);
         for clause in clauses {
             let at = self.source.span(clause);

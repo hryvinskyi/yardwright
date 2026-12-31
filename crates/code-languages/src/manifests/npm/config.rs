@@ -8,7 +8,7 @@ use yw_code_model::gaps::Gap;
 use yw_code_model::names::{Directory, RelativePath};
 use yw_code_model::packages::{Reach, ReachedNames, SourceRoot};
 
-use super::modules::{Modules, all_in, segments};
+use super::modules::{Modules, all_in, ending_of, segments};
 use super::roots::EXPORTS;
 use super::said::{Said, Unread, led};
 use super::{Repository, Standing};
@@ -40,8 +40,9 @@ pub(super) struct Configs<'f> {
     inside: BTreeMap<Directory, Vec<RelativePath>>,
 }
 
-/// The names that an alias speaks of: what they begin with, and which of those that do.
-type Aliased = (Vec<String>, ReachedNames);
+/// The names that an alias speaks of: what they begin with, which of those that do, and what they are
+/// written with at their end.
+type Aliased = (Vec<String>, ReachedNames, String);
 
 /// Names that modules are imported by, and the directories or modules that they may stand for. There
 /// are none when nothing stands where the alias points.
@@ -156,13 +157,14 @@ impl<'f> Configs<'f> {
             }
         }
         // The name that says more holds before the one that says less.
-        found.sort_by_key(|((prefix, _), _)| Reverse(prefix.len()));
+        found.sort_by_key(|((prefix, _, _), _)| Reverse(prefix.len()));
         let said = found.into_iter().map(|(aliased, directories)| {
             let is_unclear = unclear.contains(&aliased);
-            let (prefix, names) = aliased;
+            let (prefix, names, ending) = aliased;
             Said {
                 prefix,
                 names,
+                ending,
                 leads: if is_unclear { Vec::new() } else { directories },
             }
         });
@@ -292,7 +294,7 @@ fn nearest_in(files: &ManifestFiles, directory: &Directory) -> Option<RelativePa
 /// The names that a configuration gives to modules.
 fn aliases(modules: &Modules<'_>, settled: &Settled<'_>, gaps: &mut Vec<Gap>) -> Aliases {
     let mut found = Aliases::default();
-    let every = (Vec::new(), ReachedNames::Everything);
+    let every = (Vec::new(), ReachedNames::Everything, String::new());
     if let Some(paths) = &settled.paths {
         let config = paths.config;
         let own = config.path().directory();
@@ -336,14 +338,14 @@ fn tell(gaps: &mut Vec<Gap>, config: &Manifest<'_>, target: &str, at: Range<usiz
 
 /// The names that a pattern describes. None when it takes a name apart in the middle of a part.
 fn beginning(pattern: &str) -> Option<Aliased> {
-    if pattern.contains('*') {
+    if let Some((_, behind)) = pattern.split_once('*') {
         let prefix = segments(all_in(pattern)?);
         let names = if prefix.is_empty() {
             ReachedNames::Everything
         } else {
             ReachedNames::Inside
         };
-        return Some((prefix, names));
+        return Some((prefix, names, behind.to_owned()));
     }
     let own = RelativePath::parse(pattern).ok()?;
     let parts = own.parts().count();
@@ -354,7 +356,8 @@ fn beginning(pattern: &str) -> Option<Aliased> {
     } else {
         module_of(&own)
     };
-    Some((prefix, ReachedNames::Itself))
+    let ending = ending_of(pattern, &prefix);
+    Some((prefix, ReachedNames::Itself, ending))
 }
 
 /// The module or the directory that a target of an alias stands for.

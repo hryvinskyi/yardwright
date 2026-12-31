@@ -12,7 +12,7 @@ use super::flow::{MOST_LOSSES, Opened};
 use super::functions::Receiver;
 use super::items::New;
 use super::names::{Within, nowhere};
-use super::values::{Value, taken};
+use super::values::{Listed, Value, taken};
 use super::{Given, Left, Reader, terms};
 use crate::parts::digests::Portion;
 use crate::parts::limits::is_name;
@@ -29,8 +29,7 @@ struct Share {
     term: Term,
     /// What calling it gives.
     called: Option<Term>,
-    /// The types of its parts, when it is a list that is written out.
-    parts: Option<Vec<Term>>,
+    listed: Option<Listed>,
     within: Option<Within>,
 }
 
@@ -39,7 +38,7 @@ impl Share {
         Self {
             term,
             called: None,
-            parts: None,
+            listed: None,
             within: None,
         }
     }
@@ -62,12 +61,29 @@ impl<'t> Reader<'t, '_> {
         let Some(own) = self.outline.binding(id) else {
             return terms::unknown(at);
         };
-        let known = if self.is_in_sight(own) {
+        let renewed = self.renewed.get(own.name);
+        let is_renewed = renewed
+            .is_some_and(|rest| usize::try_from(at.start).is_ok_and(|start| rest.contains(&start)));
+        let known = if self.is_in_sight(own) && !is_renewed {
             self.scopes.get(own.name)
         } else {
             self.whole.get(&id).filter(|_| self.stated.contains(&id))
         };
         known.cloned().unwrap_or_else(|| terms::unknown(at))
+    }
+
+    /// Notes where a target reads a variable that it has given a value itself, as `[x, x.y] = …`
+    /// does. The value is known only when all of the target is read.
+    pub(super) fn renew(&mut self, node: Node<'t>) {
+        let left = node.child_by_field_name("left");
+        let Some(left) = left.map(|left| inner(left, self.source)) else {
+            return;
+        };
+        // Of a name that stands there twice the first place counts.
+        for own in names_in(left).into_iter().rev() {
+            let rest = own.end_byte()..left.end_byte();
+            self.renewed.insert(self.source.text(own), rest);
+        }
     }
 
     /// States the type of a variable at a place.
@@ -289,7 +305,7 @@ impl<'t> Reader<'t, '_> {
         let whole = Share {
             term: value.term.clone(),
             called: value.called.clone(),
-            parts: value.parts.clone(),
+            listed: value.listed.clone(),
             within: value.within.clone(),
         };
         let mut waiting = vec![(target, whole)];
@@ -314,7 +330,7 @@ impl<'t> Reader<'t, '_> {
                     waiting.extend(parts.into_iter().rev());
                 }
                 "array_pattern" => {
-                    let parts = self.take_places(node, own);
+                    let parts = self.take_places(node, &own);
                     waiting.extend(parts.into_iter().rev());
                 }
                 "member_expression" => self.put(node, own.term),
@@ -362,7 +378,7 @@ impl<'t> Reader<'t, '_> {
                 Share {
                     term: own.term,
                     called: own.called,
-                    parts: None,
+                    listed: None,
                     within: own.within,
                 }
             } else {
@@ -379,12 +395,7 @@ impl<'t> Reader<'t, '_> {
     }
 
     /// `[a, , b, ...rest]`.
-    fn take_places(&self, pattern: Node<'t>, of: Share) -> Vec<(Node<'t>, Share)> {
-        let whole = self.source.span(pattern);
-        let term = match of.parts {
-            Some(parts) => terms::tuple(parts, whole),
-            None => of.term,
-        };
+    fn take_places(&self, pattern: Node<'t>, of: &Share) -> Vec<(Node<'t>, Share)> {
         let mut found = Vec::new();
         let mut index = 0_usize;
         let mut cursor = pattern.walk();
@@ -396,11 +407,19 @@ impl<'t> Reader<'t, '_> {
                 continue;
             }
             let at = self.source.span(child);
-            if child.kind() == "rest_pattern" {
-                let rest = terms::array_of(terms::element(&term, at), at);
-                found.extend(first_child(child).map(|own| (own, Share::of(rest))));
+            let is_rest = child.kind() == "rest_pattern";
+            let term = match &of.listed {
+                Some(list) if is_rest => list.from(index, at),
+                Some(list) => list.at(index),
+                None if is_rest => Some(terms::element(&of.term, at)),
+                None => Some(terms::at_index(&of.term, index, at)),
+            };
+            let term = term.unwrap_or_else(|| terms::unknown(at));
+            if is_rest {
+                let rest = Share::of(terms::array_of(term, at));
+                found.extend(first_child(child).map(|own| (own, rest)));
             } else {
-                found.push((child, Share::of(terms::at_index(&term, index, at))));
+                found.push((child, Share::of(term)));
             }
         }
         found

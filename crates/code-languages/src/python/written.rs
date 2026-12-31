@@ -89,8 +89,8 @@ pub(super) fn literal<'n, 's>(node: Node<'n>, source: &Source<'s>) -> Option<(&'
     }
 }
 
-/// Whether a statement is a text and nothing else, which is there to be read: a program does nothing
-/// at it.
+/// Whether a statement is a text and nothing else, as the one by which a class or a function is
+/// described. Nothing runs at it; a program that asks for `__doc__` reads it all the same.
 pub(super) fn is_text_alone(statement: Node<'_>) -> bool {
     let is_text = |node: Node<'_>| {
         node.kind() == "string"
@@ -110,14 +110,6 @@ pub(super) fn does_nothing(statement: Node<'_>) -> bool {
     statement.kind() == "pass_statement"
         || statement.kind() == "expression_statement"
             && single(statement).is_some_and(|value| value.kind() == "ellipsis")
-}
-
-/// The functions of the language that only look at what they are given.
-const LOOKING: [&str; 6] = ["isinstance", "len", "id", "type", "hasattr", "callable"];
-
-/// Whether the language has a function of this name that only looks at what it is given.
-pub(super) fn only_looks(function: &str) -> bool {
-    LOOKING.contains(&function)
 }
 
 /// Whether what stands to the left of a value gives it to an attribute or to an item of something.

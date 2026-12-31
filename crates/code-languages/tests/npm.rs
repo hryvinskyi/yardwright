@@ -128,7 +128,7 @@ type Imported<'a> = (&'a str, &'a [&'a str], Leading<'a>, &'a [&'a str]);
 #[test]
 fn a_name_inside_a_package_leads_to_what_the_package_offers_under_it_and_nowhere_else() {
     let app = r#"{"name": "app", "dependencies": {"kit": "file:../kit", "bag": "file:../kit"}}"#;
-    let cases: [Imported<'_>; 9] = [
+    let cases: [Imported<'_>; 12] = [
         (
             r#"{"name": "kit", "exports": {
                 ".": "./src/index.ts", "./button": "./src/parts/button.ts"}}"#,
@@ -218,6 +218,36 @@ fn a_name_inside_a_package_leads_to_what_the_package_offers_under_it_and_nowhere
                 ("kit/icons/home-icon", "Proven kit/src/icons/home-icon.js"),
             ],
             &["NamesUnread kit/package.json:1 ./*-icon"],
+        ),
+        // An entry with an ending behind its own names speaks only of names that are written with it.
+        (
+            r#"{"name": "kit", "exports": {"./*": "./src/*.js", "./*-icon": "./made/*.js",
+                "./icons/*.js": "./src/icons/*.js"}}"#,
+            &["kit/src/icons/home-icon.js", "kit/made/icons/home.js"],
+            &[("kit/icons/home-icon", "UnresolvedName")],
+            &["NamesUnread kit/package.json:1 ./*-icon"],
+        ),
+        (
+            r#"{"name": "kit", "exports": {"./*": "./src/*.js", "./*-icon": "./made/*.js",
+                "./icons/home-icon.js": "./src/icons/home-icon.js"}}"#,
+            &["kit/src/icons/home-icon.js", "kit/made/icons/home.js"],
+            &[("kit/icons/home-icon", "UnresolvedName")],
+            &["NamesUnread kit/package.json:1 ./*-icon"],
+        ),
+        // Without it such a name leads where the next entry says, which counts when that is another place.
+        (
+            r#"{"name": "kit", "exports": {"./*": "./src/*.js", "./icons/*.js": "./other/*.js",
+                "./parts/*.js": "./src/parts/*.js"}}"#,
+            &[
+                "kit/src/icons/home.js",
+                "kit/other/home.js",
+                "kit/src/parts/a.js",
+            ],
+            &[
+                ("kit/icons/home", "UnresolvedName"),
+                ("kit/parts/a", "Proven kit/src/parts/a.js"),
+            ],
+            &[],
         ),
         // One that closes what it describes says nothing of the names beside these.
         (
@@ -433,7 +463,7 @@ fn a_name_that_an_alias_speaks_of_is_not_looked_for_where_something_else_points(
         "src/post/a-gen.ts",
     ];
     // The options of a configuration, where each name leads, and the gap of the alias.
-    let cases: [(&str, Leading<'_>, &str); 8] = [
+    let cases: [(&str, Leading<'_>, &str); 9] = [
         (
             r#""paths": {"@/gen/*": ["./made/*"], "@/*": ["./src/*"]}"#,
             &[
@@ -482,6 +512,12 @@ fn a_name_that_an_alias_speaks_of_is_not_looked_for_where_something_else_points(
         (
             r#""paths": {"@/*-gen": ["./made/*"], "@/post/*": ["./src/post/*"], "@/*": ["./src/*"]}"#,
             &[("@/post/a-gen", "Proven src/post/a-gen.ts")],
+            "NamesUnread tsconfig.json:1 @/*-gen",
+        ),
+        // One with an ending behind its own names does so only of a name that is written with it.
+        (
+            r#""paths": {"@/*-gen": ["./made/*"], "@/post/*.js": ["./src/post/*"], "@/*": ["./src/*"]}"#,
+            &[("@/post/a-gen", "UnresolvedName")],
             "NamesUnread tsconfig.json:1 @/*-gen",
         ),
         // The directory from which names are counted is for those that no alias speaks of.

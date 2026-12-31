@@ -6,6 +6,8 @@ use yw_code_model::terms::Term;
 use super::super::terms;
 use super::super::written::{only, parts};
 use super::Reader;
+use super::changes::drop_changed;
+use super::members::add_type;
 use super::names::Meaning;
 use crate::parts::checks::{Check, Checks};
 
@@ -24,10 +26,10 @@ impl<'t> Reader<'t, '_> {
         }
         let at = self.source.span(node);
         match node.kind() {
-            "identifier" | "attribute" => Checks::is_set(self.place(node), at),
+            "identifier" | "attribute" => Checks::is_set(self.checked_variable(node), at),
             "named_expression" => {
                 let name = node.child_by_field_name("name");
-                Checks::is_set(name.and_then(|name| self.place(name)), at)
+                Checks::is_set(name.and_then(|name| self.checked_variable(name)), at)
             }
             "parenthesized_expression" => only(node).map_or_else(Checks::default, |inner| {
                 self.checks_within(inner, depth + 1)
@@ -46,7 +48,9 @@ impl<'t> Reader<'t, '_> {
                 };
                 // What was checked of a value that the right side changes says nothing any more.
                 let changed = self.changed_in(right.byte_range());
-                let left = changed.left_of(self.checks_within(left, depth + 1));
+                let mut left = self.checks_within(left, depth + 1);
+                drop_changed(&mut left.when_true, &changed);
+                drop_changed(&mut left.when_false, &changed);
                 let right = self.checks_within(right, depth + 1);
                 let is_or = node
                     .child_by_field_name("operator")
@@ -63,19 +67,11 @@ impl<'t> Reader<'t, '_> {
         }
     }
 
-    /// The place of a value that a check can say something of: a variable, or an attribute of the
-    /// own object.
-    fn place(&mut self, node: Node<'t>) -> Option<&'t str> {
-        match node.kind() {
-            "identifier" => Some(self.source.text(node)),
-            "attribute" => {
-                let object = node.child_by_field_name("object")?;
-                let place = self.source.text(node);
-                // The attribute is held as a variable is, from the first check of it on.
-                (self.is_receiver(object) && self.check_reaches(place)).then_some(place)
-            }
-            _ => None,
-        }
+    /// The variable that a check says something of. Of an attribute of the own object only that a
+    /// check of it was reached is kept: whatever runs may give it another value.
+    fn checked_variable(&mut self, node: Node<'t>) -> Option<&'t str> {
+        self.checked(node);
+        (node.kind() == "identifier").then(|| self.source.text(node))
     }
 
     /// `x is None`, `x != None` and their like.
@@ -96,7 +92,7 @@ impl<'t> Reader<'t, '_> {
             ("none", _) => *other,
             _ => return Checks::default(),
         };
-        let is_none = Checks::is(self.place(subject), terms::null(at), at);
+        let is_none = Checks::is(self.checked_variable(subject), terms::null(at), at);
         match operator.join(" ").as_str() {
             "is" | "==" => is_none,
             "is not" | "!=" => is_none.turned(),
@@ -104,7 +100,8 @@ impl<'t> Reader<'t, '_> {
         }
     }
 
-    /// `isinstance(x, C)`.
+    /// `isinstance(x, C)`. An attribute of the own object may be of that type from here on, beside
+    /// what its class gives it.
     fn instance_check(&mut self, node: Node<'t>) -> Checks<'t> {
         let at = self.source.span(node);
         let (Some(function), Some(arguments)) = (
@@ -138,7 +135,11 @@ impl<'t> Reader<'t, '_> {
         let Some(class) = terms::union(classes, at) else {
             return Checks::default();
         };
-        Checks::is(self.place(*subject), class, at)
+        if let Some(types) = self.checked(*subject) {
+            add_type(types, terms::assumed(class));
+            return Checks::default();
+        }
+        Checks::is(self.checked_variable(*subject), class, at)
     }
 
     /// Takes over what checks say, for the rest of the way.

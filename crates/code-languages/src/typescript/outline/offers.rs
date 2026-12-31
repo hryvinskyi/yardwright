@@ -74,6 +74,9 @@ pub(super) struct Offers<'t> {
     ends: HashMap<usize, Node<'t>>,
     /// The assignments that give `exports` and `module.exports` one value.
     joined: HashSet<usize>,
+    /// The assignment that declares each value which is written out, by the node of the value: the
+    /// innermost one of a chain whose name others can ask for.
+    declaring: HashMap<usize, Node<'t>>,
 }
 
 impl<'t> Offers<'t> {
@@ -109,21 +112,19 @@ impl<'t> Offers<'t> {
     pub(super) fn value(&self, assignment: Node<'t>, source: &Source<'t>) -> Option<Node<'t>> {
         let right = inner(assignment.child_by_field_name("right")?, source);
         let end = self.ends.get(&assignment.id()).copied();
-        // What is written out belongs to the innermost one, which gives it its name. A module that
-        // is taken in has a name already.
-        let is_told = |end: &Node<'t>| {
-            end.kind() == "identifier"
-                || says_nothing(*end, source)
-                || module_taken(*end, source).is_some()
-        };
-        Some(end.filter(is_told).unwrap_or(right))
+        Some(end.unwrap_or(right))
+    }
+
+    /// The assignment that declares a value; none when it has a name already or is nothing yet.
+    pub(super) fn declaring(&self, value: Node<'t>) -> Option<Node<'t>> {
+        self.declaring.get(&value.id()).copied()
     }
 
     fn follow(&mut self, assignment: Node<'t>, source: &Source<'t>) {
         if self.ends.contains_key(&assignment.id()) {
             return;
         }
-        let mut chain = Vec::new();
+        let (mut chain, mut replaced) = (Vec::new(), Vec::new());
         let (mut has_exports, mut has_module) = (false, false);
         let mut node = assignment;
         while node.kind() == "assignment_expression"
@@ -131,10 +132,17 @@ impl<'t> Offers<'t> {
             && let Some(right) = node.child_by_field_name("right")
         {
             let own = through(left, source);
+            // The module is given its value last, and with it another object.
+            if has_module && passed(left, source).is_some() {
+                replaced.push(node.id());
+            }
             has_exports |= own == Some(Through::Exports);
             has_module |= own == Some(Through::Module);
             chain.push(node.id());
             node = inner(right, source);
+        }
+        if same_object(node, source).is_none() {
+            self.lost.extend(replaced);
         }
         if chain.len() > 1 {
             if has_exports && has_module {
@@ -167,6 +175,13 @@ impl<'t> Learning<'t, '_> {
         let at = node.start_byte();
         if self.is_lost(node, through) {
             return;
+        }
+        let has_name = value.kind() == "identifier"
+            || says_nothing(value, self.source)
+            || module_taken(value, self.source).is_some();
+        if !has_name && !matches!(own, Passed::Any(_)) {
+            // The walk comes to the innermost one last.
+            self.offers.declaring.insert(value.id(), node);
         }
         match own {
             Passed::One(name) => self.learn_value(name, Some(value), at, through),
@@ -201,9 +216,10 @@ impl<'t> Learning<'t, '_> {
 
     /// Whether the order of the text says that nobody gets what is put there.
     fn is_lost(&mut self, node: Node<'t>, through: Through) -> bool {
-        let is_lost = self.is_at_top()
+        let is_parted = self.is_at_top()
             && through == Through::Exports
             && self.offers.standing == Standing::Other;
+        let is_lost = is_parted || self.offers.lost.contains(&node.id());
         if is_lost {
             self.offers.lost.insert(node.id());
         }

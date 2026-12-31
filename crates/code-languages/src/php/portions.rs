@@ -44,6 +44,8 @@ pub(super) fn portion<'t>(
             Portion::Declaration
         }
         (_, None, "const_element") if is_value(node, above) => Portion::Body,
+        // It changes a method that is told elsewhere, and no declaration is there to hold that.
+        ("use_as_clause", _, _) if !gives_a_name(node) => Portion::Tokens,
         _ if is_declaration(kind) => Portion::Declaration,
         _ => Portion::Tokens,
     }
@@ -68,6 +70,14 @@ fn says_nothing_is_done(mark: Node<'_>, above: Option<Node<'_>>) -> bool {
 /// Whether a node is what a constant is given: all but its name, which stands first.
 fn is_value(node: Node<'_>, above: Option<Node<'_>>) -> bool {
     above.is_some_and(|above| above.start_byte() != node.start_byte())
+}
+
+/// Whether a clause that takes a method over gives it a name of its own, which stands behind that of
+/// the method.
+fn gives_a_name(clause: Node<'_>) -> bool {
+    let mut cursor = clause.walk();
+    let mut parts = clause.named_children(&mut cursor).skip(1);
+    parts.any(|part| part.kind() == "name")
 }
 
 fn is_declaration(kind: &str) -> bool {

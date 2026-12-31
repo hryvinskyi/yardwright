@@ -306,6 +306,97 @@ fn a_name_that_is_used_leads_through_the_import_to_what_was_imported() {
 }
 
 #[test]
+fn a_name_that_is_given_to_what_a_namespace_holds_leads_to_it() {
+    let far = "namespace Far { export class At { go() {} } export function run() {} }";
+    let rows = [
+        (
+            "import Own = Far.At; let x: Own;",
+            "Own@2",
+            "file src/file/Far#At",
+        ),
+        (
+            "import Own = Far.At; function f(x: Own) { x.go(); }",
+            "go@2",
+            "src/file/Far#At . go",
+        ),
+        (
+            "import own = Far.run; own();",
+            "own@2",
+            "file src/file/Far#run",
+        ),
+        (
+            "import * as To from './to'; import Own = To.At; let x: Own;",
+            "Own@2",
+            "import src/to#At",
+        ),
+        // It means what it does where it is declared, and not where it is used.
+        (
+            "import Own = Far.At; function f(Far: number) { let x: Own; }",
+            "Own@2",
+            "file src/file/Far#At",
+        ),
+        (
+            "import Own = Gone.At; let x: Own;",
+            "Own@2",
+            "nowhere (Own)",
+        ),
+    ];
+    hold(rows.map(|(text, mark, expected)| {
+        let whole = format!("{far} {text}");
+        (
+            text.to_owned(),
+            leads_from(TS, &whole, mark),
+            expected.to_owned(),
+        )
+    }));
+}
+
+#[test]
+fn a_type_and_a_decorator_use_each_name_that_they_are_written_with() {
+    let rows = [
+        (
+            "let x: import('./c').A;",
+            "A",
+            (ReferenceRole::Type, "import src/c#A"),
+        ),
+        (
+            "let x: import('./c').A.B;",
+            "B",
+            (ReferenceRole::Type, "value src/c#A . B"),
+        ),
+        (
+            "let x: typeof import('./c').a;",
+            "a",
+            (ReferenceRole::Value, "import src/c#a"),
+        ),
+        (
+            "import * as a from './c'; let x: typeof a.b.d;",
+            "d",
+            (ReferenceRole::Value, "value src/c#b . d"),
+        ),
+        (
+            "import { b } from './c'; let x: typeof b['d']['e'];",
+            "e",
+            (ReferenceRole::Value, "value src/c#b.d . e"),
+        ),
+        (
+            "import { A } from './c'; let x: A['d' | 'e'];",
+            "e",
+            (ReferenceRole::Value, "src/c#A . e"),
+        ),
+        (
+            "import * as a from './c'; @a.b.d class X {}",
+            "d",
+            (ReferenceRole::Value, "value src/c#b . d"),
+        ),
+    ];
+    hold(rows.map(|(text, mark, (role, expected))| {
+        let expected = vec![(role, expected.to_owned())];
+        (text.to_owned(), uses_at(TS, text, mark), expected)
+    }));
+}
+
+#[test]
 fn a_name_that_a_file_passes_on_is_used_there() {
     let rows = [
         (
@@ -443,7 +534,7 @@ fn imports(file: &str, text: &str) -> Vec<String> {
 
 #[test]
 fn a_file_says_what_others_can_take_from_it_and_where_that_comes_from() {
-    let cases: [(&str, &str, &[&str]); 33] = [
+    let cases: [(&str, &str, &[&str]); 37] = [
         (TS, "import { a as b } from './c';", &["b import src/c#a"]),
         (TS, "import * as a from './c';", &["a* import src#c"]),
         (TS, "import './c';", &[" import src#c"]),
@@ -539,6 +630,28 @@ fn a_file_says_what_others_can_take_from_it_and_where_that_comes_from() {
                 " import src#c",
             ],
         ),
+        // What is written out there is declared by the innermost one, and the others lead to it.
+        (
+            JS,
+            "exports.a = exports.b = function () {};",
+            &["+a file src/file#b"],
+        ),
+        (
+            JS,
+            "exports.a = exports.b = require('./c').d;",
+            &["+a file src/file#b", " import src#c"],
+        ),
+        (
+            JS,
+            "function a() {} module.exports = exports = { a, b: a };",
+            &["+b file src/file#a"],
+        ),
+        // The object that it is put into is no longer the module when the chain is done.
+        (
+            JS,
+            "module.exports = module.exports.a = function () {};",
+            &["+a nowhere (a)"],
+        ),
         (
             JS,
             "function a() {} module.exports = { ...require('./c'), default: a };",
@@ -605,9 +718,10 @@ fn a_file_says_what_others_can_take_from_it_and_where_that_comes_from() {
             &["a import src/c#a", "+a nowhere (a)"],
         ),
     ];
-    for (file, text, expected) in cases {
-        assert_eq!(imports(file, text), expected, "{text}");
-    }
+    hold(cases.map(|(file, text, expected)| {
+        let expected: Vec<_> = expected.iter().map(|&one| one.to_owned()).collect();
+        (text.to_owned(), imports(file, text), expected)
+    }));
 }
 
 #[test]
@@ -746,16 +860,28 @@ fn only_what_a_file_exports_is_there_for_others() {
             "export class A {} export namespace A {}",
             vec![("A", Type, Public), ("A", Module, Public)],
         ),
+        // Of a chain the innermost name declares it that others can ask for.
+        (
+            JS,
+            "exports.a = b.c = function () {};",
+            vec![("a", Function, Public)],
+        ),
+        (
+            JS,
+            "module.exports = exports.b = function () {};",
+            vec![("default", Function, Public)],
+        ),
     ];
-    for (file, text, expected) in cases {
+    hold(cases.map(|(file, text, expected)| {
         let facts = facts_of(file, text.as_bytes());
-        let told: Vec<_> = facts
-            .declarations
-            .iter()
-            .map(|one| (one.name.as_str(), one.kind, one.visibility))
+        let told = facts.declarations.iter();
+        let told: Vec<_> = told
+            .map(|one| (one.name.clone(), one.kind, one.visibility))
             .collect();
-        assert_eq!(told, expected);
-    }
+        let expected = expected.into_iter();
+        let expected = expected.map(|(name, kind, seen)| (name.to_owned(), kind, seen));
+        (text.to_owned(), told, expected.collect())
+    }));
 }
 
 #[test]
@@ -1064,6 +1190,11 @@ fn a_name_that_is_defined_and_that_no_declaration_holds_is_kept_as_a_word() {
             true,
         ),
         (
+            JS,
+            "Object.defineProperty(Queue.prototype, 'ringIt', { value: own });",
+            true,
+        ),
+        (
             TS,
             "import { Mail } from './mail'; import send = Mail.ringIt;",
             true,
@@ -1265,7 +1396,7 @@ class Late { constructor() { this.a = 1; } a; }
 
 #[test]
 fn a_name_from_elsewhere_stands_for_whatever_is_declared_there() {
-    for (file, before, written, expected) in [
+    let rows = [
         (
             TS,
             "import { api as own } from './api';",
@@ -1309,6 +1440,25 @@ fn a_name_from_elsewhere_stands_for_whatever_is_declared_there() {
             "own",
             "Options",
         ),
+        (
+            TS,
+            "declare const own: import('./api').Api;",
+            "own",
+            "src/api#Api",
+        ),
+        (
+            TS,
+            "declare const own: typeof import('./api').api;",
+            "own",
+            "value src/api#api",
+        ),
+        (
+            TS,
+            "namespace Out { export namespace In { export let api: Api; } } \
+             declare const own: typeof Out.In.api;",
+            "own",
+            "value src/file/Out/In#api",
+        ),
         // Nothing that is graphed can declare it.
         (
             TS,
@@ -1316,11 +1466,13 @@ fn a_name_from_elsewhere_stands_for_whatever_is_declared_there() {
             "api",
             "?UnknownReceiver",
         ),
-    ] {
+    ];
+    hold(rows.map(|(file, before, written, expected)| {
         let before = format!("{before} function f() {{ ");
         let text = format!("const got = {written}; }}");
-        assert_eq!(local(file, &before, &text, "got"), expected, "{before}");
-    }
+        let told = local(file, &before, &text, "got");
+        (before, told, expected.to_owned())
+    }));
     let below = "const got = late(); } const late = pick();";
     assert_eq!(local(TS, "function f() { ", below, "got"), "late()");
     let changed = "const got = late; } let late = pick(); late = pick();";
@@ -1333,6 +1485,7 @@ fn a_name_from_elsewhere_stands_for_whatever_is_declared_there() {
 #[test]
 fn a_comment_states_types_in_javascript_which_are_only_assumed() {
     let world = "import { Shop } from './shop'; class Store {} \n";
+    let mut rows = Vec::new();
     for (written, expected) in [
         ("Store", "Store~"),
         ("?Store", "(Store~ | null~)~"),
@@ -1354,12 +1507,10 @@ fn a_comment_states_types_in_javascript_which_are_only_assumed() {
         ("Store |", "?UnknownReceiver"),
     ] {
         let start = format!("{world}/** @param {{{written}}} value  Some words. */ function f(");
-        assert_eq!(
-            local(JS, &start, "value) {}", "value"),
-            expected,
-            "{written}"
-        );
+        let told = local(JS, &start, "value) {}", "value");
+        rows.push((written.to_owned(), told, expected.to_owned()));
     }
+    hold(rows);
     let text = "\
 /** @typedef {Store|null} Maybe */
 class Store {
@@ -1557,7 +1708,7 @@ fn a_tag_takes_away_the_variants_that_have_another_one() {
 #[test]
 fn a_variable_has_what_every_way_to_the_place_gives_it() {
     let unknown = "?UnknownReceiver";
-    for (body, mark, expected) in [
+    let rows = [
         ("let x = a; x;", "x@2", "(A | null)"),
         ("let x; x = b; x;", "x@3", "B"),
         ("let x = b; if (u) x = a; x;", "x@3", "(A | null | B)"),
@@ -1620,8 +1771,17 @@ fn a_variable_has_what_every_way_to_the_place_gives_it() {
         ("const { id, ...x } = a; x;", "x@2", unknown),
         ("const [x, y] = list; y;", "y@2", "A"),
         ("const [x, y] = [a, b]; y;", "y@2", "B"),
+        ("const [x, y] = [/* one */ b, k]; y;", "y@2", "Shape"),
+        // Behind a place that is left out or a list that is spread it may be any of them.
+        ("const [x, y, z] = [b, , k]; y;", "y@2", "(B | Shape)^"),
+        ("const [x, y] = [...list, b]; y;", "y@2", "(A | B)^"),
+        ("const [x, y] = [b, ...list]; x;", "x@2", "B"),
+        ("const [x, ...y] = [a, b]; y;", "y@2", "Array<B>"),
         ("const [, ...x] = list; x;", "x@2", "Array<A>"),
         ("let x; ({ id: x } = b); x;", "x@3", "B.id"),
+        // The targets are given their values one after the other.
+        ("let x = b; [x, x.id] = [k, 1];", "x@3", unknown),
+        ("let x = b; for ([x, x.id] of list) {}", "x@3", unknown),
         ("let x = 1; x += 1; x;", "x@3", unknown),
         ("let x = a; x ??= b; x;", "x@3", "(((A | null) - null) | B)"),
         // A function sees what is around it, as it is when the function runs.
@@ -1643,9 +1803,11 @@ fn a_variable_has_what_every_way_to_the_place_gives_it() {
             "x@3",
             "(B | A | null)",
         ),
-    ] {
-        assert_eq!(within(body, mark), expected, "{mark} in {body}");
-    }
+    ];
+    hold(rows.map(|(body, mark, expected)| {
+        let read = format!("{mark} in {body}");
+        (read, within(body, mark), expected.to_owned())
+    }));
 }
 
 #[test]
@@ -2373,6 +2535,14 @@ fn a_digest_changes_with_what_its_part_says_and_with_nothing_else() {
             TS,
             "namespace On { import At = Far.At; export const a = 1; }",
             "namespace On { export const a = 1; ; export let b = 2; namespace In {} }",
+            "On",
+            (false, false),
+        ),
+        (
+            TS,
+            "namespace On { export const a: number; }",
+            "namespace On { export const a: number; declare const b: number; \
+             declare function c(): void; export declare class D {} }",
             "On",
             (false, false),
         ),

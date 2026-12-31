@@ -1,4 +1,5 @@
-A check of an attribute holds up to the next thing that runs, and from there on the attribute is what its class states.
+=== attributes
+A check of an attribute adds a type that it may be of to what its class states, and takes none of that away.
 ==> pyproject.toml
 [project]
 name = "acme-attributes"
@@ -12,21 +13,45 @@ class Shelf:
 class Crate:
     def open(self) -> None:
         pass
+
+
+class Tall(Shelf):
+    def open(self) -> None:
+        pass
 ==> desk.py
-from stores import Crate, Shelf
+from stores import Crate, Shelf, Tall
 
 
 class Desk:
     store: Shelf | Crate
+    low: Shelf
+    kept: Shelf | None
 
-    def run(self) -> None:
+    def __init__(self, given) -> None:
+        self.given = given
+
+    def either(self) -> None:
         if not isinstance(self.store, Shelf):
 ~ store references desk.py#Desk::store
             return
         self.store.open()
 ~ store references desk.py#Desk::store
-~ open calls stores.py#Shelf::open
-        self.store.open()
-~ store references desk.py#Desk::store
 ~ open may_call stores.py#Shelf::open
 ~ open may_call stores.py#Crate::open
+
+    def below(self) -> None:
+        if isinstance(self.low, Tall):
+            self.low.open()
+~ open may_call stores.py#Shelf::open
+~ open may_call stores.py#Tall::open
+
+    def only(self) -> None:
+        if isinstance(self.kept, Shelf):
+            self.kept.open()
+~ open calls stores.py#Shelf::open
+
+    def unstated(self) -> None:
+        if isinstance(self.given, Shelf):
+            self.given.open()
+~ open may_call stores.py#Shelf::open
+~ open gap unknown_receiver

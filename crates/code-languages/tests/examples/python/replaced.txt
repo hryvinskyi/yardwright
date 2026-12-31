@@ -1,4 +1,4 @@
-A name that is imported and then given something else no longer surely leads to what was imported.
+A name that is imported and then given something else, or imported only sometimes, no longer surely leads to what was imported.
 ==> pyproject.toml
 [project]
 name = "acme-replaced"
@@ -173,13 +173,13 @@ def run() -> None:
 ~ push may_call fast.py#push
 ~ push gap unresolved_name
     optional.push()
-~ push calls fast.py#push
+~ push may_call fast.py#push
     behind.push()
 ~ push calls fast.py#push
     before.push()
-~ push calls fast.py#push
+~ push may_call fast.py#push
     pairs.push()
-~ push calls fast.py#push
+~ push may_call fast.py#push
     sometimes.push()
 ~ push may_call fast.py#push
 ~ push may_call spare.py#other

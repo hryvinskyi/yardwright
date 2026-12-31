@@ -2,7 +2,7 @@
 
 /// The endings of files that hold code. The languages that an adapter reads are among them, because their
 /// files are read as plain text when the adapter gives out. Templates, pages, styles, markup and schemas
-/// are not: such a file says what it holds by the rest of its name, as `credentials.html` does.
+/// are not.
 const OF_PROGRAMS: [&str; 104] = [
     "adb", "ads", "as", "asm", "astro", "c", "cbl", "cc", "cjs", "cl", "clj", "cljc", "cljs",
     "cob", "coffee", "cpp", "cppm", "cr", "cs", "cts", "cu", "cuh", "cxx", "d", "dart", "el",

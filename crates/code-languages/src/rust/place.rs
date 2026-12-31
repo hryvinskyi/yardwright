@@ -1,5 +1,9 @@
 //! The module that a file is, and where the files of its modules stand.
 
+#[cfg(test)]
+#[path = "place_tests.rs"]
+mod tests;
+
 use yw_code_model::names::RelativePath;
 
 /// What a path says of a file of Rust.
@@ -10,8 +14,9 @@ pub(super) struct FilePlace {
     /// Where the files of the modules stand that it declares: one place, or each of two when the path
     /// does not say whether the file is a program or a module.
     pub(super) children: Vec<Vec<String>>,
-    /// Whether it is the first file of a program or a library, so that no module is above it.
-    pub(super) is_root: bool,
+    /// Whether its name says that it is the first file of a program or a library, so that no module is
+    /// above it.
+    is_first: bool,
 }
 
 impl FilePlace {
@@ -23,7 +28,7 @@ impl FilePlace {
             return Self {
                 module: directory.clone(),
                 children: vec![directory],
-                is_root: stem != "mod",
+                is_first: stem != "mod",
             };
         }
         let mut module = directory.clone();
@@ -36,14 +41,15 @@ impl FilePlace {
                 Stands::Either => vec![directory, module.clone()],
             },
             module,
-            is_root: stands == Stands::Program,
+            is_first: false,
         }
     }
 
-    /// The module above the file's.
+    /// The module above the file's. A file that is a program by its place may be a module of another
+    /// program beside it.
     pub(super) fn above(&self) -> Option<Vec<String>> {
         let (_, above) = self.module.split_last()?;
-        (!self.is_root).then(|| above.to_vec())
+        (!self.is_first).then(|| above.to_vec())
     }
 }
 

@@ -12,7 +12,8 @@ use crate::typescript::comments::{Heard, Meaning, Written};
 use crate::typescript::modules::module_named;
 use crate::typescript::outline::{Kind, What};
 use crate::typescript::written::{
-    DEFAULT, child_of, first_child, literal, member_name, named_children,
+    DEFAULT, child_of, first_child, is_no_expression, literal, member_name, named_children,
+    own_child,
 };
 
 impl<'t> Reader<'t, '_> {
@@ -73,6 +74,13 @@ impl<'t> Reader<'t, '_> {
             "type_predicate" | "type_predicate_annotation" => terms::builtin("boolean", at),
             "asserts" | "asserts_annotation" => terms::null(at),
             "type_query" => self.type_of_value(node, at),
+            "member_expression" => {
+                let path = self.path_of_supertype(node).map(|(path, _)| path);
+                path.map_or_else(
+                    || terms::unknown(at),
+                    |path| terms::named(path, Vec::new(), at),
+                )
+            }
             "lookup_type" => {
                 let index = named_children(node).get(1).copied().and_then(first_child);
                 let index = index.and_then(|own| literal(own, self.source));
@@ -192,9 +200,11 @@ impl<'t> Reader<'t, '_> {
                 }
                 What::Whole => terms::unknown(at),
             },
-            Kind::Variable | Kind::Function | Kind::Namespace(_) | Kind::Hidden => {
-                terms::unknown(at)
+            Kind::Hidden => {
+                let path = Some(self.path(id)).filter(|path| !path.candidates.is_empty());
+                path.map_or_else(|| terms::unknown(at), |path| terms::named(path, given, at))
             }
+            Kind::Variable | Kind::Function | Kind::Namespace(_) => terms::unknown(at),
         }
     }
 
@@ -317,6 +327,23 @@ impl<'t> Reader<'t, '_> {
         })
     }
 
+    /// Where a name leads that `import a = B.c` gives to something, whether that is a type or a value.
+    pub(super) fn path_of_renamed(&self, target: &str) -> NamePath {
+        let known = match target.rsplit_once('.') {
+            Some((names, name)) => {
+                let name = name.trim();
+                self.path_within(names, true, name)
+                    .or_else(|| self.path_within(names, false, name))
+            }
+            None => {
+                let id = self.lookup(target, true);
+                let id = id.or_else(|| self.lookup(target, false));
+                id.map(|id| self.path(id))
+            }
+        };
+        known.unwrap_or_else(|| nowhere(target))
+    }
+
     pub(super) fn refer_to_nested_type(&mut self, node: Node<'t>) {
         let role = self.roles.remove(&node.id());
         let role = role.unwrap_or(ReferenceRole::Type);
@@ -359,6 +386,24 @@ impl<'t> Reader<'t, '_> {
             receiver,
             name: name.to_owned(),
         })
+    }
+
+    /// States the members that `A['x']` and `A['x' | 'y']` ask a type for.
+    pub(super) fn refer_to_looked_up(&mut self, node: Node<'t>) {
+        let [of, index] = named_children(node)[..] else {
+            return;
+        };
+        let receiver = self.type_at(of);
+        for own in self.union_parts(index, usize::MAX) {
+            let own = first_child(own).filter(|own| own.kind() == "string");
+            if let Some((name, at)) = own.and_then(|own| self.member_name(own)) {
+                let goes_to = Target::Member {
+                    receiver: receiver.clone(),
+                    name: name.to_owned(),
+                };
+                self.refer(ReferenceRole::Value, name, goes_to, at);
+            }
+        }
     }
 
     /// States a name of a type, unless it is declared there or is a parameter.
@@ -493,10 +538,13 @@ impl<'t> Reader<'t, '_> {
         let path = match own.kind() {
             "nested_type_identifier" => self.path_of_nested(own),
             "member_expression" => {
-                let object = own.child_by_field_name("object")?;
-                let name = own.child_by_field_name("property")?;
+                let object = own_child(own, "object")?;
+                let name = own_child(own, "property")?;
                 let name = member_name(name, self.source)?.text;
-                self.path_within(self.source.text(object), false, name)?
+                match self.module_in_type(object) {
+                    Some(module) => imported_from(Some(&module), name, name),
+                    None => self.path_within(self.source.text(object), false, name)?,
+                }
             }
             _ => {
                 let name = self.source.text(own);
@@ -525,8 +573,15 @@ impl<'t> Reader<'t, '_> {
         };
         let last = own
             .child_by_field_name("name")
-            .or_else(|| own.child_by_field_name("property"));
+            .or_else(|| own_child(own, "property"));
         Some((path, last.unwrap_or(own)))
+    }
+
+    /// The module that `import('./x')` names in a type. Anywhere else it gives a promise.
+    fn module_in_type(&self, node: Node<'t>) -> Option<ModuleRef> {
+        let function = own_child(node, "function").filter(|_| is_no_expression(node))?;
+        let arguments = own_child(node, "arguments").filter(|_| function.kind() == "import")?;
+        self.module(first_child(arguments)?)
     }
 }
 

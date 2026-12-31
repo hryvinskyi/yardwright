@@ -14,7 +14,7 @@ use crate::parts::limits::condition;
 pub(in crate::python) struct Anew<'t> {
     pub(in crate::python) name: &'t str,
     pub(in crate::python) at: usize,
-    /// Under what it runs, where a star import may have given the name before.
+    /// Under what it runs.
     pub(in crate::python) conditions: Vec<Condition>,
     /// Whether it stands in a function, which may run at any time or not at all.
     pub(in crate::python) is_called: bool,
@@ -75,12 +75,9 @@ impl<'t> Reading<'_, 't> {
         );
         let is_run_here = self.is_at_module() && always;
         let is_sure = is_run_here && self.standing.innermost().is_none();
-        let mut conditions = Vec::new();
-        if !self.outline.globs.is_empty() {
-            conditions = self.standing.conditions();
-            if !is_run_here {
-                conditions.push(condition(&self.occasion(statement)));
-            }
+        let mut conditions = self.standing.conditions();
+        if !is_run_here {
+            conditions.push(condition(&self.occasion(statement)));
         }
         if is_sure
             && let Some(own) = self.outline.blocks.get_mut(&block)

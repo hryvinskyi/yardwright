@@ -14,7 +14,8 @@ pub(super) fn portion<'t>(node: Node<'t>, field: Option<&str>, above: Option<Nod
     match kind {
         "attribute_item" | "inner_attribute_item" => return Portion::Attribute,
         "," => return comma(around, above),
-        // What a module takes in for itself is seen by nobody else.
+        // What a module takes in for itself is no part of what it says to others. What the names in it lead
+        // to is told by their paths, which are compared without a digest.
         "use_declaration" | "extern_crate_declaration"
             if around == "declaration_list" && !is_for_others(node) =>
         {

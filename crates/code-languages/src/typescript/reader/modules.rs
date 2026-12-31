@@ -29,7 +29,7 @@ use crate::typescript::written::{
 type Outer<'t> = (&'t str, Span, Option<Node<'t>>);
 
 impl<'t> Reader<'t, '_> {
-    fn module(&self, text: Node<'t>) -> Option<ModuleRef> {
+    pub(super) fn module(&self, text: Node<'t>) -> Option<ModuleRef> {
         let own = literal(text, self.source)?;
         module_named(self.file.directory, own.text)
     }
@@ -459,10 +459,20 @@ impl<'t> Reader<'t, '_> {
         if !matches!(own, Passed::Any(_)) {
             self.passed.insert(left.id());
         }
-        let comment = self.take_comment();
         match own {
             Passed::One(name) => {
-                if let Some((text, at)) = self.member_name(name) {
+                let Some((text, at)) = self.member_name(name) else {
+                    return Way::Into;
+                };
+                let declaring = outline.declaring(value).filter(|own| *own != node);
+                if let Some(declaring) = declaring {
+                    if says_new(text, value, self.source) {
+                        self.offer_shared((text, at), declaring, value);
+                    } else {
+                        self.offer_nothing(name);
+                    }
+                } else {
+                    let comment = self.take_comment();
                     self.export_value(node, (text, at, Some(name)), value, comment);
                 }
             }
@@ -477,11 +487,28 @@ impl<'t> Reader<'t, '_> {
                     let path = self.default_of(text);
                     self.offer(DEFAULT, path, false, self.source.span(text));
                 } else {
+                    let comment = self.take_comment();
                     self.export_value(node, (DEFAULT, at, None), value, comment);
                 }
             }
         }
         Way::Into
+    }
+
+    /// Passes on under one more name what another assignment of the same chain declares.
+    fn offer_shared(&mut self, (outer, at): (&'t str, Span), declaring: Node<'t>, value: Node<'t>) {
+        let left = declaring.child_by_field_name("left");
+        let known = match left.and_then(|left| self.passed_by(left)) {
+            Some(Passed::One(name)) => self.member_name(name).map(|(name, _)| name),
+            // The members of an object are passed on one by one, and no name stands for all of it.
+            Some(Passed::All) if value.kind() != "object" => Some(DEFAULT),
+            Some(Passed::All | Passed::Any(_)) | None => None,
+        };
+        if known == Some(outer) {
+            return;
+        }
+        let path = known.map(|name| self.own_path(self.space(), name));
+        self.offer(outer, path.unwrap_or_else(|| nowhere(outer)), false, at);
     }
 
     /// States that a name which is passed on is given another value when a function runs.

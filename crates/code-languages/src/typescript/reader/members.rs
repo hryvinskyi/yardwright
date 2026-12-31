@@ -473,11 +473,13 @@ impl<'t> Reader<'t, '_> {
     pub(super) fn speak_of(&mut self, value: Node<'t>) {
         let value = inner(value, self.source);
         if holds(value) == Some(Holds::Function) {
-            let given = Given {
-                comment: self.take_comment(),
+            let comment = self.take_comment();
+            // A name of the file may have been given the same function before.
+            let given = self.given.entry(value.id());
+            given.or_insert_with(|| Given {
+                comment,
                 ..Given::default()
-            };
-            self.given.insert(value.id(), given);
+            });
         }
     }
 

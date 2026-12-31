@@ -11,7 +11,7 @@ use yw_code_model::terms::{Call, Callee, TermKind};
 use super::Reader;
 use super::functions::Receiver;
 use crate::typescript::passing::Gift;
-use crate::typescript::written::{Holds, child_of, holds, inner};
+use crate::typescript::written::{child_of, inner};
 
 /// A function that a type or an object holds.
 struct Member<'k> {
@@ -127,10 +127,7 @@ impl<'t> Reader<'t, '_> {
     /// what it is given is left out: that brings data.
     pub(super) fn replace_by_gifts(&mut self, object: Node<'t>, gifts: &[Gift<'t>]) {
         for gift in gifts {
-            if let Gift::One(name, value) = gift
-                && value.is_none_or(|value| {
-                    matches!(holds(value), Some(Holds::Function | Holds::Class))
-                })
+            if let Gift::One(name, _) = gift
                 && let Some((name, _)) = self.member_name(*name)
             {
                 // No declaration holds it.

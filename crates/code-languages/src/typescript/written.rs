@@ -75,6 +75,20 @@ fn is_comment(node: Node<'_>) -> bool {
     matches!(node.kind(), "comment" | "html_comment")
 }
 
+/// The child of a node itself in a field. Of names with others before them in a type the grammar
+/// gives the fields to all that stands around them too, so that asking the node answers for the
+/// innermost one.
+pub(super) fn own_child<'t>(node: Node<'t>, field: &str) -> Option<Node<'t>> {
+    let mut cursor = node.walk();
+    node.children_by_field_name(field, &mut cursor).next()
+}
+
+/// Whether a node that is written like an expression is none: it stands in a type or is a decorator.
+/// The grammar has rules of its own for these, to which it gives the names of those for expressions.
+pub(super) fn is_no_expression(node: Node<'_>) -> bool {
+    node.grammar_id() != node.kind_id()
+}
+
 /// The first child of one of these kinds.
 pub(super) fn child_of<'t>(node: Node<'t>, kinds: &[&str]) -> Option<Node<'t>> {
     let mut cursor = node.walk();

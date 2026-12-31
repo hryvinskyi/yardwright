@@ -99,6 +99,23 @@ pub(super) fn root(node: Node<'_>) -> Node<'_> {
     node
 }
 
+/// Whether what a value is given to is a member of an object, or has one among its parts.
+pub(super) fn is_member_written(target: Node<'_>) -> bool {
+    let mut waiting = vec![target];
+    while let Some(node) = waiting.pop() {
+        let node = root(node);
+        match node.kind() {
+            "member_access_expression" | "scoped_property_access_expression" => return true,
+            "list_literal" | "pair" => {
+                let mut cursor = node.walk();
+                waiting.extend(node.named_children(&mut cursor));
+            }
+            _ => {}
+        }
+    }
+    false
+}
+
 /// The variable that a parameter declares, and whether what is given for it is changed with it.
 pub(super) fn parameter(node: Node<'_>) -> Option<(Node<'_>, bool)> {
     let name = node.child_by_field_name("name")?;

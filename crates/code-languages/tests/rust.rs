@@ -20,6 +20,7 @@ use yw_code_model::fakes::MemoryGraph;
 use yw_code_model::gaps::{GapReason, StopReason};
 use yw_code_model::names::Ecosystem;
 use yw_code_model::reader::{Budget, GraphReader};
+use yw_code_model::terms::Term;
 
 /// Where the first reference at a name leads.
 fn leads_from(file: &str, text: &str, mark: &str) -> String {
@@ -542,6 +543,13 @@ fn a_name_leads_where_the_rules_of_the_language_take_it() {
             "println",
             "ambient std:#println",
         ),
+        // A function of the name is no macro, and an import of it leaves that of the library in its place.
+        (
+            "src/lib.rs",
+            "use support::write; fn f() { write!(); }",
+            "write@2",
+            "import abs:support#write or 1:ambient std:#write",
+        ),
         (
             "src/lib.rs",
             "fn f() { fn inner() {} inner(); }",
@@ -747,6 +755,76 @@ extern \"C\" { fn outside(); }
         .map(|(name, kind, visibility)| ((*name).to_owned(), *kind, *visibility))
         .collect();
     assert_eq!(told, expected);
+}
+
+#[test]
+fn a_function_that_the_compiler_calls_as_a_macro_is_stated_as_one() {
+    let text = "macro_rules! by_rules { () => {} }\n\
+                #[proc_macro] pub fn called(input: TokenStream) -> TokenStream { input }\n\
+                #[proc_macro_attribute] pub fn above(a: T, b: T) -> TokenStream { b }\n\
+                #[proc_macro_derive(Run, attributes(run))] pub fn derived(input: T) -> T { input }\n\
+                #[inline] pub fn plain(input: TokenStream) -> TokenStream { input }";
+    let facts = facts_of("src/lib.rs", text.as_bytes());
+    let hidden = Term::unknown(GapReason::MacroCall, None);
+    let told = facts.declarations.iter().map(|one| {
+        let is_a_macro = one.kind == DeclarationKind::Function && one.result == hidden;
+        (one.name.as_str(), is_a_macro)
+    });
+    assert_eq!(
+        told.collect::<Vec<_>>(),
+        [
+            ("by_rules", true),
+            ("called", true),
+            ("above", true),
+            ("derived", true),
+            ("plain", false),
+        ]
+    );
+}
+
+#[test]
+fn a_type_and_a_block_of_it_state_the_macros_that_may_give_them_members() {
+    let rows: [(&str, &[(&str, bool)]); 9] = [
+        (
+            "#[derive(Clone, std::fmt::Debug)] struct Post;",
+            &[("Clone", true), ("std::fmt::Debug", true)],
+        ),
+        (
+            "use std::fmt::Debug; #[derive(Debug)] struct Post;",
+            &[("Debug", true)],
+        ),
+        // Another package may give the macro of a name that the language has too.
+        (
+            "use acme::Debug; #[derive(Debug)] struct Post;",
+            &[("Debug", false)],
+        ),
+        (
+            "use acme::*; #[derive(Debug)] struct Post;",
+            &[("Debug", false)],
+        ),
+        ("#[derive(acme::Run)] enum Post {}", &[("acme::Run", false)]),
+        ("#[acme::run(fast)] union Post {}", &[("acme::run", false)]),
+        ("#[run] impl Post {}", &[("run", false)]),
+        (
+            "#[cfg_attr(unix, derive(Run), run)] struct Post;",
+            &[("Run", false), ("run", false)],
+        ),
+        (
+            "/// Text.\n#[must_use] #[doc = \"a\"] #[cfg(unix)] #[repr(C)] #[clippy::msrv = \"1\"] struct Post;",
+            &[],
+        ),
+    ];
+    for (text, expected) in rows {
+        let facts = facts_of("src/lib.rs", text.as_bytes());
+        let own = facts.declarations.iter().find(|one| one.name == "Post");
+        let told: Vec<_> = own
+            .unwrap_or_else(|| panic!("nothing is declared in {text}"))
+            .attributes
+            .iter()
+            .map(|one| (one.name.as_str(), one.only_fulfils))
+            .collect();
+        assert_eq!(told, expected, "{text}");
+    }
 }
 
 #[test]
@@ -1419,7 +1497,7 @@ fn a_digest_tells_what_users_of_a_declaration_depend_on() {
             true,
             true,
         ),
-        // What a module takes in for itself is seen by nobody else; what it passes on is.
+        // What a module takes in for itself is no part of what it says to others, and what it passes on is.
         (
             "a",
             "mod a { fn b() {} }",

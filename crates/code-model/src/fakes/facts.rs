@@ -112,6 +112,7 @@ impl FactsBuilder {
             supertypes: Vec::new(),
             target: None,
             contract: None,
+            attributes: Vec::new(),
         };
         self.facts.declarations.push_mut(declaration)
     }

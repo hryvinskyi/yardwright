@@ -159,6 +159,7 @@ impl<'t> Reader<'t, '_> {
             supertypes: Vec::new(),
             target: None,
             contract: None,
+            attributes: Vec::new(),
         })?;
         self.nodes.push(Some(new.node.id()));
         Some(id)

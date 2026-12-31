@@ -24,7 +24,7 @@ pub use canonical::{CanonicalFacts, FactsRefused};
 pub use check::{FactsError, MOST_FACTS, MOST_NAME_BYTES, MOST_TEXT_BYTES};
 pub use condition::Condition;
 pub use declaration::{
-    Declaration, DeclarationKind, Parameter, Supertype, SupertypeRole, Visibility,
+    Attribute, Declaration, DeclarationKind, Parameter, Supertype, SupertypeRole, Visibility,
 };
 pub use modules::{Candidate, FileModule, ModuleRef, NameGround, NamePath};
 pub use reference::{ChildModule, Import, Local, Reference, ReferenceRole, Target};
@@ -44,7 +44,7 @@ pub struct FactsVersion(pub u32);
 
 impl FactsVersion {
     /// The version of the facts that this crate describes.
-    pub const CURRENT: Self = Self(2);
+    pub const CURRENT: Self = Self(3);
 }
 
 /// The version of a grammar and of the adapter that reads its trees.
