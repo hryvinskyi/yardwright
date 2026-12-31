@@ -10,6 +10,10 @@
 //! the same failure together, and says how much of that is proven. What joins the changes and runs the
 //! commands stands behind [`Trials`].
 //!
+//! [`publish`] brings an approved candidate to who gets it. It looks before it asks, asks once at most, and
+//! goes on where an earlier run broke off. The program that does it stands behind [`Outside`], and what was
+//! asked and what became of it is kept by a [`Ledger`].
+//!
 //! Nothing here reads a repository, starts a program or looks at a clock.
 
 #![cfg_attr(
@@ -29,6 +33,7 @@ mod composition;
 mod examining;
 mod narrowing;
 mod order;
+mod publishing;
 mod trial;
 
 pub use attempts::still_telling;
@@ -36,4 +41,8 @@ pub use change::{Change, ChangeName, Need, Needed, NotAName, NotARevision, Revis
 pub use composition::{Candidate, CandidateId, Joined, NotAnId, Scenario, ScenarioError, Step};
 pub use examining::{Examined, Found, Removal, Stopped, Verdict, examine};
 pub use order::{Arranged, Problem, arrange};
+pub use publishing::{
+    Asking, Doubt, End, Fact, Fault, Ledger, LedgerError, Outside, Pauses, Publication, Requested,
+    Same, Sameness, Seen, Standing, publish,
+};
 pub use trial::{Ahead, Attempt, Failure, Outcome, Purpose, StepEnd, StepRan, Tree, Trial, Trials};
