@@ -135,6 +135,38 @@ fn a_program_is_told_which_work_it_judges_and_gets_only_the_variables_given_to_i
     assert!(!has("REGION=") && !has("CARGO_MANIFEST_DIR="));
 }
 
+/// Work with a file in a folder and one that can be run, and with what is no file of the work: one that git
+/// ignores, a link, and a repository within the repository.
+const MANY_FILES: &str = r#"*) echo 'fn refund() { skip_zero() }' > refund.rs
+mkdir -p 'src/a b' build vendor/tools
+echo 'fn price() {}' > 'src/a b/ціна.rs'
+echo 'exit 0' > run.sh; chmod +x run.sh; ln -s refund.rs link.rs
+echo build/ > .gitignore; echo 'fn made() {}' > build/made.rs
+git update-index --add --cacheinfo "160000,$(git rev-parse HEAD),vendor/tools"
+git add --all; git commit --quiet --message 'Skip refunds of zero'
+echo 'Skipped refunds of zero.' ;;"#;
+
+#[test]
+fn a_program_is_told_the_files_of_the_work_anew_each_time_whatever_it_did_to_the_list() {
+    let script = r#"files=${asked#*'"files":"'}; files=${files%%'"'*}
+call=$(grep -c . asked)
+cat "$files" > "named-$call"; ls -A "${files%/*}" >> beside; echo mine > "$files"
+if [ "$call" = 1 ]; then says '{"outcome":"broken","reason":"Not yet."}'; else passes; fi"#;
+    let (factory, folder) = judged_by(MANY_FILES, 0, script);
+    let progress = factory.work();
+    assert_eq!(*progress.run.state(), published(), "{progress:?}");
+
+    let files = ".gitignore\0refund.rs\0run.sh\0src/a b/ціна.rs\0";
+    assert_eq!(read(&folder.join("named-1")), files);
+    assert_eq!(read(&folder.join("named-2")), files);
+    // Whoever is let into the folder of the list sees nothing else of the run.
+    assert_eq!(read(&folder.join("beside")).lines().count(), 2);
+    for asked in asked(&folder) {
+        let list = Path::new(asked["params"]["files"].as_str().unwrap()).to_owned();
+        assert!(!list.parent().unwrap().exists(), "{list:?}");
+    }
+}
+
 #[test]
 fn a_program_that_is_another_one_or_unusable_by_the_time_of_the_check_is_not_asked() {
     let changed = format!("#!/bin/sh\n{ASKED}passes # as it likes\n");

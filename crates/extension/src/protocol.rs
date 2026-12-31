@@ -3,14 +3,32 @@
 use std::collections::BTreeSet;
 use std::fmt;
 
-use serde::{Deserialize, Serialize};
-use serde_json::{Deserializer, Value};
+use serde::de::Error as _;
+use serde::{Deserialize, Deserializer, Serialize};
+use serde_json::Value;
 use thiserror::Error;
 
+/// The version of JSON-RPC that a request and its answer name.
+pub(crate) const VERSION: &str = "2.0";
+
+/// The longest answer that is read, in bytes.
+pub const LONGEST_ANSWER: usize = 1024 * 1024;
+
 /// A version of the calls that this side speaks.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(transparent)]
-pub struct Protocol(u32);
+pub struct Protocol(#[serde(deserialize_with = "spoken")] u32);
+
+/// The number of a version that this side speaks.
+fn spoken<'de, D: Deserializer<'de>>(number: D) -> Result<u32, D::Error> {
+    let number = u32::deserialize(number)?;
+    if Protocol::SPOKEN.contains(&Protocol(number)) {
+        Ok(number)
+    } else {
+        let why = format!("the version {number} of the calls is not spoken here");
+        Err(D::Error::custom(why))
+    }
+}
 
 impl Protocol {
     /// The versions this side speaks, the newest last.
@@ -59,6 +77,9 @@ impl fmt::Display for Operation {
 /// Why what a program printed is no answer. The words tell nothing of what it printed.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum AnswerError {
+    /// It is longer than an answer is.
+    #[error("its answer is longer than {} KiB", LONGEST_ANSWER / 1024)]
+    TooLong,
     /// It is no JSON.
     #[error("its answer is not JSON")]
     Unreadable,
@@ -94,7 +115,7 @@ pub trait Asking: Serialize {
     /// It cannot be written as JSON.
     fn line(&self, id: &str) -> Result<String, serde_json::Error> {
         let request = Request {
-            jsonrpc: "2.0",
+            jsonrpc: VERSION,
             id,
             method: Self::OPERATION.name(),
             params: self,
@@ -136,13 +157,16 @@ pub(crate) fn answer<R: for<'a> Deserialize<'a>>(
     operation: Operation,
     printed: &[u8],
 ) -> Result<R, AnswerError> {
+    if printed.len() > LONGEST_ANSWER {
+        return Err(AnswerError::TooLong);
+    }
     let printed = std::str::from_utf8(printed).map_err(|_| AnswerError::Unreadable)?;
-    let mut read = Deserializer::from_str(printed);
+    let mut read = serde_json::Deserializer::from_str(printed);
     let answer = Value::deserialize(&mut read).map_err(|_| AnswerError::Unreadable)?;
     read.end().map_err(|_| AnswerError::MoreThanOne)?;
     let form = || AnswerError::OtherForm(operation);
     let answer: Response = serde_json::from_value(answer).map_err(|_| form())?;
-    if answer.jsonrpc != "2.0" {
+    if answer.jsonrpc != VERSION {
         return Err(form());
     }
     match (answer.id, answer.result, answer.error) {

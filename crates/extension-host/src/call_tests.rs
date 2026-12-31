@@ -76,12 +76,13 @@ impl Plugged {
     fn called_for(&self, time: Duration) -> Called<CheckAnswer> {
         let request = CheckRequest {
             protocol: Protocol::SPOKEN[0],
-            check: "licences",
-            tree: "/work",
-            commit: "0c3b287",
-            settings: &Settings::new(),
+            check: "licences".into(),
+            tree: "/work".into(),
+            commit: "0c3b287".into(),
+            files: "/files/names".into(),
+            settings: Cow::Owned(Settings::new()),
             seconds_left: 90,
-            context: &BTreeMap::new(),
+            context: Cow::Owned(BTreeMap::new()),
         };
         self.ask(&request, time)
     }
@@ -96,7 +97,7 @@ impl Plugged {
 }
 
 fn is_passed(called: &Called<CheckAnswer>) -> bool {
-    matches!(called, Called::Answered(answer) if matches!(answer.verdict, Verdict::Passed(_)))
+    matches!(called, Called::Answered(answer) if matches!(answer.verdict, Verdict::Passed { .. }))
 }
 
 #[test]

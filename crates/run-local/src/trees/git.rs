@@ -99,6 +99,27 @@ pub(super) fn run<A: AsRef<OsStr>>(
         .output()
 }
 
+/// Has `take` each entry of what a command of git prints with `-z`, without the byte that ends it. The
+/// output comes in pieces, which end anywhere.
+pub(crate) fn by_entry(
+    mut take: impl FnMut(&[u8]) -> Result<(), CaptureError> + Send,
+) -> impl FnMut(&[u8]) -> Result<(), CaptureError> + Send {
+    let mut entry = Vec::new();
+    move |bytes| {
+        for piece in bytes.split_inclusive(|byte| *byte == 0) {
+            match piece.split_last() {
+                Some((0, end)) => {
+                    entry.extend_from_slice(end);
+                    take(&entry)?;
+                    entry.clear();
+                }
+                Some(_) | None => entry.extend_from_slice(piece),
+            }
+        }
+        Ok(())
+    }
+}
+
 /// Whether the repository of `dir` has `commit`.
 pub(super) fn has_commit(dir: &Path, commit: &CommitSha) -> io::Result<bool> {
     let look = ["cat-file", "-e", &format!("{commit}^{{commit}}")];

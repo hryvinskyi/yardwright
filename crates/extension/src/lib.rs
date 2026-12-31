@@ -15,17 +15,21 @@
     )
 )]
 
+mod asked;
 mod check;
 mod manifest;
 mod path;
 mod protocol;
 mod publication;
 mod settings;
+mod verdict;
 
-pub use check::{CheckAnswer, CheckRequest, Coverage, Finding, Verdict};
+pub use asked::{Asked, NotAsked};
+pub use check::CheckRequest;
 pub use manifest::{ExtensionId, ExtensionVersion, Manifest, ManifestError};
-pub use protocol::{AnswerError, Asking, Operation, Protocol};
+pub use protocol::{AnswerError, Asking, LONGEST_ANSWER, Operation, Protocol};
 pub use publication::{
     ChangeSent, PublishAnswer, PublishRequest, PublishedAnswer, PublishedRequest,
 };
 pub use settings::{Setting, SettingKind, SettingRule, Settings, SettingsRefused, SettingsSchema};
+pub use verdict::{CheckAnswer, Finding, Verdict};

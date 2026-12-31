@@ -22,6 +22,7 @@ mod cleaning;
 mod commands;
 mod commands_file;
 mod comparison;
+mod empty_place;
 mod environment;
 mod extensions;
 mod gh;

@@ -14,14 +14,11 @@ use nix::errno::Errno;
 use nix::sys::signal::{Signal, killpg};
 use nix::unistd::Pid;
 use thiserror::Error;
-use yw_extension::{AnswerError, Asking};
+use yw_extension::{AnswerError, Asking, LONGEST_ANSWER};
 use yw_supervise::{Ended, follow};
 
 use crate::installed::Installed;
 use crate::outside::{Barred, beginning};
-
-/// The longest answer that is read, in bytes.
-const LONGEST: usize = 1024 * 1024;
 
 /// What a call needs beside its request.
 ///
@@ -72,9 +69,6 @@ pub enum Fault {
     /// It ended as a program does that failed.
     #[error("it ended with a failure ({0})")]
     Status(ExitStatus),
-    /// Its answer is longer than one is.
-    #[error("its answer is longer than {} KiB", LONGEST / 1024)]
-    TooLong,
     /// Its answer is none.
     #[error(transparent)]
     Answer(#[from] AnswerError),
@@ -141,11 +135,8 @@ impl Installed {
 
 /// The answer to the request known by `id` in the file at `path`.
 fn read<R: Asking>(path: &Path, id: &str) -> Result<R::Answer, Fault> {
-    let printed = File::open(path).and_then(|file| beginning(file, LONGEST));
+    let printed = File::open(path).and_then(|file| beginning(file, LONGEST_ANSWER));
     let printed = printed.map_err(Fault::Files)?;
-    if printed.len() > LONGEST {
-        return Err(Fault::TooLong);
-    }
     Ok(R::read(id, &printed)?)
 }
 

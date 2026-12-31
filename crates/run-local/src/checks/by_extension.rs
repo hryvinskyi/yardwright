@@ -1,7 +1,10 @@
 //! A program that is plugged in and judges the work by what it answers.
 
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::io;
+use std::path::Path;
+use std::time::Instant;
 
 use yw_domain::commit::CommitSha;
 use yw_domain::run::story::{cut_at_word, plain_line};
@@ -9,9 +12,11 @@ use yw_extension::{CheckAnswer, CheckRequest, Finding, Verdict};
 use yw_extension_host::Called;
 use yw_run::output::{OutputEnd, OutputNumber};
 use yw_run::{Check, Expect, JudgedBy};
+use yw_supervise::CaptureError;
 
 use super::{CheckedOutcome, Judge, KEPT_BYTES, Said, Sitting};
 use crate::commands::{Commands, Unfinished};
+use crate::extensions::file_list::FileList;
 use crate::extensions::recorded::{Means, Recorded, ask_recorded};
 use crate::extensions::{Extensions, Ready};
 use crate::settings::ExtensionCheck;
@@ -34,7 +39,7 @@ pub(crate) struct Work<'w> {
     /// What the tree stands at.
     pub(crate) commit: &'w CommitSha,
     /// What a program is told of it beside that.
-    pub(crate) context: &'w BTreeMap<&'static str, String>,
+    pub(crate) context: &'w BTreeMap<String, String>,
 }
 
 /// A program, and what it is to judge.
@@ -71,7 +76,9 @@ impl Judge for ByExtension<'_> {
         (sitting.verify_tree)().map_err(|error| unfinished(Unfinished::WorkChanged(error)))?;
         let told = match told {
             Ok(told) => told,
-            Err(error) => {
+            Err(CaptureError::OutOfTime) => return Err(CheckedOutcome::OutOfTime),
+            Err(CaptureError::Stopped) => return Err(CheckedOutcome::Stopped),
+            Err(error @ (CaptureError::Io(_) | CaptureError::TooLarge)) => {
                 return Ok(Said::NothingNow(format!(
                     "The check '{name}' could not be made: the call of the extension '{id}' could not \
                      be prepared: {error}"
@@ -80,13 +87,13 @@ impl Judge for ByExtension<'_> {
         };
         let fault = match told.called {
             Called::Answered(CheckAnswer { verdict }) => match verdict {
-                Verdict::Passed(covered) => {
-                    let covered = line(covered.as_str());
+                Verdict::Passed { covered } => {
+                    let covered = line(&covered);
                     let output = format!("It covered: {covered}");
                     return Ok(self.judged(&ready, true, covered, output, told.number));
                 }
-                Verdict::Violated(covered, findings) => {
-                    let covered = line(covered.as_str());
+                Verdict::Violated { covered, findings } => {
+                    let covered = line(&covered);
                     let output = listed(&findings);
                     return Ok(self.judged(&ready, false, covered, output, told.number));
                 }
@@ -123,20 +130,26 @@ impl Judge for ByExtension<'_> {
 
 impl ByExtension<'_> {
     /// Has the program judge the work once.
-    fn call(&self, ready: &Ready<'_>, sitting: &Sitting<'_>) -> io::Result<Recorded<CheckAnswer>> {
+    fn call(
+        &self,
+        ready: &Ready<'_>,
+        sitting: &Sitting<'_>,
+    ) -> Result<Recorded<CheckAnswer>, CaptureError> {
         let place = sitting.place;
-        let tree = place
-            .tree
-            .to_str()
-            .ok_or_else(|| io::Error::other("the path of the tree is not UTF-8"))?;
+        let (commit, stop) = (self.work.commit, self.commands.stop());
+        let deadline = Instant::now() + sitting.left;
+        // A program can change the list, so none is given the list of another call.
+        let files = FileList::new(place.tree, commit, &place.records.dir(), deadline, stop)?;
+        let left = deadline.saturating_duration_since(Instant::now());
         let asked = CheckRequest {
             protocol: ready.installed.protocol(),
-            check: &self.check.name,
-            tree,
-            commit: self.work.commit.as_str(),
-            settings: &self.check.settings,
-            seconds_left: sitting.left.as_secs(),
-            context: self.work.context,
+            check: Cow::Borrowed(&self.check.name),
+            tree: as_text(place.tree)?.into(),
+            commit: commit.as_str().into(),
+            files: as_text(&files.path())?.to_owned().into(),
+            settings: Cow::Borrowed(&self.check.settings),
+            seconds_left: left.as_secs(),
+            context: Cow::Borrowed(self.work.context),
         };
         let environment = self.commands.environment();
         let means = Means {
@@ -145,11 +158,11 @@ impl ByExtension<'_> {
             files: [ANSWER, ERRORS],
             environment: &environment.of_extension(place.owner, ready.variables),
             barred: &ready.barred,
-            time: sitting.left,
+            time: left,
             grace: self.commands.grace(),
-            stop: self.commands.stop(),
+            stop,
         };
-        ask_recorded(&ready.installed, &asked, &means, end_of)
+        Ok(ask_recorded(&ready.installed, &asked, &means, end_of)?)
     }
 
     fn judged(
@@ -181,14 +194,20 @@ impl ByExtension<'_> {
 const fn end_of(called: &Called<CheckAnswer>) -> OutputEnd {
     match called {
         Called::Answered(CheckAnswer { verdict }) => match verdict {
-            Verdict::Passed(_) => OutputEnd::Passed,
-            Verdict::Violated(..) => OutputEnd::Failed,
+            Verdict::Passed { .. } => OutputEnd::Passed,
+            Verdict::Violated { .. } => OutputEnd::Failed,
             Verdict::Incomplete(_) | Verdict::Broken(_) | Verdict::Asks(_) => OutputEnd::Disturbed,
         },
         Called::Failed(_) => OutputEnd::Disturbed,
         Called::OutOfTime => OutputEnd::OutOfTime,
         Called::Stopped => OutputEnd::Stopped,
     }
+}
+
+/// The `path` as a program is told it.
+fn as_text(path: &Path) -> io::Result<&str> {
+    path.to_str()
+        .ok_or_else(|| io::Error::other("the path of the work is not UTF-8"))
 }
 
 /// A text of the program as others are told it.

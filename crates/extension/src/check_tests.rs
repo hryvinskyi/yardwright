@@ -1,4 +1,5 @@
 use super::*;
+use crate::{Finding, Setting, Verdict};
 
 const ID: &str = "r-1:checks:1";
 
@@ -18,19 +19,18 @@ fn found(file: &str, line: Option<u32>) -> Finding {
 
 #[test]
 fn a_program_is_asked_on_one_line_with_all_it_needs_to_judge() {
-    let settings = Settings::from([(
-        "allow".to_owned(),
-        crate::Setting::Texts(vec!["MIT".to_owned()]),
-    )]);
-    let context = BTreeMap::from([("run", "r-1".to_owned())]);
+    let allow = Setting::Texts(vec!["MIT".to_owned()]);
+    let settings = Settings::from([("allow".to_owned(), allow)]);
+    let context = BTreeMap::from([("run".to_owned(), "r-1".to_owned())]);
     let line = CheckRequest {
         protocol: Protocol::SPOKEN[0],
-        check: "licences",
-        tree: "/work/a\nb",
-        commit: "0c3b287",
-        settings: &settings,
+        check: "licences".into(),
+        tree: "/work/a\nb".into(),
+        commit: "0c3b287".into(),
+        files: "/files/names".into(),
+        settings: Cow::Owned(settings),
         seconds_left: 90,
-        context: &context,
+        context: Cow::Owned(context),
     }
     .line(ID)
     .unwrap();
@@ -47,6 +47,7 @@ fn a_program_is_asked_on_one_line_with_all_it_needs_to_judge() {
                 "check": "licences",
                 "tree": "/work/a\nb",
                 "commit": "0c3b287",
+                "files": "/files/names",
                 "settings": { "allow": ["MIT"] },
                 "seconds_left": 90,
                 "context": { "run": "r-1" },
@@ -57,23 +58,23 @@ fn a_program_is_asked_on_one_line_with_all_it_needs_to_judge() {
 
 #[test]
 fn each_outcome_is_told_from_the_others() {
-    let covered = || Coverage("214 packages".to_owned());
+    let covered = || "214 packages".to_owned();
     let place =
         r#"{"file":"Cargo.toml","line":12,"rule":"licence","text":"GPL-3.0 is not allowed"}"#;
     let whole = r#"{"file":"src/a.rs","rule":"licence","text":"GPL-3.0 is not allowed"}"#;
     for (result, verdict) in [
         (
             r#"{"outcome":"passed","covered":"214 packages"}"#.to_owned(),
-            Verdict::Passed(covered()),
+            Verdict::Passed { covered: covered() },
         ),
         (
             format!(
                 r#"{{"outcome":"violated","covered":"214 packages","findings":[{place},{whole}]}}"#
             ),
-            Verdict::Violated(
-                covered(),
-                vec![found("Cargo.toml", Some(12)), found("src/a.rs", None)],
-            ),
+            Verdict::Violated {
+                covered: covered(),
+                findings: vec![found("Cargo.toml", Some(12)), found("src/a.rs", None)],
+            },
         ),
         (
             r#"{"outcome":"incomplete","reason":"No lock file."}"#.to_owned(),
@@ -90,7 +91,7 @@ fn each_outcome_is_told_from_the_others() {
         // A later version of the calls may say more.
         (
             r#"{"outcome":"passed","covered":"214 packages","cost":3}"#.to_owned(),
-            Verdict::Passed(covered()),
+            Verdict::Passed { covered: covered() },
         ),
     ] {
         assert_eq!(read(&result), Ok(verdict), "{result}");

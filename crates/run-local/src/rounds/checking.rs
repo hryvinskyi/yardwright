@@ -34,7 +34,7 @@ impl Rounds<'_> {
     }
 
     /// What a program that is plugged in is told of the work that it judges beside where it is.
-    fn context(&self, run: &Run) -> BTreeMap<&'static str, String> {
+    fn context(&self, run: &Run) -> BTreeMap<String, String> {
         let step = run.step_now().map(|step| ("step", step.name.to_string()));
         [
             ("project", self.project.to_owned()),
@@ -43,6 +43,7 @@ impl Rounds<'_> {
         ]
         .into_iter()
         .chain(step)
+        .map(|(name, value)| (name.to_owned(), value))
         .collect()
     }
 

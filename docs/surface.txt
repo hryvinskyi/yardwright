@@ -201,6 +201,7 @@ version (required)
 check::CheckRequest.check
 check::CheckRequest.commit
 check::CheckRequest.context.<name>
+check::CheckRequest.files
 check::CheckRequest.protocol
 check::CheckRequest.seconds_left
 check::CheckRequest.settings

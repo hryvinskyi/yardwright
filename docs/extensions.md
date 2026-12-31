@@ -12,8 +12,7 @@ any language: it reads one line of JSON and prints one. Whoever runs yw plugs it
 
 ## Your first check
 
-This one judges whether each source file names an allowed licence in its first line. It takes Python 3.8 or newer and
-git.
+This one judges whether each source file names an allowed licence in its first line. It takes Python 3.8 or newer.
 
 1. Make a folder **outside** the checkout, and put the program in it as `headers`:
 
@@ -22,7 +21,6 @@ git.
    """Judges whether each source file names an allowed licence in its first line."""
    import json
    import os
-   import subprocess
    import sys
 
    request = json.loads(sys.stdin.readline())
@@ -30,15 +28,14 @@ git.
    tree, settings = work["tree"], work["settings"]
    endings = tuple(settings["endings"])
 
-   # Git names the files of the work. The folder holds others too, such as installed libraries.
-   git = ["git", "-c", "core.fsmonitor=false", "-C", tree, "ls-files", "-z"]
-   names = subprocess.run(git, stdout=subprocess.PIPE, check=True).stdout.split(b"\0")
+   # These are the files of the work. The folder holds others too, such as installed libraries.
+   with open(work["files"], "rb") as opened:
+       names = opened.read().split(b"\0")[:-1]
 
    covered, findings = 0, []
    for name in names:
        file, path = name.decode("utf-8", "replace"), os.path.join(os.fsencode(tree), name)
-       # A link can lead out of the work, or to nothing.
-       if not file.endswith(endings) or os.path.islink(path):
+       if not file.endswith(endings):
            continue
        covered += 1
        with open(path, encoding="utf-8", errors="replace") as opened:
@@ -75,11 +72,13 @@ git.
    endings = { type = "texts", required = true }
    ```
 
-3. In that folder, call the program as yw does, with the checkout of a repository as `tree`:
+3. In that folder, call the program as yw does, with the checkout of a repository as `tree`. The second line writes
+   the list of the files, from which yw leaves out links and submodules:
 
    ```sh
    chmod +x headers
-   echo '{"jsonrpc": "2.0", "id": "1", "method": "check", "params": {"protocol": 1, "check": "headers", "tree": "<checkout>", "commit": "0", "settings": {"allow": ["MIT"], "endings": [".py"]}, "seconds_left": 60, "context": {}}}' | ./headers
+   git -C <checkout> ls-files -z > "$PWD/files"
+   echo '{"jsonrpc": "2.0", "id": "1", "method": "check", "params": {"protocol": 1, "check": "headers", "tree": "<checkout>", "commit": "0", "files": "'"$PWD"'/files", "settings": {"allow": ["MIT"], "endings": [".py"]}, "seconds_left": 60, "context": {}}}' | ./headers
    ```
 
    For a repository in which `hello.py` is the only file with that ending and names no licence, it prints this line:
@@ -118,7 +117,7 @@ From then on every run of the checkout is judged by the program too. What it fin
 - **It is called after the agent committed.** The folder with the work stands at that commit, and `commit` names it.
   The work is judged again after each change, so a program is called several times for one run.
 - **The folder also holds files that git ignores**, such as what `[[run.prepare]]` made there and what `copy` put
-  there. They are no part of the work. `git ls-files` names those that are.
+  there. They are no part of the work. The list in `files` names those that are.
 - **It works in the folder of its manifest**, not in the one with the work. A path in an answer is one from the top of
   the work.
 - **It changes nothing in the work.** yw looks at the tree after each call. A changed one ends the run.
@@ -192,11 +191,16 @@ One line of JSON, by [JSON-RPC 2.0](https://www.jsonrpc.org/specification). `id`
 | `check` | The name of the check in `run.toml`. One program can make several checks. |
 | `tree` | The folder with the work, as a full path. |
 | `commit` | The full id of the commit that the folder stands at. |
+| `files` | A file with the names of the work's files, as a full path. It is there for this call only. |
 | `settings` | What the check is set to, by the names of the manifest. A setting that the check does not name is not there. |
 | `seconds_left` | How many seconds are left for the call. |
 | `context` | Texts by their names: `project`, `run`, `step`, and `attempt`, which counts from 1 and grows with each fix round. |
 
 More keys can be added within a protocol. Pass over those you do not know.
+
+The list in `files` names the regular files of the commit, by their paths from the top of the work. A byte of zero ends
+each name, and a name need not be UTF-8. Links and submodules are not in it. In a sparse checkout a file of the list may
+not be in the folder: answer `incomplete` when you need it.
 
 ## The answer
 
@@ -241,7 +245,8 @@ the network or from other files of that person.
 - Read the files of the work. Do not run them, and do not load a configuration from the work that can run code.
 - `git` reads the configuration of the repository, which can name programs. When you call it there, turn off what you
   do not need, such as `-c core.fsmonitor=false`.
-- A name in the work can be a link that leads out of it. Look where it leads before you follow it.
+- A name in the folder can be a link that leads out of it. The names in `files` are none. Look where any other leads
+  before you follow it.
 
 ## Release a new version
 

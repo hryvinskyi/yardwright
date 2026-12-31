@@ -13,7 +13,7 @@ use yw_domain::paths::RelPath;
 use yw_domain::run::tree_files::{SoughtName, TreeFiles};
 use yw_supervise::{NEVER, capture_into};
 
-use super::git::git_command;
+use super::git::{by_entry, git_command};
 use super::known_to_git::SUBMODULE;
 
 /// The files of `tree` whose paths hold what is `sought`: those that git tracks and new ones that it
@@ -143,21 +143,11 @@ impl Looking<'_> {
 
     /// The same, however the command ended. A large repository prints more than is held at once.
     fn read(&self, command: Command, mut take: impl FnMut(&[u8]) + Send) -> Option<ExitStatus> {
-        let mut entry = Vec::new();
-        let pieces = |bytes: &[u8]| {
-            for piece in bytes.split_inclusive(|byte| *byte == 0) {
-                match piece.split_last() {
-                    Some((0, end)) => {
-                        entry.extend_from_slice(end);
-                        take(&entry);
-                        entry.clear();
-                    }
-                    Some(_) | None => entry.extend_from_slice(piece),
-                }
-            }
+        let take = by_entry(|entry| {
+            take(entry);
             Ok(())
-        };
-        let ended = capture_into(command, None, self.deadline, &NEVER, pieces);
+        });
+        let ended = capture_into(command, None, self.deadline, &NEVER, take);
         ended.ok().map(|(status, _)| status)
     }
 
