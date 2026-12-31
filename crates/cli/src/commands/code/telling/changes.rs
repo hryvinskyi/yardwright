@@ -1,6 +1,6 @@
 //! What a change reaches.
 
-use yw_code_model::answer::{Answer, Change, Consumer, DependencyChange, Impact, ViewSide};
+use yw_code_model::answer::{Answer, Change, Consumer, DependencyChange, Found, Impact, ViewSide};
 use yw_code_model::names::RepositoryId;
 use yw_secret::model::shown;
 
@@ -16,8 +16,10 @@ pub(in crate::commands::code) fn impact(answer: &Answer<Impact>, beside: &Beside
         result.before.revision,
         head(answer, beside.restored)
     ));
-    if result.changes.is_empty() {
-        told.say("Nothing changed that the graph knows of.");
+    match answer.found() {
+        Found::Yes | Found::Ambiguous => {}
+        Found::No => told.say("Nothing changed that the graph knows of."),
+        Found::Incomplete => told.say("No change was found, and not everything is known."),
     }
     told.add(
         "Changed",

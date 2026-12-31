@@ -1,6 +1,6 @@
 use serde_json::{Value, json};
 
-use super::{Beside, exploration, laid_out};
+use super::{Beside, exploration, impact, laid_out};
 
 /// What is told of an answer that found one definition by a word and one by meaning.
 fn told(meaning: &Value, left_out: u64) -> String {
@@ -34,6 +34,31 @@ fn explored(result: &Value) -> String {
     });
     let answer = serde_json::from_value(answer).unwrap();
     exploration(&answer, &Beside::default())
+}
+
+#[test]
+fn that_nothing_changed_is_told_only_when_everything_was_compared() {
+    let version = json!({
+        "repository": "api", "revision": "a".repeat(40),
+        "layer": {"kind": "published", "generation": 1}, "snapshot": "b".repeat(64),
+    });
+    let told = |found: &str, stopped: Option<&str>| {
+        let answer = json!({
+            "requested": "main", "actual": version, "found": found, "stopped": stopped,
+            "result": {
+                "before": version, "after": version, "changes": [], "nodes": [], "consumers": [],
+                "implementations": [], "tests": [], "fragments": [],
+            },
+        });
+        impact(&serde_json::from_value(answer).unwrap(), &Beside::default())
+    };
+    let nothing = "Nothing changed that the graph knows of.";
+    let whole = told("no", None);
+    assert!(whole.contains(nothing), "{whole}");
+    let part = told("incomplete", Some("time"));
+    assert!(!part.contains(nothing), "{part}");
+    let open = "No change was found, and not everything is known.";
+    assert!(part.contains(open), "{part}");
 }
 
 #[test]

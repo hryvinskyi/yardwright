@@ -197,6 +197,15 @@ fn a_program_that_cannot_be_talked_to_says_why() {
         assert_eq!(fault.kind, kind, "{plays}: {fault}");
         assert!(fault.ends, "{plays}");
         assert!(fault.in_full().contains(told), "{plays}: {fault}");
+        // What a program writes itself may quote a file, and what is told of the fault is published.
+        let wrote = fault.said.as_deref().unwrap_or_default();
+        let is_its_own = plays == "breaks";
+        assert_eq!(wrote.contains(told), is_its_own, "{plays}: {fault:?}");
+        assert_eq!(
+            fault.detail.contains(told),
+            !is_its_own,
+            "{plays}: {fault:?}"
+        );
     }
 }
 
