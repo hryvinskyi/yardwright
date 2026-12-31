@@ -11,9 +11,9 @@
 
 import { expect, test } from './fixtures.js';
 import { expectReplaced, markElement } from './same-document.js';
-import { TITLES, seedWidgets } from './seed.js';
+import { SHARED_FILE, TITLES, seedWidgets } from './seed.js';
 import { signIn } from './sign-in.js';
-import { claimFrom } from './yw-api.js';
+import { claimFrom, releaseItem } from './yw-api.js';
 
 /**
  * The palette's dialog.
@@ -96,18 +96,20 @@ test('a palette closed when nothing stands where the focus was gives it to the h
   const inspector = page.locator('[data-region="inspector"]');
   const scrolled = () => inspector.evaluate((element) => element.scrollTop);
 
-  await inspector.getByRole('button', { name: 'Copy link' }).focus();
-  await inspector.evaluate((element) => element.scrollTo(0, 150));
-  await expect.poll(scrolled).toBe(150);
+  const overlap = inspector.getByRole('link', { name: SHARED_FILE });
+  await overlap.focus();
+  await inspector.evaluate((element) => element.scrollTo(0, 80));
+  await expect.poll(scrolled).toBe(80);
   await page.keyboard.press('ControlOrMeta+k');
   await expect(palette(page)).toBeVisible();
   await markElement(inspector);
-  await claimFrom(yw.url, yw.memberToken, seeded.queued, 'bob-laptop');
+  await releaseItem(yw.url, yw.adminToken, seeded.working);
   await expectReplaced(inspector);
+  await expect(overlap).toHaveCount(0);
   await page.keyboard.press('Escape');
   await expect(palette(page)).toBeHidden();
   await expect(inspector.locator('[data-inspector-heading]')).toBeFocused();
-  expect(await scrolled()).toBe(150);
+  expect(await scrolled()).toBe(80);
 });
 
 test("a palette closed when nothing in the rail stands where the focus was gives it to the rail's search box", async ({ page, yw }) => {
