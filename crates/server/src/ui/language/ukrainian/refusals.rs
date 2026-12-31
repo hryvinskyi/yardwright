@@ -118,6 +118,7 @@ pub fn refusal(error: &AppError) -> Option<String> {
         | AppError::ConfirmExpired
         | AppError::ConfirmExhausted
         | AppError::NothingToConfirm
+        | AppError::Document(_)
         | AppError::CodeTooSoon { .. }
         | AppError::StoredSettings(_)
         | AppError::TrackerToken(_)
@@ -155,9 +156,13 @@ fn missing_words(missing: &Missing) -> Option<String> {
         Missing::Project(slug) => format!("проєкту «{slug}» немає"),
         Missing::Repository(repo) => format!("у проєкті немає репозиторію «{repo}»"),
         Missing::Branch(branch) => format!("«{branch}» — це не гілка"),
-        Missing::Grant(_) | Missing::Session(_) | Missing::Token(_) | Missing::Action(_) => {
-            return None;
-        }
+        Missing::Grant(_)
+        | Missing::Session(_)
+        | Missing::Token(_)
+        | Missing::Action(_)
+        | Missing::Document(_)
+        | Missing::DocumentVersion(_)
+        | Missing::DocumentConflict(_) => return None,
     };
     Some(words)
 }

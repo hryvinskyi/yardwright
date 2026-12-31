@@ -29,6 +29,7 @@ mod news;
 mod notes;
 mod notify;
 mod notify_rows;
+mod offload;
 mod outbox;
 mod pacer;
 mod projects;
@@ -96,6 +97,8 @@ pub use notify::{
     SendFailure,
 };
 pub use notify_rows::NotifyRows;
+pub use offload::Offload;
+pub(crate) use offload::aside;
 pub use outbox::{PULLS_CURSOR, PassRecord, TrackerActionRows, TrackerStateRows};
 pub use pacer::Pacer;
 pub use projects::{ProjectRows, SettingsRows};

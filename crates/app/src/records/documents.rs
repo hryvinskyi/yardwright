@@ -1,8 +1,29 @@
-//! What the store keeps of a project's documents beside the documents themselves.
+//! What the store keeps of a project's documents beside the documents themselves, and how one is named.
+
+use std::fmt;
 
 use yw_domain::document::{ContentDigest, Document, DocumentPath, DocumentVersion, FormerPath};
 use yw_domain::ids::{ConflictId, DocumentId, MemberId, VersionId};
 use yw_domain::item::SendingKey;
+
+/// How a request names a document.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DocumentAt {
+    /// By where it lies, or lay once.
+    Path(DocumentPath),
+    /// By its id.
+    Id(DocumentId),
+}
+
+/// The path, or the id behind a sign that no path has.
+impl fmt::Display for DocumentAt {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Path(path) => write!(f, "{path}"),
+            Self::Id(id) => write!(f, "#{id}"),
+        }
+    }
+}
 
 /// What a version of a document brings.
 #[derive(Debug, Clone, PartialEq, Eq)]

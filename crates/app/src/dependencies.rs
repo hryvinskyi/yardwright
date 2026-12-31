@@ -6,9 +6,9 @@ use yw_domain::hot_rule::HotRuleRegistry;
 use yw_domain::ref_scheme::RefSchemeRegistry;
 
 use crate::ports::{
-    BoardCatalog, ChannelRegistry, Clock, EventNotifier, IdGen, ItemSimilarity, LinkInbox, Mailer,
-    Pacer, ProjectErasing, ReviewReader, Store, TokenGenerator, TokenHasher, Tracker,
-    TrackerCredentials, TrackerForge, TrackerIngest, TrackerTokens,
+    BoardCatalog, ChannelRegistry, Clock, EventNotifier, HistoryPacking, IdGen, ItemSimilarity,
+    LinkInbox, Mailer, Offload, Pacer, ProjectErasing, ReviewReader, Store, TokenGenerator,
+    TokenHasher, Tracker, TrackerCredentials, TrackerForge, TrackerIngest, TrackerTokens,
 };
 use crate::public_url::PublicUrl;
 use crate::use_cases::StoredCredentials;
@@ -73,6 +73,12 @@ pub struct Dependencies {
     /// The most bytes the files of one project and the pictures of its runs hold together; `0` when the
     /// server takes neither.
     pub files_limit: u64,
+    /// Where what takes the processor for long is run.
+    pub offload: Arc<dyn Offload>,
+    /// What makes the earlier texts of documents small.
+    pub packing: Arc<dyn HistoryPacking>,
+    /// Whether projects may have a knowledge base here.
+    pub trial_knowledge: bool,
 }
 
 impl Dependencies {

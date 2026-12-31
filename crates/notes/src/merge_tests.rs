@@ -1,5 +1,5 @@
 use crate::sample::{MARKS, read};
-use crate::{merged, replaced};
+use crate::{merged, replaced, with_edition};
 
 /// What becomes of `current` with the way from `base` to `other`, and the three texts of each conflict.
 fn of(base: &str, current: &str, other: &str) -> (String, Vec<[String; 3]>) {
@@ -150,14 +150,32 @@ fn one_piece_that_both_changed_stays_as_it_is_and_is_told_in_three_texts() {
             ("\nThird   paragraph.\n", ""),
             ["Third   paragraph.\n", "Third one.\n", ""],
         ),
+        (("- one", "- 1"), ("- one\n", ""), ["- one\n", "- 1\n", ""]),
+        (("- two\n", ""), ("- two", "- 2"), ["- two\n", "", "- 2\n"]),
+        (("- one\n", ""), ("- one", "- 1"), ["- one\n", "", "- 1\n"]),
+        (
+            ("# Title\n\n", ""),
+            ("# Title", "# Name"),
+            ["# Title\n", "", "# Name\n"],
+        ),
     ] {
         let (current, other) = (with(BASE, mine.0, mine.1), with(BASE, theirs.0, theirs.1));
         let conflict = conflict.map(str::to_owned);
         assert_eq!(
             of(BASE, &current, &other),
-            (current, vec![conflict]),
+            (current.clone(), vec![conflict]),
             "{mine:?}"
         );
+        // Nothing else is changed, so the text with the other edition in it is the other text. What both put in
+        // comes to stand where the current text has it.
+        let place = merged(&MARKS, BASE, &current, &other).conflicts[0];
+        let taken = with_edition(&MARKS, &current, place.current, place.other.of(&other));
+        let expected = if place.base.is_empty() {
+            with(BASE, mine.0, &mine.1.replace("[a]", "[b]"))
+        } else {
+            other
+        };
+        assert_eq!(replaced(&current, &[taken]), expected, "{mine:?}");
     }
 }
 

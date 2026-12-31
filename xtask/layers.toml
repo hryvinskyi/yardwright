@@ -5,7 +5,7 @@
 
 # What the rest is built around. None of these knows how work is stored, sent or shown.
 yw-domain = []
-yw-app = ["yw-domain"]
+yw-app = ["yw-domain", "yw-notes"]
 yw-run = ["yw-domain"]
 
 # Blocks that know nothing of yw.
@@ -83,6 +83,7 @@ yw-server = [
     "yw-code-team",
     "yw-domain",
     "yw-embed-candle",
+    "yw-notes",
     "yw-notify",
     "yw-search",
     "yw-store-sqlite",

@@ -15,6 +15,7 @@ workspace = true
 async-lock = { version = "3.4.2", optional = true }
 async-trait = "0.1.92"
 yw-domain = { path = "../domain" }
+yw-notes = { path = "../notes" }
 thiserror = "2.0.21"
 time = "0.3.55"
 tracing = "0.1.44"

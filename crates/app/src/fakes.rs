@@ -38,9 +38,10 @@ use yw_domain::ref_scheme::RefSchemeRegistry;
 use crate::dependencies::Dependencies;
 use crate::ports::{
     ChannelRegistry, ChannelSender, Clock, EmbedError, Embedder, EventNotifier, FailureReason,
-    IdGen, ItemScope, ItemSimilarity, Letter, LinkInbox, LinkUpdate, Mailer, ModelId, Outgoing,
-    Pacer, SendFailure, SimilarItem, SimilarTo, SimilarityError, TextRole, TokenGenerator,
-    TokenHasher, TokenVerifier, TrackerOff, TrackerTokens, Vector, Verified, VerifyError,
+    IdGen, ItemScope, ItemSimilarity, Letter, LinkInbox, LinkUpdate, Mailer, ModelId, Offload,
+    Outgoing, Pacer, SendFailure, SimilarItem, SimilarTo, SimilarityError, TextRole,
+    TokenGenerator, TokenHasher, TokenVerifier, TrackerOff, TrackerTokens, Vector, Verified,
+    VerifyError,
 };
 use crate::token::{SecretToken, TokenHash};
 use crate::tracker_token::TrackerToken;
@@ -120,6 +121,17 @@ impl Pacer for FakePacer {
             .unwrap_or_else(PoisonError::into_inner)
             .push(wait);
         self.clock.advance(wait);
+    }
+}
+
+/// Runs everything where it is asked for.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct InPlace;
+
+#[async_trait]
+impl Offload for InPlace {
+    async fn run(&self, work: Box<dyn FnOnce() + Send>) {
+        work();
     }
 }
 
@@ -626,6 +638,9 @@ impl Fakes {
             review_reader: Some(self.forge.clone()),
             pacer: self.pacer.clone(),
             files_limit: AttachedFile::MOST_IN_PROJECT,
+            offload: Arc::new(InPlace),
+            packing: self.store.clone(),
+            trial_knowledge: true,
         }
     }
 }

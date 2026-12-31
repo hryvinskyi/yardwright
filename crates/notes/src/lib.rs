@@ -23,6 +23,7 @@
 )]
 
 mod change;
+mod edit;
 mod fault;
 mod front;
 mod lines;
@@ -37,6 +38,7 @@ mod region;
 mod walk;
 
 pub use change::{Replacement, changes_to, replaced};
+pub use edit::{Edit, EditRefused, ParagraphAt, edited, with_edition};
 pub use fault::{Fault, FaultKind};
 pub use front::{Entry, Front, Value};
 pub use link::{Link, LinkKind, Retargeted};

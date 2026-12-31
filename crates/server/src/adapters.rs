@@ -2,6 +2,7 @@
 //! the operating system's random source, SHA-256 hashes, the broadcast that wakes the followers
 //! of a project's event log, and the timer that spaces writes to the tracker.
 
+use std::panic::resume_unwind;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -9,10 +10,11 @@ use rand::Rng;
 use sha2::{Digest, Sha256};
 use time::OffsetDateTime;
 use tokio::sync::broadcast;
+use tokio::task::spawn_blocking;
 
 use async_trait::async_trait;
 
-use yw_app::ports::{Clock, EventNotifier, IdGen, Pacer, TokenGenerator, TokenHasher};
+use yw_app::ports::{Clock, EventNotifier, IdGen, Offload, Pacer, TokenGenerator, TokenHasher};
 use yw_app::token::{SecretToken, TokenHash};
 use yw_domain::ids::{EventId, ProjectId};
 use yw_domain::notify::ConfirmCode;
@@ -38,6 +40,21 @@ impl Pacer for TimerPacer {
     async fn wait(&self, wait: time::Duration) {
         if let Ok(wait) = std::time::Duration::try_from(wait) {
             tokio::time::sleep(wait).await;
+        }
+    }
+}
+
+/// Runs work on the runtime's threads for work that takes long.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct BlockingThreads;
+
+#[async_trait]
+impl Offload for BlockingThreads {
+    async fn run(&self, work: Box<dyn FnOnce() + Send>) {
+        if let Err(error) = spawn_blocking(work).await
+            && error.is_panic()
+        {
+            resume_unwind(error.into_panic());
         }
     }
 }

@@ -27,7 +27,9 @@ use yw_domain::project::ProjectSlug;
 use yw_domain::ref_scheme::RefSchemeRegistry;
 use yw_domain::settings::SettingsDocument;
 use yw_search::StoredSimilarity;
-use yw_server::adapters::{BroadcastNotifier, OsTokens, Sha256Hasher, TimeIds, TimerPacer};
+use yw_server::adapters::{
+    BlockingThreads, BroadcastNotifier, OsTokens, Sha256Hasher, TimeIds, TimerPacer,
+};
 use yw_server::notify::notify_parts;
 use yw_server::retention::run_retention;
 use yw_server::stream::Shutdown;
@@ -76,6 +78,9 @@ impl Served {
             review_reader: None,
             pacer: Arc::new(TimerPacer),
             files_limit: 0,
+            offload: Arc::new(BlockingThreads),
+            packing: store.clone(),
+            trial_knowledge: false,
         };
         let created = InitProject::new(&deps)
             .execute(InitProjectInput {

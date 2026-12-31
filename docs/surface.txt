@@ -1628,6 +1628,11 @@ documents::DocumentChanged.run (may be absent)
 documents::DocumentChanged.settled[] (may be absent)
 documents::DocumentChanged.version
 documents::DocumentChanged.was (may be absent)
+documents::ParagraphView.fingerprint
+documents::ParagraphView.headings[]
+documents::ParagraphView.kind
+documents::ParagraphView.nth
+documents::ParagraphView.text
 edit_check::CheckAnswer.verdicts[]: verdicts::PathVerdictView
 envelope::Answer.actual: snapshot::Version
 envelope::Answer.also[]: snapshot::Version (may be absent)
@@ -3453,10 +3458,19 @@ comment_key_taken
 confirm_exhausted
 confirm_expired
 confirm_wrong
+conflict_settled
 cursor_expired
 delivered
 dependency_cycle
+document_busy
+document_exists
+document_removed
+document_too_large
+documents_full
 duplicate_ref
+edit_empty
+edit_spills
+edit_twice
 embedding_failed
 end_unsupported
 evidence_not_accepted
@@ -3468,6 +3482,8 @@ forbidden
 form_expired
 grantee_has_no_claim
 handle_taken
+heading_ambiguous
+heading_unknown
 held
 hold_already_met
 hold_not_found
@@ -3512,7 +3528,9 @@ invitations_limited
 item_closed
 item_edited_meanwhile
 item_not_open
+key_taken
 kind_fixed
+knowledge_off
 label_name_taken
 labels_full
 last_admin
@@ -3528,6 +3546,7 @@ no_recipients
 no_snapshot
 no_such_place
 nobody_listens
+not_a_note
 not_a_picture
 not_a_publisher
 not_a_recipient
@@ -3540,6 +3559,7 @@ not_holder
 not_publishable
 not_stale
 not_stalled
+not_text
 not_to_withdraw
 not_waiting
 note_edited_meanwhile
@@ -3553,10 +3573,14 @@ own_parent
 own_proposal
 pack_taken
 pack_too_large
+paragraph_ambiguous
+paragraph_unknown
 parent_cycle
+path_being_rewritten
 picture_gone
 picture_mismatch
 picture_not_named
+place_changed
 pr_not_recorded
 pr_recorded
 project_being_erased
@@ -3633,6 +3657,8 @@ starts_unsupported
 store_busy
 taken_over
 target_moved
+text_erased
+text_lost
 text_name_taken
 texts_full
 texts_off
@@ -3671,6 +3697,7 @@ unknown_slot
 unknown_work_type
 unlisted_repository
 unsupported_media_type
+version_elsewhere
 view_expired
 wide_and_held
 wide_overlap

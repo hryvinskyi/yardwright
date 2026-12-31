@@ -65,6 +65,7 @@ mod use_cases {
             let fakes = Fakes::new(OffsetDateTime::UNIX_EPOCH);
             let deps = Dependencies {
                 store: store.clone(),
+                packing: store.clone(),
                 ..fakes.dependencies()
             };
             Self {
@@ -2456,5 +2457,78 @@ mod use_cases {
         let members = tx.members(admins[0].project).await.unwrap();
         let left = members.iter().filter(|member| member.role == Role::Admin);
         assert!(left.count() >= 1, "{members:?}");
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn what_many_write_into_one_document_at_once_all_stays_with_every_earlier_text() {
+        use std::collections::BTreeSet;
+
+        use yw_app::records::DocumentAt;
+        use yw_app::use_cases::WriteDocumentInput;
+        use yw_domain::document::DocumentPath;
+        use yw_domain::ids::VersionId;
+        use yw_domain::item::SendingKey;
+
+        const WRITERS: usize = 5;
+        let write = |from: Option<VersionId>, key: &str| WriteDocumentInput {
+            document: DocumentAt::Path(DocumentPath::parse("Notes/Plan.md").unwrap()),
+            from,
+            key: SendingKey::parse(key).unwrap(),
+            accepts_loss: false,
+            run: None,
+        };
+        let said = |changed: &[usize]| {
+            let paragraphs = (0..WRITERS).map(|n| {
+                let by = if changed.contains(&n) {
+                    "changed"
+                } else {
+                    "first"
+                };
+                format!("Paragraph {n}, {by}.\n")
+            });
+            paragraphs.collect::<Vec<_>>().join("\n")
+        };
+
+        let world = Arc::new(World::new().await);
+        let alice = project(&world.app, "widgets", "alice").await;
+        let on: SettingsDocument =
+            serde_json::from_str(r#"{"knowledge":{"enabled":true}}"#).unwrap();
+        world.app.apply_settings.execute(&alice, on).await.unwrap();
+        let new = write(None, "first");
+        let first = world
+            .app
+            .write_document
+            .execute(&alice, new, said(&[]).into_bytes());
+        let first = first.await.unwrap();
+
+        let mut tasks = Vec::new();
+        for n in 0..WRITERS {
+            let (world, alice) = (world.clone(), alice.clone());
+            let input = write(Some(first.version), &format!("writer-{n}"));
+            let text = said(&[n]).into_bytes();
+            tasks.push(tokio::spawn(async move {
+                world.app.write_document.execute(&alice, input, text).await
+            }));
+        }
+        for task in tasks {
+            assert_eq!(task.await.unwrap().unwrap().conflicts, []);
+        }
+
+        let mut tx = world.store.begin().await.unwrap();
+        let versions = tx.versions_of(alice.project, first.document.id, None, 100);
+        let versions = versions.await.unwrap();
+        let mut changed = Vec::new();
+        for version in &versions {
+            let text = tx.version_text(alice.project, version.id).await.unwrap();
+            let text = text.unwrap();
+            let who = (0..WRITERS).filter(|n| text.contains(&format!("{n}, changed")));
+            let who = who.collect::<Vec<_>>();
+            assert_eq!(text, said(&who));
+            changed.push(who.into_iter().collect::<BTreeSet<_>>());
+        }
+        assert_eq!(changed.len(), WRITERS + 1);
+        for (later, earlier) in changed.iter().zip(changed.iter().skip(1)) {
+            assert!(later.len() == earlier.len() + 1 && later.is_superset(earlier));
+        }
     }
 }

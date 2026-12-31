@@ -17,7 +17,9 @@ use yw_domain::member::DisplayName;
 use yw_domain::project::ProjectSlug;
 use yw_domain::ref_scheme::RefSchemeRegistry;
 use yw_search::{Indexer, SearchItems, StoredSimilarity};
-use yw_server::adapters::{BroadcastNotifier, OsTokens, Sha256Hasher, TimeIds, TimerPacer};
+use yw_server::adapters::{
+    BlockingThreads, BroadcastNotifier, OsTokens, Sha256Hasher, TimeIds, TimerPacer,
+};
 use yw_server::indexing::run_indexer;
 use yw_server::notify::notify_parts;
 use yw_server::stream::Shutdown;
@@ -55,6 +57,9 @@ async fn a_write_wakes_the_indexer_long_before_its_schedule_and_it_stops_when_to
         review_reader: None,
         pacer: Arc::new(TimerPacer),
         files_limit: 0,
+        offload: Arc::new(BlockingThreads),
+        packing: store.clone(),
+        trial_knowledge: false,
     };
     let app = UseCases::new(&deps);
     let created = app

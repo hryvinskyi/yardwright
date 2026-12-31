@@ -4,6 +4,7 @@ mod candidates;
 mod code;
 #[cfg(test)]
 mod code_tests;
+mod documents;
 mod items;
 mod tracker;
 
@@ -50,6 +51,7 @@ use crate::views::tracker::IssueView;
 
 use candidates::{candidate_details, candidate_status};
 pub(super) use code::told;
+use documents::{document_details, document_status};
 use items::{file_status, item_status};
 use tracker::{tracker_details, tracker_status, tracker_token_status};
 
@@ -226,6 +228,7 @@ pub(super) fn status_of(error: &AppError) -> StatusCode {
         AppError::CursorExpired { .. } => StatusCode::GONE,
         AppError::Item(refused) => item_status(refused),
         AppError::Candidate(refused) => candidate_status(refused),
+        AppError::Document(refused) => document_status(refused),
         AppError::Membership(refused) => membership_status(refused),
         AppError::SignIn(refused) => match refused {
             SignInRefused::TicketGone => StatusCode::NOT_FOUND,
@@ -312,6 +315,7 @@ pub(super) fn details_of(error: &AppError) -> Map<String, Value> {
         }
         AppError::Tracker(refused) => tracker_details(refused, &mut details),
         AppError::Candidate(refused) => candidate_details(refused, &mut details),
+        AppError::Document(refused) => document_details(refused, &mut details),
         AppError::ProjectMoved { to: Some(to) } => details.put("moved_to", to.as_str()),
         AppError::ProjectEnds { at, by } => {
             details.time("at", *at);

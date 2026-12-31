@@ -31,6 +31,7 @@ yw-code-model = { path = "../code-model" }
 yw-code-store = { path = "../code-store" }
 yw-code-team = { path = "../code-team" }
 yw-domain = { path = "../domain" }
+yw-notes = { path = "../notes" }
 yw-notify = { path = "../notify" }
 yw-store-sqlite = { path = "../store-sqlite" }
 futures-util = { version = "0.3.34", default-features = false, features = ["std"] }

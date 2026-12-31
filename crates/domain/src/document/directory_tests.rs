@@ -360,3 +360,30 @@ fn a_path_that_links_still_mean_is_not_given_to_another_document() {
     let named = directory.namesakes(&path("A/New.md"), DocumentId(1));
     assert_eq!(named, BTreeSet::new());
 }
+
+#[test]
+fn a_path_names_the_document_that_lies_there_or_was_the_only_one_to_leave_it() {
+    use Standing::{Before, Here, Last, Leaving};
+    let directory = directory(&[
+        (1, "A/Plan.md", Here),
+        (2, "B/Plan.md", Here),
+        (2, "A/Plan.md", Before),
+        (2, "Old.md", Before),
+        (3, "New.md", Here),
+        (3, "Draft.md", Leaving),
+        (3, "Both.md", Before),
+        (1, "Both.md", Leaving),
+        (4, "Gone.md", Last),
+    ]);
+    for (named, document) in [
+        ("a/plan.md", Some(1)),
+        ("Old.md", Some(2)),
+        ("Draft.md", Some(3)),
+        ("Both.md", None),
+        ("Gone.md", None),
+        ("Plan.md", None),
+    ] {
+        let found = directory.document_at(&path(named));
+        assert_eq!(found, document.map(DocumentId), "{named}");
+    }
+}

@@ -1,6 +1,7 @@
 //! Why a use case refused or failed, each cause with a stable code. The refusals of one subject
 //! stand in a file of their own.
 
+mod document;
 mod label;
 mod membership;
 mod missing;
@@ -48,6 +49,7 @@ use crate::use_cases::SimilarCandidate;
 use crate::utc_text::{utc_clock, utc_time};
 use sentences::{ending_sentence, moved_sentence, similar_sentence};
 
+pub use document::{DocumentRefused, ShownParagraph, ShownParagraphs};
 pub use label::LabelRefused;
 pub use membership::MembershipRefused;
 pub use missing::{Duplicate, Missing};
@@ -138,6 +140,9 @@ pub enum AppError {
     /// to travel in every result.
     #[error(transparent)]
     Candidate(Box<CandidateRefused>),
+    /// A document is not changed. Boxed for the same reason.
+    #[error(transparent)]
+    Document(Box<DocumentRefused>),
     /// A label is not saved, or an item does not get the labels it was to have.
     #[error(transparent)]
     Label(#[from] LabelRefused),
@@ -396,6 +401,7 @@ impl AppError {
             Self::WordPicture(refused) => refused.code(),
             Self::SavedText(refused) => refused.code(),
             Self::Candidate(refused) => refused.code(),
+            Self::Document(refused) => refused.code(),
             Self::Label(refused) => refused.code(),
             Self::Claim(refused) => match refused.reason {
                 ClaimRefused::RunConflict => "run_claim_conflict",
@@ -542,6 +548,12 @@ impl AppError {
 impl From<CandidateRefused> for AppError {
     fn from(refused: CandidateRefused) -> Self {
         Self::Candidate(Box::new(refused))
+    }
+}
+
+impl From<DocumentRefused> for AppError {
+    fn from(refused: DocumentRefused) -> Self {
+        Self::Document(Box::new(refused))
     }
 }
 

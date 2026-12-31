@@ -5858,6 +5858,7 @@ dependencies = [
  "tracing-subscriber",
  "yw-app",
  "yw-domain",
+ "yw-notes",
  "zeroize",
 ]
 
@@ -6349,6 +6350,7 @@ dependencies = [
  "yw-domain",
  "yw-embed-candle",
  "yw-fake-endpoints",
+ "yw-notes",
  "yw-notify",
  "yw-search",
  "yw-store-sqlite",

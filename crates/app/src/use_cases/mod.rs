@@ -24,6 +24,7 @@ mod create_item;
 mod create_member;
 mod delete_thread;
 mod deliver;
+mod documents;
 mod drop_item;
 mod edit_check;
 mod edit_item;
@@ -197,6 +198,10 @@ pub use create_item::{
 pub use create_member::{CreateMember, CreateMemberInput, CreatedMember};
 pub use delete_thread::{DeleteThread, DeletedThread};
 pub use deliver::{ClaimDelivery, DeliveryAsk};
+pub use documents::{
+    ChangeOutcome, DocumentChange, DocumentPlace, EditDocument, EditDocumentInput, Naming,
+    SettleConflictInput, SettleDocumentConflict, WriteDocument, WriteDocumentInput,
+};
 pub use drop_item::{DropItem, DropItemInput, DroppedItem};
 pub use edit_check::{EditCheck, EditCheckInput, EditVerdicts};
 pub use edit_item::{EditItem, EditItemInput, EditedItem};
@@ -567,6 +572,12 @@ pub struct UseCases {
     pub invitations: Invitations,
     /// See [`Proposals`].
     pub proposals: Proposals,
+    /// See [`WriteDocument`].
+    pub write_document: WriteDocument,
+    /// See [`EditDocument`].
+    pub edit_document: EditDocument,
+    /// See [`SettleDocumentConflict`].
+    pub settle_document_conflict: SettleDocumentConflict,
     /// See [`JoinProject`].
     pub join_project: JoinProject,
     /// See [`MemberHoldings`].
@@ -789,6 +800,9 @@ impl UseCases {
             change_role: ChangeRole::new(deps),
             invitations: Invitations::new(deps),
             proposals: Proposals::new(deps),
+            write_document: WriteDocument::new(deps),
+            edit_document: EditDocument::new(deps),
+            settle_document_conflict: SettleDocumentConflict::new(deps),
             join_project: JoinProject::new(deps),
             member_holdings: MemberHoldings::new(deps),
             change_project: ChangeProject::new(deps),

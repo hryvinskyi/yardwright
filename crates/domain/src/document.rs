@@ -6,6 +6,7 @@ mod kept;
 mod path;
 mod role;
 mod version;
+mod writing;
 
 pub use conflict::{ConflictEnd, ConflictState, DocumentConflict, Editions};
 pub use directory::{Directory, Leads, LinkForm, PathTaken, Place, Retold, Standing, Target};
@@ -15,3 +16,4 @@ pub use role::{DocumentRole, RoleRule, RoleRuleError, RoleSign};
 pub use version::{
     ContentDigest, ContentDigestError, DocumentAuthor, DocumentVersion, VersionCause,
 };
+pub use writing::{loses_much, straightened};

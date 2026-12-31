@@ -276,7 +276,7 @@ mod tests {
     ];
 
     /// The kinds that change nothing a screen or the rail shows.
-    const UNSHOWN: [&str; 4] = [
+    const UNSHOWN: [&str; 5] = [
         // A pending area's escalation time, which no screen shows.
         "yield_unescalated",
         // A machine's day counts, kept for admins and that member, shown on no screen.
@@ -285,6 +285,8 @@ mod tests {
         "feedback_given",
         // Whether a pull request merges cleanly, shown on no screen.
         "pr_state_reported",
+        // A change of a document, which no screen shows.
+        "document_changed",
     ];
 
     /// The kinds that change the project's own page alone.

@@ -4,8 +4,8 @@ use thiserror::Error;
 
 use yw_domain::handle::Handle;
 use yw_domain::ids::{
-    ActionId, FileId, GrantId, InvitationId, ItemId, MessageId, NoteId, ProposalId, RunAskId,
-    RunOrderId, SessionId, SetupAskId, ThreadId,
+    ActionId, ConflictId, FileId, GrantId, InvitationId, ItemId, MessageId, NoteId, ProposalId,
+    RunAskId, RunOrderId, SessionId, SetupAskId, ThreadId, VersionId,
 };
 use yw_domain::item::SendingKey;
 use yw_domain::label::LabelName;
@@ -16,6 +16,7 @@ use yw_domain::run::RunKey;
 use yw_domain::run::view::PictureDigest;
 use yw_domain::saved_text::TextName;
 
+use crate::records::DocumentAt;
 use crate::token::TokenPrefix;
 
 /// What a request named that does not exist in the caller's project. A record of another project is
@@ -98,6 +99,15 @@ pub enum Missing {
     /// No branch of that name.
     #[error("'{0}' is not a branch")]
     Branch(String),
+    /// No document of that path or id.
+    #[error("there is no document '{0}'")]
+    Document(DocumentAt),
+    /// No version of that id, of any document.
+    #[error("there is no version {0} of a document")]
+    DocumentVersion(VersionId),
+    /// No conflict of that id, in any document.
+    #[error("there is no conflict {0} in a document")]
+    DocumentConflict(ConflictId),
     /// No write to the tracker of that id in the project.
     #[error("there is no tracker action {0}")]
     Action(ActionId),

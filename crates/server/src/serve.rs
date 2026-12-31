@@ -43,7 +43,7 @@ use yw_store_sqlite::SqliteStore;
 use yw_tracker_github::{GitHubError, GitHubSettings, GitHubTracker};
 
 use crate::adapters::{
-    BroadcastNotifier, OsTokens, Sha256Hasher, SystemClock, TimeIds, TimerPacer,
+    BlockingThreads, BroadcastNotifier, OsTokens, Sha256Hasher, SystemClock, TimeIds, TimerPacer,
 };
 use crate::client_ip::ClientIpPolicy;
 use crate::code_graphs::{
@@ -115,6 +115,7 @@ pub fn use_cases(store: Arc<SqliteStore>, notifier: Arc<BroadcastNotifier>) -> U
             github: None,
             files_limit: AttachedFile::MOST_IN_PROJECT,
             mail_sign_in: true,
+            trial_knowledge: false,
         },
     )
 }
@@ -136,6 +137,8 @@ pub struct Outside {
     pub files_limit: u64,
     /// Whether members may sign in by a link sent to their address.
     pub mail_sign_in: bool,
+    /// Whether projects may turn on a knowledge base.
+    pub trial_knowledge: bool,
 }
 
 /// The use cases over a store, with the production adapters of every other port, configured as
@@ -162,10 +165,12 @@ fn dependencies(
         github,
         files_limit,
         mail_sign_in,
+        trial_knowledge,
     } = outside;
     Dependencies {
         similarity: Arc::new(StoredSimilarity::new(store.clone(), meaning)),
         erasing: store.clone(),
+        packing: store.clone(),
         store,
         clock: Arc::new(SystemClock),
         ids: Arc::new(TimeIds::default()),
@@ -195,6 +200,8 @@ fn dependencies(
         review_reader: github.map(|github| -> Arc<dyn yw_app::ports::ReviewReader> { github }),
         pacer: Arc::new(TimerPacer),
         files_limit,
+        offload: Arc::new(BlockingThreads),
+        trial_knowledge,
     }
 }
 
@@ -265,6 +272,7 @@ pub async fn serve(
             github: Some(github),
             files_limit: config.files_limit,
             mail_sign_in: config.mail_sign_in,
+            trial_knowledge: config.trial_knowledge,
         },
     );
     let app = Arc::new(UseCases::new(&deps));

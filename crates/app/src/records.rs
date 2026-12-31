@@ -17,8 +17,8 @@ use yw_domain::ids::EventId;
 
 pub use crate::source_key::{SourceKey, SourceKeyError};
 pub use documents::{
-    ConflictFilter, DocumentFilter, DocumentSending, DocumentsWithPaths, ListedDocument,
-    VersionContent,
+    ConflictFilter, DocumentAt, DocumentFilter, DocumentSending, DocumentsWithPaths,
+    ListedDocument, VersionContent,
 };
 pub use grants::{AskedGrantRecord, GrantRecord, WideAskRecord};
 pub use items::{

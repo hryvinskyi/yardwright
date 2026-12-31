@@ -27,6 +27,7 @@ use crate::error::ApiError;
 
 mod claims;
 mod conversations;
+pub mod documents;
 mod events;
 pub mod files;
 mod grants;

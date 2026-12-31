@@ -50,7 +50,7 @@ pub use actor::Actor;
 pub use authority::{AdminAuthority, Operator};
 pub use dependencies::Dependencies;
 pub use error::{
-    AppError, CandidateRefused, LabelRefused, MembershipRefused, ProjectRefused, ProposalRefusal,
-    RunOrderRefused, RunPictureRefused, RunWordsRefused, SavedTextRefused, TrackerRefused,
-    TrackerTokenRefused, WordPictureRefused,
+    AppError, CandidateRefused, DocumentRefused, LabelRefused, MembershipRefused, ProjectRefused,
+    ProposalRefusal, RunOrderRefused, RunPictureRefused, RunWordsRefused, SavedTextRefused,
+    TrackerRefused, TrackerTokenRefused, WordPictureRefused,
 };

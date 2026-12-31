@@ -712,6 +712,8 @@ impl Wiring<'_> {
             tokens: self.tokens,
             tracker_tokens: self.tracker.clone(),
             files_limit: self.files_limit,
+            packing: self.store.clone(),
+            trial_knowledge: options.trial_knowledge,
             ..self.fakes.dependencies()
         };
         let deps = if let Some(github) = self.github {

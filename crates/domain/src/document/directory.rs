@@ -143,6 +143,24 @@ impl Directory {
         Some(&held.place.path)
     }
 
+    /// The document that `path` names: the one that lies there, else the only one that left it.
+    pub fn document_at(&self, path: &DocumentPath) -> Option<DocumentId> {
+        let key = compared(path.as_str());
+        let there = self.places.iter().filter(|held| held.key == key);
+        let mut left = BTreeSet::new();
+        for Held { place, .. } in there {
+            match place.standing {
+                Standing::Here => return Some(place.document),
+                Standing::Leaving | Standing::Before => {
+                    left.insert(place.document);
+                }
+                Standing::Last => {}
+            }
+        }
+        let only = left.pop_first();
+        only.filter(|_| left.is_empty())
+    }
+
     /// What `target` leads to in the document at `from`. A path where a document lay once counts only where
     /// nothing else has it.
     pub fn leads(&self, target: Target<'_>, from: &DocumentPath) -> Leads {
