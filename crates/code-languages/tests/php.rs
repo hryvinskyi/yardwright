@@ -771,7 +771,7 @@ fn a_check_narrows_the_variable_where_it_holds() {
 #[test]
 fn a_value_that_comes_from_further_down_is_not_told_as_the_one_above() {
     let either = "(ns:#A | ?UnknownReceiver)";
-    for (body, mark, expected) in [
+    let rows = [
         (
             "$x = new A; while ($u) { $x->f(); $x = new B; }",
             "$x@2",
@@ -846,6 +846,25 @@ fn a_value_that_comes_from_further_down_is_not_told_as_the_one_above() {
         // A target that is read may have been given its value by the one before it.
         ("$x = new A; [$x, $x->n] = [new B, 1];", "$x@3", either),
         ("$x = new A; foreach ($u as [$x, $x->n]) {}", "$x@3", either),
+        // The index of an item and a key are read by the target too.
+        (
+            "$x = new A; [$x, $u[$x->f()]] = [new B, 1];",
+            "$x@3",
+            either,
+        ),
+        (
+            "$x = new A; ['k' => $x, $x->f() => $b] = $u;",
+            "$x@3",
+            either,
+        ),
+        (
+            "$x = new A; foreach ($u as $x => $u[$x->f()]) {}",
+            "$x@3",
+            either,
+        ),
+        // One that reads none of the variables which its statement gives values takes nothing away.
+        ("$x = new A; $b->n = $x = $x->f();", "$x@3", "ns:#A"),
+        ("foreach ([$x = new B] as $b->n) { $x; }", "$x@2", "ns:#B"),
         // After it, what either way made of it.
         (
             "$x = new A; while ($u) { $x = new B; } $x;",
@@ -857,9 +876,14 @@ fn a_value_that_comes_from_further_down_is_not_told_as_the_one_above() {
             "$x@3",
             "ns:#B",
         ),
-    ] {
-        assert_eq!(within(body, mark), expected, "{body}");
-    }
+    ];
+    let told = rows.map(|(body, mark, expected)| (body, within(body, mark), expected));
+    let wrong: Vec<String> = told
+        .iter()
+        .filter(|(_, told, expected)| told != expected)
+        .map(|(body, told, expected)| format!("{body}\n  told: {told}\n  expected: {expected}"))
+        .collect();
+    assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
 }
 
 #[test]

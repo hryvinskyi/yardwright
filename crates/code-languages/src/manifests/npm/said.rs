@@ -3,6 +3,8 @@
 //! Of all entries that speak of a name only the one that says the most of it counts, also when it
 //! leads nowhere or is not understood.
 
+use std::collections::BTreeSet;
+
 use yw_code_model::names::Directory;
 use yw_code_model::packages::ReachedNames;
 
@@ -118,13 +120,19 @@ pub(super) fn led(
     found
 }
 
-/// Takes from the entries whose names have an ending where they lead, when another entry leads the same
-/// names without it to something else. So it is with every entry for just these names.
+/// Takes from the entries for the same names where they lead, when the names lead to something else as
+/// soon as they are written with another ending or with none.
 fn close_unsure(modules: &Modules<'_>, said: &mut [Said]) {
+    let endings: BTreeSet<&str> = said.iter().map(|one| one.ending.as_str()).collect();
     let unsure = said.iter().filter(|one| {
         // The name of the package itself has no ending, whatever the entry says of its first file.
         let is_of_package = one.prefix.is_empty() && one.is_of_one();
-        !one.ending.is_empty() && !is_of_package && leads_elsewhere(modules, one, said)
+        // A pattern without an ending takes a name however it is written.
+        let takes_every_ending = one.ending.is_empty() && !one.is_of_one();
+        let mut others = endings.iter().filter(|ending| **ending != one.ending);
+        !is_of_package
+            && !takes_every_ending
+            && others.any(|ending| leads_elsewhere(modules, one, ending, said))
     });
     let unsure: Vec<_> = unsure
         .map(|one| (one.prefix.clone(), one.is_of_one()))
@@ -139,18 +147,19 @@ fn close_unsure(modules: &Modules<'_>, said: &mut [Said]) {
     }
 }
 
-/// Whether the names of an entry lead to something else when they are written with another ending or
-/// with none.
-fn leads_elsewhere(modules: &Modules<'_>, own: &Said, said: &[Said]) -> bool {
-    let others = || said.iter().filter(|other| other.ending != own.ending);
-    let is_beside =
-        |other: &&Said| other.prefix == own.prefix && other.is_of_one() == own.is_of_one();
-    let beside = others().filter(is_beside);
-    let mut there: Vec<_> = beside.flat_map(|other| other.leads.clone()).collect();
-    if !others().any(|other| is_beside(&other)) {
-        there = led_around(modules, others(), &own.prefix, own.is_of_one());
+/// Whether the names of an entry lead to something else when they are written with this ending. An
+/// entry for just these names says so also when it leads nowhere, one around them only where something
+/// stands.
+fn leads_elsewhere(modules: &Modules<'_>, own: &Said, ending: &str, said: &[Said]) -> bool {
+    let written = || said.iter().filter(|one| one.ending == ending);
+    let is_beside = |one: &&Said| one.prefix == own.prefix && one.is_of_one() == own.is_of_one();
+    if written().any(|one| is_beside(&one)) {
+        return written()
+            .filter(is_beside)
+            .any(|one| one.leads != own.leads);
     }
-    !there.is_empty() && there != own.leads
+    let around = led_around(modules, written(), &own.prefix, own.is_of_one());
+    !around.is_empty() && around != own.leads
 }
 
 /// Where the nearest of these entries around a name lead it, as far as something stands there: a module

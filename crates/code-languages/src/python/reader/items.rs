@@ -16,6 +16,7 @@ use super::super::written::{is_builtin, is_dunder, keeps, only, parts, standard}
 use super::annotations::Depth;
 use super::classes::{Attribute, MOST_WRITES};
 use super::flow::Closer;
+use super::members::CheckedTypes;
 use super::{Declared, Reader};
 use crate::parts::scopes::Reach;
 
@@ -32,9 +33,8 @@ pub(super) struct Frame<'t> {
     /// Whether it is the method that makes its object.
     pub(super) is_constructor: bool,
     annotated: Option<Term>,
-    /// The attributes of its object of which a check was reached, each with the types that it may be
-    /// of beside what its class gives it.
-    pub(super) checked: HashMap<&'t str, Vec<Term>>,
+    /// The attributes of its object of which a check was reached.
+    pub(super) checked: HashMap<&'t str, CheckedTypes>,
     /// The types that annotations state of its variables.
     pub(super) annotations: HashMap<&'t str, Term>,
 }

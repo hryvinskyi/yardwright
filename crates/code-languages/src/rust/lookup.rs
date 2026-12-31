@@ -253,8 +253,17 @@ impl<'t, 'o> Lookup<'t, 'o> {
 
     /// Whether a path in a derive can only mean a macro of the library that does no more than fulfil the
     /// contract of its name. Whatever else has the name may be a macro too.
-    pub(super) fn only_fulfils(&self, path: &'t str, scope: usize) -> bool {
-        let names: Vec<&'t str> = path.split("::").map(str::trim).collect();
+    pub(super) fn only_fulfils(&self, path: &[&'t str], scope: usize) -> bool {
+        let parts = path.split(|token| *token == "::");
+        // A part of more than one token is no name.
+        let names: Option<Vec<&'t str>> = parts
+            .map(|part| match part {
+                [] => Some(""),
+                [name] => Some(*name),
+                [_, _, ..] => None,
+            })
+            .collect();
+        let names = names.unwrap_or_default();
         let Some(name) = names.last().copied().filter(|name| is_derived(name)) else {
             return false;
         };

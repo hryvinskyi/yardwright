@@ -117,11 +117,17 @@ impl<'t> Reader<'t, '_> {
         for id in own {
             let binding = self.outline.binding(*id);
             let given = binding.filter(|own| own.node.kind() == "import_alias");
-            let Some(target) = given.and_then(|own| named_children(own.node).last().copied())
+            let Some((own, target)) =
+                given.and_then(|own| Some((own, named_children(own.node).last().copied()?)))
             else {
                 continue;
             };
             let path = self.path_of_renamed(self.source.text(target));
+            if !path.candidates.is_empty() {
+                // A search for the uses of the target finds the file by this name.
+                let at = self.source.span(target);
+                self.import(Some(own.name), path.clone(), (false, false), at);
+            }
             self.renamed.insert(*id, path);
         }
         // A type or a value may be told by names that are declared behind it.

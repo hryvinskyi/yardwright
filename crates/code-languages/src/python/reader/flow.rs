@@ -7,7 +7,7 @@ use tree_sitter::Node;
 
 use super::super::outline::{Kind, parameter_name};
 use super::super::terms;
-use super::super::written::{is_part_written, only, parts};
+use super::super::written::{only, parts};
 use super::changes::drop_changed;
 use super::values::Value;
 use super::{DEEPEST_WALKS, Reader};
@@ -129,13 +129,11 @@ impl<'t> Reader<'t, '_> {
             }
             // What a target is a part of is read when the names before it have their values, and in
             // a loop behind the rounds before.
-            ("assignment", Some("left")) if is_part_written(node) => {
-                self.widen(self.statement..around.end_byte());
+            ("assignment", Some("left")) => {
+                self.widen_for_target(node, self.statement..around.end_byte());
             }
-            ("for_statement", Some("left")) | ("as_pattern", Some("alias"))
-                if is_part_written(node) =>
-            {
-                self.widen(around.byte_range());
+            ("for_statement", Some("left")) | ("as_pattern", Some("alias")) => {
+                self.widen_for_target(node, around.byte_range());
             }
             ("for_statement", Some("body")) => self.enter_for(node, above),
             ("class_definition", Some("body")) => {
@@ -295,8 +293,7 @@ impl<'t> Reader<'t, '_> {
                         .push((statement.id(), Closer::Catches { changed }));
                 }
                 if self.waits(statement, true) {
-                    // Of `except*` each clause may run behind the ones before it.
-                    self.next_clause(node.byte_range());
+                    self.next_clause(tried_before_next(node));
                 }
             }
             "else_clause" => {
@@ -477,6 +474,18 @@ impl<'t> Reader<'t, '_> {
                 self.bind_pattern(left, &Value::of(held), 0);
             }
         }
+    }
+}
+
+/// The part of an `except` that may have run when the next one is reached. Of `except*` each clause
+/// may run behind the ones before it; the body of any other runs before no other clause.
+fn tried_before_next(clause: Node<'_>) -> Range<usize> {
+    let mut cursor = clause.walk();
+    let mut children = clause.children(&mut cursor);
+    let last = children.find(|child| matches!(child.kind(), "*" | "block"));
+    match last.filter(|last| last.kind() == "block") {
+        Some(body) => clause.start_byte()..body.start_byte(),
+        None => clause.byte_range(),
     }
 }
 

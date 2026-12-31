@@ -4,7 +4,7 @@ use tree_sitter::Node;
 use yw_code_model::facts::{NameGround, NamePath, ReferenceRole, Target};
 use yw_code_model::gaps::GapReason;
 use yw_code_model::place::Span;
-use yw_code_model::terms::{Call, Callee, MOST_TERM_NODES, Term, TermKind};
+use yw_code_model::terms::{Call, Callee, MOST_TERM_NODES, Origin, Term, TermKind};
 
 use super::super::terms;
 use super::super::written::parts;
@@ -16,8 +16,37 @@ use super::values::operated;
 /// How many classes above one are looked at for a method that is given another value.
 const MOST_BASES: usize = 64;
 
+/// The types that an attribute of the object of a method may be of beside what its class gives it.
+#[derive(Default)]
+pub(super) struct CheckedTypes {
+    /// Those that the method checked it for.
+    checked_for: Vec<Term>,
+    /// Those of what the method gave it since the first check.
+    given: Vec<Term>,
+}
+
+impl CheckedTypes {
+    pub(super) fn check(&mut self, term: Term) {
+        add_type(&mut self.checked_for, terms::assumed(term));
+    }
+
+    fn give(&mut self, term: Term) {
+        let term = terms::assumed(term);
+        if !self.is_checked_for(&term) {
+            add_type(&mut self.given, term);
+        }
+    }
+
+    /// Whether the method checked the attribute for a type.
+    fn is_checked_for(&self, term: &Term) -> bool {
+        let own = terms::without_places(term);
+        let mut types = self.checked_for.iter();
+        types.any(|known| terms::without_places(known) == own)
+    }
+}
+
 /// Adds one to the types that something may be of.
-pub(super) fn add_type(types: &mut Vec<Term>, term: Term) {
+fn add_type(types: &mut Vec<Term>, term: Term) {
     let own = terms::without_places(&term);
     let is_known = |known: &Term| terms::without_places(known) == own;
     // One more than a type can hold says that they are too many.
@@ -84,10 +113,21 @@ impl<'t> Reader<'t, '_> {
         is_annotated: bool,
         at: Span,
     ) {
-        let checked = self.frames.last_mut();
-        if let Some(types) = checked.and_then(|frame| frame.checked.get_mut(name)) {
+        let is_checked = self
+            .frames
+            .last()
+            .is_some_and(|frame| frame.checked.contains_key(name));
+        let value = value.map(|value| {
+            if is_checked {
+                terms::without_variants(value, &|variant| self.is_given_before(variant))
+            } else {
+                value
+            }
+        });
+        let frame = self.frames.last_mut();
+        if let Some(types) = frame.and_then(|frame| frame.checked.get_mut(name)) {
             let term = value.clone().unwrap_or_else(|| terms::unknown(at));
-            add_type(types, terms::assumed(term));
+            types.give(term);
         }
         if let Some(class) = self.classes.last_mut() {
             let types = class.types.entry(name).or_default();
@@ -130,9 +170,28 @@ impl<'t> Reader<'t, '_> {
         self.doubt(&terms::stated(TermKind::This, at), name);
     }
 
+    /// Whether a variant of a type is one that [`Self::or_checked`] added for what the present method
+    /// gave the attribute. A value that is given to it again would hold every one before it, and the
+    /// type would grow with each.
+    fn is_given_before(&self, variant: &Term) -> bool {
+        let TermKind::Only { term, kept } = &variant.kind else {
+            return false;
+        };
+        let TermKind::Member { receiver, name } = &term.kind else {
+            return false;
+        };
+        // A check of a variable keeps a type that the text states.
+        if receiver.kind != TermKind::This || kept.origin == Origin::Declared {
+            return false;
+        }
+        let frame = self.frames.last();
+        let types = frame.and_then(|frame| frame.checked.get(name.as_str()));
+        types.is_some_and(|types| !types.is_checked_for(kept))
+    }
+
     /// The types that the present method checked an attribute of its object for, and what it gave it
     /// since; none for any other expression. The first check that is reached begins them.
-    pub(super) fn checked(&mut self, node: Node<'t>) -> Option<&mut Vec<Term>> {
+    pub(super) fn checked(&mut self, node: Node<'t>) -> Option<&mut CheckedTypes> {
         let object = node.child_by_field_name("object")?;
         let attribute = node.child_by_field_name("attribute")?;
         if !self.is_receiver(object) {
@@ -146,8 +205,9 @@ impl<'t> Reader<'t, '_> {
     /// the types that the method checked it for.
     pub(super) fn or_checked(&self, read: Term, name: &str, at: Span) -> Term {
         let types = self.frames.last().and_then(|frame| frame.checked.get(name));
-        let types = types.map(Vec::as_slice).unwrap_or_default();
-        let narrowed = types.iter().map(|kept| {
+        let types = types.into_iter();
+        let types = types.flat_map(|types| types.checked_for.iter().chain(&types.given));
+        let narrowed = types.map(|kept| {
             let (term, kept) = (Box::new(read.clone()), Box::new(kept.clone()));
             terms::stated(TermKind::Only { term, kept }, at)
         });

@@ -366,7 +366,11 @@ impl<'t> Reader<'t, '_> {
             return Value::unknown(at);
         };
         let span = self.source.span(content);
-        self.member_of(owner.term.clone(), name, span, role)
+        let mut value = self.member_of(owner.term.clone(), name, span, role);
+        if written.first().is_some_and(|own| self.is_receiver(*own)) {
+            value.term = self.or_checked(value.term, name, span);
+        }
+        value
     }
 
     /// `setattr` and `delattr` with a name that the text gives write the member as an assignment

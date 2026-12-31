@@ -1,7 +1,7 @@
 //! Types put together from types, with what Python is known to do.
 
 use yw_code_model::place::Span;
-use yw_code_model::terms::{Term, TermKind};
+use yw_code_model::terms::{Call, Callee, Origin, Term, TermKind};
 
 pub(super) use crate::parts::terms::{
     assumed, builtin, class, function, inferred, is_deferred, is_unknown, member, named, nameless,
@@ -74,6 +74,74 @@ pub(super) fn assumed_throughout(term: Term) -> Term {
         | TermKind::AsContract { .. }) => kind,
     };
     assumed(Term { kind, ..term })
+}
+
+/// The same type, of whose unions no part holds the variants that are named.
+pub(super) fn without_variants(term: Term, is_named: &dyn Fn(&Term) -> bool) -> Term {
+    let own = |term: Term| without_variants(term, is_named);
+    let boxed = |term: Box<Term>| Box::new(own(*term));
+    let all = |terms: Vec<Term>| terms.into_iter().map(own).collect();
+    let kind = match term.kind {
+        TermKind::Union(variants) => {
+            let kept = variants.into_iter().filter(|variant| !is_named(variant));
+            let mut kept: Vec<Term> = kept.map(own).collect();
+            if kept.len() == 1
+                && let Some(only) = kept.pop()
+            {
+                return match term.origin {
+                    Origin::Declared => only,
+                    Origin::Inferred => inferred(only),
+                    Origin::Assumed => assumed(only),
+                };
+            }
+            TermKind::Union(kept)
+        }
+        TermKind::Named { path, arguments } => TermKind::Named {
+            path,
+            arguments: all(arguments),
+        },
+        TermKind::ResultOf(Call { callee, arguments }) => TermKind::ResultOf(Call {
+            callee: match callee {
+                Callee::Path(path) => Callee::Path(path),
+                Callee::Member { receiver, name } => Callee::Member {
+                    receiver: boxed(receiver),
+                    name,
+                },
+            },
+            arguments: all(arguments),
+        }),
+        TermKind::Member { receiver, name } => TermKind::Member {
+            receiver: boxed(receiver),
+            name,
+        },
+        TermKind::Class(of) => TermKind::Class(boxed(of)),
+        TermKind::Function { result } => TermKind::Function {
+            result: boxed(result),
+        },
+        TermKind::Element(of) => TermKind::Element(boxed(of)),
+        TermKind::Place { of, at } => TermKind::Place { of: boxed(of), at },
+        TermKind::Awaited(of) => TermKind::Awaited(boxed(of)),
+        TermKind::Without { term, removed } => TermKind::Without {
+            term: boxed(term),
+            removed: boxed(removed),
+        },
+        TermKind::Only { term, kept } => TermKind::Only {
+            term: boxed(term),
+            kept: boxed(kept),
+        },
+        TermKind::AsContract { of, contract } => TermKind::AsContract {
+            of: boxed(of),
+            contract: boxed(contract),
+        },
+        kind @ (TermKind::Unknown(_)
+        | TermKind::Null
+        | TermKind::Builtin(_)
+        | TermKind::Parameter { .. }
+        | TermKind::This
+        | TermKind::Parent
+        | TermKind::ValueOf(_)) => kind,
+    };
+    Term { kind, ..term }
 }
 
 /// What a call of an `async` function gives.

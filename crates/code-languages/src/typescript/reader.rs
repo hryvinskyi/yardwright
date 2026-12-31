@@ -34,7 +34,7 @@ use super::comments::Comment;
 use super::outline::{BindingId, Outline};
 use super::portions::Marked;
 use super::terms;
-use super::written::{first_child, is_no_expression, named_children};
+use super::written::{first_child, is_no_expression, literal, named_children};
 use crate::parts::digests::Portion;
 use crate::parts::gathering::Gathering;
 use crate::parts::limits::is_name;
@@ -84,6 +84,8 @@ pub(super) struct Reader<'t, 'r> {
     outline: &'r Outline<'t>,
     budget: &'r dyn Budget,
     file: File<'r>,
+    /// Whether a part of the text could not be parsed.
+    is_broken: bool,
     facts: Gathering,
     /// The nodes that each declaration is written in.
     nodes: Vec<Vec<usize>>,
@@ -166,6 +168,7 @@ impl<'t, 'r> Reader<'t, 'r> {
             outline,
             budget,
             file,
+            is_broken: false,
             facts: Gathering::new(),
             nodes: Vec::new(),
             marked: Marked::new(),
@@ -208,6 +211,7 @@ impl<'t, 'r> Reader<'t, 'r> {
     /// None when the budget ended first.
     pub(super) fn read(mut self, root: Node<'t>) -> Option<Read> {
         self.functions.push(Frame::of_file(root));
+        self.is_broken = root.has_error();
         let budget = self.budget;
         match walk(root, &mut self, budget) {
             Walked::Stopped => None,
@@ -250,12 +254,19 @@ impl<'t, 'r> Reader<'t, 'r> {
     /// Keeps the names in a part of the text that states nothing.
     fn keep_words(&mut self, node: Node<'t>) {
         let text = self.source.text(node);
-        for word in text.split(|letter: char| {
-            letter.is_ascii() && !letter.is_ascii_alphanumeric() && !matches!(letter, '_' | '$')
-        }) {
+        for word in text.split(parts_names) {
             if !word.starts_with(|letter: char| letter.is_ascii_digit()) {
                 self.facts.word(word);
             }
+        }
+    }
+
+    /// Keeps a name in quotes where a part of the text could not be parsed. It may name a member of
+    /// what stands in that part, as in `import('./x').A['name']`, which the tree does not tell.
+    fn keep_quoted(&mut self, node: Node<'t>) {
+        let own = literal(node, self.source).filter(|_| self.is_broken);
+        if own.is_some_and(|own| !own.text.contains(parts_names)) {
+            self.keep_words(node);
         }
     }
 
@@ -302,6 +313,7 @@ impl<'t> Visitor<'t> for Reader<'t, '_> {
         if !node.is_named() || self.passed.remove(&node.id()) {
             return Way::Past;
         }
+        self.keep_quoted(node);
         let comment = if goes_before(node.kind()) {
             Comment::default()
         } else {
@@ -318,6 +330,11 @@ impl<'t> Visitor<'t> for Reader<'t, '_> {
         self.close(left.node);
         value.map(Box::new)
     }
+}
+
+/// Whether a letter stands between names and in none of them.
+const fn parts_names(letter: char) -> bool {
+    letter.is_ascii() && !letter.is_ascii_alphanumeric() && !matches!(letter, '_' | '$')
 }
 
 /// Whether what a comment before a node says is said of something inside it.
@@ -450,8 +467,9 @@ impl<'t> Reader<'t, '_> {
                 self.passed.extend(own.map(|own| own.id()));
             }
             "statement_block" if self.outline.space_of(node).is_some() => {
-                self.enter_block(node);
+                // Its names are read as they are meant in it.
                 self.spaces.extend(self.outline.space_of(node));
+                self.enter_block(node);
                 self.later(node, Opened::Space);
             }
             "for_statement" => {

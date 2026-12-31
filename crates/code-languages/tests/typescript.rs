@@ -340,6 +340,13 @@ fn a_name_that_is_given_to_what_a_namespace_holds_leads_to_it() {
             "Own@2",
             "nowhere (Own)",
         ),
+        // The nearest namespace of a name is meant, also when one farther out has that name.
+        (
+            "export namespace Near { export class At {} } namespace App { \
+             namespace Near { export class At {} } import Own = Near.At; let x: Own; }",
+            "Own@2",
+            "file src/file/App/Near#At",
+        ),
     ];
     hold(rows.map(|(text, mark, expected)| {
         let whole = format!("{far} {text}");
@@ -534,7 +541,7 @@ fn imports(file: &str, text: &str) -> Vec<String> {
 
 #[test]
 fn a_file_says_what_others_can_take_from_it_and_where_that_comes_from() {
-    let cases: [(&str, &str, &[&str]); 37] = [
+    let cases: [(&str, &str, &[&str]); 39] = [
         (TS, "import { a as b } from './c';", &["b import src/c#a"]),
         (TS, "import * as a from './c';", &["a* import src#c"]),
         (TS, "import './c';", &[" import src#c"]),
@@ -640,6 +647,17 @@ fn a_file_says_what_others_can_take_from_it_and_where_that_comes_from() {
             JS,
             "exports.a = exports.b = require('./c').d;",
             &["+a file src/file#b", " import src#c"],
+        ),
+        // Another thing of the file has the name that would lead there.
+        (
+            JS,
+            "function b() {} exports.a = exports.b = function () {};",
+            &["+a nowhere (a)"],
+        ),
+        (
+            JS,
+            "{ function b() {} } exports.a = exports.b = function () {};",
+            &["+a nowhere (a)"],
         ),
         (
             JS,
@@ -1206,6 +1224,23 @@ fn a_name_that_is_defined_and_that_no_declaration_holds_is_kept_as_a_word() {
     ];
     hold(rows.map(|(file, text, expected)| {
         let facts = facts_of(file, text.as_bytes());
+        let is_word = facts.words.contains(&"ringIt".to_owned());
+        (text.to_owned(), is_word, expected)
+    }));
+}
+
+#[test]
+fn a_name_at_a_place_that_cannot_be_read_is_kept_as_a_word() {
+    let rows = [
+        // The grammar has no type arguments and no member behind the type of an import.
+        ("let own: import('./api').Page<ringIt>;", true),
+        ("type Own = import('./api').Order['ringIt'];", true),
+        ("function f(own: import('./api').Order['ringIt']) {}", true),
+        // Where all of the text is read, a text in it names nothing.
+        ("go('ringIt');", false),
+    ];
+    hold(rows.map(|(text, expected)| {
+        let facts = facts_of(TS, text.as_bytes());
         let is_word = facts.words.contains(&"ringIt".to_owned());
         (text.to_owned(), is_word, expected)
     }));
@@ -1828,6 +1863,12 @@ fn a_constant_of_the_file_is_known_before_its_line_is_reached() {
             "value d . go"
         ]
     );
+    // Its type is meant as it is where the constant stands.
+    let text = "export namespace Near { export class At {} } namespace App { \
+                namespace Near { export class At {} } function f() { a.go(); } \
+                const a: Near.At = make(); }";
+    let told = short(&leads_from(TS, text, "go"));
+    assert_eq!(told, "src/file/App/Near#At . go");
 }
 
 #[test]
@@ -2129,9 +2170,10 @@ fn an_element_of_a_page_calls_the_component_that_its_name_leads_to() {
     let text = "\
 import { Item } from './item';
 import * as ui from './ui';
+import Pane = ui.Panel;
 function Card() { return null; }
 const Later = lazy();
-export const App = () => <Card size={make()}><Item /><ui.Button /><Later /><div /></Card>;";
+export const App = () => <Card size={make()}><Item /><ui.Button /><Pane /><Later /><div /></Card>;";
     let facts = facts_of(TSX, text.as_bytes());
     let told = |mark: &str| -> Vec<_> {
         let found = references_at(&facts, text, mark);
@@ -2143,6 +2185,7 @@ export const App = () => <Card size={make()}><Item /><ui.Button /><Later /><div 
         ("Card@2", ReferenceRole::Call, "file src/file#Card if JSX"),
         ("Item@2", ReferenceRole::Call, "import src/item#Item if JSX"),
         ("Button", ReferenceRole::Call, "import src/ui#Button if JSX"),
+        ("Pane@2", ReferenceRole::Call, "import src/ui#Panel if JSX"),
         ("Later@2", ReferenceRole::Value, "file src/file#Later"),
         ("make", ReferenceRole::Call, "nowhere (make)"),
     ] {

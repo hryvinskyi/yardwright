@@ -7,7 +7,6 @@ use super::super::terms;
 use super::super::written::{only, parts};
 use super::Reader;
 use super::changes::drop_changed;
-use super::members::add_type;
 use super::names::Meaning;
 use crate::parts::checks::{Check, Checks};
 
@@ -136,7 +135,7 @@ impl<'t> Reader<'t, '_> {
             return Checks::default();
         };
         if let Some(types) = self.checked(*subject) {
-            add_type(types, terms::assumed(class));
+            types.check(class);
             return Checks::default();
         }
         Checks::is(self.checked_variable(*subject), class, at)

@@ -128,7 +128,7 @@ type Imported<'a> = (&'a str, &'a [&'a str], Leading<'a>, &'a [&'a str]);
 #[test]
 fn a_name_inside_a_package_leads_to_what_the_package_offers_under_it_and_nowhere_else() {
     let app = r#"{"name": "app", "dependencies": {"kit": "file:../kit", "bag": "file:../kit"}}"#;
-    let cases: [Imported<'_>; 12] = [
+    let cases: [Imported<'_>; 15] = [
         (
             r#"{"name": "kit", "exports": {
                 ".": "./src/index.ts", "./button": "./src/parts/button.ts"}}"#,
@@ -246,6 +246,52 @@ fn a_name_inside_a_package_leads_to_what_the_package_offers_under_it_and_nowhere
             &[
                 ("kit/icons/home", "UnresolvedName"),
                 ("kit/parts/a", "Proven kit/src/parts/a.js"),
+            ],
+            &[],
+        ),
+        // However many entries speak of the same names, they agree when all lead to one place.
+        (
+            r#"{"name": "kit", "exports": {"./*": "./src/*.js", "./*.js": "./src/*.js",
+                "./*.mjs": "./src/*.js", "./parts/*.cjs": "./src/parts/*.js"}}"#,
+            &["kit/src/home.js", "kit/src/parts/a.js"],
+            &[
+                ("kit/home", "Proven kit/src/home.js"),
+                ("kit/parts/a", "Proven kit/src/parts/a.js"),
+            ],
+            &[],
+        ),
+        // A place that is gone, or none at all, is another place.
+        (
+            r#"{"name": "kit", "exports": {
+                "./home": "./gone/home.js", "./home.js": "./src/home.js",
+                "./parts/*": null, "./parts/*.js": "./src/parts/*.js"}}"#,
+            &["kit/src/home.js", "kit/src/parts/a.js"],
+            &[
+                ("kit/home", "UnresolvedName"),
+                ("kit/parts/a", "UnresolvedName"),
+            ],
+            &["UnresolvedName kit/package.json:2 ./gone/home.js"],
+        ),
+        // An entry for one name does not speak of it with the ending that a pattern around it has. The
+        // pattern counts only where something stands, and never against one for all names behind a
+        // longer beginning.
+        (
+            r#"{"name": "kit", "exports": {"./*.js": "./src/*.js", "./home": "./other/home.js",
+                "./button": "./src/button.js", "./plain": "./other/plain.js",
+                "./parts/*": "./other/parts/*"}}"#,
+            &[
+                "kit/src/home.js",
+                "kit/other/home.js",
+                "kit/src/button.js",
+                "kit/other/plain.js",
+                "kit/src/parts/a.js",
+                "kit/other/parts/a.js",
+            ],
+            &[
+                ("kit/home.js", "UnresolvedName"),
+                ("kit/button.js", "Proven kit/src/button.js"),
+                ("kit/plain", "Proven kit/other/plain.js"),
+                ("kit/parts/a.js", "Proven kit/other/parts/a.js"),
             ],
             &[],
         ),

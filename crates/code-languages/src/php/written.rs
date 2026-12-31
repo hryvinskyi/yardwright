@@ -1,5 +1,7 @@
 //! What single nodes of the tree say, wherever they stand.
 
+use std::collections::HashSet;
+
 use tree_sitter::Node;
 
 use super::names::NameKind;
@@ -99,21 +101,63 @@ pub(super) fn root(node: Node<'_>) -> Node<'_> {
     node
 }
 
-/// Whether what a value is given to is a member of an object, or has one among its parts.
-pub(super) fn is_member_written(target: Node<'_>) -> bool {
-    let mut waiting = vec![target];
-    while let Some(node) = waiting.pop() {
-        let node = root(node);
+/// The variables that are read to find the members and the items which a target gives a value. The
+/// index of an item that is the whole target is none of them: it is read before the statement gives
+/// anything a value.
+pub(super) fn read_by_target<'t>(target: Node<'t>, source: &Source<'t>) -> HashSet<&'t str> {
+    let mut read = Vec::new();
+    let mut waiting = vec![(target, false)];
+    while let Some((node, is_in_list)) = waiting.pop() {
+        let mut cursor = node.walk();
+        let children = node.children(&mut cursor);
+        let mut children = children
+            .filter(|child| child.kind() != "comment")
+            .peekable();
         match node.kind() {
-            "member_access_expression" | "scoped_property_access_expression" => return true,
-            "list_literal" | "pair" => {
-                let mut cursor = node.walk();
-                waiting.extend(node.named_children(&mut cursor));
+            "member_access_expression" | "scoped_property_access_expression" => read.push(node),
+            "subscript_expression" | "by_ref" => {
+                let mut children = children.filter(Node::is_named);
+                waiting.extend(children.next().map(|item| (item, is_in_list)));
+                if is_in_list {
+                    read.extend(children);
+                }
             }
+            "list_literal" => {
+                while let Some(child) = children.next() {
+                    if children.peek().is_some_and(|next| next.kind() == "=>") {
+                        read.push(child);
+                    } else if child.is_named() {
+                        waiting.push((child, true));
+                    }
+                }
+            }
+            // Of a `foreach` the key is given a value too.
+            "pair" => {
+                let targets = children.filter(Node::is_named);
+                waiting.extend(targets.map(|target| (target, true)));
+            }
+            kind if is_in_list && kind != "variable_name" => read.push(node),
             _ => {}
         }
     }
-    false
+    variables_in(read, source)
+}
+
+/// The variables that some parts of the text name.
+fn variables_in<'t>(mut waiting: Vec<Node<'t>>, source: &Source<'t>) -> HashSet<&'t str> {
+    let mut found = HashSet::new();
+    while let Some(node) = waiting.pop() {
+        found.extend(variable(node, source));
+        // `$x` in `A::$x` names a property.
+        let property = (node.kind() == "scoped_property_access_expression")
+            .then(|| node.child_by_field_name("name"))
+            .flatten()
+            .filter(|name| name.kind() == "variable_name");
+        let mut cursor = node.walk();
+        let children = node.named_children(&mut cursor);
+        waiting.extend(children.filter(|child| Some(*child) != property));
+    }
+    found
 }
 
 /// The variable that a parameter declares, and whether what is given for it is changed with it.

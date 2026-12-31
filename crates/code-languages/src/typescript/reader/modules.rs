@@ -35,7 +35,7 @@ impl<'t> Reader<'t, '_> {
     }
 
     /// States one name of an import or an export.
-    fn import(
+    pub(super) fn import(
         &mut self,
         name: Option<&str>,
         path: NamePath,
@@ -507,7 +507,10 @@ impl<'t> Reader<'t, '_> {
         if known == Some(outer) {
             return;
         }
-        let path = known.map(|name| self.own_path(self.space(), name));
+        // Something else of the file that has the name would be found under it too.
+        let only = known
+            .filter(|name| self.lookup(name, false).is_none() && !self.outline.is_declared(name));
+        let path = only.map(|name| self.own_path(self.space(), name));
         self.offer(outer, path.unwrap_or_else(|| nowhere(outer)), false, at);
     }
 

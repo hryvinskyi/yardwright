@@ -784,7 +784,7 @@ fn a_function_that_the_compiler_calls_as_a_macro_is_stated_as_one() {
 
 #[test]
 fn a_type_and_a_block_of_it_state_the_macros_that_may_give_them_members() {
-    let rows: [(&str, &[(&str, bool)]); 9] = [
+    let rows: [(&str, &[(&str, bool)]); 11] = [
         (
             "#[derive(Clone, std::fmt::Debug)] struct Post;",
             &[("Clone", true), ("std::fmt::Debug", true)],
@@ -792,6 +792,15 @@ fn a_type_and_a_block_of_it_state_the_macros_that_may_give_them_members() {
         (
             "use std::fmt::Debug; #[derive(Debug)] struct Post;",
             &[("Debug", true)],
+        ),
+        // A comment is no part of a path, whatever stands in it.
+        (
+            "#[derive(\n    Clone, // copies, and \"more\n    /* a, b) */ std::fmt::Debug,\n)] struct Post;",
+            &[("Clone", true), ("std::fmt::Debug", true)],
+        ),
+        (
+            "#[cfg_attr(unix, /* on it, only */ derive(Clone))] struct Post;",
+            &[("Clone", true)],
         ),
         // Another package may give the macro of a name that the language has too.
         (
@@ -814,6 +823,7 @@ fn a_type_and_a_block_of_it_state_the_macros_that_may_give_them_members() {
             &[],
         ),
     ];
+    let mut wrong = Vec::new();
     for (text, expected) in rows {
         let facts = facts_of("src/lib.rs", text.as_bytes());
         let own = facts.declarations.iter().find(|one| one.name == "Post");
@@ -823,8 +833,11 @@ fn a_type_and_a_block_of_it_state_the_macros_that_may_give_them_members() {
             .iter()
             .map(|one| (one.name.as_str(), one.only_fulfils))
             .collect();
-        assert_eq!(told, expected, "{text}");
+        if told != expected {
+            wrong.push(format!("{told:?}, not {expected:?}: {text}"));
+        }
     }
+    assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
 }
 
 #[test]
@@ -1247,6 +1260,7 @@ fn what_is_there_for_tests_only_says_so() {
         ("src/lib.rs", "#[cfg(all(test, unix))] fn f() {}", true),
         ("src/lib.rs", "#[cfg(any(test, unix))] fn f() {}", false),
         ("src/lib.rs", "#[cfg(not(test))] fn f() {}", false),
+        ("src/lib.rs", "#[cfg(/* only */ test)] fn f() {}", true),
         ("src/lib.rs", "#[cfg_attr(unix, test)] fn f() {}", true),
         ("tests/smoke.rs", "fn f() {}", true),
         ("src/widget_tests.rs", "fn f() {}", true),

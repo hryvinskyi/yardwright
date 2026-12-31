@@ -60,6 +60,7 @@ impl<'t> Reader<'t, '_> {
                     imported_from(import.module.as_ref(), DEFAULT, name)
                 }
             },
+            Kind::Hidden if self.renamed.contains_key(&id) => self.path(id),
             Kind::Variable
             | Kind::Interface
             | Kind::Alias

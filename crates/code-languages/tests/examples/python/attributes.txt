@@ -1,5 +1,5 @@
 === attributes
-A check of an attribute adds a type that it may be of to what its class states, and takes none of that away.
+A check of an attribute adds a type that it may be of to what its class states, and takes none of that away, however often it is given another value.
 ==> pyproject.toml
 [project]
 name = "acme-attributes"
@@ -55,3 +55,27 @@ class Desk:
             self.given.open()
 ~ open may_call stores.py#Shelf::open
 ~ open gap unknown_receiver
+==> pages.py
+class Page:
+    def turn(self) -> "Page":
+        return self
+
+    def close(self) -> None:
+        pass
+
+
+class Reading:
+    def __init__(self, first: Page) -> None:
+        self.current = first
+
+    def go_on(self) -> None:
+        if self.current is None:
+            return
+        self.current = self.current.turn()
+~ turn may_call pages.py#Page::turn
+        self.current = self.current.turn()
+~ turn may_call pages.py#Page::turn
+        self.current = self.current.turn()
+~ turn may_call pages.py#Page::turn
+        self.current.close()
+~ close may_call pages.py#Page::close

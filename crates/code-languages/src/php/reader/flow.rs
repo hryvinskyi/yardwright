@@ -11,7 +11,7 @@ use super::{Gives, Reader, first_value, taken, taken_value, terms};
 use crate::parts::checks::Checks;
 use crate::parts::walk::Open;
 use crate::php::outline::Change;
-use crate::php::written::{is_inclusion, is_member_written, variable};
+use crate::php::written::{is_inclusion, read_by_target, variable};
 
 /// How many loops may lie in each other within a function until what the inner ones change is taken
 /// from the outer ones.
@@ -129,10 +129,32 @@ impl<'t> Reader<'t, '_> {
         }
     }
 
+    /// What a part of the text does to the variables of the present function.
+    fn changed_in(&self, part: Range<usize>) -> Vec<Change<'t>> {
+        let body = self.functions.last().and_then(|own| own.body);
+        body.map(|own| own.changed_in(part)).unwrap_or_default()
+    }
+
+    /// Takes into account that a statement may have given its variables their values when one of its
+    /// targets reads any of them.
+    fn doubt_for_target(&mut self, target: Node<'t>, statement: Node<'t>) {
+        let read = read_by_target(target, self.source);
+        if read.is_empty() {
+            return;
+        }
+        let changed = self.changed_in(statement.byte_range());
+        let is_read = changed.iter().any(|change| match change {
+            Change::One(name) => read.contains(name),
+            Change::All => true,
+        });
+        if is_read {
+            self.doubt(statement.byte_range());
+        }
+    }
+
     /// Takes into account that a part of the text may have run before the present place.
     fn doubt(&mut self, changed: Range<usize>) {
-        let body = self.functions.last().and_then(|own| own.body);
-        for change in body.map(|own| own.changed_in(changed)).unwrap_or_default() {
+        for change in self.changed_in(changed) {
             match change {
                 Change::One(name) => self.scopes.widen(name),
                 Change::All => self.lose_all(),
@@ -199,19 +221,15 @@ impl<'t> Reader<'t, '_> {
                 }
             }
             // The object of a member is read when the variables before it have their values.
-            ("assignment_expression" | "reference_assignment_expression", Some("left"))
-                if is_member_written(node) =>
-            {
-                self.doubt(around.byte_range());
+            ("assignment_expression" | "reference_assignment_expression", Some("left")) => {
+                self.doubt_for_target(node, around);
             }
             ("foreach_statement", Some("body")) => self.go_through(above),
             ("foreach_statement", None) if !above.parts.is_empty() => {
                 if !self.has_opened(around, Opened::Loop) {
                     self.enter_loop(around, node.start_byte()..around.end_byte());
                     self.targets.push((around.id(), node));
-                    if is_member_written(node) {
-                        self.doubt(around.byte_range());
-                    }
+                    self.doubt_for_target(node, around);
                 }
             }
             ("switch_statement", Some("body")) => {

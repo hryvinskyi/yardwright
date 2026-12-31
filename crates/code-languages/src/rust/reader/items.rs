@@ -352,10 +352,10 @@ impl<'t> Reader<'t, '_> {
     fn state_macros(&mut self, id: Option<LocalId>, own: &Own<'t>) {
         let scope = self.place();
         let macros = own.macros.iter().map(|one| {
-            let name: String = one.path.split_whitespace().collect();
+            let name = one.path.concat();
             Attribute {
                 name: if is_name(&name) { name } else { "_".to_owned() },
-                only_fulfils: one.is_derived && self.lookup.only_fulfils(one.path, scope),
+                only_fulfils: one.is_derived && self.lookup.only_fulfils(&one.path, scope),
             }
         });
         let macros = macros.collect();

@@ -1,5 +1,7 @@
 //! What single nodes of the tree say, wherever they stand.
 
+use std::collections::HashSet;
+
 use tree_sitter::Node;
 use yw_code_model::names::RelativePath;
 
@@ -112,17 +114,27 @@ pub(super) fn does_nothing(statement: Node<'_>) -> bool {
             && single(statement).is_some_and(|value| value.kind() == "ellipsis")
 }
 
-/// Whether what stands to the left of a value gives it to an attribute or to an item of something.
-pub(super) fn is_part_written(target: Node<'_>) -> bool {
-    let mut waiting = vec![target];
-    while let Some(target) = waiting.pop() {
-        match target.kind() {
-            "attribute" | "subscript" => return true,
+/// The names that are read to find the attributes and the items which a target gives a value.
+pub(super) fn read_by_target<'t>(target: Node<'t>, source: &Source<'t>) -> HashSet<&'t str> {
+    let mut read = HashSet::new();
+    let mut waiting = vec![(target, false)];
+    while let Some((node, is_read)) = waiting.pop() {
+        match node.kind() {
+            "identifier" if is_read => {
+                read.insert(source.text(node));
+            }
             "identifier" => {}
-            _ => waiting.extend(parts(target)),
+            "attribute" => {
+                let object = node.child_by_field_name("object");
+                waiting.extend(object.map(|object| (object, true)));
+            }
+            kind => {
+                let is_read = is_read || kind == "subscript";
+                waiting.extend(parts(node).into_iter().map(|part| (part, is_read)));
+            }
         }
     }
-    false
+    read
 }
 
 /// Whether a name is one that the language gives to what it calls by itself.

@@ -9,6 +9,14 @@ Imports under other names, a default export, a namespace, a file that passes exp
 export function part(): void {}
 ==> src/ui/index.ts
 export function paint(): void {}
+==> src/ui/naming.ts
+import * as Ui from './index';
+import show = Ui.paint;
+namespace Far { export function launch(): void {} }
+import begin = Far.launch;
+export function run(): void { show(); begin(); }
+~ show calls src/ui/index.ts#paint
+~ begin calls src/ui/naming.ts#Far::launch
 ==> src/entries.ts
 import { start } from 'app/index';
 ~ start references src/index.ts#start

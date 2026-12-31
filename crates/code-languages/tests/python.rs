@@ -1480,6 +1480,12 @@ fn what_a_check_says_is_told_where_it_holds() {
             "b@2",
             "(db#A | db#B | ?UnknownReceiver)",
         ),
+        // The body of a plain `except` runs before no other clause.
+        (
+            "try:\n        a\n    except KeyError:\n        b = None\n    except ValueError:\n        b",
+            "b@2",
+            "(db#A | db#B)",
+        ),
         // Of `except*` a later clause may run behind the body of an earlier one.
         (
             "try:\n        a\n    except* A:\n        b = B()\n    except* B:\n        b",
@@ -1518,6 +1524,14 @@ fn what_a_check_says_is_told_where_it_holds() {
             "b@2",
             "(db#A | db#B | ?UnknownReceiver)",
         ),
+        // A target that reads none of the names which its statement gives values takes nothing away.
+        ("a.size = b = b.go()", "b@2", "(db#A | db#B)"),
+        (
+            "for a.size in b.go():\n        b = None",
+            "b",
+            "(db#A | db#B)",
+        ),
+        ("with (b := B()) as a.size:\n        b", "b@2", "db#B()"),
         // These conditions run before what stands to the left of them.
         (
             "b.go() if (b := B()) else None",
@@ -1658,6 +1672,25 @@ class C(Up):
             given,
         ),
         ("", "self.db = Db()\n        self.db.open()", stated),
+        // However often it is given what was read from it, that is one type more, and as large as
+        // after the first time: also by way of a variable or of another attribute.
+        (
+            "if self.db is None:\n            return\n        ",
+            "self.db = self.db.step()\n        self.db = self.db.step()\n        self.db = self.db.step()\n        self.db.open()",
+            "(this.db | (this.db & this.db.step()~)) . open",
+        ),
+        (
+            "if self.db is None:\n            return\n        ",
+            "one = self.db.step()\n        self.db = one\n        two = self.db.step()\n        self.db = two\n        self.db.open()",
+            "(this.db | (this.db & this.db.step()~)) . open",
+        ),
+        (
+            "if self.db is None or self.up is None:\n            return\n        ",
+            "self.up = self.db.step()\n        self.db = self.up.step()\n        self.up = self.db.step()\n        self.db = self.up.step()\n        self.db.open()",
+            "(this.db | (this.db & this.up.step()~)) . open",
+        ),
+        // `getattr` with a name that the text gives reads the same attribute.
+        (is_a, "getattr(self, 'db').open()", added),
     ];
     let told = rows.map(|(check, body, expected)| {
         let text = format!("{start}        {check}{body}\n");

@@ -52,8 +52,8 @@ pub(super) struct Own<'t> {
 /// A macro that is called by an attribute.
 #[derive(Debug)]
 pub(super) struct MacroAbove<'t> {
-    /// Its path as the text has it.
-    pub(super) path: &'t str,
+    /// The names of its path, and the `::` between them.
+    pub(super) path: Vec<&'t str>,
     pub(super) is_derived: bool,
 }
 
@@ -138,34 +138,36 @@ impl<'t> Said<'t> {
         else {
             return;
         };
-        let written = source.text(attribute);
-        let (name, rest) = split_name(written);
-        match name.as_str() {
+        let written = tokens(attribute, source);
+        let (path, rest) = split_path(&written);
+        match path.concat().as_str() {
             "cfg" => {
                 if let Some(condition) = inside(rest) {
-                    self.conditions.push(limits::condition(condition));
+                    self.conditions
+                        .push(limits::condition(&condition.join(" ")));
                     self.test |= is_only_for_tests(condition);
                 }
             }
             "cfg_attr" => self.read_conditional(rest, source.text(item)),
             "macro_export" => self.own.exported = true,
-            _ => self.read_plain(written, source.text(item)),
+            _ => self.read_plain(&written, source.text(item)),
         }
     }
 
     /// Reads an attribute that says the same whether or not a condition stands at it.
-    fn read_plain(&mut self, written: &'t str, item: &'t str) {
-        let (name, rest) = split_name(written);
+    fn read_plain(&mut self, written: &[&'t str], item: &'t str) {
+        let (path, rest) = split_path(written);
+        let name = path.concat();
         let name = name.as_str();
         if name == "derive" {
             let derived = inside(rest).map(parts).unwrap_or_default().into_iter();
             self.own.macros.extend(derived.map(|path| MacroAbove {
-                path,
+                path: path.to_vec(),
                 is_derived: true,
             }));
         } else if !is_of_the_language(name) {
             self.own.macros.push(MacroAbove {
-                path: written.strip_suffix(rest).unwrap_or(written),
+                path: path.to_vec(),
                 is_derived: false,
             });
         }
@@ -180,7 +182,7 @@ impl<'t> Said<'t> {
     }
 
     /// Reads the attributes that are there only under a condition.
-    fn read_conditional(&mut self, arguments: &'t str, item: &'t str) {
+    fn read_conditional(&mut self, arguments: &[&'t str], item: &'t str) {
         let Some(arguments) = inside(arguments) else {
             return;
         };
@@ -189,12 +191,12 @@ impl<'t> Said<'t> {
             return;
         };
         for part in parts {
-            let (name, rest) = split_name(part);
-            if name != "cfg" {
+            let (path, rest) = split_path(part);
+            if path.concat() != "cfg" {
                 self.read_plain(part, item);
             } else if let Some(second) = inside(rest) {
                 // Where the first does not hold there is no second one to fulfil.
-                let either = format!("any(not({condition}),{second})");
+                let either = format!("any(not({}),{})", condition.join(" "), second.join(" "));
                 self.conditions.push(limits::condition(&either));
             }
         }
@@ -223,54 +225,71 @@ fn is_of_the_language(name: &str) -> bool {
         )
 }
 
-/// The path that an attribute begins with, and what follows it.
-fn split_name(attribute: &str) -> (String, &str) {
-    let end = attribute
-        .find(|letter: char| !(letter.is_alphanumeric() || "_:# \t\n\r".contains(letter)))
-        .unwrap_or(attribute.len());
-    let (name, rest) = attribute.split_at_checked(end).unwrap_or((attribute, ""));
-    (name.split_whitespace().collect(), rest)
-}
-
-/// What stands between the brackets that a text consists of.
-fn inside(text: &str) -> Option<&str> {
-    let text = text.trim().strip_prefix('(')?;
-    text.strip_suffix(')').map(str::trim)
-}
-
-/// The parts of a text between the commas that stand in no brackets and in no literal.
-fn parts(text: &str) -> Vec<&str> {
-    let mut parts = Vec::new();
-    let (mut depth, mut quoted, mut escaped, mut start) = (0_usize, false, false, 0);
-    for (at, letter) in text.char_indices() {
-        match letter {
-            _ if escaped => escaped = false,
-            '\\' if quoted => escaped = true,
-            '"' => quoted = !quoted,
-            _ if quoted => {}
-            '(' | '[' | '{' => depth += 1,
-            ')' | ']' | '}' => depth = depth.saturating_sub(1),
-            ',' if depth == 0 => {
-                parts.push(text.get(start..at).unwrap_or_default().trim());
-                start = at + 1;
-            }
-            _ => {}
+/// The words, signs and literals of an attribute in the order of the text, without its comments.
+fn tokens<'t>(attribute: Node<'t>, source: &Source<'t>) -> Vec<&'t str> {
+    let mut found = Vec::new();
+    let mut cursor = attribute.walk();
+    let mut waiting = vec![attribute];
+    while let Some(node) = waiting.pop() {
+        if matches!(node.kind(), "line_comment" | "block_comment") {
+            continue;
+        }
+        // What the parser did not understand stays one piece, so that nothing of it is left out.
+        let is_whole =
+            node.child_count() == 0 || node.is_error() || node.kind().ends_with("_literal");
+        if is_whole {
+            found.push(source.text(node));
+        } else {
+            let inside: Vec<_> = node.children(&mut cursor).collect();
+            waiting.extend(inside.into_iter().rev());
         }
     }
-    parts.push(text.get(start..).unwrap_or_default().trim());
-    parts.retain(|part| !part.is_empty());
-    parts
+    found.retain(|token| !token.is_empty());
+    found
+}
+
+/// The path that an attribute begins with, and what follows it.
+fn split_path<'a, 't>(attribute: &'a [&'t str]) -> (&'a [&'t str], &'a [&'t str]) {
+    let is_of_path = |token: &str| {
+        let mut letters = token.chars();
+        letters.all(|letter| letter.is_alphanumeric() || "_:#".contains(letter))
+    };
+    let end = attribute.iter().position(|token| !is_of_path(token));
+    end.and_then(|end| attribute.split_at_checked(end))
+        .unwrap_or((attribute, &[]))
+}
+
+/// What stands between the brackets that these tokens consist of.
+fn inside<'a, 't>(tokens: &'a [&'t str]) -> Option<&'a [&'t str]> {
+    match tokens {
+        ["(", inside @ .., ")"] => Some(inside),
+        _ => None,
+    }
+}
+
+/// The parts between the commas that stand in no brackets.
+fn parts<'a, 't>(tokens: &'a [&'t str]) -> Vec<&'a [&'t str]> {
+    let mut depth = 0_usize;
+    let parts = tokens.split(|token| {
+        match *token {
+            "(" | "[" | "{" => depth += 1,
+            ")" | "]" | "}" => depth = depth.saturating_sub(1),
+            _ => {}
+        }
+        depth == 0 && *token == ","
+    });
+    parts.filter(|part| !part.is_empty()).collect()
 }
 
 /// Whether a condition holds in builds for tests and in no other.
-fn is_only_for_tests(condition: &str) -> bool {
-    if condition.len() > MOST_TEXT_BYTES {
+fn is_only_for_tests(condition: &[&str]) -> bool {
+    if condition.iter().map(|token| token.len()).sum::<usize>() > MOST_TEXT_BYTES {
         return false;
     }
     let mut waiting = vec![condition];
     while let Some(condition) = waiting.pop() {
-        let (name, rest) = split_name(condition);
-        match (name.as_str(), inside(rest)) {
+        let (path, rest) = split_path(condition);
+        match (path.concat().as_str(), inside(rest)) {
             ("test", None) if rest.is_empty() => return true,
             ("all", Some(all)) => waiting.extend(parts(all)),
             _ => {}

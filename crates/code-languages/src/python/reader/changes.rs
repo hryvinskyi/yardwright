@@ -3,7 +3,10 @@
 use std::collections::HashSet;
 use std::ops::Range;
 
+use tree_sitter::Node;
+
 use super::super::outline::Kind;
+use super::super::written::read_by_target;
 use super::Reader;
 use crate::parts::checks::Check;
 
@@ -34,6 +37,19 @@ impl<'t> Reader<'t, '_> {
     pub(super) fn widen(&mut self, range: Range<usize>) {
         if !self.scopes.is_deep() {
             let changed = self.changed_in(range);
+            self.widen_changed(&changed);
+        }
+    }
+
+    /// Doubts everything that a statement may give a value when one of its targets reads any of it: the
+    /// text does not tell whether that is read before or behind.
+    pub(super) fn widen_for_target(&mut self, target: Node<'t>, statement: Range<usize>) {
+        let read = read_by_target(target, self.source);
+        if read.is_empty() || self.scopes.is_deep() {
+            return;
+        }
+        let changed = self.changed_in(statement);
+        if !read.is_disjoint(&changed) {
             self.widen_changed(&changed);
         }
     }

@@ -234,6 +234,11 @@ impl<'t> Outline<'t> {
         self.changes.within(function, range, &self.bindings)
     }
 
+    /// Whether a search in the file for a name finds anything that it declares.
+    pub(super) fn is_declared(&self, name: &str) -> bool {
+        self.namesakes.contains_key(name)
+    }
+
     /// Whether a search in the file for a name finds one thing alone.
     pub(super) fn is_only(&self, name: &str) -> bool {
         self.namesakes.get(name).is_none_or(|count| *count < 2)
