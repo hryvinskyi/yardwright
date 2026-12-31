@@ -1,5 +1,6 @@
 //! The proposals of the in-memory store.
 
+use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
 
 use async_trait::async_trait;
@@ -10,7 +11,9 @@ use yw_domain::proposal::{CandidateDigest, CandidateStart, Proposal, ProposalEnd
 use yw_domain::recipient::RecipientName;
 
 use super::MemoryTx;
-use crate::ports::{ProposalRows, ProposalsListed, PublicationEnd, StoreError, StoreResult};
+use crate::ports::{
+    OpenProposal, ProposalRows, ProposalsListed, PublicationEnd, StoreError, StoreResult,
+};
 
 /// Each proposal, by its project and its number.
 pub(super) type ProposalsState = BTreeMap<(ProjectId, ProposalId), Proposal>;
@@ -181,12 +184,35 @@ impl ProposalRows for MemoryTx {
         most: u32,
     ) -> StoreResult<Vec<Proposal>> {
         let newest = self.proposals_of(project).rev();
-        let meant = newest.filter(|proposal| match listed {
-            ProposalsListed::Open => proposal.is_open(),
-            ProposalsListed::All => true,
-        });
         let most = usize::try_from(most).unwrap_or(usize::MAX);
-        Ok(meant.take(most).cloned().collect())
+        let mut meant: Vec<&Proposal> = match listed {
+            ProposalsListed::Open => newest.filter(|one| one.is_open()).collect(),
+            ProposalsListed::Closed => newest.filter(|one| !one.is_open()).collect(),
+            ProposalsListed::All => newest.collect(),
+        };
+        if listed == ProposalsListed::Closed {
+            meant.sort_by_key(|one| Reverse(one.closing().map(|closing| closing.at)));
+        }
+        Ok(meant.into_iter().take(most).cloned().collect())
+    }
+
+    async fn open_proposals_in_brief(
+        &mut self,
+        project: ProjectId,
+    ) -> StoreResult<Vec<OpenProposal>> {
+        let open = self.open_proposals(project, |_| true);
+        let brief = open.map(|one| OpenProposal {
+            id: one.id,
+            candidate: one.proposed.candidate.clone(),
+            recipient: one.proposed.recipient.clone(),
+            at: one.at,
+            sought: one.approval_sought(),
+        });
+        Ok(brief.collect())
+    }
+
+    async fn has_proposals(&mut self, project: ProjectId) -> StoreResult<bool> {
+        Ok(self.proposals_of(project).next().is_some())
     }
 
     async fn last_ended_at(

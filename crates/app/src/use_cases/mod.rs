@@ -268,7 +268,8 @@ pub use open_ui_session::{OpenUiSession, OpenedUiSession, UI_SESSION_LIFETIME};
 pub use operate_project::OperateProject;
 pub use post_message::{PostMessage, PostMessageInput, PostedMessage};
 pub use proposals::{
-    DecidedProposal, Leads, MOST_PROPOSALS_LISTED, NamedProposal, Proposals, ShownProposal,
+    DecidedProposal, Leads, MOST_PROPOSALS_LISTED, NamedProposal, OverviewedProposal, Proposals,
+    ProposalsGlance, ProposalsOverview, ShownProposal, WaitingProposal,
 };
 pub use prune::{NOTIFICATIONS_KEPT, Prune, PruneReport};
 pub use publish_item::{PublishItem, PublishOutcome, PublishedItem};

@@ -4,11 +4,11 @@ use async_trait::async_trait;
 use sqlx::sqlite::SqliteRow;
 use time::OffsetDateTime;
 
-use yw_app::ports::{ProposalRows, ProposalsListed, PublicationEnd, StoreResult};
+use yw_app::ports::{OpenProposal, ProposalRows, ProposalsListed, PublicationEnd, StoreResult};
 use yw_domain::ids::{MemberId, ProjectId, ProposalId, ThreadId};
 use yw_domain::proposal::{
-    Approval, CandidateDigest, CandidateStart, Closing, Hand, HandHeld, Proposal, ProposalEnd,
-    ProposalState, ProposalWords, WhatItIsCalled,
+    Approval, ApprovalSought, CandidateDigest, CandidateStart, Closing, Hand, HandHeld, Proposal,
+    ProposalEnd, ProposalState, ProposalWords, WhatItIsCalled,
 };
 use yw_domain::recipient::RecipientName;
 use yw_domain::session::HostName;
@@ -50,10 +50,28 @@ fn proposal(row: &SqliteRow) -> StoreResult<Proposal> {
     })
 }
 
-fn state(f: &Fields<'_>) -> StoreResult<ProposalState> {
+fn approval(f: &Fields<'_>) -> StoreResult<Option<Approval>> {
     let by = f.opt_number("approved_by")?.map(MemberId);
     let approval = by.zip(f.opt_time("approved_at")?);
-    let approval = approval.map(|(by, at)| Approval { by, at });
+    Ok(approval.map(|(by, at)| Approval { by, at }))
+}
+
+fn open_in_brief(row: &SqliteRow) -> StoreResult<OpenProposal> {
+    let f = Fields::of(row, "candidate_proposals");
+    Ok(OpenProposal {
+        id: ProposalId(f.number("id")?),
+        candidate: f.parse("candidate", CandidateDigest::parse)?,
+        recipient: f.parse("recipient", RecipientName::parse)?,
+        at: f.time("made_at")?,
+        sought: ApprovalSought {
+            by: MemberId(f.number("made_by")?),
+            approval: approval(&f)?,
+        },
+    })
+}
+
+fn state(f: &Fields<'_>) -> StoreResult<ProposalState> {
+    let approval = approval(f)?;
     let given = || approval.ok_or_else(|| f.bad("approved_by", "nobody approved it"));
     let said = f.opt_parse("said", ProposalWords::parse)?;
     let taken = f.opt_parse("reference", WhatItIsCalled::parse)?;
@@ -323,10 +341,33 @@ impl ProposalRows for SqliteTx {
             ProposalsListed::Open => sqlx::query(proposals_where!(
                 "closed_at IS NULL ORDER BY id DESC LIMIT ?2"
             )),
+            ProposalsListed::Closed => sqlx::query(proposals_where!(
+                "closed_at IS NOT NULL ORDER BY closed_at DESC, id DESC LIMIT ?2"
+            )),
             ProposalsListed::All => sqlx::query(proposals_where!("TRUE ORDER BY id DESC LIMIT ?2")),
         };
         let statement = statement.bind(int(project.get())?).bind(i64::from(most));
         self.all(statement).await?.iter().map(proposal).collect()
+    }
+
+    async fn open_proposals_in_brief(
+        &mut self,
+        project: ProjectId,
+    ) -> StoreResult<Vec<OpenProposal>> {
+        let statement = sqlx::query(
+            "SELECT id, candidate, recipient, made_by, made_at, approved_by, approved_at \
+             FROM candidate_proposals WHERE project_id = ?1 AND closed_at IS NULL ORDER BY id",
+        )
+        .bind(int(project.get())?);
+        let rows = self.all(statement).await?;
+        rows.iter().map(open_in_brief).collect()
+    }
+
+    async fn has_proposals(&mut self, project: ProjectId) -> StoreResult<bool> {
+        let statement =
+            sqlx::query("SELECT 1 FROM candidate_proposals WHERE project_id = ?1 LIMIT 1")
+                .bind(int(project.get())?);
+        Ok(self.optional(statement).await?.is_some())
     }
 
     async fn last_ended_at(

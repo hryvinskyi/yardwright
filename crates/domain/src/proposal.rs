@@ -15,6 +15,7 @@ use crate::ids::{MemberId, ProposalId, ThreadId};
 use crate::member::Role;
 use crate::settings::RecipientRule;
 
+mod choices;
 mod content;
 mod deciding;
 mod hand;
@@ -23,6 +24,7 @@ mod publishing;
 mod standing;
 mod words;
 
+pub use choices::{ApprovalSought, Choices, TakingBack};
 pub use content::{
     ByHand, ByHandFile, NotAProposal, ProposedBase, ProposedCandidate, ProposedChange,
     ProposedCheck, ProposedPart, WayToPublish,

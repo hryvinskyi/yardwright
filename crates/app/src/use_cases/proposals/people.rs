@@ -4,7 +4,9 @@
 use yw_domain::handle::Handle;
 use yw_domain::hot_rule::HotRuleRegistry;
 use yw_domain::ids::MemberId;
-use yw_domain::proposal::{ActingMember, Proposal, ProposalRefused, Rights};
+use yw_domain::proposal::{
+    ActingMember, Approval, ApprovalSought, Proposal, ProposalRefused, Rights,
+};
 use yw_domain::recipient::RecipientName;
 use yw_domain::settings::{ProjectSettings, RecipientRule};
 
@@ -65,11 +67,36 @@ impl People {
         self.present(actor.member).ok_or(AppError::Unauthorized)
     }
 
-    /// What decides on the approval of the proposal.
-    pub(super) fn rights<'a>(&'a self, proposal: &Proposal, rule: &'a RecipientRule) -> Rights<'a> {
-        let approval = proposal.approval();
+    /// What decides on a proposal with this approval.
+    pub(super) fn rights<'a>(
+        &'a self,
+        approval: Option<Approval>,
+        rule: &'a RecipientRule,
+    ) -> Rights<'a> {
         let approver = approval.and_then(|approval| self.present(approval.by));
         Rights { rule, approver }
+    }
+
+    /// Whether the approval still counts that something for `recipient` has.
+    pub(super) fn is_approval_standing(
+        &self,
+        recipient: &RecipientName,
+        sought: &ApprovalSought,
+    ) -> bool {
+        let rule = self.rule_for(recipient).ok();
+        rule.is_some_and(|rule| sought.is_standing(&self.rights(sought.approval, rule)))
+    }
+
+    /// Whether an open proposal for `recipient` waits for this member. None does when the settings do not name
+    /// the recipient.
+    pub(super) fn waits_for(
+        &self,
+        member: &ActingMember<'_>,
+        recipient: &RecipientName,
+        sought: &ApprovalSought,
+    ) -> bool {
+        let rule = self.rule_for(recipient).ok();
+        rule.is_some_and(|rule| sought.waits_for(member, &self.rights(sought.approval, rule)))
     }
 
     /// The members who may approve the proposal, whoever proposed it left out where a second person is asked

@@ -2,7 +2,7 @@
 
 use time::OffsetDateTime;
 
-use yw_domain::ids::{MemberId, ProposalId};
+use yw_domain::ids::ProposalId;
 use yw_domain::message::Importance;
 use yw_domain::proposal::{
     Decided, Proposal, ProposalEnd, ProposalStands, ProposalWords, ProposedCandidate,
@@ -16,8 +16,9 @@ use crate::error::{AppError, CandidateRefused};
 use crate::work::Work;
 
 /// What somebody decided on a proposal.
-struct Decision {
-    by: MemberId,
+struct Decision<'a> {
+    /// Whose decision it is.
+    actor: &'a Actor,
     at: OffsetDateTime,
     /// How the proposal stood.
     before: ProposalStands,
@@ -51,7 +52,7 @@ impl Proposals {
         if let Some(open) = open {
             open.is_same_as(&proposed)
                 .map_err(|reason| people.refusal(reason, &open, rule))?;
-            let shown = shown(&mut work, &people, open).await?;
+            let shown = shown(&mut work, &people, open, actor, now).await?;
             let decided = Decided::Before;
             return Ok(DecidedProposal { shown, decided });
         }
@@ -71,7 +72,7 @@ impl Proposals {
             tell_who_approve(&mut work, &*self.ids, &people, &proposal, &to, now).await?;
         work.insert_proposal(actor.project, &proposal).await?;
         log_move(&mut work, None, &proposal, actor.member, now).await?;
-        let shown = shown(&mut work, &people, proposal).await?;
+        let shown = shown(&mut work, &people, proposal, actor, now).await?;
         work.commit(&*self.notifier).await?;
         let decided = Decided::Now;
         Ok(DecidedProposal { shown, decided })
@@ -95,7 +96,7 @@ impl Proposals {
         let people = People::load(&mut work, &self.hot_rules).await?;
         let rule = people.rule_for(&proposal.proposed.recipient)?;
         let member = people.asking(actor)?;
-        let rights = people.rights(&proposal, rule);
+        let rights = people.rights(proposal.approval(), rule);
         let before = proposal.stands();
         let decided = proposal
             .approve(&member, &rights, now)
@@ -110,7 +111,7 @@ impl Proposals {
             importance: Importance::Normal,
         };
         let decision = Decision {
-            by: actor.member,
+            actor,
             at: now,
             before,
             decided,
@@ -148,7 +149,7 @@ impl Proposals {
             importance: Importance::Normal,
         };
         let decision = Decision {
-            by: actor.member,
+            actor,
             at: now,
             before,
             decided,
@@ -201,7 +202,7 @@ impl Proposals {
             importance: Importance::Normal,
         };
         let decision = Decision {
-            by: actor.member,
+            actor,
             at: now,
             before,
             decided,
@@ -216,10 +217,10 @@ impl Proposals {
         mut work: Work,
         people: &People,
         proposal: Proposal,
-        decision: Decision,
+        decision: Decision<'_>,
     ) -> Result<DecidedProposal, AppError> {
         let Decision {
-            by,
+            actor,
             at,
             before,
             decided,
@@ -230,10 +231,10 @@ impl Proposals {
             Decided::Before => false,
         };
         if is_new {
-            keep(&mut work, before, &proposal, by, at).await?;
+            keep(&mut work, before, &proposal, actor.member, at).await?;
             tell_of(&mut work, &*self.ids, &proposal, told, at).await?;
         }
-        let shown = shown(&mut work, people, proposal).await?;
+        let shown = shown(&mut work, people, proposal, actor, at).await?;
         if is_new {
             work.commit(&*self.notifier).await?;
         }

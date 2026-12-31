@@ -159,6 +159,7 @@ impl ShownView {
             named,
             is_approval_standing,
             approvers,
+            choices: _,
             last_live,
             failed_since,
         } = shown;

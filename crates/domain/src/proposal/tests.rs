@@ -1006,3 +1006,129 @@ fn what_a_program_says_is_kept_without_what_cannot_be_shown_and_no_longer_than_i
     let long = ProposalWords::of(&"é".repeat(2001)).unwrap();
     assert_eq!(long.as_str().chars().count(), 2000);
 }
+
+#[test]
+fn a_member_is_offered_the_decisions_that_would_not_be_refused() {
+    let project = Project::new(bob_approves());
+    let nothing = Choices {
+        approve: false,
+        decline: false,
+        take_back: TakingBack::No,
+    };
+    let withdraw = Choices {
+        take_back: TakingBack::Withdraw,
+        ..nothing
+    };
+    let give_up = Choices {
+        take_back: TakingBack::GiveUp,
+        ..nothing
+    };
+    let until = |minutes: i64| Choices {
+        take_back: TakingBack::NotYet { until: at(minutes) },
+        ..nothing
+    };
+    let all = Choices {
+        approve: true,
+        decline: true,
+        ..withdraw
+    };
+    let mut declined = proposed();
+    project.decline(&mut declined, BOB).unwrap();
+    for (what, proposal, now, alices, bobs) in [
+        ("it waits", proposed(), at(1), withdraw, all),
+        (
+            "it is approved",
+            project.approved(),
+            at(2),
+            withdraw,
+            withdraw,
+        ),
+        ("it is led", project.led(), at(11), until(12), until(12)),
+        (
+            "its process is silent",
+            project.led(),
+            at(12),
+            withdraw,
+            withdraw,
+        ),
+        (
+            "it was asked for",
+            project.asked(),
+            at(12),
+            nothing,
+            until(16),
+        ),
+        (
+            "nothing works on it",
+            project.asked(),
+            at(16),
+            nothing,
+            give_up,
+        ),
+        ("it is closed", declined, at(16), nothing, nothing),
+    ] {
+        for (member, expected) in [(ALICE, alices), (BOB, bobs), (CAROL, nothing)] {
+            let handle = handle(member);
+            let member = acting(member, &handle);
+            let offered = project.with(|rights| proposal.choices(&member, rights, true, now));
+            assert_eq!(offered, expected, "{what}, to {}", member.handle);
+        }
+    }
+}
+
+#[test]
+fn a_proposal_waits_for_those_who_may_give_it_an_approval_that_counts() {
+    let everybody = r#""approvers":["alice","bob"]"#;
+    let left = Project {
+        approver: None,
+        ..Project::new(recipients(everybody))
+    };
+    let second = Project::new(recipients(&format!(r#"{everybody},"second_person":true"#)));
+    let both = Project::new(recipients(everybody));
+    let waiting = proposed();
+    let approved = both.approved();
+    for (what, project, proposal, is_named, expected) in [
+        (
+            "nobody approved it",
+            &both,
+            &waiting,
+            true,
+            [true, true, false],
+        ),
+        (
+            "a second person is asked for",
+            &second,
+            &waiting,
+            true,
+            [false, true, false],
+        ),
+        (
+            "it is approved",
+            &both,
+            &approved,
+            true,
+            [false, false, false],
+        ),
+        (
+            "its approver left",
+            &left,
+            &approved,
+            true,
+            [true, true, false],
+        ),
+        (
+            "its recipient is not named",
+            &both,
+            &waiting,
+            false,
+            [false, false, false],
+        ),
+    ] {
+        let offered = [ALICE, BOB, CAROL].map(|member| {
+            let handle = handle(member);
+            let member = acting(member, &handle);
+            project.with(|rights| proposal.choices(&member, rights, is_named, at(2)).approve)
+        });
+        assert_eq!(offered, expected, "{what}");
+    }
+}

@@ -15,6 +15,7 @@ use crate::use_cases::testing::proposals::candidate;
 use crate::use_cases::testing::{Env, document};
 use crate::use_cases::{ApplySettings, DeleteThread, ListThreads, ReadThread, RemoveMember};
 
+mod looks;
 mod moves;
 
 const ONE_APPROVER: &str = r#"{"recipients": [

@@ -62,7 +62,7 @@ impl Proposals {
             member: people.asking(actor)?,
             way: &leads.way,
         };
-        let rights = people.rights(&proposal, rule);
+        let rights = people.rights(proposal.approval(), rule);
         let standing = proposal
             .begin(&caller, host, &rights, &around, now)
             .map_err(|reason| {
@@ -124,7 +124,7 @@ impl Proposals {
             member: people.asking(actor)?,
             way: &leads.way,
         };
-        let rights = people.rights(&proposal, rule);
+        let rights = people.rights(proposal.approval(), rule);
         let before = proposal.stands();
         let asking = proposal
             .ask(&caller, &rights, now)

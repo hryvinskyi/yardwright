@@ -4,7 +4,7 @@ use async_trait::async_trait;
 use time::OffsetDateTime;
 
 use yw_domain::ids::{MemberId, ProjectId, ProposalId};
-use yw_domain::proposal::{CandidateDigest, CandidateStart, Proposal};
+use yw_domain::proposal::{ApprovalSought, CandidateDigest, CandidateStart, Proposal};
 use yw_domain::recipient::RecipientName;
 
 use super::store::StoreResult;
@@ -14,8 +14,25 @@ use super::store::StoreResult;
 pub enum ProposalsListed {
     /// Those that can still come to something.
     Open,
-    /// Those that closed, too.
+    /// Those that closed.
+    Closed,
+    /// All of them.
     All,
+}
+
+/// An open proposal without what is proposed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OpenProposal {
+    /// Its number.
+    pub id: ProposalId,
+    /// The candidate.
+    pub candidate: CandidateDigest,
+    /// Where it is to go.
+    pub recipient: RecipientName,
+    /// When it was proposed.
+    pub at: OffsetDateTime,
+    /// Whose approval it waits for.
+    pub sought: ApprovalSought,
 }
 
 /// How a publication came to its end.
@@ -78,13 +95,21 @@ pub trait ProposalRows: Send {
         project: ProjectId,
         member: MemberId,
     ) -> StoreResult<Vec<Proposal>>;
-    /// The newest `most` proposals, the newest first.
+    /// The newest `most` proposals, the newest first: closed ones by when they closed, when only those are
+    /// asked for.
     async fn proposals(
         &mut self,
         project: ProjectId,
         listed: ProposalsListed,
         most: u32,
     ) -> StoreResult<Vec<Proposal>>;
+    /// The open proposals, by their numbers, without reading what is proposed.
+    async fn open_proposals_in_brief(
+        &mut self,
+        project: ProjectId,
+    ) -> StoreResult<Vec<OpenProposal>>;
+    /// Whether the project has a proposal, open or closed.
+    async fn has_proposals(&mut self, project: ProjectId) -> StoreResult<bool>;
     /// The last proposal for this recipient that closed in this way, before `before` when that is given.
     async fn last_ended_at(
         &mut self,

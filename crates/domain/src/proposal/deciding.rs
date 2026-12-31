@@ -10,13 +10,9 @@ use crate::ids::MemberId;
 use crate::settings::RecipientRule;
 
 impl Proposal {
-    /// Whether the approval it has still counts: whoever gave it is a member, may approve by the rule as it is
-    /// now, and did not approve their own where a second person is asked for.
+    /// Whether the approval it has still counts.
     pub fn is_approval_standing(&self, rights: &Rights<'_>) -> bool {
-        let Some((approval, approver)) = self.approval().zip(rights.approver) else {
-            return false;
-        };
-        approver.member == approval.by && self.may_be_approved_by(&approver, rights.rule).is_ok()
+        self.approval_sought().is_standing(rights)
     }
 
     /// Approves it in the name of `member`. An approval that lapsed is replaced, also when the publication began:
@@ -31,7 +27,8 @@ impl Proposal {
         rights: &Rights<'_>,
         now: OffsetDateTime,
     ) -> Result<Decided, ProposalRefused> {
-        self.may_be_approved_by(member, rights.rule)?;
+        let sought = self.approval_sought();
+        sought.may_come_from(member, rights.rule)?;
         let is_standing = self.is_approval_standing(rights);
         let given = Approval {
             by: member.member,
@@ -69,24 +66,38 @@ impl Proposal {
         why: ProposalWords,
         now: OffsetDateTime,
     ) -> Result<Decided, ProposalRefused> {
+        let refused = match self.may_be_declined_by(member, rule) {
+            Ok(()) => {
+                self.close(member, ProposalEnd::Declined { why }, now);
+                return Ok(Decided::Now);
+            }
+            Err(refused) => refused,
+        };
+        let is_theirs = self.closing().is_some_and(|closing| {
+            closing.by == member.member && matches!(closing.end, ProposalEnd::Declined { .. })
+        });
+        if is_theirs && refused == ProposalRefused::IsClosed {
+            Ok(Decided::Before)
+        } else {
+            Err(refused)
+        }
+    }
+
+    pub(super) fn may_be_declined_by(
+        &self,
+        member: &ActingMember<'_>,
+        rule: &RecipientRule,
+    ) -> Result<(), ProposalRefused> {
         if !rule.may_approve(member.handle, member.role) {
             return Err(ProposalRefused::NotAnApprover);
         }
         match &self.state {
-            ProposalState::Waiting => {
-                self.close(member, ProposalEnd::Declined { why }, now);
-                Ok(Decided::Now)
-            }
+            ProposalState::Waiting => Ok(()),
             ProposalState::Approved { approval, .. }
             | ProposalState::Publishing { approval, .. } => {
                 Err(ProposalRefused::IsApproved { by: approval.by })
             }
-            ProposalState::Closed(closing) => {
-                let is_declined = matches!(closing.end, ProposalEnd::Declined { .. });
-                (is_declined && closing.by == member.member)
-                    .then_some(Decided::Before)
-                    .ok_or(ProposalRefused::IsClosed)
-            }
+            ProposalState::Closed(_) => Err(ProposalRefused::IsClosed),
         }
     }
 
@@ -105,15 +116,34 @@ impl Proposal {
         why: Option<ProposalWords>,
         now: OffsetDateTime,
     ) -> Result<Decided, ProposalRefused> {
+        let is_repeated = self
+            .closing()
+            .is_some_and(|closing| closing.by == member.member && closing.end.is_taken_back());
+        if is_repeated {
+            return Ok(Decided::Before);
+        }
+        let end = if self.may_be_taken_back_by(member, rule, now)? {
+            let why = why.ok_or(ProposalRefused::NoWords)?;
+            let fault = PublicationFault::NotKnown { why };
+            ProposalEnd::Failed { fault }
+        } else {
+            ProposalEnd::Withdrawn { why }
+        };
+        self.close(member, end, now);
+        Ok(Decided::Now)
+    }
+
+    /// Whether something may have been done outside, when they may.
+    pub(super) fn may_be_taken_back_by(
+        &self,
+        member: &ActingMember<'_>,
+        rule: &RecipientRule,
+        now: OffsetDateTime,
+    ) -> Result<bool, ProposalRefused> {
         let is_begun = match &self.state {
             ProposalState::Waiting | ProposalState::Approved { .. } => false,
             ProposalState::Publishing { .. } => true,
-            ProposalState::Closed(closing) => {
-                let is_theirs = closing.by == member.member && closing.end.is_taken_back();
-                return is_theirs
-                    .then_some(Decided::Before)
-                    .ok_or(ProposalRefused::IsClosed);
-            }
+            ProposalState::Closed(_) => return Err(ProposalRefused::IsClosed),
         };
         let is_theirs = !is_begun && member.member == self.by;
         if !is_theirs && !rule.may_approve(member.handle, member.role) {
@@ -125,29 +155,7 @@ impl Proposal {
         if let Some(seconds_left) = self.still_asked(now) {
             return Err(ProposalRefused::StillAsked { seconds_left });
         }
-        let end = if is_begun {
-            let why = why.ok_or(ProposalRefused::NoWords)?;
-            let fault = PublicationFault::NotKnown { why };
-            ProposalEnd::Failed { fault }
-        } else {
-            ProposalEnd::Withdrawn { why }
-        };
-        self.close(member, end, now);
-        Ok(Decided::Now)
-    }
-
-    fn may_be_approved_by(
-        &self,
-        member: &ActingMember<'_>,
-        rule: &RecipientRule,
-    ) -> Result<(), ProposalRefused> {
-        if !rule.may_approve(member.handle, member.role) {
-            Err(ProposalRefused::NotAnApprover)
-        } else if rule.asks_a_second_person() && member.member == self.by {
-            Err(ProposalRefused::OwnProposal)
-        } else {
-            Ok(())
-        }
+        Ok(is_begun)
     }
 
     fn close(&mut self, member: &ActingMember<'_>, end: ProposalEnd, now: OffsetDateTime) {

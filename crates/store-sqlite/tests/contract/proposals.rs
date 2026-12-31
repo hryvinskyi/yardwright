@@ -4,12 +4,12 @@
 
 use super::*;
 
-use yw_app::ports::{ProposalsListed, PublicationEnd};
+use yw_app::ports::{OpenProposal, ProposalsListed, PublicationEnd};
 use yw_domain::ids::ProposalId;
 use yw_domain::proposal::{
-    Approval, ByHand, ByHandFile, CandidateDigest, CandidateStart, Closing, Hand, HandHeld,
-    HowLeft, LeftBase, LeftOut, Proposal, ProposalEnd, ProposalState, ProposalWords, ProposedBase,
-    ProposedCandidate, ProposedChange, ProposedCheck, ProposedName, ProposedSetting,
+    Approval, ApprovalSought, ByHand, ByHandFile, CandidateDigest, CandidateStart, Closing, Hand,
+    HandHeld, HowLeft, LeftBase, LeftOut, Proposal, ProposalEnd, ProposalState, ProposalWords,
+    ProposedBase, ProposedCandidate, ProposedChange, ProposedCheck, ProposedName, ProposedSetting,
     PublicationFault, WayDigest, WayToPublish, WhatItIsCalled,
 };
 use yw_domain::recipient::RecipientName;
@@ -20,6 +20,7 @@ contract!(
     a_candidate_is_proposed_once_at_a_time,
     one_publication_at_a_time_may_have_done_something_at_a_recipient,
     proposals_are_found_by_what_is_asked_of_them,
+    an_open_proposal_is_listed_however_many_closed_after_it_and_told_of_in_brief,
     a_candidate_is_found_by_its_beginning_with_its_open_proposal_or_the_newest,
     the_last_end_at_a_recipient_is_told_as_of_a_moment,
     of_the_proposals_closed_long_ago_the_last_that_went_out_and_the_last_that_failed_stay,
@@ -289,6 +290,63 @@ async fn proposals_are_found_by_what_is_asked_of_them(store: Arc<dyn Store>) {
         let found = tx.proposals(A, listed, most).await.unwrap();
         assert_eq!(numbers(&found), expected, "{listed:?}, {most} at most");
     }
+}
+
+async fn an_open_proposal_is_listed_however_many_closed_after_it_and_told_of_in_brief(
+    store: Arc<dyn Store>,
+) {
+    seed(&store).await;
+    let approved = Proposal {
+        state: ProposalState::Approved {
+            approval: approval(),
+            refused: None,
+        },
+        ..waits(3, '3', "staging")
+    };
+    let taken_back = |id, digit, seconds| {
+        let end = ProposalEnd::Withdrawn { why: None };
+        closes(waits(id, digit, "production"), end, seconds)
+    };
+    let proposals = [
+        waits(1, '1', "production"),
+        taken_back(2, '2', 90),
+        approved,
+        taken_back(4, '4', 70),
+        taken_back(5, '5', 80),
+    ];
+    let mut tx = store.read().await.unwrap();
+    assert!(!tx.has_proposals(A).await.unwrap());
+    drop(tx);
+    keep(&store, A, &proposals).await;
+
+    let mut tx = store.read().await.unwrap();
+    for (listed, expected) in [
+        (ProposalsListed::Open, vec![3, 1]),
+        (ProposalsListed::Closed, vec![2, 5]),
+    ] {
+        let found = tx.proposals(A, listed, 2).await.unwrap();
+        assert_eq!(numbers(&found), expected, "{listed:?}");
+    }
+    let brief = |id, digit, to, approval| OpenProposal {
+        id: ProposalId(id),
+        candidate: digest(digit),
+        recipient: recipient(to),
+        at: at(10),
+        sought: ApprovalSought {
+            by: ALICE,
+            approval,
+        },
+    };
+    assert_eq!(
+        tx.open_proposals_in_brief(A).await.unwrap(),
+        [
+            brief(1, '1', "production", None),
+            brief(3, '3', "staging", Some(approval())),
+        ]
+    );
+    assert!(tx.has_proposals(A).await.unwrap());
+    assert_eq!(tx.open_proposals_in_brief(B).await.unwrap(), []);
+    assert!(!tx.has_proposals(B).await.unwrap());
 }
 
 async fn a_candidate_is_found_by_its_beginning_with_its_open_proposal_or_the_newest(

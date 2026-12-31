@@ -97,7 +97,7 @@ pub use notify_rows::NotifyRows;
 pub use outbox::{PULLS_CURSOR, PassRecord, TrackerActionRows, TrackerStateRows};
 pub use pacer::Pacer;
 pub use projects::{ProjectRows, SettingsRows};
-pub use proposals::{ProposalRows, ProposalsListed, PublicationEnd};
+pub use proposals::{OpenProposal, ProposalRows, ProposalsListed, PublicationEnd};
 pub use queue::QueueRows;
 pub use radar::RadarRows;
 pub use reports::ReportRows;

@@ -2,6 +2,7 @@
 
 mod deciding;
 mod leading;
+mod listing;
 mod people;
 mod telling;
 
@@ -13,7 +14,7 @@ use yw_domain::event::{CandidateMoved, EventKind};
 use yw_domain::handle::Handle;
 use yw_domain::hot_rule::HotRuleRegistry;
 use yw_domain::ids::{MemberId, ProposalId};
-use yw_domain::proposal::{CandidateStart, Decided, Proposal, ProposalStands};
+use yw_domain::proposal::{CandidateStart, Choices, Decided, Proposal, ProposalStands};
 
 use crate::actor::Actor;
 use crate::dependencies::Dependencies;
@@ -22,6 +23,7 @@ use crate::ports::{Clock, EventNotifier, IdGen, ProposalsListed, PublicationEnd,
 use crate::work::Work;
 
 pub use leading::Leads;
+pub use listing::{OverviewedProposal, ProposalsGlance, ProposalsOverview, WaitingProposal};
 use people::People;
 
 /// The most proposals a list holds.
@@ -54,6 +56,8 @@ pub struct ShownProposal {
     pub is_approval_standing: bool,
     /// Who may approve it now; `None` when the project's settings name recipients, and not this one.
     pub approvers: Option<Vec<Handle>>,
+    /// What whoever looks at it may decide on it.
+    pub choices: Choices,
     /// The last version that worked at its recipient, before this one when this one was published.
     pub last_live: Option<NamedProposal>,
     /// The publication that failed there after that, so that something else may work there.
@@ -136,7 +140,20 @@ impl Proposals {
         let proposal = work.latest_proposal_of(actor.project, candidate).await?;
         let proposal = proposal.ok_or_else(missing)?;
         let people = People::load(&mut work, &self.hot_rules).await?;
-        shown(&mut work, &people, proposal).await
+        shown(&mut work, &people, proposal, actor, self.clock.now()).await
+    }
+
+    /// The proposal of this number.
+    ///
+    /// # Errors
+    /// [`AppError::Forbidden`] for an integration; [`AppError::NotFound`] when there is none;
+    /// [`AppError::Store`] when the store fails.
+    pub async fn show(&self, actor: &Actor, id: ProposalId) -> Result<ShownProposal, AppError> {
+        actor.require_person()?;
+        let mut work = Work::begin_reading_for(&*self.store, actor).await?;
+        let proposal = existing(&mut work, id).await?;
+        let people = People::load(&mut work, &self.hot_rules).await?;
+        shown(&mut work, &people, proposal, actor, self.clock.now()).await
     }
 }
 
@@ -174,11 +191,13 @@ async fn log_move(
     Ok(())
 }
 
-/// The proposal with what is known around it.
+/// The proposal with what is known around it, as `actor` looks at it.
 async fn shown(
     work: &mut Work,
     people: &People,
     proposal: Proposal,
+    actor: &Actor,
+    now: OffsetDateTime,
 ) -> Result<ShownProposal, AppError> {
     let project = work.project_id();
     let recipient = &proposal.proposed.recipient;
@@ -193,9 +212,11 @@ async fn shown(
     let live_since = last_live.as_ref().and_then(closed_at);
     let failed_since = failed.filter(|one| closed_at(one) > live_since);
     let rule = people.rule_for(recipient).ok();
+    let viewer = people.asking(actor)?;
+    let rights = people.rights(proposal.approval(), people.closing_rule_for(recipient));
     Ok(ShownProposal {
-        is_approval_standing: rule
-            .is_some_and(|rule| proposal.is_approval_standing(&people.rights(&proposal, rule))),
+        is_approval_standing: people.is_approval_standing(recipient, &proposal.approval_sought()),
+        choices: proposal.choices(&viewer, &rights, rule.is_some(), now),
         approvers: rule.map(|rule| people.approvers(&proposal, rule)),
         last_live: last_live.map(|one| people.named(one)).transpose()?,
         failed_since: failed_since.map(|one| people.named(one)).transpose()?,
