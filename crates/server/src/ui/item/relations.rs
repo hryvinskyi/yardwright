@@ -60,12 +60,12 @@ impl BlockerRow {
 }
 
 /// Where an item stands, in words, `closed` saying that its tracker closed it.
-const fn state_words(status: ItemStatus, closed: bool) -> &'static str {
+fn state_words(status: ItemStatus, closed: bool) -> &'static str {
     match status {
-        ItemStatus::Done => "Done",
-        ItemStatus::Dropped => "Dropped",
-        ItemStatus::Open | ItemStatus::Claimed if closed => "Closed in the tracker",
-        ItemStatus::Claimed => "Claimed",
-        ItemStatus::Open => "Open",
+        ItemStatus::Done => tr_of!("an item", "Done"),
+        ItemStatus::Dropped => tr_of!("an item", "Dropped"),
+        ItemStatus::Open | ItemStatus::Claimed if closed => tr!("Closed in the tracker"),
+        ItemStatus::Claimed => tr_of!("a stage", "Claimed"),
+        ItemStatus::Open => tr_of!("a stage", "Open"),
     }
 }

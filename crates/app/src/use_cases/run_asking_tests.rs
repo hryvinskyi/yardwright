@@ -1,9 +1,9 @@
 //! What a member asks of the machine of a run, and who hears of it.
 
-use yw_domain::ids::RunAskId;
-use yw_domain::run::ask::{MachineAnswer, RunAsk, RunWant};
+use yw_domain::run::ask::{MachineAnswer, RunAsk};
 use yw_domain::run::output::{OutputNumber, OutputPart, OutputPlace, RunOutputs, WantedOutput};
 use yw_domain::run::tree::{OpenedTree, RunTrees};
+use yw_domain::run::tree_files::TreeFiles;
 
 use super::*;
 
@@ -37,7 +37,7 @@ impl Scene {
     }
 
     async fn ask(&self, who: &Person) -> Result<RunAskId, AppError> {
-        self.asking.ask(&who.actor, key(KEY), end()).await
+        self.asks_run(who, end()).await
     }
 
     fn answered(&self, who: &Person, id: RunAskId, text: &str) -> Result<(), AppError> {
@@ -107,6 +107,60 @@ async fn nobody_is_asked_while_no_checkout_listens_on_the_runs_machine() {
     assert!(silent.1.contains("alice-mac"), "{}", silent.1);
 }
 
+/// The files of a run are asked of a checkout that names files, the one heard last of those, and not of
+/// one beside it whose `yw` is older.
+#[tokio::test]
+async fn the_files_of_a_run_are_asked_of_a_checkout_on_its_machine_that_names_files() {
+    let (mac, air) = ("alice-mac", "alice-air");
+    // Who was heard: how long after the one before, in which checkout, where, and whether it names files.
+    for (heard, asked) in [
+        (&[(0, 'a', mac, true)][..], Ok('a')),
+        (
+            &[
+                (0, 'a', mac, true),
+                (1, 'b', mac, true),
+                (1, 'c', mac, false),
+            ],
+            Ok('b'),
+        ),
+        (&[(0, 'a', mac, false)], Err("files_unsupported")),
+        (
+            &[(0, 'a', mac, true), (46, 'b', mac, false)],
+            Err("files_unsupported"),
+        ),
+        (
+            &[(0, 'a', mac, false), (1, 'b', air, true)],
+            Err("files_unsupported"),
+        ),
+        (
+            &[(0, 'a', mac, true), (46, 'b', air, true)],
+            Err("nobody_listens"),
+        ),
+    ] {
+        let scene = Scene::with_a_run().await;
+        let alice = &scene.env.alice;
+        for (after, digit, host, names_files) in heard.iter().copied() {
+            scene.env.advance(Duration::seconds(after));
+            let said = ListenInput {
+                names_files,
+                ..says(digit, host)
+            };
+            scene.listeners.listen(&alice.actor, said).await.unwrap();
+        }
+        let files = RunWant::Files { sought: None };
+        match (scene.asking.ask(&alice.actor, key(KEY), files).await, asked) {
+            (Ok(id), Ok(asked)) => {
+                assert_eq!(scene.given(alice, asked, mac).await, [id], "{heard:?}");
+            }
+            (Err(refused), Err(why)) => {
+                assert_eq!(refused.code(), why, "{heard:?}");
+                assert!(refused.to_string().contains(mac), "{refused}");
+            }
+            (answer, _) => panic!("{answer:?} after {heard:?}"),
+        }
+    }
+}
+
 #[tokio::test]
 async fn an_ask_is_kept_for_a_minute_and_gives_way_to_the_sixteenth_after_it() {
     let scene = Scene::with_a_run().await;
@@ -152,18 +206,41 @@ async fn what_answers_something_else_is_not_the_answer() {
             opened: OpenedTree::Closed { why: None },
         },
     };
-    let says = |id, answer: &MachineAnswer| {
+    let files = MachineAnswer::Files {
+        files: TreeFiles::new(Vec::new(), true).unwrap(),
+    };
+    let tells = |id, answer: &MachineAnswer| {
         let run = key(KEY);
         scene.asking.answer(&alice.actor, &run, id, answer.clone())
     };
     let printed = scene.ask(alice).await.unwrap();
-    assert_eq!(code(says(printed, &trees)), "not_found");
+    for other in [&trees, &files] {
+        assert_eq!(code(tells(printed, other)), "not_found", "{other:?}");
+    }
     assert_eq!(scene.read(alice, printed).unwrap(), None);
     for want in [RunWant::Trees, RunWant::OpenTree, RunWant::CloseTree] {
-        let asked = scene.asking.ask(&alice.actor, key(KEY), want).await;
+        let asked = scene.asking.ask(&alice.actor, key(KEY), want.clone()).await;
         let id = asked.unwrap();
-        assert_eq!(code(says(id, &answer("6 passed"))), "not_found", "{want:?}");
-        says(id, &trees).unwrap();
+        for other in [&answer("6 passed"), &files] {
+            assert_eq!(code(tells(id, other)), "not_found", "{other:?} to {want:?}");
+        }
+        tells(id, &trees).unwrap();
         assert_eq!(scene.read(alice, id).unwrap(), Some(trees.clone()));
     }
+    let said = ListenInput {
+        names_files: true,
+        ..says('a', "alice-mac")
+    };
+    scene.listeners.listen(&alice.actor, said).await.unwrap();
+    let want = RunWant::Files { sought: None };
+    let named = scene
+        .asking
+        .ask(&alice.actor, key(KEY), want)
+        .await
+        .unwrap();
+    for other in [&answer("6 passed"), &trees] {
+        assert_eq!(code(tells(named, other)), "not_found", "{other:?}");
+    }
+    tells(named, &files).unwrap();
+    assert_eq!(scene.read(alice, named).unwrap(), Some(files));
 }

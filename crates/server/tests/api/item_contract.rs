@@ -539,6 +539,11 @@ async fn what_a_member_makes_under_a_key_of_its_sending_is_made_once() {
     let hold = |text| json!({"text": text, "until": {"kind": "needs_person"}, "key": "s-1"});
     let new = |title| json!({"title": title, "key": "s-1"});
     let to = |handle, body| json!({"subject": "Refunds", "to": [handle], "label": "laptop/cli", "body": body, "key": "s-1"});
+    let says = |body| json!({"label": "laptop/cli", "body": body, "key": "s-1"});
+    let asked =
+        json!({"subject": "Rates", "to": ["alice"], "label": "laptop/cli", "body": "Zero?"});
+    let asked = team.world.post(&team.bob, "/v1/threads", asked).await;
+    let thread = &asked.body["thread"]["id"];
     let sendings = [
         (of_item("notes"), "note", note("It rounds."), note("Seen.")),
         (of_item("holds"), "hold", hold("The rule"), hold("The rate")),
@@ -553,6 +558,12 @@ async fn what_a_member_makes_under_a_key_of_its_sending_is_made_once() {
             "thread",
             to("alice", "Half up?"),
             to("bob", "Half even."),
+        ),
+        (
+            format!("/v1/threads/{thread}/messages"),
+            "message",
+            says("Or five?"),
+            says("Zero."),
         ),
     ];
     for (path, made, mut his, hers) in sendings {
@@ -1209,4 +1220,71 @@ async fn a_page_too_large_for_its_answer_shrinks_and_its_cursor_misses_nothing()
         "the first page of items should have held fewer than asked"
     );
     assert_eq!(listed, made);
+}
+
+#[tokio::test]
+async fn a_summary_of_8000_characters_is_kept_and_read_whole_beside_the_notes_and_a_longer_one_refused()
+ {
+    let team = Team::new().await;
+    let long = format!("Steps:\n\t{}", "s".repeat(7992));
+    assert_eq!(long.len(), 8000);
+    let made = team
+        .make(json!({"title": "Refund rounding", "summary": long}))
+        .await;
+    assert_eq!(made.status, StatusCode::CREATED, "{}", made.body);
+    let item = made.body["item"]["id"].as_u64().unwrap();
+    let noted = team
+        .world
+        .post(
+            &team.bob,
+            &format!("/v1/items/{item}/notes"),
+            json!({"text": "Half up. ".repeat(100)}),
+        )
+        .await;
+    assert_eq!(noted.status, StatusCode::CREATED, "{}", noted.body);
+
+    let context = team.context(item).await;
+    assert_eq!(context["summary"], long);
+    assert_eq!(context["notes"].as_array().unwrap().len(), 1);
+
+    let refused = team
+        .make(json!({"title": "Export totals", "summary": "s".repeat(8001)}))
+        .await;
+    assert_error(
+        &refused,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "invalid_request",
+    );
+    assert_eq!(refused.body["error"]["details"]["field"], "summary");
+}
+
+#[tokio::test]
+async fn an_edit_made_from_a_summary_that_changed_meanwhile_conflicts_and_changes_no_field() {
+    let team = Team::new().await;
+    let item = team.world.item(&team.bob, None, "Refund rounding").await;
+    let first = json!({"summary": "Half up.", "only_from_summary": "", "reason": "triage"});
+    let first = team.edit(item, first).await;
+    assert_eq!(first.status, StatusCode::OK, "{}", first.body);
+
+    let late = json!({"summary": "Half down.", "severity": "S1", "only_from_summary": "",
+                      "reason": "a late press"});
+    let late = team.edit(item, late).await;
+    assert_error(&late, StatusCode::CONFLICT, "item_edited_meanwhile");
+    let context = team.context(item).await;
+    assert_eq!(
+        [&context["summary"], &context["severity"]],
+        [&json!("Half up."), &Value::Null]
+    );
+
+    let too_long = json!({"only_from_summary": "s".repeat(8001), "reason": "triage"});
+    let too_long = team.edit(item, too_long).await;
+    assert_error(
+        &too_long,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "invalid_request",
+    );
+    assert_eq!(
+        too_long.body["error"]["details"]["field"],
+        "only_from_summary"
+    );
 }

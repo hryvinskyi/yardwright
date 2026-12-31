@@ -8,6 +8,7 @@ import { filledWith } from './kanban-filled.js';
 import { SESSION_ENDED } from './kanban-outcomes.js';
 import { SignIn } from './kanban-parts.js';
 import { h, useLayoutEffect, useRef, useState } from './preact.js';
+import { tr } from './translate.js';
 
 /** @typedef {import('./kanban-requests.js').Ask} Ask */
 /** @typedef {import('./kanban-parts.js').Children} Children */
@@ -24,6 +25,9 @@ import { h, useLayoutEffect, useRef, useState } from './preact.js';
 
 /** @type {readonly import('./kanban-requests.js').Similar[]} */
 const NONE = [];
+
+/** @type {readonly string[]} */
+const NONE_LACKING = [];
 
 /**
  * Whether the focus is in a form, or only on what the form stands in: its dialog, which takes a press on
@@ -50,6 +54,9 @@ function holdsFocus(form) {
  * `input` then, before the browser tells of the `change`: a control whose value the form keeps listens
  * to `input`, or it is set back to what it was.
  *
+ * `lacking` are the files the last sending named that nobody has any more: the form is to do without them.
+ * `field` is the one the refusal is about, by its name in the request, where the server names one.
+ *
  * The focus of the fields goes while they are locked, and comes back with them unless the person
  * moved it elsewhere.
  * @param {Sending} sending
@@ -63,6 +70,7 @@ export function useSending({ kanban, ask, subject, pick }, onDone = () => {}) {
   const [found] = useState(() => ({ any: kanban.left(ask, id, pick) !== '', done }));
   const [typed, setTyped] = useState(0);
   const similar = refusal?.similar ?? NONE;
+  const shown = sending || refusal === earlier ? null : refusal;
   const sent = useRef(/** @type {{ form: HTMLFormElement, focus: Element | null } | null} */ (null));
   const seen = useRef(done);
   const stands = useRef(true);
@@ -106,10 +114,12 @@ export function useSending({ kanban, ask, subject, pick }, onDone = () => {}) {
   return {
     busy: sending,
     waits: waits.current,
-    why: sending || refusal === earlier ? '' : refusal?.why ?? '',
+    why: shown?.why ?? '',
+    field: shown?.field ?? null,
     left: !found.any || sending || refusal !== earlier || done !== found.done ? '' : kanban.left(ask, id, pick, typed > 0),
     onTyped: () => setTyped((times) => times + 1),
     similar,
+    lacking: refusal?.lacking ?? NONE_LACKING,
     onSubmit,
   };
 }
@@ -145,7 +155,7 @@ export function sendAtOnce(sending, entries = []) {
  * @param {Entries} [entries] what is sent with it
  */
 export const pressSends = (sending, entries) => ({
-  'aria-disabled': isOnItsWay(sending) ? 'true' : undefined,
+  'aria-disabled': isOnItsWay(sending) ? /** @type {const} */ ('true') : undefined,
   onClick: () => sendAtOnce(sending, entries),
 });
 
@@ -155,7 +165,7 @@ export const pressSends = (sending, entries) => ({
  * @param {{ busy: boolean, waits?: boolean, children: Children }} props
  */
 export const Lock = ({ busy, waits = false, children }) => (waits
-  ? h('p', { class: 'dim' }, 'A request like this is on its way already. Waiting for the answer.')
+  ? h('p', { class: 'dim' }, tr('A request like this is on its way already. Waiting for the answer.'))
   : h('fieldset', { class: 'lock', role: 'presentation', disabled: busy }, children));
 
 /**

@@ -26,12 +26,11 @@ mod sqlite_file {
     }
 
     fn project(id: u64, slug: &str) -> ProjectRecord {
-        ProjectRecord {
-            id: ProjectId(id),
-            slug: ProjectSlug::parse(slug).unwrap(),
-            created_at: OffsetDateTime::UNIX_EPOCH,
-            moved: None,
-        }
+        ProjectRecord::new(
+            ProjectId(id),
+            ProjectSlug::parse(slug).unwrap(),
+            OffsetDateTime::UNIX_EPOCH,
+        )
     }
 
     fn member(id: u64, handle: &str) -> MemberRecord {
@@ -63,6 +62,18 @@ mod sqlite_file {
     }
 
     #[tokio::test]
+    async fn a_writer_that_waits_too_long_for_another_is_told_the_store_is_busy() {
+        let (_dir, path) = file();
+        let store = SqliteStore::open(&path).await.unwrap();
+        let writer = store.begin().await.unwrap();
+        let refused = store.begin().await.err();
+        assert!(matches!(refused, Some(StoreError::Busy)), "{refused:?}");
+        drop(writer);
+        assert!(store.begin().await.is_ok(), "the lock is free again");
+        store.close().await;
+    }
+
+    #[tokio::test]
     async fn the_schema_is_created_in_an_empty_file_and_kept_on_the_next_open() {
         let (_dir, path) = file();
         let store = SqliteStore::open(&path).await.unwrap();
@@ -88,7 +99,7 @@ mod sqlite_file {
         .await;
         assert_eq!(
             applied,
-            "1:1,2:1,3:1,4:1,5:1,6:1,7:1,8:1,9:1,10:1,11:1,12:1,13:1,14:1,15:1,16:1,17:1,18:1,19:1,20:1,21:1,22:1,23:1,24:1,25:1,26:1,27:1,28:1,29:1,30:1,31:1,32:1,33:1,34:1,35:1,36:1,37:1,38:1,39:1,40:1,41:1,42:1,43:1,44:1,45:1,46:1,47:1,48:1,49:1,50:1,51:1,52:1,53:1,54:1,55:1"
+            "1:1,2:1,3:1,4:1,5:1,6:1,7:1,8:1,9:1,10:1,11:1,12:1,13:1,14:1,15:1,16:1,17:1,18:1,19:1,20:1,21:1,22:1,23:1,24:1,25:1,26:1,27:1,28:1,29:1,30:1,31:1,32:1,33:1,34:1,35:1,36:1,37:1,38:1,39:1,40:1,41:1,42:1,43:1,44:1,45:1,46:1,47:1,48:1,49:1,50:1,51:1,52:1,53:1,54:1,55:1,56:1,57:1,58:1,59:1,60:1,61:1,62:1,63:1,64:1,65:1,66:1,67:1,68:1,69:1,70:1,71:1,72:1,73:1"
         );
         assert_eq!(scalar(&path, "PRAGMA journal_mode").await, "wal");
     }
@@ -186,7 +197,8 @@ mod sqlite_file {
                  MIN(s.next_attempt_at) AS due_at FROM notification_sends s \
                  JOIN notifications n ON n.project_id = s.project_id AND n.id = s.notification_id \
                  WHERE s.state = 'pending' AND s.next_attempt_at <= 10 AND n.state = 'pending' \
-                 AND s.project_id NOT IN (SELECT id FROM projects WHERE moved_at IS NOT NULL) \
+                 AND s.project_id NOT IN (SELECT id FROM projects \
+                 WHERE moved_at IS NOT NULL OR ends_at IS NOT NULL) \
                  GROUP BY s.project_id, n.member_id, s.kind \
                  ORDER BY due_at, s.project_id, n.member_id, s.kind LIMIT 10",
                 "notification_sends_due (next_attempt_at<?)",
@@ -194,7 +206,8 @@ mod sqlite_file {
             (
                 "EXPLAIN QUERY PLAN SELECT EXISTS (SELECT 1 FROM notify_channels \
                  WHERE state = 'pending' AND kind = 'telegram' AND expires_at > 10 \
-                 AND project_id NOT IN (SELECT id FROM projects WHERE moved_at IS NOT NULL))",
+                 AND project_id NOT IN (SELECT id FROM projects \
+                 WHERE moved_at IS NOT NULL OR ends_at IS NOT NULL))",
                 "notify_links_pending (expires_at>?)",
             ),
         ] {
@@ -208,6 +221,34 @@ mod sqlite_file {
                 .collect::<Vec<_>>()
                 .join(" | ");
             assert!(plan.contains(index), "{plan}");
+        }
+    }
+
+    #[tokio::test]
+    async fn what_every_page_tells_of_the_proposals_is_read_from_indexes_alone() {
+        let (_dir, path) = file();
+        SqliteStore::open(&path).await.unwrap().close().await;
+        let mut connection = raw(&path).await;
+        for (sql, index) in [
+            (
+                "EXPLAIN QUERY PLAN SELECT id, candidate, recipient, made_by, made_at, state, \
+                 approved_by, approved_at FROM candidate_proposals \
+                 WHERE project_id = 1 AND closed_at IS NULL ORDER BY id",
+                "COVERING INDEX candidate_proposals_open_in_brief (project_id=?)",
+            ),
+            (
+                "EXPLAIN QUERY PLAN SELECT recipient, MAX(closed_at) AS closed_at \
+                 FROM candidate_proposals WHERE project_id = 1 AND closed_at IS NOT NULL \
+                 AND state IN ('published', 'failed') GROUP BY recipient",
+                "COVERING INDEX candidate_proposals_closed (project_id=?)",
+            ),
+        ] {
+            let steps: Vec<(i64, i64, i64, String)> = sqlx::query_as(sqlx::AssertSqlSafe(sql))
+                .fetch_all(&mut connection)
+                .await
+                .unwrap();
+            let plan: Vec<String> = steps.into_iter().map(|step| step.3).collect();
+            assert_eq!(plan, [format!("SEARCH candidate_proposals USING {index}")]);
         }
     }
 

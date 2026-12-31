@@ -5,6 +5,8 @@
  * next is there.
  */
 
+import { latestRead } from './latest-read.js';
+
 /**
  * @template T
  * @typedef {object} Latest
@@ -25,8 +27,10 @@
 export const NOTHING_READ = Object.freeze({ status: 'reading', value: null, told: null });
 
 /**
+ * @template [T=unknown]
  * @typedef {object} LatestFeed
  * @property {string} run
+ * @property {() => Latest<T>} state
  * @property {(told: number, anew?: boolean) => void} follow reads it as it is once the changes were told that
  *   many times, unless it was asked for; `anew` reads it all the same
  * @property {() => void} again reads it once more
@@ -37,14 +41,14 @@ export const NOTHING_READ = Object.freeze({ status: 'reading', value: null, told
  * @template T
  * @param {LatestDeps<T>} deps
  * @param {string} run
- * @returns {LatestFeed}
+ * @returns {LatestFeed<T>}
  */
 export function openLatest({ read, onChange, onSignedOut }, run) {
   /** @type {Latest<T>} */
   let state = NOTHING_READ;
   /** @type {number | null} */
   let asked = null;
-  let reading = new AbortController();
+  const reads = latestRead('what is shown of a run');
 
   /** @param {Partial<Latest<T>>} change */
   const set = (change) => {
@@ -53,32 +57,22 @@ export function openLatest({ read, onChange, onSignedOut }, run) {
   };
 
   const ask = async () => {
-    reading.abort();
-    reading = new AbortController();
-    const { signal } = reading;
     const told = asked;
     set({ status: 'reading' });
-    try {
-      const answer = await read(run, signal);
-      if (signal.aborted) {
-        return;
-      }
-      if (answer.kind === 'signed-out') {
-        onSignedOut();
-        return;
-      }
-      set(answer.kind === 'ok' ? { status: 'shown', value: answer.value, told } : { status: 'failed' });
-    } catch (error) {
-      // A read that was given up says nothing.
-      if (!signal.aborted) {
-        console.error('yw: what is shown of a run could not be read', error);
-        set({ status: 'failed' });
-      }
+    const answer = await reads.ask((signal) => read(run, signal));
+    if (answer === null) {
+      return;
     }
+    if (answer.kind === 'signed-out') {
+      onSignedOut();
+      return;
+    }
+    set(answer.kind === 'ok' ? { status: 'shown', value: answer.value, told } : { status: 'failed' });
   };
 
   return {
     run,
+    state: () => state,
     follow(told, anew = false) {
       if (anew || told !== asked) {
         asked = told;
@@ -88,6 +82,6 @@ export function openLatest({ read, onChange, onSignedOut }, run) {
     again: () => {
       ask();
     },
-    stop: () => reading.abort(),
+    stop: reads.stop,
   };
 }

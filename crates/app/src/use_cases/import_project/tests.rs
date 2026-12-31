@@ -5,8 +5,10 @@ use std::task::Poll;
 
 use time::Duration;
 
+use yw_domain::colour::Colour;
 use yw_domain::ids::{MemberId, ProjectId};
 use yw_domain::member::{ExternalLogin, Role};
+use yw_domain::project::{ProjectLook, ProjectName};
 
 use super::*;
 use crate::fakes::{ArchiveCall, FakeArchives, FakeSealer, MemoryStore, SequentialIds};
@@ -195,13 +197,8 @@ impl Arriving {
 async fn a_project_whose_slug_is_taken_is_imported_only_under_another_one() {
     let arriving = Arriving::new().await;
     arriving.there.item("gh:acme/widgets#42").await;
-    let namesake = ProjectRecord {
-        // The id the arriving project had there is another project's here.
-        id: arriving.there.project,
-        slug: slug("widgets"),
-        created_at: START,
-        moved: None,
-    };
+    // The id the arriving project had there is another project's here.
+    let namesake = ProjectRecord::new(arriving.there.project, slug("widgets"), START);
     let mut tx = arriving.here.begin().await.unwrap();
     tx.insert_project(&namesake).await.unwrap();
     tx.commit().await.unwrap();
@@ -227,6 +224,22 @@ async fn a_project_whose_slug_is_taken_is_imported_only_under_another_one() {
         tx.project_by_slug(&slug("widgets-2")).await.unwrap(),
         Some(imported.project)
     );
+}
+
+#[tokio::test]
+async fn a_project_looks_here_as_it_did_there() {
+    let arriving = Arriving::new().await;
+    let look = ProjectLook {
+        name: Some(ProjectName::parse("The widgets shop").unwrap()),
+        colour: Colour::Teal,
+    };
+    let mut tx = arriving.there.deps.store.begin().await.unwrap();
+    tx.set_project_look(arriving.there.project, &look)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let imported = arriving.import(None, None, None).await.unwrap();
+    assert_eq!(imported.project.look, look);
 }
 
 #[tokio::test]

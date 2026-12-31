@@ -6,17 +6,19 @@ use std::sync::atomic::Ordering;
 
 use yw_run::{ItemBrief, Spent, State, Step};
 use yw_run_local::{
-    Agents, Checker, Environment, GhForge, Programs, Publisher, Rounds, Stage, StageEvent,
-    StageResult,
+    Agent, Agents, Checker, Environment, GhForge, Publisher, PullSaid, Rounds, Stage, StageEvent,
+    StageResult, WordPictureFiles,
 };
 
 use super::super::super::agents::run_variable;
 use super::super::super::item_files;
 use super::super::super::journal::record::Record;
 use super::super::super::order::{Refusal, places};
+use super::super::super::word_pictures;
 use super::super::super::words::SaidOnServer;
+use super::super::crew::Crew;
 use super::super::policy::{
-    check_selected_isolations, is_base_chosen, is_reviewed, policy, verify_active_policy,
+    check_selected_isolations, is_base_chosen, policy, verify_active_policy,
 };
 use super::super::prepare::prepare;
 use super::super::refusals::unwritable;
@@ -31,17 +33,17 @@ use crate::failure::Failure;
 /// The agents of a run at their work, and what they have for it.
 pub(super) struct AtWork<'a> {
     pub stretch: &'a Stretch<'a>,
-    pub programs: Programs<'a>,
-    /// Where the change goes, and whose issues its commits name.
-    pub forge: GhForge,
-    pub words: &'a SaidOnServer,
+    pub crew: &'a Crew<'a>,
+    /// Where the change goes, and whose issues its commits name; none for a run that makes no change.
+    pub forge: Option<GhForge>,
+    pub words: &'a SaidOnServer<'a>,
 }
 
 impl AtWork<'_> {
     /// Has them work until the change goes out, or until the run waits or ends before that.
     pub async fn go_on(&self, record: &mut Record) -> Result<(), Failure> {
         let Stretch { caller, ctx, .. } = *self.stretch;
-        check_selected_isolations(&self.programs)?;
+        check_selected_isolations(&self.crew.programs)?;
         if *record.progress.run.state() == State::Preparing
             && record.progress.run.workplace().is_none()
         {
@@ -132,12 +134,10 @@ impl AtWork<'_> {
             caller,
             ..
         } = *self.stretch;
-        let (stop, forge) = (&caller.stop, &self.forge);
-        // Commits name the issues, and a pipeline without work makes none.
-        let named = if record.progress.run.pipeline().has_work() {
-            account::issues_for_run(record, settings, forge)
-        } else {
-            Ok(Vec::new())
+        let stop = &caller.stop;
+        let named = match &self.forge {
+            Some(forge) => account::issues_for_run(record, settings, forge),
+            None => Ok(Vec::new()),
         };
         match named {
             Ok(issues) => Ok(issues),
@@ -171,7 +171,11 @@ impl AtWork<'_> {
             ..
         } = *self.stretch;
         let (stop, trees) = (&caller.stop, &self.stretch.trees);
-        let (programs, forge) = (&self.programs, &self.forge);
+        let Crew {
+            programs,
+            environments,
+            extensions,
+        } = self.crew;
         let key = record.progress.run.key().clone();
         let locations = ctx.locations().ok();
         let own = |name: &str| run_variable(ctx, locations.as_ref(), name);
@@ -188,32 +192,56 @@ impl AtWork<'_> {
             Arc::clone(stop),
         );
         let checkout = record.checkout.clone();
-        let pinned = policy(settings, programs, is_base_chosen(record));
-        let reviewed = is_reviewed(record);
-        let policy_check = || verify_active_policy(&checkout, &pinned, reviewed, ctx);
-        let publisher = Publisher::new(trees, forge).with_policy_check(&policy_check);
+        let pinned = policy(settings, programs, extensions, is_base_chosen(record));
+        let pipeline = record.progress.run.pipeline().clone();
+        let policy_check = || verify_active_policy(&checkout, &pinned, &pipeline, ctx);
+        let publisher = self.forge.as_ref().map(|forge| {
+            let publisher = Publisher::new(trees, forge).with_policy_check(&policy_check);
+            (forge, publisher)
+        });
         let records = journal.records();
         let kept = record.kept.as_ref().filter(|kept| kept.stays_off());
         let shown = publication::replaced(record);
         let began_at = kept.map(|kept| kept.head.clone()).or_else(|| shown.clone());
         let home = std::env::home_dir().unwrap_or_default();
+        let pull_there = record
+            .pull_there()
+            .map(|said| (said.title.to_owned(), said.text.to_owned()));
         let rounds = Rounds {
             agents: &agents,
             checker: &checker,
             trees,
-            publisher: &publisher,
-            implementer: programs.implementer,
-            reviewer: programs.reviewer,
+            publisher: publisher.as_ref().map(|(_, publisher)| publisher),
+            implementer: Agent {
+                program: programs.implementer,
+                environment: &environments.implementer,
+            },
+            reviewer: Agent {
+                program: programs.reviewer,
+                environment: &environments.reviewer,
+            },
             settings,
+            extensions,
+            project: connection.key.project.as_str(),
             records: &records,
             stop,
             words: self.words,
             began_at: began_at.as_ref(),
             shown: shown.as_ref(),
+            pull_there: pull_there
+                .as_ref()
+                .map(|(title, text)| PullSaid { title, text }),
             home: &home,
         };
         let files = if record.progress.run.goes_on() {
             item_files::bring(connection, journal, record, stop).await?;
+            let run = &record.progress.run;
+            let copies = WordPictureFiles::beside(&records);
+            copies
+                .keep_only(run.word_pictures())
+                .map_err(|error| word_pictures::unwritable(&error))?;
+            let (client, stopped) = (&connection.client, word_pictures::asked_to(stop));
+            word_pictures::bring(client, &key, &copies, run.word_pictures(), stopped).await?;
             // Asked to stop meanwhile, it does no work, and may lack some of them.
             if stop.load(Ordering::Relaxed) {
                 None
@@ -252,11 +280,16 @@ impl AtWork<'_> {
                     },
                 )
                 .map_err(|error| unwritable(&key, &error))?;
-            if *record.progress.run.state() != State::Publishing {
+            let (Some((forge, publisher)), State::Publishing) =
+                (&publisher, record.progress.run.state())
+            else {
                 break;
-            }
+            };
             confirm_slot(connection, ctx, record).await?;
-            publication::intent(connection, journal, record, &rounds, forge, issues).await?;
+            publication::intent(
+                connection, journal, record, &rounds, forge, publisher, issues,
+            )
+            .await?;
             if record.publication.is_some() || *record.progress.run.state() == State::Publishing {
                 break;
             }

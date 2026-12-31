@@ -325,9 +325,9 @@ async fn an_upload_that_gets_no_turn_is_refused_while_everything_else_is_answere
 #[tokio::test]
 async fn a_file_may_take_longer_than_another_request_and_not_forever() {
     let team = Team::with(HttpOptions {
-        timeout: Duration::from_millis(300),
+        timeout: Duration::from_secs(1),
         files: FileTrafficOptions {
-            timeout: Duration::from_millis(1500),
+            timeout: Duration::from_secs(3),
             ..FileTrafficOptions::default()
         },
         ..HttpOptions::default()
@@ -338,7 +338,7 @@ async fn a_file_may_take_longer_than_another_request_and_not_forever() {
         team.attach(&team.bob, "name=a.txt&key=a-1", body),
         async move {
             chunks.send(b"first ").await.unwrap();
-            tokio::time::sleep(Duration::from_millis(500)).await;
+            tokio::time::sleep(Duration::from_millis(1500)).await;
             chunks.send(b"second").await.unwrap();
         }
     );

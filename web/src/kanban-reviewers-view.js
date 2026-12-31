@@ -4,10 +4,10 @@
  * files that says how much there is, or why there is nothing.
  */
 
-import { plural } from './amount-text.js';
 import { Outside, When } from './kanban-parts.js';
 import { writerOf } from './kanban-reviewers.js';
 import { h } from './preact.js';
+import { tr, trCount } from './translate.js';
 
 /** @typedef {import('./kanban-reviewers.js').Talk} Talk */
 /** @typedef {import('./kanban-reviewers.js').Reviewers} Reviewers */
@@ -29,33 +29,36 @@ export const TalkView = ({ talk: { settled, comments, quote }, now, where = '', 
   h(
     'summary',
     {},
-    h('b', {}, settled ? 'Settled in the review' : 'In the review'),
-    h('span', { class: 'faint' }, ` · ${plural(comments.length, 'comment')}`),
+    h('b', {}, settled ? tr('Settled in the review') : tr('In the review')),
+    h('span', { class: 'faint' }, ` · ${trCount('1 comment', '{count} comments', comments.length)}`),
     where === '' ? null : h('span', { class: 'faint' }, ` · ${where}`, quote.trim() === '' ? null : [': ', h('code', {}, quote.trim())]),
   ),
   comments.map((comment) => h(
     'div',
     { key: comment.url, class: 'review-talk__said' },
-    h('p', { class: 'review-talk__who' }, h('b', {}, writerOf(comment)), ' ', h('span', { class: 'faint' }, h(When, { at: comment.at, now })), ' ', h(Outside, { out: { href: comment.url, name: 'the tracker' }, title: `The comment of ${writerOf(comment)}` })),
-    h('p', { class: 'review-talk__text' }, comment.text, comment.cut ? '… The rest is on the tracker.' : ''),
+    h('p', { class: 'review-talk__who' }, h('b', {}, writerOf(comment)), ' ', h('span', { class: 'faint' }, h(When, { at: comment.at, now })), ' ', h(Outside, { out: { href: comment.url, name: tr('the tracker') }, title: tr('The comment of {name}', { name: writerOf(comment) }) })),
+    h('p', { class: 'review-talk__text' }, comment.text, comment.cut ? tr('… The rest is on the tracker.') : ''),
   )),
-  add === null ? null : h('div', { class: 'acts' }, h('button', { type: 'button', class: 'mini', onClick: add }, 'Add to the remarks')),
+  add === null ? null : h('div', { class: 'acts' }, h('button', { type: 'button', class: 'mini', onClick: add }, tr('Add to the remarks'))),
 );
 
 /** What there is of the reviewers, in words. @param {Reviewers} reviewers */
-function wordsOf({ status, pull, talks, more }) {
+function wordsOf({ status, pull: named, talks, more }) {
+  const pull = named ?? '';
   if (status === 'not_read') {
-    return `What reviewers say on ${pull} is not shown: yw does not read that pull request.`;
+    return tr('What reviewers say on {pull} is not shown: yw does not read that pull request.', { pull });
   }
   if (status === 'unanswered') {
-    return `What reviewers say on ${pull} is not shown: the tracker did not answer.`;
+    return tr('What reviewers say on {pull} is not shown: the tracker did not answer.', { pull });
   }
   const open = unsettled(talks).length;
   const settled = talks.length - open;
   const all = talks.length === 0
-    ? `Reviewers said nothing at the lines of ${pull}.`
-    : `Reviewers of ${pull}: ${plural(open, 'conversation')} open${settled === 0 ? '' : `, ${settled} settled`}.`;
-  return more ? `${all} There is more on the tracker.` : all;
+    ? tr('Reviewers said nothing at the lines of {pull}.', { pull })
+    : settled === 0
+      ? trCount('Reviewers of {pull}: 1 conversation open.', 'Reviewers of {pull}: {count} conversations open.', open, { pull })
+      : trCount('Reviewers of {pull}: 1 conversation open, {settled} settled.', 'Reviewers of {pull}: {count} conversations open, {settled} settled.', open, { pull, settled });
+  return more ? `${all} ${tr('There is more on the tracker.')}` : all;
 }
 
 /**
@@ -64,7 +67,7 @@ function wordsOf({ status, pull, talks, more }) {
  */
 export function ReviewersLine({ reviewers: { status, value }, again }) {
   if (status === 'failed') {
-    return h('p', { class: 'reviewers', role: 'status' }, 'What reviewers said could not be read. ', h('button', { type: 'button', class: 'mini', onClick: again }, 'Read it again'));
+    return h('p', { class: 'reviewers', role: 'status' }, tr('What reviewers said could not be read.'), ' ', h('button', { type: 'button', class: 'mini', onClick: again }, tr('Read it again')));
   }
   if (value === null || value.status === 'no_pull') {
     return null;
@@ -74,6 +77,6 @@ export function ReviewersLine({ reviewers: { status, value }, again }) {
     { class: 'reviewers', role: 'status' },
     wordsOf(value),
     ' ',
-    value.status === 'not_read' ? null : h('button', { type: 'button', class: 'mini', disabled: status === 'reading', onClick: again }, status === 'reading' ? 'Reading…' : 'Read again'),
+    value.status === 'not_read' ? null : h('button', { type: 'button', class: 'mini', disabled: status === 'reading', onClick: again }, status === 'reading' ? tr('Reading…') : tr('Read again')),
   );
 }

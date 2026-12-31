@@ -34,7 +34,12 @@ impl RunOrdersState {
             .iter()
             .filter_map(|((p, _), order)| match &order.wanted {
                 Wanted::Start { item, .. } => Some((*p, *item)),
-                Wanted::Stop { .. } | Wanted::Resume { .. } | Wanted::BringInBase { .. } => None,
+                Wanted::Stop { .. }
+                | Wanted::Resume { .. }
+                | Wanted::BringInBase { .. }
+                | Wanted::Publish { .. }
+                | Wanted::Retarget { .. }
+                | Wanted::GoOnFrom { .. } => None,
             })
     }
 
@@ -52,12 +57,18 @@ fn same_target(one: &Wanted, other: &Wanted) -> bool {
         (Wanted::Start { item: one, .. }, Wanted::Start { item: other, .. }) => one == other,
         (Wanted::Stop { run: one }, Wanted::Stop { run: other })
         | (Wanted::Resume { run: one }, Wanted::Resume { run: other })
-        | (Wanted::BringInBase { run: one }, Wanted::BringInBase { run: other }) => one == other,
+        | (Wanted::BringInBase { run: one }, Wanted::BringInBase { run: other })
+        | (Wanted::Publish { run: one }, Wanted::Publish { run: other })
+        | (Wanted::Retarget { run: one, .. }, Wanted::Retarget { run: other, .. })
+        | (Wanted::GoOnFrom { run: one, .. }, Wanted::GoOnFrom { run: other, .. }) => one == other,
         (
             Wanted::Start { .. }
             | Wanted::Stop { .. }
             | Wanted::Resume { .. }
-            | Wanted::BringInBase { .. },
+            | Wanted::BringInBase { .. }
+            | Wanted::Publish { .. }
+            | Wanted::Retarget { .. }
+            | Wanted::GoOnFrom { .. },
             _,
         ) => false,
     }

@@ -38,10 +38,10 @@ impl SavedTexts {
     /// repeated after a lost answer changes nothing.
     ///
     /// # Errors
-    /// [`AppError::Forbidden`] for an integration; [`AppError::SavedText`] when another text has the
-    /// name or the caller keeps as many as they may; [`AppError::NotFound`] when the text to replace
-    /// is not there; [`AppError::ProjectMoved`] when the project moved to another server;
-    /// [`AppError::Store`] when the store fails.
+    /// [`AppError::Forbidden`] for an integration; [`AppError::SavedText`] when another text has
+    /// the name or the caller keeps as many as they may; [`AppError::NotFound`] when the text to
+    /// replace is not there; [`AppError::ProjectMoved`] or [`AppError::ProjectEnds`] when the
+    /// project takes no changes; [`AppError::Store`] when the store fails.
     pub async fn save(
         &self,
         actor: &Actor,
@@ -67,8 +67,9 @@ impl SavedTexts {
     /// Deletes the caller's text of that name. Deleted again, it changes nothing.
     ///
     /// # Errors
-    /// [`AppError::Forbidden`] for an integration; [`AppError::ProjectMoved`] when the project moved
-    /// to another server; [`AppError::Store`] when the store fails.
+    /// [`AppError::Forbidden`] for an integration; [`AppError::ProjectMoved`] or
+    /// [`AppError::ProjectEnds`] when the project takes no changes; [`AppError::Store`] when the
+    /// store fails.
     pub async fn forget(&self, actor: &Actor, name: &TextName) -> Result<(), AppError> {
         actor.require_person()?;
         let mut work = Work::begin_for(&*self.store, actor).await?;

@@ -5,10 +5,15 @@
 mod attendants;
 mod crews;
 mod decide;
+mod deletions;
 mod desk;
 mod equipment;
+mod heard;
 mod openers;
+mod preparing;
 mod runs;
+mod screen;
+mod sealed_asks;
 mod turn;
 mod words;
 
@@ -30,17 +35,22 @@ use yw_domain::ids::RunOrderId;
 use yw_domain::repo::RepoId;
 use yw_domain::run::RunReason;
 use yw_domain::run::listener::RunMachine;
+use yw_domain::run::setup::SetupWant;
 use yw_run::RunKey;
 
 use attendants::Aim;
 use crews::Crews;
 pub(super) use decide::Standing;
 use decide::{Here, Step, is_fresh};
-use desk::{Desk, Place};
+use desk::{AtHand, Desk, Place};
 use equipment::Equipment;
+pub(super) use runs::{standing, written};
+use screen::{StandardOutput, for_a_person};
+use sealed_asks::SealedAsks;
 use turn::Turn;
 use words::farewell;
 
+use super::closed::ENDS;
 use super::order::Wanted;
 use super::patience::{POLL, RETRY, passing};
 use super::work;
@@ -54,19 +64,25 @@ const GRACE: Duration = Duration::from_secs(5);
 /// Why an order that was taken has no run when the listener that took it ended.
 const NOT_BEGUN: &str = "yw run listen ended before it started it.";
 
-/// Listens in this checkout until a signal ends it, with at most `at_once` runs of its project at
-/// work on this machine. The runs at work then go on.
+/// Listens in this checkout until a signal or its member in the browser ends it, with at most `at_once`
+/// runs of its project at work on this machine. The runs at work then go on. With `takes_commands` it
+/// shows a code, and what is sealed with that in the browser reads the commands that runs execute here.
 ///
 /// # Errors
 /// A [`Failure`] when no run could start here, whatever its agents, when another process listens in
-/// this checkout, or when asking the server again would not mend its refusal.
-pub async fn listen(at_once: u32, ctx: &Context) -> Result<(), Failure> {
+/// this checkout, when there is no terminal to show the code in, or when asking the server again would
+/// not mend its refusal.
+pub async fn listen(at_once: u32, takes_commands: bool, ctx: &Context) -> Result<(), Failure> {
+    if takes_commands {
+        for_a_person(&StandardOutput)?;
+    }
     let work::Ready { checkout, amiss } = work::ready(ctx)?;
     let mut ctx = ctx.clone();
     ctx.cwd.clone_from(&checkout);
     let ctx = &ctx;
     // From here on a signal ends the listening in good order.
-    let stop = stop_on_signals()?;
+    let (stops, stop) = watch::channel(false);
+    stop_on_signals(&stops)?;
     let connection = ctx.connect().await?.forgetful();
     let seat = Seat::of(&connection, checkout, ctx)?;
     let _turn = Turn::take(&connection.state, &seat.place.token)?;
@@ -75,6 +91,9 @@ pub async fn listen(at_once: u32, ctx: &Context) -> Result<(), Failure> {
     }
     let token = seat.place.token.clone();
     let equipment = Equipment::of(seat.place.checkout.clone());
+    let sealed_asks = takes_commands
+        .then(|| SealedAsks::drawn(&token))
+        .transpose()?;
     let mut listener = Listener {
         ctx,
         connection: &connection,
@@ -83,9 +102,12 @@ pub async fn listen(at_once: u32, ctx: &Context) -> Result<(), Failure> {
         desk: Desk::new(seat.place, at_once, ctx)?,
         equipment,
         crews: Crews::default(),
+        sealed_asks,
+        stops,
         stop,
         asked: false,
         listens: false,
+        ends: false,
     };
     let ended = listener.listen().await;
     if ended.is_ok() {
@@ -153,15 +175,22 @@ struct Listener<'a> {
     desk: Desk,
     equipment: Equipment,
     crews: Crews,
+    /// What it is asked about its commands; `None` when it takes none from the browser.
+    sealed_asks: Option<SealedAsks>,
+    /// Ends it, as a signal does.
+    stops: watch::Sender<bool>,
     stop: watch::Receiver<bool>,
     /// Whether the server may know that this checkout listens.
     asked: bool,
     /// Whether it does, which was said.
     listens: bool,
+    /// Whether the project is to be deleted, which was said.
+    ends: bool,
 }
 
 impl Listener<'_> {
-    /// Asks and does until it is told to stop.
+    /// Asks and does until it is told to stop. A project that is to be deleted may be kept, so it is
+    /// asked about for as long as it is there.
     ///
     /// # Errors
     /// The failure that asking again would not mend.
@@ -169,6 +198,16 @@ impl Listener<'_> {
         while !*self.stop.borrow() {
             let pause = match self.turn().await {
                 Ok(()) => POLL,
+                Err(failure) if failure.code == ENDS => {
+                    if !self.ends {
+                        self.ends = true;
+                        println!(
+                            "{} This checkout goes on asking, and listens again if the project is kept.",
+                            failure.message
+                        );
+                    }
+                    RETRY
+                }
                 Err(failure) => {
                     passing(failure)?;
                     RETRY
@@ -209,7 +248,12 @@ impl Listener<'_> {
             lacks,
             agents: told.agents,
             pipelines: told.pipelines,
+            answer_only: told.answer_only,
             shows_setup: true,
+            takes_commands: self.sealed_asks.is_some(),
+            names_files: true,
+            begins_from: true,
+            ends_and_checks: true,
         };
         self.asked = true;
         let asked = self
@@ -220,21 +264,41 @@ impl Listener<'_> {
             return Ok(());
         };
         let mut given = given.map_err(|error| self.connection.failed(error))?;
+        if self.ends {
+            self.ends = false;
+            println!("This checkout listens again.");
+        }
         if !self.listens {
             self.listens = true;
             println!(
                 "Listening on {} for {}, as {}. Start, stop and resume runs from the board; press Ctrl-C to stop listening.",
                 self.machine.host, self.connection.key.project, self.connection.me.member.handle
             );
+            if let Some(asks) = &self.sealed_asks {
+                asks.show_code();
+            }
         }
         // Much may have happened here while the server was asked.
         let here = self.desk.look();
+        let is_end = |ask: &GivenSetupAsk| ask.want == SetupWant::End;
+        if let Some(ask) = given.setup_asks.iter().position(is_end) {
+            // Nothing else is begun, and it ends whether or not the browser hears of it.
+            let told = self.set_up(given.setup_asks.swap_remove(ask), &here).await;
+            self.stops.send_replace(true);
+            return told;
+        }
         for (run, news) in self.desk.news() {
             self.say_news(&run, &news);
         }
         self.desk.tidy();
         for (run, news) in self.desk.tree_news() {
             self.say_tree_news(&run, &news);
+        }
+        for (run, news) in self.desk.deletion_news() {
+            self.say_deletion_news(&run, &news);
+        }
+        if let Some(news) = self.desk.pool_news() {
+            println!("{news}");
         }
         given.answered.extend(self.desk.unfinished_answers(&here));
         let mut undecided = None;
@@ -271,7 +335,7 @@ impl Listener<'_> {
     /// Answers what the member asks of a run while they look at it. What cannot be read is asked for again
     /// for as long as the member waits.
     async fn show(&mut self, ask: &GivenRunAsk, here: &Here) -> Result<(), Failure> {
-        let answer = match self.desk.answer(ask, here) {
+        let answer = match self.desk.answer(ask, here).await {
             Ok((answer, news)) => {
                 if let Some(news) = news {
                     self.say_tree_news(&ask.run, &news);
@@ -288,17 +352,27 @@ impl Listener<'_> {
             .await
     }
 
-    /// Answers what the member asks of how runs work here, and has them work in another way when that is
-    /// what is asked. Asked for again as the answer was lost, a change is made once.
+    /// Answers what the member asks of this checkout: how runs work here, to have them work in another way,
+    /// the names of its files, or to listen no more. Asked for again as the answer was lost, a change is made
+    /// once.
     async fn set_up(&mut self, ask: GivenSetupAsk, here: &Here) -> Result<(), Failure> {
-        let Some(told) = self.desk.setup(ask.want, here, self.ctx).await else {
-            return Ok(());
+        let at_hand = AtHand {
+            here,
+            proven: &self.crews.proven(),
+            connection: self.connection,
+            ctx: self.ctx,
+            stop: &self.stop,
         };
+        let asks = self.sealed_asks.as_mut();
+        let told = self.desk.setup(ask.want, asks, at_hand).await;
         if let Some(news) = told.news {
             println!("{news}");
         }
+        let Some(answer) = told.answer else {
+            return Ok(());
+        };
         let client = &self.connection.client;
-        self.answered(client.answer_setup_ask(self.desk.token(), ask.id, &told.answer))
+        self.answered(client.answer_setup_ask(self.desk.token(), ask.id, &answer))
             .await
     }
 
@@ -364,7 +438,12 @@ impl Listener<'_> {
             listener: self.desk.token().clone(),
             run: match &wanted {
                 Wanted::Start { run, .. } => Some(run.clone()),
-                Wanted::Stop { .. } | Wanted::Resume { .. } | Wanted::BringInBase { .. } => None,
+                Wanted::Stop { .. }
+                | Wanted::Resume { .. }
+                | Wanted::BringInBase { .. }
+                | Wanted::Publish { .. }
+                | Wanted::Retarget { .. }
+                | Wanted::GoOnFrom { .. } => None,
             },
         };
         let asked_at = SystemTime::now();
@@ -455,9 +534,8 @@ fn is_decided(failure: &Failure) -> bool {
     failure.kind == Kind::Refused && passing(failure.clone()).is_err()
 }
 
-/// Set once SIGINT, SIGTERM or SIGHUP arrives.
-fn stop_on_signals() -> Result<watch::Receiver<bool>, Failure> {
-    let (stop, stopped) = watch::channel(false);
+/// Sets `stop` once SIGINT, SIGTERM or SIGHUP arrives.
+fn stop_on_signals(stop: &watch::Sender<bool>) -> Result<(), Failure> {
     for kind in [
         SignalKind::interrupt(),
         SignalKind::terminate(),
@@ -477,7 +555,7 @@ fn stop_on_signals() -> Result<watch::Receiver<bool>, Failure> {
             stop.send_replace(true);
         });
     }
-    Ok(stopped)
+    Ok(())
 }
 
 /// The end of `work`; none when the listener was told to stop and `work` took longer than a moment

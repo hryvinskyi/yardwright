@@ -11,12 +11,14 @@ mod ask_grant;
 mod attach_file;
 mod authenticate;
 mod change_note;
+mod change_project;
+mod change_role;
 mod claim_ending;
 mod claim_footprints;
 mod claim_item;
 mod claim_notice;
+mod claim_passing;
 mod close_ui_session;
-mod common;
 mod complete;
 mod create_item;
 mod create_member;
@@ -25,8 +27,14 @@ mod deliver;
 mod drop_item;
 mod edit_check;
 mod edit_item;
+mod end_project;
+mod ending_facts;
+mod enrolment;
+mod erase_ended;
 mod escalate;
+mod export_items;
 mod export_project;
+mod first_steps;
 mod follow_events;
 mod follow_item;
 mod force_release;
@@ -41,9 +49,11 @@ mod hold_item;
 mod import_project;
 mod inbox;
 mod init_project;
+mod invitations;
 mod item_context;
 mod item_history;
 mod item_reports;
+mod join_project;
 mod labels;
 mod link_items;
 mod list_claims;
@@ -54,10 +64,14 @@ mod list_items;
 mod list_members;
 mod list_runs;
 mod list_threads;
+mod lookups;
+mod mail_of_member;
 mod mark_read;
 mod mark_read_together;
 mod me;
+mod member_holdings;
 mod move_item;
+mod new_project;
 mod news;
 mod no_session;
 mod notify;
@@ -67,6 +81,7 @@ mod open_queue;
 mod open_ui_session;
 mod operate_project;
 mod post_message;
+mod proposals;
 mod prune;
 mod publish_item;
 mod qa_outcomes;
@@ -107,6 +122,8 @@ mod run_words;
 mod saved_texts;
 mod sent_status;
 mod set_stage;
+mod sign_in_by_mail;
+mod sign_in_tickets;
 mod slots;
 mod start_thread;
 mod status;
@@ -128,25 +145,30 @@ mod unlink_items;
 mod upsert_items;
 mod what_follows;
 mod wide_asks;
+mod word_pictures;
 mod worktrees;
 mod writing;
 
 #[cfg(test)]
 mod answered_items_tests;
 #[cfg(test)]
-mod files_tests;
+mod closed_mid_pass_tests;
 #[cfg(test)]
-mod moved_mid_pass_tests;
+mod files_tests;
 #[cfg(test)]
 mod run_orders_tests;
 #[cfg(test)]
 mod run_pictures_tests;
+#[cfg(test)]
+mod run_words_tests;
 #[cfg(test)]
 mod sending_tests;
 #[cfg(test)]
 mod tell_qa_tests;
 #[cfg(test)]
 pub(crate) mod testing;
+#[cfg(test)]
+mod word_pictures_tests;
 
 pub use crate::publishing::IssueState;
 pub use ack::{AckMessage, Acknowledged};
@@ -159,12 +181,14 @@ pub use ask_grant::{AskGrant, AskGrantInput, AskGrantResult, GrantAsked, Granted
 pub use attach_file::{AttachFile, AttachFileInput, FileMade};
 pub use authenticate::Authenticate;
 pub use change_note::{ChangeNote, ChangeNoteInput, ChangedNote};
+pub use change_project::{ChangeProject, ChangeProjectInput};
+pub use change_role::{ChangeRole, ChangeRoleInput, ChangedRole};
 pub use claim_item::{
     ClaimItem, ClaimItemInput, ClaimMade, MOST_SIMILAR_CLOSED, PendingNote, SimilarClosed,
     WideInput, WideNote,
 };
+pub use claim_passing::{ClaimPassing, PassBackInput, PassedClaim, TakeOnInput};
 pub use close_ui_session::CloseUiSession;
-pub use common::NewMember;
 pub use complete::{Complete, CompleteInput};
 pub use create_item::{
     Answered, CreateItem, CreateItemInput, CreateOutcome, CreatedItem, MOST_ASKED,
@@ -176,8 +200,14 @@ pub use deliver::{ClaimDelivery, DeliveryAsk};
 pub use drop_item::{DropItem, DropItemInput, DroppedItem};
 pub use edit_check::{EditCheck, EditCheckInput, EditVerdicts};
 pub use edit_item::{EditItem, EditItemInput, EditedItem};
+pub use end_project::EndProject;
+pub use ending_facts::{AtStake, EndingFacts};
+pub use enrolment::NewMember;
+pub use erase_ended::EraseEnded;
 pub use escalate::{Escalate, EscalateInput, Escalation, OpenEscalation};
+pub use export_items::{ExportItems, ExportedItem, ItemsExport, ItemsPart};
 pub use export_project::{ExportError, ExportProject, Exported};
+pub use first_steps::{FirstSteps, WayToFirstRun};
 pub use follow_events::{FollowEvents, FollowPage, FollowedEvent};
 pub use follow_item::FollowItem;
 pub use force_release::ForceRelease;
@@ -199,12 +229,16 @@ pub use inbox::{
     MAX_GRANT_ASKS, PendingGrantAsk, PendingOffer, UnreadConversations,
 };
 pub use init_project::{InitProject, InitProjectInput, InitializedProject};
+pub use invitations::{
+    Invitations, InviteInput, Inviter, MadeInvitation, Mailing, NotMailed, UnsentMail,
+};
 pub use item_context::{
     Blocker, EVIDENCE_HEAD, EvidenceExcerpt, GetItemContext, ItemContext, ItemContextInput,
     NamedNote,
 };
 pub use item_history::{HistoryPage, ItemHistory};
 pub use item_reports::{ItemReport, ItemReports};
+pub use join_project::{JoinInput, JoinProject, ShownInvitation};
 pub use labels::{Labelling, Labels};
 pub use link_items::{LinkItems, LinkItemsInput, LinkMade};
 pub use list_claims::ListClaims;
@@ -215,10 +249,13 @@ pub use list_items::{ItemListQuery, ItemQuery, ItemsPage, ListItems, ListedItem}
 pub use list_members::ListMembers;
 pub use list_runs::{ListRuns, ListedRun, ListedRuns};
 pub use list_threads::ListThreads;
+pub use mail_of_member::{MailOfMember, MemberMail};
 pub use mark_read::MarkRead;
 pub use mark_read_together::{MarkReadTogether, ReadTogether};
 pub use me::{Me, MeView};
+pub use member_holdings::{Holdings, MemberHoldings};
 pub use move_item::{MoveItem, MoveItemInput, MoveTo, MovedItem};
+pub use new_project::{NewProject, NewProjectInput, NewProjects};
 pub use news::{MOST_COUNTED, MOST_LISTED, News, NewsEntry, NewsList, UnreadNews};
 pub use no_session::{AT_WORK_WITHIN, NoSessionAtWork};
 pub use notify::{
@@ -230,6 +267,11 @@ pub use open_file::OpenFile;
 pub use open_ui_session::{OpenUiSession, OpenedUiSession, UI_SESSION_LIFETIME};
 pub use operate_project::OperateProject;
 pub use post_message::{PostMessage, PostMessageInput, PostedMessage};
+pub use proposals::{
+    DecidedProposal, Leads, ListedProposal, MOST_PROPOSALS_LISTED, NamedProposal,
+    OverviewedProposal, Proposals, ProposalsGlance, ProposalsOverview, ShownProposal,
+    WaitingProposal,
+};
 pub use prune::{NOTIFICATIONS_KEPT, Prune, PruneReport};
 pub use publish_item::{PublishItem, PublishOutcome, PublishedItem};
 pub use qa_outcomes::{NamedQaOutcome, QaOutcomes};
@@ -269,10 +311,14 @@ pub use run_questions::{QuestionChannel, RunAnswer, RunQuestion, RunQuestions};
 pub use run_reviewers::{ReviewersSaid, RunReviewers};
 pub use run_setups::RunSetups;
 pub use run_steps::{RunFeed, RunSteps, StepsTaken};
-pub use run_words::RunWordsKept;
+pub use run_words::{RunWordsKept, Saying};
 pub use saved_texts::SavedTexts;
 pub use sent_status::{RecipientStatus, SentStatus, SentStatusView};
 pub use set_stage::{SetStage, SetStageInput, StageSet};
+pub use sign_in_by_mail::SignInByMail;
+pub use sign_in_tickets::{
+    Chosen, IssuedTicket, LetIn, LinkSource, SignInTickets, TICKET_LIFETIME,
+};
 pub use slots::{
     EndedHold, ForceReleaseSlot, ForceReleaseSlotInput, ForcedHold, HoldMode, LeaveSlotQueue,
     NamedHold, NamedOffer, NamedWaiter, ReleaseSlot, ReleaseSlotInput, RunFinishedInput, SlotLine,
@@ -304,6 +350,7 @@ pub use unacked::{Unacked, UnackedMessage};
 pub use unlink_items::{UnlinkItems, UnlinkItemsInput};
 pub use upsert_items::{UpsertItems, UpsertReport};
 pub use wide_asks::Announced;
+pub use word_pictures::{NewWordPicture, WordPictureMade, WordPicturesKept};
 pub use worktrees::{
     BeatWorktrees, BeatWorktreesInput, BoardHold, EndSession, ForceReleaseWorktree,
     ForceReleaseWorktreeInput, ForcedWorktrees, HeldWorktree, OwnPool, ReleaseWorktree,
@@ -324,6 +371,8 @@ pub struct UseCases {
     pub authenticate: Authenticate,
     /// See [`Me`].
     pub me: Me,
+    /// See [`FirstSteps`].
+    pub first_steps: FirstSteps,
     /// See [`ListMembers`].
     pub list_members: ListMembers,
     /// See [`RegisterSession`].
@@ -338,6 +387,8 @@ pub struct UseCases {
     pub list_completed: ListCompleted,
     /// See [`GetItem`].
     pub get_item: GetItem,
+    /// See [`ExportItems`].
+    pub export_items: ExportItems,
     /// See [`GetItemContext`].
     pub item_context: GetItemContext,
     /// See [`ItemHistory`].
@@ -378,6 +429,8 @@ pub struct UseCases {
     pub list_runs: ListRuns,
     /// See [`RunWordsKept`].
     pub run_words: RunWordsKept,
+    /// See [`WordPicturesKept`].
+    pub word_pictures: WordPicturesKept,
     /// See [`RunListeners`].
     pub run_listeners: RunListeners,
     /// See [`RunOrders`].
@@ -432,6 +485,8 @@ pub struct UseCases {
     pub remove_dependency: RemoveDependency,
     /// See [`ClaimItem`].
     pub claim_item: ClaimItem,
+    /// See [`ClaimPassing`].
+    pub claim_passing: ClaimPassing,
     /// See [`TakeOver`].
     pub take_over: TakeOver,
     /// See [`Release`].
@@ -506,6 +561,26 @@ pub struct UseCases {
     pub operate_project: OperateProject,
     /// See [`CreateMember`].
     pub create_member: CreateMember,
+    /// See [`ChangeRole`].
+    pub change_role: ChangeRole,
+    /// See [`Invitations`].
+    pub invitations: Invitations,
+    /// See [`Proposals`].
+    pub proposals: Proposals,
+    /// See [`JoinProject`].
+    pub join_project: JoinProject,
+    /// See [`MemberHoldings`].
+    pub member_holdings: MemberHoldings,
+    /// See [`ChangeProject`].
+    pub change_project: ChangeProject,
+    /// See [`NewProject`].
+    pub new_project: NewProject,
+    /// See [`EndProject`].
+    pub end_project: EndProject,
+    /// See [`EndingFacts`].
+    pub ending_facts: EndingFacts,
+    /// See [`EraseEnded`].
+    pub erase_ended: EraseEnded,
     /// See [`RotateToken`].
     pub rotate_token: RotateToken,
     /// See [`RemoveMember`].
@@ -530,6 +605,12 @@ pub struct UseCases {
     pub force_release: ForceRelease,
     /// See [`OpenUiSession`].
     pub open_ui_session: OpenUiSession,
+    /// See [`SignInTickets`].
+    pub sign_in_tickets: Arc<SignInTickets>,
+    /// See [`SignInByMail`].
+    pub sign_in_by_mail: SignInByMail,
+    /// See [`MailOfMember`].
+    pub mail_of_member: MailOfMember,
     /// See [`ResolveUiSession`].
     pub resolve_ui_session: ResolveUiSession,
     /// See [`CloseUiSession`].
@@ -605,9 +686,12 @@ impl UseCases {
     pub fn new(deps: &Dependencies) -> Self {
         let asks = Arc::new(RunAsks::default());
         let setup_asks = Arc::new(SetupAsks::default());
+        let sign_in_tickets = Arc::new(SignInTickets::new(deps));
+        let sign_in_by_mail = SignInByMail::new(deps, sign_in_tickets.clone());
         Self {
             authenticate: Authenticate::new(deps),
             me: Me::new(deps),
+            first_steps: FirstSteps::new(deps),
             list_members: ListMembers::new(deps),
             register_session: RegisterSession::new(deps),
             heartbeat: Heartbeat::new(deps),
@@ -615,6 +699,7 @@ impl UseCases {
             list_items: ListItems::new(deps),
             list_completed: ListCompleted::new(deps),
             get_item: GetItem::new(deps),
+            export_items: ExportItems::new(deps),
             item_context: GetItemContext::new(deps),
             item_history: ItemHistory::new(deps),
             upsert_items: UpsertItems::new(deps),
@@ -635,6 +720,7 @@ impl UseCases {
             run_marking: RunMarking::new(deps),
             list_runs: ListRuns::new(deps),
             run_words: RunWordsKept::new(deps),
+            word_pictures: WordPicturesKept::new(deps),
             run_listeners: RunListeners::new(deps, asks.clone(), setup_asks.clone()),
             run_orders: RunOrders::new(deps),
             run_asking: RunAsking::new(deps, asks),
@@ -662,6 +748,7 @@ impl UseCases {
             add_dependency: AddDependency::new(deps),
             remove_dependency: RemoveDependency::new(deps),
             claim_item: ClaimItem::new(deps),
+            claim_passing: ClaimPassing::new(deps),
             take_over: TakeOver::new(deps),
             release: Release::new(deps),
             narrow_claim: NarrowClaim::new(deps),
@@ -699,6 +786,16 @@ impl UseCases {
             init_project: InitProject::new(deps),
             operate_project: OperateProject::new(deps),
             create_member: CreateMember::new(deps),
+            change_role: ChangeRole::new(deps),
+            invitations: Invitations::new(deps),
+            proposals: Proposals::new(deps),
+            join_project: JoinProject::new(deps),
+            member_holdings: MemberHoldings::new(deps),
+            change_project: ChangeProject::new(deps),
+            new_project: NewProject::new(deps),
+            end_project: EndProject::new(deps),
+            ending_facts: EndingFacts::new(deps),
+            erase_ended: EraseEnded::new(deps),
             rotate_token: RotateToken::new(deps),
             remove_member: RemoveMember::new(deps),
             set_tracker_token: SetTrackerToken::new(deps),
@@ -711,6 +808,9 @@ impl UseCases {
             apply_settings: ApplySettings::new(deps),
             force_release: ForceRelease::new(deps),
             open_ui_session: OpenUiSession::new(deps),
+            mail_of_member: MailOfMember::new(deps, &sign_in_by_mail),
+            sign_in_by_mail,
+            sign_in_tickets,
             resolve_ui_session: ResolveUiSession::new(deps),
             close_ui_session: CloseUiSession::new(deps),
             take_slot: TakeSlot::new(deps),

@@ -23,6 +23,7 @@ fn printed(name: &str, passed: bool) -> Step {
         passed,
         output: format!("the end of {name}"),
         whole: None,
+        by: None,
     };
     Step::Checked(Checks::new(vec![check]).unwrap())
 }

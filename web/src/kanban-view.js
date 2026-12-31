@@ -5,10 +5,10 @@
  * item and the form asked for. It draws the state it is given; what a person does goes to the store.
  */
 
-import { plural } from './amount-text.js';
 import { AlertSwitch } from './kanban-alerts-view.js';
 import { counted } from './kanban-card-parts.js';
 import { ColumnView, Shelf } from './kanban-columns-view.js';
+import { DeleteWork } from './kanban-delete-work-view.js';
 import { RequestDialog, hasDialog } from './kanban-dialog.js';
 import { NO_FILTER, filtered, narrows } from './kanban-filter.js';
 import { Filters, ViewSwitch } from './kanban-filters-view.js';
@@ -27,27 +27,35 @@ import { TogetherBar } from './kanban-together-bar.js';
 import { TogetherForm } from './kanban-together-form.js';
 import { ItemWindow } from './kanban-window.js';
 import { h, useEffect, useRef, useState } from './preact.js';
+import { tr, trCount } from './translate.js';
 
 /** @typedef {import('./kanban-cards.js').ColumnId} ColumnId */
 /** @typedef {import('./kanban-columns-view.js').Drag} Drag */
 /** @typedef {import('./kanban-card-parts.js').OpenMenu} OpenMenu */
 /** @typedef {import('./kanban-store.js').Kanban} Kanban */
-/** @typedef {import('./kanban-store.js').KanbanState} KanbanState */
+/** @typedef {import('./kanban-state.js').KanbanState} KanbanState */
 
 /** @param {{ kanban: Kanban, writable: boolean }} props */
 const NoItems = ({ kanban, writable }) => h(
   'div',
   { class: 'notice-page' },
-  h('h2', {}, 'This project has no open items'),
-  h('p', {}, 'Write down the first thing to do. When its areas are known, you or your agents can claim it.'),
-  writable ? h('button', { type: 'button', class: 'btn btn--pri', onClick: () => kanban.ask('new', null) }, 'Create an item') : null,
-  h('p', { class: 'faint' }, 'In a terminal: ', h('span', { class: 'mono' }, 'yw new "Export orders as CSV"')),
+  h('h2', {}, tr('This project has no open items')),
+  h('p', {}, tr('Write down the first thing to do. When its areas are known, you or your agents can claim it.')),
+  writable ? h('button', { type: 'button', class: 'btn btn--pri', onClick: () => kanban.ask('new', null) }, tr('Create an item')) : null,
+  h('p', { class: 'faint' }, `${tr('In a terminal:')} `, h('span', { class: 'mono' }, 'yw new "Export orders as CSV"')),
+  h('p', {}, h('a', { class: 'lnk lnk--help', href: '/ui/help/runs' }, tr('How your agents take an item'))),
 );
 
 /** Which completed items are shown. @param {import('./kanban-cards.js').Board} board */
 const historyNote = ({ historyDays, historyCut }) => {
-  const cut = historyCut ? ', the oldest left out: there are too many to show' : '';
-  return `Completed in the last ${historyDays} days${cut}. Older work whose check waits for a person is here too.`;
+  const those = historyCut
+    ? trCount(
+      'Completed in the last day, the oldest left out: there are too many to show.',
+      'Completed in the last {count} days, the oldest left out: there are too many to show.',
+      historyDays,
+    )
+    : trCount('Completed in the last day.', 'Completed in the last {count} days.', historyDays);
+  return `${those} ${tr('Older work whose check waits for a person is here too.')}`;
 };
 
 /**
@@ -61,7 +69,7 @@ export function KanbanView({ kanban, state, root, page, now }) {
   const [folded, setFolded] = useState(/** @type {ReadonlySet<string>} */ (new Set(FOLDED_AT_FIRST)));
   const heading = useRef(/** @type {HTMLHeadingElement | null} */ (null));
   const row = useRef('');
-  const writable = board?.writable === true && state.stream !== 'ended';
+  const writable = board?.writable === true && !state.isOver;
   const focusCard = (/** @type {number} */ id) => giveFocus(root, { id, row: row.current }, heading.current);
 
   useEffect(() => {
@@ -77,10 +85,10 @@ export function KanbanView({ kanban, state, root, page, now }) {
 
   if (board === null) {
     return [
-      h('div', { class: 'bar-top' }, h('h1', { tabIndex: -1 }, 'Kanban')),
-      state.failed || state.stream === 'ended'
-        ? h(Standing, { kanban, state })
-        : h('p', { class: 'note', role: 'status' }, 'Reading the board…'),
+      h('div', { class: 'bar-top' }, h('h1', { tabIndex: -1 }, tr('Kanban'))),
+      state.failed || state.isOver
+        ? h(Standing, { kanban, state, now })
+        : h('p', { class: 'note', role: 'status' }, tr('Reading the board…')),
     ];
   }
 
@@ -114,7 +122,7 @@ export function KanbanView({ kanban, state, root, page, now }) {
     };
   });
   const waiting = board.cards.filter(needsViewer).length;
-  const notices = [h(Standing, { kanban, state }), h(RefusedMove, { kanban, state })];
+  const notices = [h(Standing, { kanban, state, now }), h(RefusedMove, { kanban, state })];
 
   return [
     h(
@@ -123,15 +131,14 @@ export function KanbanView({ kanban, state, root, page, now }) {
       h(
         'div',
         { class: 'bar-top board-top' },
-        h('h1', { tabIndex: -1, ref: heading }, 'Kanban'),
+        h('h1', { tabIndex: -1, ref: heading }, tr('Kanban')),
         h(ViewSwitch, { kanban, state }),
         waiting === 0
           ? null
-          : h('button', { type: 'button', class: 'needs-count', onClick: () => kanban.narrow({ who: 'needs' }) }, 'Needs you ', h('b', {}, String(waiting))),
-        state.stream === 'reconnecting' ? h('span', { class: 'conn', role: 'status' }, 'Reconnecting…') : null,
+          : h('button', { type: 'button', class: 'needs-count', onClick: () => kanban.narrow({ who: 'needs' }) }, `${tr('Needs you')} `, h('b', {}, String(waiting))),
         h(AlertSwitch, { kanban, alerts: page.alerts }),
         writable
-          ? h('button', { type: 'button', class: 'btn btn--pri board-new', onClick: () => kanban.ask('new', null) }, 'New item')
+          ? h('button', { type: 'button', class: 'btn btn--pri board-new', onClick: () => kanban.ask('new', null) }, tr('New item'))
           : null,
         h(Filters, { kanban, state, cards: board.cards, labels: board.choices.labels, seen: seen.length, clear, page }),
       ),
@@ -139,7 +146,7 @@ export function KanbanView({ kanban, state, root, page, now }) {
       asList ? null : h(
         'label',
         { class: 'phone-switch' },
-        h(Hidden, { children: 'Column' }),
+        h(Hidden, { children: tr('Column') }),
         h(
           'select',
           {
@@ -161,7 +168,7 @@ export function KanbanView({ kanban, state, root, page, now }) {
         notes: { 'column-history': historyNote(board) },
         folded,
         setFolded,
-        none: passed.length > 0 ? hiddenHere(passed.length) : 'No card matches the filters.',
+        none: passed.length > 0 ? hiddenHere(passed.length) : tr('No card matches the filters.'),
         clear: narrowed ? clear : null,
         byColumn: layout.group === 'column',
         onRow: (to) => {
@@ -176,7 +183,7 @@ export function KanbanView({ kanban, state, root, page, now }) {
     writable ? h(TogetherBar, { key: 'marked', kanban, state }) : null,
     opened === null
       ? null
-      : h(ItemWindow, { key: 'window', kanban, state, opened, actions, desk: deskOn(page, kanban), menu, setMenu, clock: page.now, now, refusal: h(RefusedMove, { kanban, state }), notice: h(Standing, { kanban, state, inWindow: true }) }),
+      : h(ItemWindow, { key: 'window', kanban, state, opened, actions, desk: deskOn(page, kanban), menu, setMenu, clock: page.now, now, refusal: h(RefusedMove, { kanban, state }), notice: h(Standing, { kanban, state, now, inWindow: true }) }),
     asked !== null && hasDialog(asked.ask)
       ? h(RequestDialog, {
         key: `${asked.ask} ${asked.id ?? ''} ${asked.pick}`,
@@ -186,13 +193,16 @@ export function KanbanView({ kanban, state, root, page, now }) {
         control: state.control,
         looked: state.looked,
         brief: state.brief,
+        starts: state.starts,
         ask: asked.ask,
         id: asked.id,
         pick: asked.pick,
+        now,
       })
       : null,
+    h(DeleteWork, { key: `delete ${state.deletion.of?.run ?? ''}`, desk: kanban.deletion, known: state.deletion }),
     together === null ? null : h(TogetherForm, { key: `together ${together.act}`, kanban, state, board, together }),
     opened === null && state.said !== '' ? h('div', { class: 'toast-region', role: 'status' }, state.said) : null,
-    h(Hidden, { children: plural(seen.length, 'card') }),
+    h(Hidden, { children: trCount('1 card', '{count} cards', seen.length) }),
   ];
 }

@@ -12,11 +12,17 @@ use tempfile::TempDir;
 
 use yw_run::output::{OutputEnd, OutputStage, OutputStream};
 use yw_run::step::{RunStepBody, StepText};
+use yw_run::tools::ToolServer;
 use yw_run::{
     AgentKind, AgentProgram, Answer, Exit, Invocation, Order, Report, RunKey, Said, StepReader,
     StepSink, ToldStep, Work,
 };
-use yw_run_local::{Agents, Environment, Launched, Outcome, Outputs, Place, StageRecords};
+use yw_run_local::{
+    Agent, AgentEnvironment, Agents, Environment, Launched, Outcome, Outputs, Owner, Place,
+    StageRecords,
+};
+
+use crate::programs::write_program;
 
 #[path = "profile_timeout.rs"]
 mod profile_timeout;
@@ -56,6 +62,8 @@ impl AgentProgram for Script {
             session: None,
             cost: None,
             tokens: None,
+            context: None,
+            shortened: 0,
             said: if exit.success {
                 Said::Done(Report {
                     summary: exit.stdout.clone(),
@@ -100,7 +108,10 @@ impl Bench {
         let also = ["TOOLCHAIN".to_owned()];
         let run = RunKey::parse("r-1").unwrap();
         Agents::new(Environment::new(&own, &also), grace, Arc::clone(stop)).launch(
-            program,
+            Agent {
+                program,
+                environment: &AgentEnvironment::default(),
+            },
             &Order {
                 prompt: "Fix the refund",
                 work: Work::Review,
@@ -109,7 +120,7 @@ impl Bench {
                 readable: &[],
             },
             Place {
-                run: &run,
+                owner: Owner::run(&run),
                 tree: self.tree.path(),
                 records: &self.kept(),
             },
@@ -319,7 +330,7 @@ struct Heard<'a> {
 
 impl StepSink for Heard<'_> {
     fn told(&self, step: ToldStep) {
-        if let RunStepBody::Said { text } = step.body {
+        if let RunStepBody::Said { text, .. } = step.body {
             fs::write(self.tree.join(text.start()), "").unwrap();
             self.said.lock().unwrap().push(text.start().to_owned());
         }
@@ -335,6 +346,7 @@ impl StepReader for Lines {
             agent: None,
             body: RunStepBody::Said {
                 text: StepText::of(line),
+                review: None,
             },
         }]
     }
@@ -348,12 +360,9 @@ struct Installed {
 impl Installed {
     /// Puts a program in `tree` whose help is `help` and which works as `works`.
     fn in_tree(tree: &Path, help: &str, works: &str) -> Self {
-        use std::os::unix::fs::PermissionsExt as _;
         let program = tree.join("agent");
-        let script =
-            format!("#!/bin/sh\nif [ \"$1\" = --help ]; then echo '{help}'; exit; fi\n{works}\n");
-        fs::write(&program, script).unwrap();
-        fs::set_permissions(&program, fs::Permissions::from_mode(0o700)).unwrap();
+        let script = format!("if [ \"$1\" = --help ]; then echo '{help}'; exit; fi\n{works}");
+        write_program(&program, &script);
         Self {
             program: Box::leak(program.display().to_string().into_boxed_str()),
         }
@@ -371,7 +380,7 @@ impl Installed {
         let run = RunKey::parse("r-1").unwrap();
         let records = bench.kept();
         let place = Place {
-            run: &run,
+            owner: Owner::run(&run),
             tree: bench.tree.path(),
             records: &records,
         };
@@ -382,7 +391,11 @@ impl Installed {
             profile: &yw_run::AgentProfile::DEFAULT,
             readable: &[],
         };
-        let launched = agents.launch(self, &order, place, time);
+        let agent = Agent {
+            program: self,
+            environment: &AgentEnvironment::default(),
+        };
+        let launched = agents.launch(agent, &order, place, time);
         (launched, heard.said.into_inner().unwrap())
     }
 }
@@ -418,7 +431,7 @@ impl AgentProgram for Installed {
         Script("").read(order, exit)
     }
 
-    fn steps(&self, _tree: &Path) -> Box<dyn StepReader> {
+    fn steps(&self, _tree: &Path, _tool_servers: &[ToolServer]) -> Box<dyn StepReader> {
         Box::new(Lines)
     }
 

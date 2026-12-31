@@ -3,8 +3,11 @@
 
 use std::fmt::Write as _;
 use std::io::Write as _;
+#[cfg(unix)]
+use std::time::Duration;
 
 use serde::Serialize;
+use time::{OffsetDateTime, UtcOffset};
 
 use yw_agent_host::wording::regenerate_with;
 use yw_client::api::{
@@ -17,6 +20,9 @@ use yw_domain::item::ItemStatus;
 use yw_domain::program::Sender;
 use yw_domain::radar::OverlapKind;
 use yw_domain::review::PrRef;
+use yw_domain::run::story::seen_text;
+#[cfg(unix)]
+use yw_domain::settings::format_duration;
 
 use crate::failure::Failure;
 
@@ -53,6 +59,22 @@ pub fn secret_shown(terminal: bool, sentence: &str, secret: &str) -> SecretShown
     }
 }
 
+/// `json` with every character outside ASCII escaped, and the one control character inside it that JSON
+/// does not escape: a program reads the same text, and a terminal acts on none of it.
+pub fn escaped_json(json: &str) -> String {
+    let mut safe = String::with_capacity(json.len());
+    for character in json.chars() {
+        if character.is_ascii() && character != '\u{7f}' {
+            safe.push(character);
+        } else {
+            for unit in character.encode_utf16(&mut [0; 2]) {
+                let _ = write!(safe, "\\u{unit:04x}");
+            }
+        }
+    }
+    safe
+}
+
 impl Printer {
     /// A printer of JSON when `json`, of text otherwise; `terminal` says whether standard output
     /// is a terminal.
@@ -63,6 +85,23 @@ impl Printer {
     /// Whether it prints JSON.
     pub fn is_json(self) -> bool {
         self.json
+    }
+
+    /// Whether a person reads what it prints: standard output is a terminal.
+    pub fn is_at_terminal(self) -> bool {
+        self.terminal
+    }
+
+    /// Prints an answer with texts that somebody else chose, such as those of a repository. In JSON they
+    /// are escaped here; `human` has to have made them safe.
+    pub fn show_foreign<T: Serialize>(self, value: &T, human: impl FnOnce() -> String) {
+        if !self.json {
+            return self.show(value, human);
+        }
+        match serde_json::to_string_pretty(value) {
+            Ok(text) => println!("{}", escaped_json(&text)),
+            Err(error) => tracing::debug!(error = %error, "an answer could not be written"),
+        }
     }
 
     /// Prints `value` as JSON, or the text `human` writes for it.
@@ -117,7 +156,7 @@ impl Printer {
     /// already printed its answer, its code, its sentence and what the refusal names on standard
     /// output.
     pub fn failure(self, failure: &Failure) {
-        eprintln!("yw: {}", failure.message);
+        self.note(&failure.message);
         if self.json && !failure.answered {
             println!("{}", failure_json(failure));
         }
@@ -125,12 +164,12 @@ impl Printer {
 
     /// Prints a warning on standard error.
     pub fn warn(self, text: &str) {
-        eprintln!("warning: {text}");
+        eprintln!("warning: {}", seen_text(text));
     }
 
     /// Prints what yw is doing on standard error, out of the way of a command's own output.
     pub fn note(self, text: &str) {
-        eprintln!("yw: {text}");
+        eprintln!("yw: {}", seen_text(text));
     }
 }
 
@@ -214,6 +253,30 @@ pub fn claim_text(claim: &Claim) -> String {
         let _ = write!(text, ", on {noun} {}", branches.join(", "));
     }
     text
+}
+
+/// A moment in UTC, `2026-03-02 09:05 UTC`.
+pub fn moment(at: OffsetDateTime) -> String {
+    let at = at.to_offset(UtcOffset::UTC);
+    format!(
+        "{:04}-{:02}-{:02} {:02}:{:02} UTC",
+        at.year(),
+        u8::from(at.month()),
+        at.day(),
+        at.hour(),
+        at.minute()
+    )
+}
+
+/// How long something took, in whole seconds.
+#[cfg(unix)]
+pub fn took(time: Duration) -> String {
+    if time < Duration::from_secs(1) {
+        return "under 1s".to_owned();
+    }
+    time.try_into()
+        .map(format_duration)
+        .unwrap_or_else(|_| "longer than can be said".to_owned())
 }
 
 /// A time of day in UTC, `HH:MM UTC`.
@@ -423,9 +486,9 @@ pub fn escalation_line(escalation: &OpenEscalation) -> String {
     )
 }
 
-/// What a claim line adds for the merges that moved the base under the claim's branch: `, the base
-/// moved under it: acme/widgets#7, acme/widgets#9 (rebase onto the base when you next work on it)`, or nothing when no
-/// merge did.
+/// What a claim line adds for the merges that moved the base under the claim's branch:
+/// `, the base moved under it: acme/widgets#7, acme/widgets#9 (rebase onto the base when you next work on it)`,
+/// or nothing when no merge did.
 pub fn base_moved_text(prs: &[PrRef]) -> String {
     if prs.is_empty() {
         return String::new();

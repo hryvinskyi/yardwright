@@ -1,7 +1,7 @@
 // @ts-check
 /**
  * A message appended live is replaced by the form the server renders it in, with the references in
- * it linked: once the burst of messages settles, the page is asked for once more at the address it
+ * it linked and its marks drawn: once the burst of messages settles, the page is asked for once more at the address it
  * is read from (on a page answering a form, the screen's address rather than the one the form
  * posted to), one request at a time, and each message appended live is swapped for the element of
  * the same `id` in the answer. Nothing else is replaced, so a reply being written and the scroll
@@ -11,15 +11,13 @@
 
 import { answerStillWanted } from './answer-address.js';
 import { coalesce } from './coalesce.js';
-import { localizeTime } from './local-times.js';
-import { anchorOf, messageOfAnchor } from './message-anchors.js';
+import { anchorOf } from './message-anchors.js';
+import { CONVERSATION_REGION, forPage, renderedMessages } from './message-rendering.js';
+import { PAGE_TIMER } from './page-timer.js';
 import { settle } from './rendered-messages.js';
 
 /** How long the messages of one burst are gathered before their rendered form is asked for, in milliseconds. */
 const BURST_MS = 500;
-
-/** The region of the conversation's page the rendered messages are read from. */
-const RENDERED_REGIONS = Object.freeze(['inspector']);
 
 /**
  * @typedef {object} Rerender
@@ -33,32 +31,9 @@ const RENDERED_REGIONS = Object.freeze(['inspector']);
  * @property {HTMLElement} root the conversation
  * @property {AbortSignal} signal ends the replacement with the conversation
  * @property {{ now(): Date }} clock the time the copies' times are written against
- * @property {import('./region-answer.js').FetchRegions} [fetchRegions] reads the conversation's page again;
- *   without it, messages stay as appended
- * @property {import('./readable-address.js').PageAddress} [address] the address the page is read from
+ * @property {import('./region-answer.js').FetchRegions} fetchRegions reads the conversation's page again
+ * @property {Pick<import('./readable-address.js').PageAddress, 'readable'>} address the address the page is read from
  */
-
-/**
- * The messages of a rendered conversation, by id.
- * @param {Element} region
- * @returns {Map<number, Element>}
- */
-function renderedMessages(region) {
-  /** @type {Map<number, Element>} */
-  const found = new Map();
-  region.querySelectorAll('[id]').forEach((element) => {
-    const id = messageOfAnchor(element.id);
-    if (id !== null && !found.has(id)) {
-      found.set(id, element);
-    }
-  });
-  return found;
-}
-
-/** @returns {Rerender} */
-function inert() {
-  return { add: () => {}, cancel: () => {} };
-}
 
 /**
  * Replaces the messages appended live in `root` by their rendered form.
@@ -66,9 +41,6 @@ function inert() {
  * @returns {Rerender}
  */
 export function createRerender({ root, signal, clock, fetchRegions, address }) {
-  if (fetchRegions === undefined || address === undefined) {
-    return inert();
-  }
   const doc = root.ownerDocument;
   /** The messages appended live that wait for their rendered form. @type {number[]} */
   let waiting = [];
@@ -88,8 +60,8 @@ export function createRerender({ root, signal, clock, fetchRegions, address }) {
     /** @type {Map<number, Element>} */
     let incoming = new Map();
     try {
-      const answer = await fetchRegions(fetchedFor, RENDERED_REGIONS, { signal });
-      const region = answer.kind === 'ok' ? answer.regions.get('inspector') : undefined;
+      const answer = await fetchRegions(fetchedFor, [CONVERSATION_REGION], { signal });
+      const region = answer.kind === 'ok' ? answer.regions.get(CONVERSATION_REGION) : undefined;
       if (region !== undefined && answerStillWanted(fetchedFor, address.readable())) {
         incoming = renderedMessages(region);
       }
@@ -104,14 +76,11 @@ export function createRerender({ root, signal, clock, fetchRegions, address }) {
     }
     const settled = settle(waiting, asked, new Set(incoming.keys()));
     waiting = settled.waiting;
-    const now = clock.now();
     for (const id of settled.replace) {
       const current = doc.getElementById(anchorOf(id));
       const next = incoming.get(id);
       if (current !== null && next !== undefined && root.contains(current)) {
-        const copy = doc.importNode(next, true);
-        current.replaceWith(copy);
-        copy.querySelectorAll('time[data-clock]').forEach((time) => localizeTime(time, now));
+        current.replaceWith(forPage(doc, next, clock));
       }
     }
   };
@@ -138,10 +107,7 @@ export function createRerender({ root, signal, clock, fetchRegions, address }) {
 
   const renders = coalesce({
     windowMs: BURST_MS,
-    timer: {
-      set: (run, ms) => setTimeout(run, ms),
-      clear: (handle) => clearTimeout(handle),
-    },
+    timer: PAGE_TIMER,
     run: start,
   });
 

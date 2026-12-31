@@ -1,5 +1,11 @@
 use std::sync::mpsc;
 
+use time::OffsetDateTime;
+use yw_client::private_file::Principal;
+use yw_run::Step;
+
+use super::super::super::super::journal::record::{ClaimStands, TakenOn};
+use super::super::super::super::sample::record;
 use super::*;
 
 const FIRST: &str = "r-00000000000a";
@@ -28,6 +34,24 @@ fn wait_until_free(reports: &Reports) {
     while reports.is_busy_beside() {
         assert!(Instant::now() < deadline, "the pictures are sent for ever");
         thread::yield_now();
+    }
+}
+
+/// The server refused or missed the first request; the listener is what asks again while nobody runs yw.
+#[test]
+fn a_run_that_is_over_and_told_is_due_until_its_member_has_their_claim() {
+    let dir = tempfile::tempdir().unwrap();
+    let journal = Journal::of(dir.path(), &key(FIRST), Principal::from_env(&|_| None));
+    let mut over = record(vec![Step::Stopped], true);
+    let at = OffsetDateTime::UNIX_EPOCH;
+    for (stands, is_due) in [(ClaimStands::GoesBack, true), (ClaimStands::Back, false)] {
+        over.taken_on = Some(TakenOn {
+            claimed_at: at,
+            renewed_at: at,
+            pull: "acme/widgets#7".parse().unwrap(),
+            stands,
+        });
+        assert_eq!(Due::of(&journal, &over).is_some(), is_due, "{stands:?}");
     }
 }
 

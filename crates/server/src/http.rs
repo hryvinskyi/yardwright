@@ -1,18 +1,21 @@
-//! The HTTP router: every route, the API's and the browser pages', the layers around them, and the
-//! state the handlers share.
+//! The HTTP router: every route, the API's and the browser pages', and the layers around them.
 //!
 //! Every answer carries `Cache-Control: no-store` unless its handler set its own, so a cache in
 //! front never keeps one. A request body is read up to [`BODY_LIMIT`]; a request is answered within
 //! the configured timeout or refused with `timeout` — for the event stream, the time until its
 //! answer starts, not the stream that follows. The routes that carry a file's content stand apart:
 //! they read as much as one file holds and have a longer time of their own ([`FileTrafficOptions`]).
-//! The request log names the method and the path only, never a header.
+//! So does the route that takes the packs of a code graph ([`PACK_TIMEOUT`]).
+//! The log line of a request says how it was answered and how long that took. The method and the path are
+//! on its span, which the log does not print; no header is in either.
+//!
+//! [`FileTrafficOptions`]: crate::file_traffic::FileTrafficOptions
 
-use std::fmt;
 use std::sync::Arc;
 use std::time::Duration;
 
 use axum::Router;
+use axum::body::Body;
 use axum::error_handling::HandleErrorLayer;
 use axum::extract::DefaultBodyLimit;
 use axum::http::{HeaderValue, Request, header};
@@ -27,21 +30,18 @@ use tower_http::set_header::SetResponseHeaderLayer;
 use tower_http::trace::{DefaultOnResponse, TraceLayer};
 use tracing::Level;
 
-use yw_app::ports::{Clock, TokenGenerator};
 use yw_app::use_cases::UseCases;
-use yw_domain::forge::ForgeRegistry;
-use yw_domain::ref_scheme::RefSchemeRegistry;
 use yw_search::SearchItems;
 
-use crate::adapters::{OsTokens, SystemClock};
-use crate::client_ip::ClientIpPolicy;
+use crate::code_graphs::PACK_TIMEOUT;
+use crate::deadline::Deadline;
 use crate::error::ApiError;
-use crate::file_traffic::{FileTraffic, FileTrafficOptions};
-use crate::rate_limit::{AuthLimiter, LimitPolicy};
 use crate::routes;
 use crate::stream::EventStreams;
-use crate::ui;
-use crate::versions::{self, ClientVersions, VERSION_ROUTE};
+use crate::ui::{self, language};
+use crate::versions::{self, VERSION_ROUTE};
+
+pub use crate::state::{AppState, HttpOptions, REQUEST_TIMEOUT};
 
 /// The largest request body read, in bytes. A message of 16 KiB grows on the wire — JSON escapes a
 /// control character to six bytes, a form percent-encodes a non-ASCII byte to three — and still
@@ -52,89 +52,6 @@ pub const BODY_LIMIT: usize = 128 * 1024;
 /// each with a long title, its hints and its blockers.
 pub const IMPORT_BODY_LIMIT: usize = 2 * 1024 * 1024;
 
-/// How long a request may take when nothing else is configured.
-pub const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
-
-/// How the router treats the network around it, and the clock and secrets its pages use.
-#[derive(Clone)]
-pub struct HttpOptions {
-    /// How the client's address is told.
-    pub client_ip: ClientIpPolicy,
-    /// The limit on failed sign-ins.
-    pub limits: LimitPolicy,
-    /// How long a request may take.
-    pub timeout: Duration,
-    /// How many files may be on their way at once, and for how long each.
-    pub files: FileTrafficOptions,
-    /// The time the pages show and count from.
-    pub clock: Arc<dyn Clock>,
-    /// Where the secrets of the sign-in form come from.
-    pub tokens: Arc<dyn TokenGenerator>,
-    /// The oldest client served and the client recommended.
-    pub versions: ClientVersions,
-    /// The reference schemes the pages name tickets and trackers' pages by: the same registry the
-    /// use cases hold, so a page and an answer of the API read a reference alike.
-    pub ref_schemes: Arc<RefSchemeRegistry>,
-    /// The forges whose pages the pages link a repository's issues, branches, files and commits
-    /// to.
-    pub forges: Arc<ForgeRegistry>,
-}
-
-impl Default for HttpOptions {
-    fn default() -> Self {
-        Self {
-            client_ip: ClientIpPolicy::new(None),
-            limits: LimitPolicy::default(),
-            timeout: REQUEST_TIMEOUT,
-            files: FileTrafficOptions::default(),
-            clock: Arc::new(SystemClock),
-            tokens: Arc::new(OsTokens),
-            versions: ClientVersions::default(),
-            ref_schemes: Arc::new(RefSchemeRegistry::standard()),
-            forges: Arc::new(ForgeRegistry::standard()),
-        }
-    }
-}
-
-impl fmt::Debug for HttpOptions {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("HttpOptions")
-            .field("client_ip", &self.client_ip)
-            .field("limits", &self.limits)
-            .field("timeout", &self.timeout)
-            .field("files", &self.files)
-            .field("versions", &self.versions)
-            .finish_non_exhaustive()
-    }
-}
-
-/// What every handler can reach.
-#[derive(Clone)]
-pub struct AppState {
-    /// The use cases.
-    pub(crate) app: Arc<UseCases>,
-    /// The search of a project's items.
-    pub(crate) search: Arc<SearchItems>,
-    /// The failed sign-ins per address.
-    pub(crate) limiter: Arc<AuthLimiter>,
-    /// How the client's address is told.
-    pub(crate) client_ip: Arc<ClientIpPolicy>,
-    /// The event streams.
-    pub(crate) streams: EventStreams,
-    /// The time the pages show and count from.
-    pub(crate) clock: Arc<dyn Clock>,
-    /// Where the secrets of the sign-in form come from.
-    pub(crate) tokens: Arc<dyn TokenGenerator>,
-    /// The oldest client served and the client recommended.
-    pub(crate) versions: Arc<ClientVersions>,
-    /// The reference schemes the pages read references by.
-    pub(crate) ref_schemes: Arc<RefSchemeRegistry>,
-    /// The forges the pages link a repository's pages to.
-    pub(crate) forges: Arc<ForgeRegistry>,
-    /// The files on their way in and out.
-    pub(crate) files: Arc<FileTraffic>,
-}
-
 /// The router over these use cases and this search, its event streams woken and ended through
 /// `streams`.
 pub fn router(
@@ -143,20 +60,10 @@ pub fn router(
     streams: EventStreams,
     options: HttpOptions,
 ) -> Router {
-    let versions = Arc::new(options.versions);
-    let state = AppState {
-        app,
-        search,
-        limiter: Arc::new(AuthLimiter::new(options.limits)),
-        client_ip: Arc::new(options.client_ip),
-        streams,
-        clock: options.clock,
-        tokens: options.tokens,
-        versions: versions.clone(),
-        ref_schemes: options.ref_schemes,
-        forges: options.forges,
-        files: Arc::new(FileTraffic::new(options.files)),
-    };
+    let timeout = options.timeout;
+    let files_timeout = options.files.timeout;
+    let state = AppState::new(app, search, streams, options);
+    let versions = state.versions.clone();
     let api = Router::new()
         .route("/health", get(routes::health))
         .route(VERSION_ROUTE, get(routes::version::version))
@@ -183,6 +90,7 @@ pub fn router(
         .route("/v1/members", get(routes::members::list))
         .route("/v1/sessions", post(routes::sessions::register))
         .route("/v1/sessions/{id}/end", post(routes::sessions::end))
+        .route("/v1/sign-in-tickets", post(routes::sign_in_tickets::issue))
         .route("/v1/heartbeat", post(routes::sessions::heartbeat))
         .route(
             "/v1/items",
@@ -258,6 +166,14 @@ pub fn router(
         .route(
             "/v1/items/{id}/claim-for-run",
             post(routes::claims::claim_for_run),
+        )
+        .route(
+            "/v1/items/{id}/claim/take-on",
+            post(routes::claims::take_on),
+        )
+        .route(
+            "/v1/items/{id}/claim/pass-back",
+            post(routes::claims::pass_back),
         )
         .route("/v1/runs/capabilities", get(routes::runs::capabilities))
         .route("/v1/runs/{run}", put(routes::runs::report))
@@ -361,16 +277,71 @@ pub fn router(
         .route("/v1/events", get(routes::events::list))
         .route("/v1/events/stream", get(routes::events::stream))
         .route("/v1/escalations", post(routes::escalations::escalate))
+        .route(
+            "/v1/proposals",
+            get(routes::proposals::list).merge(
+                post(routes::proposals::propose).layer(DefaultBodyLimit::max(IMPORT_BODY_LIMIT)),
+            ),
+        )
+        .route(
+            "/v1/candidates/{start}/proposal",
+            get(routes::proposals::find),
+        )
+        .route("/v1/proposals/live", get(routes::proposals::live))
+        .route(
+            "/v1/proposals/{id}/approve",
+            post(routes::proposals::approve),
+        )
+        .route(
+            "/v1/proposals/{id}/decline",
+            post(routes::proposals::decline),
+        )
+        .route(
+            "/v1/proposals/{id}/withdraw",
+            post(routes::proposals::withdraw),
+        )
+        .route(
+            "/v1/proposals/{id}/publication/begin",
+            post(routes::proposals::begin),
+        )
+        .route(
+            "/v1/proposals/{id}/publication/beat",
+            post(routes::proposals::beat),
+        )
+        .route(
+            "/v1/proposals/{id}/publication/ask",
+            post(routes::proposals::ask),
+        )
+        .route(
+            "/v1/proposals/{id}/publication/record",
+            post(routes::proposals::record),
+        )
+        .route(
+            "/v1/proposals/{id}/publication/let-go",
+            post(routes::proposals::let_go),
+        )
         .route("/v1/feedback", post(routes::reports::feedback))
         .route("/v1/stats", get(routes::reports::stats))
         .route("/v1/admin/members", post(routes::admin::add_member))
         .route(
             "/v1/admin/members/{handle}",
-            delete(routes::admin::remove_member),
+            patch(routes::admin::change_role).delete(routes::admin::remove_member),
+        )
+        .route(
+            "/v1/admin/members/{handle}/holdings",
+            get(routes::admin::holdings),
         )
         .route(
             "/v1/admin/members/{handle}/tokens",
             post(routes::admin::rotate_token),
+        )
+        .route(
+            "/v1/admin/invitations",
+            get(routes::invitations::list).post(routes::invitations::make),
+        )
+        .route(
+            "/v1/admin/invitations/{id}",
+            delete(routes::invitations::withdraw),
         )
         .route(
             "/v1/admin/threads/{id}",
@@ -381,6 +352,9 @@ pub fn router(
             delete(routes::admin::revoke_token),
         )
         .route("/v1/admin/settings", put(routes::admin::apply_settings))
+        .route("/v1/admin/project", patch(routes::project::change))
+        .route("/v1/admin/project/keep", post(routes::project::keep))
+        .route("/v1/projects", post(routes::project::make))
         .route(
             "/v1/admin/tracker/actions/{id}/retry",
             post(routes::tracker::retry),
@@ -401,18 +375,72 @@ pub fn router(
             "/v1/admin/worktrees/force-release",
             post(routes::worktrees::force_release),
         )
+        .route("/v1/code", get(routes::code::catalogue))
+        .route(
+            "/v1/code/{repo}/publications",
+            post(routes::code::publications::begin),
+        )
+        .route(
+            "/v1/code/{repo}/publications/{id}",
+            delete(routes::code::publications::abandon),
+        )
+        .route(
+            "/v1/code/{repo}/publications/{id}/missing",
+            get(routes::code::publications::missing),
+        )
+        .route(
+            "/v1/code/{repo}/publications/{id}/publish",
+            post(routes::code::publications::publish),
+        )
+        .route("/v1/code/{repo}/targets/back", post(routes::code::go_back))
+        .route(
+            "/v1/code/{repo}/explore",
+            get(routes::code::questions::explore),
+        )
+        .route(
+            "/v1/code/{repo}/impact",
+            get(routes::code::questions::impact),
+        )
+        .route(
+            "/v1/code/{repo}/type",
+            get(routes::code::questions::type_at),
+        )
+        .route(
+            "/v1/code/{repo}/snapshots/{digest}",
+            get(routes::code::packs::manifest),
+        )
+        .route(
+            "/v1/code/{repo}/snapshots/{digest}/packs/{kind}",
+            get(routes::code::packs::give),
+        )
         .merge(ui::routes(state.clone()))
         .layer(DefaultBodyLimit::max(BODY_LIMIT));
     let files = Router::new()
         .route("/v1/items/{id}/files", post(routes::files::attach))
         .route("/v1/items/{id}/files/{file}", get(routes::files::open))
+        .route("/v1/project/items.csv", get(routes::project_items::table))
+        .route(
+            "/v1/project/items.json",
+            get(routes::project_items::document),
+        )
         .route(
             "/v1/runs/{run}/pictures/{sha256}",
             put(routes::run_pictures::send),
         )
+        .route(
+            "/v1/runs/{run}/words/pictures/{key}",
+            get(routes::word_pictures::open)
+                .put(routes::word_pictures::send)
+                .delete(routes::word_pictures::remove),
+        )
         .merge(ui::files::routes(state.clone()));
-    within(options.timeout, api)
-        .merge(within(options.files.timeout, files))
+    let packs = Router::new().route(
+        "/v1/code/{repo}/publications/{id}/packs/{digest}",
+        put(routes::code::packs::take),
+    );
+    within(timeout, api)
+        .merge(within(files_timeout, files))
+        .merge(within(PACK_TIMEOUT, packs))
         .fallback(no_route)
         .method_not_allowed_fallback(method_not_allowed)
         .with_state(state)
@@ -433,12 +461,17 @@ pub fn router(
                 .on_response(DefaultOnResponse::new().level(Level::INFO)),
         )
         .layer(CatchPanicLayer::custom(panicked))
+        .layer(middleware::from_fn(language::answer))
 }
 
-/// The routes, each request of theirs answered within `limit`.
+/// The routes, each request of theirs answered within `limit` and told its [`Deadline`].
 fn within(limit: Duration, routes: Router<AppState>) -> Router<AppState> {
     routes.layer(
         ServiceBuilder::new()
+            .map_request(move |mut request: Request<Body>| {
+                request.extensions_mut().insert(Deadline::of(limit));
+                request
+            })
             .layer(HandleErrorLayer::new(timed_out))
             .layer(TimeoutLayer::new(limit)),
     )

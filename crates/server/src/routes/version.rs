@@ -10,6 +10,7 @@ use serde::Serialize;
 use crate::auth::Authed;
 use crate::error::ApiError;
 use crate::http::AppState;
+use crate::versions::RELEASE;
 use crate::views::reply;
 
 #[derive(Serialize)]
@@ -17,6 +18,9 @@ struct VersionAnswer {
     server: &'static str,
     min_client: Option<String>,
     latest_client: Option<String>,
+    /// Whether everything a member makes takes the key of its sending, and answers what it made when
+    /// it is sent again under it.
+    sending_keys: bool,
 }
 
 /// Answers the versions to any signed-in caller.
@@ -28,9 +32,10 @@ pub async fn version(
     Authed(_caller): Authed,
 ) -> Result<Response, ApiError> {
     let answer = VersionAnswer {
-        server: env!("CARGO_PKG_VERSION"),
+        server: RELEASE,
         min_client: state.versions.min().map(ToString::to_string),
         latest_client: state.versions.latest().map(ToString::to_string),
+        sending_keys: true,
     };
     Ok(reply(StatusCode::OK, &answer))
 }

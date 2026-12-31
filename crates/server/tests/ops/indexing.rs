@@ -34,6 +34,7 @@ async fn a_write_wakes_the_indexer_long_before_its_schedule_and_it_stops_when_to
     let deps = Dependencies {
         similarity: Arc::new(StoredSimilarity::new(store.clone(), Meaning::Off)),
         store: store.clone(),
+        erasing: store.clone(),
         clock: Arc::new(FixedClock::new(datetime!(2026-03-02 09:00 UTC))),
         ids: Arc::new(TimeIds::default()),
         tokens: Arc::new(OsTokens),
@@ -43,6 +44,8 @@ async fn a_write_wakes_the_indexer_long_before_its_schedule_and_it_stops_when_to
         ref_schemes: Arc::new(RefSchemeRegistry::standard()),
         channels: notify.channels,
         link_inbox: notify.link_inbox,
+        mailer: None,
+        mail_sign_in: true,
         public_url: notify.public_url,
         tracker_tokens: TrackerTokens::Off(TrackerOff::NoKey),
         tracker: None,
@@ -74,6 +77,7 @@ async fn a_write_wakes_the_indexer_long_before_its_schedule_and_it_stops_when_to
     let shutdown = Shutdown::new();
     let task = tokio::spawn(run_indexer(
         Arc::new(Indexer::new(store.clone(), Meaning::Off)),
+        None,
         Duration::from_secs(3600),
         notifier.subscribe(),
         shutdown.signal(),

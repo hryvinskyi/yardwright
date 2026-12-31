@@ -1,111 +1,65 @@
 // @ts-check
 /**
- * The server's JSON API as the cases use it: apply settings, among them the project's own
- * repository and areas; start a conversation and post a message as a member, each
- * optionally raised in importance or asking to be acknowledged; acknowledge a message; import
- * items as an integration does; open a session and claim an item from it, or give areas of a
- * claim up; search the items; record a pull request on a claim; send a session's heartbeat from a
- * checkout on a branch; report what a claim's branch changes as an integration does; take a slot; hold
- * an item back and complete one; add a file to one; save a text for oneself, and a label for the project,
- * and label an item; escalate a work item to the
- * project's arbiters; ask a member something on behalf of their run; run on an item as a member's
- * machine does, reporting where the run stands and what its agents did, step by step, and sending the
- * pictures its story names; and listen for what the board asks of that machine, take it and answer it.
- * Answers are parsed into the few values a case needs; a body of another shape is an error.
+ * What the cases ask of the server's JSON API as people and integrations: the project's settings, its members and
+ * the links that sign a browser in; conversations and their messages; items with their claims, holds, notes,
+ * labels, files and relations; sessions, slots, and what a claim's branch changes. Answers are parsed into the
+ * few values a case needs.
  */
 
 import { randomUUID } from 'node:crypto';
 
-/** How long a request may take, in milliseconds. */
-const REQUEST_TIMEOUT_MS = 10_000;
-
-/** How many steps of a run the server takes at once. */
-const STEPS_AT_ONCE = 100;
+import { REQUEST_TIMEOUT_MS, idAt, idUnder, isRecord, post, send, textUnder } from './api-request.js';
 
 /**
- * @param {unknown} value
- * @returns {value is Record<string, unknown>}
- */
-function isRecord(value) {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-/**
- * The positive whole number at `body[key].id`.
- * @param {unknown} body
- * @param {string} key
- * @returns {number}
- */
-function idUnder(body, key) {
-  const inner = isRecord(body) ? body[key] : undefined;
-  const id = isRecord(inner) ? inner.id : undefined;
-  if (typeof id !== 'number' || !Number.isInteger(id) || id <= 0) {
-    throw new Error(`the answer holds no ${key} id`);
-  }
-  return id;
-}
-
-/**
- * The positive whole number at `body[key]`.
- * @param {unknown} body
- * @param {string} key
- * @returns {number}
- */
-function idAt(body, key) {
-  const id = isRecord(body) ? body[key] : undefined;
-  if (typeof id !== 'number' || !Number.isInteger(id) || id <= 0) {
-    throw new Error(`the answer holds no ${key}`);
-  }
-  return id;
-}
-
-/**
- * The text at `body[key][field]`.
- * @param {unknown} body
- * @param {string} key
- * @param {string} field
- * @returns {string}
- */
-function textUnder(body, key, field) {
-  const inner = isRecord(body) ? body[key] : undefined;
-  const text = isRecord(inner) ? inner[field] : undefined;
-  if (typeof text !== 'string') {
-    throw new Error(`the answer holds no ${field} of the ${key}`);
-  }
-  return text;
-}
-
-/**
+ * Takes the deletion of the project back.
  * @param {string} baseUrl
- * @param {string} token a member's bearer token
- * @param {'PATCH' | 'POST' | 'PUT' | 'DELETE'} method
- * @param {string} path
- * @param {unknown} payload
- * @param {number} expected the status a success answers
- * @returns {Promise<unknown>} the parsed body
+ * @param {string} token an admin's bearer token
+ * @returns {Promise<void>}
  */
-async function send(baseUrl, token, method, path, payload, expected) {
-  const response = await fetch(`${baseUrl}${path}`, {
-    method,
-    headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
-    body: JSON.stringify(payload),
-    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-  });
-  if (response.status !== expected) {
-    throw new Error(`${method} ${path} answered ${response.status}`);
-  }
-  return response.json();
+export async function keepProject(baseUrl, token) {
+  await send(baseUrl, token, 'POST', '/v1/admin/project/keep', {}, 200);
 }
 
 /**
+ * Adds a member to the project.
  * @param {string} baseUrl
- * @param {string} token a member's bearer token
- * @param {string} path
- * @param {unknown} payload
- * @returns {Promise<unknown>} the parsed body of a `201`
+ * @param {string} token an admin's bearer token
+ * @param {string} handle
+ * @returns {Promise<string>} the member's token
  */
-function post(baseUrl, token, path, payload) {
-  return send(baseUrl, token, 'POST', path, payload, 201);
+export async function addMember(baseUrl, token, handle) {
+  const body = await post(baseUrl, token, '/v1/admin/members', { handle, display_name: handle });
+  if (!isRecord(body) || typeof body.token !== 'string') {
+    throw new Error('the new member has no token');
+  }
+  return body.token;
+}
+
+/**
+ * Gives a person the role they do not have.
+ * @param {string} baseUrl
+ * @param {string} token an admin's bearer token
+ * @param {string} handle
+ * @param {'admin' | 'member'} role
+ * @returns {Promise<void>}
+ */
+export async function changeRole(baseUrl, token, handle, role) {
+  await send(baseUrl, token, 'PATCH', `/v1/admin/members/${handle}`, { role, was: role === 'admin' ? 'member' : 'admin' }, 200);
+}
+
+/**
+ * The link that signs a browser in as a member, which their terminal makes.
+ * @param {string} baseUrl
+ * @param {string} token the member's token
+ * @param {string} next the page it leads to
+ * @returns {Promise<string>}
+ */
+export async function signInLink(baseUrl, token, next) {
+  const body = await post(baseUrl, token, '/v1/sign-in-tickets', {});
+  if (!isRecord(body) || typeof body.ticket !== 'string') {
+    throw new Error('the answer holds no ticket');
+  }
+  return `${baseUrl}/ui/enter?${new URLSearchParams({ next })}#${body.ticket}`;
 }
 
 /**
@@ -556,266 +510,4 @@ export async function releaseItem(baseUrl, token, itemId) {
  */
 export async function completeItem(baseUrl, token, itemId) {
   await send(baseUrl, token, 'POST', `/v1/items/${itemId}/done`, {}, 200);
-}
-
-/**
- * Asks the member of `token` something as a run of theirs does: its question as a note, and the hold
- * under which the run waits for the answer.
- * @param {string} baseUrl
- * @param {string} token
- * @param {number} item
- * @param {string} run
- * @param {string} text
- * @returns {Promise<void>}
- */
-export async function askFromRun(baseUrl, token, item, run, text) {
-  const turn = 1;
-  await post(baseUrl, token, `/v1/items/${item}/notes`, { text, run_note: { run, turn, kind: 'question' } });
-  await post(baseUrl, token, `/v1/items/${item}/run-question-hold`, { run, turn });
-}
-
-/** A machine as it names itself: 32 lowercase hexadecimal characters, and its host name. @typedef {{ id: string, host: string }} Machine */
-
-/** What the board asked of a machine, as the machine is told it. @typedef {{ id: number, kind: string, item?: number, areas?: string[], base?: string, profile?: string, pipeline?: string, run?: string }} Order */
-
-/** What a member asks of a run's machine while they look at the run. @typedef {{ id: number, run: string, want: string, part?: { number: number, place: 'end' | { before: number } | { after: number } } }} RunAsk */
-
-/** What a member asks of how the runs of a checkout work: to be told, or to have it changed. @typedef {{ id: number, want: 'read' } | { id: number, want: 'change', key: string, seen: string, wanted: Record<string, any> }} SetupAsk */
-
-/**
- * Says that a checkout of `api` on a machine listens for what its member asks on the board, as the
- * machine does every other second.
- * @param {string} baseUrl
- * @param {string} token the member's token
- * @param {string} checkout
- * @param {Machine} machine
- * @param {{ room?: number, resting?: string[], repository?: string, lacks?: string[], agents?: Record<string, unknown>, pipelines?: Record<string, unknown>, shows_setup?: boolean }} [over]
- * @returns {Promise<{ waiting: Order[], asks: RunAsk[], setupAsks: SetupAsk[] }>} what waits for that checkout, what
- *   is asked of the runs of that machine, and what of how its runs work
- */
-export async function hearAll(baseUrl, token, checkout, machine, over = {}) {
-  const says = { machine, repository: 'api', room: 2, resting: [], ...over };
-  const body = await send(baseUrl, token, 'PUT', `/v1/run-listeners/${checkout}`, says, 200);
-  if (!isRecord(body) || !Array.isArray(body.waiting) || !Array.isArray(body.asks) || !Array.isArray(body.setup_asks)) {
-    throw new Error('the answer says nothing of what waits');
-  }
-  return { waiting: body.waiting, asks: body.asks, setupAsks: body.setup_asks };
-}
-
-/**
- * Listens as {@link hearAll} does, for what waits for the checkout alone.
- * @param {Parameters<typeof hearAll>} says
- * @returns {Promise<Order[]>}
- */
-export const listenForRuns = async (...says) => (await hearAll(...says)).waiting;
-
-/**
- * Answers what a member asked of a run, as its machine does.
- * @param {string} baseUrl
- * @param {string} token
- * @param {string} run
- * @param {number} ask
- * @param {Record<string, unknown>} answer
- * @returns {Promise<void>}
- */
-export async function answerAsk(baseUrl, token, run, ask, answer) {
-  await send(baseUrl, token, 'PUT', `/v1/runs/${run}/asks/${ask}`, answer, 200);
-}
-
-/**
- * Answers what a member asked of how the runs of a checkout work, as its machine does.
- * @param {string} baseUrl
- * @param {string} token
- * @param {string} checkout
- * @param {number} ask
- * @param {unknown} answer
- * @returns {Promise<void>}
- */
-export async function answerSetupAsk(baseUrl, token, checkout, ask, answer) {
-  await send(baseUrl, token, 'PUT', `/v1/run-listeners/${checkout}/asks/${ask}`, { answer }, 200);
-}
-
-/**
- * Takes what the board asked, as the machine does before it begins; `run` is the key it made for a
- * start, and none for anything else.
- * @param {string} baseUrl
- * @param {string} token
- * @param {number} order
- * @param {string} checkout
- * @param {string | null} [run]
- * @returns {Promise<void>}
- */
-export async function takeOrder(baseUrl, token, order, checkout, run = null) {
-  await send(baseUrl, token, 'POST', `/v1/run-orders/${order}/take`, { listener: checkout, run }, 200);
-}
-
-/**
- * Answers what the board asked: done, or refused in the machine's own words.
- * @param {string} baseUrl
- * @param {string} token
- * @param {number} order
- * @param {string} checkout
- * @param {string | null} [refused]
- * @returns {Promise<void>}
- */
-export async function endOrder(baseUrl, token, order, checkout, refused = null) {
-  await send(baseUrl, token, 'POST', `/v1/run-orders/${order}/end`, { listener: checkout, refused }, 200);
-}
-
-/**
- * A picture as the story of a run names it.
- * @typedef {{ sha256: string, width: number, height: number, size: number, commit: string }} NamedPicture
- */
-
-/**
- * What the change a run published is about, as its machine tells it.
- * @typedef {object} RunStory
- * @property {string} title
- * @property {string} [why]
- * @property {string[]} changes
- * @property {string[]} checks
- * @property {number} [more_checks]
- * @property {string} pull
- * @property {boolean} shared
- * @property {{ name: string, caption: string, before?: NamedPicture, after?: NamedPicture, missing?: string }[]} [views]
- *   each with how it looks after the change, or with why nobody has a picture of that
- * @property {string} [no_views]
- */
-
-/**
- * Where a run stands, as its machine reports it; what is left out reads as a first round at work.
- * @typedef {{ state: string, held_up?: boolean, round?: number, checks?: { passed: number, total: number }, pipeline?: { name: string, step: string, number: number, of: number }, reason?: string, machine?: Machine, spending?: Record<string, { taken: number, partial?: boolean, limit?: number }>, story?: RunStory }} RunStanding
- */
-
-/**
- * How a machine reports a run on an item, each report later than the one before.
- * @param {string} baseUrl
- * @param {string} token the token of the member who runs it
- * @param {number} itemId
- * @param {string} run
- * @param {string | null} [claimedAt] when the claim was made that it works under
- * @returns {(standing: RunStanding) => Promise<void>}
- */
-export function runOn(baseUrl, token, itemId, run, claimedAt = null) {
-  let seq = 0;
-  return async (standing) => {
-    seq += 1;
-    await send(
-      baseUrl,
-      token,
-      'PUT',
-      `/v1/runs/${run}`,
-      { seq, items: [{ item: itemId, claimed_at: claimedAt }], round: 1, ...standing },
-      200,
-    );
-  };
-}
-
-/**
- * Sends a picture that the story of a run names, as its machine does once the report was taken.
- * @param {string} baseUrl
- * @param {string} token the token of the member who runs it
- * @param {string} run
- * @param {{ named: NamedPicture, content: Buffer }} picture
- * @returns {Promise<void>}
- */
-export async function sendPicture(baseUrl, token, run, { named, content }) {
-  const response = await fetch(`${baseUrl}/v1/runs/${run}/pictures/${named.sha256}`, {
-    method: 'PUT',
-    headers: { authorization: `Bearer ${token}`, 'content-type': 'image/png' },
-    body: new Uint8Array(content),
-    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-  });
-  if (response.status !== 204) {
-    throw new Error(`the server did not take the picture: ${response.status} ${await response.text()}`);
-  }
-}
-
-/**
- * A managed run of a member: claims an item from a session of its own on a machine, and answers how
- * that machine then reports the run.
- * @param {string} baseUrl
- * @param {string} token the member's token
- * @param {number} itemId
- * @param {string} host
- * @param {string} run the run's key
- * @returns {Promise<(standing: RunStanding) => Promise<void>>}
- */
-export async function startRun(baseUrl, token, itemId, host, run) {
-  const session = await openSession(baseUrl, token, host);
-  return runOn(baseUrl, token, itemId, run, await claimItem(baseUrl, token, itemId, session));
-}
-
-/**
- * Sends steps of a run as its machine does, each written down a second after the one before.
- * @param {string} baseUrl
- * @param {string} token the bearer token of the member who runs it
- * @param {string} run
- * @param {number} from the number of the first of them
- * @param {readonly Record<string, unknown>[]} steps the kind of each and what it holds, and the helper
- *   whose step it is under `agent`
- */
-export async function sendSteps(baseUrl, token, run, from, steps) {
-  const began = Date.now() - steps.length * 1000;
-  for (let sent = 0; sent < steps.length; sent += STEPS_AT_ONCE) {
-    const part = steps.slice(sent, sent + STEPS_AT_ONCE).map((step, at) => ({
-      seq: from + sent + at,
-      at: new Date(began + (sent + at) * 1000).toISOString(),
-      agent: null,
-      ...step,
-    }));
-    await send(baseUrl, token, 'POST', `/v1/runs/${run}/steps`, { steps: part }, 200);
-  }
-}
-
-/**
- * Tells what a run changed, as its machine does after a commit.
- * @param {string} baseUrl
- * @param {string} token the bearer token of the member who runs it
- * @param {string} run
- * @param {string} head the last commit of the work
- * @param {readonly { path: string, from?: string, kind: string, added: number, removed: number, patch: unknown }[]} files
- * @param {number} [unnamed] how many more files it changed than it names
- */
-export async function tellChanges(baseUrl, token, run, head, files, unnamed = 0) {
-  /** @param {'added' | 'removed'} which */
-  const all = (which) => files.reduce((sum, file) => sum + file[which], 0);
-  const tally = { files: files.length + unnamed, added: all('added'), removed: all('removed') };
-  await send(baseUrl, token, 'PUT', `/v1/runs/${run}/changes`, { changes: { base: 'b'.repeat(40), head, files, tally } }, 200);
-}
-
-/**
- * Says something to a run, as its member does from another place than the page.
- * @param {string} baseUrl
- * @param {string} token the bearer token of the member who runs it
- * @param {string} run
- * @param {string} key the name of this sending
- * @param {string} text
- * @param {string} [insteadOf] the name under which what waits was sent, when this replaces it
- */
-export async function sayToRun(baseUrl, token, run, key, text, insteadOf) {
-  await send(baseUrl, token, 'PUT', `/v1/runs/${run}/words`, { key, text, instead_of: insteadOf }, 200);
-}
-
-/**
- * Asks what a member said to their run, as the process at its work does between two pieces of it.
- * @param {string} baseUrl
- * @param {string} token the bearer token of the member who runs it
- * @param {string} run
- * @returns {Promise<{ key: string, text: string }>}
- */
-export async function takeWords(baseUrl, token, run) {
-  const body = await send(baseUrl, token, 'POST', `/v1/runs/${run}/words/take`, {}, 200);
-  return { key: textUnder(body, 'words', 'key'), text: textUnder(body, 'words', 'text') };
-}
-
-/**
- * Says that the run has written down the words sent under `key`.
- * @param {string} baseUrl
- * @param {string} token
- * @param {string} run
- * @param {string} key
- */
-export async function heardWords(baseUrl, token, run, key) {
-  await send(baseUrl, token, 'POST', `/v1/runs/${run}/words/heard`, { key }, 200);
 }

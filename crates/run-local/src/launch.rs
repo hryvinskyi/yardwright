@@ -14,13 +14,14 @@ use std::time::{Duration, Instant};
 use yw_run::output::OutputStream;
 use yw_run::{
     AgentIsolation, AgentIsolationError, AgentProfile, AgentProgram, Answer, Argument, Exit, Order,
-    RunKey, StepReader, StepSink,
+    StepReader, StepSink,
 };
+use yw_supervise::{Ended, capture, follow};
 
-use crate::environment::{Environment, RUN_VAR};
+use crate::environment::{Environment, Owner};
 use crate::outputs::{StageRecords, end_of};
 use crate::rounds::HOOKS_SEEN;
-use crate::supervise::{Ended, capture, follow};
+use crate::settings::AgentEnvironment;
 use crate::tail::Tail;
 
 /// How often what a working agent printed is read.
@@ -29,16 +30,26 @@ const READ_EVERY: Duration = Duration::from_millis(250);
 /// How long a program has to print its help.
 const HELP_TIME: Duration = Duration::from_secs(10);
 
-/// Where an agent works.
+/// Where an agent or a command works.
 #[derive(Debug, Clone, Copy)]
 pub struct Place<'a> {
-    /// The run it works for.
-    pub run: &'a RunKey,
-    /// The directory it is started in: the run's tree.
+    /// Whose work it does.
+    pub owner: Owner<'a>,
+    /// The directory it is started in: the tree with the work.
     pub tree: &'a Path,
     /// Where its prompt and what it prints are kept, outside the tree and private to the person: they
     /// hold whatever the agent read.
     pub records: &'a StageRecords,
+}
+
+/// Who carries out an order.
+#[derive(Clone, Copy)]
+pub struct Agent<'a> {
+    /// The program it works in.
+    pub program: &'a dyn AgentProgram,
+    /// The variables a person has it given. They are no part of the order, so that the program cannot put
+    /// what they hold on a command line or in a file.
+    pub environment: &'a AgentEnvironment,
 }
 
 /// What became of an order.
@@ -75,6 +86,24 @@ pub enum Outcome {
     },
 }
 
+impl Outcome {
+    /// What the program answered, whether or not that can be relied on.
+    pub(crate) const fn answer(&self) -> Option<&Answer> {
+        match self {
+            Self::Answered(answer)
+            | Self::IsolationRefused {
+                answer: Some(answer),
+                ..
+            } => Some(answer),
+            Self::IsolationRefused { answer: None, .. }
+            | Self::OutOfTime
+            | Self::RoleTimedOut
+            | Self::Stopped
+            | Self::NotRun(_) => None,
+        }
+    }
+}
+
 /// Starts agents.
 pub struct Agents<'a> {
     environment: Environment<'a>,
@@ -103,6 +132,11 @@ impl<'a> Agents<'a> {
         }
     }
 
+    /// Where an agent looks for the programs it starts: no agent is given a path of its own.
+    pub(crate) fn path(&self) -> Option<OsString> {
+        (self.environment.operator())("PATH")
+    }
+
     /// Tells `sink` every step of the agents while they work.
     #[must_use]
     pub fn telling(mut self, sink: &'a dyn StepSink) -> Self {
@@ -120,16 +154,17 @@ impl<'a> Agents<'a> {
         self
     }
 
-    /// Has `program` carry out `order` at `place`, until the shorter of the role's timeout and
+    /// Has `agent` carry out `order` at `place`, until the shorter of the role's timeout and
     /// the run's remaining `time`.
     pub fn launch(
         &self,
-        program: &dyn AgentProgram,
+        agent: Agent<'_>,
         order: &Order<'_>,
         place: Place<'_>,
         time: Duration,
     ) -> Launched {
         let started = Instant::now();
+        let program = agent.program;
         let mut reported_model = None;
         let role_time = order
             .profile
@@ -143,7 +178,7 @@ impl<'a> Agents<'a> {
                 program.name()
             ))
         } else {
-            self.run(program, order, place, time, role_time, &mut reported_model)
+            self.run(agent, order, place, time, role_time, &mut reported_model)
         };
         Launched {
             took: started.elapsed(),
@@ -154,7 +189,7 @@ impl<'a> Agents<'a> {
 
     fn run(
         &self,
-        program: &dyn AgentProgram,
+        agent: Agent<'_>,
         order: &Order<'_>,
         place: Place<'_>,
         time: Duration,
@@ -162,6 +197,7 @@ impl<'a> Agents<'a> {
         reported_model: &mut Option<String>,
     ) -> Outcome {
         let started = Instant::now();
+        let program = agent.program;
         let limit = time.min(role_time.unwrap_or(time));
         let isolation = match program.isolation(place.tree, self.environment.operator(), limit) {
             Ok(isolation) => isolation,
@@ -195,7 +231,7 @@ impl<'a> Agents<'a> {
         let exit = if remaining.is_zero() {
             Ok(None)
         } else {
-            self.carry_out(program, order, place, isolation.as_ref(), remaining)
+            self.carry_out(agent, order, place, isolation.as_ref(), remaining)
         };
         match exit {
             Ok(Some(exit)) => {
@@ -246,13 +282,14 @@ impl<'a> Agents<'a> {
     /// can hold a pipe open long after it ended.
     fn carry_out(
         &self,
-        program: &dyn AgentProgram,
+        agent: Agent<'_>,
         order: &Order<'_>,
         place: Place<'_>,
         isolation: Option<&AgentIsolation>,
         time: Duration,
     ) -> io::Result<Option<Exit>> {
-        let options = self.options_of(program, place, isolation)?;
+        let program = agent.program;
+        let options = self.options_of(agent, place, isolation)?;
         let invocation = program.invocation(order, &options);
         let records = place.records.dir();
         let input = records.join("prompt");
@@ -275,7 +312,7 @@ impl<'a> Agents<'a> {
                 }
             });
         }
-        let mut command = self.command(program, &invocation.program, place, isolation)?;
+        let mut command = self.command(agent, &invocation.program, place, isolation)?;
         let begin = |stream, kind| place.records.begin(program.name(), stream, kind);
         let out = begin(OutputStream::Out, "stdout")?;
         let err = begin(OutputStream::Err, "stderr")?;
@@ -287,9 +324,12 @@ impl<'a> Agents<'a> {
             .spawn()?;
         let ended = match self.sink {
             None => follow(&mut child, time, self.grace, &self.stop),
-            Some(sink) => while_read(out.path(), program.steps(place.tree), sink, || {
-                follow(&mut child, time, self.grace, &self.stop)
-            }),
+            Some(sink) => while_read(
+                out.path(),
+                program.steps(place.tree, order.work.tool_servers()),
+                sink,
+                || follow(&mut child, time, self.grace, &self.stop),
+            ),
         }?;
         let (stdout, stderr) = (out.path().to_owned(), err.path().to_owned());
         for recording in [out, err] {
@@ -306,10 +346,11 @@ impl<'a> Agents<'a> {
         }))
     }
 
-    /// The command named `name` of `program`, in the tree and with the variables it works with.
+    /// The command named `name` of the `agent`, in the tree and with the variables it works with. One that
+    /// is kept apart has those of its isolation alone.
     fn command(
         &self,
-        program: &dyn AgentProgram,
+        agent: Agent<'_>,
         name: &str,
         place: Place<'_>,
         isolation: Option<&AgentIsolation>,
@@ -321,25 +362,28 @@ impl<'a> Agents<'a> {
             command
                 .env_clear()
                 .envs(isolated.environment.iter().cloned())
-                .env(RUN_VAR, place.run.as_str());
+                .envs([place.owner.variable()]);
         } else {
             command = Command::new(name);
-            command
-                .env_clear()
-                .envs(self.environment.of_command(place.run, program.variables()));
+            command.env_clear().envs(self.environment.of_agent(
+                place.owner,
+                agent.program.variables(),
+                agent.environment,
+            ));
         }
         command.current_dir(place.tree);
         Ok(command)
     }
 
-    /// Which of its optional options the installed `program` has, as its help names them. None are
-    /// used when nobody hears the steps they add to.
+    /// Which of its optional options the installed program of the `agent` has, as its help names them. None
+    /// are used when nobody hears the steps they add to.
     fn options_of(
         &self,
-        program: &dyn AgentProgram,
+        agent: Agent<'_>,
         place: Place<'_>,
         isolation: Option<&AgentIsolation>,
     ) -> io::Result<Vec<&'static str>> {
+        let program = agent.program;
         let wanted = program.optional();
         if wanted.is_empty() || self.sink.is_none() {
             return Ok(Vec::new());
@@ -348,7 +392,7 @@ impl<'a> Agents<'a> {
         if let Some(options) = known.get(program.command()) {
             return Ok(options.clone());
         }
-        let mut command = self.command(program, program.command(), place, isolation)?;
+        let mut command = self.command(agent, program.command(), place, isolation)?;
         command.arg("--help");
         let help = capture(command, None, Instant::now() + HELP_TIME, &self.stop)
             .map(|output| String::from_utf8_lossy(&output.stdout).into_owned())

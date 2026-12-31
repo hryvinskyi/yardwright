@@ -3,12 +3,12 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use yw_run::State;
+use yw_run::{PublicationPhase, State};
 use yw_run_local::WorktreeMode;
 
 use super::super::super::journal::Journal;
 use super::super::super::journal::record::Record;
-use super::super::super::lease::{UNHEARD_LIMIT, Watch};
+use super::super::super::lease::{Lease, UNHEARD_LIMIT, Watch};
 use super::super::ci;
 use super::super::saved::checkpoint;
 use super::super::stepping::{limit_reached, settle};
@@ -29,7 +29,7 @@ pub(super) fn end_at_a_limit(journal: &Journal, record: &mut Record) -> Result<(
 }
 
 /// Now, and when the time the run may still work is over.
-pub(super) fn time_for(record: &Record) -> Result<(Instant, Instant), Failure> {
+pub(in super::super) fn time_for(record: &Record) -> Result<(Instant, Instant), Failure> {
     let remaining = Duration::try_from(
         record
             .progress
@@ -43,10 +43,8 @@ pub(super) fn time_for(record: &Record) -> Result<(Instant, Instant), Failure> {
     // run stops at the publication guard before initiating any new one.
     let budget = if record.publication.as_ref().is_some_and(|attempt| {
         remaining.is_zero()
-            || matches!(
-                attempt.phase,
-                yw_run::PublicationPhase::Create | yw_run::PublicationPhase::Found { .. }
-            )
+            || attempt.published_in().is_some()
+            || attempt.phase == PublicationPhase::Create
     }) {
         remaining.max(Duration::from_secs(120))
     } else {
@@ -91,15 +89,19 @@ pub(super) async fn watch_the_slot(
         ctx,
         ..
     } = *stretch;
-    let stop = &caller.stop;
+    let watch = |lease: &Lease| {
+        let stop = Arc::clone(&caller.stop);
+        let has_work = record.progress.run.pipeline().has_work();
+        lease.watch(connection, ctx, stop, journal, has_work, UNHEARD_LIMIT)
+    };
     Ok(match &record.lease {
         Some(lease) if record.progress.run.state().is_working() => {
             confirm_slot(connection, ctx, record).await?;
-            Some(lease.watch(connection, ctx, Arc::clone(stop), journal, UNHEARD_LIMIT)?)
+            Some(watch(lease)?)
         }
         // The forge's checks can be waited for without the tree.
         Some(lease) if ci::due(record) && lease.confirm_if_present(connection, ctx).await? => {
-            Some(lease.watch(connection, ctx, Arc::clone(stop), journal, UNHEARD_LIMIT)?)
+            Some(watch(lease)?)
         }
         _ => None,
     })

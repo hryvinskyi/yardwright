@@ -566,7 +566,9 @@ fn without_token(failure: TrackerError, token: &TrackerToken) -> TrackerError {
         TrackerError::Transient { reason } => TrackerError::Transient {
             reason: scrub(reason),
         },
-        other => other,
+        other @ (TrackerError::TokenRefused(_)
+        | TrackerError::RateLimited { .. }
+        | TrackerError::TimedOut) => other,
     }
 }
 

@@ -1,5 +1,5 @@
-//! What a run of a checkout works with: its settings, where its pull requests go, the pipeline it
-//! follows and the programs of its agents. All of it that is known before the item is, is checked
+//! What a run of a checkout works with: its settings, where its work goes, the pipeline it follows and
+//! the programs of its agents. All of it that is known before the item is, is checked
 //! before anything is asked of the server.
 
 use std::path::{Path, PathBuf};
@@ -8,18 +8,18 @@ use yw_client::api::{Item, ItemDetail};
 use yw_client::git_dirs::GitDirs;
 use yw_domain::radar::BranchName;
 use yw_domain::run::agents::ProfileName;
+use yw_domain::run::copied::CopiedPaths;
 use yw_domain::run::pipeline::PipelineName;
+use yw_domain::run::start_point::OpensAs;
 use yw_run::Pipeline;
-use yw_run_local::{
-    GhForge, NotBeside, PipelineChoice, Pipelines, Programs, RunFile, RunSettings, TreeError, Trees,
-};
+use yw_run_local::{GhForge, NotBeside, PipelineChoice, Pipelines, RunSettings, TreeError, Trees};
 
-use super::super::agents::{Proofs, Unusable, programs};
-use super::super::journal::record::Destination;
-use super::super::pipelines::{Descriptions, Offer, Rows};
+use super::super::agents::begins_by;
+use super::super::pipelines::Descriptions;
 use super::super::reconcile::named_issue;
 use super::super::settings::{chosen, own_template, pipelines, require_pool, usable_file};
-use super::destination::{GH, destination};
+use super::crew::RunPrograms;
+use super::destination::{GH, Goes};
 use super::layout::runs_root;
 use crate::context::Context;
 use crate::failure::{Failure, sentence};
@@ -45,14 +45,13 @@ pub(in crate::commands::run) fn checkout_here(
 pub(super) struct Means {
     pub(super) checkout: PathBuf,
     pub(super) settings: RunSettings,
-    pub(super) destination: Destination,
-    pub(super) follows: Follows,
+    pub(super) goes: Goes,
 }
 
 /// The pipeline of a run, and the programs that its steps need.
 pub(super) struct Followed {
     pub(super) pipeline: Pipeline,
-    pub(super) programs: Programs<'static>,
+    pub(super) programs: RunPrograms<'static>,
 }
 
 /// Which pipeline a run follows, as far as that is known without its item.
@@ -67,26 +66,29 @@ pub(super) enum Follows {
 }
 
 impl Means {
-    /// What a run started here works with: from the branch `base` when one is given, else from the
-    /// one the settings name, with the agents of `profile` when one is named, and by `pipeline` when
-    /// one is.
+    /// What a run started here works with, and which pipeline it follows: from the branch `base` when one
+    /// is given, else from the one the settings name, with the agents of `profile` when one is named, and
+    /// by `pipeline` when one is.
     pub(super) fn here(
         ctx: &Context,
         base: Option<&BranchName>,
         profile: Option<&ProfileName>,
         pipeline: Option<&PipelineName>,
-    ) -> Result<Self, Failure> {
+    ) -> Result<(Self, Follows), Failure> {
         let (dirs, checkout) = checkout_here(ctx)?;
         let file = usable_file(&dirs)?;
         let pipelines = pipelines(&dirs, &file)?.clone();
         let own_template = own_template(&dirs, &file)?;
-        let mut settings = chosen(file, profile)?;
+        let mut settings = chosen(&file, profile)?;
         settings.own_template = own_template;
         require_pool(&dirs, settings.worktree)?;
+        // Whether the pipeline of the run has a review is not known yet. Only the value of a header can be
+        // missing now, and an agent that reviews is given no tool server that would be sent one.
+        begins_by(&file, &settings, false, ctx)?;
         let descriptions = Descriptions::of(&dirs);
         let follows = match pipelines.choice(pipeline) {
             PipelineChoice::Known(name) => {
-                let followed = Followed::by(&name, &descriptions, &settings, ctx)?;
+                let followed = Followed::by(&name, &descriptions, &settings, &checkout, ctx)?;
                 Follows::Known(Box::new(followed))
             }
             PipelineChoice::ByLabels => Follows::ByLabels {
@@ -96,39 +98,175 @@ impl Means {
         };
         let trees = Trees::new(&checkout, &runs_root(&checkout));
         if let Some(base) = base {
-            settings.base = trees.beside(&settings.base, base).map_err(|error| {
-                let why = sentence(&error.to_string());
-                let TreeError::NotBeside(not_beside) = &error else {
-                    let unreadable = Failure::config("unreadable_remotes", why);
-                    return unreadable.telling(sentence(error.diagnostic()));
-                };
-                let code = match not_beside {
-                    NotBeside::OtherRemote { .. } => "base_of_another_remote",
-                    NotBeside::NoBranch(_) => "base_is_no_branch",
-                };
-                Failure::config(code, why)
-            })?;
+            settings.base = beside(&trees, &settings, base)?;
         }
-        let destination = destination(&trees, &settings)?;
-        Ok(Self {
+        let goes = Goes::of(&trees, &settings)?;
+        let means = Self {
             checkout,
             settings,
-            destination,
-            follows,
-        })
+            goes,
+        };
+        let means = match &follows {
+            Follows::Known(followed) => means.following(&followed.pipeline)?,
+            Follows::ByLabels { .. } => means,
+        };
+        Ok((means, follows))
+    }
+
+    /// The same for a run by this `pipeline`, whose work is published where it does any.
+    ///
+    /// # Errors
+    /// Why nothing can be published from here.
+    pub(super) fn following(mut self, pipeline: &Pipeline) -> Result<Self, Failure> {
+        if pipeline.has_work() {
+            self.goes = self.goes.required()?;
+        }
+        Ok(self)
+    }
+
+    /// Proves that a run can begin from the base of the settings here.
+    ///
+    /// # Errors
+    /// The refusal that names the base, and how to name another.
+    pub(super) fn have_a_base(&self) -> Result<(), Failure> {
+        let trees = Trees::new(&self.checkout, &runs_root(&self.checkout));
+        let Some(why) = lacks_its_base(&trees, &self.settings)? else {
+            return Ok(());
+        };
+        let why = format!(
+            "No run was started: {why} Name one that it has: add --base <BRANCH> to the command, or set base under [run] in the run settings."
+        );
+        Err(Failure::config("base_is_no_branch", why))
+    }
+
+    /// The same with the branch `base` as the one the run works towards.
+    pub(super) fn onto(self, base: &BranchName) -> Result<Self, Failure> {
+        let trees = Trees::new(&self.checkout, &runs_root(&self.checkout));
+        let base = beside(&trees, &self.settings, base)?;
+        self.towards(base)
+    }
+
+    /// The same with `base`, as the settings would name it.
+    pub(super) fn towards(mut self, base: String) -> Result<Self, Failure> {
+        self.settings.base = base;
+        let trees = Trees::new(&self.checkout, &runs_root(&self.checkout));
+        self.goes = Goes::of(&trees, &self.settings)?;
+        Ok(self)
+    }
+
+    /// The same without the files that git does not keep, which the code of a fork does not get.
+    pub(super) fn copying_nothing(mut self) -> Self {
+        self.settings.copy = CopiedPaths::default();
+        self
+    }
+
+    /// The same with the pull request of the run opened as its person chose for it; `None` leaves that to
+    /// the settings.
+    pub(super) const fn opening(mut self, opens: Option<OpensAs>) -> Self {
+        match opens {
+            Some(OpensAs::Draft) => self.settings.pull_request.draft = true,
+            Some(OpensAs::Ready) => self.settings.pull_request.draft = false,
+            None => {}
+        }
+        self
     }
 }
 
+/// Why no run begins from the base of these `settings` in the checkout of the `trees`; none where that is a
+/// branch of it, and where it can be one of a remote, which can have got it since it was last asked. Whatever else
+/// git finds a commit by, such as HEAD, does not tell its person whose work the run would begin from.
+///
+/// # Errors
+/// A [`Failure`] when git cannot tell what the checkout has.
+pub(in crate::commands::run) fn lacks_its_base(
+    trees: &Trees,
+    settings: &RunSettings,
+) -> Result<Option<String>, Failure> {
+    let base = &settings.base;
+    let remotes = trees.remotes().map_err(not_beside)?;
+    let (remote, name) = remotes.split(base);
+    let can_be_there = match BranchName::parse_base(name) {
+        Ok(name) => remote.is_some() || trees.has_branch(&name).map_err(not_beside)?,
+        Err(_) => false,
+    };
+    Ok((!can_be_there).then(|| {
+        format!(
+            "the run settings name {base} as the base, and git takes that for no branch of this checkout or of one of its remotes."
+        )
+    }))
+}
+
+/// Whose branch the base of the settings is.
+pub(in crate::commands::run) enum BaseIsOf {
+    Checkout,
+    /// Of a remote, which can have deleted it since the checkout fetched it.
+    Remote {
+        was_fetched: bool,
+    },
+}
+
+/// Whose branch the base of these `settings` is, when [`lacks_its_base`] has nothing against it.
+///
+/// # Errors
+/// A [`Failure`] when git cannot tell what the checkout has.
+pub(in crate::commands::run) fn base_is_of(
+    trees: &Trees,
+    settings: &RunSettings,
+) -> Result<BaseIsOf, Failure> {
+    let remotes = trees.remotes().map_err(not_beside)?;
+    if remotes.split(&settings.base).0.is_none() {
+        return Ok(BaseIsOf::Checkout);
+    }
+    let was_fetched = trees.has_fetched(&settings.base).map_err(not_beside)?;
+    Ok(BaseIsOf::Remote { was_fetched })
+}
+
+/// How the settings would name the branch `base` of the remote that they name.
+pub(super) fn beside(
+    trees: &Trees,
+    settings: &RunSettings,
+    base: &BranchName,
+) -> Result<String, Failure> {
+    trees.beside(&settings.base, base).map_err(not_beside)
+}
+
+/// How the settings would name the branch `base` as the remote has it, also where they name a branch of
+/// the checkout: that of an open pull request can hold more here than it shows.
+pub(super) fn beside_as_published(
+    trees: &Trees,
+    settings: &RunSettings,
+    base: &BranchName,
+) -> Result<String, Failure> {
+    let remote = trees.remote_of(&settings.base).map_err(not_beside)?;
+    let published = format!("{remote}/{base}");
+    trees.beside(&published, base).map_err(not_beside)
+}
+
+/// Why no branch can stand in place of the base of the settings.
+pub(super) fn not_beside(error: TreeError) -> Failure {
+    let why = sentence(&error.to_string());
+    let TreeError::NotBeside(not_beside) = &error else {
+        let unreadable = Failure::config("unreadable_remotes", why);
+        return unreadable.telling(sentence(&error.diagnostic()));
+    };
+    let code = match not_beside {
+        NotBeside::OtherRemote { .. } => "base_of_another_remote",
+        NotBeside::NoBranch(_) => "base_is_no_branch",
+    };
+    Failure::config(code, why)
+}
+
 impl Followed {
-    /// The pipeline `name` and the programs for it by `settings`.
+    /// The pipeline `name` and the programs for it by `settings` in this `checkout`.
     fn by(
         name: &PipelineName,
         descriptions: &Descriptions,
         settings: &RunSettings,
+        checkout: &Path,
         ctx: &Context,
     ) -> Result<Self, Failure> {
         let pipeline = descriptions.named(name)?;
-        let programs = programs(settings, pipeline.has_review(), ctx)?;
+        let programs = RunPrograms::of(&pipeline, settings, checkout, ctx)?;
         Ok(Self { pipeline, programs })
     }
 }
@@ -160,7 +298,7 @@ impl Follows {
                     labels.extend(labels_of_issue(&detail.item, checkout).await?);
                     pipelines.by_labels(&labels)
                 };
-                Followed::by(&name, &descriptions, settings, ctx)
+                Followed::by(&name, &descriptions, settings, checkout, ctx)
             }
         }
     }
@@ -205,66 +343,4 @@ async fn labels_of_issue(item: &Item, checkout: &Path) -> Result<Vec<String>, Fa
     .telling(format!(
         "The labels of {reference} can choose the pipeline of a run of #{id} and could not be read from GitHub, so the run was not started."
     )))
-}
-
-/// A checkout in which a run can start.
-pub(in crate::commands::run) struct Ready {
-    /// Its main work tree.
-    pub(in crate::commands::run) checkout: PathBuf,
-    /// What to know of the runs that cannot start in it, though others can.
-    pub(in crate::commands::run) amiss: Vec<String>,
-}
-
-/// Makes the checks of [`start`] that need no item: for any pipeline the machine names, whether the
-/// settings lead to it or a person has to choose it, and with the agents a run usually has or those
-/// of any profile.
-///
-/// # Errors
-/// The [`Failure`] a run by the usual pipeline that names no profile would end with, when none can
-/// start here.
-pub(in crate::commands::run) fn ready(ctx: &Context) -> Result<Ready, Failure> {
-    let (dirs, checkout) = checkout_here(ctx)?;
-    let file = usable_file(&dirs)?;
-    require_pool(&dirs, file.settings.worktree)?;
-    let led = pipelines(&dirs, &file)?;
-    own_template(&dirs, &file)?;
-    let offer = Offer::of(&dirs, led);
-    let mut proofs = Proofs::default();
-    if let Some(why) = refused(&file, |settings| {
-        unusable(&mut proofs, settings, &offer, ctx)
-    }) {
-        return Err(why.into());
-    }
-    let trees = Trees::new(&checkout, &runs_root(&checkout));
-    destination(&trees, &file.settings)?;
-    let mut amiss = Rows::of(&dirs, led).amiss();
-    if let Some(why) = refused(&file, |settings| proofs.usable(settings, true, ctx).err()) {
-        let why = Failure::from(why).message;
-        amiss.push(format!("No run with a review can start here. {why}"));
-    }
-    Ok(Ready { checkout, amiss })
-}
-
-/// Why nobody the file names is fit by `unfit`, told by those a run usually has; none when they are,
-/// or those of a profile.
-fn refused(
-    file: &RunFile,
-    mut unfit: impl FnMut(&RunSettings) -> Option<Unusable>,
-) -> Option<Unusable> {
-    let usual = unfit(&file.settings)?;
-    let mut others = file.profiles().filter_map(|name| file.with(name));
-    let nobody = !others.any(|settings| unfit(&settings).is_none());
-    nobody.then_some(usual)
-}
-
-/// Why no run by any pipeline of the `offer` can work with the agents of `settings`; none when one can.
-fn unusable(
-    proofs: &mut Proofs,
-    settings: &RunSettings,
-    offer: &Offer,
-    ctx: &Context,
-) -> Option<Unusable> {
-    let why = proofs.usable(settings, true, ctx).err()?;
-    let is_usable = offer.has_unreviewed && proofs.usable(settings, false, ctx).is_ok();
-    (!is_usable).then_some(why)
 }

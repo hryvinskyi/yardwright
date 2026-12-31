@@ -52,8 +52,8 @@ impl InspectorView {
 /// to its last `/`; empty, the repository's root, when nothing is left.
 pub fn directory_of(path: &str) -> &str {
     let fixed = path
-        .find(['*', '?', '[', '{'])
-        .map_or(path, |end| &path[..end]);
+        .split_once(['*', '?', '[', '{'])
+        .map_or(path, |(fixed, _)| fixed);
     fixed
         .rsplit_once('/')
         .map_or("", |(directory, _)| directory)

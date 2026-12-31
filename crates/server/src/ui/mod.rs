@@ -1,6 +1,6 @@
 //! The browser pages for people: sign-in with a token; the frame every screen is drawn in — a
 //! rail with the screens, the people, the slots and the worktrees held — around Now, Kanban,
-//! Agents, Questions, Claims, Queue, Areas and Inbox (the last four with inspectors), the search
+//! Agents, Questions, Claims, Queue, Areas, Candidates and Inbox (the last five with inspectors), the search
 //! and the page of one item; the forms a page posts; the event stream over the session cookie;
 //! the door to the API for the scripts of a signed-in page; and the static bundle.
 //!
@@ -8,15 +8,25 @@
 //!
 //! - `GET /ui/login`, `POST /ui/login`, `POST /ui/logout`: signing in with a token, which leads back
 //!   to the page `next` names, and out again;
+//! - `GET /ui/join`, `POST /ui/api/join/look` and `POST /ui/api/join`: joining a project with the link
+//!   of an invitation ([`join`]);
+//! - `GET /ui/enter`, `POST /ui/api/enter/look` and `POST /ui/api/enter`: signing in with the link that
+//!   a terminal makes ([`enter`]);
 //! - `GET /ui/` (Now; `GET /ui` answers `308` to it), `GET /ui/claims`, `GET /ui/claims/{item}`,
 //!   `GET /ui/queue`, `GET /ui/queue/{item}`, `GET /ui/areas`, `GET /ui/areas/{repo}:{area}`,
-//!   `GET /ui/inbox`, `GET /ui/inbox/{thread}` and `GET /ui/search`: the screens, and the object
-//!   each selects in its inspector;
+//!   `GET /ui/candidates`, `GET /ui/candidates/{number}`, `GET /ui/inbox`, `GET /ui/inbox/{thread}` and
+//!   `GET /ui/search`: the screens, and the object each selects in its inspector;
+//! - `POST /ui/candidates/{number}/approve`, `…/decline`, `…/withdraw` and `…/give-up`: what the member
+//!   decides on a candidate that was proposed;
 //! - `GET /ui/kanban` and `GET /ui/kanban/items/{item}`: the board, and an item's window over it,
 //!   with `…/runs/{run}` and `…/runs/{run}/agents/{helper}` for what a run and a helper of it did,
-//!   `…/runs/{run}/changes` for what it changed, with `…/changes/{file}` for one file of it, and
-//!   `…/runs/{run}/output` for what its programs printed, with `…/output/{number}` for one of them;
+//!   `…/runs/{run}/sessions/{session}` and `…/sessions/{session}/agents/{helper}` for what they did in
+//!   one session of the run, `…/runs/{run}/changes` for what it changed, with `…/changes/{file}` for
+//!   one file of it, and `…/runs/{run}/output` for what its programs printed, with
+//!   `…/output/{number}` for one of them;
 //! - `GET /ui/agents`: the agents at work, in their office, and the list of their runs;
+//! - `GET /ui/project`: the project: who is in it, how it looks, the invitations into it and its end;
+//! - `POST /ui/project/keep`: taking its deletion back, from the notice on every page;
 //! - `GET /ui/settings`: who the viewer is for the project, how the pages look and what calls them in
 //!   their browser, and what their machines are set to;
 //! - `/ui/api/…`: what the board's script reads, and the changes a person makes to an item from it,
@@ -38,34 +48,48 @@
 //!
 //! Pages are rendered on the server from the templates, which hold every word a page shows; the
 //! scripts only enhance them. Kanban and Agents alone are drawn by their scripts, from the JSON
-//! the door answers; without scripts they lead to the screens that show the same. Every answer
+//! the door answers; without scripts they lead to the screens that show the same. So is the card on Now
+//! that leads a new member to their first run, which is not there without them. Every answer
 //! carries a content security policy that allows nothing but this service's own scripts, styles,
 //! fonts and connections, so no inline script, style or handler runs. Every form posts a token
 //! of the session it was rendered for, and the session cookie is `SameSite=Strict`. Every text a
 //! person or an agent wrote is escaped by the templates.
 
+// Its macros are used by the modules after it.
+#[macro_use]
+pub(crate) mod language;
+
 mod agents;
 mod api;
 mod areas;
 mod assets;
+mod candidates;
 mod claims;
 mod conversation;
 mod cookies;
 mod counted;
+mod enter;
+mod entrance;
 pub mod files;
+mod first_steps;
+mod help;
 mod inbox;
 mod item;
+mod join;
 mod kanban;
 mod links;
 mod live;
 mod look;
+mod markdown;
 mod matching;
 mod moments;
 mod news;
 mod notice;
 mod now;
+mod project;
 mod questions;
 mod queue;
+mod release_news;
 mod render;
 mod return_to;
 mod run_control;
@@ -87,7 +111,7 @@ mod zone;
 
 use axum::Router;
 use axum::extract::rejection::{PathRejection, QueryRejection};
-use axum::extract::{Path, Query};
+use axum::extract::{DefaultBodyLimit, Path, Query};
 use axum::http::{HeaderValue, header};
 use axum::response::{IntoResponse, Redirect, Response};
 use axum::routing::{get, post};
@@ -99,6 +123,9 @@ use crate::percent::query_value;
 
 pub use api::{FORM_TOKEN_HEADER, PAGE_MEMBER_HEADER};
 pub use assets::BUNDLE_HASH;
+pub use enter::ENTER_COOKIE;
+pub use join::JOIN_COOKIE;
+pub use language::{LANGUAGE_COOKIE, LANGUAGE_HEADER};
 pub use look::{RAIL_COOKIE, THEME_COOKIE};
 pub use session::SESSION_COOKIE;
 pub use sign_in::LOGIN_COOKIE;
@@ -116,29 +143,36 @@ pub fn routes(state: AppState) -> Router<AppState> {
         .route("/ui/", get(now::page))
         .route("/ui/kanban", get(kanban::page))
         .route("/ui/kanban/items/{id}", get(kanban::inspect))
-        .route("/ui/kanban/items/{id}/runs/{run}", get(kanban::session))
+        .route("/ui/kanban/items/{id}/runs/{run}", get(kanban::run))
         .route(
             "/ui/kanban/items/{id}/runs/{run}/agents/{helper}",
-            get(kanban::session),
+            get(kanban::run),
         )
         .route(
-            "/ui/kanban/items/{id}/runs/{run}/changes",
-            get(kanban::session),
+            "/ui/kanban/items/{id}/runs/{run}/sessions/{session}",
+            get(kanban::run),
         )
+        .route(
+            "/ui/kanban/items/{id}/runs/{run}/sessions/{session}/agents/{helper}",
+            get(kanban::run),
+        )
+        .route("/ui/kanban/items/{id}/runs/{run}/changes", get(kanban::run))
         .route(
             "/ui/kanban/items/{id}/runs/{run}/changes/{file}",
-            get(kanban::session),
+            get(kanban::run),
         )
-        .route(
-            "/ui/kanban/items/{id}/runs/{run}/output",
-            get(kanban::session),
-        )
+        .route("/ui/kanban/items/{id}/runs/{run}/output", get(kanban::run))
         .route(
             "/ui/kanban/items/{id}/runs/{run}/output/{number}",
-            get(kanban::session),
+            get(kanban::run),
         )
         .route("/ui/agents", get(agents::page))
+        .route("/ui/project", get(project::page))
+        .route("/ui/project/keep", post(project::keep))
         .route("/ui/settings", get(settings::page))
+        .route("/ui/new", get(release_news::page))
+        .route("/ui/help", get(help::contents))
+        .route("/ui/help/{name}", get(help::page))
         .route("/ui/claims", get(claims::list))
         .route("/ui/claims/{item}", get(claims::inspect))
         .route("/ui/items/{id}", get(item::page))
@@ -146,6 +180,15 @@ pub fn routes(state: AppState) -> Router<AppState> {
         .route("/ui/queue/{item}", get(queue::inspect))
         .route("/ui/areas", get(areas::list))
         .route("/ui/areas/{area}", get(areas::inspect))
+        .route("/ui/candidates", get(candidates::list))
+        .route("/ui/candidates/{number}", get(candidates::inspect))
+        .route("/ui/candidates/{number}/approve", post(candidates::approve))
+        .route("/ui/candidates/{number}/decline", post(candidates::decline))
+        .route(
+            "/ui/candidates/{number}/withdraw",
+            post(candidates::withdraw),
+        )
+        .route("/ui/candidates/{number}/give-up", post(candidates::give_up))
         .route("/ui/inbox", get(inbox::list))
         .route("/ui/inbox/{thread}", get(inbox::inspect))
         .route("/ui/inbox/read", post(inbox::read::read))
@@ -159,6 +202,16 @@ pub fn routes(state: AppState) -> Router<AppState> {
         .route("/ui/search", get(search::page))
         .route("/ui/login", get(sign_in::form).post(sign_in::sign_in))
         .route("/ui/logout", post(sign_in::sign_out))
+        .route("/ui/join", get(join::page))
+        .route("/ui/enter", get(enter::page))
+        .merge(
+            Router::new()
+                .route("/ui/api/join/look", post(join::look))
+                .route("/ui/api/join", post(join::join))
+                .route("/ui/api/enter/look", post(enter::look))
+                .route("/ui/api/enter", post(enter::enter))
+                .route_layer(DefaultBodyLimit::max(entrance::BODY_LIMIT)),
+        )
         .route("/ui/board", get(board_to_claims))
         .route("/ui/threads", get(to_inbox))
         .route("/ui/threads/{id}", get(thread_to_inbox))

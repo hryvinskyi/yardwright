@@ -10,12 +10,12 @@ use yw_domain::ids::ProjectId;
 use yw_domain::project::ProjectSlug;
 use yw_domain::tracker::{ActionState, TrackerPass};
 
-use crate::error::utc_time;
 use crate::ports::{
     ArchiveError, Clock, DepartingProject, ProjectArchives, Store, StoreError, StoreResult, Tx,
 };
 use crate::public_url::PublicUrl;
 use crate::records::Moved;
+use crate::utc_text::utc_time;
 
 /// A project exported.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -34,6 +34,13 @@ pub enum ExportError {
     /// No project has the slug.
     #[error("there is no project '{0}'")]
     NoProject(ProjectSlug),
+    /// The project is to be deleted. Its file would say so nowhere, and the project imported from it
+    /// would go on.
+    #[error("the project '{0}' is to be deleted; take that back first, then export it")]
+    Ends(ProjectSlug),
+    /// The erasing of the project began, so it is not whole any more.
+    #[error("the project '{0}' is being erased, so it cannot be exported any more")]
+    BeingErased(ProjectSlug),
     /// Writes to the outside tracker are not finished.
     #[error("{}", unsent_sentence(counts))]
     Unsent {
@@ -122,7 +129,14 @@ fn unsent_sentence(counts: &[(ActionState, u64)]) -> String {
 const fn in_words(state: ActionState) -> &'static str {
     match state {
         ActionState::WaitingForToken => "waiting for a token",
-        other => other.key(),
+        other @ (ActionState::Queued
+        | ActionState::Held
+        | ActionState::Running
+        | ActionState::Done
+        | ActionState::Failed
+        | ActionState::Blocked
+        | ActionState::Cancelled
+        | ActionState::Unknown) => other.key(),
     }
 }
 
@@ -185,9 +199,9 @@ impl ExportProject {
         }
     }
 
-    /// Marks the project as moved, unless a write to the tracker is unfinished or a pass holds the
-    /// project. All of it is one writing transaction, so no write is filed and no pass takes its
-    /// hold between the look at them and the mark.
+    /// Marks the project as moved, unless it is to be deleted, a write to the tracker is unfinished or
+    /// a pass holds it. All of it is one writing transaction, so no write is filed and no pass takes
+    /// its hold between the look at them and the mark.
     async fn mark(
         &self,
         slug: &ProjectSlug,
@@ -199,6 +213,13 @@ impl ExportProject {
             .project_by_slug(slug)
             .await?
             .ok_or_else(|| ExportError::NoProject(slug.clone()))?;
+        if let Some(ends) = project.ends {
+            return Err(if ends.may_be_taken_back() {
+                ExportError::Ends(project.slug)
+            } else {
+                ExportError::BeingErased(project.slug)
+            });
+        }
         refuse_unsent(&mut *tx, project.id).await?;
         refuse_running_pass(&mut *tx, project.id, now).await?;
         let before = project.moved;

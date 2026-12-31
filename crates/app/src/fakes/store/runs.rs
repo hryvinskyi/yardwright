@@ -9,13 +9,15 @@ use yw_domain::ids::{ItemId, MemberId, ProjectId};
 use yw_domain::retention::StepsPast;
 use yw_domain::run::changes::{ChangedSoFar, RunChanges};
 use yw_domain::run::listing::{NamedItem, RunBrief, RunLine};
-use yw_domain::run::marks::RunMarks;
+use yw_domain::run::marks::{RunMarks, SessionNames};
+use yw_domain::run::sessions::SessionNumber;
 use yw_domain::run::step::{RunStep, StepId};
 use yw_domain::run::words::KeptWords;
 use yw_domain::run::{HelperWord, KeptRun, RunKey};
 
 use super::MemoryTx;
 use super::run_pictures::PicturesState;
+use super::word_pictures::WordPicturesState;
 use crate::ports::{
     RunChangeRows, RunListRows, RunMarkRows, RunRows, RunStepRows, RunWordRows, StepPage, StepsOf,
     StoreResult,
@@ -31,6 +33,7 @@ pub(super) struct RunsState {
     /// What each run changed, with how many times that was told.
     changes: BTreeMap<(ProjectId, RunKey), (u64, RunChanges)>,
     pub(super) pictures: PicturesState,
+    pub(super) word_pictures: WordPicturesState,
 }
 
 impl RunsState {
@@ -53,10 +56,11 @@ impl RunsState {
     }
 
     /// Every run something was said to, every one that told what it changed, every one its member
-    /// marked, and every one with a picture.
+    /// marked, and every one with a picture of its story or for its agent.
     pub(super) fn with_more(&self) -> impl Iterator<Item = (ProjectId, &RunKey)> + '_ {
         let keys = self.words.keys().chain(self.changes.keys());
         let keys = keys.chain(self.marks.keys()).chain(self.pictures.runs());
+        let keys = keys.chain(self.word_pictures.runs());
         keys.map(|(project, run)| (*project, run))
     }
 
@@ -125,6 +129,19 @@ impl RunRows for MemoryTx {
         Ok(found)
     }
 
+    async fn open_runs_of(
+        &mut self,
+        project: ProjectId,
+        member: MemberId,
+    ) -> StoreResult<Vec<KeptRun>> {
+        let runs = &self.work.runs;
+        let open = runs.of(project, Some(member));
+        let open = open.filter(|run| run.ended_at.is_none());
+        let mut found: Vec<KeptRun> = open.map(|run| runs.read(project, run)).collect();
+        found.sort_by_key(|run| Reverse(run.started_at));
+        Ok(found)
+    }
+
     async fn delete_old_run_steps(
         &mut self,
         project: ProjectId,
@@ -137,6 +154,7 @@ impl RunRows for MemoryTx {
             words,
             changes,
             pictures,
+            word_pictures,
             marks: _,
         } = &mut self.work.runs;
         let old: Vec<_> = runs
@@ -149,22 +167,28 @@ impl RunRows for MemoryTx {
                 key.0 == project && is_old
             })
             .map(|(key, run)| {
-                let are_old =
-                    |words: &KeptWords| run.ended_at.is_some() || words.said_at < past.silent;
-                (key.clone(), words.get(key).is_some_and(are_old))
+                let is_over = run.ended_at.is_some();
+                let said = words.get(key);
+                let stay = said.filter(|words| !is_over && words.said_at >= past.silent);
+                let are_words_old = said.is_some() && stay.is_none();
+                let stay = stay.map(|words| &words.said.key);
+                let old_pictures = word_pictures.past(key, is_over, stay, past.silent);
+                (key.clone(), are_words_old, old_pictures)
             })
-            .filter(|(key, are_words_old)| {
+            .filter(|(key, are_words_old, old_pictures)| {
                 steps.contains_key(key)
                     || changes.contains_key(key)
                     || pictures.has_bytes(key)
                     || *are_words_old
+                    || !old_pictures.is_empty()
             })
             .take(usize::try_from(most).unwrap_or(usize::MAX))
             .collect();
-        for (key, are_words_old) in &old {
+        for (key, are_words_old, old_pictures) in &old {
             steps.remove(key);
             changes.remove(key);
             pictures.let_bytes_go(key);
+            word_pictures.delete(key, old_pictures);
             if *are_words_old {
                 words.remove(key);
             }
@@ -183,6 +207,7 @@ impl RunRows for MemoryTx {
             words,
             changes,
             pictures,
+            word_pictures,
             marks: _,
         } = &mut self.work.runs;
         let stays = |key: &(ProjectId, RunKey)| {
@@ -190,6 +215,7 @@ impl RunRows for MemoryTx {
         };
         steps.retain(|key, _| stays(key));
         words.retain(|key, _| stays(key));
+        word_pictures.retain(stays);
         changes.retain(|key, _| stays(key));
         pictures.retain(|key| {
             let story = runs.get(key).and_then(|run| run.report.story.as_ref());
@@ -198,6 +224,10 @@ impl RunRows for MemoryTx {
         for (key, run) in runs.iter_mut() {
             if key.0 == project && run.member == member {
                 run.report.story.take_if(|story| !story.shared);
+                run.report.spending = None;
+                run.report.sessions = None;
+                run.report.began = None;
+                run.report.drift = None;
             }
         }
         Ok(())
@@ -239,6 +269,7 @@ impl RunMarkRows for MemoryTx {
         for (key, marks) in marks.iter_mut() {
             if key.0 == project && runs.get(key).is_some_and(|run| run.member == member) {
                 marks.note = None;
+                marks.session_names = SessionNames::default();
             }
         }
         Ok(())
@@ -275,6 +306,7 @@ impl RunListRows for MemoryTx {
             turn: run.turn(),
             started_at: run.started_at,
             reported_at: run.reported_at,
+            machine: run.report.machine.clone(),
             marks: RunMarks {
                 note: None,
                 ..(runs.marks.get(&(project, run.run.clone())).cloned()).unwrap_or_default()
@@ -315,6 +347,11 @@ impl RunListRows for MemoryTx {
     }
 }
 
+/// Whether the step is of `session`, when only one is asked for.
+fn is_of(step: &RunStep, session: Option<SessionNumber>) -> bool {
+    session.is_none_or(|session| step.session.unwrap_or(SessionNumber::FIRST) == session)
+}
+
 #[async_trait]
 impl RunStepRows for MemoryTx {
     async fn add_run_steps(
@@ -335,6 +372,7 @@ impl RunStepRows for MemoryTx {
         project: ProjectId,
         run: &RunKey,
         whose: &StepsOf,
+        session: Option<SessionNumber>,
         page: StepPage,
         most: u32,
     ) -> StoreResult<Vec<RunStep>> {
@@ -350,6 +388,7 @@ impl RunStepRows for MemoryTx {
             .into_iter()
             .flatten()
             .filter(theirs)
+            .filter(|step| is_of(step, session))
             .filter(|step| match page {
                 StepPage::Last => true,
                 StepPage::Before(seq) => step.seq < seq,
@@ -369,11 +408,13 @@ impl RunStepRows for MemoryTx {
         &mut self,
         project: ProjectId,
         run: &RunKey,
+        session: Option<SessionNumber>,
     ) -> StoreResult<Vec<HelperWord>> {
         let kept = self.work.runs.steps.get(&(project, run.clone()));
         let steps = kept.into_iter().flatten();
         Ok(steps
-            .filter_map(|step| HelperWord::of(&step.body))
+            .filter(|step| is_of(step, session))
+            .filter_map(HelperWord::of)
             .collect())
     }
 }
@@ -385,7 +426,13 @@ impl RunWordRows for MemoryTx {
         project: ProjectId,
         run: &RunKey,
     ) -> StoreResult<Option<KeptWords>> {
-        Ok(self.work.runs.words.get(&(project, run.clone())).cloned())
+        let key = (project, run.clone());
+        let runs = &self.work.runs;
+        let Some(mut words) = runs.words.get(&key).cloned() else {
+            return Ok(None);
+        };
+        words.said.pictures = runs.word_pictures.of_words(&key, &words.said.key)?;
+        Ok(Some(words))
     }
 
     async fn save_run_words(
@@ -395,12 +442,17 @@ impl RunWordRows for MemoryTx {
         words: &KeptWords,
     ) -> StoreResult<()> {
         let key = (project, run.clone());
+        self.work.runs.word_pictures.name(&key, &words.said)?;
         self.work.runs.words.insert(key, words.clone());
         Ok(())
     }
 
     async fn delete_run_words(&mut self, project: ProjectId, run: &RunKey) -> StoreResult<()> {
-        self.work.runs.words.remove(&(project, run.clone()));
+        let key = (project, run.clone());
+        if let Some(words) = self.work.runs.words.remove(&key) {
+            let pictures = &mut self.work.runs.word_pictures;
+            pictures.delete_of_words(&key, &words.said.key);
+        }
         Ok(())
     }
 }

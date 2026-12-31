@@ -21,7 +21,7 @@ use crate::dependencies::Dependencies;
 use crate::error::AppError;
 use crate::named::{ItemName, Names};
 use crate::ports::{Clock, EventNotifier, IdGen, Store, StoreError};
-use crate::use_cases::common::existing_item;
+use crate::use_cases::lookups::existing_item;
 use crate::use_cases::on_behalf::OnBehalfOf;
 use crate::use_cases::writing::{MemberThread, Posted, fit_subject, titled_body};
 use crate::work::Work;

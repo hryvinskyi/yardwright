@@ -1,0 +1,48 @@
+Imports of classes and functions under other names, and the fallback to the global namespace.
+==> composer.json
+{"name": "acme/post", "autoload": {"psr-4": {"Acme\\": "src/"}, "files": ["src/functions.php"]}}
+==> src/functions.php
+<?php
+namespace Acme\Post;
+function send(): void {}
+function twice(): void { send(); namespace\send(); }
+~ send calls src/functions.php#send
+~ send@2 calls src/functions.php#send
+==> src/other.php
+<?php
+namespace Acme\Other;
+function send(): void {}
+==> src/App.php
+<?php
+namespace Acme;
+use function Acme\Post\send as deliver;
+~ send references src/functions.php#send
+use Acme\Post\Mailer as Post;
+class App {
+    public function run(): void {
+        deliver();
+~ deliver calls src/functions.php#send
+        \Acme\Other\send();
+~ send calls src/other.php#send
+        $saved = deliver(...);
+~ deliver references src/functions.php#send
+        strlen('x');
+~ strlen nowhere
+        (new Post())->post();
+~ post calls src/Post/Mailer.php#Mailer::post
+        Post::make()->post();
+~ make calls src/Post/Mailer.php#Mailer::make
+~ post calls src/Post/Mailer.php#Mailer::post
+    }
+}
+==> src/Post/Mailer.php
+<?php
+namespace Acme\Post;
+class Mailer {
+    public static function make(): static { return new static(); }
+    public function post(): static { return $this; }
+    public function chain(): void { $this->post()->post(); self::make(); }
+~ post calls src/Post/Mailer.php#Mailer::post
+~ post@2 calls src/Post/Mailer.php#Mailer::post
+~ make calls src/Post/Mailer.php#Mailer::make
+}

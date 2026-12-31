@@ -5,9 +5,8 @@ use std::path::Path;
 #[cfg(unix)]
 use std::path::PathBuf;
 
-use yw_domain::ids::SessionId;
-
 use crate::failure::Failure;
+use crate::guard::remote::RunSession;
 
 #[cfg(unix)]
 use {
@@ -28,7 +27,7 @@ pub(crate) struct Binding {
     journal: Journal,
     #[cfg(unix)]
     tree: PathBuf,
-    pub(crate) session: Option<SessionId>,
+    pub(crate) session: Option<RunSession>,
 }
 
 impl Binding {
@@ -97,7 +96,10 @@ impl Binding {
             }
             let (pool, _) = Pool::locate(&checkout, locations.state_dir())?;
             lease.check_pool(&pool)?;
-            Some(lease.session)
+            Some(RunSession {
+                id: lease.session,
+                has_work: record.progress.run.pipeline().has_work(),
+            })
         } else {
             if record
                 .policy

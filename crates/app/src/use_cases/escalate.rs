@@ -26,7 +26,7 @@ use crate::named::{ItemName, Names, refuse};
 use crate::ports::{Clock, EventNotifier, IdGen, Store};
 use crate::records::{EscalationRecord, ItemRecord, MemberRecord, ThreadRecord};
 use crate::use_cases::acks::{people, reached};
-use crate::use_cases::common::existing_item;
+use crate::use_cases::lookups::existing_item;
 use crate::use_cases::readable::{may_read_thread, readable_thread};
 use crate::use_cases::slots::Scene;
 use crate::use_cases::writing::{Posted, SystemPost, system_body, titled_body};

@@ -2,10 +2,11 @@
 /**
  * The elements of a conversation built from what arrives live: a message cloned from the page's
  * message `<template>` and an acknowledgement cloned from its acknowledgement `<template>`, both
- * filled with `textContent` from a view decided apart from the page. Every wording comes from the
- * template.
+ * filled with `textContent` from a view decided apart from the page. The marks of a message are drawn
+ * before it is shown. Every wording comes from the template.
  */
 
+import { formatInPlace } from './formatted-in-place.js';
 import { anchorOf } from './message-anchors.js';
 
 /**
@@ -61,6 +62,7 @@ export function buildMessage(template, view) {
     fill('session', view.session);
   }
   fill('body', view.body);
+  formatInPlace(item);
   if (view.badge !== null) {
     const badge = item.querySelector(`[data-importance="${view.badge}"]`);
     if (badge instanceof HTMLElement) {

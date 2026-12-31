@@ -6,75 +6,12 @@ import { machineAsker } from '../src/kanban-machine.js';
 import { openOutputs } from '../src/kanban-output-feed.js';
 import { openTrees, treeAt } from '../src/kanban-tree-feed.js';
 import { settle } from './kanban-harness.js';
+import { bell, machineOf as machine } from './machine-by-hand.js';
 
 /** @typedef {import('../src/kanban-machine.js').Want} Want */
 /** @typedef {import('../src/kanban-machine.js').Heard} Heard */
 /** @typedef {import('../src/kanban-machine-answer.js').Output} Output */
 /** @typedef {import('../src/kanban-machine-answer.js').OpenedTree} OpenedTree */
-
-/** A timer that a test rings by hand. */
-function bell() {
-  /** @type {Set<{ run: () => void, ms: number }>} */
-  const waiting = new Set();
-  return {
-    timer: {
-      set: (/** @type {() => void} */ run, /** @type {number} */ ms) => {
-        const one = { run, ms };
-        waiting.add(one);
-        return one;
-      },
-      clear: (/** @type {{ run: () => void, ms: number }} */ one) => {
-        waiting.delete(one);
-      },
-    },
-    waits: () => [...waiting].map(({ ms }) => ms),
-    /** Lets the time pass until the next is due. */
-    async ring() {
-      const soonest = Math.min(...[...waiting].map(({ ms }) => ms));
-      const due = [...waiting].filter(({ ms }) => ms === soonest);
-      due.forEach((one) => waiting.delete(one));
-      due.forEach(({ run }) => run());
-      await settle();
-    },
-  };
-}
-
-/** A machine that a test answers for, one ask at a time. */
-function machine() {
-  /** @type {{ want: Want, signal: AbortSignal, hears: (heard: Heard) => Promise<void> }[]} */
-  const asks = [];
-  const clock = bell();
-  const seen = { hidden: false, signedOut: 0 };
-  return {
-    asks,
-    ...clock,
-    seen,
-    wants: () => asks.map(({ want }) => want),
-    /** @param {Heard} heard */
-    async hears(heard) {
-      const last = asks.at(-1);
-      assert.ok(last !== undefined && !last.signal.aborted);
-      await last.hears(heard);
-    },
-    deps: {
-      ask: (/** @type {string} */ _, /** @type {Want} */ want, /** @type {AbortSignal} */ signal) => new Promise((/** @type {(heard: Heard) => void} */ resolve) => {
-        asks.push({
-          want,
-          signal,
-          hears: async (heard) => {
-            resolve(heard);
-            await settle();
-          },
-        });
-      }),
-      timer: clock.timer,
-      hidden: () => seen.hidden,
-      onSignedOut: () => {
-        seen.signedOut += 1;
-      },
-    },
-  };
-}
 
 /** @param {number} number @param {Partial<Output>} [over] @returns {Output} */
 const output = (number, over = {}) => ({
@@ -227,7 +164,7 @@ test('another output is asked for in place of the one that is read', async () =>
   assert.deepEqual([now().isGone, text()], [true, undefined]);
 });
 
-test('a machine that does not answer is asked again after a while, and a run nobody has is not', async () => {
+test('a machine that does not answer is asked again after a while, as a busy server is, and a run nobody has is not', async () => {
   const { feed, asks, hears, ring, waits, now, seen } = reading();
   feed.show(1, false);
   await hears(told([output(1)], { number: 1, from: 0, text: 'done' }));
@@ -242,8 +179,11 @@ test('a machine that does not answer is asked again after a while, and a run nob
   await hears({ kind: 'missing' });
   assert.deepEqual([now().status, waits()], ['missing', []]);
   feed.again();
+  await hears({ kind: 'busy' });
+  assert.deepEqual([now().status, waits()], ['busy', [10_000]]);
+  feed.again();
   await hears({ kind: 'signed-out' });
-  assert.deepEqual([seen.signedOut, waits()], [1, []]);
+  assert.deepEqual([now().status, seen.signedOut, waits()], ['signed-out', 1, []]);
 });
 
 test('a tree is asked for until the machine answers, and then looked at until it is there', async () => {
@@ -293,6 +233,38 @@ test('a tree is not removed a second time by somebody who only looks at it later
   feed.look();
   assert.equal(last(), 'trees', 'the ask came to nothing long ago');
   assert.deepEqual(waits(), []);
+});
+
+test('a tree is wanted no more once the session ended: nothing was asked, or the machine hears of it all the same', async () => {
+  for (const kind of /** @type {const} */ (['signed-out', 'cut-off'])) {
+    const { deps, wants, hears, waits } = machine();
+    const feed = openTrees({ ...deps, onChange: () => {} }, 'r-1');
+    feed.close();
+    await hears({ kind });
+    assert.deepEqual(waits(), [], kind);
+    feed.look();
+    assert.deepEqual(wants().map(({ want }) => want), ['close_tree', 'trees'], kind);
+  }
+});
+
+test('why the server refuses to ask is told until the machine tells something', async () => {
+  const refusal = /** @type {const} */ ({ kind: 'refused', says: 'Reload the page.' });
+  const { feed, hears, now } = reading();
+  feed.show(1, false);
+  await hears(refusal);
+  assert.deepEqual([now().status, now().says], ['refused', 'Reload the page.']);
+  feed.again();
+  await hears(told([output(1)], { number: 1, from: 0, text: 'done' }));
+  assert.equal(now().says, null);
+
+  const { deps, hears: treesHear } = machine();
+  /** @type {(string | null)[]} */
+  const says = [];
+  const trees = openTrees({ ...deps, onChange: (state) => says.push(state.says) }, 'r-1');
+  trees.look();
+  await treesHear(refusal);
+  trees.look();
+  assert.deepEqual(says, [null, 'Reload the page.', null]);
 });
 
 test('the tree a run works in is asked about again, since it goes with the work', async () => {
@@ -357,18 +329,36 @@ test('why nobody answered is told apart', async (t) => {
   for (const [made, reads, kind] of /** @type {const} */ ([
     [refused('nobody_listens'), [], 'nobody'],
     [refused('not_found'), [], 'missing'],
-    [refused('something_new'), [], 'failed'],
+    [refused('store_busy'), [], 'busy'],
+    [refused('not_sent'), [], 'unsent'],
     [{ kind: 'unknown' }, [], 'failed'],
     [{ kind: 'signed-out' }, [], 'signed-out'],
     [{ kind: 'ok', body: {} }, [], 'failed'],
     [ok, [{ kind: 'missing' }], 'silent'],
-    [ok, [{ kind: 'signed-out' }], 'signed-out'],
+    [ok, [{ kind: 'signed-out' }], 'cut-off'],
   ])) {
     const { ask, ring } = door(made, [...reads]);
     const heard = ask('r-1', { want: 'trees' }, new AbortController().signal);
     await settle();
     await ring();
     assert.deepEqual(await heard, { kind }, kind);
+  }
+});
+
+test('what the server refuses to ask of a run as it stands is told in its own words', async () => {
+  for (const code of ['starts_unsupported', 'run_not_over', 'run_pull_open']) {
+    const { ask } = door({ kind: 'refused', code, message: 'run r-1 is not over', details: {} });
+    assert.deepEqual(await ask('r-1', { want: 'delete_work' }, new AbortController().signal), { kind: 'refused', says: 'run r-1 is not over' });
+  }
+});
+
+test('a refusal this page has no kind for is a refusal still, in the words the board has for it', async () => {
+  for (const [code, says] of /** @type {const} */ ([
+    ['something_new', 'The server says why.'],
+    ['form_expired', 'This page is too old to change anything. Reload it and try again.'],
+  ])) {
+    const { ask } = door({ kind: 'refused', code, message: 'The server says why.', details: {} });
+    assert.deepEqual(await ask('r-1', { want: 'trees' }, new AbortController().signal), { kind: 'refused', says });
   }
 });
 

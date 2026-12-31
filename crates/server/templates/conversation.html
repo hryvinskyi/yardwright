@@ -1,33 +1,32 @@
-{% import "links.html" as links %}<section class="talk" aria-label="Messages" data-thread-view data-thread-id="{{ view.conversation.id }}" data-me="{{ shell.handle }}" data-stream-url="/ui/events/stream" data-session-url="/ui/session" data-after="{{ shell.after }}" data-new-message-label="1 new message" data-new-messages-label="{count} new messages" data-ack-action="/ui/threads/{{ view.conversation.id }}/messages/{message}/ack" data-sender="{{ view.conversation.sender }}" data-system-author="from yw">
-<p class="conn" role="status" data-conn hidden><span aria-hidden="true">◌</span>Reconnecting… new messages will appear when the connection is back.</p>
-<ol class="talk__messages" aria-label="Messages, oldest first" data-messages>
+{% import "links.html" as links %}<section class="talk" aria-label="{{ tr!("Messages") }}" data-thread-view data-thread-id="{{ view.conversation.id }}" data-me="{{ shell.handle }}" data-after="{{ shell.after }}" data-ack-action="/ui/threads/{{ view.conversation.id }}/messages/{message}/ack" data-sender="{{ view.conversation.sender }}" data-system-author="{{ tr!("from yw") }}">
+<ol class="talk__messages" aria-label="{{ tr!("Messages, oldest first") }}" data-messages>
 {% for message in view.conversation.messages %}<li class="msg{% if message.system %} msg--system{% endif %}{% if message.mine %} msg--mine{% endif %}{% match message.importance %}{% when Importance::Urgent %} msg--urgent{% when Importance::High %} msg--high{% when Importance::Normal %}{% endmatch %}" id="m-{{ message.id }}">{% if let Some(person) = message.person %}<span class="av pc-{{ person.colour }}" aria-hidden="true">{{ person.initials }}</span>{% else %}<span class="av" aria-hidden="true"></span>{% endif %}<div class="msg__in">
-  <div class="msg__head">{% if let Some(person) = message.person %}<a class="who" href="{{ person.href }}"><b>{{ person.handle }}</b></a> <span class="faint mono">{{ message.label }}</span>{% else %}<b>from yw</b>{% endif %}{% match message.importance %}{% when Importance::Urgent %}<span class="tag tag--bad">urgent</span>{% when Importance::High %}<span class="tag tag--warn">high</span>{% when Importance::Normal %}{% endmatch %}<time datetime="{{ message.at.iso }}" data-clock>{{ message.at.clock }}</time></div>
-  <p class="msg__body">{% call links::linked(message.text) %}{% endcall %}</p>
+  <div class="msg__head">{% if let Some(person) = message.person %}<a class="who" href="{{ person.href }}"><b>{{ person.handle }}</b></a> <span class="faint mono">{{ message.label }}</span>{% else %}<b>{{ tr!("from yw") }}</b>{% endif %}{% match message.importance %}{% when Importance::Urgent %}<span class="tag tag--bad">{{ tr!("urgent") }}</span>{% when Importance::High %}<span class="tag tag--warn">{{ tr!("high") }}</span>{% when Importance::Normal %}{% endmatch %}<time datetime="{{ message.at.iso }}" data-clock>{{ message.at.clock }}</time></div>
+  <div class="fmt msg__body" data-formatted>{% call links::linked(message.text) %}{% endcall %}</div>
   {% if let Some(ack) = message.ack %}<div class="talk__ack">
-    <span class="label">Acknowledgement requested</span>
-    <ul class="acks" aria-label="Acknowledgements" data-ack-list>{% for entry in ack.entries %}{% if let Some(at) = entry.acked %}<li class="tag" data-ack-member="{{ entry.handle }}"><span aria-hidden="true">✓</span> {{ entry.handle }}{% if entry.you %} (you){% endif %} acked <time datetime="{{ at.iso }}" data-clock>{{ at.clock }}</time></li>{% else %}<li class="tag tag--warn" data-ack-member="{{ entry.handle }}"><span aria-hidden="true">○</span> {{ entry.handle }}{% if entry.you %} (you){% endif %} waiting</li>{% endif %}{% endfor %}</ul>
-    {% if ack.may_ack %}<form class="ack-form" method="post" action="/ui/threads/{{ view.conversation.id }}/messages/{{ message.id }}/ack" data-ack-form><input type="hidden" name="csrf" value="{{ shell.csrf }}"><button class="btn btn--pri btn--small" type="submit">Acknowledge</button></form>{% endif %}
+    <span class="label">{{ tr!("Acknowledgement requested") }}</span>
+    <ul class="acks" aria-label="{{ tr!("Acknowledgements") }}" data-ack-list>{% for entry in ack.entries %}{% if let Some(at) = entry.acked %}<li class="tag" data-ack-member="{{ entry.handle }}"><span aria-hidden="true">✓</span> {% for piece in tr_pieces!("{member} acked {time}", member, time) %}{% if piece.is("member") %}{{ entry.handle }}{% if entry.you %} {{ tr!("(you)") }}{% endif %}{% else if piece.is("time") %}<time datetime="{{ at.iso }}" data-clock>{{ at.clock }}</time>{% else %}{{ piece }}{% endif %}{% endfor %}</li>{% else %}<li class="tag tag--warn" data-ack-member="{{ entry.handle }}"><span aria-hidden="true">○</span> {% for piece in tr_pieces!("{member} waiting", member) %}{% if piece.is("member") %}{{ entry.handle }}{% if entry.you %} {{ tr!("(you)") }}{% endif %}{% else %}{{ piece }}{% endif %}{% endfor %}</li>{% endif %}{% endfor %}</ul>
+    {% if ack.may_ack %}<form class="ack-form" method="post" action="/ui/threads/{{ view.conversation.id }}/messages/{{ message.id }}/ack" data-ack-form><input type="hidden" name="csrf" value="{{ shell.csrf }}"><button class="btn btn--pri btn--small" type="submit">{{ tr!("Acknowledge") }}</button></form>{% endif %}
   </div>{% endif %}
 </div></li>
 {% endfor %}</ol>
 <template data-message-template><li class="msg"><span class="av" aria-hidden="true"></span><div class="msg__in">
-  <div class="msg__head"><b data-field="author"></b> <span class="faint mono" data-field="session"></span><span class="tag tag--warn" data-importance="high" hidden>high</span><span class="tag tag--bad" data-importance="urgent" hidden>urgent</span><time data-field="time" data-clock></time></div>
-  <p class="msg__body" data-field="body"></p>
+  <div class="msg__head"><b data-field="author"></b> <span class="faint mono" data-field="session"></span><span class="tag tag--warn" data-importance="high" hidden>{{ tr!("high") }}</span><span class="tag tag--bad" data-importance="urgent" hidden>{{ tr!("urgent") }}</span><time data-field="time" data-clock></time></div>
+  <div class="fmt msg__body" data-field="body" data-formatted></div>
   <div class="talk__ack" data-ack hidden>
-    <span class="label">Acknowledgement requested</span>
-    <ul class="acks" aria-label="Acknowledgements" data-ack-list></ul>
-    <form class="ack-form" method="post" data-ack-form hidden><input type="hidden" name="csrf" value="{{ shell.csrf }}"><button class="btn btn--pri btn--small" type="submit">Acknowledge</button></form>
+    <span class="label">{{ tr!("Acknowledgement requested") }}</span>
+    <ul class="acks" aria-label="{{ tr!("Acknowledgements") }}" data-ack-list></ul>
+    <form class="ack-form" method="post" data-ack-form hidden><input type="hidden" name="csrf" value="{{ shell.csrf }}"><button class="btn btn--pri btn--small" type="submit">{{ tr!("Acknowledge") }}</button></form>
   </div>
 </div></li></template>
-<template data-ack-done-template><li class="tag"><span aria-hidden="true">✓</span> <span data-field="name"></span><span data-field="you" hidden> (you)</span> acked <time data-field="time" data-clock></time></li></template>
+<template data-ack-done-template><li class="tag"><span aria-hidden="true">✓</span> {% for piece in tr_pieces!("{member} acked {time}", member, time) %}{% if piece.is("member") %}<span data-field="name"></span><span data-field="you" hidden> {{ tr!("(you)") }}</span>{% else if piece.is("time") %}<time data-field="time" data-clock></time>{% else %}{{ piece }}{% endif %}{% endfor %}</li></template>
 <a class="pill" href="#main" data-live-pill hidden><span data-live-pill-text></span> <span aria-hidden="true">↓</span></a>
 <form class="reply" method="post" action="/ui/threads/{{ view.conversation.id }}/messages" aria-labelledby="reply-h">
-  <h3 id="reply-h" class="label">Reply</h3>
+  <h3 id="reply-h" class="label">{{ tr!("Reply") }}</h3>
   <input type="hidden" name="csrf" value="{{ shell.csrf }}">
-  <label class="visually-hidden" for="reply-body">Message</label>
+  <label class="visually-hidden" for="reply-body">{{ tr!("Message") }}</label>
   <textarea class="textarea" id="reply-body" name="body" data-sends required{% if view.conversation.problem.is_some() %} aria-invalid="true" aria-describedby="reply-error"{% endif %}>{{ view.conversation.draft }}</textarea>
-  {% if let Some(problem) = view.conversation.problem %}<p class="field-error" id="reply-error"><span aria-hidden="true">▲</span>{% match problem %}{% when ReplyProblem::Empty %}Write a message before sending.{% when ReplyProblem::TooLong %}This message is longer than 16 KiB; shorten it or split it in two.{% when ReplyProblem::Nul %}This message holds a character that can't be sent; remove it and try again.{% endmatch %}</p>{% endif %}
-  <div class="acts"><button class="btn btn--pri" type="submit">Send</button><label class="check"><input type="checkbox" name="require_ack" value="1"{% if view.conversation.draft_asks_ack %} checked{% endif %}>Ask everyone to acknowledge</label></div>
+  {% if let Some(problem) = view.conversation.problem %}<p class="field-error" id="reply-error"><span aria-hidden="true">▲</span>{% match problem %}{% when ReplyProblem::Empty %}{{ tr!("Write a message before sending.") }}{% when ReplyProblem::TooLong %}{{ tr!("This message is longer than 16 KiB; shorten it or split it in two.") }}{% when ReplyProblem::Nul %}{{ tr!("This message holds a character that can't be sent; remove it and try again.") }}{% endmatch %}</p>{% endif %}
+  <div class="acts"><button class="btn btn--pri" type="submit">{{ tr!("Send") }}</button><label class="check"><input type="checkbox" name="require_ack" value="1"{% if view.conversation.draft_asks_ack %} checked{% endif %}>{{ tr!("Ask everyone to acknowledge") }}</label></div>
 </form>
 </section>

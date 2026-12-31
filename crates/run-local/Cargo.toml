@@ -13,7 +13,7 @@ workspace = true
 
 [target."cfg(unix)".dependencies]
 httpdate = "1.0.3"
-nix = { version = "0.31.3", default-features = false, features = ["signal"] }
+nix = { version = "0.31.3", default-features = false, features = ["fs", "signal"] }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 sha2 = "0.11.1"
@@ -22,8 +22,16 @@ time = { version = "0.3.55", features = ["formatting", "parsing", "serde"] }
 toml = "1.1.8"
 toml_edit = "0.25.21"
 tracing = "0.1.44"
+unicode-normalization = "0.1.26"
+yw-candidate = { path = "../candidate" }
+yw-comparison = { path = "../comparison" }
+yw-discovery = { path = "../discovery" }
 yw-domain = { path = "../domain" }
+yw-extension = { path = "../extension" }
+yw-extension-host = { path = "../extension-host" }
 yw-run = { path = "../run" }
+yw-settings-text = { path = "../settings-text" }
+yw-supervise = { path = "../supervise" }
 
 [target."cfg(unix)".dev-dependencies]
 tempfile = "3.27.0"

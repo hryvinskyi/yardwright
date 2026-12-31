@@ -22,10 +22,11 @@
 import { expect, test } from './fixtures.js';
 import { holdBack } from './hold-back.js';
 import { part } from './item-window.js';
+import { askFromRun, startRun } from './machine-api.js';
 import { expectSameDocument, markDocument } from './same-document.js';
 import { TITLES, seedWidgets } from './seed.js';
 import { pasteToken, signIn } from './sign-in.js';
-import { applySettings, askFromRun, claimFrom, completeItem, foundFor, holdItem, importItems, startRun, widgetsSettings } from './yw-api.js';
+import { applySettings, claimFrom, completeItem, foundFor, holdItem, importItems, widgetsSettings } from './yw-api.js';
 
 /** @typedef {import('@playwright/test').Page} Page */
 
@@ -590,6 +591,21 @@ test('a form says when the project opens an issue by itself', async ({ page, yw 
   await form.getByRole('button', { name: 'Close' }).click();
   await page.keyboard.press('n');
   await expect(tick).toBeChecked();
+});
+
+test('the form of an item with an issue says that the issue keeps its text, and of one without says nothing', async ({ page, yw }) => {
+  const seeded = await seedWidgets(yw);
+  await withTracker(page, { always: false, severities: ['S1'] });
+  await openBoard(page, yw.url, yw.memberToken, `/ui/kanban/items/${seeded.queued}`);
+  const window = page.getByRole('dialog', { name: 'Item widgets#3' });
+  const edit = part(window, 'Description').getByRole('button', { name: 'Edit' });
+  await edit.click();
+  await expect(window.getByLabel('Description')).toHaveAccessibleDescription('The issue keeps its own title and text: yw does not change them.');
+
+  await page.unroute('**/ui/api/kanban/items/*');
+  await page.reload();
+  await edit.click();
+  await expect(window.getByLabel('Description')).toHaveAccessibleDescription('');
 });
 
 test('the window takes a comment and an edit, and shows both', async ({ page, yw }) => {

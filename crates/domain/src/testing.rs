@@ -1,7 +1,11 @@
 //! Fixtures shared by this crate's unit tests.
 
 use std::collections::BTreeSet;
+use std::fmt::Debug;
 
+use serde::Serialize;
+use serde::de::DeserializeOwned;
+use serde_json::Value;
 use time::{Duration, OffsetDateTime};
 
 use crate::area::QualifiedArea;
@@ -97,4 +101,11 @@ pub(crate) fn two_repo_json(policy: &str) -> String {
 
 pub(crate) fn two_repo_settings() -> ProjectSettings {
     settings(&two_repo_json("require-claim"))
+}
+
+/// `value` as it travels, once what is read of that is `value` again.
+pub(crate) fn on_the_wire<T: Serialize + DeserializeOwned + PartialEq + Debug>(value: &T) -> Value {
+    let told = serde_json::to_value(value).unwrap();
+    assert_eq!(serde_json::from_value::<T>(told.clone()).unwrap(), *value);
+    told
 }

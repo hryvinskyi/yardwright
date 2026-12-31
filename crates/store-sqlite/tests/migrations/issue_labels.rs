@@ -122,12 +122,11 @@ async fn upgrade_keeps_actions_and_numbering_and_an_export_keeps_the_label_actio
     let archives = SqliteArchives::new(&there);
     let arriving = archives.open(&moved).await.unwrap();
     let mut tx = arriving.begin().await.unwrap();
-    tx.insert_project(&ProjectRecord {
-        id: ProjectId(3),
-        slug: ProjectSlug::parse("moved-in").unwrap(),
-        created_at: new.at,
-        moved: None,
-    })
+    tx.insert_project(&ProjectRecord::new(
+        ProjectId(3),
+        ProjectSlug::parse("moved-in").unwrap(),
+        new.at,
+    ))
     .await
     .unwrap();
     tx.copy_rows(ProjectId(3)).await.unwrap();

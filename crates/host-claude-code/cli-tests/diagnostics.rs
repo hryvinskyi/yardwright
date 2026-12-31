@@ -6,13 +6,13 @@ use time::{Duration as Span, OffsetDateTime};
 use yw_client::checkout::Checkout;
 use yw_client::credentials::CredentialKey;
 use yw_client::git_dirs::GitDirs;
-use yw_client::state::{StateDir, WorktreeState};
+use yw_client::state::{BrokenWorktree, StateDir, WorktreeState};
 use yw_client::worktree_pool::{PoolWorktree, pool_id, write_marker};
 use yw_domain::worktree::WorktreeName;
 
 use super::*;
 
-fn json(output: &Output) -> Value {
+pub(super) fn json(output: &Output) -> Value {
     assert!(output.status.success(), "{}", text(&output.stderr));
     serde_json::from_slice(&output.stdout)
         .unwrap_or_else(|_| panic!("not JSON: {}", text(&output.stdout)))
@@ -27,7 +27,8 @@ fn project_requests(lab: &Lab) -> Vec<String> {
         .collect()
 }
 
-fn settings(lab: &Lab, fields: &str) {
+/// Adds `fields` to the table of runs.
+pub(super) fn settings(lab: &Lab, fields: &str) {
     let path = lab.api.join(".git/yw/run.toml");
     let original = fs::read_to_string(&path).unwrap();
     fs::write(
@@ -43,31 +44,41 @@ fn preflight_and_doctor_read_the_same_run_policy_without_launching_or_connecting
     let state = lab.root.path().join("fresh-state");
     settings(
         &lab,
-        "reviewer = 'codex'\n[run.implementer_profile]\nmodel = 'example-model'\n[run.profiles.quick.implementer_profile]\nmodel = 'example-quick'\n[[run.views]]\nname = 'cart'\ncommand = 'false'",
+        "reviewer = 'codex'\n[run.implementer_profile]\nmodel = 'example-model'\n[run.profiles.quick.implementer_profile]\nmodel = 'example-quick'\n[[run.tool_servers]]\nname = 'docs'\nurl = 'https://tools.example.com/mcp'\nheaders = { Authorization = 'DOCS_KEY' }\n[run.profiles.apart]\nimplementer = 'codex'\nimplementer_profile = { tool_servers = ['docs'] }\n[[run.views]]\nname = 'cart'\ncommand = 'false'\n[[run.clean_up]]\nname = 'stack'\ncommand = 'false'",
     );
     write(&lab.bin, "codex", "#!/bin/sh\ntouch launched-codex\n");
     fs::set_permissions(lab.bin.join("codex"), fs::Permissions::from_mode(0o700)).unwrap();
     let requests = project_requests(&lab);
-    let report = |args: &[&str], opted_in: bool| {
+    let output = |args: &[&str], opted_in: bool| {
         let mut command = lab.process(args);
         command.env("YW_STATE_DIR", &state);
         if opted_in {
             command.env("YW_CODEX_ROOT", lab.root.path().join("missing-root"));
         }
-        json(&command.output().unwrap())
+        command.output().unwrap()
     };
+    let report = |args: &[&str], opted_in: bool| json(&output(args, opted_in));
     let preflight = report(&["run", "preflight", "--json"], true);
     let doctor = report(&["doctor", "--json"], true);
     assert_eq!(doctor["run"], preflight);
     assert!(doctor["hosts"].is_array());
     assert_eq!(doctor["checkout"]["signed_in"], true);
     assert_eq!(preflight["settings"]["status"], "verified");
+    assert_eq!(preflight["base"]["code"], "base_is_here");
     assert_eq!(preflight["checks"]["required"], 1);
     assert_eq!(preflight["checks"]["views"], 1);
     assert_eq!(
         preflight["checks"]["stages"]["views"],
         serde_json::json!(["cart"])
     );
+    assert_eq!(preflight["checks"]["clean_up"], 1);
+    assert_eq!(
+        preflight["checks"]["stages"]["clean_up"],
+        serde_json::json!(["stack"])
+    );
+    let printed = text(&lab.yw(&["run", "preflight"]).stdout);
+    assert!(printed.contains("1 views, 1 clean-up)"), "{printed}");
+    assert!(printed.contains("clean_up stack\n"), "{printed}");
     assert_eq!(preflight["checks"]["status"], "live_only");
     assert_eq!(preflight["dependencies"]["git"]["status"], "verified");
     assert_eq!(
@@ -77,6 +88,26 @@ fn preflight_and_doctor_read_the_same_run_policy_without_launching_or_connecting
     let quick = &preflight["named_profiles"]["quick"];
     assert_eq!(quick["implementer"]["model"], "example-quick");
     assert_eq!(quick["reviewer"], preflight["profiles"]["reviewer"]);
+    assert_eq!(quick["implementer"].get("why"), None);
+    // Its server lacks the value of its header too, which matters once the program takes servers.
+    let apart = &preflight["named_profiles"]["apart"]["implementer"];
+    assert_eq!(apart["code"], "invalid_profile_options");
+    let why = apart["why"].as_str().unwrap_or_default();
+    assert!(
+        why.contains("the profile apart for Codex: tool_servers is unsupported"),
+        "{apart}"
+    );
+    for args in [&["run", "preflight"][..], &["doctor"]] {
+        let printed = text(&output(args, true).stdout);
+        let agent = printed
+            .split_once("    implementer Codex (blocked, invalid_profile_options), hooks ")
+            .and_then(|(_, rest)| rest.lines().nth(1));
+        assert_eq!(agent, Some(&*format!("        {why}")), "{printed}");
+    }
+    let refused = output(&["run", "1", "--profile", "apart"], true);
+    assert!(!refused.status.success());
+    let refused = text(&refused.stderr);
+    assert!(refused.contains(why), "{refused}");
     assert_eq!(
         preflight["profiles"]["reviewer"]["hooks"]["status"],
         "live_only"
@@ -93,7 +124,8 @@ fn preflight_and_doctor_read_the_same_run_policy_without_launching_or_connecting
     assert!(lab.calls_of("forge").is_empty());
 }
 
-fn files(lab: &Lab, root: &Path) -> WorktreeState {
+/// What this machine keeps of the pool whose worktrees are in `root`.
+pub(super) fn pool_files(lab: &Lab, root: &Path) -> WorktreeState {
     let key = CredentialKey {
         server: Checkout::discover(&lab.api)
             .unwrap()
@@ -109,10 +141,16 @@ fn files(lab: &Lab, root: &Path) -> WorktreeState {
 #[test]
 fn a_ready_pool_marker_and_local_heartbeat_are_observed_without_refreshing_them() {
     let lab = lab(true);
+    settings(&lab, "worktree = 'pool'");
     let pool = lab.root.path().join("api-worktrees");
     let tree = pool.join("worktree1");
     let requests = project_requests(&lab);
     let status = || json(&lab.yw(&["run", "preflight", "--json"]))["pool"].clone();
+    let for_a_run = |pool: &Value| {
+        let found = &pool["use_for_run"];
+        let why = found["why"].as_str().unwrap_or_default().to_owned();
+        (found["status"].as_str().unwrap().to_owned(), why)
+    };
     let declaration = lab.api.join(".git/yw/worktrees.toml");
     fs::write(&declaration, "[worktrees]\ncount = 0").unwrap();
     assert_eq!(status()["local"], "invalid");
@@ -121,7 +159,11 @@ fn a_ready_pool_marker_and_local_heartbeat_are_observed_without_refreshing_them(
         "[worktrees]\ncount = 1\nprepare = 'false'\nreset = 'false'\n",
     )
     .unwrap();
-    assert_eq!(status()["local"], "unprepared");
+    let unprepared = status();
+    assert_eq!(unprepared["local"], "unprepared");
+    let (standing, why) = for_a_run(&unprepared);
+    assert_eq!(standing, "blocked");
+    assert!(why.contains("yw worktree prepare"), "{why}");
     git(
         &lab.api,
         &[
@@ -142,21 +184,43 @@ fn a_ready_pool_marker_and_local_heartbeat_are_observed_without_refreshing_them(
         },
     )
     .unwrap();
-    let files = files(&lab, &pool);
+    let files = pool_files(&lab, &pool);
     let ready = status();
     assert_eq!(ready["local"], "ready");
     assert_eq!(ready["availability"]["status"], "live_only");
+    assert_eq!(for_a_run(&ready), ("live_only".to_owned(), String::new()));
     assert!(!files.dir().exists());
     let now = OffsetDateTime::now_utc();
     files.touch_beat(&name, now, None).unwrap();
     let last_beat = files.beat_at(&name);
-    assert_eq!(status()["local"], "exhausted");
+    let exhausted = status();
+    assert_eq!(exhausted["local"], "exhausted");
+    let (standing, why) = for_a_run(&exhausted);
+    assert_eq!(standing, "blocked");
+    assert!(why.contains("in use"), "{why}");
     assert_eq!(files.beat_at(&name), last_beat);
     files.touch_beat(&name, now - Span::hours(2), None).unwrap();
     let last_beat = files.beat_at(&name);
-    assert_eq!(status()["local"], "stale");
+    let stale = status();
+    assert_eq!(stale["local"], "stale");
+    let (standing, why) = for_a_run(&stale);
+    assert_eq!(standing, "live_only", "the server may still hand it out");
+    assert!(why.contains("yw worktree release"), "{why}");
     assert_eq!(files.beat_at(&name), last_beat);
     assert_eq!(fs::read_dir(files.dir()).unwrap().count(), 1);
+    let broken = BrokenWorktree {
+        at: now,
+        reason: "It could not be reset.".to_owned(),
+    };
+    files.mark_broken(&name, &broken).unwrap();
+    let (standing, why) = for_a_run(&status());
+    assert_eq!(standing, "blocked", "no run gets one that is set aside");
+    assert!(why.contains("set aside as broken"), "{why}");
+    files.clear_broken(&name).unwrap();
+    assert_eq!(status()["local"], "stale");
+    fs::remove_dir_all(&tree).unwrap();
+    let (standing, _) = for_a_run(&status());
+    assert_eq!(standing, "blocked", "no run prepares one");
     assert_eq!(project_requests(&lab), requests);
 }
 
@@ -168,12 +232,11 @@ fn a_required_pool_blocks_start_without_contacting_the_project_or_creating_a_tre
     let before = project_requests(&lab);
     let refused = lab.yw(&["run", &item, "--json"]);
     assert!(!refused.status.success());
-    assert!(
-        serde_json::from_slice::<Value>(&refused.stdout).unwrap()["error"]["code"]
-            == "run_pool_unavailable",
-        "{}",
-        text(&refused.stdout)
-    );
+    let refused: Value = serde_json::from_slice(&refused.stdout).unwrap();
+    assert_eq!(refused["error"]["code"], "run_pool_unavailable");
+    let preflight = json(&lab.yw(&["run", "preflight", "--json"]));
+    let pool = &preflight["pool"]["use_for_run"];
+    assert_eq!(pool["why"], refused["error"]["message"], "{pool}");
     assert_eq!(project_requests(&lab), before);
     assert!(!lab.root.path().join("api-runs").exists());
     assert_eq!(lab.calls("implement"), 0);
@@ -476,12 +539,14 @@ fn an_interrupted_run_reuses_its_tree_without_resetting_it() {
 }
 
 #[test]
-fn answering_a_pooled_question_continues_in_the_same_tree() {
+fn answering_a_pooled_question_continues_in_the_same_tree_after_a_fresh_start_too() {
     let lab = lab(true);
     let slot = prepared_slot(&lab);
     write(&lab.bin, "ask-implement", "");
     let item = lab.item(54, "Skip refunds of zero");
     let key = Lab::key(&lab.yw(&["run", &item]));
+    let cleared = lab.yw(&["doctor", "--reset-state", "--yes"]);
+    assert!(cleared.status.success(), "{}", text(&cleared.stderr));
     let answered = lab.yw(&["run", "answer", &key, "No fee: skip it."]);
     assert!(answered.status.success(), "{}", text(&answered.stderr));
     assert_eq!(lab.creates(), 1, "{}", text(&answered.stdout));

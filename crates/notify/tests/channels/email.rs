@@ -140,6 +140,32 @@ async fn a_mail_server_that_never_answers_is_a_transient_timeout_within_the_requ
 }
 
 #[tokio::test]
+async fn a_mail_that_the_mail_server_said_it_took_is_sent_whatever_it_answers_after_that() {
+    let smtp = FakeSmtp::falling_silent().expect("an endpoint");
+
+    let sent = within_request_limit(sender(&smtp).send(&alice(), &notice("billing"))).await;
+
+    assert_eq!(sent, Ok(()));
+    assert_eq!(smtp.mails().len(), 1);
+}
+
+#[tokio::test]
+async fn a_mail_server_that_hangs_up_once_it_has_the_mail_leaves_open_whether_it_took_it() {
+    let smtp = FakeSmtp::hanging_up().expect("an endpoint");
+
+    let sent = sender(&smtp).send(&alice(), &notice("billing")).await;
+
+    assert_eq!(
+        sent,
+        Err(SendFailure {
+            kind: SendFailureKind::Transient,
+            reason: FailureReason::Unanswered,
+        })
+    );
+    assert_eq!(smtp.mails().len(), 1);
+}
+
+#[tokio::test]
 async fn a_mail_server_that_refuses_the_connection_is_a_transient_refusal() {
     let address = unreachable().expect("an unused address");
     let sender = EmailSender::new(settings(address.ip().to_string(), address.port(), None))

@@ -9,7 +9,7 @@ use crate::dependencies::Dependencies;
 use crate::error::AppError;
 use crate::named::{NamedClaim, NamedItem, Names};
 use crate::ports::Store;
-use crate::use_cases::common::existing_item;
+use crate::use_cases::lookups::existing_item;
 use crate::work::Work;
 
 /// A work item with whoever holds it, each member with their handle.

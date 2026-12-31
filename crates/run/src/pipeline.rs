@@ -4,12 +4,13 @@
 //! description whose work nobody would judge is refused before any run follows it.
 
 use std::collections::BTreeSet;
-use std::sync::LazyLock;
 
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use yw_domain::run::pipeline::{PipelineName, PipelinePlace};
+
+mod built_in;
 
 /// The steps of a run and what they are called. Its agent may answer in words first, and a person
 /// approve that. From the first step that does work on, the checks judge the work of each step that does
@@ -223,19 +224,6 @@ pub enum PipelineError {
     },
 }
 
-static USUAL: LazyLock<Pipeline> = LazyLock::new(|| {
-    let step = |name, does| PipelineStep { name, does };
-    Pipeline {
-        name: PipelineName::feature(),
-        title: "Work, the required checks and a review".to_owned(),
-        steps: vec![
-            step(PipelineName::work(), Does::Work { instructions: None }),
-            step(PipelineName::checks(), Does::Checks(Judges::Required)),
-            step(PipelineName::review(), Does::Review),
-        ],
-    }
-});
-
 impl Pipeline {
     /// The version of the rules that a description is written for. A run keeps its description for as
     /// long as it lasts, so the rules of a version never become stricter.
@@ -256,7 +244,7 @@ impl Pipeline {
         title: String,
         steps: Vec<PipelineStep>,
     ) -> Result<Self, PipelineError> {
-        if name == USUAL.name {
+        if name == Self::feature().name {
             return Err(PipelineError::NameTaken);
         }
         if !is_one_line(&title, Self::LONGEST_TITLE) {
@@ -281,11 +269,6 @@ impl Pipeline {
         let pipeline = Self { name, title, steps };
         pipeline.check_order()?;
         Ok(pipeline)
-    }
-
-    /// The order every run follows when no other is chosen.
-    pub fn feature() -> &'static Self {
-        &USUAL
     }
 
     /// Refuses an order in which some of the work would go on unjudged.
@@ -340,7 +323,7 @@ impl Pipeline {
 
     /// Whether it is the order that a run follows when no other is chosen.
     pub fn is_feature(&self) -> bool {
-        self.name == USUAL.name
+        self.name == Self::feature().name
     }
 
     /// Whether another agent judges the work before it is published.

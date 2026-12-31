@@ -10,7 +10,8 @@
  * they land on the same way, from the address the page is read from: a page answering a form shows
  * the address the form posted to, which only a POST answers, so Back there shows the screen's own
  * address. A modified click, another button or another origin is left to the
- * browser; an answer that cannot be shown loads the address as a page.
+ * browser; an answer that cannot be shown loads the address as a page. Where no answer came, the page stays
+ * as it is: loading the address would put the browser's own error in its place, with what is typed gone.
  */
 
 import { closesOnKey, isPlainClick } from './inspect-input.js';
@@ -24,6 +25,7 @@ import { isInField } from './key-taken.js';
 import { swapKeepingPlace } from './region-swap.js';
 import { pathOf, sameOrigin, samePath } from './page-addresses.js';
 import { findRegion, swapRegion } from './region-on-page.js';
+import { tr } from './translate.js';
 
 /** What a pushed history entry carries, so the page can tell its own entries. */
 const HISTORY_STATE = Object.freeze({ dibsInspect: true });
@@ -39,6 +41,7 @@ const HISTORY_STATE = Object.freeze({ dibsInspect: true });
  * @property {Pick<import('./offers.js').Offers<import('./key-help-view.js').KeyGroup>, 'offer'>} keyHelp
  * @property {(region: Element) => void} onSwap called with each region swapped in
  * @property {() => void} onNavigate called when a navigation starts, before its request leaves
+ * @property {() => void} onUnanswered called when no answer came to a navigation
  * @property {() => void} showSignedOut called when the session turns out to have ended
  */
 
@@ -82,7 +85,7 @@ export function mountInspector(app, deps) {
     return () => {};
   }
   mounted.add(app);
-  const { address, fetchRegions, history, location, keyHelp, onSwap, onNavigate, showSignedOut } = deps;
+  const { address, fetchRegions, history, location, keyHelp, onSwap, onNavigate, onUnanswered, showSignedOut } = deps;
   const doc = app.ownerDocument;
   const controller = new AbortController();
   const { signal } = controller;
@@ -146,6 +149,7 @@ export function mountInspector(app, deps) {
   const unanswered = {
     'signed-out': () => showSignedOut(),
     failed: (href) => location.assign(href),
+    unanswered: () => onUnanswered(),
   };
 
   /**
@@ -253,7 +257,7 @@ export function mountInspector(app, deps) {
 
   const takeKeysBack = keyHelp.offer(() => (findRegion(app, OPENED_REGION) === null
     ? []
-    : [{ title: 'On this page', rows: [{ keys: [keySign('Escape')], words: 'Close what is open beside the list' }] }]));
+    : [{ title: tr('On this page'), rows: [{ keys: [keySign('Escape')], words: tr('Close what is open beside the list') }] }]));
 
   return () => {
     takeKeysBack();

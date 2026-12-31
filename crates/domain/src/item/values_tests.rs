@@ -126,12 +126,11 @@ fn a_field_whose_list_the_settings_do_not_declare_is_refused_with_nothing_allowe
 }
 
 #[test]
-fn a_summary_is_up_to_600_characters_on_any_number_of_lines_and_empty_means_none() {
+fn a_summary_is_up_to_8000_characters_with_line_breaks_and_tabs_and_empty_means_none() {
     let cases: &[(String, bool)] = &[
-        ("s".repeat(600), true),
-        ("s".repeat(601), false),
-        ("first line\nsecond line".to_owned(), true),
-        ("a\ttab".to_owned(), false),
+        ("ї".repeat(8000), true),
+        ("s".repeat(8001), false),
+        ("first line\n\tsecond line".to_owned(), true),
         ("a\rreturn".to_owned(), false),
     ];
     for (text, ok) in cases {
@@ -146,9 +145,16 @@ fn a_summary_is_up_to_600_characters_on_any_number_of_lines_and_empty_means_none
     assert!(Summary::parse("   ").unwrap().is_none());
     assert!(!Summary::parse("x").unwrap().is_none());
     assert_eq!(
-        Summary::parse("s".repeat(601).as_str()).unwrap_err().code(),
+        Summary::parse("a\rreturn").unwrap_err().code(),
         "invalid_summary"
     );
+}
+
+#[test]
+fn the_start_of_a_summary_is_its_first_600_characters_and_a_mark_of_what_is_left_out() {
+    let whole = "ї".repeat(600);
+    assert_eq!(Summary::start_of(&whole), whole);
+    assert_eq!(Summary::start_of(&format!("{whole}x")), format!("{whole}…"));
 }
 
 #[test]

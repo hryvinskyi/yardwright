@@ -1,6 +1,8 @@
 // @ts-check
 /** The commands of the search palette as its list shows them, above what the search found. */
 
+import { trOf } from './translate.js';
+
 /** @param {Document} doc @param {string} tag @param {string} name @param {string} text */
 function part(doc, tag, name, text) {
   const element = doc.createElement(tag);
@@ -42,5 +44,5 @@ export function commandRows(doc, commands, run) {
     }
     return row;
   });
-  return [part(doc, 'div', 'pal__grp label', 'Do'), ...rows];
+  return [part(doc, 'div', 'pal__grp label', trOf('a list of commands', 'Do')), ...rows];
 }

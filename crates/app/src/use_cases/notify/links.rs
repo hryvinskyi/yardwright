@@ -3,7 +3,6 @@
 use std::sync::Arc;
 
 use yw_domain::ids::ProjectId;
-use yw_domain::item::ItemError;
 use yw_domain::message::{Author, Importance, Recipients};
 use yw_domain::notify::{
     ChannelKind, ConfirmCode, link_refused_text, linked_text, message_can_carry_a_code,
@@ -14,7 +13,7 @@ use crate::dependencies::Dependencies;
 use crate::error::AppError;
 use crate::ports::{
     ChannelRegistry, Clock, EventNotifier, IdGen, LinkInbox, LinkUpdate, Outgoing, Store,
-    StoreError, TokenHasher,
+    TokenHasher,
 };
 use crate::records::{ChannelRecord, ChannelState};
 use crate::use_cases::run_questions::TelegramReply;
@@ -27,23 +26,6 @@ const START: &str = "/start";
 /// The most batches of the inbox one pass takes, so that a chat that never stops writing cannot
 /// hold it.
 const MOST_BATCHES: usize = 5;
-
-/// What the bot answers a reply it saved.
-const ANSWER_SAVED: &str = "Answer saved in yw.";
-
-/// What the bot answers a member's reply to a message that asks nothing any more.
-const NOTHING_ASKED: &str = "Not saved: this message has no question that is still open. Open Questions in yw to see yours.";
-
-/// What the bot answers a reply that differs from the answer already saved.
-const ANSWERED_BEFORE: &str =
-    "Not saved: this question already has an answer, and the first one stands.";
-
-/// What the bot answers a reply that can be no answer.
-const NO_ANSWER: &str =
-    "Not saved: the answer is empty or too long. Reply to the question again with a shorter one.";
-
-/// What the bot answers a reply yw refused for any other reason.
-const NOT_SAVED: &str = "Not saved. Open the question in yw to answer it there.";
 
 /// What one pass did.
 #[derive(Debug, Default)]
@@ -127,9 +109,9 @@ impl TakeChannelLinks {
         let mut tx = self.store.read().await?;
         let waiting = tx
             .unexpired_link_pending_any_project(self.clock.now())
-            .await?
-            || tx.run_question_telegram_pending_any_project().await?;
+            .await?;
         drop(tx);
+        let waiting = waiting || self.questions.awaits_replies().await?;
         if !waiting {
             return Ok(report);
         }
@@ -184,21 +166,16 @@ impl TakeChannelLinks {
         report.read += 1;
         let code = start_code(&update.text);
         if update.reply_to.is_some() && code.is_none() {
-            let text = match self.questions.answer_telegram(update).await {
-                Ok(TelegramReply::Saved) => ANSWER_SAVED,
-                Ok(TelegramReply::NotSaved) => NOTHING_ASKED,
-                Ok(TelegramReply::Unknown) => return true,
-                Err(error) => {
-                    tracing::warn!(code = error.code(), "could not record a question reply");
+            let text = match self.questions.take_reply(update).await {
+                TelegramReply::Answered(text) => text,
+                TelegramReply::Refused(text) => {
                     report.failed += 1;
-                    match error {
-                        AppError::Store(StoreError::Backend(_)) => return false,
-                        AppError::RunNoteChanged => ANSWERED_BEFORE,
-                        AppError::Item(ItemError::Note) | AppError::RunAnswerIncomplete => {
-                            NO_ANSWER
-                        }
-                        _ => NOT_SAVED,
-                    }
+                    text
+                }
+                TelegramReply::Unknown => return true,
+                TelegramReply::NotNow => {
+                    report.failed += 1;
+                    return false;
                 }
             };
             self.reply(update, text.to_owned()).await;
@@ -262,7 +239,7 @@ impl TakeChannelLinks {
             .confirm(Work::adopt(tx, project), found.record, update)
             .await
         {
-            Err(error) if error.is_project_moved() => Ok(Answer::Refused),
+            Err(error) if error.takes_no_changes() => Ok(Answer::Refused),
             confirmed => confirmed.map_err(|error| LinkFailed {
                 project: Some(project),
                 code: error.code(),
@@ -296,6 +273,7 @@ impl TakeChannelLinks {
             state: ChannelState::Confirmed {
                 address: update.chat.clone(),
                 at: now,
+                signs_in: false,
             },
             ..channel
         };

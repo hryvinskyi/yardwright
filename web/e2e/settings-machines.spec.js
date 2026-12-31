@@ -2,11 +2,13 @@
 /**
  * Changing how the runs of a machine work, in a real browser against the real server; the machine is
  * played by the calls it makes. A profile is copied, changed and deleted, and the form that starts a run
- * offers what the machine names then. What a pull request looks like is chosen, and is there after a
+ * offers what the machine names then. What an agent is given beside its work is said to stay with it, or to go with its
+ * profile, by the file, as this machine has no form for that. What a pull request looks like is chosen, and is there after a
  * reload; no template can be chosen for a text that is not told. When the file changed meanwhile, or the
  * machine stopped listening, what was typed stays and the page says what happened. A refused field says
  * why and takes the focus, also in a profile that was folded, and a profile never folds by itself. A change nobody answered is looked after, and one that was made is told as
- * saved. A machine with an older yw says how to update it.
+ * saved. A machine with an older yw says how to update it. An address that names the machines shows them also when
+ * they are read late, unless the person has gone elsewhere on the page by then.
  */
 
 import { expect, test } from './fixtures.js';
@@ -46,13 +48,26 @@ test('a profile that was copied, changed and saved is what a run can be started 
   const [item] = await importItems(url, token, [{ ref: 'gh:acme/widgets#42', title: 'Export orders as CSV', priority: 1, areas_hint: ['api:billing'] }]);
   const machine = await setUp(url, token);
   machine.says = { shows_setup: true, agents: { usual: told('Beta'), profiles: { careful: told('Beta') } } };
+  machine.read = { stands: stands(setup({
+    implementer: agent('alpha', { has_variables: true }),
+    profiles: {
+      careful: { implementer: null, reviewer: agent('beta', { effort: 'high', has_variables: true }) },
+      night: { implementer: agent('alpha', { has_variables: true, has_tool_servers: true }), reviewer: null },
+    },
+  })) };
   machine.change = () => {
     machine.says = { shows_setup: true, agents: { usual: told('Beta'), profiles: { quick: told('Alpha') } } };
     return { stands: stands(setup()) };
   };
 
   const form = await openForm(page, yw);
+  const stay = 'Its variables are set in .git/yw/run.toml on that machine and stay.';
+  await expect(role(form, 'Work').first()).toContainText(stay);
   await profile(form, 'careful').locator('summary').click();
+  await expect(role(profile(form, 'careful'), 'Review')).toContainText(stay);
+  await profile(form, 'night').locator('summary').click();
+  await form.getByRole('button', { name: 'Delete night' }).click();
+  await expect(form.getByText('Saving deletes the profile night with the variables and tool servers that .git/yw/run.toml on that machine sets for it.')).toBeVisible();
   await form.getByRole('button', { name: 'Copy careful' }).click();
   const copy = profile(form, 'A new profile');
   await expect(copy.getByRole('textbox', { name: 'Name' })).toBeFocused();
@@ -74,6 +89,35 @@ test('a profile that was copied, changed and saved is what a run can be started 
   const which = page.getByRole('dialog', { name: 'Claim widgets#42' }).getByRole('group', { name: 'Which agents' });
   await expect(which.getByRole('radio')).toHaveCount(2);
   await expect(which.getByRole('radio', { name: 'quick' })).toBeEnabled();
+  await machine.stop();
+});
+
+test('the model of an agent is offered from those the machine knows for its program, and any other is saved too', async ({ page, yw }) => {
+  const machine = await setUp(yw.url, yw.adminToken);
+  const programs = [
+    { id: 'alpha', name: 'Alpha', efforts: [], models: ['example-model', 'example-quick'], is_explicit: false },
+    { id: 'beta', name: 'Beta', efforts: [], is_explicit: false },
+  ];
+  const says = setup({ implementer: agent('alpha'), reviewer: agent('beta'), profiles: {} });
+  machine.read = { stands: stands(says, { programs }) };
+  machine.change = () => ({ stands: stands(says, { programs }) });
+
+  const form = await openForm(page, yw);
+  // A field with a list is a combobox to whoever looks for it by its role, and one without is a text box.
+  await expect(role(form, 'Review').getByRole('textbox', { name: 'Model' })).toBeVisible();
+  const work = role(form, 'Work');
+  const model = work.getByRole('combobox', { name: 'Model' });
+  /** What the browser offers in the field. */
+  const offered = () => model.evaluate((field) => (field instanceof HTMLInputElement ? [...field.list?.options ?? []].map(({ value }) => value) : null));
+  expect(await offered()).toEqual(['example-model', 'example-quick']);
+
+  await work.getByRole('combobox', { name: 'Program' }).selectOption('Beta');
+  await expect(work.getByRole('textbox', { name: 'Model' })).toBeVisible();
+  await work.getByRole('combobox', { name: 'Program' }).selectOption('Alpha');
+  await model.fill('example-of-my-own');
+  await form.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Saved.' })).toBeVisible();
+  expect(machine.asked[0]?.wanted.implementer).toEqual({ program: 'alpha', model: 'example-of-my-own', effort: null });
   await machine.stop();
 });
 
@@ -143,7 +187,7 @@ test('what only the file can change is named beside what was typed, and nothing 
   await review.getByRole('textbox', { name: 'Model' }).fill('beta-2');
   await profile(form, 'careful').locator('summary').click();
   await form.getByRole('button', { name: 'Save' }).click();
-  await expect(form.getByRole('alert')).toContainText('only the file can change it. Look it over, then press Cancel.');
+  await expect(form.getByRole('alert')).toContainText('this form cannot change it. Look it over, then press Cancel.');
   await expect(form.getByText('You typed next as the branch that the work begins from.')).toBeVisible();
   await expect(form.getByText('The file says now: something that only the file can change')).toBeVisible();
   await expect(review.getByText('The file says now: Beta · beta-2 · high, with a time limit, which only the file sets')).toBeVisible();
@@ -271,4 +315,46 @@ test('a machine that stopped listening keeps what was typed, and one with an old
   }).toPass();
   await expect(change(page)).toHaveCount(0);
   await older.stop();
+});
+
+/**
+ * Opens the settings at the address of the machines, on a screen too low for all of them, and holds back what the page
+ * reads.
+ * @param {Page} page @param {RunningServer} yw
+ * @returns {Promise<{ release: () => void, machine: Awaited<ReturnType<typeof setUp>> }>} `release` lets the page have it
+ */
+async function openAtMachines(page, yw) {
+  const machine = await setUp(yw.url, yw.adminToken);
+  await page.setViewportSize({ width: 1200, height: 420 });
+  await signIn(page, yw.url, yw.adminToken);
+  /** @type {() => void} */
+  let release = () => {};
+  const released = new Promise((resolve) => { release = () => resolve(undefined); });
+  await page.route('**/ui/api/**', async (route) => {
+    await released;
+    await route.continue();
+  });
+  await page.goto(`${yw.url}/ui/settings#settings-machines`);
+  await expect(page.getByRole('heading', { name: 'My machines' })).toBeInViewport();
+  return { release, machine };
+}
+
+test('an address that names the machines shows them also when they are read after the page is drawn', async ({ page, yw }) => {
+  const { release, machine } = await openAtMachines(page, yw);
+  release();
+  await expect(change(page)).toBeInViewport();
+  await machine.stop();
+});
+
+test('a person who has gone elsewhere on the page is not taken back to what its address names', async ({ page, yw }) => {
+  const { release, machine } = await openAtMachines(page, yw);
+  const top = page.getByRole('heading', { name: 'Settings', level: 1 });
+  await page.mouse.move(600, 200);
+  await page.mouse.wheel(0, -5000);
+  await expect(top).toBeInViewport();
+  release();
+  await expect(change(page)).toBeVisible();
+  await expect(change(page)).not.toBeInViewport();
+  await expect(top).toBeInViewport();
+  await machine.stop();
 });

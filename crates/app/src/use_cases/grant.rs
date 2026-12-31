@@ -22,7 +22,7 @@ use crate::named::{ItemName, NamedGrant, Names};
 use crate::ports::{Clock, EventNotifier, IdGen, Store, StoreError};
 use crate::records::{AskedGrantRecord, GrantRecord};
 use crate::use_cases::claim_notice::ClaimNotice;
-use crate::use_cases::common::{existing_item, member_by_handle};
+use crate::use_cases::lookups::{existing_item, member_by_handle};
 use crate::use_cases::writing::{Posted, SystemPost, titled_body};
 use crate::work::Work;
 

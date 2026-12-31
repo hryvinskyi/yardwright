@@ -1,0 +1,18 @@
+[package]
+name = "yw-candidate"
+description = "Changes that go out together: their order, what they are as one thing, and which of them break it"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+sha2 = "0.11.3"
+thiserror = "2.0.27"

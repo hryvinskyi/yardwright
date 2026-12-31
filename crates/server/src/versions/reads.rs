@@ -1,9 +1,9 @@
 //! What a client older than a feature cannot read is left out of what it is served: the settings
 //! of `GET /v1/me` (protected tags, branch patterns, the settings by which the server ends claims,
-//! takes areas from them or grants edits in them on its own, the hot rules' recipes), the
-//! frozen refs of the slots in the answers of `GET /v1/status` and of the slot routes, and what an
-//! item's history says of its parent, of its labels, of the links taken back, of the notes changed or
-//! deleted, of its files and of the checks of its work.
+//! takes areas from them or grants edits in them on its own, the hot rules' recipes, the recipients of
+//! what is published, the shared code graph), the frozen refs of the slots in the answers of
+//! `GET /v1/status` and of the slot routes, and what an item's history says of its parent, of its labels,
+//! of the links taken back, of the notes changed or deleted, of its files and of the checks of its work.
 
 use std::borrow::Cow;
 use std::convert::Infallible;
@@ -39,9 +39,17 @@ pub const CLAIM_ENDINGS_SINCE: Version = Version::new(0, 1, 11);
 /// nothing.
 pub const RECIPES_SINCE: Version = Version::new(0, 1, 11);
 
+/// The first client that reads who reads a repository's published code graph and what is kept of it
+/// (`code`). An older one refuses settings that hold it, and then judges nothing.
+pub const CODE_SINCE: Version = Version::new(0, 10, 0);
+
 /// The first client that reads the lists of names an item's fields take (`lists`). An older one
 /// refuses settings that hold them, and then judges nothing.
 pub const LISTS_SINCE: Version = Version::new(0, 3, 0);
+
+/// The first client that reads who decides on what is published to a recipient (`recipients`). An older
+/// one refuses settings that name one, and then judges nothing.
+pub const RECIPIENTS_SINCE: Version = Version::new(0, 10, 0);
 
 /// The first client that reads lists page by page (`next`, `shrunk`). A request of a list that
 /// asks for no page (no `limit`, no `cursor`) from any other caller — an older client, or one that
@@ -76,7 +84,9 @@ pub struct ClientReads {
     branch_patterns: bool,
     claim_endings: bool,
     recipes: bool,
+    code: bool,
     lists: bool,
+    recipients: bool,
     pages: bool,
     subtasks: bool,
     note_changes: bool,
@@ -102,7 +112,9 @@ impl ClientReads {
             branch_patterns: since(&BRANCH_PATTERNS_SINCE),
             claim_endings: since(&CLAIM_ENDINGS_SINCE),
             recipes: since(&RECIPES_SINCE),
+            code: since(&CODE_SINCE),
             lists: since(&LISTS_SINCE),
+            recipients: since(&RECIPIENTS_SINCE),
             pages: release
                 .as_ref()
                 .is_some_and(|client| client >= &PAGES_SINCE),
@@ -114,14 +126,19 @@ impl ClientReads {
         }
     }
 
-    /// The settings as this client can read them: for a `yw` client older than [`LISTS_SINCE`],
-    /// without the lists of names an item's fields take; older than [`RECIPES_SINCE`], without the hot rules' recipes; older than [`CLAIM_ENDINGS_SINCE`], with
+    /// The settings as this client can read them: for a `yw` client older than [`RECIPIENTS_SINCE`],
+    /// without who decides on what is published; older than [`CODE_SINCE`], without what they say of the
+    /// code graphs; older than [`LISTS_SINCE`], without the lists of names an item's fields take; older
+    /// than [`RECIPES_SINCE`], without the hot rules' recipes; older than [`CLAIM_ENDINGS_SINCE`], with
     /// the settings by which the server ends claims, takes areas from them or grants edits in them
     /// on its own left at their defaults, so the document leaves them out; older than
     /// [`BRANCH_PATTERNS_SINCE`] also without branch patterns, protected or frozen, and older than
     /// [`PROTECTED_TAGS_SINCE`] also without protected tags; whole for any other caller.
     pub fn settings(self, settings: &ProjectSettings) -> SettingsDocument {
         let mut readable = Cow::Borrowed(settings);
+        if !self.code {
+            readable = Cow::Owned(readable.without_code());
+        }
         if !self.recipes {
             readable = Cow::Owned(readable.without_recipes());
         }
@@ -138,6 +155,9 @@ impl ClientReads {
         if !self.lists {
             document.lists = ListsDocument::default();
         }
+        if !self.recipients {
+            document.recipients.clear();
+        }
         document
     }
 
@@ -152,18 +172,105 @@ impl ClientReads {
     /// back; older than [`LABELS_SINCE`], without the change of its labels; nothing of an event that
     /// says only what is left out; older than [`NOTE_CHANGES_SINCE`], nothing of a note that was
     /// changed or deleted; older than [`FILES_SINCE`], nothing of a file; older than
-    /// [`QA_SINCE`], nothing of what a check came to.
+    /// [`QA_SINCE`], nothing of what a check came to nor of a claim that passed to a run or back.
     pub fn event(self, kind: EventKind) -> Option<EventKind> {
         match kind {
             EventKind::NoteChanged(_) | EventKind::NoteRemoved(_) if !self.note_changes => None,
             EventKind::FileAttached(_) | EventKind::FileRemoved(_) if !self.files => None,
-            EventKind::QaTold(_) if !self.qa => None,
+            EventKind::QaTold(_) | EventKind::ClaimPassed(_) if !self.qa => None,
             EventKind::Unlinked(_) if !self.subtasks => None,
             EventKind::ItemChanged(mut changed) => {
                 changed.changes.retain(|change| self.field(change.field));
                 (!changed.changes.is_empty()).then_some(EventKind::ItemChanged(changed))
             }
-            read => Some(read),
+            read @ (EventKind::ItemCreated(_)
+            | EventKind::Claimed(_)
+            | EventKind::Renewed(_)
+            | EventKind::TakenOver(_)
+            | EventKind::Released(_)
+            | EventKind::Completed(_)
+            | EventKind::ItemReopened(_)
+            | EventKind::ForceReleased(_)
+            | EventKind::ReleasedStale(_)
+            | EventKind::AreasReturned(_)
+            | EventKind::AreasHandedOn(_)
+            | EventKind::Reserved(_)
+            | EventKind::Granted(_)
+            | EventKind::GrantRevoked(_)
+            | EventKind::ThreadStarted(_)
+            | EventKind::MessagePosted(_)
+            | EventKind::SettingsChanged(_)
+            | EventKind::ItemUpdated(_)
+            | EventKind::DependencyAdded(_)
+            | EventKind::DependencyRemoved(_)
+            | EventKind::Acked(_)
+            | EventKind::WideClaimed(_)
+            | EventKind::WideGrantedByAck(_)
+            | EventKind::SlotTaken(_)
+            | EventKind::SlotRenewed(_)
+            | EventKind::SlotQueued(_)
+            | EventKind::SlotLeft(_)
+            | EventKind::SlotOffered(_)
+            | EventKind::SlotOfferLapsed(_)
+            | EventKind::SlotReleased(_)
+            | EventKind::SlotExpired(_)
+            | EventKind::SlotForceReleased(_)
+            | EventKind::SlotStalled(_)
+            | EventKind::SlotResumed(_)
+            | EventKind::SlotStallTakenOver(_)
+            | EventKind::Escalated(_)
+            | EventKind::MemberRemoved(_)
+            | EventKind::ProjectChanged(_)
+            | EventKind::MemberRoleChanged(_)
+            | EventKind::MemberJoined(_)
+            | EventKind::InvitationMade(_)
+            | EventKind::InvitationWithdrawn(_)
+            | EventKind::ProjectEnding(_)
+            | EventKind::ProjectKept(_)
+            | EventKind::Pruned(_)
+            | EventKind::ThreadDeleted(_)
+            | EventKind::ReviewStarted(_)
+            | EventKind::PrMerged(_)
+            | EventKind::PrClosed(_)
+            | EventKind::PrDropped(_)
+            | EventKind::ReviewEnded(_)
+            | EventKind::CompletedByMerge(_)
+            | EventKind::CompletedByClose(_)
+            | EventKind::BranchRecorded(_)
+            | EventKind::FootprintChanged(_)
+            | EventKind::OverlapFound(_)
+            | EventKind::OverlapOrdered(_)
+            | EventKind::YieldRequested(_)
+            | EventKind::AreaHandedOver(_)
+            | EventKind::ClaimNarrowed(_)
+            | EventKind::ClaimPassed(_)
+            | EventKind::WaitWithdrawn(_)
+            | EventKind::YieldUnescalated(_)
+            | EventKind::HookReported(_)
+            | EventKind::FeedbackGiven(_)
+            | EventKind::PrStateReported(_)
+            | EventKind::PrHeadChanged(_)
+            | EventKind::WorktreeTaken(_)
+            | EventKind::WorktreeReleased(_)
+            | EventKind::RunMoved(_)
+            | EventKind::CandidateMoved(_)
+            | EventKind::ItemMoved(_)
+            | EventKind::HoldSet(_)
+            | EventKind::HoldLifted(_)
+            | EventKind::NoteAdded(_)
+            | EventKind::NoteChanged(_)
+            | EventKind::NoteRemoved(_)
+            | EventKind::NoteReacted(_)
+            | EventKind::FileAttached(_)
+            | EventKind::FileRemoved(_)
+            | EventKind::Linked(_)
+            | EventKind::Unlinked(_)
+            | EventKind::ItemDropped(_)
+            | EventKind::StageChanged(_)
+            | EventKind::EvidenceGiven(_)
+            | EventKind::QaTold(_)
+            | EventKind::ItemPublished(_)
+            | EventKind::LabelChanged(_)) => Some(read),
         }
     }
 
@@ -172,7 +279,14 @@ impl ClientReads {
         match field {
             ItemField::Parent => self.subtasks,
             ItemField::Labels => self.labels,
-            _ => true,
+            ItemField::Title
+            | ItemField::Priority
+            | ItemField::Severity
+            | ItemField::Module
+            | ItemField::Environment
+            | ItemField::WorkType
+            | ItemField::Summary
+            | ItemField::AreasHint => true,
         }
     }
 
@@ -203,9 +317,13 @@ impl<S: Send + Sync> FromRequestParts<S> for ClientReads {
 
 #[cfg(test)]
 mod tests {
-    use yw_domain::event::{AuthoredNote, HandledFile, ItemChanged, QaTold, Unlinked};
+    use yw_domain::event::{
+        AuthoredNote, ClaimOwner, ClaimPassed, HandledFile, ItemChanged, QaTold, Unlinked,
+    };
+    use yw_domain::hot_rule::HotRuleRegistry;
     use yw_domain::ids::{FileId, ItemId, MemberId, NoteId};
     use yw_domain::item::{ChangeReason, FieldChange, FileName, LinkKind, QaResult, QaSummary};
+    use yw_domain::run::RunKey;
 
     use super::*;
 
@@ -254,7 +372,7 @@ mod tests {
     }
 
     #[test]
-    fn a_client_before_changed_notes_files_and_checks_reads_nothing_of_them() {
+    fn a_client_before_changed_notes_files_checks_and_passed_claims_reads_nothing_of_them() {
         let (item, note, by) = (ItemId(42), NoteId(7), MemberId(2));
         let handled = HandledFile {
             item,
@@ -277,12 +395,35 @@ mod tests {
                 hold: None,
                 lifted: None,
             }),
+            EventKind::ClaimPassed(ClaimPassed {
+                item,
+                member: by,
+                run: RunKey::parse("r-0123456789ab").unwrap(),
+                to: ClaimOwner::Run,
+            }),
         ] {
             let read = |agent| ClientReads::of(agent).event(event.clone());
             assert_eq!(read(Some("yw/0.7.1")), None, "{event:?}");
             for agent in [Some("yw/0.8.0"), None] {
                 assert_eq!(read(agent), Some(event.clone()), "{agent:?}");
             }
+        }
+    }
+
+    #[test]
+    fn a_client_before_the_shared_code_graph_reads_the_settings_without_it() {
+        let document: SettingsDocument = serde_json::from_str(
+            r#"{"hot":[{"paths":["gen/**"],"kind":"free"}],"code":{"readers":["alice"]}}"#,
+        )
+        .unwrap();
+        let settings =
+            ProjectSettings::parse(&document, &yw_domain::hot_rule::HotRuleRegistry::standard())
+                .unwrap();
+        let read = |agent| ClientReads::of(agent).settings(&settings);
+        let older = read(Some("yw/0.9.1"));
+        assert_eq!((older.code, older.hot), (None, document.hot));
+        for agent in [Some("yw/0.10.0"), Some("curl/8.5.0"), None] {
+            assert_eq!(read(agent).code, document.code, "{agent:?}");
         }
     }
 
@@ -320,9 +461,7 @@ mod tests {
                 "hot":[{"paths":["**/*.lock"],"kind":"regenerate","recipe":"make lock"}]}"#,
         )
         .unwrap();
-        let settings =
-            ProjectSettings::parse(&document, &yw_domain::hot_rule::HotRuleRegistry::standard())
-                .unwrap();
+        let settings = ProjectSettings::parse(&document, &HotRuleRegistry::standard()).unwrap();
         let endings = |agent: Option<&str>| {
             let document = ClientReads::of(agent).settings(&settings);
             (
@@ -356,5 +495,22 @@ mod tests {
                 "{agent:?}"
             );
         }
+    }
+
+    #[test]
+    fn a_client_before_recipients_is_served_the_settings_without_them() {
+        let document: SettingsDocument = serde_json::from_str(
+            r#"{"arbiters":["bob"],"recipients":[{"name":"production","approvers":["alice"]}]}"#,
+        )
+        .unwrap();
+        let settings = ProjectSettings::parse(&document, &HotRuleRegistry::standard()).unwrap();
+        let named = |agent: Option<&str>| {
+            let served = ClientReads::of(agent).settings(&settings);
+            assert_eq!(served.arbiters, ["bob"], "{agent:?}");
+            served.recipients.len()
+        };
+        assert_eq!(named(Some("yw/0.9.1")), 0);
+        assert_eq!(named(Some("yw/0.10.0")), 1);
+        assert_eq!(named(None), 1);
     }
 }

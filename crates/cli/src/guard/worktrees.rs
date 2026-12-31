@@ -44,6 +44,7 @@ use yw_domain::report::MachineId;
 use yw_domain::slot::Purpose;
 use yw_domain::worktree::{AgentKey, WorktreeName};
 
+use crate::commands::run::unfinished_copies::UnfinishedCopies;
 use crate::commands::worktree::DEFAULT_PURPOSE;
 use crate::commands::worktree::pool::Pool;
 use crate::commands::worktree::project::ShellCommands;
@@ -166,6 +167,7 @@ impl ClientWorktreePool {
                 machine,
                 pool: &self.pool,
                 commands: &ShellCommands,
+                leftovers: &UnfinishedCopies::of(self.pool.checkout().root()),
                 clock: &SystemClock,
                 author: Author::of(&me.member),
                 notes: &note,
@@ -191,7 +193,7 @@ impl ClientWorktreePool {
     /// for an agent's silence, or until `session` ends.
     fn forget(&self, name: &WorktreeName, session: SessionId, afterwards: Afterwards) {
         let files = self.pool.files();
-        if let Err(error) = files.forget_hold(name) {
+        if let Err(error) = self.pool.forget_hold(name, &to_log) {
             tracing::debug!(error = %error, "a worktree's holder could not be forgotten");
         }
         if afterwards == Afterwards::InUse {
@@ -204,6 +206,11 @@ impl ClientWorktreePool {
             tracing::debug!(error = %error, "a worktree's release could not be recorded");
         }
     }
+}
+
+/// Logs what was learned under a hold that is over and could not be deleted: a hook has nobody to tell.
+fn to_log(text: &str) {
+    tracing::warn!("{text}");
 }
 
 /// What a take came to, as the guard reads it: a worktree made ready, every worktree held, a pool
@@ -281,8 +288,9 @@ impl WorktreePool for ClientWorktreePool {
                 managed_run: false,
                 taken_at: SystemClock.now(),
                 reset_done: true,
+                code_key: None,
             };
-            if let Err(error) = self.pool.remember_hold(name, &record) {
+            if let Err(error) = self.pool.remember_hold(name, &record, &to_log) {
                 tracing::debug!(error = %error, "a worktree's holder could not be recorded");
             }
             if let Err(error) = self.pool.files().mark_taken(name) {

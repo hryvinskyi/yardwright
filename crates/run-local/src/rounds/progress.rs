@@ -1,10 +1,15 @@
 //! What a run's work is kept as between its rounds: the run itself, and what its implementer last said.
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 
+use yw_run::sessions::{RunSessions, SessionNumber};
 use yw_run::{AgentSession, Report, Run};
 
+use super::going_back::Landed;
 use super::named::{CaptionedView, known_views};
+use crate::launch::Outcome;
 use crate::settings::ViewCommand;
 use crate::views::Pictures;
 
@@ -15,6 +20,17 @@ pub struct Progress {
     pub run: Run,
     /// The implementer's session, which every fix round goes on with.
     pub session: Option<AgentSession>,
+    /// The sessions of the run, as its person is told of them; `None` until its own agent is first
+    /// started, in a run whose agents an older yw started, and where no report can name the agent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sessions: Option<RunSessions>,
+    /// What the agent's program told of each session that the run is not in now. A run that goes back can
+    /// go on in one of them, and a program counts the cost of a session from its beginning.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub left: BTreeMap<SessionNumber, AgentSession>,
+    /// Where the last return left the files; `None` while the run never went back.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub landed: Option<Landed>,
     /// The line it last named the whole change by.
     #[serde(default)]
     pub title: String,
@@ -36,6 +52,9 @@ pub struct Progress {
     /// words of the one before.
     #[serde(default)]
     pub replies: u32,
+    /// How many reviews of its work were taken. A review can repeat the one before word for word.
+    #[serde(default)]
+    pub reviews: u32,
     /// Whether the implementer was given a template for the text of pull requests, which it fills
     /// with its summary; `None` in a journal from before that was written down, and until the first
     /// round.
@@ -54,6 +73,36 @@ pub struct Progress {
 }
 
 impl Progress {
+    /// `run` before any agent worked on it.
+    pub fn of(run: Run) -> Self {
+        Self {
+            run,
+            session: None,
+            sessions: None,
+            left: BTreeMap::new(),
+            landed: None,
+            title: String::new(),
+            why: String::new(),
+            changes: Vec::new(),
+            summary: String::new(),
+            assumptions: Vec::new(),
+            reply: String::new(),
+            replies: 0,
+            reviews: 0,
+            by_template: None,
+            pictures: Pictures::default(),
+            views: Vec::new(),
+            no_views: String::new(),
+        }
+    }
+
+    /// Takes over what the implementer's program told of its session, whatever comes of the work.
+    pub(super) fn measure(&mut self, outcome: &Outcome) {
+        if let (Some(sessions), Some(answer)) = (&mut self.sessions, outcome.answer()) {
+            sessions.measure(answer.context, answer.shortened);
+        }
+    }
+
     /// Takes what `report` says to those who run the work, whatever becomes of the rest of it.
     pub(super) fn hear(&mut self, report: &Report) {
         self.reply.clone_from(&report.reply);

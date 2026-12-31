@@ -5,16 +5,30 @@ use std::collections::BTreeSet;
 use time::OffsetDateTime;
 
 use super::*;
+use crate::colour::Colour;
+use crate::commit::CommitSha;
 use crate::escalation::EscalationSubject;
 use crate::grant::GrantDecision;
 use crate::handover::WithdrawReason;
-use crate::ids::{HoldId, NoteId};
+use crate::ids::{FileId, GrantId, HoldId, MessageId, NoteId, ProposalId, SessionId, ThreadId};
 use crate::item::{
-    ChangeReason, EvidenceDigest, FieldChange, FileName, HoldKind, HoldText, ItemField,
-    ItemMilestone, LiftReason, LinkKind, QaResult, QaSummary, Rank, Reaction, Stage, UntilItem,
+    ChangeReason, EvidenceDigest, ExternalRef, FieldChange, FileName, HoldKind, HoldText,
+    ItemField, ItemMilestone, LiftReason, LinkKind, QaResult, QaSummary, Rank, Reaction,
+    SourceStatus, Stage, Title, UntilItem,
 };
-use crate::radar::{OrderRule, OverlapOrder};
+use crate::label::{LabelChange, LabelName};
+use crate::member::{PersonRole, Role};
+use crate::paths::RepoPath;
+use crate::project::ProjectName;
+use crate::proposal::{CandidateDigest, ProposalPlace};
+use crate::radar::{BranchName, BranchSourceKind, OrderRule, OverlapKind, OverlapOrder};
+use crate::recipient::RecipientName;
+use crate::repo::RepoId;
 use crate::report::{DayCounts, Feedback, FeedbackReason, ReportDay};
+use crate::review::PrRef;
+use crate::run::{RunKey, RunState};
+use crate::session::HostName;
+use crate::slot::{Purpose, SlotName};
 use crate::testing::{ALICE, BOB, area};
 use crate::worktree::{HolderKind, WorktreeName};
 
@@ -234,6 +248,32 @@ pub(crate) fn one_of_each() -> Vec<EventKind> {
             member: BOB,
             by: Some(ALICE),
         }),
+        EventKind::ProjectChanged(ProjectChanged {
+            name: Some(ProjectName::parse("The widgets shop").unwrap()),
+            colour: Colour::Teal,
+            by: Some(ALICE),
+        }),
+        EventKind::MemberRoleChanged(MemberRoleChanged {
+            member: BOB,
+            from: PersonRole::Member,
+            to: PersonRole::Admin,
+            by: ALICE,
+        }),
+        EventKind::MemberJoined(MemberJoined {
+            member: BOB,
+            role: Role::Member,
+            invited_by: Some(ALICE),
+        }),
+        EventKind::InvitationMade(InvitationMade {
+            role: PersonRole::Member,
+            by: ALICE,
+        }),
+        EventKind::InvitationWithdrawn(InvitationWithdrawn { by: BOB }),
+        EventKind::ProjectEnding(ProjectEnding {
+            at: OffsetDateTime::UNIX_EPOCH,
+            by: Some(ALICE),
+        }),
+        EventKind::ProjectKept(ProjectKept { by: Some(BOB) }),
         EventKind::Pruned(Pruned {
             counts: PruneCounts::default(),
         }),
@@ -312,6 +352,12 @@ pub(crate) fn one_of_each() -> Vec<EventKind> {
             member: ALICE,
             areas: areas.clone(),
         }),
+        EventKind::ClaimPassed(ClaimPassed {
+            item: ITEM,
+            member: ALICE,
+            run: RunKey::parse("r-0123456789ab").unwrap(),
+            to: ClaimOwner::Run,
+        }),
         EventKind::WaitWithdrawn(WaitWithdrawn {
             area: area("api:billing"),
             from: OTHER,
@@ -365,6 +411,13 @@ pub(crate) fn one_of_each() -> Vec<EventKind> {
             items: vec![ITEM, OTHER],
             state: RunState::Checking,
             held_up: false,
+        }),
+        EventKind::CandidateMoved(CandidateMoved {
+            proposal: ProposalId(7),
+            candidate: CandidateDigest::parse(&"c".repeat(64)).unwrap(),
+            recipient: RecipientName::parse("production").unwrap(),
+            by: BOB,
+            to: ProposalPlace::Approved,
         }),
         EventKind::ItemChanged(ItemChanged {
             item: ITEM,

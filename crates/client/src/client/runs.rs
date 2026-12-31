@@ -9,27 +9,53 @@ use yw_domain::run::{RunKey, RunReport};
 
 use super::Client;
 use crate::api::{
-    ClaimRequest, Claimed, HoldRecorded, Noted, RunReportTaken, RunReviewAcknowledged,
-    RunReviewRequest, RunSettled, RunSettlementRequest, RunStepsTaken,
+    ClaimRequest, Claimed, HoldRecorded, Noted, PassBackRequest, PassedClaim, RunReportTaken,
+    RunReviewAcknowledged, RunReviewRequest, RunSettled, RunSettlementRequest, RunStepsTaken,
+    TakeOnRequest,
 };
 use crate::error::ClientError;
+
+/// What a server does for runs.
+#[derive(Default, Deserialize)]
+struct Capabilities {
+    pool: bool,
+    /// One that says nothing of it does not know the sessions of runs.
+    #[serde(default)]
+    sessions: bool,
+}
+
+/// A turn of a run, as the requests about its question name it.
+#[derive(Serialize)]
+struct TurnOf<'a> {
+    run: &'a str,
+    turn: u32,
+}
 
 impl Client {
     /// Whether this server supports claiming with a managed run's worktree hold.
     /// # Errors
     /// [`ClientError`] when the server could not answer the capability check.
     pub async fn run_pool_supported(&self) -> Result<bool, ClientError> {
-        #[derive(Deserialize)]
-        struct Capabilities {
-            pool: bool,
-        }
+        Ok(self.run_capabilities().await?.pool)
+    }
+
+    /// Whether this server takes a wish for a new session, or for other agents, with the words to a run.
+    ///
+    /// # Errors
+    /// [`ClientError`] when the server could not answer the capability check.
+    pub async fn run_sessions_supported(&self) -> Result<bool, ClientError> {
+        Ok(self.run_capabilities().await?.sessions)
+    }
+
+    /// `GET /v1/runs/capabilities`: what the server does for runs, which is nothing for one without
+    /// that address.
+    async fn run_capabilities(&self) -> Result<Capabilities, ClientError> {
         let answer = self
-            .send::<Capabilities>(self.request(Method::GET, "/v1/runs/capabilities"))
+            .send(self.request(Method::GET, "/v1/runs/capabilities"))
             .await;
         match self.newer_route(answer) {
-            Ok(capabilities) => Ok(capabilities.pool),
-            Err(ClientError::ServerTooOld { .. }) => Ok(false),
-            Err(error) => Err(error),
+            Err(ClientError::ServerTooOld { .. }) => Ok(Capabilities::default()),
+            answer => answer,
         }
     }
 
@@ -102,6 +128,42 @@ impl Client {
         self.newer_route(answer)
     }
 
+    /// Asks for the claim of the run's member, to go on in the pull request it recorded.
+    ///
+    /// # Errors
+    /// [`ClientError::ServerTooOld`] from a server that passes no claims to runs; [`ClientError`].
+    pub async fn take_on_claim(
+        &self,
+        id: ItemId,
+        request: &TakeOnRequest,
+    ) -> Result<PassedClaim, ClientError> {
+        let answer = self
+            .send_repeatable(
+                self.request(Method::POST, &format!("/v1/items/{id}/claim/take-on"))
+                    .json(request),
+            )
+            .await;
+        self.newer_route(answer)
+    }
+
+    /// Gives the claim a run took on back to its member.
+    ///
+    /// # Errors
+    /// [`ClientError::ServerTooOld`] from a server that passes no claims to runs; [`ClientError`].
+    pub async fn pass_claim_back(
+        &self,
+        id: ItemId,
+        request: &PassBackRequest,
+    ) -> Result<PassedClaim, ClientError> {
+        let answer = self
+            .send_repeatable(
+                self.request(Method::POST, &format!("/v1/items/{id}/claim/pass-back"))
+                    .json(request),
+            )
+            .await;
+        self.newer_route(answer)
+    }
+
     /// Records or replays the needs-person hold for one run question turn.
     ///
     /// # Errors
@@ -115,7 +177,7 @@ impl Client {
         let answer = self
             .send_repeatable(
                 self.request(Method::POST, &format!("/v1/items/{id}/run-question-hold"))
-                    .json(&serde_json::json!({"run": run, "turn": turn})),
+                    .json(&TurnOf { run, turn }),
             )
             .await;
         self.newer_route(answer)
@@ -138,7 +200,7 @@ impl Client {
         let answer = self
             .send::<Found>(
                 self.request(Method::GET, &format!("/v1/items/{id}/run-question-hold"))
-                    .query(&serde_json::json!({"run": run, "turn": turn})),
+                    .query(&TurnOf { run, turn }),
             )
             .await;
         self.newer_route(answer).map(|answer| answer.hold)

@@ -1,0 +1,41 @@
+A field that holds a function gives what the function gives, and one that holds an object gives what its __call__ gives.
+==> pyproject.toml
+[project]
+name = "acme-callable"
+version = "1.0.0"
+==> fields.py
+from typing import Callable
+
+
+class Foo:
+    def hit(self) -> None:
+        pass
+
+
+class Handler:
+    def __call__(self, n: int) -> Foo: ...
+
+
+class Shelf:
+    make: Callable[..., Foo]
+
+    def __init__(self, maker: Callable[..., Foo], handler: Handler) -> None:
+        self.maker = maker
+        self.handler = handler
+
+    def run(self) -> None:
+        self.make().hit()
+~ hit calls fields.py#Foo::hit
+        self.maker().hit()
+~ hit calls fields.py#Foo::hit
+        self.handler(1).hit()
+~ hit calls fields.py#Foo::hit
+
+
+def held(shelf: Shelf) -> None:
+    make = shelf.make
+    make().hit()
+~ hit calls fields.py#Foo::hit
+    handler = shelf.handler
+    handler(1).hit()
+~ hit calls fields.py#Foo::hit

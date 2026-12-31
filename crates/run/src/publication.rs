@@ -132,6 +132,12 @@ pub enum PublicationPhase {
         /// A successful matching create reply was durably recorded.
         created: bool,
     },
+    /// The pull request that the run began in shows the commit. The run did not make it, check it or
+    /// have it reviewed.
+    BeganIn {
+        /// The pull request.
+        pull: PrRef,
+    },
 }
 
 /// The current durable publication attempt.
@@ -141,6 +147,40 @@ pub struct PublicationAttempt {
     pub target: PublicationTarget,
     /// The last durable boundary.
     pub phase: PublicationPhase,
+}
+
+impl PublicationAttempt {
+    /// The pull request that shows the commit, whoever made that one; none until it is known.
+    pub const fn shown_in(&self) -> Option<&PrRef> {
+        match &self.phase {
+            PublicationPhase::Found { pull, .. } | PublicationPhase::BeganIn { pull } => Some(pull),
+            PublicationPhase::Push | PublicationPhase::Create | PublicationPhase::RetryCreate => {
+                None
+            }
+        }
+    }
+
+    /// The pull request in which the run itself published the commit.
+    pub const fn published_in(&self) -> Option<&PrRef> {
+        match &self.phase {
+            PublicationPhase::Found { pull, .. } => Some(pull),
+            PublicationPhase::Push
+            | PublicationPhase::Create
+            | PublicationPhase::RetryCreate
+            | PublicationPhase::BeganIn { .. } => None,
+        }
+    }
+
+    /// Whether the run is known to have opened the pull request.
+    pub const fn opened_it(&self) -> bool {
+        match &self.phase {
+            PublicationPhase::Found { created, .. } => *created,
+            PublicationPhase::Push
+            | PublicationPhase::Create
+            | PublicationPhase::RetryCreate
+            | PublicationPhase::BeganIn { .. } => false,
+        }
+    }
 }
 
 /// Generates a commit message with the same non-closing references in each commit.

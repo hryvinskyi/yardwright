@@ -8,23 +8,57 @@ use yw_domain::commit::CommitSha;
 use yw_run::{Run, Spent, Step};
 
 use super::ends::{broken, check_failure, elapsed, time_left_after};
-use super::{Progress, Rounds};
+use super::{Landed, Progress, Rounds};
 use crate::checks::CheckedOutcome;
 use crate::outputs::StageRecords;
 use crate::views::{Photographed, Photographer, Side, ViewFiles, WantedPicture};
 
 /// The side that a run shows once its stage ended with `step`, and the commit its tree is at; none when
-/// that stage shows nothing. A tree made ready again for an open pull request holds the work already,
-/// and only what passed the required checks, at the commit `proven`, is worth a look.
-fn shown_by(step: &Step, run: &Run, proven: Option<&CommitSha>) -> Option<(Side, CommitSha)> {
+/// that stage shows nothing. A tree made ready again for an open pull request, or where a return `landed`,
+/// holds work already, and only what passed the required checks, at the commit `proven`, is worth a look.
+fn shown_by(
+    step: &Step,
+    run: &Run,
+    landed: Option<&Landed>,
+    proven: Option<&CommitSha>,
+) -> Option<(Side, CommitSha)> {
     match step {
         Step::Prepared(place) if run.published().is_none() && run.pipeline().has_work() => {
-            Some((Side::Before, place.base.clone()))
+            let start = place.start();
+            let is_at_the_start = landed.is_none_or(|landed| landed.commit == *start);
+            is_at_the_start.then(|| (Side::Before, start.clone()))
         }
         Step::Checked(checks) if checks.passed() && run.judges_last_work() => {
             proven.map(|commit| (Side::After, commit.clone()))
         }
-        _ => None,
+        Step::Assigned(_)
+        | Step::AssignedIn { .. }
+        | Step::Prepared(_)
+        | Step::Implemented
+        | Step::Explained { .. }
+        | Step::LeftAsItWas
+        | Step::CutOff
+        | Step::Asked(_)
+        | Step::Answered(_)
+        | Step::Told(_)
+        | Step::TakenUp(_)
+        | Step::LookOver(_)
+        | Step::GoesBack(_)
+        | Step::WentBack { .. }
+        | Step::BroughtIn
+        | Step::Conflicts(_)
+        | Step::Checked(_)
+        | Step::Reviewed(_)
+        | Step::Recheck
+        | Step::Rebased(_)
+        | Step::Published(_)
+        | Step::AwaitsCi
+        | Step::Unanswered
+        | Step::Merged
+        | Step::Closed
+        | Step::HeldUp(_)
+        | Step::Failed(_)
+        | Step::Stopped => None,
     }
 }
 
@@ -43,7 +77,8 @@ impl Rounds<'_> {
         progress: &mut Progress,
         save: &mut dyn FnMut(&Progress) -> io::Result<()>,
     ) -> io::Result<(Step, Spent)> {
-        let Some((side, commit)) = shown_by(&step, &progress.run, proven) else {
+        let landed = progress.landed.as_ref();
+        let Some((side, commit)) = shown_by(&step, &progress.run, landed, proven) else {
             return Ok((step, spent));
         };
         if self.settings.views.is_empty() {

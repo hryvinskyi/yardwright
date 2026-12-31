@@ -1,6 +1,6 @@
 //! What came of a piece of work and what it took, as the rules of a run take them.
 
-use yw_run::{Answer, Conflict, Failure, Limit, Run, Spent, Step};
+use yw_run::{Answer, Conflict, Failure, Limit, Run, Spent, Step, StepRefused, Worked};
 
 use crate::checks::CheckedOutcome;
 use crate::launch::{Launched, Outcome};
@@ -39,7 +39,16 @@ pub(super) fn agent_outcome(
 
 /// The run after `step`. A step its state cannot take, which no round makes, ends it.
 pub(super) fn apply(run: &Run, step: Step, spent: Spent) -> Run {
-    match run.after(step, spent) {
+    taken_or_ended(run, run.after(step, spent), spent)
+}
+
+/// The run after a `step` of its agent, as [`apply`] has it, with the turn written down that ended by it.
+pub(super) fn apply_agents(run: &Run, step: Step, spent: Spent, worked: Worked) -> Run {
+    taken_or_ended(run, run.after_agent(step, spent, worked), spent)
+}
+
+fn taken_or_ended(run: &Run, taken: Result<Run, StepRefused>, spent: Spent) -> Run {
+    match taken {
         Ok(next) => next,
         Err(refused) => run
             .after(Step::Failed(Failure::Broken(refused.to_string())), spent)
@@ -56,7 +65,7 @@ pub(super) fn check_failure(outcome: CheckedOutcome) -> Step {
         CheckedOutcome::OutOfTime => limit(Limit::Time),
         CheckedOutcome::Stopped => Step::Stopped,
         CheckedOutcome::WorkChanged(why) => Step::Failed(Failure::WorkChanged(why)),
-        CheckedOutcome::NotRun(why) => broken(why),
+        CheckedOutcome::NotRun(why) | CheckedOutcome::NotIgnored(why) => broken(why),
         CheckedOutcome::HeldUp(why) => Step::HeldUp(why),
         CheckedOutcome::Ran(_) => broken("required commands did not prove the work".to_owned()),
     }
@@ -72,7 +81,13 @@ pub(super) fn brought(left: Result<Vec<Conflict>, TreeError>) -> Step {
 }
 
 pub(super) fn tree_failure(error: TreeError) -> Step {
-    Step::Failed(Failure::WorkChanged(error.diagnostic().to_owned()))
+    let why = error.diagnostic().into_owned();
+    // The work is committed then, and nobody has to look at the tree.
+    Step::Failed(if matches!(error, TreeError::NotIgnored { .. }) {
+        Failure::Broken(why)
+    } else {
+        Failure::WorkChanged(why)
+    })
 }
 
 pub(super) fn agent_commit() -> Step {

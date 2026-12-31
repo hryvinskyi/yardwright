@@ -15,6 +15,7 @@ use yw_domain::edit::{HeldReason, PathVerdict, Verdict};
 use yw_domain::event::Event;
 use yw_domain::handle::Handle;
 use yw_domain::ids::{ItemId, MemberId, MessageId};
+use yw_domain::invitation::{Invitation, InvitationEnd};
 use yw_domain::item::{AttachedFile, ExternalRef, Title};
 use yw_domain::message::{Author, Importance, Recipients};
 use yw_domain::ref_scheme::RefSchemeRegistry;
@@ -250,6 +251,17 @@ pub struct NamedToken {
     pub record: TokenRecord,
     /// The handle of `record.member`.
     pub member: Handle,
+}
+
+/// An invitation with the handles of the members it names.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NamedInvitation {
+    /// The invitation.
+    pub record: Invitation,
+    /// The handle of the admin who made it.
+    pub by: Handle,
+    /// The handle of the member who joined with it, once somebody did.
+    pub used_by: Option<Handle>,
 }
 
 /// A refusal of the domain with the handle of the member it names and the reference of the item
@@ -571,6 +583,19 @@ impl Names {
         })
     }
 
+    /// The invitation with the handles of the members it names.
+    pub(crate) fn invitation(&self, record: Invitation) -> Result<NamedInvitation, AppError> {
+        let used_by = match record.end {
+            Some(InvitationEnd::Used { member, .. }) => Some(member),
+            Some(InvitationEnd::Withdrawn { .. }) | None => None,
+        };
+        Ok(NamedInvitation {
+            by: self.handle(record.by)?,
+            used_by: used_by.map(|member| self.handle(member)).transpose()?,
+            record,
+        })
+    }
+
     /// The verdict with the handles of the members it names; `item_ref` is the reference of the
     /// item it names and `touched_refs` those of the items its `touched_by` names, read by the
     /// caller.
@@ -581,15 +606,16 @@ impl Names {
         touched_refs: Vec<Option<ExternalRef>>,
         waiting_ref: Option<ExternalRef>,
     ) -> Result<NamedVerdict, AppError> {
-        let waiting = match &verdict.verdict {
-            Verdict::HeldBy {
-                reason:
-                    HeldReason::AskHolder {
-                        waiting: Some(waiting),
-                    },
-                ..
-            } => Some((self.handle(waiting.member)?, waiting_ref)),
-            _ => None,
+        let waiting = if let Verdict::HeldBy {
+            reason: HeldReason::AskHolder {
+                waiting: Some(waiting),
+            },
+            ..
+        } = &verdict.verdict
+        {
+            Some((self.handle(waiting.member)?, waiting_ref))
+        } else {
+            None
         };
         let (member, touched_by) = match &verdict.verdict {
             Verdict::HeldBy { member, .. } => (Some(self.handle(*member)?), Vec::new()),

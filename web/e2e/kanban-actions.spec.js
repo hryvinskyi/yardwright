@@ -4,17 +4,20 @@
  * server: a new item filled in from another, which creates nothing by itself and leaves the text of a
  * new item alone; the pull request of one's own work, recorded and taken back; a message to whoever
  * holds the item; none of it in a project that can only be read; and all of it on a phone. The window
- * tells what the change of a run is about, as plain text.
+ * tells what the change of a run is about, as plain text. A change of the description overwrites nothing
+ * its person did not see.
  */
 
 import { expect, test } from './fixtures.js';
+import { holdBack } from './hold-back.js';
 import { openItem, part, windowOf } from './item-window.js';
+import { runOn } from './machine-api.js';
 import { moveProjects } from './move-project.js';
 import { TITLES, seedWidgets } from './seed.js';
 import { signIn } from './sign-in.js';
-import { claimFrom, describeItem, foundFor, importItems, putUnder, runOn } from './yw-api.js';
+import { claimFrom, describeItem, foundFor, importItems, putUnder } from './yw-api.js';
 
-/** The story of the change that is on bob's pull request in the seeded project. @type {import('./yw-api.js').RunStory} */
+/** The story of the change that is on bob's pull request in the seeded project. @type {import('./machine-api.js').RunStory} */
 const STORY = {
   title: 'Refund a charge once',
   why: 'A second click paid <b>twice</b>, see https://example.com/refunds and widgets#1.',
@@ -161,6 +164,94 @@ test('the newest story stands above the runs, and an earlier one is folded in th
   await runs.getByText('What it changed').click();
   await expect(runs.getByText('Refund by hand')).toBeVisible();
   await expect(runs).not.toContainText(STORY.title);
+});
+
+/** Presses Save, and waits for how the server answers. @param {import('@playwright/test').Page} page @param {import('@playwright/test').Locator} form */
+async function save(page, form) {
+  const answer = page.waitForResponse((response) => response.request().method() === 'PATCH');
+  await form.getByRole('button', { name: 'Save' }).click();
+  return (await answer).status();
+}
+
+test('a description somebody changed meanwhile is shown beside what was typed, and only the save after that takes its place', async ({ page, yw }) => {
+  const { queued } = await seedWidgets(yw);
+  const describe = (/** @type {string} */ words) => describeItem(yw.url, yw.adminToken, queued, words);
+  await openItem(page, yw, queued);
+  const sheet = windowOf(page, 'widgets#3');
+  const shown = part(sheet, 'Description');
+  const form = sheet.locator('form.edit');
+  const field = form.getByLabel('Description');
+  const meanwhile = form.getByText('It was changed meanwhile.');
+  const says = form.getByRole('group', { name: 'What it says now' });
+
+  await shown.getByRole('button', { name: 'Edit' }).click();
+  await form.getByLabel('Title').fill('Find an invoice');
+  await form.getByLabel('Why').fill('Support asks');
+  const read = page.waitForResponse(async (response) => response.url().endsWith(`/ui/api/kanban/items/${queued}`) && (await response.text()).includes('Half up.'));
+  await describe('Half up.');
+  await read;
+  await expect(meanwhile, 'it is nothing to a person who only changes the title').toHaveCount(0);
+  expect(await save(page, form)).toBe(200);
+  await expect(shown.locator('.fmt')).toHaveText('Half up.');
+
+  await shown.getByRole('button', { name: 'Edit' }).click();
+  await field.fill('Half even.');
+  await form.getByLabel('Why').fill('As banks do');
+  const answer = await holdBack(page, '**/ui/api/kanban/items/*');
+  await describe('Half down.');
+  expect(await save(page, form)).toBe(409);
+  await expect(form.getByRole('alert')).toHaveText('The description was changed after you began. Read what it says now, then save again.');
+  expect(await save(page, form), 'what it says now was not shown yet').toBe(409);
+  answer();
+  await expect(says).toHaveText('Half down.');
+  await expect(field).toHaveValue('Half even.');
+
+  await page.reload();
+  await expect(meanwhile).toBeVisible();
+  await expect(says).toHaveText('Half down.');
+  await expect(field).toHaveValue('Half even.');
+  await expect(form.getByText('You typed this earlier. It is not saved yet.')).toBeVisible();
+  expect(await save(page, form)).toBe(409);
+  await describe('');
+  await expect(form.getByText('It was changed meanwhile. Now it has no description.')).toBeVisible();
+  // The mark at the start is a blank to the browser and none to the server.
+  await describe('\uFEFFHalf down, to the cent.');
+  await expect(says, 'the person saves over what they see').toContainText('to the cent');
+  expect(await save(page, form)).toBe(200);
+  await expect(form).toHaveCount(0);
+  await expect(shown.locator('.fmt')).toHaveText('Half even.');
+});
+
+test('the first description of an item takes the place of nobody else’s, after a reload too', async ({ page, yw }) => {
+  const { queued } = await seedWidgets(yw);
+  await openItem(page, yw, queued);
+  const sheet = windowOf(page, 'widgets#3');
+  const form = sheet.locator('form.edit');
+  await part(sheet, 'Description').getByRole('button', { name: 'Edit' }).click();
+  await form.getByLabel('Description').fill('Half even.');
+  await form.getByLabel('Why').fill('As banks do');
+  await describeItem(yw.url, yw.adminToken, queued, 'Half up.');
+  await page.reload();
+  await expect(form.getByLabel('Description')).toHaveValue('Half even.');
+  await expect(form.getByRole('group', { name: 'What it says now' })).toHaveText('Half up.');
+  expect(await save(page, form)).toBe(409);
+});
+
+test('a description longer than its field takes is opened whole and does not stop a change of the title', async ({ page, yw }) => {
+  const { queued } = await seedWidgets(yw);
+  const longest = '🙂'.repeat(8000);
+  await describeItem(yw.url, yw.adminToken, queued, longest);
+  await openItem(page, yw, queued);
+  const sheet = windowOf(page, 'widgets#3');
+  const form = sheet.locator('form.edit');
+  await part(sheet, 'Description').getByRole('button', { name: 'Edit' }).click();
+  const field = form.getByLabel('Description');
+  await expect(field).toHaveAttribute('maxlength', '8000');
+  expect(await field.inputValue()).toBe(longest);
+  await form.getByLabel('Title').fill('Find an invoice');
+  await form.getByLabel('Why').fill('Shorter');
+  expect(await save(page, form)).toBe(200);
+  await expect(sheet.getByRole('heading', { name: 'Find an invoice' })).toBeVisible();
 });
 
 test('on a phone the window of an item does not scroll sideways, and its forms take the whole screen', async ({ page, yw }) => {

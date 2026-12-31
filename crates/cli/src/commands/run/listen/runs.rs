@@ -45,16 +45,25 @@ impl Runs {
         written(&self.journal(run))
     }
 
-    /// `yw run`, begun in `from` in a process group of its own, so that it goes on when the listener
-    /// ends. Nothing is asked of it, and what it prints goes to `output`.
+    /// `yw run`, begun as [`Self::yw`] is.
     ///
     /// # Errors
     /// The file system's failure.
     pub fn command(&self, from: &Path, output: File) -> io::Result<Command> {
+        let mut command = self.yw(from, output)?;
+        command.arg("run");
+        Ok(command)
+    }
+
+    /// The program without what it is to do, begun in `from` in a process group of its own, so that it
+    /// goes on when the listener ends. Nothing is asked of it, and what it prints goes to `output`.
+    ///
+    /// # Errors
+    /// The file system's failure.
+    pub fn yw(&self, from: &Path, output: File) -> io::Result<Command> {
         use std::os::unix::process::CommandExt as _;
         let mut command = Command::new(&self.program);
         command
-            .arg("run")
             .current_dir(from)
             .stdin(Stdio::null())
             .stderr(output.try_clone()?)
@@ -65,7 +74,7 @@ impl Runs {
 }
 
 /// What a journal holds; none when it cannot be read.
-pub(super) fn written(journal: &Journal) -> Option<Record> {
+pub(in super::super) fn written(journal: &Journal) -> Option<Record> {
     let read = journal.read().inspect_err(|error| {
         tracing::debug!(%error, run = %journal.key(), "a run could not be read");
     });
@@ -73,7 +82,7 @@ pub(super) fn written(journal: &Journal) -> Option<Record> {
 }
 
 /// How a run stands by what is written of it.
-pub(super) fn standing(record: Option<&Record>) -> Standing {
+pub(in super::super) fn standing(record: Option<&Record>) -> Standing {
     let Some(record) = record else {
         return Standing::Unreadable;
     };
@@ -81,6 +90,12 @@ pub(super) fn standing(record: Option<&Record>) -> Standing {
         Standing::Asks if !record.told => Standing::Unasked,
         // Its item is still to be handed over, which any process can go on with.
         Standing::Over if record.hands_over() => Standing::Works,
-        standing => standing,
+        standing @ (Standing::Works
+        | Standing::HeldUp
+        | Standing::Asks
+        | Standing::Unasked
+        | Standing::Waits
+        | Standing::Over
+        | Standing::Unreadable) => standing,
     }
 }

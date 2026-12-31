@@ -62,7 +62,7 @@ pub fn heartbeat_reports(
     let mut kept: Vec<DayReport> = Vec::new();
     for entry in entries {
         match day_report(entry) {
-            Ok(_) if kept.len() == HeartbeatReports::MAX => {
+            Ok(_) if kept.len() == usize::from(HeartbeatReports::MAX) => {
                 left_out(member, "more days than a heartbeat reports");
             }
             Ok(report) if kept.iter().any(|known| known.day == report.day) => {

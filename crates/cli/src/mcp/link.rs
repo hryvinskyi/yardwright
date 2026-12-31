@@ -131,6 +131,12 @@ pub struct Link {
     registration: Registration,
 }
 
+impl AsRef<Connection> for Link {
+    fn as_ref(&self) -> &Connection {
+        &self.connection
+    }
+}
+
 impl Link {
     /// Signs in and registers this process's session as `registration` says, and remembers it on
     /// this machine, so the hooks of a session registered under the same label find it.

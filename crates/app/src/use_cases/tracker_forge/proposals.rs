@@ -1,19 +1,26 @@
 //! The open pull requests of one repository nobody recorded yet, each recorded on the claims whose
-//! work it proposes, as the module of the forge says. It reads what the pass stored, never the
-//! tracker.
+//! work it proposes, or on the one claim whose item it names, as the module of the forge says. It
+//! reads what the pass stored, never the tracker.
+
+use std::collections::BTreeMap;
 
 use async_trait::async_trait;
 
 use yw_domain::claim::Claim;
-use yw_domain::ids::{ItemId, MemberId};
+use yw_domain::ids::{ItemId, MemberId, ProjectId};
+use yw_domain::item::{ExternalRef, ItemStatus};
 use yw_domain::radar::BranchName;
-use yw_domain::review::{PrRef, ReviewRequest, Says, claims_proposed_by};
+use yw_domain::review::{
+    ClaimedIssue, NamingPull, NumberedItem, PrRef, ReviewRequest, Says, claim_named_by,
+    claims_proposed_by,
+};
 use yw_domain::settings::TrackedRepo;
 
 use super::Forge;
 use super::record::pr_of;
 use crate::error::AppError;
-use crate::ports::SeenPull;
+use crate::ports::{SeenPull, Tx};
+use crate::records::{ItemFilter, ItemRecord};
 use crate::use_cases::reader_pass::logins::Logins;
 use crate::use_cases::reader_pass::{PassRun, PassStep, StepResult};
 use crate::use_cases::what_follows::nobody_says;
@@ -33,12 +40,25 @@ struct Proposal {
     of: Option<Proposed>,
 }
 
-/// The work of a member on one branch.
+/// The work of a member that a pull request from one branch proposes.
 struct Proposed {
     author: MemberId,
     branch: BranchName,
-    /// The items of their claims on it.
+    /// The items of their claims it is recorded on.
     items: Vec<ItemId>,
+}
+
+/// The items of the project that are not closed.
+async fn open_items(read: &mut dyn Tx, project: ProjectId) -> Result<Vec<ItemRecord>, AppError> {
+    let mut open = Vec::new();
+    for status in [ItemStatus::Open, ItemStatus::Claimed] {
+        let filter = ItemFilter {
+            status: Some(status),
+            ..ItemFilter::default()
+        };
+        open.extend(read.items(project, &filter).await?);
+    }
+    Ok(open)
 }
 
 impl<'a> ProposalsStep<'a> {
@@ -64,7 +84,23 @@ impl<'a> ProposalsStep<'a> {
             .into_iter()
             .filter(|claim| claim.is_live(now, stale_after))
             .collect();
+        let held = live.iter().map(|claim| claim.item).collect();
+        let references: BTreeMap<ItemId, ExternalRef> = read
+            .items_of(run.project, &held)
+            .await?
+            .into_iter()
+            .filter_map(|item| Some((item.id, item.external_ref?)))
+            .collect();
+        let claimed: Vec<ClaimedIssue<'_>> = live
+            .iter()
+            .map(|claim| ClaimedIssue {
+                claim,
+                reference: references.get(&claim.item),
+            })
+            .collect();
+        let default = read.forge_default_branch(run.project, repo).await?;
         let mut proposals = Vec::new();
+        let mut open: Option<Vec<ItemRecord>> = None;
         for seen in waiting {
             let pr = pr_of(&seen.pull)?;
             if live.iter().any(|claim| claim.state.records(&pr)) {
@@ -86,10 +122,29 @@ impl<'a> ProposalsStep<'a> {
             else {
                 continue;
             };
-            let items: Vec<ItemId> = claims_proposed_by(&live, author, &spec.id, &branch)
+            let named = NamingPull {
+                author,
+                listed: &spec.id,
+                repo,
+                branch: &branch,
+                title: seen.pull.title.as_ref(),
+                default: default.as_ref().map(|default| &default.name),
+            };
+            let mut items: Vec<ItemId> = claims_proposed_by(&live, author, &spec.id, &branch)
                 .into_iter()
                 .map(|claim| claim.item)
                 .collect();
+            if let Some(naming) = claim_named_by(&claimed, &named, run.settings) {
+                let open = match &mut open {
+                    Some(open) => open,
+                    unread => unread.insert(open_items(&mut *read, run.project).await?),
+                };
+                let numbered = open.iter().map(|item| NumberedItem {
+                    item: item.id,
+                    reference: item.external_ref.as_ref(),
+                });
+                items.extend(naming.is_meant_among(numbered).then_some(naming.claim.item));
+            }
             if !items.is_empty() {
                 let of = Some(Proposed {
                     author,
@@ -102,7 +157,8 @@ impl<'a> ProposalsStep<'a> {
         Ok(proposals)
     }
 
-    /// Records `proposal` on the claims it names, all of them or none, and keeps it as recorded.
+    /// Records `proposal` on the claims it names, all of them or none, and keeps it as recorded. One
+    /// that a run took meanwhile takes none: the pull request is left to the next pass.
     async fn record(&self, run: &PassRun<'_>, proposal: Proposal) -> Result<(), AppError> {
         let forge = self.forge;
         let Proposal { seen, pr, of } = proposal;
@@ -116,6 +172,7 @@ impl<'a> ProposalsStep<'a> {
             for item in items {
                 // A claim that ended meanwhile is refused when the pull request is recorded on it.
                 let more = match work.claim(run.project, item).await? {
+                    Some(claim) if claim.run.is_some() => return Ok(()),
                     Some(claim) => nobody_says(&mut work, &claim).await?,
                     None => Says::Nobody {
                         delivered: Vec::new(),
@@ -181,8 +238,8 @@ mod tests {
 
     use yw_domain::commit::CommitSha;
     use yw_domain::event::{EventKind, ReviewEnded};
-    use yw_domain::item::ItemStatus;
     use yw_domain::member::ExternalLogin;
+    use yw_domain::run::foreign_line::ForeignLine;
     use yw_domain::tracker::{IssueNumber, PullEnd, TrackerRepo};
 
     use super::super::TrackerForgePass;
@@ -256,6 +313,7 @@ mod tests {
         let mut pull = ForgePull {
             repo: repo.clone(),
             number: IssueNumber::new(7).unwrap(),
+            title: None,
             end: None,
             draft: false,
             merged_at: None,
@@ -346,6 +404,85 @@ mod tests {
         read(&env, |pull| pull.end = Some(PullEnd::Closed)).await;
         read(&env, |_| {}).await;
         assert!(is_recorded(&env, item).await, "it was opened again");
+    }
+
+    #[tokio::test]
+    async fn a_pull_request_that_names_a_claims_item_is_recorded_on_it_until_its_holder_drops_it() {
+        for (branch, title) in [("bob/42-rates", None), ("bob/rates", Some("Rates (#42)"))] {
+            let env = project().await;
+            let item = env.item("gh:acme/widgets#42").await;
+            claim_in(&env, item, "bob/totals", &[]).await;
+            read(&env, |pull| {
+                pull.head_ref = branch.to_owned();
+                pull.title = title.map(ForeignLine::of);
+            })
+            .await;
+            assert!(is_recorded(&env, item).await, "{branch}");
+
+            let dropped = DropPrInput {
+                item,
+                pr: PrRef::parse("acme/widgets#7").unwrap(),
+            };
+            DropPr::new(&env.deps)
+                .execute(&env.bob.actor, dropped)
+                .await
+                .unwrap();
+            read(&env, |pull| {
+                pull.head_ref = branch.to_owned();
+                pull.title = title.map(ForeignLine::of);
+            })
+            .await;
+            assert!(!is_recorded(&env, item).await, "{branch}, dropped");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_claim_made_on_the_default_branch_gets_the_pull_request_that_names_its_item() {
+        let env = project().await;
+        let item = claimed_on(&env, 42, "main").await;
+        read(&env, |pull| pull.head_ref = "bob/42-rates".to_owned()).await;
+        // The pass that meets the claim first asks which branch is the default one.
+        pass(&env).await;
+        assert!(is_recorded(&env, item).await);
+    }
+
+    #[tokio::test]
+    async fn a_number_that_another_open_item_goes_by_as_well_records_nothing_until_that_is_closed()
+    {
+        let env = project().await;
+        let item = env.item("gh:acme/widgets#42").await;
+        claim_in(&env, item, "bob/totals", &[]).await;
+        let other = env.item(&format!("gh:acme/widgets#{item}")).await;
+        read(&env, |pull| pull.head_ref = format!("bob/{item}-rates")).await;
+        assert!(!is_recorded(&env, item).await, "its issue may be meant");
+
+        let mut tx = env.deps.store.begin().await.unwrap();
+        tx.set_item_status(env.project, other, ItemStatus::Dropped)
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+        pass(&env).await;
+        assert!(is_recorded(&env, item).await);
+    }
+
+    #[tokio::test]
+    async fn a_claim_that_a_run_took_during_the_pass_takes_no_pull_request_of_its_members_branch() {
+        let env = project().await;
+        let item = claimed(&env, 1).await;
+        let asked = env.fakes.forge.hold_next_default_branch();
+        let given_to_a_run = async {
+            asked.arrived().await;
+            let owned = Claim {
+                run: Some("r-0123456789ab".to_owned()),
+                ..claim_of(&env, item).await
+            };
+            let mut tx = env.deps.store.begin().await.unwrap();
+            tx.save_claim(env.project, &owned).await.unwrap();
+            tx.commit().await.unwrap();
+            asked.release();
+        };
+        tokio::join!(read(&env, |_| {}), given_to_a_run);
+        assert!(!is_recorded(&env, item).await);
     }
 
     #[tokio::test]

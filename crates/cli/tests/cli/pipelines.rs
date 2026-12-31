@@ -1,5 +1,6 @@
 //! `yw run pipelines`: what a run in a checkout can follow, and where its run settings lead.
 
+use std::fs;
 use std::process::{Command, Output};
 
 use serde_json::json as fields;
@@ -28,13 +29,20 @@ fn every_pipeline_is_listed_and_where_the_settings_lead_with_why_one_cannot_be_f
     let unjudged = QUICK.replace("does = \"checks\"", "does = \"review\"");
     write(&api, ".git/yw/pipelines/unjudged.toml", &unjudged);
 
+    let own_plan = ".git/yw/pipelines/plan-first.toml";
+    write(&api, own_plan, QUICK);
+
     let unset = yw(&["--json", "run", "pipelines"]);
     assert_eq!(status(&unset), 0);
     let unset = json(&unset);
-    assert_eq!(unset["pipelines"].as_array().unwrap().len(), 3, "{unset}");
+    let files = unset["pipelines"].as_array().unwrap().iter();
+    let files: Vec<_> = files.map(|pipeline| pipeline["file"].as_str()).collect();
+    let described = ["plan-first.toml", "quick.toml", "unjudged.toml"].map(Some);
+    assert_eq!(files, [&[None], &described[..]].concat(), "{unset}");
     let why = unset["unusable_settings"].as_str().unwrap();
     assert!(why.contains("run.toml does not exist"), "{why}");
 
+    fs::remove_file(api.join(own_plan)).unwrap();
     write(
         &api,
         ".git/yw/run.toml",
@@ -60,6 +68,14 @@ fn every_pipeline_is_listed_and_where_the_settings_lead_with_why_one_cannot_be_f
                     "name": "feature", "file": null, "unfit": null,
                     "title": "Work, the required checks and a review",
                     "steps": [step("work", "work"), step("checks", "checks"), step("review", "review")],
+                },
+                {
+                    "name": "plan-first", "file": null, "unfit": null,
+                    "title": "A plan you approve first",
+                    "steps": [
+                        step("plan", "answer"), step("agreed", "approval"), step("build", "work"),
+                        step("checks", "checks"), step("review", "review"),
+                    ],
                 },
                 {
                     "name": "quick", "file": "quick.toml", "unfit": null, "title": "No review",

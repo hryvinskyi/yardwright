@@ -12,7 +12,7 @@ import { standing } from './kanban-sample.js';
 /** @typedef {import('../src/kanban-sending.js').Sent} Sent */
 
 /** @param {string} text @param {number} [line] @returns {Remark} */
-const remark = (text, line = 3) => ({ path: 'src/fees.rs', side: 'now', line, quote: 'total', text, commit: '4ead' });
+const remark = (text, line = 3) => ({ kind: 'line', path: 'src/fees.rs', side: 'now', line, quote: 'total', text, commit: '4ead' });
 
 /** @param {Partial<Parameters<typeof outlookOf>[0]>} [over] */
 const outlook = (over = {}) => outlookOf({
@@ -20,7 +20,7 @@ const outlook = (over = {}) => outlookOf({
 });
 
 const OWN = outlook().text;
-const WAITS = { key: 'w-1', text: 'Keep the button.', taken: false };
+const WAITS = { key: 'w-1', text: 'Keep the button.', taken: false, forReviewer: null };
 
 test('remarks are added to what waits for the agent, and take its place', () => {
   const { text, insteadOf, note, canGo } = outlook({ words: WAITS });
@@ -96,9 +96,11 @@ function sending(answer) {
 }
 
 /** @type {Sent} */
-const LOST = { kind: 'refused', lost: true, why: 'No answer came.', similar: [] };
+const LOST = { kind: 'refused', end: 'lost', why: 'No answer came.', similar: [] };
 /** @type {Sent} */
-const REFUSED = { kind: 'refused', lost: false, why: 'Something else waits.', similar: [] };
+const REFUSED = { kind: 'refused', end: 'refused', why: 'Something else waits.', similar: [] };
+/** @type {Sent} */
+const UNSENT = { kind: 'refused', end: 'unsent', why: 'There was no connection.', similar: [] };
 /** @type {Sent} */
 const DONE = { kind: 'done', body: {} };
 
@@ -111,6 +113,16 @@ test('remarks whose answer was lost go again under the same key, after a reload 
   await reloaded.say();
   assert.deepEqual(keys, ['1', '1', '1']);
   assert.deepEqual(reloaded.box.of('r-1'), []);
+});
+
+test('remarks whose answer was lost keep their key over a try that was not sent', async () => {
+  const { page, keys } = sending((sent) => [LOST, UNSENT, DONE][sent - 1] ?? DONE);
+  await page.say();
+  await page.say();
+  assert.equal(page.why(), 'There was no connection.');
+  await page.say();
+  assert.deepEqual(keys, ['1', '1', '1']);
+  assert.deepEqual(page.box.of('r-1'), []);
 });
 
 test('remarks the server refused, or that are others by now, go under a key of their own', async () => {

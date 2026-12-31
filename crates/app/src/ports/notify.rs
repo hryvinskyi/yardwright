@@ -61,6 +61,8 @@ pub struct SendFailure {
 pub enum FailureReason {
     /// No answer came in time.
     Timeout,
+    /// The mail server has the whole mail and did not say whether it takes it, so the mail may arrive.
+    Unanswered,
     /// The connection was refused, or the channel refused the request for a reason of its own.
     Refused,
     /// The channel answered that too much was sent.
@@ -81,11 +83,12 @@ pub enum FailureReason {
 }
 
 impl FailureReason {
-    /// The category as a short, stable text: `timeout`, `refused`, `http 429`, `http 5xx`,
+    /// The category as a short, stable text: `timeout`, `unanswered`, `refused`, `http 429`, `http 5xx`,
     /// `http 4xx`, `smtp 4xx`, `smtp 5xx`, `unknown address` or `credentials`.
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::Timeout => "timeout",
+            Self::Unanswered => "unanswered",
             Self::Refused => "refused",
             Self::Http429 => "http 429",
             Self::Http5xx => "http 5xx",

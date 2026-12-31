@@ -5,6 +5,7 @@
  * of a form go with it.
  */
 
+import { SendButton } from './connection-view.js';
 import { madeMeanwhile, notMade, useAwaitedLabels } from './kanban-awaited-labels.js';
 import { DropList } from './kanban-drop-list.js';
 import { filledWith } from './kanban-filled.js';
@@ -14,6 +15,7 @@ import { Label } from './kanban-label-view.js';
 import { Hidden } from './kanban-parts.js';
 import { isComposing } from './key-name.js';
 import { h, useLayoutEffect, useRef, useState } from './preact.js';
+import { tr } from './translate.js';
 
 /** @typedef {import('./kanban-store.js').Kanban} Kanban */
 /** @typedef {import('./kanban-labels.js').Label} ProjectLabel */
@@ -85,8 +87,8 @@ function LabelPicker({ kanban, labels, chosen, isBusy = () => false, turn, onMak
       ref: field,
       class: 'input',
       autocomplete: 'off',
-      placeholder: 'Find or name a label',
-      'aria-label': 'Find or name a label',
+      placeholder: tr('Find or name a label'),
+      'aria-label': tr('Find or name a label'),
       value: typed,
       onInput: (/** @type {Event} */ { currentTarget }) => {
         if (currentTarget instanceof HTMLInputElement) {
@@ -109,9 +111,9 @@ function LabelPicker({ kanban, labels, chosen, isBusy = () => false, turn, onMak
       },
     }),
     labels.length === 0 && chosen.length === 0
-      ? h('p', { class: 'hint' }, 'The project has no labels yet. Name the first one here.')
+      ? h('p', { class: 'hint' }, tr('The project has no labels yet. Name the first one here.'))
       : null,
-    shown.length === 0 ? null : h('div', { class: 'label-picker__list', role: 'group', 'aria-label': 'Labels' }, shown.map((label) => h(
+    shown.length === 0 ? null : h('div', { class: 'label-picker__list', role: 'group', 'aria-label': tr('Labels') }, shown.map((label) => h(
       'label',
       { key: label.name, class: 'check' },
       h('input', {
@@ -127,7 +129,7 @@ function LabelPicker({ kanban, labels, chosen, isBusy = () => false, turn, onMak
       }),
       h(Label, { label }),
     ))),
-    isNew ? h('button', { type: 'button', class: 'mini', 'aria-disabled': sending ? 'true' : undefined, onClick: make }, `Create “${name}”`) : null,
+    isNew ? h(SendButton, { type: 'button', class: 'mini', 'aria-disabled': sending ? 'true' : undefined, onClick: make }, tr('Create “{name}”', { name })) : null,
     h(Refusal, { why: sending || !isNew || asked !== name ? '' : refusal?.why ?? '' }),
   );
 }
@@ -144,7 +146,7 @@ export function ItemLabels({ kanban, item: { id, ticket, labels: own }, labels, 
     own.map((label) => h(Label, { key: label.name, label })),
     !writable ? null : h(DropList, {
       class: 'mini',
-      words: [own.length === 0 ? 'Add' : 'Change', h(Hidden, { children: ' labels' }), '…'],
+      words: [own.length === 0 ? tr('Add') : tr('Change'), h(Hidden, { children: ` ${tr('labels')}` }), '…'],
       children: () => h(LabelPicker, {
         kanban,
         labels,
@@ -185,7 +187,7 @@ export function LabelsField({ kanban, labels, kept, onNotMade }) {
   return h(
     'div',
     { class: 'field', role: 'group', 'aria-labelledby': 'kb-labels', ref: box },
-    h('span', { class: 'field__name', id: 'kb-labels' }, 'Labels'),
+    h('span', { class: 'field__name', id: 'kb-labels' }, tr('Labels')),
     picked.map((name) => h('input', { key: `picked ${name}`, type: 'hidden', name: 'label', value: name })),
     fields,
     h(LabelPicker, { kanban, labels, chosen: [...picked, ...awaited], isBusy, onMaking: follow, onNotMade, say, turn }),

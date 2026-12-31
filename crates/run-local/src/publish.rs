@@ -72,7 +72,7 @@ impl<'a> Publisher<'a> {
         Ok(())
     }
 
-    /// Checks the outgoing messages and updates the base before publication intent is saved.
+    /// Checks the outgoing commits and updates the base before publication intent is saved.
     ///
     /// # Errors
     /// Git or local policy refused to prepare the approved commit.
@@ -111,9 +111,14 @@ impl<'a> Publisher<'a> {
         self.check_policy()?;
         self.trees.require_at(place, head)?;
         self.trees.verify_messages(place, head)?;
-        Ok(self
+        let onto = self
             .trees
-            .rebase_for_push(place, head, base, target, issues)?)
+            .rebase_for_push(place, head, base, target, issues)?;
+        // Work that was moved is new commits, which are prepared again before any push.
+        if onto.is_none() {
+            self.trees.verify_nothing_copied(place, head)?;
+        }
+        Ok(onto)
     }
 
     /// Pushes the recorded object onto a branch that does not exist, or that is still at `replaces`,
@@ -165,6 +170,7 @@ impl<'a> Publisher<'a> {
         if let Some(onto) = self.trees.rebase(place, evidence.head, base)? {
             return Ok(Publication::Rebased(onto));
         }
+        self.trees.verify_nothing_copied(place, evidence.head)?;
         self.check_policy()?;
         self.trees
             .push(place, evidence.head, base, evidence.expected_remote, None)?;

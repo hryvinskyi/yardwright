@@ -1,7 +1,7 @@
 //! Where a run stands among the steps of its pipeline: the order of work that the owner of its
 //! machine described, in place of the one every run follows otherwise.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -42,17 +42,37 @@ impl PipelineName {
         Self("feature".to_owned())
     }
 
+    /// The pipeline whose work begins when a person approved the plan of it.
+    pub fn plan_first() -> Self {
+        Self("plan-first".to_owned())
+    }
+
+    /// The step of it where the agent says how it will do the work.
+    pub fn plan() -> Self {
+        Self("plan".to_owned())
+    }
+
+    /// The step of it where a person approves that.
+    pub fn agreed() -> Self {
+        Self("agreed".to_owned())
+    }
+
     /// The step of it where the agent does the work.
+    pub fn build() -> Self {
+        Self("build".to_owned())
+    }
+
+    /// The step of the usual pipeline where the agent does the work.
     pub fn work() -> Self {
         Self("work".to_owned())
     }
 
-    /// The step of it where the required checks judge the work.
+    /// The step of either where the required checks judge the work.
     pub fn checks() -> Self {
         Self("checks".to_owned())
     }
 
-    /// The step of it where another agent judges the work.
+    /// The step of either where another agent judges the work.
     pub fn review() -> Self {
         Self("review".to_owned())
     }
@@ -101,7 +121,7 @@ impl PipelineTitle {
 
 string_value!(PipelineTitle, PipelineTitleError);
 
-/// What a machine says of a pipeline that its owner described.
+/// What a machine says of a pipeline of yw or of its owner.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PipelineChoice {
@@ -159,6 +179,49 @@ impl TryFrom<BTreeMap<PipelineName, PipelineChoice>> for MachinePipelines {
 impl From<MachinePipelines> for BTreeMap<PipelineName, PipelineChoice> {
     fn from(pipelines: MachinePipelines) -> Self {
         pipelines.0
+    }
+}
+
+/// The pipelines of a machine that change no code: a run by one ends with an answer and opens no pull
+/// request.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "BTreeSet<PipelineName>", into = "BTreeSet<PipelineName>")]
+pub struct AnswerOnly(BTreeSet<PipelineName>);
+
+impl AnswerOnly {
+    /// The pipelines of these names.
+    ///
+    /// # Errors
+    /// [`MachinePipelinesError`] for more than [`MachinePipelines::MAX`].
+    pub fn new(names: BTreeSet<PipelineName>) -> Result<Self, MachinePipelinesError> {
+        if names.len() > MachinePipelines::MAX {
+            return Err(MachinePipelinesError);
+        }
+        Ok(Self(names))
+    }
+
+    /// Whether the pipeline of this name is one of them.
+    pub fn has(&self, name: &PipelineName) -> bool {
+        self.0.contains(name)
+    }
+
+    /// Whether there is none.
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+}
+
+impl TryFrom<BTreeSet<PipelineName>> for AnswerOnly {
+    type Error = MachinePipelinesError;
+
+    fn try_from(names: BTreeSet<PipelineName>) -> Result<Self, Self::Error> {
+        Self::new(names)
+    }
+}
+
+impl From<AnswerOnly> for BTreeSet<PipelineName> {
+    fn from(names: AnswerOnly) -> Self {
+        names.0
     }
 }
 

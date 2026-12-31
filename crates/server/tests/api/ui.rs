@@ -12,6 +12,8 @@ use serde_json::{Value, json};
 use time::Duration;
 
 use yw_domain::member::Role;
+use yw_server::http::HttpOptions;
+use yw_server::stream::StreamOptions;
 use yw_server::ui::{BUNDLE_HASH, CONTENT_SECURITY_POLICY, LOGIN_COOKIE, SESSION_COOKIE};
 
 use crate::support::{Person, World};
@@ -75,7 +77,7 @@ async fn a_bad_or_an_integrations_token_shows_the_form_again_with_one_sentence()
     let bad = post_sign_in(&world, "yw_not-a-token-anyone-was-ever-given-xyz").await;
     assert_eq!(bad.status, StatusCode::OK);
     assert!(
-        bad.text.contains("That token wasn't recognised"),
+        bad.text.contains("That token wasn&#39;t recognised"),
         "{}",
         bad.text
     );
@@ -96,7 +98,7 @@ async fn a_person_who_signs_in_comes_back_to_the_page_they_asked_for() {
     let form = "/ui/login?next=%2Fui%2Fkanban%2Fitems%2F7%3Fview%3Dlist";
     assert_eq!(sent.location(), form);
     let mistyped = post_sign_in_at(&world, form, "yw_not-a-token-anyone-was-ever-given-xyz").await;
-    assert!(mistyped.text.contains("That token wasn't recognised"));
+    assert!(mistyped.text.contains("That token wasn&#39;t recognised"));
     assert!(
         !mistyped.text.contains("action="),
         "the form is posted where it stands: {}",
@@ -262,6 +264,28 @@ async fn the_stream_follows_a_signed_in_browser_and_refuses_one_without_a_sessio
     assert_eq!(
         browser.get(&world, "/ui/session").await.status,
         StatusCode::NO_CONTENT
+    );
+}
+
+#[tokio::test]
+async fn an_idle_stream_tells_the_page_at_once_and_again_and_again_that_it_is_open() {
+    let options = StreamOptions {
+        browser_heartbeat: StdDuration::from_millis(50),
+        ..StreamOptions::default()
+    };
+    let world = World::with(HttpOptions::default(), options).await;
+    let alice = world.project("acme", "alice").await;
+    let browser = sign_in(&world, &alice).await;
+    let request = Request::builder()
+        .uri("/ui/events/stream")
+        .header(header::COOKIE, &browser.cookie)
+        .body(Body::empty())
+        .unwrap();
+    let mut body = world.open(request).await.into_body();
+    let alive = "event: alive\ndata: 1\n\n";
+    assert_eq!(
+        read_until(&mut body, &alive.repeat(2)).await,
+        alive.repeat(2)
     );
 }
 

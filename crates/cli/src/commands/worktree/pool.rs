@@ -10,10 +10,10 @@
 //! tree, and only when git says it is a worktree of the same repository.
 
 use std::fmt;
-use std::fs::{self, File, OpenOptions, TryLockError};
+use std::fs::{self, File, TryLockError};
 use std::io;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use time::OffsetDateTime;
 
@@ -29,6 +29,8 @@ use yw_client::worktree_pool::{
 use yw_domain::ids::SessionId;
 use yw_domain::worktree::{AgentKey, PoolId, Silence, WorktreeName};
 
+use crate::commands::worktree::holders::Holders;
+use crate::commands::worktree::locks::{self, Turn};
 use crate::commands::worktree::select::Facts;
 use crate::failure::{Failure, sentence};
 
@@ -73,20 +75,20 @@ pub struct Pool {
     git: GitDirs,
     settings: WorktreeSettings,
     id: PoolId,
+    /// The directory `state` is in, beside that of other projects.
+    state_base: PathBuf,
     state: StateDir,
     files: WorktreeState,
 }
-
-/// How often a lock held by another run is tried again.
-const LOCK_POLL: Duration = Duration::from_millis(100);
 
 impl Pool {
     /// The pool of the repository `here` is a work tree of, with this machine's state under
     /// `state_base`, and the worktree of it `here` is, when it is one.
     ///
     /// # Errors
-    /// A configuration [`Failure`] saying that the repository declares no pool, or why its
-    /// declaration cannot be used.
+    /// A configuration [`Failure`] saying that the repository declares no pool, why its declaration
+    /// cannot be used, or that `here` belongs to another project than the checkout that lends the
+    /// pool, whose worktrees are held in its own.
     pub fn locate(
         here: &Checkout,
         state_base: &Path,
@@ -97,7 +99,7 @@ impl Pool {
     /// [`Pool::locate`], `None` when the repository declares no pool.
     ///
     /// # Errors
-    /// A configuration [`Failure`] saying why the pool it declares cannot be used.
+    /// Those of [`Pool::locate`] but the first.
     pub fn find(
         here: &Checkout,
         state_base: &Path,
@@ -121,12 +123,12 @@ impl Pool {
             return Ok(None);
         };
         let lender = Checkout::discover(&main)
-            .ok()
-            .flatten()
+            .map_err(|error| Failure::config("invalid_checkout", sentence(&error.to_string())))?
             .filter(|lender| lender.root() == main)
             .unwrap_or_else(|| {
                 Checkout::new(main.clone(), here.file_name(), here.config().clone())
             });
+        verify_project(&lender, here)?;
         let main_git = GitDirs::at(&main).ok_or_else(|| {
             unusable(format!(
                 "The checkout at {} that lends the pool is no git work tree.",
@@ -139,22 +141,27 @@ impl Pool {
                 settings.root.display()
             ))
         })?;
-        let key = CredentialKey {
-            server: lender.config().server.clone(),
-            project: lender.config().project.clone(),
-        };
-        let state = StateDir::new(state_base, &key);
+        let state = StateDir::new(state_base, &project_of(&lender));
         let files = state.worktrees(&id);
         let pool = Self {
             checkout: lender,
             git: main_git,
             settings,
             id,
+            state_base: state_base.to_path_buf(),
             state,
             files,
         };
         let inside = pool.worktree_of(dirs.work_tree());
         Ok(Some((pool, inside)))
+    }
+
+    /// The pool as its file says it now.
+    ///
+    /// # Errors
+    /// Those of [`Pool::locate`], also for a checkout that belongs to another project by now.
+    pub fn reread(&self) -> Result<Self, Failure> {
+        Self::locate(&self.checkout, &self.state_base).map(|(now, _)| now)
     }
 
     /// The worktree of the pool whose top is `work_tree`, when it is one.
@@ -185,6 +192,11 @@ impl Pool {
         &self.files
     }
 
+    /// The project the pool is lent for: that of the lending checkout.
+    pub fn project(&self) -> CredentialKey {
+        project_of(&self.checkout)
+    }
+
     /// What this machine remembers of the pool's project.
     pub fn state(&self) -> &StateDir {
         &self.state
@@ -193,7 +205,8 @@ impl Pool {
     /// Records the holder `name` was taken for, which every later sign of life is sent for, and
     /// then where the pool's worktrees live and the repository the lending checkout names, which
     /// those signs of life carry with the branch each worktree is on. The pool's record is
-    /// optional: one that cannot be written is logged and the hold's record stands.
+    /// optional: one that cannot be written is logged and the hold's record stands. What was learned
+    /// of the worktree's code under another hold is deleted, and `tell` is told what could not be.
     ///
     /// # Errors
     /// The file system's failure to write the hold's record.
@@ -201,8 +214,9 @@ impl Pool {
         &self,
         name: &WorktreeName,
         record: &WorktreeHoldRecord,
+        tell: &dyn Fn(&str),
     ) -> io::Result<()> {
-        self.files.remember_hold(name, record)?;
+        self.holders(tell).remember(name, record)?;
         let pool = PoolRecord {
             root: self.settings.root.clone(),
             repo: self.checkout.named_repo(),
@@ -211,6 +225,24 @@ impl Pool {
             tracing::debug!(error = %error, "where the pool's worktrees live could not be recorded");
         }
         Ok(())
+    }
+
+    /// Forgets who held the worktree `name`, and what was learned of its code under that hold. `tell`
+    /// is told what of that could not be deleted.
+    ///
+    /// # Errors
+    /// The file system's failure to delete the hold's record.
+    pub fn forget_hold(&self, name: &WorktreeName, tell: &dyn Fn(&str)) -> io::Result<()> {
+        self.holders(tell).forget(name)
+    }
+
+    fn holders<'a>(&'a self, tell: &'a dyn Fn(&str)) -> Holders<'a> {
+        Holders {
+            files: &self.files,
+            root: Some(&self.settings.root),
+            state_base: &self.state_base,
+            tell,
+        }
     }
 
     /// The pool's worktrees, in order.
@@ -367,23 +399,22 @@ impl Pool {
     /// # Errors
     /// The file system's failure.
     pub async fn lock(&self, name: &WorktreeName, patience: Duration) -> io::Result<Option<File>> {
-        let lock = self.open_lock(name)?;
-        let started = Instant::now();
-        loop {
-            match lock.try_lock() {
-                Ok(()) => return Ok(Some(lock)),
-                Err(TryLockError::WouldBlock) => {
-                    let Some(left) = patience.checked_sub(started.elapsed()) else {
-                        return Ok(None);
-                    };
-                    if left.is_zero() {
-                        return Ok(None);
-                    }
-                    tokio::time::sleep(left.min(LOCK_POLL)).await;
-                }
-                Err(TryLockError::Error(error)) => return Err(error),
-            }
-        }
+        locks::locked(self.open_lock(name)?, patience).await
+    }
+
+    /// The turn of the holder `session`, or `agent` of it, at this pool: one take of a holder at a time asks
+    /// for a worktree and makes it ready. `None` when another still has it after `patience`.
+    ///
+    /// # Errors
+    /// The file system's failure.
+    pub async fn turn(
+        &self,
+        session: SessionId,
+        agent: Option<&AgentKey>,
+        patience: Duration,
+    ) -> io::Result<Option<Turn>> {
+        let file = self.state.take_lock(&self.id, session, agent)?;
+        Turn::wait(file, patience).await
     }
 
     /// Whether another run holds the lock of the worktree `name` now.
@@ -401,12 +432,35 @@ impl Pool {
     }
 
     fn open_lock(&self, name: &WorktreeName) -> io::Result<File> {
-        let path = self.state.worktree_lock(&self.id, name)?;
-        OpenOptions::new()
-            .create(true)
-            .truncate(false)
-            .write(true)
-            .open(path)
+        locks::open(&self.state.worktree_lock(&self.id, name)?)
+    }
+}
+
+/// Refuses the pool of `lender` to `here`, a checkout of another project.
+fn verify_project(lender: &Checkout, here: &Checkout) -> Result<(), Failure> {
+    let (own, asked) = (project_of(lender), project_of(here));
+    if own == asked {
+        return Ok(());
+    }
+    Err(Failure::config(
+        "project_mismatch",
+        format!(
+            "The checkout at {} lends its worktrees for the project '{}' on {}, not for '{}' on {}. Run the command in that checkout; a tool server that runs already has to be started again.",
+            lender.root().display(),
+            own.project,
+            own.server,
+            asked.project,
+            asked.server
+        ),
+    ))
+}
+
+/// The project `checkout` belongs to, on its server.
+fn project_of(checkout: &Checkout) -> CredentialKey {
+    let named = checkout.config();
+    CredentialKey {
+        server: named.server.clone(),
+        project: named.project.clone(),
     }
 }
 
@@ -428,12 +482,16 @@ fn no_pool(here: &Checkout) -> Failure {
 
 #[cfg(test)]
 mod tests {
+    use std::cell::RefCell;
     use std::process::Command;
 
     use yw_client::checkout::FILE_NAME;
     use yw_client::state::BeatBy;
+    use yw_code_graph::worktree_key;
+    use yw_domain::ids::ItemId;
 
     use super::*;
+    use crate::commands::kept_code::Place;
 
     fn git(dir: &Path, args: &[&str]) {
         let out = Command::new("git")
@@ -480,6 +538,121 @@ mod tests {
     }
 
     const POOL: &str = "[worktrees]\ncount = 2\nprepare = \"true\"\nreset = \"true\"\n";
+
+    #[test]
+    fn a_pool_is_not_read_again_from_a_checkout_that_belongs_to_another_project_by_now() {
+        let home = tempfile::tempdir().unwrap();
+        let main = repository(home.path());
+        fs::create_dir_all(main.join(".git/yw")).unwrap();
+        fs::write(main.join(".git/yw/worktrees.toml"), POOL).unwrap();
+        let here = Checkout::discover(&main).unwrap().unwrap();
+        let (pool, _) = Pool::locate(&here, &home.path().join("state")).unwrap();
+        assert_eq!(pool.reread().unwrap().names().len(), 2);
+
+        let file = main.join(FILE_NAME);
+        let moved = fs::read_to_string(&file).unwrap();
+        fs::write(&file, moved.replace("widgets", "gadgets")).unwrap();
+        let refused = pool.reread().unwrap_err();
+        let why = "lends its worktrees for the project 'gadgets'";
+        assert!(refused.message.contains(why), "{}", refused.message);
+
+        fs::write(&file, "<<<<<<< HEAD\n").unwrap();
+        assert_eq!(pool.reread().unwrap_err().code, "invalid_checkout");
+    }
+
+    /// Makes the directory of what was learned of `tree` under the name `kept`, and gives the one above.
+    fn learned(state_base: &Path, tree: &Path, kept: &str) -> PathBuf {
+        let above = state_base.join("code").join(worktree_key(tree).unwrap());
+        fs::create_dir_all(above.join(kept)).unwrap();
+        above
+    }
+
+    fn names_in(directory: &Path) -> Vec<String> {
+        let entries = fs::read_dir(directory).unwrap();
+        entries
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .collect()
+    }
+
+    fn a_hold() -> WorktreeHoldRecord {
+        WorktreeHoldRecord {
+            session_id: SessionId(4),
+            agent: None,
+            purpose: None,
+            item: None,
+            item_learned: false,
+            managed_run: false,
+            taken_at: OffsetDateTime::UNIX_EPOCH,
+            reset_done: true,
+            code_key: None,
+        }
+    }
+
+    #[test]
+    fn what_cannot_be_looked_for_once_a_worktree_is_gone_is_told() {
+        let home = tempfile::tempdir().unwrap();
+        let main = repository(home.path());
+        fs::create_dir_all(main.join(".git/yw")).unwrap();
+        fs::write(main.join(".git/yw/worktrees.toml"), POOL).unwrap();
+        let here = Checkout::discover(&main).unwrap().unwrap();
+        let state_base = home.path().join("state");
+        let (pool, _) = Pool::locate(&here, &state_base).unwrap();
+        let name = WorktreeName::parse("worktree1").unwrap();
+        fs::create_dir_all(state_base.join("code")).unwrap();
+        // Nobody held it before, so nothing can have been learned of it.
+        let silent = |text: &str| panic!("{text}");
+        pool.remember_hold(&name, &a_hold(), &silent).unwrap();
+
+        let told = RefCell::new(Vec::new());
+        let tell = |text: &str| told.borrow_mut().push(text.to_owned());
+        pool.forget_hold(&name, &tell).unwrap();
+        let told = told.into_inner();
+        let [sentence] = told.as_slice() else {
+            panic!("{told:?}")
+        };
+        let tree = pool.path(&name).display().to_string();
+        assert!(sentence.contains(&tree), "{sentence}");
+        assert!(sentence.contains("could not be looked for"), "{sentence}");
+    }
+
+    #[test]
+    fn a_change_of_a_hold_record_deletes_what_was_learned_under_every_other_hold_of_that_tree() {
+        let home = tempfile::tempdir().unwrap();
+        let around = canonical(home.path()).unwrap();
+        git(&around, &["init", "-q", "-b", "main"]);
+        let main = repository(&around);
+        fs::create_dir_all(main.join(".git/yw")).unwrap();
+        fs::write(main.join(".git/yw/worktrees.toml"), POOL).unwrap();
+        let here = Checkout::discover(&main).unwrap().unwrap();
+        let state_base = around.join("state");
+        let (pool, _) = Pool::locate(&here, &state_base).unwrap();
+        let [lent, unmade] = ["worktree1", "worktree2"].map(|n| WorktreeName::parse(n).unwrap());
+        let path = pool.path(&lent);
+        let path = path.to_str().unwrap();
+        git(&main, &["worktree", "add", "-q", "--detach", path]);
+        fs::create_dir(pool.path(&unmade)).unwrap();
+        let hold = a_hold();
+        let standing = Place::kept_for(&hold).directory().unwrap();
+        let over = "0".repeat(64);
+        let of_lent = learned(&state_base, &pool.path(&lent), &standing);
+        learned(&state_base, &pool.path(&lent), &over);
+        let of_around = learned(&state_base, &around, "own");
+        let tell = |text: &str| panic!("{text}");
+
+        let rewritten = WorktreeHoldRecord {
+            item: Some(ItemId(7)),
+            item_learned: true,
+            ..hold
+        };
+        pool.remember_hold(&lent, &rewritten, &tell).unwrap();
+        assert_eq!(names_in(&of_lent), [standing], "the same hold goes on");
+        pool.forget_hold(&lent, &tell).unwrap();
+        assert_eq!(names_in(&of_lent), Vec::<String>::new());
+
+        // Git takes a directory that is no worktree yet for a part of the repository around it.
+        pool.remember_hold(&unmade, &rewritten, &tell).unwrap();
+        assert_eq!(names_in(&of_around), ["own"]);
+    }
 
     #[test]
     fn a_pool_is_declared_only_in_the_git_directory_and_found_from_every_work_tree() {

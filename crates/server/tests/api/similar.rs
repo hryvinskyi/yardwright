@@ -79,7 +79,7 @@ async fn a_new_item_waits_for_an_answer_about_each_similar_open_item_and_stores_
     let late = team
         .create(
             &team.alice,
-            json!({"title": "Refunds arrive a week late", "summary": "Customers wait"}),
+            json!({"title": "Refunds arrive a week late", "summary": "w".repeat(601)}),
         )
         .await;
     let late = late.body["item"]["id"].as_u64().unwrap();
@@ -109,7 +109,7 @@ async fn a_new_item_waits_for_an_answer_about_each_similar_open_item_and_stores_
             "id": late,
             "ref": null,
             "title": "Refunds arrive a week late",
-            "summary": "Customers wait",
+            "summary": format!("{}…", "w".repeat(600)),
             "status": "open",
             "stage": "open",
             "score": late_entry["score"],

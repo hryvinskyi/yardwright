@@ -5,11 +5,11 @@ use std::path::Path;
 use yw_domain::radar::BranchName;
 use yw_domain::review::PrRef;
 use yw_run::{Decision, PublicationAttempt, PublicationPhase, PublicationTarget};
-use yw_run_local::{GhForge, ObservedPull, Trees};
+use yw_run_local::{GhForge, ObservedPull};
 
 use super::super::journal::record::{PendingCode, PendingNotice, Record};
 use super::destination::GH;
-use super::layout::runs_root;
+use super::layout::run_trees;
 
 pub(super) fn observe(
     record: &Record,
@@ -41,7 +41,7 @@ pub(super) fn observe(
         return Err(incomplete);
     }
     let forge_failure = |error| PendingNotice::forge(&error, PendingCode::StatusRead);
-    let trees = Trees::new(&record.checkout, &runs_root(&record.checkout));
+    let trees = run_trees(record);
     let forge =
         GhForge::for_base(Path::new(GH), &trees, &policy.settings.base).map_err(forge_failure)?;
     let (repository, base) = forge.target().map_err(forge_failure)?;

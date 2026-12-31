@@ -121,6 +121,11 @@ impl<'r> Fields<'r> {
         u64::try_from(value).map_err(|_| self.bad(column, "a negative number"))
     }
 
+    /// A count that fits in 32 bits.
+    pub(crate) fn count(&self, column: &str) -> StoreResult<u32> {
+        u32::try_from(self.number(column)?).map_err(|_| self.bad(column, "a count too large"))
+    }
+
     /// An id that may be null.
     pub(crate) fn opt_number(&self, column: &str) -> StoreResult<Option<u64>> {
         self.opt_int(column)?

@@ -10,7 +10,7 @@ use super::view::{Picture, ShownView, Views};
 use crate::review::PrRef;
 use crate::text::{has_control, hides_or_breaks, shortened};
 
-pub use crate::text::{cut_at_word, plain_line};
+pub use crate::text::{cut_at_word, plain_line, seen_text};
 
 /// The story of a change, each text of it on one line, within its limit and without a character that
 /// a reader would not see. It says why the change is

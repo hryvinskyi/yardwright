@@ -76,13 +76,14 @@ impl UiSession {
     /// The `Set-Cookie` value that keeps the session for its whole lifetime from now, matching the
     /// server's sliding expiry.
     pub fn cookie(&self) -> Option<HeaderValue> {
-        cookies::set(
-            SESSION_COOKIE,
-            &self.secret,
-            UI_SESSION_LIFETIME.whole_seconds(),
-        )
-        .ok()
+        session_cookie(&self.secret)
     }
+}
+
+/// The `Set-Cookie` value that has the browser hold the session with this secret for its whole lifetime
+/// from now.
+pub fn session_cookie(secret: &str) -> Option<HeaderValue> {
+    cookies::set(SESSION_COOKIE, secret, UI_SESSION_LIFETIME.whole_seconds()).ok()
 }
 
 /// What the cookie of a request resolves to.

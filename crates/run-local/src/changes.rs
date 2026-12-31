@@ -6,8 +6,8 @@ use std::time::{Duration, Instant};
 
 use yw_domain::commit::CommitSha;
 use yw_domain::run::changes::{ChangeKind, ChangedFile, ChangedPath, FilePatch, RunChanges};
+use yw_supervise::{CaptureError, CaptureFailure, NEVER, capture, capture_into};
 
-use crate::supervise::{CaptureError, CaptureFailure, NEVER, capture, capture_into};
 use crate::trees::{TreeError, git_command};
 
 /// How long git may take to say what changed.

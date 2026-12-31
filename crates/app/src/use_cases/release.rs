@@ -2,14 +2,14 @@
 
 use std::sync::Arc;
 
-use time::OffsetDateTime;
-use yw_domain::hot_rule::HotRuleRegistry;
-use yw_domain::ref_scheme::RefSchemeRegistry;
+use time::{Duration, OffsetDateTime};
 
 use yw_domain::claim::{Claim, HolderOnly, decide_release};
 use yw_domain::event::{self, EventKind};
+use yw_domain::hot_rule::HotRuleRegistry;
 use yw_domain::ids::{ItemId, SessionId};
 use yw_domain::item::ItemStatus;
+use yw_domain::ref_scheme::RefSchemeRegistry;
 
 use crate::actor::Actor;
 use crate::dependencies::Dependencies;
@@ -17,9 +17,16 @@ use crate::error::AppError;
 use crate::named::{EndedClaim, ItemName, Names, refuse};
 use crate::ports::{Clock, EventNotifier, IdGen, Store};
 use crate::use_cases::claim_ending::{Ending, end_claim};
-use crate::use_cases::common::{existing_item, opened_claim};
 use crate::use_cases::handover::Handovers;
+use crate::use_cases::lookups::existing_item;
 use crate::work::Work;
+
+/// Whether an event at `at` is the one that opened the claim made at `claimed_at`. A store can hold
+/// claims whose instant was read from the clock right after their event's, so the two may differ by
+/// less than anybody could take to claim an item twice.
+pub(crate) fn opened_claim(at: OffsetDateTime, claimed_at: OffsetDateTime) -> bool {
+    (at - claimed_at).abs() < Duration::milliseconds(1)
+}
 
 /// Releases the caller's claim on an item, live or stale; the item is open again. In the same
 /// transaction every area another claim waited for it to hand over moves to that claim.
@@ -144,14 +151,13 @@ async fn session_acquired_claim(work: &mut Work, claim: &Claim) -> Result<bool, 
     loop {
         let events = work.item_events(project, claim.item, before, PAGE).await?;
         for event in &events {
-            match &event.kind {
-                EventKind::Claimed(origin) => {
-                    return Ok(origin.member == claim.member
-                        && origin.session == claim.session
-                        && opened_claim(event.at, claim.claimed_at));
-                }
-                EventKind::TakenOver(_) => return Ok(false),
-                _ => {}
+            if let EventKind::Claimed(origin) = &event.kind {
+                return Ok(origin.member == claim.member
+                    && origin.session == claim.session
+                    && opened_claim(event.at, claim.claimed_at));
+            }
+            if matches!(event.kind, EventKind::TakenOver(_)) {
+                return Ok(false);
             }
         }
         if events.len() < PAGE {

@@ -6,15 +6,17 @@
  * sends once it was chosen, and once however long it is held; `?` shows the keys and `g` with a letter
  * goes to a screen, but not from a field; the palette does what the menu of the card in focus does and
  * starts a new item from any screen; and a comment that was not sent is still there after a visit to
- * another page. The settings say who the person is for the project.
+ * another page. The settings say who the person is for the project, have the browser forget all it keeps
+ * but the sign-in, and lead to where a problem with yw is reported.
  */
 
 import { expect, test } from './fixtures.js';
 import { holdBack } from './hold-back.js';
 import { openItem, part, windowOf } from './item-window.js';
+import { startRun } from './machine-api.js';
 import { TITLES, seedWidgets } from './seed.js';
 import { signIn, signOut } from './sign-in.js';
-import { postMessage, startRun, startThread } from './yw-api.js';
+import { postMessage, startThread } from './yw-api.js';
 
 /** The colour the page is drawn on. @param {import('@playwright/test').Page} page */
 const ground = (page) => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
@@ -290,4 +292,71 @@ test('the settings say who the person is for the project, and how they get a new
   await expect(you.getByRole('definition').nth(1)).toHaveText('bob');
   await expect(you.getByRole('definition').nth(2)).toHaveText('Member');
   await expect(you).toContainText('yw admin token rotate bob');
+});
+
+test('a browser forgets what it keeps once the person agrees, and they stay signed in', async ({ page, context, yw }) => {
+  const { queued } = await seedWidgets(yw);
+  await page.emulateMedia({ colorScheme: 'light' });
+  await openItem(page, yw, queued);
+  const light = await ground(page);
+  const field = windowOf(page, 'widgets#3').getByLabel('Write a comment');
+  await field.fill('Half up?');
+  await page.goto(`${yw.url}/ui/settings`);
+  await page.getByRole('radio', { name: 'Zed' }).check();
+  await page.getByRole('radio', { name: 'Dark' }).check();
+  await page.getByRole('checkbox', { name: 'Fold the left panel on wide screens' }).check();
+  const beside = await context.newPage();
+  await beside.goto(`${yw.url}/ui/settings`);
+  await expect(beside.getByRole('radio', { name: 'Zed' })).toBeChecked();
+  const kept = async () => (await context.cookies()).filter(({ name }) => name === 'yw_language').map(({ value }) => value);
+  await page.getByRole('radio', { name: 'Українська' }).check();
+  await expect.poll(kept).toEqual(['uk']);
+
+  const asks = page.getByRole('button', { name: 'Forget it…' });
+  const question = page.getByRole('group', { name: 'Forget what this browser keeps?' });
+  await asks.press('Enter');
+  await expect(question).toBeFocused();
+  await expect(question).toContainText('what was typed in this tab and not sent');
+  await question.getByRole('button', { name: 'Cancel' }).press('Enter');
+  await expect(asks).toBeFocused();
+  await expect(page.getByRole('radio', { name: 'Zed' })).toBeChecked();
+
+  await asks.press('Enter');
+  await question.getByRole('button', { name: 'Forget it' }).press('Enter');
+  await expect(page.getByText('Forgotten. You are still signed in.')).toBeVisible();
+  await expect(asks).toBeFocused();
+  for (const tab of [page, beside]) {
+    await expect(tab.getByRole('group', { name: 'What opens the files of a run' }).getByRole('radio', { name: 'None' })).toBeChecked();
+    await expect(tab.getByRole('radio', { name: 'As the system is' })).toBeChecked();
+    await expect(tab.getByRole('radio', { name: 'As the browser asks' })).toBeChecked();
+    await expect(tab.locator('html')).not.toHaveAttribute('data-rail');
+  }
+  expect(await ground(page)).toBe(light);
+  expect(await page.evaluate(() => [...Object.keys(localStorage), ...Object.keys(sessionStorage)])).toEqual([]);
+  expect(await kept()).toEqual([]);
+
+  await page.goto(`${yw.url}/ui/kanban/items/${queued}`);
+  await expect(field, 'the person is signed in').toHaveValue('');
+});
+
+test('a report of a problem names the releases, and neither the project, the person nor the server', async ({ page, context, yw }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await signIn(page, yw.url, yw.memberToken);
+  await page.goto(`${yw.url}/ui/settings`);
+  await page.getByRole('button', { name: 'Report a problem with Yardwright…' }).press('Enter');
+  const report = page.getByRole('group', { name: 'Report a problem with Yardwright' });
+  await expect(report).toBeFocused();
+  const text = await report.getByLabel('What the report says').innerText();
+  expect(text).toMatch(/Server: yw \d+\.\d+\.\d+/);
+  expect(text).toContain(await page.evaluate(() => navigator.userAgent));
+  const told = `${text} ${await report.getByRole('link', { name: 'Go on to GitHub' }).getAttribute('href')}`;
+  for (const kept of ['widgets', 'bob', new URL(yw.url).host]) {
+    expect(told).not.toContain(kept);
+  }
+  await expect(report.getByRole('link', { name: 'Go on to GitHub' })).toHaveAttribute('rel', /noreferrer/);
+
+  await report.getByRole('button', { name: 'Copy the text' }).press('Enter');
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(text);
+  await report.getByRole('button', { name: 'Close' }).press('Enter');
+  await expect(page.getByRole('button', { name: 'Report a problem with Yardwright…' })).toBeFocused();
 });

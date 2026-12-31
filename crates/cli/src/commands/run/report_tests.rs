@@ -1,7 +1,11 @@
 use std::cell::{Cell, RefCell};
+use std::path::Path;
+
+use yw_run_local::{RunFile, Stage, StageMetric, StageResult};
 
 use super::pictures::tests::{journal_in, showing, taken};
 use super::*;
+use crate::commands::run::journal::record::Policy;
 use crate::commands::run::sample::record;
 
 #[test]
@@ -17,6 +21,43 @@ fn a_run_whose_pictures_the_server_waits_for_is_given_longer_and_is_waited_for_a
     };
     assert_eq!(seconds(&[]), (10, [15, 40]));
     assert_eq!(seconds(&["after"]), (60, [65, 90]));
+}
+
+/// The journal in `dir` of a run whose clean-up came to `result`, by a run file with these `rows`.
+pub(in crate::commands::run) fn at_its_clean_up(
+    dir: &Path,
+    rows: &str,
+    result: StageResult,
+) -> Journal {
+    let checks = "[[run.checks]]\nname = 'tests'\ncommand = 'true'";
+    let file = RunFile::parse(&format!("{checks}\n{rows}")).unwrap();
+    let mut record = record(vec![], true);
+    record.policy = Some(Policy {
+        settings: file.settings,
+        base_chosen: false,
+        implementer: "worker".into(),
+        reviewer: "reviewer".into(),
+        isolations: Default::default(),
+        extensions: Vec::new(),
+    });
+    let mut stage = StageMetric::started(Stage::Cleanup, 0, None);
+    stage.result = result;
+    record.stages.push(stage);
+    let journal = journal_in(dir);
+    journal.write(&record).unwrap();
+    journal
+}
+
+#[test]
+fn a_run_that_cleans_up_is_waited_for_until_its_commands_are_done() {
+    let dir = tempfile::tempdir().unwrap();
+    let waits = |rows: &str, result: StageResult| {
+        stopping(&at_its_clean_up(dir.path(), rows, result)).as_secs()
+    };
+    let rows = "[[run.clean_up]]\nname = 'stack'\ncommand = 'true'";
+    assert_eq!(waits(rows, StageResult::Running), 350);
+    assert_eq!(waits(rows, StageResult::Passed), 40);
+    assert_eq!(waits("", StageResult::Running), 40);
 }
 
 #[test]

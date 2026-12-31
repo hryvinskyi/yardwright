@@ -244,7 +244,7 @@ impl Running {
                 self.signal(Signal::SIGKILL);
                 Told::Killed(now)
             }
-            told => told,
+            told @ (Told::ToEnd(_) | Told::Killed(_)) => told,
         }
     }
 

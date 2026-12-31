@@ -8,9 +8,9 @@ import { standing, stepsOf, text } from './kanban-sample.js';
 const called = (/** @type {string} */ call, over = {}) => (
   { kind: 'called', call, tool: 'Bash', does: 'run', title: `cargo test ${call}`, input: null, ...over }
 );
-const answered = (/** @type {string} */ call, over = {}) => ({ kind: 'answered', call, failed: false, exit: 0, output: text('ok'), ...over });
+const answered = (/** @type {string} */ call, over = {}) => ({ kind: 'answered', call, failed: false, exit: 0, refused: null, output: text('ok'), ...over });
 const started = (/** @type {string} */ helper) => ({ kind: 'helper_started', helper, role: 'Explore', title: 'Find the rounding', task: text('Find it') });
-const said = (/** @type {string} */ words) => ({ kind: 'said', text: text(words) });
+const said = (/** @type {string} */ words) => ({ kind: 'said', text: text(words), review: null });
 const told = { kind: 'told', text: text('Keep the cents') };
 const entered = { kind: 'entered', state: 'implementing', round: 1, program: 'Some Agent' };
 
@@ -19,12 +19,12 @@ const kinds = (entries) => entries.map(({ seq, what }) => `${seq} ${what.kind}`)
 
 test('a call is one entry with its answer and the files it changed, also when others came between', () => {
   const edited = { kind: 'edited', call: 'c-2', path: 'src/round.rs', change: 'changed', diff: text('+a') };
-  const entries = entriesOf(stepsOf(called('c-1'), called('c-2', { does: 'edit' }), edited, said('Both run'), answered('c-1', { failed: true, exit: 101 })), null);
+  const entries = entriesOf(stepsOf(called('c-1'), called('c-2', { does: 'edit' }), edited, said('Both run'), answered('c-1', { failed: true, exit: 101, refused: 'can_allow' })), null);
 
   assert.deepEqual(kinds(entries), ['1 call', '2 call', '4 said']);
   const [first, second] = entries;
   assert.ok(first?.what.kind === 'call' && second?.what.kind === 'call');
-  assert.deepEqual(first.what.answer, { failed: true, exit: 101, output: text('ok') });
+  assert.deepEqual(first.what.answer, { failed: true, exit: 101, refused: 'can_allow', output: text('ok') });
   assert.equal(first.what.ended?.toISOString(), '2026-03-01T10:00:05.000Z');
   assert.deepEqual(second.what.edits.map(({ path }) => path), ['src/round.rs']);
 });
@@ -51,6 +51,17 @@ test('what its person told the agent is a message among the others, also to a se
   const entries = entriesOf(stepsOf(said('I round'), told), null);
   assert.deepEqual(kinds(entries), ['1 said', '2 told']);
   assert.deepEqual(kinds(seenOf(entries, { group: 'messages', find: 'cents' })), ['2 told']);
+});
+
+test('a review is one entry in place of the words that tell it, a message among the others, and found by file, line and finding', () => {
+  const review = { decision: 'revise', findings: [{ path: 'src/round.rs', line: 12, text: text('It rounds twice') }], leftOut: 0, onRequest: null };
+  const entries = entriesOf(stepsOf(said('I round'), { kind: 'said', text: text('All of it in one text'), review }), null);
+
+  assert.deepEqual(entries[1]?.what, { kind: 'review', review, asked: null });
+  assert.deepEqual(kinds(seenOf(entries, { group: 'messages', find: '' })), ['1 said', '2 review']);
+  for (const find of ['round.rs:12', 'rounds TWICE']) {
+    assert.deepEqual(kinds(seenOf(entries, { group: 'all', find })), ['2 review'], find);
+  }
 });
 
 test('a thought its program tells nothing of is no entry', () => {

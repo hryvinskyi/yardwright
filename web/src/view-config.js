@@ -20,15 +20,15 @@ import { ContractError } from './shape.js';
  */
 
 /**
- * `sender` is the handle of the member who started the thread, `''` for a thread yw started;
- * `systemAuthor` is how a message yw wrote names its author.
- * @typedef {StreamConfig & {
+ * `after` is the last event the conversation already shows, 0 for none; `sender` is the handle of the member
+ * who started the thread, `''` for a thread yw started; `systemAuthor` is how a message yw wrote names its
+ * author.
+ * @typedef {{
+ *   after: number,
  *   thread: number,
  *   me: string,
  *   sender: string,
  *   systemAuthor: string,
- *   newMessageLabel: string,
- *   newMessagesLabel: string,
  *   ackAction: string,
  * }} ThreadConfig
  */
@@ -64,18 +64,6 @@ function integer(data, name, min) {
 }
 
 /**
- * @param {DataAttributes} data
- * @returns {StreamConfig}
- */
-function streamConfig(data) {
-  return {
-    streamUrl: required(data, 'streamUrl'),
-    sessionUrl: required(data, 'sessionUrl'),
-    after: integer(data, 'after', 0),
-  };
-}
-
-/**
  * The configuration of a thread page.
  * @param {DataAttributes} data
  * @returns {ThreadConfig}
@@ -83,13 +71,11 @@ function streamConfig(data) {
  */
 export function parseThreadConfig(data) {
   return {
-    ...streamConfig(data),
+    after: integer(data, 'after', 0),
     thread: integer(data, 'threadId', 1),
     me: required(data, 'me'),
     sender: (data.sender ?? '').trim(),
     systemAuthor: required(data, 'systemAuthor'),
-    newMessageLabel: required(data, 'newMessageLabel'),
-    newMessagesLabel: required(data, 'newMessagesLabel'),
     ackAction: placeholder(data, 'ackAction', '{message}'),
   };
 }
@@ -117,16 +103,4 @@ function placeholder(data, name, mark) {
  */
 export function isLocalPath(value) {
   return value.startsWith('/') && !value.startsWith('//') && !value.includes('\\') && /^[\x21-\x7e]+$/.test(value);
-}
-
-/**
- * The label for a number of new messages: `one` for a single one, otherwise `many` with every
- * `{count}` replaced by the number.
- * @param {number} count
- * @param {string} one
- * @param {string} many
- * @returns {string}
- */
-export function countLabel(count, one, many) {
-  return count === 1 ? one : many.replaceAll('{count}', String(count));
 }

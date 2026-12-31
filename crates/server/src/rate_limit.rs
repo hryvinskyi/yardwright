@@ -1,6 +1,6 @@
-//! The limit on failed sign-ins per client address: a token bucket per address, of a fixed capacity
-//! refilled at an even pace. Only failures spend from it; while an address's bucket is empty, every
-//! attempt from it is turned away before its token is looked at, a good one included.
+//! What one client address may do in a while, such as fail to sign in: a token bucket per address, of a
+//! fixed capacity refilled at an even pace. While an address's bucket is empty, every attempt from it is
+//! turned away before anything of it is looked at, a good one included.
 //!
 //! The map of buckets is bounded: at most `max_addresses` entries, the least recently used one
 //! evicted to make room, and every entry idle for `idle_after` dropped. A dropped bucket is a full
@@ -16,7 +16,7 @@ use lru::LruCache;
 /// The limiter's numbers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LimitPolicy {
-    /// Failures an address may have in a row before it is turned away.
+    /// How much an address may spend in a row before it is turned away.
     pub capacity: u32,
     /// The time in which a whole bucket refills.
     pub refill: Duration,
@@ -24,6 +24,18 @@ pub struct LimitPolicy {
     pub max_addresses: usize,
     /// How long an address may go unseen before its bucket is dropped.
     pub idle_after: Duration,
+}
+
+impl LimitPolicy {
+    /// The numbers for links to sign in asked for by mail: five in a row, then one every two minutes.
+    pub fn for_links() -> Self {
+        Self {
+            capacity: 5,
+            refill: Duration::from_secs(600),
+            idle_after: Duration::from_secs(1200),
+            ..Self::default()
+        }
+    }
 }
 
 impl Default for LimitPolicy {
@@ -39,7 +51,7 @@ impl Default for LimitPolicy {
     }
 }
 
-/// One address's bucket, kept as the time it will be full again: each failure pushes that time one
+/// One address's bucket, kept as the time it will be full again: each spending pushes that time one
 /// refill interval further, and the bucket is empty while it lies more than a whole bucket's refill
 /// minus one interval ahead.
 #[derive(Debug, Clone, Copy)]
@@ -48,7 +60,7 @@ struct Bucket {
     seen: Instant,
 }
 
-/// The failed sign-ins of every address.
+/// What every address spent.
 #[derive(Debug)]
 pub struct AuthLimiter {
     policy: LimitPolicy,
@@ -57,7 +69,7 @@ pub struct AuthLimiter {
 }
 
 impl AuthLimiter {
-    /// A limiter with no failures recorded.
+    /// A limiter from which nobody spent yet.
     pub fn new(policy: LimitPolicy) -> Self {
         let interval = policy.refill / policy.capacity.max(1);
         let size = NonZeroUsize::new(policy.max_addresses).unwrap_or(NonZeroUsize::MIN);
@@ -73,8 +85,27 @@ impl AuthLimiter {
     /// # Errors
     /// The time to wait before the next attempt, when the address's bucket is empty.
     pub fn admit(&self, address: IpAddr, now: Instant) -> Result<(), Duration> {
+        self.has_left(&mut self.lock(), address, now)
+    }
+
+    /// Spends one attempt of `address` at `now`, unless its bucket is empty.
+    ///
+    /// # Errors
+    /// As [`Self::admit`].
+    pub fn take(&self, address: IpAddr, now: Instant) -> Result<(), Duration> {
         let mut buckets = self.lock();
-        self.forget_idle(&mut buckets, now);
+        self.has_left(&mut buckets, address, now)?;
+        self.spend_from(&mut buckets, address, now);
+        Ok(())
+    }
+
+    fn has_left(
+        &self,
+        buckets: &mut LruCache<IpAddr, Bucket>,
+        address: IpAddr,
+        now: Instant,
+    ) -> Result<(), Duration> {
+        self.forget_idle(buckets, now);
         let Some(bucket) = buckets.peek(&address) else {
             return Ok(());
         };
@@ -87,10 +118,15 @@ impl AuthLimiter {
         }
     }
 
-    /// Records a failed attempt from `address` at `now`.
-    pub fn record_failure(&self, address: IpAddr, now: Instant) {
+    /// Spends from the bucket of `address` for an attempt that failed at `now`, whether it was admitted or
+    /// not.
+    pub fn spend(&self, address: IpAddr, now: Instant) {
         let mut buckets = self.lock();
         self.forget_idle(&mut buckets, now);
+        self.spend_from(&mut buckets, address, now);
+    }
+
+    fn spend_from(&self, buckets: &mut LruCache<IpAddr, Bucket>, address: IpAddr, now: Instant) {
         let start = buckets
             .peek(&address)
             .map_or(now, |bucket| bucket.full_at.max(now));
@@ -143,7 +179,7 @@ mod tests {
         let a = address(1);
         for _ in 0..10 {
             assert_eq!(limiter.admit(a, t0), Ok(()));
-            limiter.record_failure(a, t0);
+            limiter.spend(a, t0);
         }
         let wait = limiter.admit(a, t0).unwrap_err();
         assert_eq!(wait, Duration::from_secs(6));
@@ -158,12 +194,12 @@ mod tests {
         let t0 = Instant::now();
         let a = address(1);
         for _ in 0..10 {
-            limiter.record_failure(a, t0);
+            limiter.spend(a, t0);
         }
         let later = t0 + Duration::from_secs(30);
         for _ in 0..5 {
             assert_eq!(limiter.admit(a, later), Ok(()));
-            limiter.record_failure(a, later);
+            limiter.spend(a, later);
         }
         assert!(limiter.admit(a, later).is_err());
     }
@@ -177,7 +213,7 @@ mod tests {
         let limiter = AuthLimiter::new(policy);
         let t0 = Instant::now();
         for n in 0..5_000 {
-            limiter.record_failure(address(n), t0);
+            limiter.spend(address(n), t0);
             assert!(limiter.len() <= 100);
         }
         assert_eq!(limiter.len(), 100);
@@ -188,9 +224,9 @@ mod tests {
         let limiter = AuthLimiter::new(LimitPolicy::default());
         let t0 = Instant::now();
         for n in 0..50 {
-            limiter.record_failure(address(n), t0);
+            limiter.spend(address(n), t0);
         }
-        limiter.record_failure(address(999), t0 + Duration::from_secs(300));
+        limiter.spend(address(999), t0 + Duration::from_secs(300));
         assert_eq!(limiter.len(), 51);
         assert_eq!(
             limiter.admit(address(1), t0 + Duration::from_secs(600)),

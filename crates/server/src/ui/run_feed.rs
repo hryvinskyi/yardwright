@@ -10,8 +10,10 @@ use time::OffsetDateTime;
 
 use yw_app::ports::{StepPage, StepsOf};
 use yw_domain::item::SendingKey;
+use yw_domain::run::sessions::{RunSessions, SessionNumber};
 use yw_domain::run::step::{HelperEnd, RunStep, StepId, StepLine};
-use yw_domain::run::words::{KeptWords, RunWords};
+use yw_domain::run::wishes::WordsWish;
+use yw_domain::run::words::{KeptWords, RunWords, WordPictures};
 use yw_domain::run::{RunHelper, RunState};
 
 use crate::auth::Authed;
@@ -29,6 +31,8 @@ pub struct FeedQuery {
     before: Option<u64>,
     /// Those of a helper in place of the run's own agent.
     agent: Option<String>,
+    /// Those of the session of this number in place of every session.
+    session: Option<u32>,
 }
 
 /// The number of a step that `field` names.
@@ -61,6 +65,11 @@ impl FeedQuery {
             Some(text) => StepsOf::Helper(parse("agent", text, StepId::parse)?),
         })
     }
+
+    fn session(&self) -> Result<Option<SessionNumber>, ApiError> {
+        let asked = self.session.map(SessionNumber::new).transpose();
+        asked.map_err(|rule| ApiError::invalid_field("session", &rule))
+    }
 }
 
 #[derive(Serialize)]
@@ -69,7 +78,7 @@ struct FeedAnswer {
     steps: Vec<RunStep>,
     /// Whether there are others past them, on the side that was asked for.
     more: bool,
-    /// Every helper of the run, the one started first first.
+    /// Every helper of the run, or of the session that was asked for, the one started first first.
     helpers: Vec<HelperView>,
     /// Whether the run is over. The last of its steps may come after its end.
     ended: bool,
@@ -95,6 +104,16 @@ struct WordsView {
     said_at: OffsetDateTime,
     /// Whether the run is writing it down now, when it can no longer be changed.
     taken: bool,
+    /// The pictures that go with it; absent when there are none.
+    #[serde(skip_serializing_if = "WordPictures::is_empty")]
+    pictures: WordPictures,
+    /// What the viewer asked for together with it; absent when nothing.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    wish: Option<WordsWish>,
+    /// Whether it waits because the `yw` that came for it does not take all that goes with it, its
+    /// pictures or its wish; absent when it does not.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pictures_not_taken: bool,
 }
 
 impl WordsView {
@@ -102,6 +121,9 @@ impl WordsView {
     fn of(words: KeptWords, state: RunState, now: OffsetDateTime) -> Self {
         Self {
             taken: !words.are_free(state, now),
+            pictures: words.said.pictures,
+            wish: words.said.wish,
+            pictures_not_taken: words.too_old_came_at.is_some(),
             key: words.said.key,
             text: words.said.text,
             said_at: words.said_at,
@@ -119,21 +141,20 @@ struct HelperView {
     title: StepLine,
     /// How it ended; `None` while nothing said so.
     end: Option<HelperEnd>,
+    /// Whether its agent went on in another session before that was told; absent when it did not.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    left: bool,
 }
 
-impl From<RunHelper> for HelperView {
-    fn from(told: RunHelper) -> Self {
-        let RunHelper {
-            helper,
-            role,
-            title,
-            end,
-        } = told;
+impl HelperView {
+    /// What is told of a helper of a run with these sessions.
+    fn of(told: RunHelper, sessions: Option<&RunSessions>) -> Self {
         Self {
-            helper,
-            role,
-            title,
-            end,
+            left: told.is_left(sessions),
+            helper: told.helper,
+            role: told.role,
+            title: told.title,
+            end: told.end,
         }
     }
 }
@@ -141,7 +162,7 @@ impl From<RunHelper> for HelperView {
 /// A page of the steps of the viewer's run.
 ///
 /// # Errors
-/// `invalid_request` for a key yw does not make and for a page or a helper nobody can name;
+/// `invalid_request` for a key yw does not make and for a page, a helper or a session nobody can name;
 /// `not_found` for a run nobody reported and for another member's.
 pub async fn steps(
     State(state): State<AppState>,
@@ -155,16 +176,24 @@ pub async fn steps(
     let feed = state
         .app
         .run_steps
-        .read(&actor, run, &query.whose()?, query.page()?)
+        .read(
+            &actor,
+            run,
+            &query.whose()?,
+            query.session()?,
+            query.page()?,
+        )
         .await?;
     let stands = feed.run.report.standing.state;
+    let sessions = feed.run.report.sessions.as_ref();
+    let helpers = feed.helpers.into_iter();
     let now = state.clock.now();
     Ok(reply(
         StatusCode::OK,
         &FeedAnswer {
             steps: feed.steps,
             more: feed.more,
-            helpers: feed.helpers.into_iter().map(HelperView::from).collect(),
+            helpers: helpers.map(|one| HelperView::of(one, sessions)).collect(),
             ended: feed.run.ended_at.is_some(),
             full: feed.run.steps.full,
             removed: feed.run.steps.removed,

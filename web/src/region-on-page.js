@@ -1,11 +1,13 @@
 // @ts-check
 /**
  * The named regions (`[data-region]`) of the page shown: finding one, and putting the one of the same
- * name from an answer in its place.
+ * name from an answer in its place, with its texts formatted.
  *
  * What the scripts set on rendered markup that the server does not render survives a swap: the
  * rail's collapsed state and the open `<details>` the old region and the new one share by `id`.
  */
+
+import { formatInPlace } from './formatted-in-place.js';
 
 /** The attributes a script sets on a region element, carried from the old region to the new one. */
 const CARRIED_ATTRIBUTES = Object.freeze(['data-collapsible', 'data-open']);
@@ -85,7 +87,8 @@ function applyState(region, state) {
 
 /**
  * Replaces `current` with a copy of `incoming` adopted into `current`'s document, carrying over
- * what the scripts set on the rendered markup; returns the new element.
+ * what the scripts set on the rendered markup; returns the new element. Its texts are formatted before it
+ * is in the page: whoever keeps the person's place measures and focuses what they will see.
  * @param {Element} current
  * @param {Element} incoming
  * @returns {Element}
@@ -93,6 +96,7 @@ function applyState(region, state) {
 export function swapRegion(current, incoming) {
   const next = current.ownerDocument.importNode(incoming, true);
   applyState(next, carriedState(readState(current)));
+  formatInPlace(next);
   current.replaceWith(next);
   return next;
 }

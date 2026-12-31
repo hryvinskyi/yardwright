@@ -8,6 +8,7 @@ import { COLUMNS } from './kanban-columns.js';
 import { PARTS } from './kanban-hidden-parts.js';
 import { TickList } from './kanban-tick-list.js';
 import { h } from './preact.js';
+import { tr } from './translate.js';
 
 /** @typedef {import('./kanban-hidden-columns.js').Hidden} HiddenColumns */
 /** @typedef {import('./kanban-hidden-parts.js').Hidden} HiddenParts */
@@ -33,12 +34,12 @@ const turned = (all, one) => (all.has(one) ? new Set([...all].filter((other) => 
 export function ShowChoice({ asList, columns, parts, page, say }) {
   const told = (/** @type {boolean} */ isKept) => {
     if (!isKept) {
-      say('This browser keeps nothing for this page, so all stays as it is.');
+      say(tr('This browser keeps nothing for this page, so all stays as it is.'));
     }
   };
   const isLast = columns.size === COLUMNS.length - 1;
   const ofColumns = {
-    name: 'Columns on the board',
+    name: tr('Columns on the board'),
     ticks: COLUMNS.map(({ id, name }) => ({
       id,
       name,
@@ -48,18 +49,18 @@ export function ShowChoice({ asList, columns, parts, page, say }) {
     })),
   };
   const ofCards = {
-    name: 'On the cards',
+    name: tr('On the cards'),
     ticks: PARTS.map(({ id, name }) => ({ id, name, on: !parts.has(id), turn: () => told(page.hideParts(turned(parts, id))) })),
   };
   const hidden = parts.size + (asList ? 0 : columns.size);
   return h(TickList, {
-    words: hidden === 0 ? 'Show' : `Show · ${hidden} hidden`,
+    words: hidden === 0 ? tr('Show') : tr('Show · {hidden} hidden', { hidden }),
     on: hidden > 0,
     groups: asList ? [ofCards] : [ofColumns, ofCards],
     reset: hidden === 0
       ? null
       : {
-        words: 'Show all',
+        words: tr('Show all'),
         pick: () => told(page.hideParts(new Set()) && (asList || page.hideColumns(new Set()))),
       },
   });

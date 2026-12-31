@@ -3,6 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io;
+use std::path::Path;
 use std::process::Child;
 use std::time::{Duration, SystemTime};
 
@@ -44,6 +45,11 @@ impl Orders {
     /// How the server names the checkout.
     pub fn token(&self) -> &CheckoutToken {
         &self.place.token
+    }
+
+    /// The checkout.
+    pub fn checkout(&self) -> &Path {
+        &self.place.checkout
     }
 
     /// The orders of this checkout as they are now, and the runs that other listeners of the project
@@ -152,7 +158,12 @@ impl Orders {
                 self.place.checkout.clone(),
                 "The checkout that machine listens in is not there any more.".to_owned(),
             ),
-            Wanted::Stop { run } | Wanted::Resume { run } | Wanted::BringInBase { run } => {
+            Wanted::Stop { run }
+            | Wanted::Resume { run }
+            | Wanted::BringInBase { run }
+            | Wanted::Publish { run }
+            | Wanted::Retarget { run, .. }
+            | Wanted::GoOnFrom { run, .. } => {
                 let record = runs.journal(run).read().map_err(|unread| match unread {
                     Unread::Newer(newer) => newer.refusal().message,
                     Unread::Broken(error) => {

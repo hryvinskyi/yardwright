@@ -9,6 +9,11 @@
 /** @typedef {import('./kanban-entries.js').What} What */
 /** @typedef {import('./kanban-steps.js').StepText} StepText */
 
+/**
+ * @template {What['kind']} K
+ * @typedef {import('./kanban-entries.js').WhatOf<K>} WhatOf
+ */
+
 /** What a person can ask to see of a run. @typedef {'all' | 'messages' | 'commands' | 'files' | 'helpers'} Group */
 
 /** @type {Readonly<Record<import('./kanban-steps.js').ToolKind, Group | null>>} */
@@ -22,6 +27,8 @@ const GROUP_OF_TOOL = Object.freeze({ read: 'files', search: 'files', edit: 'fil
 const GROUP_OF = Object.freeze({
   state: null,
   said: 'messages',
+  review: 'messages',
+  not_reviewed: 'messages',
   thought: 'messages',
   plan: 'messages',
   edit: 'files',
@@ -31,12 +38,13 @@ const GROUP_OF = Object.freeze({
   check: 'commands',
   asked: 'messages',
   told: 'messages',
+  went_back: null,
   cut: null,
   lost: null,
 });
 
 /** The kinds that divide the others, so they stay in sight whatever group is asked for. @type {ReadonlySet<What['kind']>} */
-const DIVIDERS = new Set(/** @type {const} */ (['state', 'cut', 'lost']));
+const DIVIDERS = new Set(/** @type {const} */ (['state', 'went_back', 'cut', 'lost']));
 
 /** @param {What} what @returns {Group | null} */
 const groupOf = (what) => (what.kind === 'call' ? GROUP_OF_TOOL[what.does] : GROUP_OF[what.kind]);
@@ -49,11 +57,13 @@ const wordsOfEdit = ({ path, diff }) => [path, ...wordsOf(diff)];
 
 /**
  * The words each kind of entry is found by.
- * @type {{ [K in What['kind']]: (what: Extract<What, { kind: K }>) => string[] }}
+ * @type {{ [K in What['kind']]: (what: WhatOf<K>) => string[] }}
  */
 const WORDS = {
   state: () => [],
   said: ({ text }) => wordsOf(text),
+  review: ({ review }) => review.findings.flatMap(({ path, line, text }) => [`${path}:${line}`, ...wordsOf(text)]),
+  not_reviewed: () => [],
   thought: ({ text }) => wordsOf(text),
   plan: ({ entries }) => entries.map(({ text }) => text),
   call: ({ tool, title, input, answer, edits }) => [tool, title, ...wordsOf(input), ...wordsOf(answer?.output), ...edits.flatMap(wordsOfEdit)],
@@ -64,20 +74,19 @@ const WORDS = {
   check: ({ name, output }) => [name, ...wordsOf(output)],
   asked: ({ text }) => wordsOf(text),
   told: ({ text }) => wordsOf(text),
+  went_back: ({ reply }) => wordsOf(reply),
   cut: () => [],
   lost: () => [],
 };
 
 /**
  * @template {What['kind']} K
- * @param {Extract<What, { kind: K }>} what
+ * @param {WhatOf<K>} what
  * @param {string} words in lower case
  * @returns {boolean}
  */
 function holds(what, words) {
-  /** @type {(what: Extract<What, { kind: K }>) => string[]} */
-  const said = WORDS[/** @type {K} */ (what.kind)];
-  return said(what).some((text) => text.toLowerCase().includes(words));
+  return WORDS[what.kind](what).some((text) => text.toLowerCase().includes(words));
 }
 
 /**

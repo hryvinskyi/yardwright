@@ -5,14 +5,18 @@
  * and the words for that. Pure.
  */
 
+import { pullNamed } from './kanban-pull-names.js';
+import { isMeant } from './kanban-pulls.js';
 import { qaHold } from './kanban-qa.js';
 import { plain } from './kanban-references.js';
 import {
   IN_QA, SILENT, UNDECIDED, UNTOLD, canGoOn, canStop, isAtWork, isWithPeople, runLabel, stateLabel, waitsForPerson,
 } from './kanban-runs.js';
 import { ownRun } from './kanban-whose.js';
+import { tr } from './translate.js';
 
 /** @typedef {import('./kanban-cards.js').Card} Card */
+/** @typedef {import('./kanban-cards.js').Reason} Reason */
 
 /**
  * The holds of a card a person may lift: all but the question of a run at work on it.
@@ -68,6 +72,31 @@ export function underRun(card) {
   return run === null
     ? claim?.byRun === true || underQuestion(card)
     : isAtWork(run.standing) && (claim?.silent !== true || waitsForPerson(run.standing));
+}
+
+/** Whether the viewer claimed the item of a card by hand. @param {Pick<Card, 'claim'>} card */
+const isHeldByHand = ({ claim }) => claim?.mine === true && !claim.byRun;
+
+/**
+ * Whether the viewer has a pull request in review under a claim that they made themselves.
+ * @param {Card} card
+ * @param {import('./kanban-pull-names.js').PullName} meant
+ * @returns {boolean}
+ */
+export const hasInReview = (card, meant) => isHeldByHand(card) && card.column === 'review'
+  && card.pulls.some((pull) => pull.state === 'open' && isMeant(pull, meant));
+
+/**
+ * Whether a start was to go on in the pull request that the viewer has in review, with no run at work on it: that
+ * is the one start which a claim made by hand leaves possible.
+ * @param {Card} card
+ * @param {import('./kanban-control.js').Order} order
+ * @returns {boolean}
+ */
+export function wasForReview(card, { asked }) {
+  const from = asked?.from ?? null;
+  const named = from?.kind === 'pull' && from.way === 'go_on' ? pullNamed(from.pr) : null;
+  return named !== null && hasInReview(card, named) && !underRun(card);
 }
 
 /** Whether a card has a run, at work or over. @param {Card} card */
@@ -199,36 +228,37 @@ export const OVER = { state: 'stopped', heldUp: false, round: 1, checks: null, p
 export const claimPage = (card) => ({ href: `/ui/claims/${card.id}`, outside: false });
 
 /**
+ * @template {Reason['kind']} K
+ * @typedef {{ [P in K]: { kind: P } & Extract<Reason, { kind: P }> }[K]} ReasonOf
+ */
+
+/**
  * What each kind of reason says, after the words "It".
- * @type {{ [K in import('./kanban-cards.js').Reason['kind']]:
- *   (reason: Extract<import('./kanban-cards.js').Reason, { kind: K }>) => string }}
+ * @type {{ [K in Reason['kind']]: (reason: ReasonOf<K>) => string }}
  */
 const SAYS = {
   hold: ({ hold, question }) => {
     if (question) {
-      return 'waits until its run has the answer to a question';
+      return tr('waits until its run has the answer to a question');
     }
     const { label, item, needsPerson } = hold;
-    const wait = needsPerson
-      ? 'for a decision'
-      : `${label.charAt(0).toLowerCase()}${label.slice(1)}${item === null ? '' : ` (${item.label})`}`;
-    return `waits ${wait}: ${plain(hold.text)}`;
+    const words = plain(hold.text);
+    const until = `${label.charAt(0).toLowerCase()}${label.slice(1)}${item === null ? '' : ` (${item.label})`}`;
+    return needsPerson ? tr('waits for a decision: {words}', { words }) : tr('waits {until}: {words}', { until, words });
   },
-  item: ({ ticket }) => `waits for ${ticket.label}`,
-  area: ({ area, holder, handsOver }) => `needs ${area.label}, which ${holder.handle} holds${handsOver ? ' for clean-up' : ''}`,
+  item: ({ ticket }) => tr('waits for {label}', { label: ticket.label }),
+  area: ({ area, holder, handsOver }) => (handsOver
+    ? tr('needs {area}, which {handle} holds for clean-up', { area: area.label, handle: holder.handle })
+    : tr('needs {area}, which {handle} holds', { area: area.label, handle: holder.handle })),
 };
 
 /**
  * What a reason says, after the word "It".
- * @template {import('./kanban-cards.js').Reason['kind']} K
- * @param {Extract<import('./kanban-cards.js').Reason, { kind: K }>} reason
+ * @template {Reason['kind']} K
+ * @param {ReasonOf<K>} reason
  * @returns {string}
  */
-export const reasonText = (reason) => {
-  /** @type {(reason: Extract<import('./kanban-cards.js').Reason, { kind: K }>) => string} */
-  const says = SAYS[/** @type {K} */ (reason.kind)];
-  return says(reason);
-};
+export const reasonText = (reason) => SAYS[reason.kind](reason);
 
 /**
  * Whether an item nobody holds can be claimed: it is ready, or it only waits for areas that a claim

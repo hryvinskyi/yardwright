@@ -24,7 +24,8 @@ pub const API_REMOTE: &str = "https://github.com/acme/api.git";
 /// word in the file `ci-wants`, and with a file `ci-flaky` the first run of it fails whatever the
 /// commit holds. While a file `ci-slow` is there, the check still runs; when it says `merge`, only
 /// on a merge. `comments` keeps what was said on the pull request, `title` and `body` its text. A
-/// file `stop-in-log` has the run's process asked to stop while it reads a job's log, once. With a file `refuse-text` it changes no text;
+/// file `stop-in-log` has the run's process asked to stop while it reads a job's log, once. With a file `refuse-text` it changes no text,
+/// and with `refuse-retarget` no base;
 /// with `lose-text` it changes it and fails, as a connection lost before the answer came would. A
 /// file `ci-advisories` adds a check `advisories` that refuses every commit but one that holds the
 /// file it names, and `retargeted` holds another base the pull request was given. With a file
@@ -35,13 +36,19 @@ pub const API_REMOTE: &str = "https://github.com/acme/api.git";
 /// its own. With a file `base-moves` the base gets one more commit once its merge is made, and
 /// `advisories` refuses every commit that is not of the base while `ci-advisories-of-work` is there.
 /// What a pull request was opened against, and whether as a draft, is left in `opened`. `gh` is not
-/// signed in while a file `signed-out` is there.
+/// signed in while a file `signed-out` is there, and asks GitHub for nothing then. While a file
+/// `pause-pr-read` is there, nobody is told of one pull request; `reading-pr` says that somebody asked.
+/// Alice opened every pull request, or whoever the file `author-<number>` names. The branch of one is in the
+/// repository that a file `fork-<number>` names, where there is one.
 /// A file `crash-base` ends the run's process once the forge has taken its request, once. The merge
-/// does not land while a file `base-waits` is there. An issue has the labels in the file
+/// does not land while a file `base-waits` is there. No answer comes to the request to run a refused job again
+/// with a file `rerun-unanswered`, and with `rerun-lost` the forge never got it either; `crash-rerun` ends the
+/// run's process once it is sent, once. An issue has the labels in the file
 /// `labels-<number>`, a line each, whatever repository it is of; GitHub knows none without that file.
 const GH: &str = r#"#!/bin/sh
 here=$(cd "$(dirname "$0")" && pwd)
 if [ "$1 $2" = 'auth token' ]; then [ ! -f "$here/signed-out" ]; exit; fi
+if [ -f "$here/signed-out" ]; then echo 'To get started with GitHub CLI, please run:  gh auth login' >&2; exit 4; fi
 [ "$1 $2" = 'api --method' ] || exit 2
 method=$3
 shift 3
@@ -67,7 +74,7 @@ echo "$method $endpoint" >> "$here/forge-calls"
 answer() { printf 'HTTP/2 %s\r\n\r\n%s' "$1" "$2"; }
 at_remote() { /usr/bin/git --git-dir="$(dirname "$here")/remote.git" "$@"; }
 reply() {
-  printf '{"number":%s,"state":"%s","merged_at":%s,"base":{"ref":"%s","repo":{"full_name":"acme/api"}},"head":{"ref":"%s","sha":"%s","repo":{"full_name":"acme/api"}},"title":"%s","body":"%s"}' "$n" "${state:-open}" "${merged:-null}" "${base:-main}" "${head:-work}" "${sha:-}" "$(cat "$here/title" 2>/dev/null)" "$(sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' "$here/body" 2>/dev/null | awk '{printf "%s\\n", $0}')"
+  printf '{"number":%s,"state":"%s","merged_at":%s,"user":{"login":"%s"},"base":{"ref":"%s","repo":{"full_name":"acme/api","default_branch":"main"}},"head":{"ref":"%s","sha":"%s","repo":{"full_name":"%s"}},"title":"%s","body":"%s"}' "$n" "${state:-open}" "${merged:-null}" "$(cat "$here/author-$n" 2>/dev/null || echo alice)" "${base:-main}" "${head:-work}" "${sha:-}" "$(cat "$here/fork-$n" 2>/dev/null || echo acme/api)" "$(cat "$here/title" 2>/dev/null)" "$(sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' "$here/body" 2>/dev/null | awk '{printf "%s\\n", $0}')"
 }
 load_state() {
   case "$(cat "$here/state" 2>/dev/null)" in
@@ -77,6 +84,21 @@ load_state() {
 }
 mkdir -p "$here/prs"
 case "$method $endpoint" in
+"GET repos/acme/api/pulls?state=open&sort=updated&"*)
+  load_state
+  base=$(cat "$here/retargeted" 2>/dev/null || cut -d' ' -f1 "$here/opened" 2>/dev/null)
+  printf 'HTTP/2 200 OK\r\n\r\n['
+  before=
+  for file in "$here"/prs/*; do
+    [ -f "$file" ] && [ -z "$state" ] || continue
+    n=$(cut -d' ' -f1 "$file")
+    head=$(basename "$file" | sed 's|_|/|g')
+    sha=$(at_remote rev-parse --verify --quiet "refs/heads/$head" || cut -d' ' -f2 "$file")
+    printf '%s' "$before"
+    reply
+    before=,
+  done
+  printf ']' ;;
 "GET repos/acme/api/pulls?"*)
   if [ -f "$here/crash-before-push" ]; then
     rm "$here/crash-before-push"; kill -9 $PPID; exit 1
@@ -86,9 +108,11 @@ case "$method $endpoint" in
   base=${endpoint#*base=}
   base=$(printf '%s' "${base%%&*}" | sed 's/%2F/\//g')
   file="$here/prs/$(printf '%s' "$head" | tr / _)"
+  goes_into=$(cat "$here/retargeted" 2>/dev/null || cut -d' ' -f1 "$here/opened" 2>/dev/null)
   printf 'HTTP/2 200 OK\r\n\r\n'
-  if [ -f "$file" ]; then
-    n=$(cut -d' ' -f1 "$file"); sha=$(cut -d' ' -f2 "$file")
+  if [ -f "$file" ] && [ "${goes_into:-$base}" = "$base" ]; then
+    n=$(cut -d' ' -f1 "$file")
+    sha=$(at_remote rev-parse --verify --quiet "refs/heads/$head" || cut -d' ' -f2 "$file")
     case "$endpoint" in *state=all*) load_state ;; esac
     printf '['; reply; printf ']'
   else echo '[]'; fi ;;
@@ -155,18 +179,25 @@ case "$method $endpoint" in
   if [ -f "$here/stop-in-log" ]; then rm "$here/stop-in-log"; kill -TERM $PPID; fi
   answer '200 OK' "2026-01-02T03:04:05.1234567Z the refund leaves no $(cat "$here/ci-wants" 2>/dev/null)
 2026-01-02T03:04:06.1234567Z ##[error]Process completed with exit code 1." ;;
-"POST repos/acme/api/actions/runs/31/rerun-failed-jobs") echo again >> "$here/reruns"; answer '201 Created' '{}' ;;
+"POST repos/acme/api/actions/runs/31/rerun-failed-jobs")
+  [ -f "$here/rerun-lost" ] || echo again >> "$here/reruns"
+  if [ -f "$here/crash-rerun" ]; then rm "$here/crash-rerun"; kill -9 $PPID; exit 1; fi
+  if [ -f "$here/rerun-lost" ] || [ -f "$here/rerun-unanswered" ]; then exit 1; fi
+  answer '201 Created' '{}' ;;
+"GET repos/acme/api/actions/runs/31") answer '200 OK' '{"status":"completed"}' ;;
 "GET repos/acme/api/compare/"*)
   range=${endpoint#*/compare/}; range=${range%%\?*}
   if at_remote merge-base --is-ancestor "${range%%...*}" "${range##*...}"; then answer '200 OK' '{"status":"ahead"}'
   else answer '200 OK' '{"status":"diverged"}'; fi ;;
-"GET repos/acme/api/git/ref/heads/main") answer '200 OK' "{\"object\":{\"sha\":\"$(at_remote rev-parse refs/heads/main)\"}}" ;;
+"GET repos/acme/api/git/ref/heads/"*)
+  sha=$(at_remote rev-parse --verify --quiet "refs/heads/${endpoint#*/heads/}") || { answer '404 Not Found' '{}'; exit 1; }
+  answer '200 OK' "{\"object\":{\"sha\":\"$sha\"}}" ;;
 "GET repos/acme/api/git/commits/"*)
   parents=$(at_remote log -1 --format=%P "${endpoint##*/}" | tr ' ' '\n' | sed 's/.*/{"sha":"&"}/' | paste -sd, -)
   committer=$(at_remote log -1 --format=%ce "${endpoint##*/}")
   verified=false; [ "$committer" != noreply@github.com ] || verified=true
   answer '200 OK' "{\"parents\":[$parents],\"committer\":{\"email\":\"$committer\"},\"verification\":{\"verified\":$verified}}" ;;
-"PUT repos/acme/api/pulls/7/update-branch")
+"PUT repos/acme/api/pulls/"*"/update-branch")
   head=$(basename "$(ls "$here"/prs/*)" | sed 's|_|/|g')
   old=$(at_remote rev-parse "refs/heads/$head")
   if [ -f "$here/refuse-base" ] || [ "$(cat)" != "{\"expected_head_sha\":\"$old\"}" ]; then answer '422 Unprocessable' '{}'; exit 1; fi
@@ -186,7 +217,16 @@ case "$method $endpoint" in
   echo "$new" > "$here/base-comes"
   if [ -f "$here/crash-base" ]; then rm "$here/crash-base"; kill -9 $PPID; exit 1; fi
   answer '202 Accepted' '{}' ;;
-"PATCH repos/acme/api/pulls/7")
+"PATCH repos/acme/api/pulls/"*)
+  if [ -n "$base" ]; then
+    if [ -f "$here/refuse-retarget" ]; then answer '422 Unprocessable' '{}'; exit 1; fi
+    if [ -f "$here/crash-before-retarget" ]; then rm "$here/crash-before-retarget"; kill -9 $PPID; exit 1; fi
+    printf '%s' "$base" > "$here/retargeted"
+    n=${endpoint##*/}; head=$(basename "$(grep -l "^$n " "$here"/prs/*)" | sed 's|_|/|g'); sha=$(at_remote rev-parse "refs/heads/$head")
+    printf 'HTTP/2 200 OK\r\n\r\n'
+    reply
+    exit 0
+  fi
   if [ -f "$here/refuse-text" ]; then answer '502 Bad Gateway' '{}'; exit 1; fi
   printf '%s' "$title" > "$here/title"
   if [ -f "$here/lose-text" ]; then exit 1; fi
@@ -240,6 +280,9 @@ if [ "$1" = -C ] && [ "$3 $4 $5 $6" = 'remote get-url --push --all' ]; then
   else
     printf '%s\n' "$target"
   fi
+elif [ "$1" = -C ] && [ "$3 $4" = 'ls-remote --heads' ]; then
+  here=$(cd "$(dirname "$0")" && pwd)
+  exec /usr/bin/git -C "$2" ls-remote --heads --refs "$(dirname "$here")/remote.git"
 elif [ "$1" = -C ] && [ "$3" = ls-remote ] && [ "$4" != --get-url ]; then
   here=$(cd "$(dirname "$0")" && pwd)
   if [ -f "$here/pause-remote-git" ]; then
@@ -301,9 +344,13 @@ impl Lab {
 
     /// The lab with the named server fixture.
     pub fn on(server: TestServer, programs: &[Program<'_>], checked: bool) -> Self {
+        Self::at(tempfile::tempdir().unwrap(), server, programs, checked)
+    }
+
+    /// The same, in the folder `root`.
+    pub fn at(root: TempDir, server: TestServer, programs: &[Program<'_>], checked: bool) -> Self {
         let alice = server.project("acme", "alice").unwrap();
         server.settings(&alice, two_repositories()).unwrap();
-        let root = tempfile::tempdir().unwrap();
         let api = root.path().join("api");
         let bin = root.path().join("bin");
         fs::create_dir_all(&bin).unwrap();

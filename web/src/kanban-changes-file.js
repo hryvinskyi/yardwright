@@ -6,29 +6,34 @@
  */
 
 import { besidesSpaces, firstChanged, hunksOf, pairsOf } from './kanban-diff.js';
+import { placed, sideOf } from './kanban-line-places.js';
 import { Amount, Hidden, Icon } from './kanban-parts.js';
 import { RemarkView, shownOf } from './kanban-remark-view.js';
-import { isSameLine, lineKey, placed, sideOf } from './kanban-remarks.js';
+import { isOnLine, isSamePlace, placeKey } from './kanban-remarks.js';
 import { toldOf } from './kanban-reviewers.js';
 import { TalkView, talkKey } from './kanban-reviewers-view.js';
 import { h, useLayoutEffect, useMemo, useRef } from './preact.js';
+import { tr, trWith } from './translate.js';
 
 /** @typedef {import('./kanban-changes.js').ChangedFile} ChangedFile */
 /** @typedef {import('./kanban-diff.js').Line} Line */
-/** @typedef {import('./kanban-remarks.js').Remark} Remark */
 /** @typedef {import('./kanban-reviewers.js').Talk} Talk */
 
 /** How the lines are laid out. @typedef {{ split: boolean, wrap: boolean, spaces: boolean }} Reading */
 
-/** @typedef {import('./kanban-remark-view.js').Writing} Writing */
+/** What is remarked on the lines, with the commit they are of. @typedef {import('./kanban-remark-view.js').Writing & { commit: string }} LineWriting */
 
 const MARKS = Object.freeze({ added: '+', removed: '−', kept: ' ' });
-const SAID = Object.freeze({ added: 'added ', removed: 'removed ', kept: '' });
+const CALLED = Object.freeze({
+  added: (/** @type {number | null} */ line) => tr('added line {line}', { line: line ?? '' }),
+  removed: (/** @type {number | null} */ line) => tr('removed line {line}', { line: line ?? '' }),
+  kept: (/** @type {number | null} */ line) => tr('line {line}', { line: line ?? '' }),
+});
 
 /** Why a file has no lines to show. */
 const NO_LINES = Object.freeze({
-  binary: 'Git shows no lines of this file: it holds no text, or the repository says not to show them.',
-  left_out: 'Its lines are not here: they are too many, or the connection of the run’s machine was too slow for them. Read them in the repository.',
+  binary: tr('Git shows no lines of this file: it holds no text, or the repository says not to show them.'),
+  left_out: tr('Its lines are not here: they are too many, or the connection of the run’s machine was too slow for them. Read them in the repository.'),
 });
 
 /** The number of a line on the side it is remarked on. @param {Line} line */
@@ -39,17 +44,17 @@ const placeOf = (line) => `${sideOf(line)} ${numberOf(line)}`;
 
 /**
  * A conversation whose line is not in sight.
- * @param {{ talk: Talk, writing: Writing, now: Date, inFile?: boolean }} props `inFile` when its file is
+ * @param {{ talk: Talk, writing: LineWriting, now: Date, inFile?: boolean }} props `inFile` when its file is
  */
 export function TalkApart({ talk, writing, now, inFile = false }) {
   const { path, side, line, quote } = talk;
-  const place = line === null ? 'the whole file' : `line ${line}`;
+  const place = line === null ? tr('the whole file') : tr('line {line}', { line });
   return h(TalkView, {
     talk,
     now,
     where: inFile ? place : `${path}, ${place}`,
     add: writing.may && line !== null
-      ? () => writing.box.add(writing.run, { path, side, line, quote, commit: writing.commit, asReviewed: true }, toldOf(talk))
+      ? () => writing.box.add(writing.run, { kind: 'line', path, side, line, quote, commit: writing.commit, asReviewed: true }, toldOf(talk))
       : null,
   });
 }
@@ -71,7 +76,7 @@ function byArrows(event) {
 
 /**
  * The lines of a file, each with what reviewers said on it and the remarks.
- * @param {{ file: ChangedFile, reading: Reading, writing: Writing, talks: readonly Talk[], now: Date }} props
+ * @param {{ file: ChangedFile, reading: Reading, writing: LineWriting, talks: readonly Talk[], now: Date }} props
  */
 function Lines({ file: { path, patch }, reading: { split, wrap, spaces }, writing, talks, now }) {
   const box = useRef(/** @type {HTMLDivElement | null} */ (null));
@@ -81,7 +86,7 @@ function Lines({ file: { path, patch }, reading: { split, wrap, spaces }, writin
   );
   const all = hunks.flatMap(({ lines }) => lines);
   const first = all[0];
-  const { on, apart } = placed(shownOf(writing, (remark) => remark.path === path), all);
+  const { on, apart } = placed(shownOf(writing).filter(isOnLine).filter((remark) => remark.path === path), all);
   const said = placed(talks, all);
 
   /** @param {Line} line */
@@ -91,8 +96,8 @@ function Lines({ file: { path, patch }, reading: { split, wrap, spaces }, writin
       button.focus();
     }
   };
-  /** @param {Line} line */
-  const at = (line) => ({ path, side: sideOf(line), line: numberOf(line), quote: line.text, commit: writing.commit });
+  /** @param {Line} line @returns {import('./kanban-remarks.js').OnLine} */
+  const at = (line) => ({ kind: 'line', path, side: sideOf(line), line: numberOf(line), quote: line.text, commit: writing.commit });
   /** Adds a conversation to the remark on its line. @param {Line} line @param {Talk} talk */
   const addTo = (line, talk) => {
     const { text, ...place } = on.get(line)?.[0] ?? { ...at(line), text: '' };
@@ -101,12 +106,12 @@ function Lines({ file: { path, patch }, reading: { split, wrap, spaces }, writin
   /** @param {Line} line */
   const under = (line) => [
     ...(said.on.get(line) ?? []).map((talk) => h(TalkView, { key: talkKey(talk), talk, now, add: writing.may ? () => addTo(line, talk) : null })),
-    ...(on.get(line) ?? []).map((remark) => h(RemarkView, { key: lineKey(remark), remark, writing, back: back(line) })),
+    ...(on.get(line) ?? []).map((remark) => h(RemarkView, { key: placeKey(remark), remark, writing, back: back(line) })),
   ];
   /** @param {Line} line */
   const remarkOn = (line) => {
     const remark = on.get(line)?.[0] ?? { ...at(line), text: '' };
-    if (writing.open !== null && isSameLine(writing.open, remark)) {
+    if (writing.open !== null && isSamePlace(writing.open, remark)) {
       const field = box.current?.querySelector('form.remark textarea');
       if (field instanceof HTMLTextAreaElement) {
         field.focus();
@@ -130,7 +135,7 @@ function Lines({ file: { path, patch }, reading: { split, wrap, spaces }, writin
           class: 'ln',
           tabIndex: line === first ? 0 : -1,
           'data-line': placeOf(line),
-          'aria-label': `Remark on ${SAID[line.kind]}line ${number}: ${line.text.trim() || 'empty'}`,
+          'aria-label': tr('Remark on {place}: {text}', { place: CALLED[line.kind](number), text: line.text.trim() || tr('empty') }),
           onClick: () => remarkOn(line),
         }, h('span', { 'aria-hidden': 'true' }, number))
         : h('span', { class: 'ln' }, number),
@@ -139,7 +144,7 @@ function Lines({ file: { path, patch }, reading: { split, wrap, spaces }, writin
         {},
         h('span', { class: 'sign', 'aria-hidden': 'true' }, MARKS[line.kind]),
         line.text === '' ? ' ' : line.text,
-        line.cut ? h('span', { class: 'dl__cut' }, 'no line break at the end') : null,
+        line.cut ? h('span', { class: 'dl__cut' }, tr('no line break at the end')) : null,
       ),
     );
   };
@@ -160,16 +165,16 @@ function Lines({ file: { path, patch }, reading: { split, wrap, spaces }, writin
 
   return [
     said.apart.map((talk) => h(TalkApart, { key: talkKey(talk), talk, writing, now, inFile: true })),
-    apart.map((remark) => h(RemarkView, { key: lineKey(remark), remark, writing, where: `Line ${remark.line}` })),
+    apart.map((remark) => h(RemarkView, { key: placeKey(remark), remark, writing, where: tr('Line {line}', { line: remark.line }) })),
     patch.kind === 'text' ? null : h('p', { class: 'dfile__none' }, NO_LINES[patch.kind]),
-    patch.kind === 'text' && all.length === 0 ? h('p', { class: 'dfile__none' }, 'None of its lines changed.') : null,
+    patch.kind === 'text' && all.length === 0 ? h('p', { class: 'dfile__none' }, tr('None of its lines changed.')) : null,
     all.length === 0 ? null : h(
       'div',
       {
         ref: box,
         class: `diff${wrap ? ' diff--wrap' : ''}${split ? ' diff--split' : ''}`,
         role: 'group',
-        'aria-label': `Lines of ${path}`,
+        'aria-label': tr('Lines of {path}', { path }),
         onKeyDown: byArrows,
       },
       hunks.map(({ name, lines }, at) => [
@@ -183,21 +188,21 @@ function Lines({ file: { path, patch }, reading: { split, wrap, spaces }, writin
 /** What became of a file, where its name does not say it. @param {ChangedFile} file */
 const became = ({ kind, from }) => {
   if (from !== null) {
-    return `moved from ${from}`;
+    return tr('moved from {from}', { from });
   }
-  return { added: 'new file', deleted: 'deleted', changed: '' }[kind];
+  return { added: tr('new file'), deleted: tr('deleted'), changed: '' }[kind];
 };
 
-/** Where the files of a run are on this computer, and the editor to open them in. @typedef {{ tree: string, editor: import('./editors.js').Editor }} Desk */
+/** Where the files of a run are on its machine, and the editor that opens them there. @typedef {{ tree: string, editor: import('./editors.js').Editor }} Desk */
 
 /** The way into the editor, at the first line that changed. @param {{ file: ChangedFile, desk: Desk }} props */
 function ToEditor({ file: { path, patch }, desk: { tree, editor } }) {
   const line = useMemo(() => (patch.kind === 'text' ? firstChanged(hunksOf(patch.text)) : null), [patch]);
-  return h('a', { class: 'mini dfile__editor', href: editor.linkTo(`${tree}/${path}`, line) }, 'Open', h(Hidden, { children: ` ${path}` }), ` in ${editor.name}`);
+  return h('a', { class: 'mini dfile__editor', href: editor.linkTo(`${tree}/${path}`, line ?? 1) }, trWith('Open {path} in {editor}', { path: h(Hidden, { children: path }), editor: editor.name }));
 }
 
 /**
- * @param {{ id: string, file: ChangedFile, folded: boolean, fold: () => void, reading: Reading, writing: Writing, talks: readonly Talk[], desk: Desk | null, now: Date }} props
+ * @param {{ id: string, file: ChangedFile, folded: boolean, fold: () => void, reading: Reading, writing: LineWriting, talks: readonly Talk[], desk: Desk | null, now: Date }} props
  *   `talks` is what reviewers said on the file
  */
 export function FileChange({ id, file, folded, fold, reading, writing, talks, desk, now }) {

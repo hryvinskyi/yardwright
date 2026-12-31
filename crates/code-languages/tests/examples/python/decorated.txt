@@ -1,0 +1,72 @@
+A decorator may put anything in the place of what stands under it, and an operator may give another type than it was given.
+==> pyproject.toml
+[project]
+name = "acme-jobs"
+version = "1.0.0"
+==> jobs.py
+import functools
+
+from acme_queue import task
+
+
+@task
+def send():
+    pass
+
+
+@functools.lru_cache
+def keep():
+    pass
+
+
+class Amount:
+    def __iadd__(self, other) -> "Total":
+        return Total()
+
+    def show(self) -> None:
+        pass
+
+
+class Total:
+    def show(self) -> None:
+        pass
+
+
+class Base:
+    def go(self) -> None:
+        pass
+
+    @task
+    def later(self) -> None:
+        pass
+==> other.py
+from jobs import Base
+
+
+def stand() -> None:
+    pass
+
+
+class Own(Base):
+    go = stand
+==> run.py
+from jobs import Amount, Base, keep, send
+~ keep references jobs.py#keep
+~ send references jobs.py#send
+from other import Own
+
+
+def run(amount: Amount, base: Base, own: Own) -> None:
+    send()
+~ send may_call jobs.py#send
+    keep()
+~ keep calls jobs.py#keep
+    amount.show()
+~ show calls jobs.py#Amount::show
+    amount += 1
+    amount.show()
+~ show nowhere
+    base.later()
+~ later may_call jobs.py#Base::later
+    own.go()
+~ go calls other.py#Own::go

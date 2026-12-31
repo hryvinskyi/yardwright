@@ -1,5 +1,7 @@
 //! What a person can want of the setup of a machine.
 
+use serde_json::json;
+
 use super::setup::*;
 
 fn agent(program: &str, model: Option<&str>) -> AgentDraft {
@@ -20,7 +22,7 @@ fn profile(name: &str) -> ProfileDraft {
 }
 
 /// One that holds together.
-fn draft() -> SetupDraft {
+pub(super) fn draft() -> SetupDraft {
     SetupDraft {
         implementer: Some(agent("some-agent", Some("opus"))),
         reviewer: None,
@@ -141,14 +143,65 @@ fn a_draft_without_one_of_its_fields_is_none() {
 }
 
 #[test]
-fn a_prefix_takes_the_place_of_the_branches_it_goes_through() {
-    let stems = |prefix: &str| {
-        let prefix = BranchPrefix::parse(prefix).unwrap();
-        prefix.stems().map(str::to_owned).collect::<Vec<_>>()
+fn a_sealed_text_is_of_its_letters_alone_and_no_longer_than_is_passed_on() {
+    let longest = "A".repeat(SealedText::MAX_CHARS);
+    for text in ["AZaz09-_", &longest] {
+        let sealed = SealedText::parse(text).unwrap();
+        assert!(sealed.as_str() == text);
+    }
+    assert_eq!(SealedText::parse(""), Err(SealedTextError::Empty));
+    let longer = format!("{longest}A");
+    assert_eq!(SealedText::parse(&longer), Err(SealedTextError::TooLong));
+    for foreign in ['+', '/', '=', ' ', '\n', 'é'] {
+        let read = SealedText::parse(&format!("Zm9v{foreign}Zm9v"));
+        assert_eq!(read, Err(SealedTextError::Alphabet), "{foreign:?}");
+    }
+}
+
+#[test]
+fn a_log_shows_how_long_a_sealed_text_is_and_none_of_it() {
+    let sealed = SealedText::parse("Zm9vYmFy").unwrap();
+    let shown = format!("{:?}", SetupWant::Sealed { sealed });
+    assert!(shown.contains('8') && !shown.contains("Zm9v"), "{shown}");
+}
+
+/// An older yw says nothing of either.
+#[test]
+fn an_agent_is_told_to_have_variables_and_tool_servers_only_where_it_has_them() {
+    for told in [
+        json!({"program": "any", "is_timed": false, "has_variables": true}),
+        json!({"program": "any", "is_timed": false, "has_tool_servers": true}),
+        json!({"program": "any", "is_timed": false}),
+    ] {
+        let read: SetAgent = serde_json::from_value(told.clone()).unwrap();
+        assert_eq!(serde_json::to_value(read).unwrap(), told);
+    }
+}
+
+/// An older yw tells no models, and a newer one can tell a word that names none here.
+#[test]
+fn what_is_told_of_the_models_of_a_program_never_makes_the_program_unreadable() {
+    let read = |models: Option<Vec<String>>| {
+        let mut told = json!({
+            "id": "alpha", "name": "Alpha", "efforts": [], "is_explicit": false,
+        });
+        if let Some(models) = models {
+            told["models"] = json!(models);
+        }
+        serde_json::from_value::<OfferedProgram>(told).unwrap()
     };
-    assert_eq!(stems("agents"), ["agents"]);
-    assert_eq!(
-        stems("team/agents/night"),
-        ["team", "team/agents", "team/agents/night"]
-    );
+    let silent = read(None);
+    assert_eq!(silent.models, []);
+    let written = serde_json::to_value(&silent).unwrap();
+    assert_eq!(written.get("models"), None, "{written}");
+
+    let odd = [
+        "example-model",
+        "no model",
+        &"a".repeat(201),
+        "example-quick",
+    ];
+    let program = read(Some(odd.map(str::to_owned).to_vec()));
+    let written = serde_json::to_value(&program).unwrap();
+    assert_eq!(written["models"], json!(["example-model", "example-quick"]));
 }

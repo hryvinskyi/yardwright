@@ -147,19 +147,22 @@ pub struct PostBody {
     body: Option<String>,
     importance: Option<String>,
     ack_required: Option<bool>,
+    key: Option<String>,
 }
 
 #[derive(Serialize)]
 struct PostedAnswer {
     message: MessageView,
     no_session_at_work: Vec<NoSessionAtWorkView>,
+    existing: bool,
 }
 
 /// Posts a message to a thread the caller may read, signed with the session label `label`, asking
 /// what `importance` and `ack_required` say of its recipients. Answers `201` with the message and
 /// `no_session_at_work`: the members it reaches in a thread addressed to members (its author and
 /// the members it names, but the caller) none of whose sessions was seen within the last hour,
-/// each with whether they hold a live claim. The message is posted all the same.
+/// each with whether they hold a live claim. The message is posted all the same. A `key` the caller
+/// gave an earlier message of the thread answers that one with `200`, and nothing is posted.
 ///
 /// # Errors
 /// `forbidden` for an integration; `not_found` for a thread the caller may not read;
@@ -180,14 +183,22 @@ pub async fn post(
         importance: importance(body.importance.as_deref())?,
         ack_required: body.ack_required.unwrap_or(false),
     };
-    let posted = state.app.post_message.execute(&actor, input).await?;
-    Ok(reply(
-        StatusCode::CREATED,
-        &PostedAnswer {
-            message: MessageView::of(posted.message),
-            no_session_at_work: NoSessionAtWorkView::all(posted.no_session_at_work),
-        },
-    ))
+    let post = &state.app.post_message;
+    let posted = match sending_key(body.key.as_deref(), false)? {
+        Some(key) => post.execute_sent(&actor, input, &key).await?,
+        None => post.execute(&actor, input).await?,
+    };
+    let status = if posted.existing {
+        StatusCode::OK
+    } else {
+        StatusCode::CREATED
+    };
+    let answer = PostedAnswer {
+        message: MessageView::of(posted.message),
+        no_session_at_work: NoSessionAtWorkView::all(posted.no_session_at_work),
+        existing: posted.existing,
+    };
+    Ok(reply(status, &answer))
 }
 
 /// The query of `GET /v1/threads`.

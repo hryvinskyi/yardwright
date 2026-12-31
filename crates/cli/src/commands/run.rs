@@ -4,8 +4,14 @@
 //! holds and how it ended, and keeps the run's journal.
 
 #[cfg(unix)]
+mod agent_copies;
+#[cfg(unix)]
 mod agents;
 pub(crate) mod binding;
+#[cfg(unix)]
+pub(super) mod busy;
+#[cfg(unix)]
+mod closed;
 #[cfg(unix)]
 pub(super) mod diagnostics;
 #[cfg(unix)]
@@ -29,6 +35,8 @@ mod patience;
 #[cfg(unix)]
 mod pipelines;
 #[cfg(unix)]
+mod plugged_in;
+#[cfg(unix)]
 mod reconcile;
 #[cfg(unix)]
 mod report;
@@ -42,15 +50,51 @@ mod setup;
 #[cfg(unix)]
 mod steps;
 #[cfg(unix)]
+mod takeover;
+pub(crate) mod unfinished_copies;
+#[cfg(unix)]
+mod way_back;
+#[cfg(unix)]
+mod word_pictures;
+#[cfg(unix)]
 mod wording;
 #[cfg(unix)]
 mod words;
 #[cfg(unix)]
 mod work;
 
-use crate::cli::RunArgs;
-use crate::context::Context;
-use crate::failure::Failure;
+#[cfg(unix)]
+pub(super) use self::{
+    agents::run_variable,
+    pipelines::Descriptions,
+    settings::run_file,
+    setup::{COMPARES, NotPut, Place, Surveyed, price_for},
+    wording::cause,
+    work::attempt,
+};
+
+#[cfg(unix)]
+use {
+    crate::cli::RunArgs, crate::context::Context, crate::failure::Failure, std::path::Path,
+    yw_domain::run::start_point::Agreed, yw_run::RunKey,
+};
+
+/// Has the run go on for this `aim`, as somebody typed or as the order at this path asks.
+#[cfg(unix)]
+async fn go_on_for(
+    run: &RunKey,
+    order: Option<&Path>,
+    aim: &work::Aim,
+    ctx: &Context,
+) -> Result<(), Failure> {
+    let Some(order) = order else {
+        return work::resume(run, aim, None, ctx).await;
+    };
+    order::carry_out(order, ctx, async |order| {
+        work::go_on_as_ordered(order, aim, ctx).await
+    })
+    .await
+}
 
 /// Runs `yw run`.
 ///
@@ -58,7 +102,7 @@ use crate::failure::Failure;
 /// The [`Failure`] that stopped it.
 #[cfg(unix)]
 pub async fn run(args: RunArgs, ctx: &Context) -> Result<(), Failure> {
-    use self::words::Telling;
+    use self::words::{Telling, ToSay};
     use crate::cli::RunAction;
     match args.action {
         Some(RunAction::Preflight) => {
@@ -69,28 +113,24 @@ pub async fn run(args: RunArgs, ctx: &Context) -> Result<(), Failure> {
         Some(RunAction::Pipelines) => pipelines::list(ctx),
         Some(RunAction::Status) => work::status(ctx).await,
         Some(RunAction::Reconcile { run }) => reconcile::run(&run, ctx).await,
-        Some(RunAction::Listen { at_once }) => listen::listen(at_once, ctx).await,
-        Some(RunAction::Resume { run, order: None }) => {
-            work::resume(&run, work::Aim::GoOn, None, ctx).await
+        Some(RunAction::Listen {
+            at_once,
+            commands_from_browser,
+        }) => listen::listen(at_once, commands_from_browser, ctx).await,
+        Some(RunAction::Resume { run, order }) => {
+            go_on_for(&run, order.as_deref(), &work::Aim::GoOn, ctx).await
         }
-        Some(RunAction::Resume {
-            order: Some(order), ..
-        }) => {
-            order::carry_out(&order, ctx, async |order| {
-                work::go_on_as_ordered(order, work::Aim::GoOn, ctx).await
-            })
-            .await
+        Some(RunAction::BringInBase { run, order }) => {
+            go_on_for(&run, order.as_deref(), &work::Aim::BringInBase, ctx).await
         }
-        Some(RunAction::BringInBase { run, order: None }) => {
-            work::resume(&run, work::Aim::BringInBase, None, ctx).await
+        Some(RunAction::Publish { run, order }) => {
+            go_on_for(&run, order.as_deref(), &work::Aim::Publish, ctx).await
         }
-        Some(RunAction::BringInBase {
-            order: Some(order), ..
-        }) => {
-            order::carry_out(&order, ctx, async |order| {
-                work::go_on_as_ordered(order, work::Aim::BringInBase, ctx).await
-            })
-            .await
+        Some(RunAction::Retarget { run, base, order }) => {
+            go_on_for(&run, order.as_deref(), &work::Aim::Retarget { base }, ctx).await
+        }
+        Some(RunAction::GoOnFrom { run, commit, order }) => {
+            go_on_for(&run, order.as_deref(), &work::Aim::GoOnFrom { commit }, ctx).await
         }
         Some(RunAction::Stop { run, order: None }) => work::stop(&run, ctx).await,
         Some(RunAction::Stop {
@@ -124,6 +164,12 @@ pub async fn run(args: RunArgs, ctx: &Context) -> Result<(), Failure> {
             once_over: true,
             in_turn,
         }) => work::opened::close_once_over(&run, in_turn, ctx).await,
+        Some(RunAction::Conflicts { run }) => work::conflicts::conflicts(&run, ctx),
+        Some(RunAction::Delete {
+            run,
+            with_commits,
+            noted,
+        }) => work::deleted::delete(&run, with_commits.as_ref(), noted, ctx).await,
         Some(RunAction::Watch { run, once }) => {
             let patience = if once {
                 work::Patience::Once
@@ -137,16 +183,24 @@ pub async fn run(args: RunArgs, ctx: &Context) -> Result<(), Failure> {
             run,
             words,
             instead,
-            take_back: _,
+            pictures,
+            wish,
+            take_back,
         }) => {
-            let telling = match &words {
-                None => Telling::TakeBack,
-                Some(words) if instead => Telling::Instead(words),
-                Some(words) => Telling::Say(words),
+            let telling = if take_back {
+                Telling::TakeBack
+            } else {
+                Telling::Say(ToSay {
+                    words: words.as_deref().unwrap_or(words::LOOK_OVER),
+                    pictures: &pictures,
+                    instead,
+                    wish: wish.asked(),
+                })
             };
             words::tell(&run, &telling, ctx).await
         }
         None => {
+            let opens = args.opens();
             let key = args.key.ok_or_else(|| {
                 Failure::config(
                     "invalid_arguments",
@@ -155,9 +209,21 @@ pub async fn run(args: RunArgs, ctx: &Context) -> Result<(), Failure> {
             })?;
             let start = work::Start {
                 key,
+                opens,
                 areas: args.areas,
                 related: args.related,
                 base: args.base,
+                pull: args.pull.map(|name| work::PullChoice {
+                    name,
+                    beside: args.beside,
+                    agreed: Agreed {
+                        their_branch: args.push_to_their_branch,
+                        fork_code: args.run_fork_code,
+                    },
+                }),
+                from: args.from,
+                fork_code: args.run_fork_code,
+                branch: args.branch,
                 profile: args.profile,
                 pipeline: args.pipeline,
                 wait_for_answers: args.wait_for_answers,
@@ -173,16 +239,4 @@ pub async fn run(args: RunArgs, ctx: &Context) -> Result<(), Failure> {
             }
         }
     }
-}
-
-/// Runs `yw run`: on this system there is none.
-///
-/// # Errors
-/// Always: runs end their agents by the signals of macOS and Linux.
-#[cfg(not(unix))]
-pub async fn run(_args: RunArgs, _ctx: &Context) -> Result<(), Failure> {
-    Err(Failure::config(
-        "unsupported",
-        "yw run works on macOS and Linux.",
-    ))
 }

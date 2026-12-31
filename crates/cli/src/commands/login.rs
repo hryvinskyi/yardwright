@@ -43,12 +43,14 @@ pub async fn login(args: LoginArgs, ctx: &Context) -> Result<(), Failure> {
     };
     let token = read_token(&mut StandardInput::new(&|name| ctx.var(name)))?;
     let client = Client::new(server.clone(), token.clone(), ctx.client_options())?;
-    let me = client.me().await.map_err(|error| match error {
-        ClientError::Unauthorized { .. } => Failure::refused(
+    let me = client.me().await.map_err(|error| {
+        if !matches!(error, ClientError::Unauthorized { .. }) {
+            return Failure::from(error);
+        }
+        Failure::refused(
             "unauthorized",
             "The server refused this token; ask an admin of the project for a current one.",
-        ),
-        other => Failure::from(other),
+        )
     })?;
     if let Some(checkout) = checkout.filter(|checkout| checkout.config().server == server) {
         checkout.verify_project(&me).map_err(|mismatch| {
@@ -61,14 +63,10 @@ pub async fn login(args: LoginArgs, ctx: &Context) -> Result<(), Failure> {
         project: me.project.slug.clone(),
     };
     let stored_in = if args.keychain {
-        credentials
-            .save_in_store(&key, &token)
-            .map_err(|error| Failure::config("credentials", sentence(&error.to_string())))?;
+        credentials.save_in_store(&key, &token)?;
         "the operating system's credential store".to_owned()
     } else {
-        credentials
-            .save_in_file(&key, &token)
-            .map_err(|error| Failure::config("credentials", sentence(&error.to_string())))?;
+        credentials.save_in_file(&key, &token)?;
         credentials.path().display().to_string()
     };
     let answer = SignedIn {
@@ -83,6 +81,10 @@ pub async fn login(args: LoginArgs, ctx: &Context) -> Result<(), Failure> {
             answer.project, answer.server, answer.member.handle, answer.stored_in
         )
     });
+    if answer.member.role.is_person() {
+        ctx.printer
+            .tell("Run yw open to see the board in your browser, signed in.");
+    }
     Ok(())
 }
 

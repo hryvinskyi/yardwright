@@ -1,7 +1,7 @@
 //! The governed checkouts the guard works in: the nearest `.yw.toml` above an event's directory
-//! (the main work tree's, in a linked worktree without one), the repository it says it is
-//! (confirmed against its `origin`), the project's state, server and upkeep, and the pool of
-//! worktrees the checkout lends or belongs to.
+//! (the main work tree's, in a linked worktree without one and in a pool's worktree whose own names
+//! another project), the repository it says it is (confirmed against its `origin`), the project's
+//! state, server and upkeep, and the pool of worktrees the checkout lends or belongs to.
 
 use std::cell::OnceCell;
 use std::collections::HashMap;
@@ -20,7 +20,6 @@ use yw_client::checkout::Checkout;
 use yw_client::locations::Locations;
 use yw_client::paths::{canonical, resolve_existing};
 use yw_client::state::{StateDir, read_json, write_json};
-use yw_domain::ids::SessionId;
 use yw_domain::paths::RelPath;
 use yw_domain::push::GitFacts;
 use yw_domain::radar::BranchName;
@@ -33,7 +32,7 @@ use crate::guard::cache::StateCache;
 use crate::guard::edits::StateEdits;
 use crate::guard::gateway::HookGateway;
 use crate::guard::ledger::SessionLedgers;
-use crate::guard::remote::{Remote, RemoteError, checkout_of};
+use crate::guard::remote::{Remote, RemoteError, RunSession, checkout_of};
 use crate::guard::report::StateTallies;
 use crate::guard::upkeep::DetachedSync;
 use crate::guard::worktrees::{ClientWorktreePool, OwnWorktreeGit, ProcessDirectory};
@@ -48,7 +47,7 @@ pub const ORIGIN_FRESH: Duration = Duration::minutes(10);
 pub struct ClientWorkspaces {
     env: HashMap<String, String>,
     git: OwnWorktreeGit,
-    run_session: Option<SessionId>,
+    run_session: Option<RunSession>,
 }
 
 impl ClientWorkspaces {
@@ -61,7 +60,7 @@ impl ClientWorkspaces {
         }
     }
 
-    pub(crate) fn for_run(mut self, session: Option<SessionId>) -> Self {
+    pub(crate) fn for_run(mut self, session: Option<RunSession>) -> Self {
         self.run_session = session;
         self
     }
@@ -215,6 +214,9 @@ impl Workspace for ClientWorkspace {
     }
 
     fn branch(&self) -> Option<BranchName> {
+        if self.remote.run_session().is_some_and(|run| !run.has_work) {
+            return None;
+        }
         current_branch(self.checkout.root(), self.git_dir.as_deref())
     }
 
@@ -254,10 +256,13 @@ impl Workspace for ClientWorkspace {
     }
 
     fn config_advice(&self) -> Option<String> {
-        let advice: Vec<String> = [self.checkout.ignored_tables(), self.checkout.ignored_file()]
-            .into_iter()
-            .flatten()
-            .collect();
+        let advice: Vec<String> = [
+            self.checkout.ignored_tables(),
+            self.checkout.ignored_files(),
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
         (!advice.is_empty()).then(|| advice.join(" "))
     }
 }

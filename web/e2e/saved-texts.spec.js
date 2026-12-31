@@ -10,9 +10,10 @@
 import { expect, test } from './fixtures.js';
 import { holdBack } from './hold-back.js';
 import { openItem, part, windowOf } from './item-window.js';
+import { askFromRun, sendSteps, startRun, tellChanges } from './machine-api.js';
 import { seedWidgets } from './seed.js';
 import { signIn } from './sign-in.js';
-import { askFromRun, saveText, sendSteps, startRun, tellChanges } from './yw-api.js';
+import { saveText } from './yw-api.js';
 
 /** @typedef {import('@playwright/test').Page} Page */
 

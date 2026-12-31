@@ -73,7 +73,7 @@ async fn a_checkout_of_another_member_is_refused_as_one_there_is_not() {
 }
 
 #[tokio::test]
-async fn a_machine_whose_yw_shows_no_setup_is_named_as_too_old() {
+async fn a_machine_whose_yw_shows_no_setup_or_does_not_end_when_asked_is_named_as_too_old() {
     let scene = Scene::new().await;
     let alice = &scene.env.alice;
     let older = ListenInput {
@@ -83,7 +83,88 @@ async fn a_machine_whose_yw_shows_no_setup_is_named_as_too_old() {
     scene.env.advance(Duration::seconds(1));
     let heard = scene.listeners.listen(&alice.actor, older).await;
     heard.unwrap();
-    let (code, said) = refusal(scene.asks_setup(alice, 'a').await);
-    assert_eq!(code, "run_setup_unsupported");
-    assert!(said.contains("alice-mac"), "{said}");
+    let end = scene
+        .setups
+        .ask(&alice.actor, checkout('a'), SetupWant::End);
+    for (asked, why) in [
+        (scene.asks_setup(alice, 'a').await, "run_setup_unsupported"),
+        (end.await, "end_unsupported"),
+    ] {
+        let (code, said) = refusal(asked);
+        assert_eq!(code, why);
+        assert!(said.contains("alice-mac"), "{said}");
+    }
+}
+
+#[tokio::test]
+async fn whoever_asked_a_checkout_to_end_hears_that_it_left_and_the_next_one_there_is_not_asked() {
+    let scene = Scene::new().await;
+    let alice = &scene.env.alice;
+    let listens = async || {
+        let said = ListenInput {
+            ends_and_checks: true,
+            ..says('a', "alice-mac")
+        };
+        let heard = scene.listeners.listen(&alice.actor, said).await;
+        heard.unwrap().setup_asks
+    };
+    listens().await;
+    let end = scene
+        .setups
+        .ask(&alice.actor, checkout('a'), SetupWant::End);
+    let end = end.await.unwrap();
+    let read = scene.asks_setup(alice, 'a').await.unwrap();
+    let left = scene.listeners.leave(&alice.actor, &checkout('a')).await;
+    left.unwrap();
+    assert_eq!(
+        scene.reads_setup(alice, end).unwrap(),
+        Some(SetupAnswer::Ends)
+    );
+    let given = listens().await.into_iter().map(|asked| asked.id);
+    assert_eq!(given.collect::<Vec<_>>(), [read]);
+
+    // One more asks while the listener leaves, and is heard only after it left.
+    let late = scene
+        .setups
+        .ask(&alice.actor, checkout('a'), SetupWant::End);
+    let late = late.await.unwrap();
+    let mut tx = scene.env.deps.store.begin().await.unwrap();
+    let left = checkout('a');
+    let gone = tx.delete_run_listener(scene.env.project, alice.actor.member, &left);
+    gone.await.unwrap();
+    tx.commit().await.unwrap();
+    let given = listens().await.into_iter().map(|asked| asked.id);
+    assert_eq!(given.collect::<Vec<_>>(), [read]);
+    assert_eq!(
+        scene.reads_setup(alice, late).unwrap(),
+        Some(SetupAnswer::Ends)
+    );
+}
+
+#[tokio::test]
+async fn a_checkout_is_asked_for_files_when_it_names_them_whether_or_not_it_shows_its_setup() {
+    let scene = Scene::new().await;
+    let alice = &scene.env.alice;
+    let files = SetupWant::Files { sought: None };
+    for (names_files, wanted, why) in [
+        (true, SetupWant::Read, "run_setup_unsupported"),
+        (false, files.clone(), "files_unsupported"),
+    ] {
+        let said = ListenInput {
+            shows_setup: !names_files,
+            names_files,
+            ..says('a', "alice-mac")
+        };
+        scene.listeners.listen(&alice.actor, said).await.unwrap();
+        let asks = async |want| scene.setups.ask(&alice.actor, checkout('a'), want).await;
+        let (code, told) = refusal(asks(wanted).await);
+        assert_eq!(code, why);
+        assert!(told.contains("alice-mac"), "{told}");
+        let able = if names_files {
+            files.clone()
+        } else {
+            SetupWant::Read
+        };
+        asks(able).await.unwrap();
+    }
 }

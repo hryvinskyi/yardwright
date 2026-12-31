@@ -4,9 +4,11 @@
  * list of those that are not attached yet.
  */
 
+import { SendButton } from './connection-view.js';
 import { sizeText } from './kanban-attaching.js';
 import { Icon } from './kanban-parts.js';
 import { h, useRef, useState } from './preact.js';
+import { tr } from './translate.js';
 
 /** @typedef {import('./kanban-uploads.js').Attaching} Attaching */
 /** @typedef {import('./kanban-attaching.js').Chosen} Chosen */
@@ -87,9 +89,10 @@ export function useDropZone(attaching) {
  *   attaching: Attaching,
  *   words: string,
  *   button?: import('./preact.js').RefObject<HTMLButtonElement | null>,
- * }} props `button` is where the focus goes once a file was taken away
+ *   accept?: string,
+ * }} props `button` is where the focus goes once a file was taken away, and `accept` the kinds the picker offers
  */
-export function PickFiles({ attaching, words, button }) {
+export function PickFiles({ attaching, words, button, accept }) {
   const field = useRef(/** @type {HTMLInputElement | null} */ (null));
   return h(
     'span',
@@ -98,6 +101,7 @@ export function PickFiles({ attaching, words, button }) {
       ref: field,
       type: 'file',
       multiple: true,
+      accept,
       hidden: true,
       disabled: attaching.locked,
       onChange: (/** @type {Event} */ { currentTarget }) => {
@@ -125,11 +129,50 @@ export function PickFiles({ attaching, words, button }) {
  * @type {Readonly<Record<Chosen['standing'], (going: boolean) => string>>}
  */
 const STANDS = Object.freeze({
-  waits: () => 'waits to be sent',
-  sending: () => 'sending…',
-  sent: (going) => (going ? 'sent' : 'waits to be sent'),
-  refused: () => 'not sent',
+  waits: () => tr('waits to be sent'),
+  sending: () => tr('sending…'),
+  sent: (going) => (going ? tr('sent') : tr('waits to be sent')),
+  refused: () => tr('not sent'),
 });
+
+/**
+ * A file in the list of a form, with how it stands and the way to take it out.
+ * @param {{ name: string, size: number, stands: string, why?: string, fixed: boolean, take: () => void }} props
+ *   `fixed` is whether it cannot be taken out now
+ */
+const Row = ({ name, size, stands, why = '', fixed, take }) => h(
+  'li',
+  {},
+  h('span', { class: 'pending__name', title: name }, name),
+  h('span', { class: 'faint' }, `${sizeText(size)} · ${stands}`),
+  h('button', { type: 'button', class: 'x', 'aria-label': tr('Take {name} away', { name }), disabled: fixed, onClick: take }, '×'),
+  why === '' ? null : h('span', { class: 'pending__why' }, why),
+);
+
+/**
+ * The files that what a form changes has already. One that is taken out goes when the change is saved.
+ * @param {{
+ *   files: readonly { key: string, name: string, size: number }[],
+ *   locked: boolean,
+ *   take: (key: string) => void,
+ *   button: import('./preact.js').RefObject<HTMLButtonElement | null>,
+ * }} props `button` is where the focus goes once a file was taken out
+ */
+export const KeptFiles = ({ files, locked, take, button }) => (files.length === 0 ? null : h(
+  'ul',
+  { class: 'pending' },
+  files.map(({ key, name, size }) => h(Row, {
+    key,
+    name,
+    size,
+    stands: tr('there already'),
+    fixed: locked,
+    take: () => {
+      take(key);
+      button.current?.focus();
+    },
+  })),
+));
 
 /**
  * The files chosen for a place that it does not have yet, each with how it stands, and what is said of
@@ -141,25 +184,20 @@ const STANDS = Object.freeze({
  * }} props `repeats` is whether what did not arrive is sent again from here, and not with a form
  */
 export const ChosenFiles = ({ attaching: { choice: { files, leftOut }, going, locked, take, again }, button, repeats = false }) => [
-  files.length === 0 ? null : h('ul', { class: 'pending' }, files.map(({ key, name, content, standing, why }) => h(
-    'li',
-    { key },
-    h('span', { class: 'pending__name' }, name),
-    h('span', { class: 'faint' }, `${sizeText(content.size)} · ${STANDS[standing](going)}`),
-    h('button', {
-      type: 'button',
-      class: 'x',
-      'aria-label': `Take ${name} away`,
-      disabled: locked || standing === 'sending' || (repeats && standing === 'sent'),
-      onClick: () => {
-        take(key);
-        button.current?.focus();
-      },
-    }, '×'),
-    why === '' ? null : h('span', { class: 'pending__why' }, why),
-  ))),
+  files.length === 0 ? null : h('ul', { class: 'pending' }, files.map(({ key, name, content, standing, why }) => h(Row, {
+    key,
+    name,
+    size: content.size,
+    stands: STANDS[standing](going),
+    why,
+    fixed: locked || standing === 'sending' || (repeats && standing === 'sent'),
+    take: () => {
+      take(key);
+      button.current?.focus();
+    },
+  }))),
   repeats && !going && files.length > 0
-    ? h('div', { class: 'acts' }, h('button', { type: 'button', class: 'btn', onClick: again }, 'Send again'))
+    ? h('div', { class: 'acts' }, h(SendButton, { type: 'button', class: 'btn', onClick: again }, tr('Send again')))
     : null,
   h('p', { class: 'form-stops', role: 'status' }, leftOut),
 ];

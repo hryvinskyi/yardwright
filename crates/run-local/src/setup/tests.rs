@@ -2,25 +2,33 @@ use std::collections::BTreeMap;
 
 use yw_domain::run::pipeline::PipelineChoice;
 use yw_domain::run::setup::{
-    AgentDraft, ProfileDraft, ProgramId, PullRequestDraft, RoleDraft, SetProfile, SetupDraft,
-    TemplateText, TemplateUse,
+    AgentDraft, ProfileDraft, ProgramId, PullRequestDraft, ReportedModel, RoleDraft, SetProfile,
+    SetupDraft, TemplateText, TemplateUse,
 };
 
 use super::*;
 
 const CHECK: &str = "[[run.checks]]\nname = \"tests\"\ncommand = \"make test\"\n";
 
-/// A machine with two programs it chooses from and one that has to be named, one described pipeline a
-/// run can follow, and two remotes.
+/// A machine with two programs it chooses from and one that has to be named, which takes no variables, all
+/// installed, one described pipeline a run can follow, and two remotes.
 fn machine() -> Catalogue {
-    let program = |id: &str, efforts: &[&str]| OfferedProgram {
-        id: ProgramId::parse(id).unwrap(),
-        name: id.parse().unwrap(),
-        efforts: efforts
-            .iter()
-            .map(|effort| effort.parse().unwrap())
-            .collect(),
-        is_explicit: false,
+    let program = |id: &str, efforts: &[&str], is_explicit: bool| MachineProgram {
+        offered: OfferedProgram {
+            id: ProgramId::parse(id).unwrap(),
+            name: id.parse().unwrap(),
+            efforts: efforts
+                .iter()
+                .map(|effort| effort.parse().unwrap())
+                .collect(),
+            models: Vec::new(),
+            is_explicit,
+        },
+        takes: Takes {
+            environment: !is_explicit,
+            tool_servers: true,
+        },
+        is_installed: true,
     };
     let pipelines = [
         ("bug", PipelineChoice::Fit("Fix a bug".parse().unwrap())),
@@ -32,12 +40,9 @@ fn machine() -> Catalogue {
         .collect();
     Catalogue {
         programs: vec![
-            program("alpha", &["low", "high", "max"]),
-            program("beta", &["low", "high"]),
-            OfferedProgram {
-                is_explicit: true,
-                ..program("delta", &["low"])
-            },
+            program("alpha", &["low", "high", "max"], false),
+            program("beta", &["low", "high"], false),
+            program("delta", &["low"], true),
         ],
         pipelines: MachinePipelines::new(pipelines).unwrap(),
         remotes: Remotes::new(["origin", "fork"].map(str::to_owned)),
@@ -81,9 +86,27 @@ fn as_shown(setup: &RunSetup) -> SetupDraft {
 
 /// What becomes of `file` when a person who sees it as it is asks for this.
 fn ask(file: &SetupFile, ask: impl FnOnce(&mut SetupDraft)) -> Result<SetupFile, ChangeRefused> {
+    ask_on(&machine(), file, ask)
+}
+
+/// The same on this machine.
+fn ask_on(
+    machine: &Catalogue,
+    file: &SetupFile,
+    ask: impl FnOnce(&mut SetupDraft),
+) -> Result<SetupFile, ChangeRefused> {
     let mut draft = as_shown(file.setup());
     ask(&mut draft);
-    file.changed(file.digest(), &draft.parse().unwrap(), &machine())
+    file.changed(file.digest(), &draft.parse().unwrap(), machine)
+}
+
+/// The field for which a change is refused; `None` for one that is made.
+fn refused_field(changed: Result<SetupFile, ChangeRefused>) -> Option<String> {
+    match changed {
+        Ok(_) => None,
+        Err(ChangeRefused::Field(refused)) => Some(refused.field.to_string()),
+        Err(other) => panic!("{other:?}"),
+    }
 }
 
 fn agent(program: Option<&str>, model: Option<&str>, effort: Option<&str>) -> AgentDraft {
@@ -166,10 +189,15 @@ fn what_the_file_does_not_say_yet_is_written_beside_the_rest_of_it() {
     assert!(!without.text().contains("own"), "{}", without.text());
 }
 
-/// The profiles of the tests below: the first has a limit of its own, which no page shows.
+/// The profiles of the tests below. No page shows the limit and the variable of the first and the tool
+/// server of the second.
 const PROFILES: &str = "\
 [run]
 base = \"origin/main\"
+
+[[run.tool_servers]]
+name = \"tracker\"
+command = \"./bin/tracker-tools\"
 
 # For what money goes through.
 [run.profiles.careful]
@@ -178,10 +206,12 @@ reviewer = \"beta\"
 [run.profiles.careful.reviewer_profile]
 model = \"example-3\"
 timeout = \"40m\" # it reads slowly
+environment = { LOG_LEVEL = \"debug\" } # to see what it read
 
 # For small things.
 [run.profiles.quick.implementer_profile]
 reasoning_effort = \"low\"
+tool_servers = [\"tracker\"]
 
 ";
 
@@ -207,8 +237,8 @@ fn a_profile_keeps_what_no_page_shows_under_another_name_and_in_a_copy() {
         draft.profiles.push(profile("night", Some("careful")))
     });
     let copied = copied.unwrap();
-    let copy = "\n[run.profiles.night]\nreviewer = \"beta\"\n\n[run.profiles.night.reviewer_profile]\nmodel = \"example-3\"\ntimeout = \"40m\" # it reads slowly\n";
-    let quick = "[run.profiles.quick.implementer_profile]\nreasoning_effort = \"low\"\n";
+    let copy = "\n[run.profiles.night]\nreviewer = \"beta\"\n\n[run.profiles.night.reviewer_profile]\nmodel = \"example-3\"\ntimeout = \"40m\" # it reads slowly\nenvironment = { LOG_LEVEL = \"debug\" } # to see what it read\n";
+    let quick = "[run.profiles.quick.implementer_profile]\nreasoning_effort = \"low\"\ntool_servers = [\"tracker\"]\n";
     assert_eq!(
         copied.text(),
         text.replace(quick, &format!("{quick}{copy}"))
@@ -266,6 +296,165 @@ fn an_agent_that_a_profile_begins_to_name_has_the_limit_the_role_had_without_it(
     );
 }
 
+/// Nothing else says what a run of the profile lost: the usual agent has it, and the profile looks as it was
+/// typed.
+#[test]
+fn an_agent_that_a_profile_begins_to_name_is_given_what_its_program_takes_of_the_usual_one() {
+    let server = "[[run.tool_servers]]\nname = \"tracker\"\ncommand = \"./bin/tracker-tools\"\n";
+    let inline = "[run.implementer_profile]\nenvironment = { LOG_LEVEL = \"debug\" } # for the tests\ntool_servers = [\"tracker\"]\n";
+    let header = "[run.implementer_profile]\ntool_servers = [\"tracker\"]\n[run.implementer_profile.environment]\nLOG_LEVEL = \"debug\"\n";
+    let dotted = "[run.implementer_profile]\nenvironment.LOG_LEVEL = \"debug\"\ntool_servers = [\"tracker\"]\n";
+    for usual in [inline, header, dotted] {
+        let text = format!("{server}{usual}{CHECK}");
+        let changed = ask(&read(&text), |draft| {
+            for (name, program) in [("strong", "beta"), ("apart", "delta")] {
+                draft.profiles.push(ProfileDraft {
+                    implementer: RoleDraft::Agent(agent(Some(program), None, None)),
+                    reviewer: RoleDraft::Left,
+                    ..profile(name, None)
+                });
+            }
+        });
+        let changed = changed.unwrap();
+        let file = RunFile::parse(changed.text()).unwrap();
+        let of = |name: &str| {
+            file.with(&name.parse().unwrap())
+                .unwrap()
+                .implementer_profile
+        };
+        assert_eq!(of("strong"), file.settings.implementer_profile, "{usual}");
+        let value = |profile: Option<&ProfileName>| {
+            file.environment(profile, RunRole::Implementer).cloned()
+        };
+        assert_eq!(value(Some(&"strong".parse().unwrap())), value(None));
+        // This one takes tool servers and no variables.
+        let apart = of("apart");
+        assert_eq!((apart.environment.len(), apart.tool_servers.len()), (0, 1));
+    }
+
+    // Nobody here can say what a program takes that yw does not know, so nothing is left out.
+    let text = format!(
+        "[run]\nimplementer = \"/opt/own/agent\"\n[run.implementer_profile]\n{VARIABLE}{CHECK}"
+    );
+    let changed = ask(&read(&text), |draft| {
+        draft.profiles.push(ProfileDraft {
+            implementer: RoleDraft::Agent(AgentDraft::default()),
+            reviewer: RoleDraft::Left,
+            ..profile("plain", None)
+        });
+    });
+    let profile = &changed.unwrap().setup.profiles[&"plain".parse().unwrap()];
+    assert!(profile.implementer.as_ref().unwrap().has_variables);
+}
+
+#[test]
+fn an_agent_of_which_no_more_is_named_keeps_its_variables() {
+    let text = format!(
+        "[run.implementer_profile]\nmodel = \"example-1\"\nenvironment = {{ LOG_LEVEL = \"debug\" }}\n[run.profiles.careful.implementer_profile]\nmodel = \"example-1\"\nenvironment = {{ LOG_LEVEL = \"trace\" }}\n{CHECK}"
+    );
+    let changed = ask(&read(&text), |draft| {
+        draft.implementer = Some(AgentDraft::default());
+        draft.profiles[0].implementer = RoleDraft::Agent(AgentDraft::default());
+    });
+    assert_eq!(
+        changed.unwrap().text(),
+        text.replace("model = \"example-1\"\n", "")
+    );
+}
+
+const VARIABLE: &str = "environment = { LOG_LEVEL = \"debug\" }\n";
+
+#[test]
+fn an_agent_with_variables_or_tool_servers_is_given_no_program_that_does_not_take_them() {
+    let server = "[[run.tool_servers]]\nname = \"tracker\"\ncommand = \"./bin/tracker-tools\"\n";
+    let usual = format!("[run]\nimplementer = \"alpha\"\n[run.implementer_profile]\n{VARIABLE}");
+    let careful = format!("[run.profiles.careful.implementer_profile]\n{VARIABLE}");
+    let served = format!(
+        "{server}[run.profiles.careful.implementer_profile]\ntool_servers = [\"tracker\"]\n"
+    );
+    let without = format!("{usual}[run.profiles.careful.implementer_profile]\nmodel = \"one\"\n");
+    let already = usual.replace("alpha", "delta");
+    type Ask = fn(&mut SetupDraft);
+    let usual_delta: Ask = |draft| draft.implementer = Some(agent(Some("delta"), None, None));
+    let own = |program: &'static str| {
+        move |draft: &mut SetupDraft| {
+            draft.profiles[0].implementer = RoleDraft::Agent(agent(Some(program), None, None));
+        }
+    };
+    let (its_program, usual_program) = ("profiles.0.implementer.program", "implementer.program");
+    let mut machine = machine();
+    machine.programs[1].takes.tool_servers = false;
+    let on = |text: &str, ask: &dyn Fn(&mut SetupDraft)| {
+        ask_on(&machine, &read(&format!("{text}{CHECK}")), ask)
+    };
+    for (text, ask, field) in [
+        (
+            &usual,
+            &usual_delta as &dyn Fn(&mut SetupDraft),
+            Some(usual_program),
+        ),
+        (&careful, &own("delta"), Some(its_program)),
+        // The profile leaves its agent the program of the usual one.
+        (&careful, &usual_delta, Some(its_program)),
+        (&served, &own("beta"), Some(its_program)),
+        (&served, &own("delta"), None),
+        // What the usual agent is given is not given to that of the profile.
+        (&without, &own("delta"), None),
+        // The person wrote it so, and asks for something else.
+        (&already, &|draft| draft.pull_request.draft = true, None),
+    ] {
+        let refused = refused_field(on(text, ask));
+        assert_eq!(refused.as_deref(), field, "{text}");
+    }
+    let refused = on(&usual, &usual_delta).unwrap_err().to_string();
+    assert!(refused.contains("delta"), "{refused}");
+    assert!(!refused.contains("LOG_LEVEL"), "{refused}");
+    // A machine that takes no commands from the browser has no form for them.
+    assert!(refused.contains(".git/yw/run.toml"), "{refused}");
+}
+
+/// The reviewer works in another program than the implementer wherever another is installed.
+#[test]
+fn an_agent_that_names_no_program_is_judged_by_the_one_a_run_would_find_for_it() {
+    let text = format!(
+        "[run]\nimplementer = \"alpha\"\nreviewer = \"alpha\"\n[run.reviewer_profile]\n{VARIABLE}{CHECK}"
+    );
+    let file = read(&text);
+    let unnamed = |draft: &mut SetupDraft| draft.reviewer = Some(AgentDraft::default());
+    let refused = |installed: [bool; 2]| {
+        let mut machine = machine();
+        machine.programs[1].takes.environment = false;
+        for (program, is_installed) in machine.programs.iter_mut().zip(installed) {
+            program.is_installed = is_installed;
+        }
+        refused_field(ask_on(&machine, &file, unnamed))
+    };
+    assert_eq!(refused([true, true]).as_deref(), Some("reviewer.program"));
+    assert_eq!(refused([true, false]), None);
+    // No run begins there, whatever the file says.
+    assert_eq!(refused([false, false]), None);
+}
+
+/// A role that a profile leaves has the usual agent, and the program of the reviewer is sought beside that
+/// of the implementer.
+#[test]
+fn a_profile_does_not_leave_the_usual_reviewer_with_a_program_that_does_not_take_its_variables() {
+    let text = format!("[run]\nimplementer = \"alpha\"\n[run.reviewer_profile]\n{VARIABLE}{CHECK}");
+    let mut machine = machine();
+    machine.programs[0].takes.environment = false;
+    let refused = ask_on(&machine, &read(&text), |draft| {
+        draft.profiles.push(ProfileDraft {
+            implementer: RoleDraft::Agent(agent(Some("beta"), None, None)),
+            reviewer: RoleDraft::Left,
+            ..profile("swift", None)
+        });
+    });
+    assert_eq!(
+        refused_field(refused).as_deref(),
+        Some("profiles.0.reviewer")
+    );
+}
+
 /// Two profiles, `fast` and `slow`, that differ in nothing a page is told: in what each says of its
 /// implementer beside the model, as `fast` and `slow` say it.
 fn alike(fast: &str, slow: &str) -> String {
@@ -296,6 +485,46 @@ fn profiles_that_swapped_what_no_page_is_told_are_another_setup() {
 }
 
 #[test]
+fn a_page_is_told_which_agents_have_variables_and_tool_servers_and_the_name_of_none() {
+    let text = format!(
+        "[[run.tool_servers]]\nname = \"tracker\"\ncommand = \"./bin/tracker-tools\"\n[run.reviewer_profile]\nenvironment = {{ LOG_LEVEL = \"debug\" }}\n[run.profiles.careful.implementer_profile]\ntool_servers = [\"tracker\"]\n{CHECK}"
+    );
+    let told = serde_json::to_value(read(&text).setup()).unwrap();
+    for (agent, has) in [
+        ("/implementer", [None, None]),
+        ("/reviewer", [Some(true), None]),
+        ("/profiles/careful/implementer", [None, Some(true)]),
+    ] {
+        let agent = told.pointer(agent).unwrap();
+        let facts = ["has_variables", "has_tool_servers"].map(|fact| agent.get(fact));
+        assert_eq!(facts.map(|fact| fact.and_then(|is| is.as_bool())), has);
+    }
+    let told = told.to_string();
+    for name in ["LOG_LEVEL", "debug", "tracker"] {
+        assert!(!told.contains(name), "{told}");
+    }
+}
+
+/// The digest travels openly, and a name or an address could be guessed from it.
+#[test]
+fn the_digest_tells_the_limit_of_an_agent_and_not_what_it_is_given() {
+    let digest = |agent: &str, timeout: &str, variable: &str, address: &str| {
+        let text = format!(
+            "[[run.tool_servers]]\nname = \"docs\"\nurl = \"https://{address}.example.com/mcp\"\n\
+             [{agent}.implementer_profile]\ntimeout = \"{timeout}\"\ntool_servers = [\"docs\"]\n\
+             environment = {{ {variable} = \"debug\" }}\n{CHECK}"
+        );
+        read(&text).digest().clone()
+    };
+    for agent in ["run", "run.profiles.quick"] {
+        let is = digest(agent, "10m", "LOG_LEVEL", "docs");
+        assert_eq!(digest(agent, "10m", "LOG_FORMAT", "docs"), is, "{agent}");
+        assert_eq!(digest(agent, "10m", "LOG_LEVEL", "manuals"), is, "{agent}");
+        assert_ne!(digest(agent, "60m", "LOG_LEVEL", "docs"), is, "{agent}");
+    }
+}
+
+#[test]
 fn a_profile_can_give_a_role_an_agent_of_which_it_names_nothing() {
     let file = read(&format!("{PROFILES}{CHECK}"));
     let changed = ask(&file, |draft| {
@@ -308,15 +537,19 @@ fn a_profile_can_give_a_role_an_agent_of_which_it_names_nothing() {
         });
     });
     let profiles = &changed.unwrap().setup;
-    let unnamed = SetAgent {
+    let unnamed = |has_tool_servers: bool| SetAgent {
         program: SetProgram::Any,
         model: None,
         effort: None,
         is_timed: false,
+        has_variables: false,
+        has_tool_servers,
     };
-    for name in ["careful", "quick"] {
+    // The second one had a tool server, which stays.
+    for (name, has_tool_servers) in [("careful", false), ("quick", true)] {
         let profile = &profiles.profiles[&name.parse().unwrap()];
-        assert_eq!(profile.implementer.as_ref(), Some(&unnamed), "{name}");
+        let agent = profile.implementer.as_ref();
+        assert_eq!(agent, Some(&unnamed(has_tool_servers)), "{name}");
     }
 }
 
@@ -327,8 +560,10 @@ fn a_text_that_lost_anything_else_is_no_change_of_the_setup() {
     let mut draft = as_shown(file.setup());
     draft.profiles[0].name = "thorough".to_owned();
     let wanted = draft.parse().unwrap();
+    let machine = machine();
+    let handed = HandedOn::by(file.setup(), &wanted, &machine);
     let after = before.replace("careful", "thorough");
-    assert!(rest::is_kept(&before, &after, &wanted));
+    assert!(rest::is_kept(&before, &after, &wanted, &handed));
     for (had, has) in [
         ("make test", "make nothing"),
         ("timeout = \"40m\" # it reads slowly\n", ""),
@@ -337,7 +572,10 @@ fn a_text_that_lost_anything_else_is_no_change_of_the_setup() {
     ] {
         let lost = after.replace(had, has);
         assert_ne!(lost, after);
-        assert!(!rest::is_kept(&before, &lost, &wanted), "{had} to {has}");
+        assert!(
+            !rest::is_kept(&before, &lost, &wanted, &handed),
+            "{had} to {has}"
+        );
     }
 }
 
@@ -540,4 +778,75 @@ fn a_change_goes_onto_the_file_as_it_is_unless_what_was_shown_changed() {
     for since in [model, template, changed] {
         assert_eq!(change(&since), Err(ChangeRefused::Changed));
     }
+}
+
+/// The models that `file` and what these programs `reported` give each program of the machine.
+fn models(file: &SetupFile, reported: &[(&str, &str)]) -> Vec<(String, Vec<String>)> {
+    let reported = reported.iter().map(|(program, model)| ReportedModel {
+        program: program.parse().unwrap(),
+        model: model.parse().unwrap(),
+    });
+    let programs = file.programs(&machine(), &reported.collect::<Vec<_>>());
+    let told = programs.into_iter().map(|program| {
+        let models = program.models.iter().map(ToString::to_string);
+        (program.id.to_string(), models.collect())
+    });
+    told.collect()
+}
+
+#[test]
+fn a_program_has_the_models_of_the_agents_that_work_in_it_and_then_those_it_reported() {
+    let file = read(&format!(
+        "[run]\nimplementer = \"alpha\"\n\
+         [run.implementer_profile]\nmodel = \"example-usual\"\n\
+         [run.reviewer_profile]\nmodel = \"example-review\"\n\
+         [run.profiles.a]\nimplementer = \"beta\"\n\
+         [run.profiles.a.implementer_profile]\nmodel = \"example-other\"\n\
+         [run.profiles.b.implementer_profile]\nmodel = \"example-quick\"\n\
+         [run.profiles.c]\nreviewer = \"/opt/some-agent\"\n\
+         [run.profiles.c.reviewer_profile]\nmodel = \"example-lost\"\n\
+         {CHECK}"
+    ));
+    let reported = [
+        ("alpha", "example-newest"),
+        ("beta", "example-said"),
+        ("alpha", "example-quick"),
+        ("some-agent", "example-gone"),
+        ("alpha", "example-before"),
+    ];
+    let of = |id: &str, models: &[&str]| {
+        let models = models.iter().map(|model| (*model).to_owned());
+        (id.to_owned(), models.collect::<Vec<_>>())
+    };
+    assert_eq!(
+        models(&file, &reported),
+        [
+            of(
+                "alpha",
+                &[
+                    "example-usual",
+                    "example-quick",
+                    "example-newest",
+                    "example-before"
+                ]
+            ),
+            // The usual reviewer names no program, and works in another one than the implementer.
+            of("beta", &["example-review", "example-other", "example-said"]),
+            of("delta", &[]),
+        ]
+    );
+}
+
+#[test]
+fn of_more_models_than_are_told_the_oldest_reported_are_left_out() {
+    let file = read(&format!(
+        "[run]\nimplementer = \"alpha\"\n[run.implementer_profile]\nmodel = \"example-model\"\n{CHECK}"
+    ));
+    let names: Vec<_> = (0..OfferedProgram::MOST_MODELS)
+        .map(|age| format!("example-{age}"))
+        .collect();
+    let reported: Vec<_> = names.iter().map(|name| ("alpha", name.as_str())).collect();
+    let told = models(&file, &reported).remove(0).1;
+    assert_eq!(told[0], "example-model");
+    assert_eq!(told[1..], names[..names.len() - 1]);
 }

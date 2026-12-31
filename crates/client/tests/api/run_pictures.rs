@@ -52,6 +52,9 @@ fn a_picture_the_server_lacks_is_sent_and_sent_again_and_a_refusal_names_its_cau
             shared: true,
         }),
         pipeline: None,
+        sessions: None,
+        began: None,
+        drift: None,
     };
 
     let taken = run(bob.report_run(&key, &report(1))).unwrap();

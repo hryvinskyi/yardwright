@@ -35,7 +35,7 @@ pub(in crate::commands::run) async fn stop_as_ordered(
 /// Those of [`resume`].
 pub(in crate::commands::run) async fn go_on_as_ordered(
     order: &Carrying,
-    aim: Aim,
+    aim: &Aim,
     ctx: &Context,
 ) -> Result<(), Failure> {
     resume(order.run(), aim, Some(order), ctx).await?;
@@ -84,7 +84,8 @@ fn not_gone_on(record: &Record, noted: Option<Refusal>) -> Option<Refusal> {
         | State::Checking
         | State::Reviewing
         | State::Publishing
-        | State::Rechecking => Some(in_the_way().unwrap_or_else(|| {
+        | State::Rechecking
+        | State::LookingOver => Some(in_the_way().unwrap_or_else(|| {
             format!("Run {key} did not go on; yw run log {key} on that machine shows why.").into()
         })),
     }

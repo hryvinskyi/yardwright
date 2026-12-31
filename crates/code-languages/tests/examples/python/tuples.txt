@@ -1,0 +1,99 @@
+What stands at each place of a tuple, and what going through one gives.
+==> pyproject.toml
+[project]
+name = "acme-pairs"
+version = "1.0.0"
+==> pairs.py
+class Foo:
+    def hit(self) -> None:
+        pass
+
+
+class Bar:
+    def hit(self) -> None:
+        pass
+
+
+def pair() -> tuple[Foo, Bar]: ...
+
+
+def every() -> tuple[Foo, ...]: ...
+
+
+def listed() -> list[Foo]: ...
+
+
+def unpacked(p: tuple[Foo, Bar], rows: list[tuple[Foo, Bar]]) -> None:
+    a, b = p
+    a.hit()
+~ hit calls pairs.py#Foo::hit
+    b.hit()
+~ hit calls pairs.py#Bar::hit
+    for c, d in rows:
+        d.hit()
+~ hit calls pairs.py#Bar::hit
+
+
+def numbered(p: tuple[Foo, Bar], n: int) -> None:
+    p[0].hit()
+~ hit calls pairs.py#Foo::hit
+    p[1].hit()
+~ hit calls pairs.py#Bar::hit
+    p[2].hit()
+~ hit gap unknown_receiver
+    p[n].hit()
+~ hit may_call pairs.py#Foo::hit
+~ hit may_call pairs.py#Bar::hit
+
+
+def gone_through(p: tuple[Foo, Bar]) -> None:
+    for one in p:
+        one.hit()
+~ hit may_call pairs.py#Foo::hit
+~ hit may_call pairs.py#Bar::hit
+
+
+def starred(p: tuple[Foo, Bar]) -> None:
+    first, *rest = p
+    rest[0].hit()
+~ hit may_call pairs.py#Foo::hit
+~ hit may_call pairs.py#Bar::hit
+    *others, last = p
+    last.hit()
+~ hit may_call pairs.py#Foo::hit
+~ hit may_call pairs.py#Bar::hit
+
+
+def of_one_type(q: tuple[Foo, ...], *args: Foo) -> None:
+    a, b = q
+    b.hit()
+~ hit calls pairs.py#Foo::hit
+    q[1].hit()
+~ hit calls pairs.py#Foo::hit
+    for one in q:
+        one.hit()
+~ hit calls pairs.py#Foo::hit
+    args[1].hit()
+~ hit calls pairs.py#Foo::hit
+
+
+def told_by_a_call() -> None:
+    a, b = pair()
+    a.hit()
+~ hit calls pairs.py#Foo::hit
+    b.hit()
+~ hit calls pairs.py#Bar::hit
+    pair()[1].hit()
+~ hit calls pairs.py#Bar::hit
+    pair()[2].hit()
+~ hit gap unknown_receiver
+    for one in pair():
+        one.hit()
+~ hit may_call pairs.py#Foo::hit
+~ hit may_call pairs.py#Bar::hit
+    c, d = every()
+    d.hit()
+~ hit calls pairs.py#Foo::hit
+    e, f = listed()
+    f.hit()
+~ hit calls pairs.py#Foo::hit

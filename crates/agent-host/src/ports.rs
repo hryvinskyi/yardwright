@@ -800,8 +800,8 @@ pub trait Workspace {
     /// Whether `dir`, a `git -C` directory relative to `cwd`, lies in this checkout.
     fn contains_dir(&self, cwd: &Path, dir: &str) -> bool;
 
-    /// The branch the checkout is on, read without starting git; `None` on a detached head or when
-    /// it cannot be told. Asked only before an edit check goes to the server.
+    /// The branch the checkout is on, read without starting git; `None` on a detached head, when it
+    /// cannot be told, and when nobody is to push it. Asked only before an edit check goes to the server.
     fn branch(&self) -> Option<BranchName>;
 
     /// What this machine remembers about the project.
@@ -831,10 +831,9 @@ pub trait Workspace {
     /// `None` when it declares none, or when its pool can be used.
     fn worktree_pool_refused(&self) -> Option<String>;
 
-    /// What the person should change in the checkout's configuration file, in sentences: tables it
-    /// holds that yw never reads from it, and where they belong, and a file under the program's
-    /// older name that lies beside it unread. `None` when there is nothing to change. Read from this
-    /// machine alone.
+    /// What the person should know of the checkout's configuration file, in sentences: tables it holds
+    /// that yw never reads from it, and where they belong, and another configuration file that it is
+    /// read in place of. `None` when there is nothing to say. Read from this machine alone.
     fn config_advice(&self) -> Option<String>;
 }
 

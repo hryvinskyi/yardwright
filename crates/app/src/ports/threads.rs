@@ -49,6 +49,21 @@ pub trait ThreadRows: Send {
         project: ProjectId,
         message: &MessageRecord,
     ) -> StoreResult<()>;
+    /// The message stored under a source key.
+    async fn message_by_source_key(
+        &mut self,
+        project: ProjectId,
+        key: &SourceKey,
+    ) -> StoreResult<Option<MessageRecord>>;
+    /// Gives a stored message its source key;
+    /// [`StoreError::Duplicate`](super::StoreError::Duplicate) when another message of the project
+    /// has it.
+    async fn set_message_source_key(
+        &mut self,
+        project: ProjectId,
+        message: MessageId,
+        key: &SourceKey,
+    ) -> StoreResult<()>;
     /// The message of this id.
     async fn message(
         &mut self,

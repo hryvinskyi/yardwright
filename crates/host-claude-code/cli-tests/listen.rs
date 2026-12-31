@@ -5,18 +5,33 @@ use std::process::Child;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread;
 
+use nix::pty::openpty;
 use serde_json::json;
+use tokio::runtime::Builder;
+use yw_client::api::{ListenRequest, RunOrdersGiven};
 use yw_client::checkout::Checkout;
 use yw_client::credentials::CredentialKey;
 use yw_client::private_file::{self, Principal};
+use yw_client::server_url::ServerUrl;
 use yw_client::state::StateDir;
+use yw_client::token::Token;
+use yw_client::{Client, ClientOptions};
 use yw_domain::member::Role;
 use yw_domain::run::RunState;
+use yw_domain::run::listener::{RestingRuns, RunMachine};
+use yw_domain::run::pipeline::AnswerOnly;
+use yw_domain::session::CheckoutToken;
 use yw_test_server::Browser;
 
 use super::checks::append;
+use super::extension_checks::lacks_its_judge;
+use super::pipelines::answered::{researching, without_a_remote};
 use super::*;
 
+#[path = "asked_to_end.rs"]
+mod asked_to_end;
+#[path = "named_files.rs"]
+mod named_files;
 #[path = "opened_trees.rs"]
 mod opened_trees;
 #[path = "outputs.rs"]
@@ -25,6 +40,16 @@ mod outputs;
 mod pipeline_orders;
 #[path = "setups.rs"]
 mod setups;
+#[path = "started_as_chosen.rs"]
+mod started_as_chosen;
+#[path = "started_beside_others.rs"]
+mod started_beside_others;
+#[path = "started_from_pull.rs"]
+mod started_from_pull;
+#[path = "started_from_run.rs"]
+mod started_from_run;
+#[path = "starts.rs"]
+mod starts;
 
 /// How long anything a test waits for may take.
 const PATIENCE: Duration = Duration::from_secs(90);
@@ -128,18 +153,41 @@ impl Listener {
         listener
     }
 
+    /// Starts to listen as a person does who looks at its terminal, where `variables` are set, and waits until
+    /// it does.
+    fn at_a_terminal(lab: &Lab, options: &[&str], variables: &[(&str, &str)]) -> Self {
+        let terminal = openpty(None, None).unwrap();
+        // A copy of its own is closed in every process that is started from here on.
+        let shows = fs::File::from(terminal.master.try_clone().unwrap());
+        let mut child = Self::process(lab, options);
+        child.envs(variables.iter().copied());
+        let child = child.stdout(terminal.slave).spawn().unwrap();
+        drop(terminal.master);
+        let mut listener = Self::reading(child, shows);
+        listener.says("Listening on ");
+        listener
+    }
+
     /// Starts the command that listens, which may refuse to.
     fn begin(lab: &Lab, options: &[&str]) -> Self {
-        let args = [&["run", "listen"][..], options].concat();
-        let mut child = lab
-            .process(&args)
-            .stdin(Stdio::null())
+        let mut child = Self::process(lab, options)
             .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
             .spawn()
             .unwrap();
-        let printed = Arc::new(Mutex::new(String::new()));
         let out = child.stdout.take().unwrap();
+        Self::reading(child, out)
+    }
+
+    fn process(lab: &Lab, options: &[&str]) -> Command {
+        let args = [&["run", "listen"][..], options].concat();
+        let mut process = lab.process(&args);
+        process.stdin(Stdio::null()).stderr(Stdio::piped());
+        process
+    }
+
+    /// The listener `child`, whose lines come `out`.
+    fn reading(child: Child, out: impl Read + Send + 'static) -> Self {
+        let printed = Arc::new(Mutex::new(String::new()));
         let reads = thread::spawn({
             let printed = Arc::clone(&printed);
             move || {
@@ -190,6 +238,12 @@ impl Listener {
         let line = self.says(&format!("#{item}: run r-"));
         assert!(line.ends_with(" started."), "{line}");
         line.split_whitespace().nth(2).unwrap().to_owned()
+    }
+
+    fn signal(&self, name: &str) {
+        let pid = self.child.id().to_string();
+        let sent = Command::new("kill").args([name, &pid]).status();
+        assert!(sent.unwrap().success());
     }
 
     /// Ends it as a crash or a power cut would.
@@ -255,6 +309,47 @@ fn asked_of(browser: &Browser, key: &str, ask: &Value) -> Value {
     answer
 }
 
+/// Says to the server that the one checkout that listens does so on `machine`, as every program can that has
+/// the token of its member. What there is to do for it.
+fn said_to_listen(lab: &Lab, browser: &Browser, machine: RunMachine) -> RunOrdersGiven {
+    let client = Client::new(
+        ServerUrl::parse(&lab.server.url()).unwrap(),
+        Token::parse(&lab.alice.token).unwrap(),
+        ClientOptions::default(),
+    )
+    .unwrap();
+    let listening = ListenRequest {
+        machine,
+        repository: "api".parse().unwrap(),
+        room: 0,
+        resting: RestingRuns::new([].into()).unwrap(),
+        lacks: [].into(),
+        agents: None,
+        pipelines: None,
+        answer_only: AnswerOnly::default(),
+        shows_setup: true,
+        takes_commands: true,
+        names_files: true,
+        begins_from: true,
+        ends_and_checks: true,
+    };
+    let checkout = control(browser)["listeners"][0]["listener"].clone();
+    let checkout = CheckoutToken::parse(checkout.as_str().unwrap()).unwrap();
+    let runtime = Builder::new_current_thread().enable_all().build().unwrap();
+    let given = runtime.block_on(client.listen_for_runs(&checkout, &listening));
+    given.unwrap()
+}
+
+/// The first answer about `of` that is not that it is `under_way`.
+fn comes_to(browser: &Browser, key: &str, ask: &Value, of: &str, under_way: &str) -> Value {
+    let mut answer = Value::Null;
+    until("the machine is done", || {
+        answer = asked_of(browser, key, ask)[of].clone();
+        answer["standing"] != under_way
+    });
+    answer
+}
+
 fn control(browser: &Browser) -> Value {
     browser.read("/ui/api/run-control").unwrap()
 }
@@ -298,9 +393,14 @@ fn new_item(lab: &Lab, number: u32) -> (String, u64) {
 
 /// A run started in the terminal whose agent works on until it is ended: its key.
 fn at_work(lab: &Lab, item: &str) -> String {
+    at_work_by(lab, &["run", item])
+}
+
+/// The same of a run that the command of these arguments starts.
+fn at_work_by(lab: &Lab, args: &[&str]) -> String {
     fs::write(lab.bin.join("hang-implement"), "").unwrap();
     let mut run = lab
-        .process(&["run", item])
+        .process(args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
@@ -371,7 +471,10 @@ fn a_machine_tells_its_profiles_and_a_run_asked_for_with_one_works_with_its_agen
     let _ends = Ends(&lab);
     append(
         &lab,
-        "[run.profiles.quick.implementer_profile]\nmodel = 'example-quick'\n[run.profiles.odd]\nimplementer = '/srv/alice/agent'\n",
+        "[run.profiles.quick.implementer_profile]\nmodel = 'example-quick'\n[run.profiles.odd]\nimplementer = '/srv/alice/agent'\n\
+         [run.profiles.with_docs.implementer_profile]\ntool_servers = ['docs']\n\
+         [[run.tool_servers]]\nname = 'docs'\nurl = 'https://tools.example.com/mcp'\n\
+         headers = { Authorization = 'DOCS_KEY' }\n",
     );
     let (_, item) = new_item(&lab, 212);
     let mut listener = Listener::start(&lab, &[]);
@@ -386,6 +489,10 @@ fn a_machine_tells_its_profiles_and_a_run_asked_for_with_one_works_with_its_agen
     assert!(why.contains("a program yw does not run"), "{why}");
     assert!(!why.contains("alice"), "{why}");
     assert_eq!(model(2), (&json!("quick"), &json!("example-quick")));
+    assert_eq!(model(3), (&json!("with_docs"), &Value::Null));
+    let why = told[3]["why"].as_str().unwrap();
+    assert!(why.contains("tool server docs"), "{why}");
+    assert!(!why.contains("DOCS_KEY"), "{why}");
 
     order["profile"] = json!("quick");
     ask(&browser, &order);
@@ -456,7 +563,7 @@ fn a_machine_whose_gh_is_not_signed_in_says_so_until_it_is() {
         signed_in.elapsed() < Duration::from_secs(40),
         "the person waits for it with the form open"
     );
-    listener.says("gh is ready");
+    listener.says("gh is signed in here now");
 }
 
 #[test]
@@ -494,10 +601,11 @@ fn a_listener_that_died_with_a_run_begun_has_the_next_one_answer_for_it_and_begi
     let listener = Listener::start(&lab, &[]);
     let browser = browser(&lab);
     let order = ask_to_start(&browser, item, &[]);
-    until("the order's process is begun", || {
+    // The listener marks the order as started before there is a process; the process itself locks it.
+    until("the order's process is there", || {
         kept(&lab, "run-orders")
             .iter()
-            .any(|dir| dir.join("started").exists())
+            .any(|dir| dir.join("lock").exists())
     });
     listener.crash();
     // The process outlives whoever began it, and works on.
@@ -644,7 +752,6 @@ fn a_run_nobody_drives_is_said_to_rest_and_goes_on_where_it_stopped_when_asked()
 
 #[test]
 fn a_run_that_has_yet_to_hand_its_item_over_goes_on_from_the_browser_and_only_then_is_over() {
-    use super::pipelines::answered::researching;
     let lab = researching();
     let _ends = Ends(&lab);
     let (item, id) = new_item(&lab, 208);
@@ -714,6 +821,26 @@ fn an_answer_given_in_the_browser_has_the_run_go_on_and_no_process_waits_for_the
     });
     let (code, _) = listener.interrupt();
     assert_eq!(code, Some(0));
+}
+
+#[test]
+fn a_run_that_was_cut_off_with_its_answer_goes_on_where_its_machine_listens() {
+    let lab = lab(true);
+    let _ends = Ends(&lab);
+    let (item, id) = new_item(&lab, 208);
+    fs::write(lab.bin.join("ask-implement"), "").unwrap();
+    let asked = lab.yw(&["run", &item]);
+    let key = Lab::key(&asked);
+    lab.server
+        .refuse_once("POST", &format!("/v1/items/{id}/claim"));
+    let cut_off = lab.yw(&["run", "answer", &key, "Use a zero rate."]);
+    assert!(!cut_off.status.success(), "{}", text(&cut_off.stdout));
+    assert_eq!(lab.item_json(&item)["context"]["holds"], json!([]));
+
+    let mut listener = Listener::start(&lab, &[]);
+    listener.says(&format!("#{id}: run {key} goes on with your answer."));
+    until("the run has a pull request", || lab.creates() == 1);
+    assert_eq!(lab.calls("implement"), 2);
 }
 
 #[test]
@@ -797,7 +924,7 @@ fn an_item_whose_run_a_newer_yw_wrote_down_here_gets_no_second_run() {
     let state = StateDir::new(&lab.root.path().join("alice/state"), &project);
     let run = "r-0123456789ab";
     let newer = json!({
-        "contract": 2, "run": run, "item": item, "state": "stopped", "pipeline": "bug",
+        "contract": 6, "run": run, "item": item, "state": "stopped", "pipeline": "bug",
     });
     let journal = state.runs().join(run).join("run.json");
     private_file::write(
@@ -902,7 +1029,7 @@ fn a_run_that_could_not_learn_what_it_was_told_does_not_count_as_going_on() {
 }
 
 /// Has bob hold the area `api:billing` with an item of his own.
-fn bob_holds_billing(lab: &Lab) {
+pub(super) fn bob_holds_billing(lab: &Lab) {
     let item = "gh:acme/api#900";
     let new = &["new", item, "--title", "Round fees"];
     bob(lab, &[new, &["claim", item, "--area", "api:billing"]]);
@@ -1081,8 +1208,8 @@ fn a_checkout_whose_run_settings_cannot_be_used_says_so_and_not_where_it_is_or_w
         (
             210,
             None,
-            "The file run.toml does not exist.",
-            "The file run.toml does not exist.",
+            "The file run.toml does not exist. Run yw init in the checkout to have it written for you.",
+            "The file run.toml does not exist. Run yw init in the checkout to have it written for you.",
         ),
         (
             221,
@@ -1102,6 +1229,74 @@ fn a_checkout_whose_run_settings_cannot_be_used_says_so_and_not_where_it_is_or_w
         assert_eq!(refusal(&browser, item)["why"], why);
     }
     assert!(runs(&lab).is_empty());
+}
+
+#[test]
+fn a_machine_without_the_program_that_judges_work_listens_for_answers_and_tells_no_place_of_its_own()
+ {
+    let lab = researching();
+    let _ends = Ends(&lab);
+    let manifest = lacks_its_judge(&lab);
+    let manifest = manifest.to_str().unwrap();
+    let mut listener = Listener::start(&lab, &[]);
+    let line = listener.says("No run that changes the code can start here. ");
+    assert!(line.contains(manifest), "{line}");
+    let (_, item) = new_item(&lab, 222);
+    let browser = browser(&lab);
+    ask_to_start(&browser, item, &[]);
+    let line = listener.says(&format!("#{item}: not started: "));
+    assert!(line.contains(manifest), "{line}");
+    assert_eq!(
+        refusal(&browser, item)["why"],
+        "An extension that run.extensions names cannot be used. The terminal of yw run listen on that machine says why."
+    );
+    assert!(runs(&lab).is_empty());
+}
+
+#[test]
+fn a_machine_with_nowhere_to_publish_names_the_pipelines_that_answer_and_runs_by_them() {
+    let lab = without_a_remote();
+    let _ends = Ends(&lab);
+    let settings = lab.api.join(".git/yw/run.toml");
+    let sound = fs::read_to_string(&settings).unwrap();
+    let elsewhere = sound.replacen("base = \"main\"", "base = \"origin/main\"", 1);
+    fs::write(&settings, elsewhere).unwrap();
+    let mut listener = Listener::start(&lab, &[]);
+    listener.says("No run that changes the code can start here. ");
+    listener.says("No run can begin from the base of the settings here: ");
+    fs::write(&settings, sound).unwrap();
+    let browser = browser(&lab);
+    let told = control(&browser)["listeners"][0].clone();
+    assert_eq!(told["lacks"], json!(["forge_sign_in"]));
+    let pipelines = told["pipelines"].as_array().unwrap();
+    let answers = |name: &str| {
+        let pipeline = pipelines.iter().find(|pipeline| pipeline["name"] == name);
+        pipeline.unwrap()["answer_only"].clone()
+    };
+    assert_eq!(
+        (answers("research"), answers("feature")),
+        (json!(true), json!(false))
+    );
+
+    let (_, item) = new_item(&lab, 223);
+    let mut order = start_of(&browser, item, &[]);
+    order["pipeline"] = json!("research");
+    ask(&browser, &order);
+    let key = listener.started(item);
+    until("the run has answered", || {
+        stands(&lab, item, &key) == Some(RunState::Answered)
+    });
+
+    let (_, item) = new_item(&lab, 224);
+    ask_to_start(&browser, item, &[]);
+    let why = refusal(&browser, item)["why"].clone();
+    assert!(why.as_str().unwrap().contains("remote"), "{why}");
+    // The listener looks whether gh is signed in; no run asks it for anything.
+    let asked = lab.calls_of("forge");
+    assert!(
+        asked.lines().all(|call| call.starts_with("auth token ")),
+        "{asked}"
+    );
 }
 
 #[test]
@@ -1155,13 +1350,59 @@ fn a_run_that_meets_a_claim_made_meanwhile_ends_and_leaves_that_claim_alone() {
     assert_eq!(
         line,
         format!(
-            "#{id}: not started: You hold this item yourself, so no run was started on it; release it first."
+            "#{id}: not started: You hold this item yourself, so no run was started on it. Record your pull request on it and start a run in that, or release it first."
         )
     );
     let left = lab.item_json(&item);
     assert_eq!(left["claim"]["state"], "working", "{left}");
     assert_eq!(left["claim"]["run"], Value::Null, "{left}");
     assert_eq!(lab.calls("implement"), 0);
+}
+
+/// Its pull request was given another base on the forge. With the one it began with nothing conflicts.
+#[test]
+fn the_files_in_which_a_run_conflicts_with_where_it_goes_are_told_and_nothing_changes() {
+    let lab = lab(true);
+    let _ends = Ends(&lab);
+    let refund = "fn refund() { skip_zero() }\n";
+    let work = format!("printf '{refund}' > refund.rs; echo ours > 'облік сум.rs'\n");
+    fs::write(lab.bin.join("does-1"), work).unwrap();
+    let (item, _) = new_item(&lab, 251);
+    let ran = lab.yw(&["run", &item]);
+    let key = Lab::key(&ran);
+    git(&lab.api, &["checkout", "-q", "-b", "release/2"]);
+    write(&lab.api, "refund.rs", "fn refund() { log() }\n");
+    write(&lab.api, "облік сум.rs", "theirs\n");
+    git(&lab.api, &["add", "-A"]);
+    git(&lab.api, &["commit", "-q", "-m", "Another way"]);
+    git(&lab.api, &["push", "-q", "origin", "release/2"]);
+    fs::write(lab.bin.join("retargeted"), "release/2").unwrap();
+    let looked = lab.yw(&["run", "status"]);
+    assert!(looked.status.success(), "{}", text(&looked.stderr));
+
+    let standing = || {
+        let look = [
+            &["for-each-ref"][..],
+            &["status", "--porcelain", "--branch"],
+            &["worktree", "list"],
+        ];
+        look.map(|look| git(&lab.api, look))
+    };
+    let before = standing();
+    let _listener = Listener::start(&lab, &[]);
+    let browser = browser(&lab);
+    let ask = json!({"want": "conflicts"});
+    let first = asked_of(&browser, &key, &ask);
+    assert_eq!(first, json!({"conflicts": {"standing": "reckoning"}}));
+    let files = json!({"names": ["refund.rs", "облік сум.rs"], "whole": true});
+    let told = comes_to(&browser, &key, &ask, "conflicts", "reckoning");
+    assert_eq!(told, json!({"standing": "in_files", "files": files}));
+
+    let printed = lab.yw(&["run", "conflicts", &key, "--json"]);
+    assert!(printed.status.success(), "{}", text(&printed.stderr));
+    let printed: Value = serde_json::from_slice(&printed.stdout).unwrap();
+    assert_eq!(printed, told);
+    assert_eq!(standing(), before);
 }
 
 #[test]
@@ -1173,6 +1414,12 @@ fn one_checkout_has_one_listener() {
     let why = text(&second.stderr);
     let first = format!("process {}", listener.child.id());
     assert!(why.contains(&first), "{why}");
+
+    let cleared = lab.yw(&["doctor", "--reset-state", "--yes"]);
+    assert_eq!(cleared.status.code(), Some(1));
+    let why = text(&cleared.stderr);
+    let in_the_way = format!("yw run listen works in a checkout of this project ({first})");
+    assert!(why.contains(&in_the_way), "{why}");
 }
 
 #[test]
@@ -1190,6 +1437,22 @@ fn a_server_without_run_orders_is_said_to_be_too_old() {
     let why = text(&refused.stderr);
     assert!(why.contains("older than this client"), "{why}");
     assert!(!text(&refused.stdout).contains("Listening on"));
+}
+
+#[test]
+fn listening_outlives_a_deletion_that_is_taken_back() {
+    let lab = lab(true);
+    let mut listener = Listener::start(&lab, &[]);
+    let browser = browser(&lab);
+    browser
+        .change("/ui/api/project/end", &json!({"slug": "acme"}))
+        .unwrap();
+    listener.says("is to be deleted");
+    let kept = lab.yw(&["admin", "project", "keep"]);
+    assert!(kept.status.success(), "{}", text(&kept.stderr));
+    listener.says("This checkout listens again.");
+    let printed = listener.interrupt().1;
+    assert_eq!(printed.matches("is to be deleted").count(), 1, "{printed}");
 }
 
 #[test]

@@ -19,10 +19,12 @@ use crate::wide::{WideScope, live_wide_naming};
 
 mod areas;
 mod idle;
+mod passing;
 mod release;
 
 pub use areas::{AreaOrigin, ClaimAreas, ClaimAreasError};
 pub use idle::{FootprintPaths, IdleAreas, idle_areas};
+pub use passing::{AskingRun, Passed, TakeOn, TakeOnRefused, decide_pass_back, decide_take_on};
 pub use release::due_for_release;
 
 /// A member holding a work item. The claim is the member's: `session` and `host` record where it

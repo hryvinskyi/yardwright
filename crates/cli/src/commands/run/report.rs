@@ -3,12 +3,15 @@
 //! server has the latest.
 
 use std::io;
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 use std::time::{Duration, Instant};
 
-use yw_run_local::Agents;
+use yw_run_local::{Agents, Stage, StageResult};
 
 use super::journal::Journal;
 use super::journal::driving::Driving;
+use super::work::cleaning::CLEAN_UP_TIME;
 use crate::context::Connection;
 
 mod changes;
@@ -111,11 +114,34 @@ fn settling(journal: &Journal) -> Duration {
 }
 
 /// How long a process at the work of the run in `journal` may go on once it was asked to stop: an agent
-/// of it has some time to end, the server hears its last word, and some time goes by between them.
+/// of it has some time to end, the project's commands clean up after its tree, the server hears its last
+/// word, and some time goes by between them.
 pub(super) fn stopping(journal: &Journal) -> Duration {
     Agents::GRACE
         .saturating_add(LastWord::USUAL.of(journal))
         .saturating_add(Duration::from_secs(20))
+        .saturating_add(cleaning_up(journal))
+}
+
+/// Whether the project's commands clean up after the tree of the run in `journal` now, as far as the
+/// process at its work wrote down.
+pub(super) fn is_cleaning_up(journal: &Journal) -> bool {
+    journal.read().is_ok_and(|record| {
+        let policy = record.policy.as_ref();
+        policy.is_some_and(|policy| !policy.settings.clean_up.is_empty())
+            && record.stages.last().is_some_and(|last| {
+                last.stage == Stage::Cleanup && last.result == StageResult::Running
+            })
+    })
+}
+
+/// How long those commands may still go on.
+fn cleaning_up(journal: &Journal) -> Duration {
+    if is_cleaning_up(journal) {
+        CLEAN_UP_TIME.saturating_add(Agents::GRACE)
+    } else {
+        Duration::ZERO
+    }
 }
 
 /// The hold [`Journal::settle`] gives: another process that only settles the run is waited for.
@@ -198,6 +224,14 @@ impl ReportedWork {
         Ok(driving.map(|driving| Self::new(connection, journal, driving)))
     }
 
+    /// Has the work that heeds `stop` end once the server takes nothing of the run any more because of its
+    /// project.
+    pub(super) fn stops_by(&self, stop: &Arc<AtomicBool>) {
+        if let Some(teller) = &self.teller {
+            teller.stops_by(stop);
+        }
+    }
+
     /// Frees the run once the server heard the last of it, or `patience` is over. What is left of
     /// that for other runs: none when the server takes no reports from here.
     pub(super) fn finish(mut self, patience: LastWord) -> LastWord {
@@ -209,4 +243,4 @@ impl ReportedWork {
 
 #[cfg(test)]
 #[path = "report_tests.rs"]
-mod tests;
+pub(super) mod tests;

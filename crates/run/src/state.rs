@@ -8,8 +8,8 @@ use yw_domain::run::questions::Questions;
 
 use crate::limits::Limit;
 
-/// Where a run stands. Each state before [`State::WaitingForPerson`] names the work to do next, so
-/// a run picked up after a crash does the work of its state again.
+/// Where a run stands. Each state before [`State::WaitingForPerson`], and [`State::LookingOver`], names
+/// the work to do next, so a run picked up after a crash does the work of its state again.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum State {
@@ -33,6 +33,8 @@ pub enum State {
     WaitingForCi(PrRef),
     /// Its pull request is open, and a person decides.
     WaitingForPerson(PrRef),
+    /// Its pull request is open, and a reviewer looks at the work because the person asked for it.
+    LookingOver,
     /// Its pull request was merged.
     Merged(PrRef),
     /// Its pull request was closed without a merge.
@@ -54,7 +56,8 @@ impl State {
             | Self::Checking
             | Self::Reviewing
             | Self::Publishing
-            | Self::Rechecking => true,
+            | Self::Rechecking
+            | Self::LookingOver => true,
             Self::WaitingForAnswer(_)
             | Self::WaitingForCi(_)
             | Self::WaitingForPerson(_)
@@ -74,17 +77,20 @@ impl State {
 
     /// Whether the work of this state is an agent's, the only work that costs money.
     pub const fn is_an_agents(&self) -> bool {
-        matches!(self, Self::Implementing(_) | Self::Reviewing)
+        matches!(
+            self,
+            Self::Implementing(_) | Self::Reviewing | Self::LookingOver
+        )
     }
 
-    /// The state alone, as others may know it: without what the agent asked, where the pull request
-    /// is or why the run failed.
+    /// The state alone, as others may know it: without who asked for a review, what the agent asked,
+    /// where the pull request is or why the run failed.
     pub const fn plain(&self) -> RunState {
         match self {
             Self::Preparing => RunState::Preparing,
             Self::Implementing(_) => RunState::Implementing,
             Self::Checking => RunState::Checking,
-            Self::Reviewing => RunState::Reviewing,
+            Self::Reviewing | Self::LookingOver => RunState::Reviewing,
             Self::Publishing => RunState::Publishing,
             Self::Rechecking => RunState::Rechecking,
             Self::WaitingForAnswer(_) => RunState::WaitingForAnswer,
@@ -153,6 +159,8 @@ pub enum Failure {
     WorkChanged(String),
     /// The agent did not return a usable result; its output is stored privately.
     AgentFailed,
+    /// It added no commit to the work it began from, so there is nothing to propose.
+    NothingAdded,
     /// A piece of its work could not be done; the sentence says why.
     Broken(String),
 }

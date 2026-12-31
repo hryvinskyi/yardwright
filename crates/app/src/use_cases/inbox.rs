@@ -25,7 +25,7 @@ use crate::named::{ItemName, NamedMessage, NamedSummary, NamedThread, Names};
 use crate::ports::{Clock, EventNotifier, IdGen, Store, StoreError};
 use crate::records::{AskedGrantRecord, MessageRecord, ThreadRecord, ThreadSummary};
 use crate::use_cases::acks::{awaiting, awaiting_per_thread, people, reached};
-use crate::use_cases::common::existing_item;
+use crate::use_cases::lookups::existing_item;
 use crate::use_cases::readable::readable_summaries;
 use crate::use_cases::slots::Scene;
 use crate::use_cases::unacked::{UnackedMessage, unacked};

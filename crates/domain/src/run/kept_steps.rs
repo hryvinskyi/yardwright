@@ -61,8 +61,11 @@ mod tests {
             seq,
             at: OffsetDateTime::UNIX_EPOCH,
             agent: None,
+            session: None,
+            turn: None,
             body: RunStepBody::Said {
                 text: StepText::of(text),
+                review: None,
             },
         }
     }

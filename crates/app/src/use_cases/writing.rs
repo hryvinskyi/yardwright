@@ -301,11 +301,7 @@ pub(crate) fn titled_body(lead: &str, quoted: Option<(&str, &str)>) -> Result<Bo
 
 /// The longest start of `text` of at most `max` bytes that ends at a character boundary.
 fn cut(text: &str, max: usize) -> &str {
-    let mut end = text.len().min(max);
-    while !text.is_char_boundary(end) {
-        end -= 1;
-    }
-    &text[..end]
+    text.split_at(text.floor_char_boundary(max)).0
 }
 
 fn unwritable(what: &str) -> AppError {

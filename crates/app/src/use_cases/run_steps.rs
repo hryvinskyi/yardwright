@@ -3,6 +3,7 @@
 
 use std::sync::Arc;
 
+use yw_domain::run::sessions::SessionNumber;
 use yw_domain::run::step::RunStep;
 use yw_domain::run::words::KeptWords;
 use yw_domain::run::{KeptRun, RunHelper, RunKey};
@@ -31,7 +32,7 @@ pub struct RunFeed {
     pub steps: Vec<RunStep>,
     /// Whether there are others past them, on the side that was asked for.
     pub more: bool,
-    /// Every helper of the run, the one started first first.
+    /// Every helper of the run, or of the session that was asked for, the one started first first.
     pub helpers: Vec<RunHelper>,
     /// What the caller said to it and it has not written down yet.
     pub words: Option<KeptWords>,
@@ -83,7 +84,8 @@ impl RunSteps {
         })
     }
 
-    /// A page of the steps of the caller's run.
+    /// A page of the steps of the caller's run, of one `session` or of all. One the run does not name
+    /// has no steps.
     ///
     /// # Errors
     /// [`AppError::NotFound`] for a run nobody reported and for another member's, in the same
@@ -93,13 +95,14 @@ impl RunSteps {
         actor: &Actor,
         run: RunKey,
         whose: &StepsOf,
+        session: Option<SessionNumber>,
         page: StepPage,
     ) -> Result<RunFeed, AppError> {
         let mut work = Work::begin_reading_for(&*self.store, actor).await?;
         let run = own_run(&mut work, actor, run).await?;
         let one_more = Self::PAGE + 1;
         let mut steps = work
-            .run_steps(actor.project, &run.run, whose, page, one_more)
+            .run_steps(actor.project, &run.run, whose, session, page, one_more)
             .await?;
         let more = u32::try_from(steps.len()).is_ok_and(|read| read == one_more);
         if more {
@@ -108,7 +111,9 @@ impl RunSteps {
                 StepPage::Last | StepPage::Before(_) => Some(steps.remove(0)),
             };
         }
-        let of_helpers = work.run_helper_words(actor.project, &run.run).await?;
+        let of_helpers = work
+            .run_helper_words(actor.project, &run.run, session)
+            .await?;
         let words = work.run_words(actor.project, &run.run).await?;
         Ok(RunFeed {
             run,
@@ -137,7 +142,9 @@ mod tests {
     use time::Duration;
 
     use yw_domain::handle::Handle;
+    use yw_domain::item::{FileKind, FileName, SendingKey};
     use yw_domain::run::step::RunStepBody;
+    use yw_domain::run::words::WordPicture;
     use yw_domain::run::{RunItem, RunItems, RunReport, RunStanding, RunState};
 
     use super::*;
@@ -170,6 +177,9 @@ mod tests {
             spending: None,
             story: None,
             pipeline: None,
+            sessions: None,
+            began: None,
+            drift: None,
         };
         let bob = &env.bob.actor;
         let runs = ReportedRuns::new(&env.deps);
@@ -178,6 +188,8 @@ mod tests {
             seq: 1,
             at: env.deps.clock.now(),
             agent: None,
+            session: None,
+            turn: None,
             body: RunStepBody::Lost,
         };
         let steps = RunSteps::new(&env.deps);
@@ -191,7 +203,7 @@ mod tests {
         let project = env.bob.actor.project;
         let run = tx.reported_run(project, &key()).await.unwrap().unwrap();
         let steps = tx
-            .run_steps(project, &key(), &StepsOf::Agent, StepPage::Last, 9)
+            .run_steps(project, &key(), &StepsOf::Agent, None, StepPage::Last, 9)
             .await
             .unwrap();
         (steps.len(), run.steps.through)
@@ -207,6 +219,8 @@ mod tests {
             seq,
             at: env.deps.clock.now(),
             agent: None,
+            session: None,
+            turn: None,
             body: RunStepBody::Lost,
         };
         let others = (2..=last).map(lost).collect();
@@ -217,11 +231,26 @@ mod tests {
             (StepPage::After(0), 1..=last - 1, true),
             (StepPage::After(1), 2..=last, false),
         ] {
-            let feed = steps.read(bob, key(), &StepsOf::Agent, page).await.unwrap();
+            let feed = steps
+                .read(bob, key(), &StepsOf::Agent, None, page)
+                .await
+                .unwrap();
             let read: Vec<u64> = feed.steps.iter().map(|step| step.seq).collect();
             assert_eq!(read, numbers.collect::<Vec<_>>(), "{page:?}");
             assert_eq!(feed.more, more, "{page:?}");
         }
+        let second = SessionNumber::new(2).ok();
+        let of_the_second = RunStep {
+            session: second,
+            ..lost(last + 1)
+        };
+        steps.take(bob, key(), vec![of_the_second]).await.unwrap();
+        let feed = steps
+            .read(bob, key(), &StepsOf::Agent, second, StepPage::Last)
+            .await
+            .unwrap();
+        let read: Vec<u64> = feed.steps.iter().map(|step| step.seq).collect();
+        assert_eq!((read, feed.more), (vec![last + 1], false));
     }
 
     #[tokio::test]
@@ -244,6 +273,42 @@ mod tests {
         env.advance(Duration::days(31));
         Prune::new(&env.deps).execute().await.unwrap();
         assert_eq!(kept(&env).await, (0, 1));
+    }
+
+    /// Bob adds the picture `p-<number>` for his run and names it in no words.
+    async fn add_a_picture(env: &Env, number: u32) {
+        let picture = WordPicture {
+            key: SendingKey::parse(&format!("p-{number}")).unwrap(),
+            name: FileName::parse("cart.png").unwrap(),
+            kind: FileKind::Png,
+            size: 3,
+        };
+        let (project, now) = (env.project, env.deps.clock.now());
+        let mut tx = env.deps.store.begin().await.unwrap();
+        tx.insert_word_picture(project, &key(), &picture, now, vec![1, 2, 3])
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn pictures_no_words_named_go_after_a_day_from_a_project_that_moved_away_too() {
+        let env = run_with_a_step(RunState::Implementing).await;
+        for number in 0..12 {
+            add_a_picture(&env, number).await;
+        }
+        env.advance(Duration::hours(24));
+        add_a_picture(&env, 12).await;
+        env.advance(Duration::seconds(1));
+        env.move_away(None).await;
+        let report = Prune::new(&env.deps).execute().await.unwrap();
+        assert!(report.failed.is_empty(), "{:?}", report.failed);
+        let mut tx = env.deps.store.read().await.unwrap();
+        let young = SendingKey::parse("p-12").unwrap();
+        let kept = tx.word_picture(env.project, &key(), &young).await.unwrap();
+        assert!(kept.is_some());
+        let count = tx.count_word_pictures(env.project, &key()).await.unwrap();
+        assert_eq!(count, 1);
     }
 
     #[tokio::test]

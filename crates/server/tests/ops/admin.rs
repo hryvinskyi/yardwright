@@ -210,6 +210,32 @@ fn the_operator_removes_a_member_and_deletes_a_thread_while_the_server_runs() {
 }
 
 #[test]
+fn removing_an_admin_says_that_their_open_invitations_do_not_work_any_more() {
+    let place = Place::new();
+    init(&place.database());
+    let server = Server::spawn(&place.database(), &[]);
+    let member = |words: &[&str]| {
+        let args = [&["admin", "member"], words, &["--project", "widgets"]].concat();
+        run(&place.database(), &args, &[])
+    };
+    let added = member(&["add", "carol", "--name", "Carol", "--role", "admin"]);
+    let (status, answer) = request(
+        server.address,
+        "POST",
+        "/v1/admin/invitations",
+        &token_of(&added),
+        Some(r#"{"role": "member"}"#),
+    );
+    assert_eq!(status, 201, "{answer}");
+    let removed = member(&["remove", "carol"]);
+    assert_eq!(removed.code, Some(0), "{removed:?}");
+    assert!(
+        removed.stdout.contains("1 open invitation(s) withdrawn"),
+        "{removed:?}"
+    );
+}
+
+#[test]
 fn an_unknown_project_or_member_or_a_taken_handle_is_refused() {
     let place = Place::new();
     init(&place.database());

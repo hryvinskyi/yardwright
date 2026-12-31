@@ -463,36 +463,34 @@ impl Publisher {
             },
         })
         .await?;
-        let paused_until = match error {
-            TrackerError::RateLimited {
-                retry_after,
-                secondary,
-            } => {
-                let paused = work
-                    .tracker_allowance(project, member)
-                    .await?
-                    .unwrap_or_else(|| TokenAllowance::fresh(member))
-                    .paused(now, *retry_after, *secondary);
-                work.put_tracker_allowance(project, &paused).await?;
-                Some(paused.paused_until.unwrap_or(now))
-            }
-            _ => None,
+        let paused_until = if let TrackerError::RateLimited {
+            retry_after,
+            secondary,
+        } = error
+        {
+            let paused = work
+                .tracker_allowance(project, member)
+                .await?
+                .unwrap_or_else(|| TokenAllowance::fresh(member))
+                .paused(now, *retry_after, *secondary);
+            work.put_tracker_allowance(project, &paused).await?;
+            Some(paused.paused_until.unwrap_or(now))
+        } else {
+            None
         };
         work.commit_quietly().await?;
-        let refusal = match error {
-            TrackerError::TokenRefused(reason) => {
-                self.credentials
-                    .mark_token_refused(project, member, &held.stamp, now, *reason)
-                    .await
-                    .map_err(from_credentials)?;
-                TrackerRefused::TokenRefusedNow {
-                    member: held.due.handle.clone(),
-                }
+        let refusal = if let TrackerError::TokenRefused(reason) = error {
+            self.credentials
+                .mark_token_refused(project, member, &held.stamp, now, *reason)
+                .await
+                .map_err(from_credentials)?;
+            TrackerRefused::TokenRefusedNow {
+                member: held.due.handle.clone(),
             }
-            _ => match paused_until {
-                Some(until) => TrackerRefused::Paused { until },
-                None => TrackerRefused::CallFailed,
-            },
+        } else if let Some(until) = paused_until {
+            TrackerRefused::Paused { until }
+        } else {
+            TrackerRefused::CallFailed
         };
         Ok(refusal.into())
     }

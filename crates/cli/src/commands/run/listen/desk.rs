@@ -12,9 +12,12 @@ use yw_domain::session::CheckoutToken;
 use yw_run::RunKey;
 
 use super::super::order::{Wanted, Word, clear_old};
+use super::super::setup::Lender;
 use super::attendants::{Aim, Attendants, News};
 use super::decide::{Here, RunHere, Stage, Standing};
+use super::deletions::{DeletionNews, Deletions};
 use super::openers::Openers;
+use super::preparing::Preparing;
 use super::runs::{Runs, standing, written};
 use crate::context::{Connection, Context};
 use crate::failure::Failure;
@@ -22,14 +25,24 @@ use crate::release;
 
 mod asks;
 mod begin;
+mod conflicts;
+mod files;
 mod orders;
+mod pools;
+mod project_runs;
 mod reports;
+mod said_once;
 mod setups;
+mod starts;
 mod tidying;
 
 use begin::begins;
+use conflicts::Reckonings;
 use orders::Orders;
 use reports::{Due, Reports};
+use said_once::SaidOnce;
+pub(super) use setups::AtHand;
+use starts::StartsLooks;
 use tidying::Tidying;
 
 /// Where a listener works.
@@ -55,6 +68,14 @@ pub(super) struct Desk {
     orders: Orders,
     attendants: Attendants,
     openers: Openers,
+    deletions: Deletions,
+    reckonings: Reckonings,
+    starts: StartsLooks,
+    preparing: Preparing,
+    /// Why the pool cannot be shown, as the terminal said it.
+    pool_closed: SaidOnce,
+    /// The same of what agents are given.
+    tools_closed: SaidOnce,
     /// The runs that were over with nobody at them and nothing left to tell of them, which are not
     /// read again.
     over: BTreeSet<RunKey>,
@@ -77,9 +98,21 @@ impl Desk {
     }
 
     fn at(place: Place, runs: Runs, at_once: u32) -> Self {
+        let lender = Lender {
+            checkout: place.checkout.clone(),
+            state: place.state.clone(),
+        };
+        // The listeners of one project share the directory.
+        let prepared = place.orders.join(format!("worktrees-{}", place.token));
         Self {
             attendants: Attendants::new(place.orders.clone()),
             openers: Openers::new(place.orders.clone()),
+            deletions: Deletions::new(place.orders.clone()),
+            reckonings: Reckonings::default(),
+            starts: StartsLooks::default(),
+            preparing: Preparing::new(lender, prepared),
+            pool_closed: SaidOnce::default(),
+            tools_closed: SaidOnce::default(),
             runs,
             at_once,
             orders: Orders::new(place),
@@ -163,6 +196,11 @@ impl Desk {
         self.attendants.news(&self.runs)
     }
 
+    /// What became of the deletions members asked for since this was last asked.
+    pub fn deletion_news(&mut self) -> Vec<(RunKey, DeletionNews)> {
+        self.deletions.news(&self.runs)
+    }
+
     /// The answers of `here`'s runs that a process began to go on with and did not come to: the
     /// server may list such a question no more.
     pub fn unfinished_answers(&self, here: &Here) -> Vec<RunKey> {
@@ -171,12 +209,8 @@ impl Desk {
             .iter()
             .filter(|(_, run)| run.standing == Standing::Asks);
         asks.filter(|(run, _)| {
-            self.runs.record(run).is_some_and(|record| {
-                let asked = record.progress.run.asked();
-                record
-                    .remote_answer
-                    .is_some_and(|answer| answer.turn == asked)
-            })
+            let record = self.runs.record(run);
+            record.is_some_and(|record| record.saved_answer().is_some())
         })
         .map(|(run, _)| run.clone())
         .collect()
@@ -227,7 +261,11 @@ impl Desk {
                 Wanted::Start { run, item, .. } => {
                     at_work.insert(run.clone(), Some(*item));
                 }
-                Wanted::Resume { run } | Wanted::BringInBase { run } => {
+                Wanted::Resume { run }
+                | Wanted::BringInBase { run }
+                | Wanted::Publish { run }
+                | Wanted::Retarget { run, .. }
+                | Wanted::GoOnFrom { run, .. } => {
                     at_work.insert(run.clone(), self.item(run));
                 }
                 Wanted::Stop { .. } => {}

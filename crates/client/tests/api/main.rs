@@ -8,6 +8,8 @@ mod support;
 #[cfg(test)]
 mod admin;
 #[cfg(test)]
+mod claim_passing;
+#[cfg(test)]
 mod failures;
 #[cfg(test)]
 mod items;
@@ -15,6 +17,8 @@ mod items;
 mod run_orders;
 #[cfg(test)]
 mod run_pictures;
+#[cfg(test)]
+mod run_words;
 #[cfg(test)]
 mod slots;
 #[cfg(test)]

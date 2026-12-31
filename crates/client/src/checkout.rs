@@ -4,7 +4,7 @@
 //! The file still governs under the program's older name, `.dibs.toml`. Both names are looked for
 //! in every directory, the new one first: a directory holding either is the nearest, so an older
 //! file nearer than a new one governs. Where one directory holds both, `.yw.toml` governs and
-//! `.dibs.toml` is ignored, which the checkout can say ([`Checkout::ignored_file`]). The file is
+//! `.dibs.toml` is ignored, which the checkout can say ([`Checkout::ignored_files`]). The file is
 //! only ever read.
 //!
 //! The nearest file wins, and the search never leaves the git repository it starts in: it stops at
@@ -14,9 +14,12 @@
 //! never by the outer checkout's. A linked worktree is the one exception: one without a file of its
 //! own is governed by the file at the top of its repository's main work tree, found by reading
 //! git's own files, so every worktree of a checkout — whether git tracks the file or not — belongs
-//! to the checkout's project. Its paths are still its own. A file names the server, the project
-//! and, in a project with several repositories, which one this checkout is; that repository's
-//! remote must be the checkout's `origin`, so a file copied into another clone governs nothing.
+//! to the checkout's project. Its paths are still its own. A worktree of a pool belongs to the
+//! project of the checkout that lends it, which is where it is held: a file in it that names
+//! another server or project, as a branch may carry one, is ignored, and the checkout's governs.
+//! A file names the server, the project and, in a project with several repositories, which one this
+//! checkout is; that repository's remote must be the checkout's `origin`, so a file copied into
+//! another clone governs nothing.
 //!
 //! A file a branch can carry never configures a pool of worktrees: the pool's commands would run
 //! on the machine of every member who checks the branch out. A `[worktrees]` or `[pool_worktree]`
@@ -43,7 +46,7 @@ use crate::checkout_token::{CheckoutKey, checkout_token};
 use crate::git_dirs::GitDirs;
 use crate::paths::{canonical, resolve_existing, resolved};
 use crate::server_url::ServerUrl;
-use crate::worktree_pool::{MARKER_FILE, SETTINGS_FILE, settings_file};
+use crate::worktree_pool::{MARKER_FILE, SETTINGS_FILE, read_marker, settings_file};
 
 /// The name of a checkout's configuration file.
 pub const FILE_NAME: &str = ".yw.toml";
@@ -63,6 +66,21 @@ pub struct CheckoutConfig {
     pub repo: Option<RepoId>,
     /// The tables about a pool of worktrees the file holds, which yw never acts on there.
     pub ignored: Vec<IgnoredTable>,
+}
+
+impl CheckoutConfig {
+    /// The text of a file that says so, without the tables that are ignored.
+    pub fn text(&self) -> String {
+        // None of the three can hold a character that such a text would have to escape.
+        let mut text = format!(
+            "server = \"{}\"\nproject = \"{}\"\n",
+            self.server, self.project
+        );
+        if let Some(repo) = &self.repo {
+            text.push_str(&format!("repo = \"{repo}\"\n"));
+        }
+        text
+    }
 }
 
 /// A table about a pool of worktrees found in a `.yw.toml`, where yw never reads one.
@@ -103,7 +121,7 @@ pub struct Checkout {
     root: PathBuf,
     file: PathBuf,
     config: CheckoutConfig,
-    ignored_file: Option<PathBuf>,
+    ignored_files: Vec<PathBuf>,
 }
 
 /// The configuration file a directory holds, when it holds one: the file under the new name, else
@@ -229,15 +247,16 @@ impl Checkout {
     /// directory above it within the same git repository. The search stops at the first directory
     /// holding a `.git` entry, whether a directory or a file; there a linked worktree without a file
     /// of its own is governed by the file at the top of its main work tree, its root still its own.
+    /// So is a worktree of a pool whose own file names another server or project than that one.
     /// `None` when no directory up to there (or up to the root, outside any repository) holds a
     /// configuration file.
     ///
     /// # Errors
-    /// [`CheckoutError`] when the file found cannot be read or is not valid.
+    /// [`CheckoutError`] when a file that decides cannot be read or is not valid.
     pub fn discover(start: &Path) -> Result<Option<Self>, CheckoutError> {
         for directory in start.ancestors() {
             if let Some((path, ignored)) = file_in(directory) {
-                return Self::read(directory, &path, ignored).map(Some);
+                return Self::read(directory, &path, ignored)?.lent().map(Some);
             }
             let dot_git = directory.join(".git");
             if dot_git.is_file() {
@@ -248,6 +267,27 @@ impl Checkout {
             }
         }
         Ok(None)
+    }
+
+    /// This checkout, or, where its file leads a worktree of a pool out of the project of the
+    /// checkout that lends it, that worktree governed by the lending checkout's file.
+    fn lent(self) -> Result<Self, CheckoutError> {
+        let Some(worktree) = GitDirs::around(&self.root)
+            .filter(|dirs| dirs.is_linked() && read_marker(dirs).is_some())
+        else {
+            return Ok(self);
+        };
+        let lender = Self::governed_by_main(worktree.work_tree())?.filter(|lender| {
+            (&lender.config.server, &lender.config.project)
+                != (&self.config.server, &self.config.project)
+        });
+        Ok(match lender {
+            Some(lender) => Self {
+                ignored_files: [lender.ignored_files, vec![self.file], self.ignored_files].concat(),
+                ..lender
+            },
+            None => self,
+        })
     }
 
     /// The checkout of the linked worktree at `work_tree`, governed by the file at the top of its
@@ -277,7 +317,7 @@ impl Checkout {
             root: root.to_path_buf(),
             file: path.to_path_buf(),
             config,
-            ignored_file: ignored,
+            ignored_files: ignored.into_iter().collect(),
         })
     }
 
@@ -288,7 +328,7 @@ impl Checkout {
             root,
             file,
             config,
-            ignored_file: None,
+            ignored_files: Vec::new(),
         }
     }
 
@@ -352,16 +392,22 @@ impl Checkout {
             .unwrap_or_else(|| OsStr::new(FILE_NAME))
     }
 
-    /// The sentence telling the person that the file under the older name beside the governing one
-    /// is ignored; `None` when there is none.
-    pub fn ignored_file(&self) -> Option<String> {
-        self.ignored_file.as_ref().map(|ignored| {
-            format!(
-                "{} is ignored: {} beside it governs this checkout.",
-                ignored.display(),
-                self.file.display()
-            )
-        })
+    /// The sentences telling the person which files are ignored: one under the older name beside the
+    /// governing one, and those of a pool's worktree whose lending checkout's file governs it. `None`
+    /// when there is none.
+    pub fn ignored_files(&self) -> Option<String> {
+        let governs = self.file.display();
+        let said: Vec<String> = self
+            .ignored_files
+            .iter()
+            .map(|file| {
+                format!(
+                    "{} is ignored: {governs} governs this checkout.",
+                    file.display()
+                )
+            })
+            .collect();
+        (!said.is_empty()).then(|| said.join(" "))
     }
 
     /// What the file says.
@@ -523,7 +569,9 @@ pub(crate) fn lexical(path: &Path) -> PathBuf {
             Component::ParentDir => {
                 out.pop();
             }
-            other => out.push(other.as_os_str()),
+            other @ (Component::Prefix(_) | Component::RootDir | Component::Normal(_)) => {
+                out.push(other.as_os_str())
+            }
         }
     }
     out
@@ -542,7 +590,10 @@ fn strip_root(root: &Path, path: &Path) -> Option<Vec<String>> {
     path_parts
         .map(|component| match component {
             Component::Normal(part) => part.to_str().map(str::to_owned),
-            _ => None,
+            Component::Prefix(_)
+            | Component::RootDir
+            | Component::CurDir
+            | Component::ParentDir => None,
         })
         .collect()
 }
@@ -568,10 +619,12 @@ fn same_root_component(a: Component<'_>, b: Component<'_>) -> bool {
 mod tests {
     use yw_domain::hot_rule::HotRuleRegistry;
     use yw_domain::settings::SettingsDocument;
+    use yw_domain::worktree::WorktreeName;
 
     use super::*;
     use crate::api::{Member, ProjectRef};
     use crate::paths::plain;
+    use crate::worktree_pool::{PoolWorktree, write_marker};
 
     fn write(path: &Path, text: &str) {
         fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -603,7 +656,7 @@ mod tests {
         let outer_found = Checkout::discover(&outer.join("src")).unwrap().unwrap();
         assert_eq!(outer_found.root(), outer);
         assert_eq!(outer_found.config().repo.as_ref().unwrap().as_str(), "api");
-        assert_eq!(outer_found.ignored_file(), None);
+        assert_eq!(outer_found.ignored_files(), None);
 
         fs::remove_file(inner.join(FILE_NAME)).unwrap();
         write(
@@ -617,7 +670,7 @@ mod tests {
         assert_eq!(older_nearer.file(), inner.join(OLDER_FILE_NAME));
         assert_eq!(older_nearer.config().repo.as_ref().unwrap().as_str(), "web");
         assert_eq!(
-            older_nearer.ignored_file(),
+            older_nearer.ignored_files(),
             None,
             "alone, it ignores nothing"
         );
@@ -626,7 +679,7 @@ mod tests {
         let both = Checkout::discover(&outer.join("src")).unwrap().unwrap();
         assert_eq!(both.file(), outer.join(FILE_NAME), "the new file governs");
         assert_eq!(both.config().repo.as_ref().unwrap().as_str(), "api");
-        let said = both.ignored_file().unwrap();
+        let said = both.ignored_files().unwrap();
         assert!(
             said.contains(&outer.join(OLDER_FILE_NAME).display().to_string())
                 && said.contains("ignored"),
@@ -803,6 +856,57 @@ mod tests {
         assert_eq!(older.root(), worktree, "paths are still the worktree's own");
         assert_eq!(older.file(), main.join(OLDER_FILE_NAME));
         assert_eq!(older.config().repo.as_ref().unwrap().as_str(), "api");
+    }
+
+    #[test]
+    fn a_pools_worktree_belongs_to_the_project_of_the_checkout_that_lends_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let (main, worktree) = repository_with_a_worktree(dir.path());
+        let globex = "server = \"https://yw.example.com\"\nproject = \"globex\"\n";
+        write(&main.join(FILE_NAME), API);
+        write(&worktree.join("src").join(FILE_NAME), globex);
+        let governing = || Checkout::discover(&worktree.join("src")).unwrap().unwrap();
+        assert_eq!(
+            governing().config().project.as_str(),
+            "globex",
+            "a worktree of no pool goes by its own file"
+        );
+
+        let mark = PoolWorktree {
+            checkout: main.clone(),
+            name: WorktreeName::parse("worktree1").unwrap(),
+        };
+        write_marker(&GitDirs::at(&worktree).unwrap(), &mark).unwrap();
+        let lent = governing();
+        assert_eq!(lent.file(), main.join(FILE_NAME));
+        assert_eq!(lent.config().project.as_str(), "acme");
+        assert_eq!(lent.root(), worktree, "paths are the worktree's own");
+        for beside in [&main, &worktree.join("src")] {
+            write(&beside.join(OLDER_FILE_NAME), API);
+        }
+        let told = governing().ignored_files().unwrap();
+        for passed_over in [
+            main.join(OLDER_FILE_NAME),
+            worktree.join("src").join(FILE_NAME),
+            worktree.join("src").join(OLDER_FILE_NAME),
+        ] {
+            let named = format!("{} is ignored", passed_over.display());
+            assert!(told.contains(&named), "{told}");
+        }
+
+        write(
+            &worktree.join("src").join(FILE_NAME),
+            "server = \"https://yw.example.com\"\nproject = \"acme\"\nrepo = \"web\"\n",
+        );
+        let own = governing();
+        assert_eq!(own.root(), worktree.join("src"));
+        assert_eq!(own.config().repo.as_ref().unwrap().as_str(), "web");
+
+        write(&main.join(FILE_NAME), "<<<<<<< HEAD\n");
+        assert!(
+            Checkout::discover(&worktree.join("src")).is_err(),
+            "whose project it is cannot be told"
+        );
     }
 
     #[test]

@@ -27,6 +27,12 @@ use crate::repo::RepoId;
 use crate::settings::ProjectSettings;
 use crate::text::string_value;
 
+mod numbered;
+#[cfg(test)]
+mod numbered_tests;
+
+pub use numbered::{ClaimedIssue, Naming, NamingPull, NumberedItem, claim_named_by};
+
 /// A pull request of a forge repository, `<owner>/<name>#<number>`, in one canonical form: the
 /// repository's path lowercased (a namespace of several segments kept whole) and the number without
 /// leading zeros, so every spelling of one pull request compares equal.
@@ -377,7 +383,8 @@ pub fn decide_review(
 /// The claims a pull request belongs to that `member` opened from their branch `branch` of `repo`
 /// and nobody recorded: those of theirs on that branch, in review of another pull request or not.
 /// None when another member's claim is on the branch as well, since nothing tells whose work is
-/// proposed. A claim a run holds is not one of them: the run records what it opens itself.
+/// proposed. A claim a run holds is not one of them: the run records what it opens itself. Where no
+/// claim is on the branch at all, [`claim_named_by`] may find one by its number.
 pub fn claims_proposed_by<'a>(
     claims: &'a [Claim],
     member: MemberId,

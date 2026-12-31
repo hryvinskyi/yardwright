@@ -11,7 +11,8 @@ use tempfile::TempDir;
 use yw_run::output::{OutputEnd, OutputStage, OutputStream};
 use yw_run::{Check, RunKey};
 use yw_run_local::{
-    CheckCommand, Checked, CheckedOutcome, Checker, Environment, Outputs, Place, StageRecords,
+    CheckCommand, Checked, CheckedOutcome, Checker, Environment, Outputs, Owner, Place,
+    StageRecords,
 };
 
 fn check(name: &str, command: &str) -> CheckCommand {
@@ -85,7 +86,7 @@ fn run_keeping(
     .run(
         commands,
         Place {
-            run: &run,
+            owner: Owner::run(&run),
             tree: tree.path(),
             records: &kept,
         },

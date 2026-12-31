@@ -1,0 +1,36 @@
+A member is the nearest one: the class, its traits, its parent, its interfaces.
+==> composer.json
+{"name": "acme/tree", "autoload": {"psr-4": {"Acme\\": "src/"}}}
+==> src/Base.php
+<?php
+namespace Acme;
+abstract class Base {
+    public function name(): string { return $this->label(); }
+~ label calls src/Base.php#Base::label
+    abstract protected function label(): string;
+    public function close(): void {}
+}
+==> src/Loud.php
+<?php
+namespace Acme;
+trait Loud { public function shout(): string { return 'a'; } public function close(): void {} }
+==> src/Leaf.php
+<?php
+namespace Acme;
+class Leaf extends Base {
+    use Loud;
+    protected function label(): string { return $this->shout(); }
+~ shout calls src/Loud.php#Loud::shout
+    public function all(): void { $this->name(); $this->close(); parent::close(); }
+~ name calls src/Base.php#Base::name
+~ close calls src/Loud.php#Loud::close
+~ close@2 calls src/Base.php#Base::close
+}
+==> src/use.php
+<?php
+namespace Acme;
+function show(Leaf $leaf): void { $leaf->all(); $leaf->name(); }
+~ all calls src/Leaf.php#Leaf::all
+~ name calls src/Base.php#Base::name
+==> answers
+implementations src/Base.php#Base::label = src/Leaf.php#Leaf::label

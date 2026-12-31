@@ -1,7 +1,15 @@
-use std::io::Write as _;
+use std::fs;
+use std::io::{self, Write as _};
 use std::os::unix::fs::PermissionsExt as _;
-use std::time::Duration;
+use std::path::Path;
+use std::time::{Duration, SystemTime};
 
+use yw_domain::ids::RunOrderId;
+use yw_domain::run::start_point::PullWay;
+use yw_run::{Spent, Step};
+
+use super::super::journal::record::{Beginning, CiOutcome, Record};
+use super::super::sample::{asked_for_in_a_pull, published, record};
 use super::*;
 use crate::commands::run::journal::envelope::NewerRun;
 
@@ -17,6 +25,9 @@ fn wanted() -> Wanted {
         base: Some(BranchName::parse("release/2").unwrap()),
         profile: Some(ProfileName::parse("quick").unwrap()),
         pipeline: Some(PipelineName::parse("plan").unwrap()),
+        from: None,
+        branch: None,
+        opens: None,
         run: key("r-0123456789ab"),
     }
 }
@@ -153,15 +164,20 @@ fn a_run_begins_beside_no_open_run_of_its_item_and_under_no_key_there_is() {
     assert!(may_begin(&[same.unwrap()], &new, item).is_err());
 }
 
-#[test]
-fn a_run_begins_beside_no_run_of_its_item_or_key_that_a_newer_yw_wrote_down() {
-    let newer = |run: &str, item| NewerRun {
-        contract: 2,
+/// A run that is written by a contract no yw here knows.
+fn newer(run: &str, item: u64) -> NewerRun {
+    NewerRun {
+        contract: 99,
         run: key(run),
         item: ItemId(item),
         state: "stopped".to_owned(),
         pipeline: "bug".to_owned(),
-    };
+        pull: None,
+    }
+}
+
+#[test]
+fn a_run_begins_beside_no_run_of_its_item_or_key_that_a_newer_yw_wrote_down() {
     let (new, item) = (key("r-0123456789ab"), ItemId(42));
     for (run, may) in [
         (newer("r-00000000000a", 43), true),
@@ -172,4 +188,65 @@ fn a_run_begins_beside_no_run_of_its_item_or_key_that_a_newer_yw_wrote_down() {
         let code = begins.err().map(|failure| failure.code);
         assert_eq!(code.as_deref(), (!may).then_some("newer_yw_needed"));
     }
+}
+
+/// Two would push to one branch. Of a run that names no pull request nobody here can say where it is.
+#[test]
+fn a_run_goes_on_in_no_pull_request_of_a_run_that_a_newer_yw_wrote_down_and_hears_of_one_that_names_none()
+ {
+    let there = "acme/widgets#7".parse().unwrap();
+    let at = |pull: Option<&str>| NewerRun {
+        pull: pull.map(|pull| pull.parse().unwrap()),
+        ..newer("r-00000000000a", 43)
+    };
+    let refused = may_go_on_beside(&there, &[at(Some("acme/widgets#7"))]).unwrap_err();
+    assert_eq!(refused.code, "newer_yw_needed");
+    let elsewhere = [at(Some("acme/widgets#8"))];
+    assert_eq!(may_go_on_beside(&there, &elsewhere), Ok(None));
+    let told = may_go_on_beside(&there, &[at(None)]).unwrap().unwrap();
+    for part in ["r-00000000000a", "#43", "acme/widgets#7"] {
+        assert!(told.contains(part), "{part}: {told}");
+    }
+}
+
+#[test]
+fn a_run_goes_on_in_no_pull_request_that_one_which_is_not_over_is_in_whatever_its_item_is() {
+    let there = "acme/widgets#7".parse().unwrap();
+    let begins = |way| {
+        let Beginning::Pull(mut then) = asked_for_in_a_pull() else {
+            panic!("it begins from a pull request");
+        };
+        then.asked.way = way;
+        Record {
+            beginning: Some(Beginning::Pull(then)),
+            ..record(Vec::new(), true)
+        }
+    };
+    let waits = || published(CiOutcome::Accepted, false);
+    let mut merged = waits();
+    let ended = merged.progress.run.after(Step::Merged, Spent::default());
+    merged.progress.run = ended.unwrap();
+    for (run, pull, code) in [
+        (waits(), &there, Some("run_waits_there")),
+        (waits(), &"acme/widgets#8".parse().unwrap(), None),
+        (begins(PullWay::GoOn), &there, Some("run_at_work")),
+        (begins(PullWay::Beside), &there, None),
+        (merged, &there, None),
+    ] {
+        let refused = may_go_on_in(pull, [run]).err();
+        let refused = refused.map(|failure| (failure.code, failure.message));
+        assert_eq!(refused.as_ref().map(|(code, _)| code.as_str()), code);
+        for part in ["r-0123456789ab", "#1 ", "acme/widgets#7"] {
+            let is_said = |(_, why): &(String, String)| why.contains(part);
+            assert!(refused.as_ref().is_none_or(is_said), "{part}: {refused:?}");
+        }
+    }
+
+    let mut spent = waits();
+    let limit = spent.progress.run.limits().time();
+    spent.progress.run.record_stage_spent(Spent::time(limit));
+    let why = may_go_on_in(&there, [spent]).unwrap_err().message;
+    assert!(why.contains("its time was up"), "{why}");
+    assert!(why.contains("--from r-0123456789ab"), "{why}");
+    assert!(!why.contains("go on instead"), "{why}");
 }

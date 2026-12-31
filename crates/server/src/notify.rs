@@ -1,12 +1,12 @@
 //! The outside channels the use cases tell members through, built from the configuration: one
-//! sender per configured kind, the Telegram bot's inbox when there is a bot, and the public
-//! address every notice links below.
+//! sender per configured kind, the Telegram bot's inbox when there is a bot, what sends a letter when
+//! there is a mail server, and the public address every notice links below.
 
 use std::sync::Arc;
 
 use thiserror::Error;
 
-use yw_app::ports::{ChannelRegistry, ChannelSender, LinkInbox};
+use yw_app::ports::{ChannelRegistry, ChannelSender, LinkInbox, Mailer};
 use yw_app::public_url::PublicUrl;
 use yw_domain::notify::ChannelKind;
 use yw_notify::{EmailSender, NotifyError, SlackSender, TelegramBot};
@@ -21,6 +21,8 @@ pub struct NotifyParts {
     pub channels: Arc<ChannelRegistry>,
     /// The Telegram bot's inbox, when there is a bot.
     pub link_inbox: Option<Arc<dyn LinkInbox>>,
+    /// What sends letters, when there is a mail server.
+    pub mailer: Option<Arc<dyn Mailer>>,
     /// The address members open yw at, when any channel is configured.
     pub public_url: Option<PublicUrl>,
 }
@@ -47,6 +49,7 @@ pub fn notify_parts(config: Option<&NotifyConfig>) -> Result<NotifyParts, Channe
     };
     let mut senders: Vec<Arc<dyn ChannelSender>> = Vec::new();
     let mut link_inbox: Option<Arc<dyn LinkInbox>> = None;
+    let mut mailer: Option<Arc<dyn Mailer>> = None;
     if let Some(slack) = &config.slack {
         let sender =
             SlackSender::new(&slack.api, slack.token.clone()).map_err(setup(ChannelKind::Slack))?;
@@ -60,11 +63,14 @@ pub fn notify_parts(config: Option<&NotifyConfig>) -> Result<NotifyParts, Channe
     }
     if let Some(email) = &config.email {
         let sender = EmailSender::new(email.clone()).map_err(setup(ChannelKind::Email))?;
-        senders.push(Arc::new(sender));
+        let sender = Arc::new(sender);
+        senders.push(sender.clone());
+        mailer = Some(sender);
     }
     Ok(NotifyParts {
         channels: Arc::new(ChannelRegistry::new(senders)),
         link_inbox,
+        mailer,
         public_url: Some(config.public_url.clone()),
     })
 }

@@ -1,0 +1,104 @@
+# The crates of the workspace that each crate is built from, checked by `cargo xtask layers`.
+#
+# Every crate has a row, and a row names all it is built from and nothing else: a new dependency is
+# a line of a change, and one that is gone leaves its row. What only its tests use is not here.
+
+# What the rest is built around. None of these knows how work is stored, sent or shown.
+yw-domain = []
+yw-app = ["yw-domain"]
+yw-run = ["yw-domain"]
+
+# Blocks that know nothing of yw.
+yw-candidate = []
+yw-check-headers = ["yw-extension-kit"]
+yw-code-graph = ["yw-code-engine", "yw-code-languages", "yw-code-model", "yw-code-store"]
+yw-code-model = []
+yw-code-engine = ["yw-code-model"]
+yw-code-languages = ["yw-code-model"]
+yw-code-store = ["yw-code-model"]
+yw-comparison = []
+yw-discovery = []
+yw-extension = []
+yw-extension-host = ["yw-extension", "yw-supervise"]
+yw-extension-kit = ["yw-extension"]
+yw-extension-module = []
+yw-extension-stand = ["yw-extension", "yw-extension-host"]
+yw-ratchet = []
+yw-settings-text = []
+yw-supervise = []
+
+# What a team does with the code graphs its server keeps.
+yw-code-team = ["yw-app", "yw-code-engine", "yw-code-model", "yw-domain"]
+
+# What the server reaches the outside through.
+yw-embed-candle = ["yw-app"]
+yw-notify = ["yw-app", "yw-domain"]
+yw-search = ["yw-app", "yw-domain"]
+yw-store-sqlite = ["yw-app", "yw-domain"]
+yw-token-cipher = ["yw-app"]
+yw-tracker-github = ["yw-app", "yw-domain"]
+
+# What a machine reaches the outside through.
+yw-agent-host = ["yw-domain"]
+yw-client = ["yw-code-model", "yw-domain", "yw-settings-text"]
+yw-host-claude-code = ["yw-agent-host", "yw-run"]
+yw-host-codex = ["yw-agent-host", "yw-run"]
+yw-run-local = ["yw-candidate", "yw-comparison", "yw-discovery", "yw-domain", "yw-extension", "yw-extension-host", "yw-run", "yw-settings-text", "yw-supervise"]
+
+# The secrets of a person's own machine, which stand by themselves.
+yw-secret = []
+yw-secret-macos = ["yw-secret"]
+yw-secret-host = ["yw-secret", "yw-secret-macos"]
+
+# The programs, which put the others together.
+yw = [
+    "yw-agent-host",
+    "yw-candidate",
+    "yw-check-headers",
+    "yw-client",
+    "yw-code-graph",
+    "yw-code-model",
+    "yw-comparison",
+    "yw-discovery",
+    "yw-domain",
+    "yw-extension",
+    "yw-extension-host",
+    "yw-extension-kit",
+    "yw-extension-module",
+    "yw-extension-stand",
+    "yw-host-claude-code",
+    "yw-host-codex",
+    "yw-ratchet",
+    "yw-run",
+    "yw-run-local",
+    "yw-secret",
+    "yw-supervise",
+]
+yw-server = [
+    "yw-app",
+    "yw-code-model",
+    "yw-code-store",
+    "yw-code-team",
+    "yw-domain",
+    "yw-embed-candle",
+    "yw-notify",
+    "yw-search",
+    "yw-store-sqlite",
+    "yw-token-cipher",
+    "yw-tracker-github",
+]
+
+# What tests and the repository's chores are built from.
+yw-e2e = []
+yw-fake-endpoints = []
+yw-test-server = [
+    "yw-app",
+    "yw-domain",
+    "yw-fake-endpoints",
+    "yw-notify",
+    "yw-search",
+    "yw-server",
+    "yw-store-sqlite",
+    "yw-token-cipher",
+]
+xtask = ["yw-agent-host", "yw-extension", "yw-extension-stand"]

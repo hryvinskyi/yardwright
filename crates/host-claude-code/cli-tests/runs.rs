@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-use serde_json::Value;
+use serde_json::{Value, json};
 use yw_test_server::{START, two_repositories};
 
 #[path = "../../cli/tests/runs/lab.rs"]
@@ -18,8 +18,20 @@ use lab::{Lab, Program, git, text, write};
 mod checks;
 #[path = "ci.rs"]
 mod ci;
+#[path = "clean_up.rs"]
+mod clean_up;
+#[path = "closed_project.rs"]
+mod closed_project;
+#[path = "compare.rs"]
+mod compare;
+#[path = "copied_files.rs"]
+mod copied_files;
 #[path = "diagnostics.rs"]
 mod diagnostics;
+#[path = "environments.rs"]
+mod environments;
+#[path = "extension_checks.rs"]
+mod extension_checks;
 #[path = "listen.rs"]
 mod listen;
 #[path = "managed_guest.rs"]
@@ -42,6 +54,8 @@ mod run_files;
 mod run_reports;
 #[path = "run_views.rs"]
 mod run_views;
+#[path = "tool_servers.rs"]
+mod tool_servers;
 #[path = "work_recovery.rs"]
 mod work_recovery;
 
@@ -52,9 +66,12 @@ mod work_recovery;
 /// `ask-implement` has the implementer ask a question instead, once, or what the file holds; a file
 /// `hang-implement` has the implementer write the fix and then work on until it is ended, and a file
 /// `hang-review` the reviewer. The implementer writes the text of a file `writes-<n>` on its n-th call where there is
-/// one, and answers its reviewer with that of a file `replies-<n>`. What a file `prints-implement`
+/// one, or runs a file `does-<n>` in its tree in place of that, and answers its reviewer with that of a file `replies-<n>`. On its n-th call the reviewer decides
+/// what a file `finds-<n>` holds, where there is one. What a file `prints-implement`
 /// or `prints-review` holds is printed first, as the events of the agent's work. The files its
-/// prompt names it reads, each into `<implement|review>-read-<name>`.
+/// prompt names it reads, each into `<implement|review>-read-<name>`. So it does with the pictures of
+/// its person's words, into `-saw-<n>-<name>`; `-copies-<n>` lists the folder they are in, and a file
+/// `<implement|review>-changed` says that it could write into one.
 const CLAUDE: &str = r#"#!/bin/sh
 if [ "$1" = --help ]; then echo '  --forward-subagent-text  Print what helpers say too'; exit 0; fi
 here=$(cd "$(dirname "$0")" && pwd)
@@ -62,10 +79,16 @@ case " $* " in *" --tools "*) what=review ;; *) what=implement ;; esac
 hang() { if [ -f "$here/hang-$what" ]; then echo $$ > "$here/agent"; sleep 300; exit 0; fi; }
 n=$(( $(cat "$here/$what-count" 2>/dev/null || echo 0) + 1 ))
 echo $n > "$here/$what-count"
-cat > "$here/$what-prompt-$n"
+# Whoever waits for the prompt reads it as soon as it is there.
+cat > "$here/$what-prompt-$n.part" && mv "$here/$what-prompt-$n.part" "$here/$what-prompt-$n"
 echo "$*" > "$here/$what-args-$n"
 files=$(sed -n 's/^<work-item-files folder="\(.*\)">$/\1/p' "$here/$what-prompt-$n")
 if [ -n "$files" ]; then for file in "$files"/*; do cat "$file" > "$here/$what-read-$(basename "$file")"; done; fi
+for picture in $(sed -n 's/^- \(.*\/word-pictures\/[^:]*\): .*$/\1/p' "$here/$what-prompt-$n"); do
+  cat "$picture" > "$here/$what-saw-$n-$(basename "$picture")"
+  ls "$(dirname "$picture")" > "$here/$what-copies-$n"
+  if (echo x >> "$picture") 2>/dev/null; then touch "$here/$what-changed"; fi
+done
 echo $what >> "$here/$(basename "$0")-calls"
 if [ -f "$here/prints-$what" ]; then cat "$here/prints-$what"; fi
 if [ -f "$here/crash-$what" ]; then rm "$here/crash-$what"; kill -9 $PPID; exit 1; fi
@@ -77,13 +100,14 @@ if [ $what = implement ]; then
     echo '{"type":"result","subtype":"success","is_error":false,"session_id":"s-1","total_cost_usd":0.01,"result":"","structured_output":{"summary":"","assumptions":[],"questions":'"$asks"'},"terminal_reason":"completed"}'
     exit 0
   fi
-  if [ -f "$here/writes-$n" ]; then cat "$here/writes-$n" > refund.rs; else echo 'fn refund() { skip_zero() }' > refund.rs; fi
+  if [ -f "$here/does-$n" ]; then . "$here/does-$n"; elif [ -f "$here/writes-$n" ]; then cat "$here/writes-$n" > refund.rs; else echo 'fn refund() { skip_zero() }' > refund.rs; fi
   reply=$(cat "$here/replies-$n" 2>/dev/null || echo 'The browser tests were not run here.')
   hang
   echo '{"type":"result","subtype":"success","is_error":false,"session_id":"s-1","total_cost_usd":0.01,"result":"","structured_output":{"summary":"Skipped refunds of zero.","assumptions":["A refund of exactly zero only."],"questions":[],"reply":"'"$reply"'"},"terminal_reason":"completed"}'
 else
+  verdict=$(cat "$here/finds-$n" 2>/dev/null || echo '{"verdict":"approve","findings":[]}')
   hang
-  echo '{"type":"result","subtype":"success","is_error":false,"session_id":"s-2","total_cost_usd":0.005,"result":"","structured_output":{"verdict":"approve","findings":[]},"terminal_reason":"completed"}'
+  echo '{"type":"result","subtype":"success","is_error":false,"session_id":"s-2","total_cost_usd":0.005,"result":"","structured_output":'"$verdict"',"terminal_reason":"completed"}'
 fi
 "#;
 
@@ -130,6 +154,46 @@ fn before_git(lab: &Lab, lines: &str) {
     assert!(script.contains(commands));
     let with_lines = script.replacen(commands, &format!("{lines}{commands}"), 1);
     fs::write(path, with_lines).unwrap();
+}
+
+/// Has the checkout get the branches of `origin`, as of any remote, when they are fetched, and not before.
+fn fetches_from_origin(lab: &Lab) {
+    let fetches = format!(
+        "if [ \"$3 $6\" = 'fetch origin' ]; then exec /usr/bin/git -C \"$2\" fetch --quiet --no-tags '{}' \"$7\"; fi\n",
+        lab.remote().display()
+    );
+    before_git(lab, &fetches);
+}
+
+/// Has runs take their bases from the branches of `origin`, which the checkout has as they were last fetched.
+fn takes_bases_from_origin(lab: &Lab) {
+    let path = lab.api.join(".git/yw/run.toml");
+    let settings = fs::read_to_string(&path).unwrap();
+    let at_origin = settings.replacen("base = \"main\"", "base = \"origin/main\"", 1);
+    assert_ne!(at_origin, settings);
+    fs::write(path, at_origin).unwrap();
+    fetches_from_origin(lab);
+}
+
+/// Has yw killed at the first command for git that comes `when` a shell says so, once the file is there that
+/// this returns. It is called `name`, and goes with that.
+fn cut_off(lab: &Lab, name: &str, when: &str) -> PathBuf {
+    let crash = lab.bin.join(name);
+    let cuts_off = format!(
+        "if [ -f '{0}' ] && {when}; then rm '{0}'; kill -9 $PPID; exit 1; fi\n",
+        crash.display()
+    );
+    before_git(lab, &cuts_off);
+    crash
+}
+
+/// What a shell says once a run is written down.
+fn is_written_down(lab: &Lab) -> String {
+    let runs = lab.root.path().join("alice/state/runs");
+    format!(
+        "find '{}' -name run.json 2>/dev/null | grep -q .",
+        runs.display()
+    )
 }
 
 /// The tree of run `key`.

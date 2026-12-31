@@ -10,6 +10,7 @@
 
 mod decide;
 mod name;
+pub mod settings;
 mod state;
 
 #[cfg(test)]

@@ -4,7 +4,11 @@
  * is proven without a page.
  */
 
+import { backSent } from './kanban-back.js';
 import { formValues, touched } from './kanban-filled.js';
+import { reviewSent } from './kanban-review-request.js';
+import { startSent } from './kanban-start-sent.js';
+import { wishSent } from './kanban-tell-wish.js';
 import { marksPath } from './run-marks.js';
 
 /**
@@ -13,17 +17,25 @@ import { marksPath } from './run-marks.js';
  * `react` are about one comment; `remove-file` about one file, of the item or of a comment; `follow` and
  * `unfollow` begin and end the news of an item; `label` puts a label on it or takes it off, and
  * `make-label` keeps a new one for the project; `tell` and `untell` say something to the agent of a run
- * and take it back, and `remark` says what a person remarked on the lines it changed; `name-run` and
- * `note-run` are what the viewer keeps of a run of theirs.
+ * and take it back, `remark` says what a person remarked on the lines it changed, `ask-review` has a
+ * reviewer look at its pull request, and `go-back` has it go on from an earlier place; `name-run`,
+ * `name-session` and `note-run` are what the viewer keeps of a run of theirs.
  * @typedef {import('./kanban-moves.js').Request | 'new' | 'edit' | 'note' | 'edit-note' | 'delete-note' | 'react' | 'remove-file' | 'withdraw'
- *   | 'follow' | 'unfollow' | 'label' | 'make-label' | 'tell' | 'untell' | 'remark' | 'name-run' | 'note-run'
+ *   | 'follow' | 'unfollow' | 'label' | 'make-label' | 'tell' | 'untell' | 'remark' | 'ask-review' | 'go-back' | 'name-run' | 'name-session' | 'note-run'
  *   | 'part-of' | 'apart' | 'wait' | 'wait-no-more' | 'link' | 'unlink' | 'drop-pr'} Ask
  */
 
 /**
- * The item a request is about: its id, its short name, and, for an edit, its fields as the form
- * was opened with them.
- * @typedef {{ id: number, label: string, fields?: import('./kanban-item.js').Fields }} Subject
+ * The item a request is about.
+ * @typedef {object} Subject
+ * @property {number} id
+ * @property {string} label its short name
+ * @property {import('./kanban-item.js').Fields} [fields] for an edit, its fields as the form was opened
+ *   with them
+ * @property {string} [summaryBegunFrom] for an edit, the description its person began from or read since, as
+ *   it is stored: trimmed as a form's words are, one that begins with a mark only the browser takes for a
+ *   blank would never be the stored one again. `''` when the item had none; the one in `fields` when it is
+ *   not named.
  */
 
 /** An open item that looks like the one being created. @typedef {{ id: number, title: string }} Similar */
@@ -37,6 +49,9 @@ import { marksPath } from './run-marks.js';
 
 /** The start of the name of the field that answers how an item relates to a similar one. */
 export const ANSWER = 'answer-';
+
+/** The most a description holds, as a field counts it: never more than the server takes. */
+export const LONGEST_DESCRIPTION = 8000;
 
 /**
  * The optional fields of an item, by their name in a form and in a request, that hold a value.
@@ -134,9 +149,9 @@ const given = (filled, name) => (filled.text(name) === '' ? {} : { [name]: fille
 /**
  * The claim of an item, by who works on it. For the person's agents a machine of theirs is asked to
  * start a run, which claims the item itself, with the areas it names and those added, and works from
- * the branch, with the agents and by the pipeline the person named, if any; the request names what the
+ * the place, with the agents and by the pipeline the person named, if any; the request names what the
  * item said to the person.
- * @type {Readonly<Record<import('./kanban-start.js').Who, (subject: Subject, filled: Filled) => Change>>}
+ * @type {Readonly<Record<import('./kanban-start-choice.js').Who, (subject: Subject, filled: Filled) => Change>>}
  */
 const CLAIMED_FOR = Object.freeze({
   agents: ({ id }, filled) => ({
@@ -148,7 +163,7 @@ const CLAIMED_FOR = Object.freeze({
       areas: filled.all('area'),
       listener: filled.text('listener'),
       seen: filled.text('seen'),
-      ...given(filled, 'base'),
+      ...startSent(filled),
       ...given(filled, 'profile'),
       ...given(filled, 'pipeline'),
     },
@@ -165,6 +180,23 @@ const ofRun = (kind) => (_, filled) => (filled.text('run') === ''
   ? null
   : { method: 'POST', path: '/run-orders', body: { kind, run: filled.text('run') } });
 
+/** Another target for the pull request of a run; `moved` when it goes there on GitHub already. @param {Subject} _ @param {Filled} filled @returns {Change | null} */
+const retargeted = (_, filled) => (filled.text('run') === '' || filled.text('base') === ''
+  ? null
+  : {
+    method: 'POST',
+    path: '/run-orders',
+    body: { kind: 'retarget', run: filled.text('run'), base: filled.text('base'), ...(filled.text('moved') === '' ? {} : { moved: true }) },
+  });
+
+/** Going on from the commit of others that the person saw. @param {Subject} _ @param {Filled} filled @returns {Change | null} */
+const goneOnFrom = (_, filled) => (filled.text('run') === '' || filled.text('head') === ''
+  ? null
+  : { method: 'POST', path: '/run-orders', body: { kind: 'go_on_from', run: filled.text('run'), head: filled.text('head') } });
+
+/** Where the words that wait for a run are kept. @param {Filled} filled */
+const wordsPath = (filled) => `/runs/${filled.text('run')}/words`;
+
 /**
  * What is said to the agent of a run, in place of the words that wait when they are named.
  * @param {Subject} _
@@ -173,7 +205,7 @@ const ofRun = (kind) => (_, filled) => (filled.text('run') === ''
  */
 const saidToRun = (_, filled) => ({
   method: 'PUT',
-  path: `/runs/${filled.text('run')}/words`,
+  path: wordsPath(filled),
   body: { text: filled.text('text'), ...given(filled, 'instead_of') },
 });
 
@@ -207,11 +239,19 @@ const CHANGES = Object.freeze({
       ...answered(similar.map((item) => [String(item.id), filled.text(`${ANSWER}${item.id}`)])),
     },
   }),
-  edit: (subject, filled) => {
-    const changes = subject.fields === undefined ? {} : edited(filled, subject.fields);
+  edit: ({ id, fields, summaryBegunFrom = fields?.summary ?? '' }, filled) => {
+    const changes = fields === undefined ? {} : edited(filled, { ...fields, summary: summaryBegunFrom });
     return Object.keys(changes).length === 0
       ? null
-      : { method: 'PATCH', path: `/items/${subject.id}`, body: { ...changes, reason: filled.text('reason') } };
+      : {
+        method: 'PATCH',
+        path: `/items/${id}`,
+        body: {
+          ...changes,
+          ...('summary' in changes ? { only_from_summary: summaryBegunFrom } : {}),
+          reason: filled.text('reason'),
+        },
+      };
   },
   note: ({ id }, filled) => ({
     makes: true,
@@ -258,15 +298,32 @@ const CHANGES = Object.freeze({
   stop: ofRun('stop'),
   resume: ofRun('resume'),
   'bring-in-base': ofRun('bring_in_base'),
+  publish: ofRun('publish'),
+  retarget: retargeted,
+  'go-on-from': goneOnFrom,
   withdraw: (_, filled) => ({ method: 'DELETE', path: `/run-orders/${filled.text('order')}` }),
-  tell: (subject, filled) => ({ makes: true, ...saidToRun(subject, filled) }),
+  tell: (subject, filled) => {
+    const { body, ...change } = saidToRun(subject, filled);
+    return { makes: true, ...change, body: { ...body, pictures: filled.all('picture'), ...wishSent(filled) } };
+  },
   // It names its key itself: a message without an answer goes again under the same one after a reload too.
+  // It says nothing of pictures and of what is asked for, so those of the words it is added to stay with them.
   remark: (subject, filled) => {
     const { body, ...change } = saidToRun(subject, filled);
     return { ...change, body: { ...body, key: filled.text('key') } };
   },
-  untell: (_, filled) => ({ method: 'DELETE', path: `/runs/${filled.text('run')}/words?${new URLSearchParams({ key: filled.text('key') })}` }),
+  'ask-review': (_, filled) => (filled.text('run') === ''
+    ? null
+    : { makes: true, method: 'PUT', path: wordsPath(filled), body: reviewSent(filled) }),
+  'go-back': (_, filled) => {
+    const body = backSent(filled);
+    return filled.text('run') === '' || body === null ? null : { makes: true, method: 'PUT', path: wordsPath(filled), body };
+  },
+  untell: (_, filled) => ({ method: 'DELETE', path: `${wordsPath(filled)}?${new URLSearchParams({ key: filled.text('key') })}` }),
   'name-run': keptOfRun('name', 'name'),
+  'name-session': (_, filled) => (filled.text('run') === '' || filled.text('session') === ''
+    ? null
+    : { method: 'PATCH', path: marksPath(filled.text('run')), body: { session_names: { [filled.text('session')]: filled.text('name') } } }),
   'note-run': keptOfRun('note', 'text'),
   hold: ({ id }, filled) => (filled.text('until') === 'until_item' && filled.text('reaches') === 'done'
     ? { method: 'POST', path: `/items/${id}/dependencies`, body: { blocked_by: Number(filled.text('item')) } }
@@ -332,14 +389,6 @@ const CHANGES = Object.freeze({
       path: `/items/${filled.text('from')}/links?${new URLSearchParams({ to: filled.text('to'), kind: filled.text('kind'), reason: filled.text('reason') })}`,
     }),
 });
-
-/**
- * Takes back a file that was sent for something not written yet.
- * @param {number} item
- * @param {number} file
- * @returns {Change}
- */
-export const discardOf = (item, file) => ({ method: 'DELETE', path: `/items/${item}/files/${file}?draft=true` });
 
 /**
  * The change a filled form makes; `null` when it changes nothing.

@@ -6,7 +6,10 @@ use async_trait::async_trait;
 use sqlx::sqlite::SqliteRow;
 
 use yw_app::ports::{RunOrderRows, StoreResult};
+use yw_domain::area::QualifiedArea;
+use yw_domain::commit::CommitSha;
 use yw_domain::ids::{ItemId, MemberId, ProjectId, RunOrderId};
+use yw_domain::program::ProgramVersion;
 use yw_domain::radar::BranchName;
 use yw_domain::repo::RepoId;
 use yw_domain::report::MachineId;
@@ -15,11 +18,12 @@ use yw_domain::run::agents::ProfileName;
 use yw_domain::run::listener::{RunListener, RunMachine};
 use yw_domain::run::order::{ItemDigest, OrderState, RunOrder, Wanted};
 use yw_domain::run::pipeline::PipelineName;
+use yw_domain::run::start_point::{NewBranchName, OpensAs, StartsFrom};
 use yw_domain::run::{RunKey, RunReason};
 use yw_domain::session::{CheckoutToken, HostName};
 
 use crate::SqliteTx;
-use crate::codec::{Fields, int, json, nanos, opt_nanos};
+use crate::codec::{Fields, from_name, int, json, name, nanos, opt_nanos};
 
 const LISTENERS: &str = "run_listeners";
 const ORDERS: &str = "run_orders";
@@ -29,12 +33,16 @@ const START: &str = "start";
 const STOP: &str = "stop";
 const RESUME: &str = "resume";
 const BRING_IN_BASE: &str = "bring_in_base";
+const PUBLISH: &str = "publish";
+const RETARGET: &str = "retarget";
+const GO_ON_FROM: &str = "go_on_from";
 
 /// The columns of an order, in every statement that reads one.
 macro_rules! order_columns {
     () => {
         "id, member_id, listener, host, kind, item_id, run, areas, seen, placed_at, taken_at, \
-         made_run, refused_at, why, base, profile, pipeline"
+         made_run, refused_at, why, base, profile, pipeline, starts_from, branch, opens, moved, \
+         head"
     };
 }
 
@@ -54,7 +62,13 @@ fn listener(row: &SqliteRow) -> StoreResult<RunListener> {
         lacks: f.json("lacks")?,
         agents: f.opt_json("agents")?,
         pipelines: f.opt_json("pipelines")?,
+        answer_only: f.json("answer_only")?,
         shows_setup: f.flag("shows_setup")?,
+        takes_commands: f.flag("takes_commands")?,
+        names_files: f.flag("names_files")?,
+        begins_from: f.flag("begins_from")?,
+        ends_and_checks: f.flag("ends_and_checks")?,
+        version: f.opt_parse("version", ProgramVersion::parse)?,
         seen_at: f.time("seen_at")?,
     })
 }
@@ -68,6 +82,9 @@ fn wanted(f: &Fields<'_>) -> StoreResult<Wanted> {
             base: f.opt_parse("base", BranchName::parse)?,
             profile: f.opt_parse("profile", ProfileName::parse)?,
             pipeline: f.opt_parse("pipeline", PipelineName::parse)?,
+            from: f.opt_json("starts_from")?,
+            branch: f.opt_parse("branch", NewBranchName::parse)?,
+            opens: f.opt_parse("opens", from_name::<OpensAs>)?,
         }),
         STOP => Ok(Wanted::Stop {
             run: f.parse("run", RunKey::parse)?,
@@ -78,8 +95,84 @@ fn wanted(f: &Fields<'_>) -> StoreResult<Wanted> {
         BRING_IN_BASE => Ok(Wanted::BringInBase {
             run: f.parse("run", RunKey::parse)?,
         }),
+        PUBLISH => Ok(Wanted::Publish {
+            run: f.parse("run", RunKey::parse)?,
+        }),
+        RETARGET => Ok(Wanted::Retarget {
+            run: f.parse("run", RunKey::parse)?,
+            base: f.parse("base", BranchName::parse)?,
+            moved: f.flag("moved")?,
+        }),
+        GO_ON_FROM => Ok(Wanted::GoOnFrom {
+            run: f.parse("run", RunKey::parse)?,
+            head: f.parse("head", CommitSha::parse_full)?,
+        }),
         other => Err(f.bad("kind", format!("'{other}' is nothing a machine is asked"))),
     }
+}
+
+/// What an order asks, as its columns hold it: `None` is NULL.
+#[derive(Default)]
+struct Asked<'a> {
+    kind: &'static str,
+    item: Option<i64>,
+    run: Option<&'a RunKey>,
+    areas: Option<&'a BTreeSet<QualifiedArea>>,
+    seen: Option<&'a ItemDigest>,
+    base: Option<&'a BranchName>,
+    profile: Option<&'a ProfileName>,
+    pipeline: Option<&'a PipelineName>,
+    from: Option<&'a StartsFrom>,
+    branch: Option<&'a NewBranchName>,
+    opens: Option<OpensAs>,
+    moved: Option<bool>,
+    head: Option<&'a CommitSha>,
+}
+
+fn asked(wanted: &Wanted) -> StoreResult<Asked<'_>> {
+    let about = |kind, run| Asked {
+        kind,
+        run: Some(run),
+        ..Asked::default()
+    };
+    Ok(match wanted {
+        Wanted::Start {
+            item,
+            areas,
+            seen,
+            base,
+            profile,
+            pipeline,
+            from,
+            branch,
+            opens,
+        } => Asked {
+            kind: START,
+            item: Some(int(item.get())?),
+            areas: Some(areas),
+            seen: Some(seen),
+            base: base.as_ref(),
+            profile: profile.as_ref(),
+            pipeline: pipeline.as_ref(),
+            from: from.as_ref(),
+            branch: branch.as_ref(),
+            opens: *opens,
+            ..Asked::default()
+        },
+        Wanted::Stop { run } => about(STOP, run),
+        Wanted::Resume { run } => about(RESUME, run),
+        Wanted::BringInBase { run } => about(BRING_IN_BASE, run),
+        Wanted::Publish { run } => about(PUBLISH, run),
+        Wanted::Retarget { run, base, moved } => Asked {
+            base: Some(base),
+            moved: Some(*moved),
+            ..about(RETARGET, run)
+        },
+        Wanted::GoOnFrom { run, head } => Asked {
+            head: Some(head),
+            ..about(GO_ON_FROM, run)
+        },
+    })
 }
 
 fn state(f: &Fields<'_>) -> StoreResult<OrderState> {
@@ -119,7 +212,9 @@ impl RunOrderRows for SqliteTx {
     ) -> StoreResult<Vec<RunListener>> {
         let statement = sqlx::query(
             "SELECT member_id, checkout, machine, host, repository, room, resting, seen_at, lacks, \
-             agents, pipelines, shows_setup FROM run_listeners WHERE project_id = ?1 AND member_id = ?2 ORDER BY checkout",
+             agents, pipelines, shows_setup, takes_commands, names_files, begins_from, \
+             ends_and_checks, version, answer_only FROM run_listeners \
+             WHERE project_id = ?1 AND member_id = ?2 ORDER BY checkout",
         )
         .bind(int(project.get())?)
         .bind(int(member.get())?);
@@ -133,14 +228,20 @@ impl RunOrderRows for SqliteTx {
     ) -> StoreResult<()> {
         let statement = sqlx::query(
             "INSERT INTO run_listeners (project_id, member_id, checkout, machine, host, \
-             repository, room, resting, seen_at, lacks, agents, pipelines, shows_setup) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13) \
+             repository, room, resting, seen_at, lacks, agents, pipelines, shows_setup, \
+             takes_commands, names_files, begins_from, ends_and_checks, version, answer_only) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, \
+             ?18, ?19) \
              ON CONFLICT (project_id, member_id, checkout) DO UPDATE SET \
              machine = excluded.machine, host = excluded.host, \
              repository = excluded.repository, room = excluded.room, \
              resting = excluded.resting, seen_at = excluded.seen_at, \
              lacks = excluded.lacks, agents = excluded.agents, \
-             pipelines = excluded.pipelines, shows_setup = excluded.shows_setup",
+             pipelines = excluded.pipelines, shows_setup = excluded.shows_setup, \
+             takes_commands = excluded.takes_commands, names_files = excluded.names_files, \
+             begins_from = excluded.begins_from, \
+             ends_and_checks = excluded.ends_and_checks, version = excluded.version, \
+             answer_only = excluded.answer_only",
         )
         .bind(int(project.get())?)
         .bind(int(listener.member.get())?)
@@ -154,7 +255,13 @@ impl RunOrderRows for SqliteTx {
         .bind(json(&listener.lacks)?)
         .bind(listener.agents.as_ref().map(json).transpose()?)
         .bind(listener.pipelines.as_ref().map(json).transpose()?)
-        .bind(listener.shows_setup);
+        .bind(listener.shows_setup)
+        .bind(listener.takes_commands)
+        .bind(listener.names_files)
+        .bind(listener.begins_from)
+        .bind(listener.ends_and_checks)
+        .bind(listener.version.as_ref().map(ProgramVersion::as_str))
+        .bind(json(&listener.answer_only)?);
         self.run(statement).await?;
         Ok(())
     }
@@ -211,30 +318,7 @@ impl RunOrderRows for SqliteTx {
     }
 
     async fn save_run_order(&mut self, project: ProjectId, order: &RunOrder) -> StoreResult<()> {
-        let none = BTreeSet::new();
-        let about = |kind, run| (kind, None, Some(run), &none, None, None, None, None);
-        let (kind, item, run, areas, seen, base, profile, pipeline) = match &order.wanted {
-            Wanted::Start {
-                item,
-                areas,
-                seen,
-                base,
-                profile,
-                pipeline,
-            } => (
-                START,
-                Some(int(item.get())?),
-                None,
-                areas,
-                Some(seen),
-                base.as_ref(),
-                profile.as_ref(),
-                pipeline.as_ref(),
-            ),
-            Wanted::Stop { run } => about(STOP, run),
-            Wanted::Resume { run } => about(RESUME, run),
-            Wanted::BringInBase { run } => about(BRING_IN_BASE, run),
-        };
+        let asked = asked(&order.wanted)?;
         let (taken_at, made_run, refused_at, why) = match &order.state {
             OrderState::Waiting => (None, None, None, None),
             OrderState::Taken { at, run } => (Some(*at), run.as_ref(), None, None),
@@ -242,9 +326,10 @@ impl RunOrderRows for SqliteTx {
         };
         let statement = sqlx::query(
             "INSERT INTO run_orders (id, project_id, member_id, listener, host, kind, item_id, \
-             run, areas, seen, placed_at, taken_at, made_run, refused_at, why, base, profile, pipeline) \
+             run, areas, seen, placed_at, taken_at, made_run, refused_at, why, base, profile, pipeline, \
+             starts_from, branch, opens, moved, head) \
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, \
-             ?18) \
+             ?18, ?19, ?20, ?21, ?22, ?23) \
              ON CONFLICT (id) DO UPDATE SET project_id = excluded.project_id, \
              member_id = excluded.member_id, listener = excluded.listener, \
              host = excluded.host, kind = excluded.kind, item_id = excluded.item_id, \
@@ -252,26 +337,33 @@ impl RunOrderRows for SqliteTx {
              placed_at = excluded.placed_at, taken_at = excluded.taken_at, \
              made_run = excluded.made_run, refused_at = excluded.refused_at, \
              why = excluded.why, base = excluded.base, profile = excluded.profile, \
-             pipeline = excluded.pipeline",
+             pipeline = excluded.pipeline, starts_from = excluded.starts_from, \
+             branch = excluded.branch, opens = excluded.opens, moved = excluded.moved, \
+             head = excluded.head",
         )
         .bind(int(order.id.get())?)
         .bind(int(project.get())?)
         .bind(int(order.member.get())?)
         .bind(order.listener.as_str())
         .bind(order.host.as_str())
-        .bind(kind)
-        .bind(item)
-        .bind(run.map(RunKey::as_str))
-        .bind(json(areas)?)
-        .bind(seen.map(ItemDigest::as_str))
+        .bind(asked.kind)
+        .bind(asked.item)
+        .bind(asked.run.map(RunKey::as_str))
+        .bind(json(asked.areas.unwrap_or(&BTreeSet::new()))?)
+        .bind(asked.seen.map(ItemDigest::as_str))
         .bind(nanos(order.placed_at)?)
         .bind(opt_nanos(taken_at)?)
         .bind(made_run.map(RunKey::as_str))
         .bind(opt_nanos(refused_at)?)
         .bind(why.map(RunReason::as_str))
-        .bind(base.map(BranchName::as_str))
-        .bind(profile.map(ProfileName::as_str))
-        .bind(pipeline.map(PipelineName::as_str));
+        .bind(asked.base.map(BranchName::as_str))
+        .bind(asked.profile.map(ProfileName::as_str))
+        .bind(asked.pipeline.map(PipelineName::as_str))
+        .bind(asked.from.map(json).transpose()?)
+        .bind(asked.branch.map(NewBranchName::as_str))
+        .bind(asked.opens.as_ref().map(name).transpose()?)
+        .bind(asked.moved)
+        .bind(asked.head.map(CommitSha::as_str));
         self.run(statement).await?;
         Ok(())
     }

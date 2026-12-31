@@ -4,18 +4,30 @@
 //! A helper's lines carry its id, and the call that started it. Its start and its end are lines of
 //! the program's own, so the call itself and its answer are no steps. The call that hands over the
 //! closing answer is none either.
+//!
+//! The first line tells how each tool server stands. One that the agent was given and that did not
+//! connect is told as a call that failed, since the program goes on without it and says no more. That
+//! the program shortened the conversation is told as a call of its own too.
+//!
+//! A call that was not permitted has a line that says so before its answer, unless a hook refused it:
+//! then only the answer tells.
 
 use std::collections::HashMap;
+use std::mem;
 use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
 use serde_json::Value;
 
 use yw_run::step::{
-    FileChange, HelperEnd, Plan, PlanEntry, PlanState, RunStepBody, StepId, StepLine, StepText,
-    ToolKind,
+    FileChange, HelperEnd, Plan, PlanEntry, PlanState, Refusal, RunStepBody, StepId, StepLine,
+    StepText, ToolKind,
 };
-use yw_run::{StepReader, ToldStep};
+use yw_run::tools::{ToolServer, ToolServerName};
+use yw_run::{AgentKind, StepReader, ToldStep};
+
+use crate::ClaudeCode;
+use crate::refusals::{Reason, refusal};
 
 #[cfg(test)]
 mod tests;
@@ -58,6 +70,10 @@ const CLOSING: &str = "StructuredOutput";
 /// The tool an agent writes its plan with.
 const PLAN: &str = "TodoWrite";
 
+/// How a tool server stands that the agent can use, as far as the program knows: one that is `pending`
+/// may still connect, or does so at the first call of a tool that is known from before.
+const IN_REACH: [&str; 2] = ["connected", "pending"];
+
 /// One line. Lines and fields nothing here reads are ignored.
 #[derive(Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -75,6 +91,10 @@ enum Line {
 enum Notice {
     Init {
         cwd: PathBuf,
+        /// The tool servers, each with its name and how it stands. One that the program could not
+        /// make sense of is not among them.
+        #[serde(default)]
+        mcp_servers: Value,
     },
     TaskStarted {
         task_id: StepId,
@@ -91,6 +111,16 @@ enum Notice {
         status: String,
         #[serde(default)]
         summary: String,
+    },
+    /// The conversation was shortened to make room.
+    CompactBoundary {
+        uuid: StepId,
+        #[serde(default)]
+        compact_metadata: Value,
+    },
+    PermissionDenied {
+        tool_use_id: StepId,
+        decision_reason_type: Option<Reason>,
     },
     #[serde(other)]
     Other,
@@ -147,6 +177,8 @@ struct Call {
     agent: Option<StepId>,
     name: String,
     input: Value,
+    /// Why the program said that it is refused.
+    denied: Option<Reason>,
 }
 
 impl Call {
@@ -154,11 +186,23 @@ impl Call {
     fn tool(&self) -> Option<&'static Tool> {
         TOOLS.iter().find(|tool| tool.name == self.name)
     }
+
+    /// What is known of its refusal; `None` when it was not refused. `failure` is what the agent was
+    /// told when it failed. A refusal by a hook does not say whose hook it was.
+    fn refused(&self, failure: Option<&str>) -> Option<Refusal> {
+        if let Some(reason) = self.denied {
+            let command = text_of(&self.input, "command");
+            return Some(refusal(reason, &self.name, command));
+        }
+        let by_hook = format!("PreToolUse:{} hook error: ", self.name);
+        failure?.starts_with(&by_hook).then_some(Refusal::Unknown)
+    }
 }
 
 /// How a call ended.
 struct Ended {
     failed: bool,
+    refused: Option<Refusal>,
     content: String,
     /// What the program knows of it beside what it told the agent; not printed for a helper's call.
     result: Value,
@@ -174,24 +218,45 @@ pub struct Steps {
     started: HashMap<StepId, StepId>,
     /// Who started each helper.
     callers: HashMap<StepId, Option<StepId>>,
+    /// The tool servers the agent was given, but for those told of already.
+    servers: Vec<ToolServerName>,
 }
 
 impl Steps {
-    /// Reads the output of an agent that works in `tree`.
-    pub fn in_tree(tree: &Path) -> Self {
+    /// Reads the output of an agent that works in `tree` and was given `tool_servers`.
+    pub fn in_tree(tree: &Path, tool_servers: &[ToolServer]) -> Self {
         Self {
             tree: vec![tree.to_owned()],
             calls: HashMap::new(),
             started: HashMap::new(),
             callers: HashMap::new(),
+            servers: tool_servers.iter().map(|one| one.name.clone()).collect(),
         }
+    }
+
+    /// The steps that tell of the servers of the agent that it cannot use by what the program says of
+    /// `all` of its servers. The program says it again whenever it wakes the agent, so each is told of
+    /// once.
+    fn not_reached(&mut self, all: &Value) -> Vec<ToldStep> {
+        let is_in_reach = |server: &ToolServerName| {
+            all.as_array().into_iter().flatten().any(|one| {
+                text_of(one, "name") == Some(server.as_str())
+                    && text_of(one, "status").is_some_and(|status| IN_REACH.contains(&status))
+            })
+        };
+        let (in_reach, missing) = mem::take(&mut self.servers)
+            .into_iter()
+            .partition::<Vec<_>, _>(is_in_reach);
+        self.servers = in_reach;
+        let steps = missing.iter().filter_map(unreached).flatten();
+        steps.map(|body| ToldStep { agent: None, body }).collect()
     }
 
     fn notice(&mut self, notice: Notice) -> Vec<ToldStep> {
         match notice {
-            Notice::Init { cwd } => {
+            Notice::Init { cwd, mcp_servers } => {
                 self.tree.push(cwd);
-                Vec::new()
+                self.not_reached(&mcp_servers)
             }
             Notice::TaskStarted {
                 task_id,
@@ -241,6 +306,22 @@ impl Steps {
                     }),
                 ),
             },
+            Notice::CompactBoundary {
+                uuid,
+                compact_metadata,
+            } => {
+                let steps = shortened(uuid, &compact_metadata).into_iter().flatten();
+                steps.map(|body| ToldStep { agent: None, body }).collect()
+            }
+            Notice::PermissionDenied {
+                tool_use_id,
+                decision_reason_type,
+            } => {
+                if let Some(call) = self.calls.get_mut(&tool_use_id) {
+                    call.denied = Some(decision_reason_type.unwrap_or(Reason::Other));
+                }
+                Vec::new()
+            }
             Notice::TaskStarted { .. } | Notice::Other => Vec::new(),
         }
     }
@@ -258,7 +339,7 @@ impl Steps {
         blocks(turn.message.content)
             .filter_map(|block| match block {
                 Block::Text { text } => {
-                    StepText::said(&text).map(|text| RunStepBody::Said { text })
+                    StepText::said(&text).map(|text| RunStepBody::Said { text, review: None })
                 }
                 Block::Thinking { thinking } => {
                     let text = StepText::said(&thinking);
@@ -270,6 +351,7 @@ impl Steps {
                         agent: agent.clone(),
                         name,
                         input,
+                        denied: None,
                     };
                     let step = self.called(&id, &call);
                     self.calls.insert(id, call);
@@ -303,7 +385,9 @@ impl Steps {
             .or_else(|| text_of(&call.input, "description"));
         let title = asked.and_then(|asked| match does {
             ToolKind::Read | ToolKind::Edit => StepLine::of(&self.short_path(asked)),
-            _ => StepLine::of(asked),
+            ToolKind::Search | ToolKind::Run | ToolKind::Web | ToolKind::Other => {
+                StepLine::of(asked)
+            }
         });
         let input = match does {
             ToolKind::Run => asked
@@ -342,9 +426,12 @@ impl Steps {
             let Some(call) = self.calls.remove(&id) else {
                 continue;
             };
+            let failed = is_error == Some(true);
+            let content = words(&content);
             let ended = Ended {
-                failed: is_error == Some(true),
-                content: words(&content),
+                failed,
+                refused: call.refused(failed.then_some(&content)),
+                content,
                 result: tool_use_result.clone(),
                 meta: tool_result_meta.clone(),
             };
@@ -430,6 +517,61 @@ impl StepReader for Steps {
     }
 }
 
+/// What the names of all tools of `server` begin with, which is also the rule that allows them.
+pub(crate) fn tools_of(server: &ToolServerName) -> String {
+    format!("mcp__{server}")
+}
+
+/// The call and its failure that tell of a `server` that did not connect. What the program says of the
+/// reason is left out: it can hold an address or the value of a variable.
+fn unreached(server: &ToolServerName) -> Option<[RunStepBody; 2]> {
+    let tool = tools_of(server);
+    let call = StepId::parse(&tool).ok()?;
+    let title = format!("Connect the tool server {server}");
+    let output = "The tool server did not connect. The agent works on without its tools.";
+    done_by_itself(call, &tool, &title, true, output)
+}
+
+/// The call and its answer that tell that the program shortened the conversation, with the `sizes` it
+/// names. It may leave out how much is left.
+fn shortened(call: StepId, sizes: &Value) -> Option<[RunStepBody; 2]> {
+    let size = |field: &str| sizes.get(field).and_then(Value::as_u64);
+    let output = match (size("pre_tokens"), size("post_tokens")) {
+        (Some(before), Some(after)) => {
+            format!("It held about {before} tokens and now holds about {after}.")
+        }
+        (Some(before), None) => format!("It held about {before} tokens."),
+        (None, _) => "The program did not say how much it held.".to_owned(),
+    };
+    let title = "Shortened the conversation to make room";
+    done_by_itself(call, ClaudeCode.name(), title, false, &output)
+}
+
+/// Something the program did without its agent, as a call of `tool` and its answer.
+fn done_by_itself(
+    call: StepId,
+    tool: &str,
+    title: &str,
+    failed: bool,
+    output: &str,
+) -> Option<[RunStepBody; 2]> {
+    let called = RunStepBody::Called {
+        call: call.clone(),
+        tool: StepLine::of(tool)?,
+        does: ToolKind::Other,
+        title: StepLine::of(title)?,
+        input: None,
+    };
+    let answered = RunStepBody::Answered {
+        call,
+        failed,
+        exit: None,
+        refused: None,
+        output: StepText::of(output),
+    };
+    Some([called, answered])
+}
+
 fn told(agent: Option<StepId>, body: Option<RunStepBody>) -> Vec<ToldStep> {
     body.map(|body| ToldStep { agent, body })
         .into_iter()
@@ -440,7 +582,9 @@ fn told(agent: Option<StepId>, body: Option<RunStepBody>) -> Vec<ToldStep> {
 fn blocks(content: Value) -> impl Iterator<Item = Block> {
     let blocks = match content {
         Value::Array(blocks) => blocks,
-        _ => Vec::new(),
+        Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) | Value::Object(_) => {
+            Vec::new()
+        }
     };
     blocks
         .into_iter()
@@ -460,7 +604,7 @@ fn words(content: &Value) -> String {
             .filter_map(|block| text_of(block, "text"))
             .collect::<Vec<_>>()
             .join("\n"),
-        _ => String::new(),
+        Value::Null | Value::Bool(_) | Value::Number(_) | Value::Object(_) => String::new(),
     }
 }
 
@@ -502,6 +646,7 @@ fn answer(id: StepId, call: &Call, ended: &Ended) -> RunStepBody {
         call: id,
         failed: ended.failed,
         exit,
+        refused: ended.refused,
         output,
     }
 }

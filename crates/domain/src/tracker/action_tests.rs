@@ -1,12 +1,12 @@
 //! A tracker action's states: the names they are stored by, which of them are finished, and the
 //! moves each state allows.
 
+use std::slice;
+
 use crate::ids::{ActionId, ItemId};
-use crate::member::Role;
+use crate::member::{ExternalLogin, Role};
 use crate::testing::{ALICE, BOB, at};
-use crate::tracker::{
-    Action, ActionOn, ActionPayload, ActionState, ActionTransitionError, MEMBER_REMOVED,
-};
+use crate::tracker::{Action, ActionOn, ActionPayload, ActionState, ActionTransitionError};
 
 fn action(state: ActionState) -> Action {
     Action {
@@ -15,7 +15,7 @@ fn action(state: ActionState) -> Action {
         key: None,
         author: Some(ALICE),
         payload: ActionPayload::SetFields,
-        login: None,
+        logins: Vec::new(),
         state,
         attempts: 2,
         not_before: None,
@@ -70,7 +70,7 @@ fn done_failed_blocked_and_cancelled_are_finished_and_the_rest_are_not() {
 fn every_unfinished_action_can_be_blocked_and_no_finished_one() {
     for state in ActionState::ALL {
         let mut blocked = action(state);
-        let outcome = blocked.block(at(5), MEMBER_REMOVED);
+        let outcome = blocked.block(at(5), "the issue is gone");
         if state.is_finished() {
             assert_eq!(
                 outcome,
@@ -84,7 +84,7 @@ fn every_unfinished_action_can_be_blocked_and_no_finished_one() {
         } else {
             assert_eq!(outcome, Ok(()), "{state:?}");
             assert_eq!(blocked.state, ActionState::Blocked);
-            assert_eq!(blocked.last_error.as_deref(), Some("member_removed"));
+            assert_eq!(blocked.trouble(), Some("the issue is gone"));
             assert_eq!(blocked.attempts, 2, "blocking spends no attempt");
             assert_eq!(blocked.version, 4);
             assert_eq!(blocked.updated_at, at(5));
@@ -321,19 +321,32 @@ fn an_actions_author_settles_it_and_an_admin_settles_anyones() {
 }
 
 #[test]
-fn an_admin_retries_a_blocked_or_failed_action_afresh_and_a_removed_members_under_the_admins_token()
-{
+fn a_blocked_or_failed_action_is_retried_afresh_and_a_removed_members_under_the_admins_token() {
     let mut removed = Action {
-        last_error: Some(MEMBER_REMOVED.to_owned()),
         not_before: Some(at(2)),
-        ..action(ActionState::Blocked)
+        ..action(ActionState::Unknown)
     };
+    let alices = ExternalLogin::parse("alice-gh").unwrap();
+    removed.lose_author(at(3), Some(&alices)).unwrap();
+    assert_eq!(removed.trouble(), Some("member_removed"));
     assert_eq!(removed.retry(at(5), BOB), Ok(true));
+    assert_eq!(removed.trouble(), None);
+    assert_eq!(
+        removed.logins,
+        slice::from_ref(&alices),
+        "it can be there under that login"
+    );
     assert_eq!(removed.state, ActionState::Queued);
     assert_eq!(removed.author, Some(BOB));
     assert_eq!(removed.attempts, 0);
     assert_eq!(removed.not_before, None);
-    assert_eq!(removed.last_error, None);
+    assert!(
+        removed.may_have_landed(removed.state),
+        "nobody says whether it was sent"
+    );
+    let bobs = ExternalLogin::parse("bob-gh").unwrap();
+    removed.lose_author(at(6), Some(&bobs)).unwrap();
+    assert_eq!(removed.logins, [alices, bobs], "both can have written it");
 
     let mut failed = Action {
         last_error: Some("GitHub answered 502".to_owned()),
@@ -343,6 +356,15 @@ fn an_admin_retries_a_blocked_or_failed_action_afresh_and_a_removed_members_unde
     assert_eq!(failed.state, ActionState::Queued);
     assert_eq!(failed.author, Some(ALICE), "its author's token writes it");
     assert_eq!(failed.attempts, 0);
+    assert!(
+        failed.may_have_landed(failed.state),
+        "its last answer may have been lost"
+    );
+    let from = failed.start(at(6)).unwrap();
+    failed
+        .miss(at(7), "GitHub answered 502", from, false)
+        .unwrap();
+    assert!(failed.is_in_doubt(), "a look that failed settles nothing");
 
     for state in [
         ActionState::Queued,
@@ -380,7 +402,7 @@ fn a_write_may_have_landed_when_it_was_unknown_tried_before_or_sent_while_someon
         // a member's request sent it once, under this login
         (
             Action {
-                login: Some(crate::member::ExternalLogin::parse("alice-gh").unwrap()),
+                logins: vec![ExternalLogin::parse("alice-gh").unwrap()],
                 ..fresh
             },
             ActionState::Queued,
@@ -393,6 +415,23 @@ fn a_write_may_have_landed_when_it_was_unknown_tried_before_or_sent_while_someon
             landed,
             "{action:?} from {from:?}"
         );
+    }
+}
+
+#[test]
+fn only_a_write_that_may_run_and_whose_last_answer_is_unknown_is_in_doubt() {
+    let mut retried = action(ActionState::Failed);
+    retried.retry(at(1), ALICE).unwrap();
+    let mut waiting = action(ActionState::Unknown);
+    let from = waiting.start(at(2)).unwrap();
+    waiting.wait_for_token(at(3), from).unwrap();
+    for (action, in_doubt) in [
+        (action(ActionState::Unknown), true),
+        (retried, true),
+        (action(ActionState::Queued), false),
+        (waiting, false),
+    ] {
+        assert_eq!(action.is_in_doubt(), in_doubt, "{action:?}");
     }
 }
 
@@ -420,6 +459,8 @@ fn a_write_that_waited_for_a_token_goes_back_to_being_looked_for_when_it_may_hav
         ..action(ActionState::Held)
     };
     unasked.lose_unasked(at(1)).unwrap();
+    let mut retried = action(ActionState::Failed);
+    retried.retry(at(1), ALICE).unwrap();
     let rows = [
         // nobody knew whether it landed before it waited
         (
@@ -434,6 +475,8 @@ fn a_write_that_waited_for_a_token_goes_back_to_being_looked_for_when_it_may_hav
         (fresh, ActionState::Queued, false),
         // lost for a refused request: still withdrawn when it never landed
         (unasked, ActionState::Unknown, true),
+        // tried again by its author after its attempts ran out
+        (retried, ActionState::Unknown, true),
     ];
     for (before, state, unknown) in rows {
         let unasked = before.was_unasked();

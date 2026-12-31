@@ -2,6 +2,7 @@
 //! on the machine's disk, and says what the failure has to tell elsewhere where its own sentence
 //! repeats a program or the settings.
 
+use std::fs;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -24,12 +25,48 @@ pub(in crate::commands::run) fn places(ctx: &Context) -> Vec<PathBuf> {
         places.push(locations.state_dir().to_owned());
     }
     places.extend(ctx.var("HOME").map(PathBuf::from));
-    let canonical: Vec<_> = places
+    as_programs_name(places)
+}
+
+/// The `places`, and each as a program names it that follows the links on the way there. One that is gone counts
+/// too: what a program said of it while it was there is still told.
+pub(in crate::commands::run) fn as_programs_name(mut places: Vec<PathBuf>) -> Vec<PathBuf> {
+    let followed = |place: &PathBuf| fs::canonicalize(place).ok();
+    let followed: Vec<_> = places
         .iter()
-        .filter_map(|place| std::fs::canonicalize(place).ok())
+        .map(|place| followed(place).unwrap_or_else(|| where_it_leads(place)))
         .collect();
-    places.extend(canonical);
+    places.extend(followed);
     places
+}
+
+/// How many links are followed on the way to one place: some lead in a circle.
+const MOST_LINKS: usize = 40;
+
+/// Where the links on the way to `place` lead, though it is not there itself.
+fn where_it_leads(place: &Path) -> PathBuf {
+    let parts = |path: &Path| {
+        let parts = path.components().rev();
+        parts
+            .map(|part| part.as_os_str().to_owned())
+            .collect::<Vec<_>>()
+    };
+    let (mut found, mut ahead, mut links) = (PathBuf::new(), parts(place), 0);
+    while let Some(part) = ahead.pop() {
+        if part == ".." {
+            found.pop();
+        } else if part != "." {
+            found.push(part);
+            if links < MOST_LINKS
+                && let Ok(to) = fs::read_link(&found)
+            {
+                links += 1;
+                found.pop();
+                ahead.extend(parts(&to));
+            }
+        }
+    }
+    found
 }
 
 /// Where whoever reads in the browser that something is kept from them finds it.
@@ -100,16 +137,37 @@ fn for_the_server(message: &str, hidden: &[PathBuf]) -> String {
     said
 }
 
+/// The `text` without the directories in `hidden`: a file or a directory in one is told by its name. Whatever else
+/// looks like a path stays, for it may be an address that a program speaks of.
+pub(in crate::commands::run) fn without_folders(text: &str, hidden: &[PathBuf]) -> String {
+    shortened(text, &roots(hidden))
+}
+
+/// The `text` without the directories in `hidden` or any other absolute path, each told by the name of its
+/// last part.
 fn without_paths(text: &str, hidden: &[PathBuf]) -> String {
+    let mut roots = roots(hidden);
+    // Every absolute path goes on from here.
+    roots.push("");
+    shortened(text, &roots)
+}
+
+/// The directories in `hidden` by their paths, one in another before that other.
+fn roots(hidden: &[PathBuf]) -> Vec<&str> {
     let mut roots: Vec<&str> = hidden.iter().filter_map(|root| root.to_str()).collect();
     roots.retain(|root| root.len() > 1);
     roots.sort_by_key(|root| std::cmp::Reverse(root.len()));
+    roots
+}
+
+/// The `text` with every path below one of the `roots` told by the name of its last part.
+fn shortened(text: &str, roots: &[&str]) -> String {
     let mut said = String::new();
     let mut rest = text;
     while let Some(at) = rest.find('/') {
         let (before, path) = rest.split_at(at);
         said.push_str(before);
-        let length = path_length(&said, path, &roots);
+        let length = path_length(&said, path, roots);
         let (path, after) = path.split_at(length);
         said.push_str(match Path::new(path).file_name() {
             Some(name) if length > 1 => name.to_str().unwrap_or_default(),
@@ -120,8 +178,8 @@ fn without_paths(text: &str, hidden: &[PathBuf]) -> String {
     said + rest
 }
 
-/// How much of `text`, which begins with a slash, is an absolute path; the slash alone when it is
-/// none, as in an address or between two numbers.
+/// How much of `text`, which begins with a slash, is a path below one of the `roots`; the slash alone when
+/// it is none, as in an address or between two numbers.
 fn path_length(before: &str, text: &str, roots: &[&str]) -> usize {
     let begins = match before.chars().next_back() {
         None => true,
@@ -131,11 +189,13 @@ fn path_length(before: &str, text: &str, roots: &[&str]) -> usize {
     if !begins {
         return 1;
     }
-    let root = roots
-        .iter()
-        .find_map(|root| text.strip_prefix(root).map(|rest| (root.len(), rest)))
-        .filter(|(_, rest)| rest.is_empty() || rest.starts_with('/') || ends_path(rest));
-    let (known, rest) = root.unwrap_or((0, text));
+    let root = roots.iter().find_map(|root| {
+        let rest = text.strip_prefix(root)?;
+        (rest.starts_with('/') || ends_path(rest)).then_some((root.len(), rest))
+    });
+    let Some((known, rest)) = root else {
+        return 1;
+    };
     let more = rest
         .char_indices()
         .find(|(at, _)| ends_path(rest.get(*at..).unwrap_or_default()))

@@ -4,9 +4,9 @@
 use std::collections::BTreeSet;
 
 use yw_app::ports::{ItemScope, Meaning, ModelId, StoreResult, TextRole, Tx, Vector};
+use yw_app::ranking::{Close, fuse};
 use yw_domain::ids::{ItemId, ProjectId};
 
-use crate::fusion::{fuse, meaning_list};
 use crate::text::{meaning_text, shares_enough_words};
 
 /// How many items each list holds at most before the two are fused.
@@ -54,9 +54,9 @@ pub(crate) async fn rank(
 
 /// The items of the project in `scope`, other than those `excluded`, that are similar to the probe,
 /// best first, each with its score. Sharing a word is not enough. With the probe's vector, an item
-/// is similar only when its vector is close ([`crate::MIN_COSINE`]); the text list then only orders
-/// those items, and adds none. Without one, an item is similar when its title and summary hold
-/// half the probe's words ([`shares_enough_words`]).
+/// is similar only when its vector is close ([`MIN_COSINE`](yw_app::ranking::MIN_COSINE)); the text
+/// list then only orders those items, and adds none. Without one, an item is similar when its title
+/// and the start of its summary hold half the probe's words ([`shares_enough_words`]).
 pub(crate) async fn rank_similar(
     tx: &mut dyn Tx,
     project: ProjectId,
@@ -98,6 +98,15 @@ pub(crate) async fn rank_similar(
         }
     }
     Ok(fuse(&[&text]))
+}
+
+/// The items whose vectors lie close to `query`, closest first.
+fn meaning_list(query: &Vector, rows: &[(ItemId, Vector)]) -> Vec<ItemId> {
+    let mut close = Close::to(query);
+    for (item, vector) in rows {
+        close.compare(*item, vector.values());
+    }
+    close.ranked()
 }
 
 /// The vector `meaning`'s model makes of `text`, with the model, before any transaction opens;

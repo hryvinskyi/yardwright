@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { filledWith } from '../src/kanban-filled.js';
-import { isChangeOf, roomOfWords, roomToSay, startOf, typedBeside } from '../src/kanban-words.js';
+import { isKeptFromOldYw, oldYwText, roomOfWords, roomToSay } from '../src/kanban-words.js';
+import { NO_WISH } from '../src/kanban-wishes.js';
 import { standing } from './kanban-sample.js';
 
 /** @typedef {import('../src/kanban-runs.js').RunState} RunState */
@@ -44,22 +44,51 @@ test('an agent that waits hears nothing more once its run cannot go on', () => {
   assert.equal(room('waiting_for_person', false, { ended: true, claim: 'lost' }), 'unheard');
 });
 
-/** @param {string} text @param {string} [insteadOf] what was typed, and the words it was to replace */
-const typed = (text, insteadOf = '') => filledWith([['instead_of', insteadOf], ['text', text]]);
+const CART = { key: 'p-1', name: 'cart.png', size: 2048 };
 
-test('what was typed when other words came is kept beside them, and is added when they are changed', () => {
-  const words = { key: 'w-1', text: 'Keep the button.' };
-  assert.equal(typedBeside(typed('And the label.'), words), 'And the label.');
-  assert.equal(startOf(typed('And the label.'), words), 'Keep the button.\n\nAnd the label.');
-  assert.equal(typedBeside(typed('Keep the old button.', 'w-1'), words), '', 'a change of these words is no other text');
-  assert.equal(startOf(typed('Keep the old button.', 'w-1'), words), 'Keep the old button.');
-  assert.equal(typedBeside(typed('Keep the button.'), words), '', 'these words are what was typed');
-  assert.equal(startOf(filledWith([]), words), 'Keep the button.');
-  assert.deepEqual(
-    [typed('Keep the old button.', 'w-1'), typed('Keep the button.', 'w-1'), typed('', 'w-1'), typed('And the label.')].map((left) => isChangeOf(left, words)),
-    [true, false, false, false],
-    'only another text for these words changes them',
-  );
-  assert.equal(typedBeside(typed('And the label.', 'w-1'), null), 'And the label.');
-  assert.equal(startOf(typed('And the label.', 'w-1'), null), 'And the label.');
+test('words are said to wait for a newer yw while that still helps', () => {
+  /** @type {readonly import('../src/kanban-words.js').RoomOfWords[]} */
+  const rooms = ['waits', 'held', 'rests', 'taken', 'unheard', 'gone'];
+  assert.deepEqual(rooms.filter((one) => isKeptFromOldYw(one, { picturesNotTaken: true })), ['waits', 'held', 'rests']);
+  assert.equal(isKeptFromOldYw('waits', { picturesNotTaken: false }), false);
 });
+
+test('words that wait for a newer yw name all of what goes with them, and how to do without it', () => {
+  const chosen = { profile: 'fast' };
+  /** @param {Partial<import('../src/kanban-wishes.js').Wish>} asked @param {readonly import('../src/kanban-steps.js').WordPicture[]} pictures */
+  const says = (asked, pictures) => {
+    const told = oldYwText({ pictures, wish: { ...NO_WISH, ...asked }, forReviewer: null, back: null }, 'rests', { key: 'r-3f9c0a1b2d4e', isDriven: false });
+    return /too old to (.*?), so .*say it again (.*)\.$/.exec(told)?.slice(1);
+  };
+  assert.deepEqual(says({}, [CART]), ['take pictures', 'without the picture']);
+  assert.deepEqual(says({ newSession: true }, []), ['start a new session', 'without the new session']);
+  assert.deepEqual(says({ agents: chosen }, []), ['have another agent go on', 'without the other agent']);
+  assert.deepEqual(
+    says({ newSession: true, agents: chosen }, [CART]),
+    ['take pictures, start a new session or have another agent go on', 'without the picture, the new session and the other agent'],
+  );
+});
+
+/** @type {[string, readonly import('../src/kanban-steps.js').WordPicture[], import('../src/kanban-words.js').RoomOfWords, boolean, { picture: boolean, when: string | undefined }][]} */
+const OLD_YW = [
+  ['a picture, of a run at work', [CART], 'waits', true, { picture: true, when: 'Once the pull request waits for you' }],
+  ['a picture, of a run that no process is at', [CART], 'rests', false, { picture: true, when: undefined }],
+  ['a picture, of an agent that waits for an answer', [CART], 'held', false, { picture: true, when: 'before you answer' }],
+  ['no picture, of a run at work', [], 'waits', true, { picture: false, when: 'Once the pull request waits for you' }],
+  ['no picture, of a run that no process is at', [], 'rests', false, { picture: false, when: undefined }],
+];
+
+for (const [what, pictures, room, isDriven, tells] of OLD_YW) {
+  test(`words that wait for a newer yw, with ${what}, tell only what holds for them`, () => {
+    const wish = { ...NO_WISH, newSession: pictures.length === 0 };
+    const says = oldYwText({ pictures, wish, forReviewer: null, back: null }, room, { key: 'r-3f9c0a1b2d4e', isDriven });
+    assert.match(says, /too old/);
+    const when = /Once the pull request waits for you|before you answer/.exec(says)?.[0];
+    assert.deepEqual({ picture: /picture/.test(says), when }, tells);
+    assert.match(says, /take (it|this) back/);
+    assert.doesNotMatch(says, /\bchange/i, 'a change keeps what else was asked for, and is refused before the answer');
+    assert.doesNotMatch(says, /\bstop/i, 'a run without a pull request would end for good');
+    const waitsAgain = says.includes('yw run watch r-3f9c0a1b2d4e');
+    assert.equal(waitsAgain, says.includes('Ctrl-C'), 'who ends the yw that waits for the answer starts another');
+  });
+}

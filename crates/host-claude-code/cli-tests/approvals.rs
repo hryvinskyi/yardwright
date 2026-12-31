@@ -3,25 +3,6 @@
 
 use super::*;
 
-/// A plan that a person approves before the work on it begins.
-const PLANNED: &str = r#"contract = 1
-title = "A plan first"
-[[steps]]
-name = "plan"
-does = "answer"
-instructions = "Say how you will do the item."
-[[steps]]
-name = "agreed"
-does = "approval"
-[[steps]]
-name = "build"
-does = "work"
-instructions = "Do the item as the plan says."
-[[steps]]
-name = "checks"
-does = "checks"
-"#;
-
 /// An answer that a person approves, and no work.
 const STUDIED: &str = r#"contract = 1
 title = "An answer, approved"
@@ -34,12 +15,11 @@ name = "agreed"
 does = "approval"
 "#;
 
-/// The lab with both pipelines, whose agent also answers: one that may only read, and is asked for no
-/// verdict, says what the file `answers-<n>` holds on its n-th call, as a JSON string, and beside it to
-/// its person what the file `beside-<n>` holds.
+/// The lab with the pipeline `studied`, whose agent also answers: one that may only read, and is asked
+/// for no verdict, says what the file `answers-<n>` holds on its n-th call, as a JSON string, and beside
+/// it to its person what the file `beside-<n>` holds.
 pub(super) fn answering() -> Lab {
     let lab = lab(true);
-    describe(&lab, "planned", PLANNED);
     describe(&lab, "studied", STUDIED);
     let path = lab.bin.join("claude");
     let mut script = fs::read_to_string(&path).unwrap();
@@ -112,7 +92,8 @@ pub(super) fn status(lab: &Lab, key: &str) -> Value {
 }
 
 #[test]
-fn an_answer_goes_back_until_a_person_approves_it_and_the_work_goes_on_in_its_session() {
+fn without_any_file_a_plan_goes_back_until_a_person_approves_it_and_the_work_goes_on_in_its_session()
+ {
     let lab = answering();
     for (call, says) in [
         (1, "Round the total."),
@@ -122,7 +103,7 @@ fn an_answer_goes_back_until_a_person_approves_it_and_the_work_goes_on_in_its_se
         answers(&lab, call, says);
     }
     let item = lab.item(401, "Round the bill");
-    let ran = lab.yw(&["run", &item, "--pipeline", "planned"]);
+    let ran = lab.yw(&["run", &item, "--pipeline", "plan-first"]);
     let out = succeeded(&ran);
     let key = Lab::key(&ran);
     assert!(
@@ -158,14 +139,14 @@ fn an_answer_goes_back_until_a_person_approves_it_and_the_work_goes_on_in_its_se
     assert_eq!(lab.calls("implement"), 0);
 
     let approved = lab.yw(&["run", "answer", &key, "approve"]);
-    published_unreviewed(&lab, &approved);
-    let out = text(&approved.stdout);
+    let out = succeeded(&approved);
+    assert!(out.contains("waits for you on acme/api#7"), "{out}");
     assert!(out.contains(" 0 fix rounds"), "{out}");
     let args = fs::read_to_string(lab.bin.join("implement-args-1")).unwrap();
     assert!(args.contains("--resume s-1"), "{args}");
     assert_eq!(
         lab.calls_of("claude"),
-        "answer\nanswer\nanswer\nimplement\n"
+        "answer\nanswer\nanswer\nimplement\nreview\n"
     );
     assert_eq!(holds(&lab, &item), 0);
 }
@@ -185,7 +166,7 @@ fn an_answer_whose_sending_was_cut_short_is_on_the_item_once_and_before_its_appr
         let item = lab.item(number, "Round the bill");
         let route = format!("/v1/items/{}/{lost}", id(&lab, &item));
         lab.server.refuse_response_once("POST", &route);
-        let ran = lab.yw(&["run", &item, "--pipeline", "planned"]);
+        let ran = lab.yw(&["run", &item, "--pipeline", "plan-first"]);
         let told = succeeded(&ran);
         let key = Lab::key(&ran);
         let goes_on = format!("yw run resume {key} puts it there and asks you.");

@@ -8,17 +8,18 @@ import { feedOf, helpersOf, wayOf } from './agents-steps.js';
 import { COLUMNS } from './kanban-columns.js';
 import { openStage } from './office-stage.js';
 import { h, useEffect, useMemo, useRef } from './preact.js';
+import { tr } from './translate.js';
 
 /** @typedef {import('./agents-store.js').AgentsState} AgentsState */
 /** @typedef {import('./office-stage.js').Shown} Shown */
 
 /** What the rooms of the office are called. @type {readonly { room: import('./office-plan.js').Room, name: string }[]} */
 const ROOMS = Object.freeze([
-  { room: 'working', name: 'Working' },
-  { room: 'checks', name: 'Checks' },
-  { room: 'review', name: 'Review' },
-  { room: 'needs_you', name: 'Needs you' },
-  { room: 'resting', name: 'Resting' },
+  { room: 'working', name: tr('Working') },
+  { room: 'checks', name: tr('Checks') },
+  { room: 'review', name: tr('Review') },
+  { room: 'needs_you', name: tr('Needs you') },
+  { room: 'resting', name: tr('Resting') },
 ]);
 
 /** The columns of the board that hang on the office's wall. */
@@ -41,7 +42,7 @@ const shownOf = ({ crew, feeds }) => crew.flatMap((agent) => {
     helpers: feed?.status === 'shown' ? helpersOf(feed).length : 0, checks: run?.standing.checks?.total ?? null,
   };
   const reader = {
-    ...own, key: `${key} reviewer`, name: 'reviewer', title: `Reviews ${title}`, colour: 1 + ((colour + 2) % 6), reviews: key, helpers: 0,
+    ...own, key: `${key} reviewer`, name: tr('reviewer'), title: tr('Reviews {title}', { title }), colour: 1 + ((colour + 2) % 6), reviews: key, helpers: 0,
   };
   return reviewed ? [own, reader] : [own];
 });

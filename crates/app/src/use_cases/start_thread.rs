@@ -18,7 +18,7 @@ use crate::error::AppError;
 use crate::named::{NamedMessage, NamedThread, Names};
 use crate::ports::{Clock, EventNotifier, IdGen, Store, StoreError};
 use crate::records::{MessageRecord, SourceKey, ThreadRecord};
-use crate::use_cases::common::{existing_item, present_member_by_handle};
+use crate::use_cases::lookups::{existing_item, present_member_by_handle};
 use crate::use_cases::no_session::{NoSessionAtWork, no_session_at_work};
 use crate::use_cases::writing::{MemberThread, Posted};
 use crate::work::Work;

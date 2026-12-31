@@ -12,11 +12,13 @@ mod use_cases {
     use yw_app::fakes::Fakes;
     use yw_app::named::Refusal;
     use yw_app::ports::Store;
+    use yw_app::token::SecretToken;
     use yw_app::use_cases::{
-        Addressees, ClaimItemInput, ClaimMade, CreateItemInput, CreateMemberInput, DeliveryAsk,
-        EventCursor, HoldMode, InitProjectInput, ItemContextInput, ItemQuery, ListenInput,
-        NarrowClaimInput, NewMember, RegisterSessionInput, ReleaseSlotInput, RunOrderAsk,
-        StartThreadInput, TakeOverInput, TakeSlotInput, TookKind, TookSlot, UseCases,
+        Addressees, ChangeRoleInput, ClaimItemInput, ClaimMade, CreateItemInput, CreateMemberInput,
+        DeliveryAsk, EventCursor, HoldMode, InitProjectInput, InviteInput, ItemContextInput,
+        ItemQuery, JoinInput, ListenInput, NarrowClaimInput, NewMember, RegisterSessionInput,
+        ReleaseSlotInput, RunOrderAsk, StartThreadInput, TakeOverInput, TakeSlotInput, TookKind,
+        TookSlot, UseCases,
     };
     use yw_app::{Actor, AppError, Dependencies};
     use yw_domain::claim::{ClaimOutcome, ClaimRefused, TakeoverRefused};
@@ -24,7 +26,7 @@ mod use_cases {
     use yw_domain::handover::ClaimKind;
     use yw_domain::ids::{ItemId, MemberId, ProjectId, SessionId};
     use yw_domain::item::{ExternalRef, Title};
-    use yw_domain::member::{DisplayName, Role};
+    use yw_domain::member::{DisplayName, PersonRole, Role};
     use yw_domain::message::{Body, SessionLabel, Subject};
     use yw_domain::project::ProjectSlug;
     use yw_domain::repo::RepoId;
@@ -32,6 +34,7 @@ mod use_cases {
     use yw_domain::run::RunKey;
     use yw_domain::run::listener::{RestingRuns, RunMachine};
     use yw_domain::run::order::ItemDigest;
+    use yw_domain::run::pipeline::AnswerOnly;
     use yw_domain::session::{AgentLabel, HostName};
     use yw_domain::settings::SettingsDocument;
     use yw_domain::slot::{Purpose, SlotName};
@@ -765,7 +768,13 @@ mod use_cases {
             lacks: std::collections::BTreeSet::new(),
             agents: None,
             pipelines: None,
+            answer_only: AnswerOnly::default(),
             shows_setup: false,
+            takes_commands: false,
+            names_files: false,
+            begins_from: false,
+            ends_and_checks: false,
+            version: None,
         };
         app.run_listeners.listen(admin, said).await.unwrap();
         let ask = RunOrderAsk::Start {
@@ -776,6 +785,9 @@ mod use_cases {
             base: None,
             profile: None,
             pipeline: None,
+            from: None,
+            branch: None,
+            opens: None,
         };
         let order = app.run_orders.place(admin, ask).await.unwrap().order.id;
         let mut tasks = Vec::new();
@@ -2365,5 +2377,83 @@ mod use_cases {
         assert_eq!(app.tick_claims.execute().await.unwrap().returned, 0);
         assert_eq!(stored().await, kept, "no candidate left to read or write");
         assert_eq!(world.event_names(alice.project).await.len(), events);
+    }
+
+    /// The key of the page number `n`.
+    fn page_key(n: usize) -> SecretToken {
+        SecretToken::parse(&format!("yw_{n:043}")).unwrap()
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 8)]
+    async fn one_of_many_who_open_a_link_at_once_joins_with_it() {
+        let world = Arc::new(World::new().await);
+        let admin = project(&world.app, "widgets", "admin").await;
+        let input = InviteInput {
+            role: PersonRole::Member,
+            mail_to: None,
+        };
+        let made = world.app.invitations.make(&admin, input).await.unwrap();
+        let secret = Arc::new(made.secret);
+        let mut tasks = Vec::new();
+        for n in 0..RACERS {
+            let (world, secret) = (world.clone(), secret.clone());
+            let who = member(&format!("racer-{n}"));
+            let input = JoinInput {
+                handle: who.handle,
+                display_name: who.display_name,
+                key: page_key(n),
+                stays_signed_in: None,
+            };
+            tasks.push(tokio::spawn(async move {
+                world.app.join_project.join(secret.expose(), input).await
+            }));
+        }
+        let mut joined = 0;
+        for task in tasks {
+            match task.await.unwrap() {
+                Ok(_) => joined += 1,
+                Err(refused) => assert_eq!(refused.code(), "invitation_gone"),
+            }
+        }
+        assert_eq!(joined, 1);
+        let members = world.app.list_members.execute(&admin).await.unwrap();
+        assert_eq!(members.len(), 2, "the admin and whoever was first");
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 8)]
+    async fn admins_who_make_each_other_members_at_once_leave_one_admin() {
+        let world = Arc::new(World::new().await);
+        let mut admins = vec![project(&world.app, "widgets", "admin-0").await];
+        for n in 1..RACERS {
+            let input = CreateMemberInput {
+                member: member(&format!("admin-{n}")),
+                role: Role::Admin,
+            };
+            let made = world.app.create_member.execute(&admins[0], input).await;
+            let token = made.unwrap().token;
+            let signed_in = world.app.authenticate.execute(token.expose()).await;
+            admins.push(signed_in.unwrap());
+        }
+        let mut tasks = Vec::new();
+        for (n, admin) in admins.iter().cloned().enumerate() {
+            let world = world.clone();
+            let input = ChangeRoleInput {
+                member: Handle::parse(&format!("admin-{}", (n + 1) % RACERS)).unwrap(),
+                was: Role::Admin,
+                to: PersonRole::Member,
+            };
+            tasks.push(tokio::spawn(async move {
+                world.app.change_role.execute(&admin, input).await
+            }));
+        }
+        for task in tasks {
+            if let Err(refused) = task.await.unwrap() {
+                assert_eq!(refused.code(), "forbidden", "{refused}");
+            }
+        }
+        let mut tx = world.store.begin().await.unwrap();
+        let members = tx.members(admins[0].project).await.unwrap();
+        let left = members.iter().filter(|member| member.role == Role::Admin);
+        assert!(left.count() >= 1, "{members:?}");
     }
 }

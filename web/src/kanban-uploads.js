@@ -1,21 +1,23 @@
 // @ts-check
 /**
  * The files on their way to the server. Those chosen for an item go at once, one by one. Those of a
- * comment wait for it, go before it and are named by it, so the comment shows with all of them or not
- * at all; those of a new item go once it is created. What did not arrive stays chosen with the reason
- * and goes under the same key again, so a repeat never attaches a file twice.
+ * comment, and of words to an agent, wait for them, go before them and are named by them, so the comment
+ * shows with all of its files or not at all; those of a new item go once it is created. What did not arrive
+ * stays chosen with the reason and goes under the same key again, so a repeat never attaches a file twice.
  */
 
-import { MOST_ON_NOTE, NOTHING_CHOSEN, pastedFiles, withPicked } from './kanban-attaching.js';
-import { id as parseId, record } from './shape.js';
+import { NOTHING_CHOSEN, pastedFiles, withPicked } from './kanban-attaching.js';
+import { filesOf, ownWay } from './kanban-form-files.js';
+import { tr, trCount } from './translate.js';
 
 /** @typedef {import('./kanban-attaching.js').Choice} Choice */
 /** @typedef {import('./kanban-attaching.js').Chosen} Chosen */
 /** @typedef {import('./kanban-attaching.js').Picked} Picked */
 /** @typedef {import('./kanban-requests.js').Ask} Ask */
+/** @typedef {import('./kanban-form-files.js').Way} Way */
 
 /** What a person reads of a file whose sending got no answer. */
-const UNANSWERED = 'No answer came. Send it again.';
+const UNANSWERED = tr('No answer came. Send it again.');
 
 /**
  * What a place shows of its files, and what can be done with them.
@@ -31,15 +33,14 @@ const UNANSWERED = 'No answer came. Send it again.';
  */
 
 /**
- * The files of a form: which one, and the name its text is kept under.
- * @typedef {{ ask: Ask, item: number | null, key: string }} OfForm
+ * The files of a form: which one, what was picked with it, and the name its text is kept under.
+ * @typedef {{ ask: Ask, item: number | null, pick: string, key: string }} OfForm
  */
 
 /**
  * @typedef {object} UploadsDeps
  * @property {import('./kanban-gateway.js').KanbanGateway['upload']} upload
- * @property {(item: number, file: number) => Promise<import('./kanban-gateway.js').ChangeOutcome>} discard takes a file
- *   off the server that still waits for its comment; one a comment has stays
+ * @property {import('./kanban-gateway.js').KanbanGateway['send']} send
  * @property {() => string} newKey
  * @property {() => Date} now
  * @property {() => Promise<void>} readBack
@@ -52,14 +53,8 @@ const UNANSWERED = 'No answer came. Send it again.';
 /** The place of the files an item itself gets. @param {number} item */
 const ownPlace = (item) => `own ${item}`;
 
-/** `shot.png` or `3 files`. @param {readonly Chosen[]} files */
-const counted = (files) => (files.length === 1 ? files[0]?.name ?? '' : `${files.length} files`);
-
-/** @param {readonly Chosen[]} files */
-const are = (files) => (files.length === 1 ? 'is' : 'are');
-
 /** @param {UploadsDeps} deps */
-export function createUploads({ upload, discard, newKey, now, readBack, nameOf, say, redraw, onSignedOut }) {
+export function createUploads({ upload, send, newKey, now, readBack, nameOf, say, redraw, onSignedOut }) {
   /** @type {Map<string, Choice>} */
   const places = new Map();
   /** @type {Set<string>} */
@@ -95,16 +90,16 @@ export function createUploads({ upload, discard, newKey, now, readBack, nameOf, 
    * Sends one file, and answers how it stands then: `unanswered` when nobody knows whether it arrived.
    * @param {string} place
    * @param {Chosen} one
-   * @param {{ item: number, draft: boolean }} to
+   * @param {Way} way
    * @returns {Promise<'sent' | 'refused' | 'unanswered'>}
    */
-  const sendOne = async (place, { key, name, content }, to) => {
+  const sendOne = async (place, { key, name, content }, way) => {
     const itself = (/** @type {Chosen} */ other) => other.key === key;
     amend(place, itself, { standing: 'sending', why: '' });
     try {
-      const answer = await upload({ ...to, name, key }, content, stopped.signal);
+      const answer = await upload(way.upload({ key, name }), content, stopped.signal);
       if (answer.kind === 'ok') {
-        amend(place, itself, { standing: 'sent', file: parseId(record(record(answer.body, '$').file, '$.file').id, '$.file.id') });
+        amend(place, itself, { standing: 'sent', file: way.storedAs(answer.body) });
         return 'sent';
       }
       if (answer.kind === 'refused') {
@@ -122,16 +117,17 @@ export function createUploads({ upload, discard, newKey, now, readBack, nameOf, 
 
   /**
    * Sends what waits at a place, one by one, also what is chosen meanwhile. It stops when no answer
-   * comes, since the next would wait for one as long; and when a file of a comment is refused, since
-   * the comment cannot go without it.
+   * comes, since the next would wait for one as long; and when one is refused and `allOrNone` are to go,
+   * since a comment cannot go without it.
    * @param {string} place
-   * @param {{ item: number, draft: boolean }} to
+   * @param {Way} way
+   * @param {boolean} allOrNone
    * @returns {Promise<boolean>} whether it came to the end
    */
-  const sendAll = async (place, to) => {
+  const sendAll = async (place, way, allOrNone) => {
     for (let [one] = standing(place, 'waits'); one !== undefined; [one] = standing(place, 'waits')) {
-      const came = await sendOne(place, one, to);
-      if (came === 'unanswered' || (to.draft && came === 'refused')) {
+      const came = await sendOne(place, one, way);
+      if (came === 'unanswered' || (allOrNone && came === 'refused')) {
         return false;
       }
     }
@@ -150,11 +146,17 @@ export function createUploads({ upload, discard, newKey, now, readBack, nameOf, 
   const tell = (item, quiet) => {
     const sent = standing(ownPlace(item), 'sent');
     const failed = standing(ownPlace(item), 'refused');
+    const [arrived] = sent;
     const [first] = failed;
     if (first !== undefined) {
-      say(`${nameOf(item)}: ${failed.length === 1 ? `${first.name} was not added. ${first.why}` : `${counted(failed)} were not added.`}`);
-    } else if (!quiet && sent.length > 0) {
-      say(`${counted(sent)} ${are(sent)} added to ${nameOf(item)}.`);
+      const told = failed.length === 1
+        ? `${tr('{name} was not added.', { name: first.name })} ${first.why}`
+        : trCount('{count} file was not added.', '{count} files were not added.', failed.length);
+      say(`${nameOf(item)}: ${told}`);
+    } else if (!quiet && arrived !== undefined) {
+      say(sent.length === 1
+        ? tr('{name} is added to {item}.', { name: arrived.name, item: nameOf(item) })
+        : trCount('{count} file is added to {item}.', '{count} files are added to {item}.', sent.length, { item: nameOf(item) }));
     }
   };
 
@@ -173,7 +175,7 @@ export function createUploads({ upload, discard, newKey, now, readBack, nameOf, 
     try {
       let goesOn = true;
       while (goesOn && standing(place, 'waits').length > 0) {
-        goesOn = await sendAll(place, { item, draft: false });
+        goesOn = await sendAll(place, ownWay(item), false);
         tell(item, quiet);
         if (standing(place, 'sent').length > 0) {
           await readBack();
@@ -196,18 +198,22 @@ export function createUploads({ upload, discard, newKey, now, readBack, nameOf, 
   };
 
   /** @param {unknown} why */
-  const notTakenOff = (why) => console.error('yw: a file no comment names stays on the server for a day or two', why);
+  const notTakenOff = (why) => console.error('yw: a file that nothing names stays on the server for a day or two', why);
+
+  /** The way of the files that go before a form. @param {OfForm} form */
+  const wayOf = (form) => filesOf(form.ask)?.ahead(form) ?? null;
 
   /**
-   * Takes files off the server that no comment will name. One that stays there is removed by the
-   * server itself later, so the person is told nothing of it.
-   * @param {number} item
+   * Takes files of a form off the server that nothing will name. The server keeps one that is named
+   * already, and removes one that stays there by itself later, so the person is told nothing of it.
+   * @param {OfForm} form
    * @param {readonly Chosen[]} files
    */
-  const throwAway = (item, files) => {
+  const throwAway = (form, files) => {
+    const way = wayOf(form);
     for (const { file } of files) {
-      if (file !== null) {
-        discard(item, file).then((answer) => {
+      if (way !== null && file !== null) {
+        send(way.takeBack(file)).then((answer) => {
           if (answer.kind !== 'ok') {
             notTakenOff(answer);
           }
@@ -256,18 +262,21 @@ export function createUploads({ upload, discard, newKey, now, readBack, nameOf, 
      * The files of a form, which go when it is sent.
      * @param {OfForm} form
      * @param {boolean} sending whether the form is on its way
+     * @param {number} [beside] how many files the form has that were not chosen in it
      * @returns {Attaching}
      */
-    ofForm({ ask, item, key: place }, sending) {
+    ofForm(form, sending, beside = 0) {
+      const { key: place } = form;
+      const takes = filesOf(form.ask);
       return {
         choice: at(place),
         going: sending,
         locked: sending,
-        ...waysIn((picked) => put(place, withPicked(at(place), picked, { newKey, most: ask === 'note' ? MOST_ON_NOTE : Infinity }))),
+        ...(takes === null
+          ? { add: () => {}, paste: () => false }
+          : waysIn((picked) => put(place, withPicked(at(place), picked, { newKey, beside, most: takes.most, flaw: takes.flaw })))),
         take: (key) => {
-          if (item !== null) {
-            throwAway(item, at(place).files.filter((one) => one.key === key));
-          }
+          throwAway(form, at(place).files.filter((one) => one.key === key));
           only(place, (one) => one.key !== key);
         },
         again: () => {},
@@ -275,60 +284,67 @@ export function createUploads({ upload, discard, newKey, now, readBack, nameOf, 
     },
 
     /**
-     * Has the files of a comment on the server before the comment is sent. Answers the entries that
-     * name them, or why it cannot go; the file that did not arrive carries its own reason.
+     * Has the files on the server that go before a form. Answers the entries that name them, or why the
+     * form cannot go; the file that did not arrive carries its own reason.
      * @param {OfForm} form
      * @returns {Promise<{ entries: import('./kanban-filled.js').Entries } | { why: string }>}
      */
-    async ready({ ask, item, key: place }) {
-      if (ask !== 'note' || item === null) {
+    async ready(form) {
+      const { key: place } = form;
+      const way = wayOf(form);
+      if (way === null) {
         return { entries: [] };
       }
       retry(place);
-      await sendAll(place, { item, draft: true });
+      await sendAll(place, way, true);
       const { files } = at(place);
       const missing = files.find((one) => one.standing === 'refused') ?? files.find((one) => one.standing !== 'sent');
       return missing === undefined
-        ? { entries: files.map(({ file }) => /** @type {const} */ (['file', String(file)])) }
-        : { why: `${missing.name} did not reach the server, so nothing is sent.` };
+        ? { entries: files.flatMap(({ file }) => (file === null ? [] : [/** @type {const} */ ([way.field, file])])) }
+        : { why: tr('{name} did not reach the server, so nothing is sent.', { name: missing.name }) };
     },
 
     /**
-     * What a form that was made does with its files: those of a comment are its own by now, and those
-     * of a new item go to it. Answers what is said of them, after the rest.
+     * What a form that was made does with its files: those that went before it are its own by now, and
+     * those of a new item go to it. Answers what is said of them, after the rest.
      * @param {OfForm} form
      * @param {() => number} created the item a creation made
      * @returns {string}
      */
-    made({ ask, key: place }, created) {
+    made(form, created) {
+      const { key: place } = form;
       const { files } = at(place);
+      const [first] = files;
       put(place, NOTHING_CHOSEN);
-      if (ask !== 'new' || files.length === 0) {
+      if (wayOf(form) !== null || first === undefined) {
         return '';
       }
       const item = created();
       put(ownPlace(item), { files: [...at(ownPlace(item)).files, ...files], leftOut: '' });
       start(item, true);
-      return ` ${counted(files)} ${are(files)} being added to it.`;
+      return ` ${files.length === 1
+        ? tr('{name} is being added to it.', { name: first.name })
+        : trCount('{count} file is being added to it.', '{count} files are being added to it.', files.length)}`;
     },
 
     /**
-     * Has the files sent anew that the server no longer keeps for the comment.
+     * Has the files sent anew that the server no longer keeps for a form.
      * @param {OfForm} form
-     * @param {readonly number[]} gone their ids
+     * @param {readonly string[]} gone the names it knew them by
+     * @returns {readonly string[]} those that were not chosen in the form, so that it cannot send them
      */
     gone({ key: place }, gone) {
-      for (const one of at(place).files.filter(({ file }) => file !== null && gone.includes(file))) {
+      const { files } = at(place);
+      for (const one of files.filter(({ file }) => file !== null && gone.includes(file))) {
         amend(place, ({ key }) => key === one.key, { key: newKey(), standing: 'waits', file: null });
       }
+      return gone.filter((name) => files.every(({ file }) => file !== name));
     },
 
     /** Forgets the files of a form that was cancelled. @param {OfForm} form */
-    forget({ item, key: place }) {
-      if (item !== null) {
-        throwAway(item, at(place).files);
-      }
-      put(place, NOTHING_CHOSEN);
+    forget(form) {
+      throwAway(form, at(form.key).files);
+      put(form.key, NOTHING_CHOSEN);
     },
 
     /** Stops what is on its way. */

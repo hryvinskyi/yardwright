@@ -1,7 +1,9 @@
 //! Runs that follow a pipeline of their own: which one a run follows, and what becomes of its work.
 
 use super::checks::append;
+use super::diagnostics::json;
 use super::*;
+use approvals::succeeded;
 
 #[path = "answered.rs"]
 pub(super) mod answered;
@@ -205,17 +207,18 @@ fn a_run_goes_on_by_the_pipeline_it_began_with_whatever_became_of_its_file_and_t
     every_run(&lab, "pipeline = 'gone'");
     append(&lab, BUGS_ARE_QUICK);
     append(&lab, "[[run.pipelines]]\nlabel = 'BUG'\nuse = 'gone'\n");
-    let refused = lab.yw(&["run", &item]);
-    assert!(
-        text(&refused.stderr).contains("another row has a label that reads the same as 'BUG'"),
-        "{}",
-        text(&refused.stderr)
-    );
+    let refused = text(&lab.yw(&["run", &item]).stderr);
     let preflight = text(&lab.yw(&["run", "preflight"]).stdout);
     assert!(
         preflight.contains("Run settings blocked (invalid_run_settings)"),
         "{preflight}"
     );
+    for told in [refused, preflight] {
+        assert!(
+            told.contains("another row has a label that reads the same as 'BUG'"),
+            "{told}"
+        );
+    }
     let cut_short = lab.yw(&["run", "answer", &key, "No fee: skip it."]);
     assert!(!cut_short.status.success());
     assert!(!crash.exists(), "{}", text(&cut_short.stderr));
@@ -306,6 +309,62 @@ fn a_label_in_yw_leads_a_run_too_and_github_is_asked_only_while_its_answer_can_c
     let local = created["item"]["id"].to_string();
     published_unreviewed(&lab, &lab.yw(&["run", &local]));
     assert_eq!(asked_for_labels(&lab).len(), 2, "neither had to be asked");
+}
+
+#[test]
+fn where_nothing_can_be_published_a_run_begins_only_to_answer_and_from_a_base_that_is_there() {
+    let lab = answered::without_a_remote();
+    describe(&lab, "quick", QUICK);
+    append(&lab, BUGS_ARE_QUICK);
+    append(
+        &lab,
+        "[[run.pipelines]]\nlabel = 'question'\nuse = 'research'\n",
+    );
+    let new = |label: &str| {
+        succeeded(&lab.yw(&["label", label]));
+        let title = "Why is the bill a cent off?";
+        let created = succeeded(&lab.yw(&["new", title, "--label", label, "--json"]));
+        let created: Value = serde_json::from_str(&created).unwrap();
+        created["item"]["id"].to_string()
+    };
+    let (bug, question) = (new("bug"), new("question"));
+    for asked in [
+        &["run", &bug][..],
+        &["run", &question, "--pipeline", "quick"],
+    ] {
+        let why = refused(&lab, asked[1], &lab.yw(asked));
+        assert!(why.contains("one GitHub push URL"), "{asked:?}: {why}");
+    }
+
+    let path = lab.api.join(".git/yw/run.toml");
+    let settings = fs::read_to_string(&path).unwrap();
+    let has_no = |base: &str| {
+        let named = format!("base = \"{base}\"");
+        fs::write(&path, settings.replacen("base = \"main\"", &named, 1)).unwrap();
+        let why = refused(&lab, &question, &lab.yw(&["run", &question]));
+        for part in [
+            &format!("name {base} as the base"),
+            "add --base <BRANCH> to the command",
+        ] {
+            assert!(why.contains(part), "{why}");
+        }
+    };
+    for base in ["origin/main", "HEAD", "refs/heads/main", "main~0"] {
+        has_no(base);
+    }
+    let preflight = json(&lab.yw(&["run", "preflight", "--json"]));
+    assert_eq!(preflight["base"]["code"], "base_is_no_branch");
+    let why = preflight["base"]["why"].as_str().unwrap();
+    assert!(why.contains("name main~0 as the base"), "{why}");
+    let remote = lab.remote();
+    git(
+        &lab.api,
+        &["remote", "add", "origin", remote.to_str().unwrap()],
+    );
+    has_no("origin/HEAD");
+    git(&lab.api, &["remote", "remove", "origin"]);
+    let ran = succeeded(&lab.yw(&["run", &question, "--base", "main"]));
+    assert!(ran.contains("answered in a note on its item"), "{ran}");
 }
 
 #[test]

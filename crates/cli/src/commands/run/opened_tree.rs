@@ -35,6 +35,11 @@ pub struct Opened {
 }
 
 impl Opened {
+    /// Whether it is there, or a process began to make it.
+    pub fn is_there(&self) -> bool {
+        self.stage != OpenedStage::Failed
+    }
+
     /// Whether a process has the tree in hand, unless it was cut off.
     pub fn is_worked_on(&self) -> bool {
         matches!(self.stage, OpenedStage::Making | OpenedStage::Preparing)
@@ -60,11 +65,11 @@ pub enum OpenedStage {
     Making,
     /// The project's own commands prepare it.
     Preparing,
-    /// It is there, and what prepares it did not succeed.
+    /// It is there, and what prepares it did not succeed, or the clean-up commands ran in it since.
     Unready,
     /// It is there and prepared.
     Ready,
-    /// It could not be made.
+    /// It is not there: it could not be made, or it was removed and not all was cleaned up after it.
     Failed,
 }
 

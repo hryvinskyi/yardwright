@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use yw_run::RunKey;
 
 use super::super::journal::record::Record;
-use super::super::order::output_in;
+use super::super::order::{OUTPUT, output_in};
 use super::super::work::describe;
 use super::decide::Standing;
 use super::runs::{Runs, standing};
@@ -195,7 +195,7 @@ impl Attendants {
 /// The failure a process printed whose output is kept in `dir`. It is told in the terminal the listener
 /// runs in and nowhere else.
 pub(super) fn last_words(dir: &Path) -> String {
-    std::fs::read_to_string(dir.join("output"))
+    std::fs::read_to_string(dir.join(OUTPUT))
         .ok()
         .and_then(|printed| {
             let mut said = printed.lines().filter_map(|line| line.strip_prefix("yw: "));

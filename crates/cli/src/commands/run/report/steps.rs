@@ -113,6 +113,7 @@ impl ToldSteps {
                     Deaf::ToThisMachine => {
                         self.no_more_steps(journal, "steps_unsupported", &error.code())
                     }
+                    Deaf::Closed(closed) => Told::Closed(closed),
                 };
             }
         };
@@ -175,6 +176,7 @@ mod tests {
                 agent: None,
                 body: RunStepBody::Said {
                     text: StepText::of(&"a".repeat(StepText::MAX_BYTES)),
+                    review: None,
                 },
             });
         }

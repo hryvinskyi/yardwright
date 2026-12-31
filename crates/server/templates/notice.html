@@ -1,5 +1,5 @@
 {% extends "shell.html" %}
 {% import "links.html" as links %}
-{% block title %}{% match problem %}{% when Shown::NotFound %}Not found{% else %}Not done{% endmatch %}{% endblock %}
-{% block list %}<div class="bar-top"><h1 tabindex="-1">{% match problem %}{% when Shown::NotFound %}Not found{% else %}Not done{% endmatch %}</h1></div>
-<div class="notice-page"><div class="banner banner--danger" role="alert"><span class="banner__icon" aria-hidden="true">▲</span><p class="banner__text">{% match problem %}{% when Shown::FormExpired %}This form expired; reload the page and try again.{% when Shown::NotFound %}There is no such page, or you can't see it.{% when Shown::Refused(sentence) %}{% call links::linked(sentence) %}{% endcall %}{% endmatch %}</p><a class="banner__action" href="{{ back }}">Go back</a></div></div>{% endblock %}
+{% block title %}{% match problem %}{% when Shown::NotFound %}{{ tr!("Not found") }}{% else %}{{ tr!("Not done") }}{% endmatch %}{% endblock %}
+{% block list %}<div class="bar-top"><h1 tabindex="-1">{% match problem %}{% when Shown::NotFound %}{{ tr!("Not found") }}{% else %}{{ tr!("Not done") }}{% endmatch %}</h1></div>
+<div class="notice-page"><div class="banner banner--danger" role="alert"><span class="banner__icon" aria-hidden="true">▲</span><p class="banner__text">{% match problem %}{% when Shown::FormExpired %}{{ tr!("This form expired; reload the page and try again.") }}{% when Shown::NotFound %}{{ tr!("There is no such page, or you can't see it.") }}{% when Shown::Refused(sentence) %}{% call links::linked(sentence) %}{% endcall %}{% endmatch %}</p><a class="banner__action" href="{{ back }}">{{ tr!("Go back") }}</a></div></div>{% endblock %}

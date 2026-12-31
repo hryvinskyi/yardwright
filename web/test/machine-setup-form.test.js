@@ -3,18 +3,21 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import {
-  asksNothing, begunAgent, branchOf, effortsOf, formOf, inProgram, isNewToOlder, leftWithout, limitOf, placeOf, placesOf, stopOf, typedWith, wantedOf, withBranch, withCopyOf,
+  asksNothing, begunAgent, branchOf, effortsOf, formOf, inProgram, isNewToOlder, leftWithout, limitOf, modelsOf, placeOf, placesOf, stopOf, typedWith, wantedOf, withBranch, withCopyOf,
   withNewProfile, withProfile, withoutProfile,
 } from '../src/machine-setup-form.js';
 import { movedTo } from '../src/machine-setup-moved.js';
-import { fileSays } from '../src/machine-setup-words.js';
-import { agent, setup, standing } from './machine-setup-sample.js';
+import { fileSays as fileSaysBeside, goneSaid, staySaid, toolsSaid } from '../src/machine-setup-words.js';
+import { NOTHING_MORE, agent, setup, standing } from './machine-setup-sample.js';
 
 /** @typedef {import('../src/machine-setup-form.js').SetupForm} SetupForm */
 /** @typedef {import('../src/machine-setup-form.js').Typed} Typed */
 
 /** @param {SetupForm} form @param {(typed: Typed) => Typed} change @returns {SetupForm} */
 const typing = (form, change) => ({ ...form, typed: change(form.typed) });
+
+/** What the file says beside a form, where the page has “Agent tools…”. @param {SetupForm} form */
+const fileSays = (form) => fileSaysBeside(form, true);
 
 /** The profile of that name, which the form has. @param {Typed} typed @param {string} name */
 const named = (typed, name) => {
@@ -64,7 +67,7 @@ test('a profile is copied, renamed, changed and deleted, and what stays of it is
   const form = typing(formOf(standing()), (typed) => {
     const copied = withCopyOf(typed, named(typed, 'careful').key);
     const copy = named(copied, '');
-    const changed = withProfile(withProfile(copied, copy.key, { name: 'quick' }), copy.key, { implementer: { program: 'beta', model: '', effort: 'low', isTimed: false } });
+    const changed = withProfile(withProfile(copied, copy.key, { name: 'quick' }), copy.key, { implementer: { program: 'beta', model: '', effort: 'low', ...NOTHING_MORE } });
     return withoutProfile(withoutProfile(changed, named(changed, 'careful').key), named(changed, 'other').key);
   });
   assert.deepEqual(wantedOf(form).profiles, [
@@ -108,9 +111,9 @@ test('an agent in a program yw does not know is changed only together with its p
   const form = formOf(standing());
   const { key } = named(form.typed, 'other');
   assert.equal(stopOf(form), null);
-  const slower = typing(form, (typed) => withProfile(typed, key, { implementer: { program: '?', model: 'gamma-2', effort: '', isTimed: false } }));
+  const slower = typing(form, (typed) => withProfile(typed, key, { implementer: { program: '?', model: 'gamma-2', effort: '', ...NOTHING_MORE } }));
   assert.equal(stopOf(slower)?.place, `${key}.implementer.program`);
-  const chosen = typing(form, (typed) => withProfile(typed, key, { implementer: { program: 'beta', model: 'gamma-2', effort: '', isTimed: false } }));
+  const chosen = typing(form, (typed) => withProfile(typed, key, { implementer: { program: 'beta', model: 'gamma-2', effort: '', ...NOTHING_MORE } }));
   assert.equal(stopOf(chosen), null);
 });
 
@@ -152,7 +155,7 @@ test('when the file changed, what was typed stays, the rest follows the file, an
   const before = typing(formOf(standing()), (typed) => withProfile(
     typedWith(withBranch(typed, 'next'), { reviewer: { ...typed.reviewer, program: 'beta' } }),
     named(typed, 'careful').key,
-    { implementer: { program: 'alpha', model: '', effort: '', isTimed: false } },
+    { implementer: { program: 'alpha', model: '', effort: '', ...NOTHING_MORE } },
   ));
   assert.equal(fileSays(before).size, 0);
   const { careful } = setup().profiles;
@@ -181,6 +184,9 @@ test('a profile the file has no more is a new one when it was changed, and gone 
   ]);
   const deleted = typing(formOf(standing()), (typed) => withoutProfile(typed, named(typed, 'careful').key));
   assert.deepEqual(movedTo(deleted, standing({ base: { local: 'next' } })).typed.profiles.map(({ name }) => name), ['other']);
+  const { careful } = setup().profiles;
+  const replaced = movedTo(formOf(standing()), standing({ profiles: { careful, late: careful } }));
+  assert.deepEqual(replaced.typed.profiles.map(({ key, name }) => [key, name]), [['p1', 'careful'], ['p3', 'late']], 'a new one is not taken for the one that is gone');
 });
 
 test('a profile the file got meanwhile stands beside one of its name, and is the same one where both say the same', () => {
@@ -265,7 +271,7 @@ test('a base that only the file can change now is not asked for, and what was ty
 });
 
 test('what somebody else wrote as the person typed it is theirs to change or delete after that', () => {
-  const says = (/** @type {string | null} */ model, /** @type {boolean} */ is_timed) => agent({ program: { named: 'beta' }, model, is_timed });
+  const says = (/** @type {string | null} */ model, /** @type {boolean} */ is_timed) => agent({ program: { named: 'beta' }, model, is_timed, has_variables: is_timed, has_tool_servers: is_timed });
   const careful = (/** @type {string | null} */ model, /** @type {boolean} */ is_timed) => ({ profiles: { careful: { implementer: null, reviewer: says(model, is_timed) } } });
   /** The usual agents, both alike. @param {string | null} model @param {boolean} is_timed */
   const usual = (model, is_timed) => ({ implementer: says(model, is_timed), reviewer: says(model, is_timed) });
@@ -299,21 +305,64 @@ test('an agent that a profile leaves and names again has the limit the file sets
   assert.equal(fileSays(again).size, 0);
 });
 
-test('a new profile is told apart from one of its name in the file by the limits it is to work by, those of the usual agents', () => {
-  for (const [usual, there, limit] of /** @type {const} */ ([
-    [true, true, ''],
-    [false, true, ', with a time limit, which only the file sets'],
-    [true, false, ', without a time limit, which only the file sets'],
+test('a new profile is told apart from one of its name in the file by what it is to get from the usual agents', () => {
+  for (const [fact, hasTools, words] of /** @type {const} */ ([
+    ['is_timed', true, 'a time limit, which only the file sets'],
+    ['has_variables', true, 'variables, which “Agent tools…” sets'],
+    ['has_tool_servers', true, 'tool servers, which “Agent tools…” sets'],
+    ['has_variables', false, 'variables, which .git/yw/run.toml on that machine sets'],
   ])) {
-    const both = (/** @type {boolean} */ is_timed) => ({ implementer: agent({ is_timed }), reviewer: agent({ is_timed }) });
-    const now = { ...both(usual), profiles: { careful: both(there) } };
-    const moved = movedTo(formOf(standing(now)), standing({ ...now, branch_prefix: 'agents' }));
-    const anew = typing(moved, (typed) => withNewProfile(withoutProfile(typed, named(typed, 'careful').key), moved.standing.setup));
-    const { key } = named(anew.typed, '');
-    const said = fileSays(typing(anew, (typed) => withProfile(typed, key, { name: 'careful' })));
-    assert.equal(said.get(`${key}.implementer`), limit === '' ? undefined : `nothing named${limit}`);
-    assert.equal(said.get(`${key}.reviewer`), `nothing named${limit}`, 'a role it leaves');
+    for (const [usual, there, says] of /** @type {const} */ ([
+      [true, true, ''],
+      [false, true, `, with ${words}`],
+      [true, false, `, without ${words}`],
+    ])) {
+      const both = (/** @type {boolean} */ is) => ({ implementer: agent({ [fact]: is }), reviewer: agent({ [fact]: is }) });
+      const now = { ...both(usual), profiles: { careful: both(there) } };
+      const moved = movedTo(formOf(standing(now)), standing({ ...now, branch_prefix: 'agents' }));
+      const anew = typing(moved, (typed) => withNewProfile(withoutProfile(typed, named(typed, 'careful').key), moved.standing.setup));
+      const { key } = named(anew.typed, '');
+      const said = fileSaysBeside(typing(anew, (typed) => withProfile(typed, key, { name: 'careful' })), hasTools);
+      assert.equal(said.get(`${key}.implementer`), says === '' ? undefined : `nothing named${says}`);
+      assert.equal(said.get(`${key}.reviewer`), `nothing named${says}`, 'a role it leaves');
+    }
   }
+});
+
+test('beside each agent of a profile it is said what becomes of the variables and tool servers of the file', () => {
+  const given = { has_variables: true, has_tool_servers: true };
+  const { typed, standing: { setup: says } } = formOf(standing({
+    implementer: agent({ has_variables: true }),
+    profiles: { careful: { implementer: agent(given), reviewer: agent({ has_variables: true }) }, open: { implementer: null, reviewer: agent() } },
+  }));
+  const [careful, open] = [named(typed, 'careful'), named(typed, 'open')];
+  const begun = { ...open, implementer: begunAgent(open, 'implementer', says) };
+  for (const [hasTools, where] of /** @type {const} */ ([
+    [true, '“Agent tools…”'],
+    [false, '.git/yw/run.toml on that machine'],
+  ])) {
+    const stay = `Its variables and tool servers are set in ${where} and stay.`;
+    assert.equal(toolsSaid(careful, 'implementer', says, hasTools), stay);
+    assert.equal(toolsSaid({ ...careful, key: 'p9', name: 'quick' }, 'implementer', says, hasTools), stay, 'renamed or copied');
+    assert.equal(staySaid(says.implementer, hasTools), `Its variables are set in ${where} and stay.`, 'a usual one');
+    assert.equal(toolsSaid({ ...careful, implementer: null }, 'implementer', says, hasTools), `The variables and tool servers that ${where} sets for it here are not kept.`);
+    assert.equal(toolsSaid(begun, 'implementer', says, hasTools), `It gets the variables that ${where} sets for the usual one, if its program takes them.`);
+  }
+  assert.deepEqual([toolsSaid(open, 'implementer', says, true), toolsSaid(open, 'reviewer', says, true)], [null, null], 'a role it leaves to the usual one, and an agent that has none');
+});
+
+test('a profile that nothing is made of any more is told to go with the variables and tool servers of its agents', () => {
+  const says = standing({ profiles: {
+    careful: { implementer: agent({ has_variables: true }), reviewer: null },
+    night: { implementer: agent({ has_tool_servers: true }), reviewer: agent({ has_variables: true }) },
+    plain: { implementer: agent(), reviewer: null },
+  } });
+  const { typed } = formOf(says);
+  assert.deepEqual(goneSaid(typed, says.setup, true), []);
+  const renamed = withProfile(typed, named(typed, 'careful').key, { name: 'thorough' });
+  const without = withoutProfile(withoutProfile(renamed, named(renamed, 'night').key), named(renamed, 'plain').key);
+  assert.deepEqual(goneSaid(without, says.setup, true), ['Saving deletes the profile night with the variables and tool servers that “Agent tools…” sets for it.']);
+  assert.deepEqual(goneSaid(without, says.setup, false), ['Saving deletes the profile night with the variables and tool servers that .git/yw/run.toml on that machine sets for it.']);
 });
 
 test('a template the person chose or wrote keeps the text it fills on, and the file is quoted beside both', () => {
@@ -353,11 +402,24 @@ test('an agent is offered the reasoning of its program, and of every one the mac
   assert.deepEqual(effortsOf(programs, '?'), ['low', 'high']);
 });
 
+test('an agent is offered the models of its program, and those that every one the machine can choose has where none is named', () => {
+  const [alpha, beta, delta] = standing().programs;
+  assert.ok(alpha !== undefined && beta !== undefined && delta !== undefined);
+  const programs = [
+    { ...alpha, models: ['example-model', 'example-quick', 'example-large'] },
+    { ...beta, models: ['example-large', 'example-other', 'example-model'] },
+    { ...delta, models: ['example-apart'] },
+  ];
+  assert.deepEqual(modelsOf(programs, 'beta'), ['example-large', 'example-other', 'example-model']);
+  assert.deepEqual(modelsOf(programs, '', 'delta'), ['example-apart']);
+  assert.deepEqual(modelsOf(programs, ''), ['example-model', 'example-large']);
+});
+
 test('an agent put to another program keeps no model, and its reasoning only where the other can be told it', () => {
   const { programs } = standing();
-  const agent = { program: 'alpha', model: 'alpha-large', effort: 'high', isTimed: true };
-  assert.deepEqual(inProgram(agent, 'beta', programs), { program: 'beta', model: '', effort: 'high', isTimed: true });
-  assert.deepEqual(inProgram({ ...agent, effort: 'most' }, 'beta', programs), { program: 'beta', model: '', effort: '', isTimed: true });
+  const agent = { ...NOTHING_MORE, program: 'alpha', model: 'alpha-large', effort: 'high', isTimed: true };
+  assert.deepEqual(inProgram(agent, 'beta', programs), { ...agent, program: 'beta', model: '' });
+  assert.deepEqual(inProgram({ ...agent, effort: 'most' }, 'beta', programs), { ...agent, program: 'beta', model: '', effort: '' });
 });
 
 test('a file that begins to say what an older yw does not know is told', () => {

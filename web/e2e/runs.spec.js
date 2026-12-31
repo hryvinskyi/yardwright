@@ -7,10 +7,11 @@
 
 import { expect, test } from './fixtures.js';
 import { openItem, part, windowOf } from './item-window.js';
+import { listenForRuns, runOn, startRun } from './machine-api.js';
 import { moveProjects } from './move-project.js';
 import { TITLES, seedWidgets } from './seed.js';
 import { signIn } from './sign-in.js';
-import { claimItem, importItems, openSession, runOn, startRun } from './yw-api.js';
+import { CHECKOUTS, claimItem, importItems, openSession } from './yw-api.js';
 
 /** @typedef {import('@playwright/test').Page} Page */
 /** @typedef {import('./server-process.js').RunningServer} RunningServer */
@@ -129,7 +130,9 @@ test('a run is named, pinned and put away from the keyboard, and the focus stays
   await openRuns(page, yw);
   await page.getByRole('button', { name: `Actions for ${PRINT}` }).focus();
   await page.keyboard.press('Enter');
-  await expect(page.getByRole('menuitem')).toHaveText(['Rename…', 'Pin to the top', 'Move to the archive']);
+  await expect(page.getByRole('menuitem')).toHaveText([
+    'Rename…', 'Pin to the top', 'Move to the archive', 'Start another like it…', 'Delete its work…',
+  ]);
   await page.keyboard.press('Enter');
   const form = page.getByRole('dialog', { name: `Rename “${PRINT}”` });
   await expect(form.getByLabel('Name')).toBeFocused();
@@ -171,13 +174,13 @@ test('the name of a run is everybody’s, and the note about it its member’s a
 
   await runs.getByRole('button', { name: 'Write a note' }).click();
   await expect(runs).toContainText('agents do not read it');
-  await runs.getByLabel('Your note about the run').fill('Ask carol about the format');
+  await runs.getByLabel('Your note about the run').fill('Ask carol about the format\nThen the total');
   await page.reload();
-  await expect(runs.getByLabel('Your note about the run'), 'what was typed outlives a reload').toHaveValue('Ask carol about the format');
+  await expect(runs.getByLabel('Your note about the run'), 'what was typed outlives a reload').toHaveValue('Ask carol about the format\nThen the total');
   await runs.getByRole('button', { name: 'Save' }).click();
   await expect(runs.getByRole('button', { name: 'Change the note' })).toBeFocused();
   await page.reload();
-  await expect(runs).toContainText('Ask carol about the format');
+  expect(await runs.getByText('Ask carol about the format').innerText(), 'its lines stay').toBe('Ask carol about the format\nThen the total');
   await expect(runs).toContainText('Small fix');
   await page.goto(`${yw.url}/ui/kanban/items/${asks}/runs/${ASKS}`);
   await expect(page.locator('.session__name')).toHaveText('Small fix');
@@ -233,4 +236,30 @@ test('a member without a run reads how one starts', async ({ page, yw }) => {
   await expect(page.getByRole('heading', { name: 'Nobody has a run here' })).toBeVisible();
   await page.getByRole('button', { name: 'in the archive' }).click();
   await expect(page.getByRole('link', { name: 'Archived', exact: true })).toHaveAttribute('aria-current', 'true');
+});
+
+test('a machine in the settings leads to the member’s runs there, and one button to those of every machine', async ({ page, yw }) => {
+  const { first, second } = await seedRuns(yw);
+  const DESK = { id: '00000000000000000000000000000b0b', host: 'bob-desk' };
+  await first({ state: 'waiting_for_answer', machine: { id: '00000000000000000000000000000a1a', host: 'bob-air' } });
+  await second({ state: 'merged', machine: DESK });
+  await listenForRuns(yw.url, yw.memberToken, CHECKOUTS.bob, DESK);
+
+  await signIn(page, yw.url, yw.memberToken);
+  await page.goto(`${yw.url}/ui/settings`);
+  await page.getByRole('link', { name: 'Runs on bob-desk' }).click();
+  await expect(titles(page)).toHaveText([EXPLAIN]);
+  const only = page.getByRole('button', { name: 'On bob-desk: show the runs of every machine' });
+  await page.getByRole('link', { name: 'At work', exact: true }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'No run of yours worked on bob-desk and is under “At work”.' })).toBeVisible();
+  await page.getByRole('link', { name: 'All', exact: true }).click();
+  await pick(page, EXPLAIN, 'Move to the archive');
+  await expect(page.getByRole('status').filter({ hasText: 'Your runs on bob-desk are all in the archive.' })).toBeVisible();
+  await page.getByRole('button', { name: 'in the archive' }).click();
+  await expect(titles(page)).toHaveText([EXPLAIN]);
+  await page.getByRole('link', { name: 'All', exact: true }).click();
+  await only.click();
+  await expect(titles(page)).toHaveText([EXPORT, PRINT]);
+  await expect(page.getByRole('searchbox', { name: 'Find a run' })).toBeFocused();
+  await expect(only).toHaveCount(0);
 });

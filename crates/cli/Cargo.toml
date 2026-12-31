@@ -20,6 +20,8 @@ yw-client = { path = "../client" }
 yw-agent-host = { path = "../agent-host" }
 yw-host-claude-code = { path = "../host-claude-code" }
 yw-host-codex = { path = "../host-codex" }
+yw-candidate = { path = "../candidate" }
+yw-comparison = { path = "../comparison" }
 yw-run = { path = "../run" }
 yw-run-local = { path = "../run-local" }
 yw-domain = { path = "../domain" }
@@ -28,7 +30,9 @@ clap = { version = "4.6.7", features = ["derive"] }
 tokio = { version = "1.54.0", features = ["process", "rt", "signal", "sync", "time"] }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
+tempfile = "3.27.0"
 toml = "1.1.8"
+toml_edit = "0.25.22"
 gethostname = "1.1.0"
 tracing = "0.1.44"
 time = "0.3.55"
@@ -40,6 +44,12 @@ sha2 = "0.11.1"
 futures-util = { version = "0.3.34", default-features = false, features = ["std"] }
 rpassword = "7.5.4"
 zeroize = "1.9.2"
+ring = "0.17.14"
+same-file = "1.0.6"
+url = "2.5.8"
+yw-code-graph = { path = "../code-graph" }
+yw-code-model = { path = "../code-model" }
+yw-ratchet = { path = "../ratchet" }
 
 [dev-dependencies]
 assert_cmd = "2.2.2"
@@ -48,8 +58,6 @@ yw-fake-endpoints = { path = "../fake-endpoints" }
 yw-test-server = { path = "../test-server" }
 minisign = "0.10.0"
 serde_json = "1.0.154"
-tempfile = "3.27.0"
-url = "2.5.8"
 
 [[bench]]
 name = "warm_hook"
@@ -74,8 +82,20 @@ name = "codex"
 path = "../host-codex/cli-tests/main.rs"
 
 [target."cfg(unix)".dependencies]
-nix = { version = "0.31.3", default-features = false, features = ["signal", "user"] }
+nix = { version = "0.31.3", default-features = false, features = ["resource", "signal", "user"] }
 signal-hook = { version = "0.4.6", default-features = false }
+yw-check-headers = { path = "../check-headers" }
+yw-discovery = { path = "../discovery" }
+yw-extension = { path = "../extension" }
+yw-extension-host = { path = "../extension-host" }
+yw-extension-kit = { path = "../extension-kit" }
+yw-extension-module = { path = "../extension-module" }
+yw-extension-stand = { path = "../extension-stand" }
+yw-supervise = { path = "../supervise" }
+
+[target."cfg(unix)".dev-dependencies]
+nix = { version = "0.31.3", default-features = false, features = ["term"] }
+wat = "1.264.0"
 
 # The host process the tests of `yw secret` talk to: the real one, with a made-up vault and person.
 [target.'cfg(target_os = "macos")'.dev-dependencies]

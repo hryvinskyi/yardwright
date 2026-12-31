@@ -19,6 +19,7 @@ fn checked(name: &str, passed: bool) -> Step {
         passed,
         output: String::new(),
         whole: None,
+        by: None,
     };
     Step::Checked(Checks::new(vec![check]).unwrap())
 }
@@ -37,8 +38,8 @@ fn to_the_style() -> Vec<Step> {
 fn each_of_two_steps_of_checks_in_a_row_is_news_though_all_else_is_the_same() {
     let at_style = followed(to_the_style());
     let at_links = followed([to_the_style(), vec![checked("style", true)]].concat());
-    let told = news(None, &at_style, None).unwrap();
-    let next = news(Some(&told), &at_links, None).unwrap();
+    let told = news(None, &at_style, None, &[]).unwrap();
+    let next = news(Some(&told), &at_links, None, &[]).unwrap();
     assert_eq!(next.report.standing, told.report.standing);
     let steps = [told, next].map(|told| {
         let place = told.report.pipeline.unwrap();
@@ -53,7 +54,7 @@ fn each_of_two_steps_of_checks_in_a_row_is_news_though_all_else_is_the_same() {
 #[test]
 fn work_that_a_step_with_its_own_commands_sent_back_is_not_told_as_passing_all_its_checks() {
     let sent_back = followed([to_the_style(), vec![checked("style", false)]].concat());
-    let report = report(&sent_back, 1, None).unwrap();
+    let report = report(&sent_back, 1, None, &[]).unwrap();
     assert_eq!(report.standing.checks, ChecksTally::new(0, 1).ok());
 }
 

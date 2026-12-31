@@ -13,6 +13,7 @@ use yw_domain::commit::CommitSha;
 use yw_domain::ids::ActionId;
 use yw_domain::item::PullHead;
 use yw_domain::pr_status::{PrState, StatusContext};
+use yw_domain::run::foreign_line::ForeignLine;
 use yw_domain::tracker::CommitStatus;
 use yw_domain::tracker::{
     Action, ActionOn, ActionPayload, ActionState, ActionTarget, AllowanceLeft, BoardFieldName,
@@ -114,7 +115,7 @@ async fn an_action_is_kept_whole_and_numbered_in_the_order_it_was_filed(store: A
             key: None,
             author: Some(ALICE),
             payload: create(),
-            login: Some(ExternalLogin::parse("alice-gh").unwrap()),
+            logins: vec![ExternalLogin::parse("alice-gh").unwrap()],
             state: ActionState::Held,
             attempts: 0,
             not_before: None,
@@ -147,6 +148,9 @@ async fn an_action_changes_only_from_the_version_it_was_read_at(store: Arc<dyn S
     blocked.attempts = 3;
     blocked.not_before = Some(at(40));
     blocked.result = Some("tried twice".to_owned());
+    blocked.logins = ["bob-gh", "alice-gh"]
+        .map(|login| ExternalLogin::parse(login).unwrap())
+        .to_vec();
 
     let mut tx = store.begin().await.unwrap();
     assert!(
@@ -454,6 +458,7 @@ fn seen(number: u64, end: Option<PullEnd>, repo: &str) -> SeenPull {
         pull: ForgePull {
             repo: TrackerRepo::parse(repo).unwrap(),
             number: IssueNumber::new(number).unwrap(),
+            title: Some(ForeignLine::of("Round refunds (#42)")),
             end,
             draft: false,
             merged_at: (end == Some(PullEnd::Merged)).then(|| at(40)),
@@ -540,7 +545,8 @@ async fn a_pull_request_seen_is_kept_whole_and_the_open_ones_of_a_repository_are
     assert_eq!(tx.forge_heads(B, &asked).await.unwrap(), vec![]);
     drop(tx);
 
-    let merged = seen(9, Some(PullEnd::Merged), "acme/widgets");
+    let mut merged = seen(9, Some(PullEnd::Merged), "acme/widgets");
+    merged.pull.title = None;
     let mut tx = store.begin().await.unwrap();
     tx.put_forge_pull(A, &merged).await.unwrap();
     tx.commit().await.unwrap();

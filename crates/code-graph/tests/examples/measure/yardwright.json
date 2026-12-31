@@ -1,0 +1,1265 @@
+{
+  "revision": "5499c6d5a4917b9ebbfa7c443ed0c9fce7dda55b",
+  "questions": [
+    {
+      "id": "callers-device-name",
+      "query": "crates/client/src/paths.rs#names_a_device",
+      "asks": "used_by",
+      "relation": "calls",
+      "expected": [
+        {
+          "definition": "crates/cli/src/commands/files.rs#local_name",
+          "proven": true
+        },
+        {
+          "definition": "crates/client/src/paths.rs#windows::literal_name",
+          "proven": true
+        }
+      ],
+      "why": "Two calls: one through the import of another crate, one as `super::names_a_device` from the module that only Windows compiles. The function itself stands under no condition."
+    },
+    {
+      "id": "callers-without-hidden",
+      "query": "crates/domain/src/text.rs#without_hidden",
+      "asks": "used_by",
+      "relation": "calls",
+      "expected": [
+        {
+          "definition": "crates/domain/src/run/pipeline.rs#PipelineTitle::shown",
+          "proven": true
+        },
+        {
+          "definition": "crates/domain/src/text.rs#plain_line",
+          "proven": true
+        }
+      ],
+      "why": "Both calls stand inside the arguments of a call of `one_line`."
+    },
+    {
+      "id": "callers-checkout-claim",
+      "query": "crates/domain/src/radar/checkout.rs#checkout_claim",
+      "asks": "used_by",
+      "relation": "calls",
+      "expected": [
+        {
+          "definition": "crates/app/src/use_cases/radar/checkout.rs#fed_by_checkout",
+          "proven": true
+        },
+        {
+          "definition": "crates/domain/src/radar/checkout.rs#tests::fed",
+          "proven": true
+        }
+      ],
+      "why": "The use case calls it through the re-export `yw_domain::radar`; the tests of the file call it in their own function `fed`."
+    },
+    {
+      "id": "callers-due-for-release",
+      "query": "crates/domain/src/claim/release.rs#due_for_release",
+      "asks": "used_by",
+      "relation": "calls",
+      "expected": [
+        {
+          "definition": "crates/app/src/use_cases/tick_claims.rs#TickClaims::sweep",
+          "proven": true
+        },
+        {
+          "definition": "crates/domain/src/claim/release.rs#tests::only_the_due_claims_are_answered_in_the_order_given",
+          "proven": true
+        }
+      ],
+      "why": "Called by the sweep and by one test. `is_due_for_release` is another function, a method of the claim."
+    },
+    {
+      "id": "callers-no-branch",
+      "query": "crates/run-local/src/trees/remotes.rs#is_no_branch",
+      "asks": "used_by",
+      "relation": "calls",
+      "expected": [
+        {
+          "definition": "crates/run-local/src/setup/reading.rs#base",
+          "proven": true
+        },
+        {
+          "definition": "crates/run-local/src/trees/remotes.rs#Remotes::beside",
+          "proven": true
+        }
+      ],
+      "why": "One call stands in the guard of a match arm. A test in tests/local/trees.rs has a variable of the same name, which is no use."
+    },
+    {
+      "id": "callers-may-change-note",
+      "query": "crates/domain/src/item/note.rs#Note::may_change",
+      "asks": "used_by",
+      "relation": "calls",
+      "expected": [
+        {
+          "definition": "crates/server/src/ui/item/view.rs#NoteRow::of",
+          "proven": true
+        },
+        {
+          "definition": "crates/domain/src/item/note_tests.rs#an_author_changes_and_deletes_a_note_written_by_hand",
+          "proven": true
+        },
+        {
+          "definition": "crates/domain/src/item/note_tests.rs#a_note_of_another_member_and_one_that_others_read_elsewhere_stay_as_they_are",
+          "proven": true
+        }
+      ],
+      "why": "The page calls it on a field of a field. The field `may_change` of the row and the key of the same name in JSON are other things."
+    },
+    {
+      "id": "callers-group-queue",
+      "query": "crates/domain/src/slot/state.rs#SlotBoard::group_queue",
+      "asks": "used_by",
+      "relation": "calls",
+      "expected": [
+        {
+          "definition": "crates/app/src/use_cases/slots/view.rs#Lines::line",
+          "proven": true
+        },
+        {
+          "definition": "crates/domain/src/slot/decide.rs#decide_take",
+          "proven": true
+        },
+        {
+          "definition": "crates/domain/src/slot/decide.rs#offer_first",
+          "proven": true
+        },
+        {
+          "definition": "crates/domain/src/slot/state.rs#SlotBoard::standing",
+          "proven": true
+        },
+        {
+          "definition": "crates/domain/src/slot/verdict.rs#command_verdict",
+          "proven": true
+        }
+      ],
+      "why": "Six calls in five definitions: `decide_take` calls it twice, once on the board it was given and once on the changed copy."
+    },
+    {
+      "id": "callers-same-login",
+      "query": "crates/domain/src/member.rs#ExternalLogin::is_same_as",
+      "asks": "used_by",
+      "relation": "calls",
+      "expected": [
+        {
+          "definition": "crates/app/src/use_cases/reader_pass/logins.rs#Logins::member",
+          "proven": true
+        },
+        {
+          "definition": "crates/app/src/use_cases/tracker_tokens.rs#SetTrackerToken::execute",
+          "proven": true
+        },
+        {
+          "definition": "crates/domain/src/tracker/ingest.rs#marked_item",
+          "proven": true
+        },
+        {
+          "definition": "crates/domain/src/member.rs#tests::logins_are_the_same_whatever_their_ascii_case",
+          "proven": true
+        }
+      ],
+      "why": "Three of the calls stand in closures, on a value that the closure is given or takes out of a pair; one stands in the guard of a match arm."
+    },
+    {
+      "id": "callers-takes-closed",
+      "query": "crates/app/src/ports/search.rs#ItemScope::takes_closed",
+      "asks": "used_by",
+      "relation": "calls",
+      "expected": [
+        {
+          "definition": "crates/app/src/ports/search.rs#ItemScope::takes",
+          "proven": true
+        },
+        {
+          "definition": "crates/store-sqlite/src/rows/item_index.rs#<SqliteTx as ItemIndexRows>::text_hits",
+          "proven": true
+        },
+        {
+          "definition": "crates/store-sqlite/src/rows/item_index.rs#<SqliteTx as ItemIndexRows>::item_vectors",
+          "proven": true
+        }
+      ],
+      "why": "Two methods of one implementation in another crate bind its answer, and `takes` asks it of `self`."
+    },
+    {
+      "id": "callers-agent-invocation",
+      "query": "crates/run/src/agent.rs#AgentProgram::invocation",
+      "asks": "used_by",
+      "relation": "calls",
+      "expected": [
+        {
+          "definition": "crates/run-local/src/launch.rs#Agents::carry_out",
+          "proven": true
+        }
+      ],
+      "why": "The only call through the trait: `program` is a `&dyn AgentProgram`. That the method of the trait is called is proven; which program answers is chosen while yw runs. Tests of two other crates call the method on a type of their own, which is the method of that type."
+    },
+    {
+      "id": "callers-cookie-value",
+      "query": "web/src/cookie-text.js#cookieValue",
+      "asks": "used_by",
+      "relation": "calls",
+      "expected": [
+        {
+          "definition": "web/src/look.js#lookIn",
+          "proven": true
+        },
+        {
+          "definition": "web/src/zone-cookie.js#zoneCookie",
+          "proven": true
+        },
+        {
+          "definition": "web/test/cookie-text.test.js#<file>",
+          "proven": true
+        }
+      ],
+      "why": "`lookIn` calls it twice. The test file calls it in functions without a name, which stand in no definition."
+    },
+    {
+      "id": "callers-tree-at",
+      "query": "web/src/kanban-tree-feed.js#treeAt",
+      "asks": "used_by",
+      "relation": "calls",
+      "expected": [
+        {
+          "definition": "web/src/kanban-session.js#SessionView",
+          "proven": true
+        },
+        {
+          "definition": "web/test/kanban-machine.test.js#<file>",
+          "proven": true
+        }
+      ],
+      "why": "One call in a component, and five in a function without a name of a test file."
+    },
+    {
+      "id": "callers-key-held",
+      "query": "web/src/key-sequence.js#isHeld",
+      "asks": "used_by",
+      "relation": "calls",
+      "expected": [
+        {
+          "definition": "web/src/key-sequence.js#pressed",
+          "proven": true
+        },
+        {
+          "definition": "web/src/page-keys.js#mountPageKeys",
+          "proven": true
+        }
+      ],
+      "why": "A constant that holds an arrow function. The second call stands in the listener that `mountPageKeys` hands on."
+    },
+    {
+      "id": "callers-in-order",
+      "query": "web/src/in-order.js#inOrder",
+      "asks": "used_by",
+      "relation": "calls",
+      "expected": [
+        {
+          "definition": "web/src/kanban-board-read.js#openBoardRead",
+          "proven": true
+        },
+        {
+          "definition": "web/src/kanban-reads.js#createReads",
+          "proven": true
+        },
+        {
+          "definition": "web/src/runs-store.js#createRuns",
+          "proven": true
+        }
+      ],
+      "why": "Three modules import it by its name, and each calls it once."
+    },
+    {
+      "id": "callers-reload-address",
+      "query": "web/src/change-following.js#reloadAddress",
+      "asks": "used_by",
+      "relation": "calls",
+      "expected": [
+        {
+          "definition": "web/src/screen-view.js#mountScreen",
+          "proven": true
+        },
+        {
+          "definition": "web/test/change-following.test.js#<file>",
+          "proven": true
+        }
+      ],
+      "why": "In the page it is called by an arrow function that `mountScreen` keeps in a variable."
+    },
+    {
+      "id": "callers-kept-text",
+      "query": "web/src/kept-choice.js#keptText",
+      "asks": "used_by",
+      "relation": "calls",
+      "expected": [
+        {
+          "definition": "web/src/kanban-hidden-columns.js#hiddenColumns",
+          "proven": true
+        },
+        {
+          "definition": "web/src/kanban-hidden-parts.js#hiddenParts",
+          "proven": true
+        },
+        {
+          "definition": "web/src/kept-choice.js#keptChoice",
+          "proven": true
+        }
+      ],
+      "why": "Each call is taken apart into three constants at once."
+    },
+    {
+      "id": "calls-title-shown",
+      "query": "crates/domain/src/run/pipeline.rs#PipelineTitle::shown",
+      "asks": "uses",
+      "relation": "calls",
+      "expected": [
+        {
+          "definition": "crates/domain/src/text.rs#one_line",
+          "proven": true
+        },
+        {
+          "definition": "crates/domain/src/text.rs#without_hidden",
+          "proven": true
+        }
+      ],
+      "tolerated": [
+        "crates/domain/src/run/pipeline.rs#PipelineTitle"
+      ],
+      "why": "Two functions of `text.rs`. `Self(…)` makes a value: to call that a call of the struct is right, and so is leaving it out. `name.to_string()` is of the standard library."
+    },
+    {
+      "id": "calls-scope-takes",
+      "query": "crates/app/src/ports/search.rs#ItemScope::takes",
+      "asks": "uses",
+      "relation": "calls",
+      "expected": [
+        {
+          "definition": "crates/app/src/ports/search.rs#ItemScope::takes_open",
+          "proven": true
+        },
+        {
+          "definition": "crates/app/src/ports/search.rs#ItemScope::takes_closed",
+          "proven": true
+        }
+      ],
+      "why": "Two methods on `self`, one in each branch."
+    },
+    {
+      "id": "calls-beside",
+      "query": "crates/run-local/src/trees/remotes.rs#Remotes::beside",
+      "asks": "uses",
+      "relation": "calls",
+      "expected": [
+        {
+          "definition": "crates/run-local/src/trees/remotes.rs#Remotes::split",
+          "proven": true
+        },
+        {
+          "definition": "crates/run-local/src/trees/remotes.rs#is_no_branch",
+          "proven": true
+        },
+        {
+          "definition": "crates/run-local/src/trees/remotes.rs#published_to",
+          "proven": true
+        }
+      ],
+      "tolerated": [
+        "crates/run-local/src/trees/remotes.rs#NotBeside::NoBranch"
+      ],
+      "why": "`split` three times, `published_to` twice, and `is_no_branch`. `NotBeside::NoBranch(…)` makes a value of an enum. `as_str` of a branch name is written by a macro and has no text of its own."
+    },
+    {
+      "id": "calls-fed-by-checkout",
+      "query": "crates/app/src/use_cases/radar/checkout.rs#fed_by_checkout",
+      "asks": "uses",
+      "relation": "calls",
+      "expected": [
+        {
+          "definition": "crates/domain/src/settings.rs#ProjectSettings::stale_after",
+          "proven": true
+        },
+        {
+          "definition": "crates/domain/src/radar/checkout.rs#checkout_candidate",
+          "proven": true
+        },
+        {
+          "definition": "crates/domain/src/radar/checkout.rs#checkout_claim",
+          "proven": true
+        },
+        {
+          "definition": "crates/app/src/work.rs#Work::project_id",
+          "proven": true
+        },
+        {
+          "definition": "crates/app/src/ports/sessions.rs#SessionRows::session_checkouts",
+          "proven": true
+        }
+      ],
+      "why": "`work.project_id()` is a method of `Work` itself. `work.session_checkouts(…)` is none: `Work` dereferences to `dyn Tx`, which has it from the trait `SessionRows`. `eligible` is a parameter and is not called here, only handed on."
+    },
+    {
+      "id": "calls-marked-item",
+      "query": "crates/domain/src/tracker/ingest.rs#marked_item",
+      "asks": "uses",
+      "relation": "calls",
+      "expected": [
+        {
+          "definition": "crates/domain/src/member.rs#ExternalLogin::is_same_as",
+          "proven": true
+        }
+      ],
+      "why": "One call, on the value that the closure of `any` is given. `map(ItemId)` hands the constructor on and calls nothing here."
+    },
+    {
+      "id": "calls-note-row",
+      "query": "crates/server/src/ui/item/view.rs#NoteRow::of",
+      "asks": "uses",
+      "relation": "calls",
+      "expected": [
+        {
+          "definition": "crates/server/src/ui/links.rs#PersonView::of",
+          "proven": true
+        },
+        {
+          "definition": "crates/server/src/ui/links.rs#LinkedText::of",
+          "proven": true
+        },
+        {
+          "definition": "crates/server/src/ui/moments.rs#moment",
+          "proven": true
+        },
+        {
+          "definition": "crates/server/src/ui/item/view.rs#ReactionRow::of",
+          "proven": true
+        },
+        {
+          "definition": "crates/server/src/ui/item/view.rs#FileRow::of_all",
+          "proven": true
+        },
+        {
+          "definition": "crates/domain/src/item/note.rs#Note::may_change",
+          "proven": true
+        }
+      ],
+      "why": "Three functions of the name `of` and one `of_all`, each of another type. `text.as_str()` is written by a macro and has no text of its own."
+    },
+    {
+      "id": "calls-offer-first",
+      "query": "crates/domain/src/slot/decide.rs#offer_first",
+      "asks": "uses",
+      "relation": "calls",
+      "expected": [
+        {
+          "definition": "crates/domain/src/slot/state.rs#SlotBoard::group_holds",
+          "proven": true
+        },
+        {
+          "definition": "crates/domain/src/slot/state.rs#SlotBoard::group_offer",
+          "proven": true
+        },
+        {
+          "definition": "crates/domain/src/slot/state.rs#SlotBoard::group_queue",
+          "proven": true
+        },
+        {
+          "definition": "crates/domain/src/slot/spec.rs#SlotCatalog::get",
+          "proven": true
+        },
+        {
+          "definition": "crates/domain/src/slot/decide.rs#slot_member",
+          "proven": true
+        }
+      ],
+      "tolerated": [
+        "crates/domain/src/event.rs#EventKind::SlotOffered"
+      ],
+      "why": "`catalog.get` is the method of `SlotCatalog`; `first`, `position`, `remove` and `push` are of the standard library. `EventKind::SlotOffered(…)` makes a value of an enum."
+    },
+    {
+      "id": "calls-zone-cookie",
+      "query": "web/src/zone-cookie.js#zoneCookie",
+      "asks": "uses",
+      "relation": "calls",
+      "expected": [
+        {
+          "definition": "web/src/cookie-text.js#cookieValue",
+          "proven": true
+        },
+        {
+          "definition": "web/src/cookie-text.js#lastingCookie",
+          "proven": true
+        }
+      ],
+      "why": "Two imported functions. `String` and `Math.trunc` are of the language."
+    },
+    {
+      "id": "calls-not-yet",
+      "query": "web/src/kanban-moves.js#notYet",
+      "asks": "uses",
+      "relation": "calls",
+      "expected": [
+        {
+          "definition": "web/src/kanban-moves.js#refuse",
+          "proven": true
+        },
+        {
+          "definition": "web/src/kanban-card-work.js#claimable",
+          "proven": true
+        },
+        {
+          "definition": "web/src/kanban-card-work.js#reasonText",
+          "proven": true
+        },
+        {
+          "definition": "web/src/kanban-card-work.js#holdToLift",
+          "proven": true
+        }
+      ],
+      "why": "`refuse` is a constant of the file that holds an arrow function; the three others are imported."
+    },
+    {
+      "id": "calls-of-run",
+      "query": "web/src/kanban-moves.js#ofRun",
+      "asks": "uses",
+      "relation": "calls",
+      "expected": [
+        {
+          "definition": "web/src/kanban-moves.js#allow",
+          "proven": true
+        },
+        {
+          "definition": "web/src/kanban-moves.js#refuse",
+          "proven": true
+        },
+        {
+          "definition": "web/src/kanban-moves.js#byItself",
+          "proven": true
+        },
+        {
+          "definition": "web/src/kanban-moves.js#ofAnother",
+          "proven": true
+        },
+        {
+          "definition": "web/src/kanban-card-work.js#handedOver",
+          "proven": true
+        },
+        {
+          "definition": "web/src/kanban-card-work.js#decision",
+          "proven": true
+        }
+      ],
+      "why": "Three functions of the file, one constant that holds an arrow function, and two imported ones."
+    },
+    {
+      "id": "callers-until-item-lifted",
+      "query": "crates/domain/src/item/hold.rs#<UntilItem as Lifts>::lifted_by",
+      "asks": "used_by",
+      "relation": "calls",
+      "expected": [
+        {
+          "definition": "crates/domain/src/item/hold.rs#UntilItem::already_met",
+          "proven": true
+        },
+        {
+          "definition": "crates/domain/src/item/hold.rs#HoldKind::lifted_by",
+          "proven": false
+        }
+      ],
+      "why": "`already_met` calls it on `self`, which proves it. `HoldKind::lifted_by` calls it through `&dyn Lifts`, and the hold decides which of three answers. The tests call the method of `HoldKind`."
+    },
+    {
+      "id": "callers-os-nonce",
+      "query": "crates/token-cipher/src/lib.rs#<OsNonces as NonceSource>::nonce",
+      "asks": "used_by",
+      "relation": "calls",
+      "expected": [
+        {
+          "definition": "crates/token-cipher/src/lib.rs#<XChaChaSealer as TokenSealer>::seal",
+          "proven": false
+        }
+      ],
+      "why": "The sealer holds an `Arc<dyn NonceSource>`, so the only call that may reach it leaves open whose nonces are drawn. `nonce()` of a sealed token is another method."
+    },
+    {
+      "id": "callers-hand-out",
+      "query": "crates/app/src/use_cases/notify/channels.rs#<CodeToAddress as Confirmation>::hand_out",
+      "asks": "used_by",
+      "relation": "calls",
+      "expected": [
+        {
+          "definition": "crates/app/src/use_cases/notify/channels.rs#ManageChannels::set",
+          "proven": false
+        }
+      ],
+      "why": "The strategy comes out of a table by the kind of the channel, as a `&dyn Confirmation`."
+    },
+    {
+      "id": "callers-https-fetch",
+      "query": "crates/client/src/update/release.rs#<HttpReleases as ReleaseSource>::fetch",
+      "asks": "used_by",
+      "relation": "calls",
+      "expected": [
+        {
+          "definition": "crates/client/src/update/mod.rs#update",
+          "proven": false
+        }
+      ],
+      "why": "`update` asks a `&dyn ReleaseSource` three times. The test in the same file asks a `DirectoryReleases`, which is another implementation."
+    },
+    {
+      "id": "calls-run-to",
+      "query": "crates/cli/src/commands/worktree/project.rs#<ShellCommands as ProjectCommands>::run_to",
+      "asks": "uses",
+      "relation": "calls",
+      "expected": [
+        {
+          "definition": "crates/cli/src/commands/worktree/project.rs#Step::word",
+          "proven": true
+        },
+        {
+          "definition": "crates/cli/src/commands/worktree/project.rs#streams",
+          "proven": true
+        },
+        {
+          "definition": "crates/cli/src/commands/worktree/project.rs#wait",
+          "proven": true
+        },
+        {
+          "definition": "crates/cli/src/commands/worktree/project.rs#shell",
+          "proven": false
+        },
+        {
+          "definition": "crates/cli/src/commands/worktree/project.rs#own_group",
+          "proven": false
+        },
+        {
+          "definition": "crates/cli/src/commands/worktree/project.rs#stop",
+          "proven": false
+        }
+      ],
+      "why": "`shell` is written three times and `own_group` and `stop` twice, each for other systems; which one is called is decided by the system it is built for. After its first line `shell` is a variable."
+    },
+    {
+      "id": "callers-sync-dir-unix",
+      "query": "crates/client/src/state.rs:1118:4",
+      "asks": "used_by",
+      "relation": "calls",
+      "expected": [
+        {
+          "definition": "crates/client/src/state.rs#write_json_durably",
+          "proven": false
+        }
+      ],
+      "why": "The one of two functions of this name that Unix systems get. The call stands under no condition, so that it means this one only there."
+    },
+    {
+      "id": "callers-answer-card",
+      "query": "crates/server/src/ui/now/cards.rs#answer",
+      "asks": "used_by",
+      "relation": "calls",
+      "expected": [
+        {
+          "definition": "crates/server/src/ui/now/cards.rs#cards",
+          "proven": false
+        }
+      ],
+      "why": "No call names it: the table `NEEDS` keeps it in a field, and `cards` calls whatever that field holds."
+    },
+    {
+      "id": "callers-back-to-work",
+      "query": "web/src/kanban-moves.js#backToWork",
+      "asks": "used_by",
+      "relation": "calls",
+      "expected": [
+        {
+          "definition": "web/src/kanban-moves.js#planMove",
+          "proven": false
+        }
+      ],
+      "why": "The object `OWN` keeps it under `working`, and `planMove` calls what `OWN` has under a name that it is given."
+    },
+    {
+      "id": "uses-secret-char",
+      "query": "crates/app/src/token.rs#is_secret_char",
+      "asks": "used_by",
+      "relation": "references",
+      "expected": [
+        {
+          "definition": "crates/app/src/token.rs#SecretToken::parse",
+          "proven": true
+        },
+        {
+          "definition": "crates/app/src/token.rs#TokenPrefix::from_stored",
+          "proven": true
+        }
+      ],
+      "why": "Both places hand the function to `all` and call nothing. A test in another crate has a closure of the same name."
+    },
+    {
+      "id": "uses-shared-for",
+      "query": "crates/domain/src/radar/checkout.rs#SHARED_FOR",
+      "asks": "used_by",
+      "relation": "references",
+      "expected": [
+        {
+          "definition": "crates/domain/src/radar.rs#<file>",
+          "proven": true
+        },
+        {
+          "definition": "crates/domain/src/radar/checkout.rs#checkout_claim",
+          "proven": true
+        },
+        {
+          "definition": "crates/app/src/use_cases/radar/checkout.rs#<file>",
+          "proven": true
+        },
+        {
+          "definition": "crates/app/src/use_cases/radar/checkout.rs#fed_by_checkout",
+          "proven": true
+        },
+        {
+          "definition": "crates/app/src/use_cases/prune.rs#<file>",
+          "proven": true
+        },
+        {
+          "definition": "crates/app/src/use_cases/prune.rs#Prune::prune",
+          "proven": true
+        }
+      ],
+      "why": "A constant: read three times, re-exported once and imported twice. The other hits stand in comments."
+    },
+    {
+      "id": "uses-hand-out",
+      "query": "crates/app/src/use_cases/notify/channels.rs#HandOut",
+      "asks": "used_by",
+      "relation": "references",
+      "expected": [
+        {
+          "definition": "crates/app/src/use_cases/notify/channels.rs#Confirmation::hand_out",
+          "proven": true
+        },
+        {
+          "definition": "crates/app/src/use_cases/notify/channels.rs#<CodeToAddress as Confirmation>::hand_out",
+          "proven": true
+        },
+        {
+          "definition": "crates/app/src/use_cases/notify/channels.rs#<LinkFromChat as Confirmation>::hand_out",
+          "proven": true
+        },
+        {
+          "definition": "crates/app/src/use_cases/notify/channels.rs#ManageChannels::set",
+          "proven": true
+        }
+      ],
+      "why": "A type: the parameter of the method of the trait and of both implementations, and the value that `set` makes."
+    },
+    {
+      "id": "uses-pending-confirm",
+      "query": "crates/domain/src/notify/code.rs#PendingConfirm",
+      "asks": "used_by",
+      "relation": "references",
+      "expected": [
+        {
+          "definition": "crates/domain/src/notify.rs#<file>",
+          "proven": true
+        },
+        {
+          "definition": "crates/domain/src/notify/code.rs#decide_confirm",
+          "proven": true
+        },
+        {
+          "definition": "crates/domain/src/notify/tests.rs#a_code_confirms_before_it_expires_and_wrong_ones_use_up_the_tries",
+          "proven": true
+        },
+        {
+          "definition": "crates/app/src/use_cases/notify/channels.rs#<file>",
+          "proven": true
+        },
+        {
+          "definition": "crates/app/src/use_cases/notify/channels.rs#Waiting::pending",
+          "proven": true
+        },
+        {
+          "definition": "crates/app/src/use_cases/notify/channels.rs#Waiting::of",
+          "proven": true
+        }
+      ],
+      "why": "A type: re-exported, imported, the type of a field, made twice and taken as a parameter."
+    },
+    {
+      "id": "uses-link-columns",
+      "query": "crates/store-sqlite/src/rows/work_items.rs#link_columns",
+      "asks": "used_by",
+      "relation": "references",
+      "expected": [
+        {
+          "definition": "crates/store-sqlite/src/rows/work_items.rs#<SqliteTx as ItemAggregateRows>::links_of",
+          "proven": true
+        },
+        {
+          "definition": "crates/store-sqlite/src/rows/work_items.rs#SqliteTx::links_between",
+          "proven": true
+        }
+      ],
+      "why": "A macro, expanded inside the arguments of `concat!`, twice in the first method and once in the second."
+    },
+    {
+      "id": "uses-wait-ms",
+      "query": "web/src/key-sequence.js#WAIT_MS",
+      "asks": "used_by",
+      "relation": "references",
+      "expected": [
+        {
+          "definition": "web/src/key-sequence.js#pressed",
+          "proven": true
+        },
+        {
+          "definition": "web/test/key-sequence.test.js#<file>",
+          "proven": true
+        }
+      ],
+      "why": "A constant: read in one function of its file, imported and read by the test. `LONGEST_WAIT_MS` of another file is another name."
+    },
+    {
+      "id": "names-pressed",
+      "query": "web/src/key-sequence.js#pressed",
+      "asks": "uses",
+      "relation": "references",
+      "expected": [
+        {
+          "definition": "web/src/key-sequence.js#LEAD",
+          "proven": true
+        },
+        {
+          "definition": "web/src/key-sequence.js#WAIT_MS",
+          "proven": true
+        }
+      ],
+      "tolerated": [
+        "web/src/key-sequence.js#Step"
+      ],
+      "why": "Two constants. The type `Step` stands in the comment that types the function, and naming it is right and leaving it out too."
+    },
+    {
+      "id": "names-hold-rule",
+      "query": "crates/domain/src/item/hold.rs#HoldKind::rule",
+      "asks": "uses",
+      "relation": "references",
+      "expected": [
+        {
+          "definition": "crates/domain/src/item/hold.rs#Lifts",
+          "proven": true
+        },
+        {
+          "definition": "crates/domain/src/item/hold.rs#HoldKind::UntilItem",
+          "proven": true
+        },
+        {
+          "definition": "crates/domain/src/item/hold.rs#HoldKind::UntilCommit",
+          "proven": true
+        },
+        {
+          "definition": "crates/domain/src/item/hold.rs#HoldKind::NeedsPerson",
+          "proven": true
+        }
+      ],
+      "tolerated": [
+        "crates/domain/src/item/hold.rs#HoldKind"
+      ],
+      "why": "The trait in the result, and the three variants of the enum in the patterns. `Self` stands for the enum."
+    },
+    {
+      "id": "kinds-lifted-by",
+      "query": "crates/domain/src/item/hold.rs#Lifts::lifted_by",
+      "asks": "implementations",
+      "expected": [
+        {
+          "definition": "crates/domain/src/item/hold.rs#<UntilItem as Lifts>::lifted_by",
+          "proven": true
+        },
+        {
+          "definition": "crates/domain/src/item/hold.rs#<UntilCommit as Lifts>::lifted_by",
+          "proven": true
+        },
+        {
+          "definition": "crates/domain/src/item/hold.rs#<NeedsPerson as Lifts>::lifted_by",
+          "proven": true
+        }
+      ],
+      "why": "Three implementations. The server has a trait of its own for the same three types, which is another contract."
+    },
+    {
+      "id": "kinds-needs-person",
+      "query": "crates/server/src/ui/item/holds.rs#Waiting::needs_person",
+      "asks": "implementations",
+      "expected": [
+        {
+          "definition": "crates/server/src/ui/item/holds.rs#<NeedsPerson as Waiting>::needs_person",
+          "proven": true
+        }
+      ],
+      "tolerated": [
+        "crates/server/src/ui/item/holds.rs#Waiting::needs_person"
+      ],
+      "why": "The trait gives the method a body, and only one of the three types writes its own. The body in the trait serves the two others, so that it may be told."
+    },
+    {
+      "id": "kinds-hot-rule",
+      "query": "crates/domain/src/hot_rule.rs#HotRule::decide",
+      "asks": "implementations",
+      "expected": [
+        {
+          "definition": "crates/domain/src/hot_rule.rs#<Regenerate as HotRule>::decide",
+          "proven": true
+        },
+        {
+          "definition": "crates/domain/src/hot_rule.rs#<Owner as HotRule>::decide",
+          "proven": true
+        },
+        {
+          "definition": "crates/domain/src/hot_rule.rs#<WarnShared as HotRule>::decide",
+          "proven": true
+        },
+        {
+          "definition": "crates/domain/src/hot_rule.rs#<Free as HotRule>::decide",
+          "proven": true
+        },
+        {
+          "definition": "crates/domain/src/hot_rule.rs#tests::<AlwaysNeedsClaim as HotRule>::decide",
+          "proven": true
+        },
+        {
+          "definition": "crates/domain/src/settings.rs#tests::<Quiet as HotRule>::decide",
+          "proven": true
+        }
+      ],
+      "why": "Four shipped kinds and one of a test in the file, and one of a test in `settings.rs`, which names the trait by its whole path."
+    },
+    {
+      "id": "passes",
+      "query": "crates/app/src/use_cases/reader_pass.rs#ReadingPass::pass",
+      "asks": "implementations",
+      "expected": [
+        {
+          "definition": "crates/app/src/use_cases/tracker_ingest.rs#<Ingest as ReadingPass>::pass",
+          "proven": true
+        },
+        {
+          "definition": "crates/app/src/use_cases/tracker_forge.rs#<Forge as ReadingPass>::pass",
+          "proven": true
+        },
+        {
+          "definition": "crates/app/src/use_cases/reader_pass/moved_tests.rs#<MovesMidStep as ReadingPass>::pass",
+          "proven": true
+        },
+        {
+          "definition": "crates/app/src/use_cases/reader_pass/token_tests.rs#<TwoSteps as ReadingPass>::pass",
+          "proven": true
+        },
+        {
+          "definition": "crates/app/src/use_cases/reader_pass/token_tests.rs#<RefusedAsTheStoreFails as ReadingPass>::pass",
+          "proven": true
+        }
+      ],
+      "why": "Two shipped passes and three of tests, which stand in files that the module takes in for tests only."
+    },
+    {
+      "id": "nonce-sources",
+      "query": "crates/token-cipher/src/lib.rs#NonceSource::nonce",
+      "asks": "implementations",
+      "expected": [
+        {
+          "definition": "crates/token-cipher/src/lib.rs#<OsNonces as NonceSource>::nonce",
+          "proven": true
+        },
+        {
+          "definition": "crates/token-cipher/src/tests.rs#<CountingNonces as NonceSource>::nonce",
+          "proven": true
+        }
+      ],
+      "why": "The one of the system and the one that counts in the tests."
+    },
+    {
+      "id": "confirmations",
+      "query": "crates/app/src/use_cases/notify/channels.rs#Confirmation::hand_out",
+      "asks": "implementations",
+      "expected": [
+        {
+          "definition": "crates/app/src/use_cases/notify/channels.rs#<CodeToAddress as Confirmation>::hand_out",
+          "proven": true
+        },
+        {
+          "definition": "crates/app/src/use_cases/notify/channels.rs#<LinkFromChat as Confirmation>::hand_out",
+          "proven": true
+        }
+      ],
+      "why": "Two strategies, both under an attribute that rewrites asynchronous methods."
+    },
+    {
+      "id": "release-sources",
+      "query": "crates/client/src/update/release.rs#ReleaseSource::fetch",
+      "asks": "implementations",
+      "expected": [
+        {
+          "definition": "crates/client/src/update/release.rs#<DirectoryReleases as ReleaseSource>::fetch",
+          "proven": true
+        },
+        {
+          "definition": "crates/client/src/update/release.rs#<HttpReleases as ReleaseSource>::fetch",
+          "proven": true
+        },
+        {
+          "definition": "crates/client/tests/update/cases.rs#<Counting as ReleaseSource>::fetch",
+          "proven": true
+        }
+      ],
+      "why": "Two shipped sources, and one that counts in the integration tests of the crate."
+    },
+    {
+      "id": "agent-programs",
+      "query": "crates/run/src/agent.rs#AgentProgram::invocation",
+      "asks": "implementations",
+      "expected": [
+        {
+          "definition": "sha256:1650fb1ea9698c0d08cbdafa7c8a9d515228dba957ec6a7390a59805a4c1528e",
+          "proven": true
+        },
+        {
+          "definition": "sha256:aa695aa3d2b35a937370db0dabd9b18e34057c2b3eebf2ddb2edefe4aa997e8c",
+          "proven": true
+        },
+        {
+          "definition": "crates/run-local/src/programs.rs#tests::<Named as AgentProgram>::invocation",
+          "proven": true
+        },
+        {
+          "definition": "crates/run-local/tests/local/launch.rs#<Script as AgentProgram>::invocation",
+          "proven": true
+        },
+        {
+          "definition": "crates/run-local/tests/local/launch.rs#a_program_that_is_not_there_is_named::<Missing as AgentProgram>::invocation",
+          "proven": true
+        },
+        {
+          "definition": "crates/run-local/tests/local/launch.rs#<Installed as AgentProgram>::invocation",
+          "proven": true
+        },
+        {
+          "definition": "crates/run-local/tests/local/rounds.rs#<Scripted as AgentProgram>::invocation",
+          "proven": true
+        },
+        {
+          "definition": "crates/cli/src/commands/run/agents.rs#tests::<NeverApart as AgentProgram>::invocation",
+          "proven": true
+        }
+      ],
+      "why": "Two shipped programs, each in a crate of its own, and six of tests; `Missing` stands inside a test function. The two shipped ones are named by the SHA-256 of their address, since no file here names the program of an agent."
+    },
+    {
+      "id": "type-slot-spec",
+      "query": "crates/domain/src/slot/decide.rs:734:22",
+      "asks": "type",
+      "expected": [
+        {
+          "definition": "crates/domain/src/slot/spec.rs#SlotSpec",
+          "proven": true
+        }
+      ],
+      "why": "`SlotCatalog::get` answers an `Option<&SlotSpec>`, and `let Some(spec) … else` takes the value out."
+    },
+    {
+      "id": "type-waiter",
+      "query": "crates/domain/src/slot/decide.rs:731:9",
+      "asks": "type",
+      "expected": [
+        {
+          "definition": "crates/domain/src/slot/state.rs#SlotWaiter",
+          "proven": true
+        }
+      ],
+      "why": "`board.waiters` is a `Vec<SlotWaiter>`, and `remove` of the standard library gives one of them."
+    },
+    {
+      "id": "type-invocation",
+      "query": "crates/run-local/src/launch.rs:260:43",
+      "asks": "type",
+      "expected": [
+        {
+          "definition": "crates/run/src/agent.rs#Invocation",
+          "proven": true
+        }
+      ],
+      "why": "What the method of the trait answers."
+    },
+    {
+      "id": "type-strategy",
+      "query": "crates/app/src/use_cases/notify/channels.rs:358:23",
+      "asks": "type",
+      "expected": [
+        {
+          "definition": "crates/app/src/use_cases/notify/channels.rs#Confirmation",
+          "proven": true
+        }
+      ],
+      "why": "`confirmation` answers an `Option<&'static dyn Confirmation>`; `filter` and `ok_or` keep what is in it, and `?` takes it out."
+    },
+    {
+      "id": "type-recorded-login",
+      "query": "crates/app/src/use_cases/tracker_tokens.rs:211:32",
+      "asks": "type",
+      "expected": [
+        {
+          "definition": "crates/domain/src/member.rs#ExternalLogin",
+          "proven": true
+        }
+      ],
+      "why": "`and_then` gives what its closure answers, the clone of the field `external_login`, and the pattern takes it out."
+    },
+    {
+      "id": "type-turn",
+      "query": "web/src/kanban-board-read.js:21:11",
+      "asks": "type",
+      "expected": [
+        {
+          "definition": "web/src/in-order.js#Turn",
+          "proven": true
+        }
+      ],
+      "why": "The comment of `inOrder` states an object whose `begin` answers a `Turn`."
+    },
+    {
+      "id": "type-hold",
+      "query": "web/src/kanban-moves.js:98:10",
+      "asks": "type",
+      "expected": [
+        {
+          "definition": "web/src/kanban-references.js#Hold",
+          "proven": true
+        }
+      ],
+      "why": "The comment of `holdToLift` states `Hold | null`, a type of another module."
+    },
+    {
+      "id": "find-percent-encode",
+      "query": "percent encode a segment of a path",
+      "asks": "search",
+      "expected": [
+        {
+          "definition": "crates/client/src/client.rs#percent_encode_segment",
+          "proven": true
+        }
+      ],
+      "why": "The words of its name in another order."
+    },
+    {
+      "id": "find-release-stale-claims",
+      "query": "which claims are due for release",
+      "asks": "search",
+      "expected": [
+        {
+          "definition": "crates/domain/src/claim/release.rs#due_for_release",
+          "proven": true
+        }
+      ],
+      "why": "The function that picks the claims to release."
+    },
+    {
+      "id": "find-confirm-code",
+      "query": "decide whether a code confirms a channel",
+      "asks": "search",
+      "expected": [
+        {
+          "definition": "crates/domain/src/notify/code.rs#decide_confirm",
+          "proven": true
+        }
+      ],
+      "why": "The function of the domain that judges a code; its comment begins with these words."
+    },
+    {
+      "id": "find-reconnect-delay",
+      "query": "delay before the stream reconnects",
+      "asks": "search",
+      "expected": [
+        {
+          "definition": "web/src/reconnect.js#reconnectDelay",
+          "proven": true
+        }
+      ],
+      "why": "The function that says how long to wait."
+    },
+    {
+      "id": "find-cookie",
+      "query": "read the value of a cookie",
+      "asks": "search",
+      "expected": [
+        {
+          "definition": "web/src/cookie-text.js#cookieValue",
+          "proven": true
+        }
+      ],
+      "why": "The function that reads one cookie by its name."
+    },
+    {
+      "id": "find-device-names",
+      "query": "does a file name name a device on windows",
+      "asks": "search",
+      "expected": [
+        {
+          "definition": "crates/client/src/paths.rs#names_a_device",
+          "proven": true
+        }
+      ],
+      "why": "The function that knows the names which Windows keeps for devices."
+    },
+    {
+      "id": "find-offer-slot",
+      "query": "offer a free slot to the first waiter",
+      "asks": "search",
+      "expected": [
+        {
+          "definition": "crates/domain/src/slot/decide.rs#offer_first",
+          "proven": true
+        }
+      ],
+      "why": "The function that makes the offer."
+    },
+    {
+      "id": "find-cut-words",
+      "query": "cut a line at a word",
+      "asks": "search",
+      "expected": [
+        {
+          "definition": "crates/domain/src/text.rs#cut_at_word",
+          "proven": true
+        }
+      ],
+      "why": "The function that cuts between two words."
+    },
+    {
+      "id": "find-plan-move",
+      "query": "plan the move of a card to another column",
+      "asks": "search",
+      "expected": [
+        {
+          "definition": "web/src/kanban-moves.js#planMove",
+          "proven": true
+        }
+      ],
+      "why": "The function that decides what a move asks for."
+    },
+    {
+      "id": "find-money",
+      "query": "money from dollars",
+      "asks": "search",
+      "expected": [
+        {
+          "definition": "crates/run/src/limits.rs#Money::from_dollars",
+          "proven": true
+        }
+      ],
+      "why": "The function that makes an amount out of dollars."
+    }
+  ]
+}

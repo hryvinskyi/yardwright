@@ -288,7 +288,7 @@ async fn another_members_event_stream_follows_the_holds() {
     let [hook, _, _] = team.sessions;
     let (status, mut bobs) = crate::events::open(
         world,
-        crate::events::stream_request(&team.bob, "/v1/events/stream?after=0", None),
+        crate::events::stream_request(&team.bob, "/v1/events/stream", None),
     )
     .await;
     assert_eq!(status, StatusCode::OK);

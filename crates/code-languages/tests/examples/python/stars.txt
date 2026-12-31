@@ -1,0 +1,113 @@
+What a module binds only sometimes, by a star import or by a name, is only possible, and leaves what was there before a star.
+==> pyproject.toml
+[project]
+name = "acme-stars"
+version = "1.0.0"
+==> fast.py
+def send() -> None:
+    pass
+
+
+def star() -> None:
+    pass
+==> slow.py
+def send() -> None:
+    pass
+==> pick.py
+try:
+    from fast import *
+except ImportError:
+    from slow import *
+
+
+def go() -> None:
+    send()
+~ send may_call fast.py#send
+~ send may_call slow.py#send
+==> fallback.py
+try:
+    from fast import *
+except ImportError:
+    def star() -> None:
+        pass
+
+
+def go() -> None:
+    star()
+~ star may_call fast.py#star
+~ star may_call fallback.py#star
+==> alone.py
+try:
+    import json
+except ImportError:
+    json = None
+else:
+    def load() -> None:
+        pass
+
+
+def go() -> None:
+    load()
+~ load may_call alone.py#load
+==> sometimes.py
+import json
+
+if json:
+    def send() -> None:
+        pass
+
+    send()
+~ send calls sometimes.py#send
+==> behind_sometimes.py
+from slow import send
+~ send references slow.py#send
+from sometimes import *
+
+
+def go() -> None:
+    send()
+~ send may_call slow.py#send
+~ send may_call sometimes.py#send
+==> tried.py
+try:
+    from fast import send
+~ send references fast.py#send
+except ImportError:
+    send = None
+==> behind_tried.py
+from slow import send
+~ send references slow.py#send
+from tried import *
+
+
+def go() -> None:
+    send()
+~ send may_call slow.py#send
+~ send may_call fast.py#send
+==> computed.py
+from fast import send as _send
+~ send references fast.py#send
+
+__all__ = make()
+==> hidden.py
+from computed import *
+
+
+def go() -> None:
+    _send()
+~ _send gap unresolved_name
+==> users.py
+import alone
+import fallback
+import pick
+
+
+def run() -> None:
+    pick.send()
+~ send may_call fast.py#send
+~ send may_call slow.py#send
+    fallback.star()
+~ star may_call fast.py#star
+~ star may_call fallback.py#star
+    alone.load()
+~ load may_call alone.py#load

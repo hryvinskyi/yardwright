@@ -6,6 +6,7 @@
  */
 
 import { ContractError, count, flag, instant, list, nullable, oneOf, record, text } from './shape.js';
+import { tr } from './translate.js';
 
 /**
  * A comment of a conversation.
@@ -21,7 +22,7 @@ import { ContractError, count, flag, instant, list, nullable, oneOf, record, tex
  * A conversation at a line.
  * @typedef {object} Talk
  * @property {string} path
- * @property {import('./kanban-remarks.js').Side} side
+ * @property {import('./kanban-line-places.js').Side} side
  * @property {number | null} line `null` for one about the whole file
  * @property {string} quote the text of the line when the conversation began
  * @property {boolean} settled
@@ -88,10 +89,10 @@ export function parseReviewers(body) {
 }
 
 /** Who wrote a comment, in words. @param {Comment} comment */
-export const writerOf = ({ author }) => author ?? 'somebody whose account is gone';
+export const writerOf = ({ author }) => author ?? tr('somebody whose account is gone');
 
 /** A conversation as the agent is told of it, with its address. @param {Talk} talk */
 export const toldOf = ({ comments }) => [
-  ...comments.map((one) => `${writerOf(one)} wrote in the review: ${one.text.trim()}${one.cut ? '…' : ''}`),
+  ...comments.map((one) => `${one.author ?? 'somebody whose account is gone'} wrote in the review: ${one.text.trim()}${one.cut ? '…' : ''}`),
   ...comments.slice(0, 1).map(({ url }) => url),
 ].join('\n');

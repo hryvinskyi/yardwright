@@ -8,8 +8,9 @@ use std::path::{Path, PathBuf};
 
 use yw_domain::item::SendingKey;
 
-/// The file with the key of each change on a line of its own. It lies beside the settings.
-const FILE: &str = "run.toml.changes";
+/// What the name of the settings file is followed by in that of the file with the key of each change on a
+/// line of its own, which lies beside it.
+const ENDS: &str = ".changes";
 
 /// How many are kept. The server gives a machine no more asks of one member at a time.
 const MOST: usize = 16;
@@ -26,7 +27,9 @@ pub(super) struct Made {
 impl Made {
     /// Those of the file `settings`; none where their own file cannot be read, or is not what yw writes.
     pub(super) fn beside(settings: &Path) -> Self {
-        let path = settings.with_file_name(FILE);
+        let mut name = settings.file_name().unwrap_or_default().to_owned();
+        name.push(ENDS);
+        let path = settings.with_file_name(name);
         let text = read(&path).unwrap_or_else(|error| {
             tracing::debug!(%error, "the changes made from the browser could not be read");
             String::new()
@@ -80,6 +83,9 @@ fn read(path: &Path) -> io::Result<String> {
 mod tests {
     use super::*;
 
+    /// The file beside `run.toml`.
+    const FILE: &str = "run.toml.changes";
+
     #[test]
     fn the_oldest_of_many_changes_gives_way_to_the_newest() {
         let key = |number: usize| SendingKey::parse(&format!("k-{number}")).unwrap();
@@ -96,6 +102,17 @@ mod tests {
         let made = Made::beside(&dir.path().join("run.toml"));
         let told: Vec<_> = made.into_keys().iter().map(ToString::to_string).collect();
         assert_eq!(told, written[1..]);
+    }
+
+    #[test]
+    fn each_settings_file_has_its_own_changes() {
+        let dir = tempfile::tempdir().unwrap();
+        let [runs, pool] = ["run.toml", "worktrees.toml"].map(|name| dir.path().join(name));
+        let key = SendingKey::parse("k-1").unwrap();
+        let made = Made::beside(&runs).and(&key);
+        fs::write(made.path(), made.text()).unwrap();
+        assert!(Made::beside(&runs).has(&key));
+        assert!(!Made::beside(&pool).has(&key));
     }
 
     #[cfg(unix)]

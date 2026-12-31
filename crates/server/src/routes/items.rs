@@ -394,8 +394,9 @@ pub async fn create(
 
 /// Shows one work item and its claim, live or stale, beside its context: its fields, stage,
 /// summary, holds, pull requests, links, footprints, evidence and newest notes. The answer is cut to
-/// 8 KiB: it leaves out the oldest notes first, and says how many of each list it left out. An item of
-/// another project is reported as missing.
+/// 8 KiB beside the text of the summary, which is always whole: it leaves out the oldest notes
+/// first, and says how many of each list it left out. An item of another project is reported as
+/// missing.
 ///
 /// # Errors
 /// `not_found` for an id the project has no item of; the answer for the use case's failure.

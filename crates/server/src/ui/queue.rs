@@ -375,9 +375,9 @@ impl Narrowed {
         let says: Vec<String> = narrowing
             .kept_by
             .map(|id| {
-                format!(
-                    "waiting for the claim on {}",
-                    TicketView::of_item(id, links).label
+                tr!(
+                    "waiting for the claim on {ticket}",
+                    ticket = TicketView::of_item(id, links).label
                 )
             })
             .into_iter()
@@ -385,7 +385,7 @@ impl Narrowed {
                 narrowing
                     .touches
                     .as_ref()
-                    .map(|area| format!("touching {area}")),
+                    .map(|area| tr!("touching {area}", area = area)),
             )
             .collect();
         narrowing.narrows().then(|| Self {

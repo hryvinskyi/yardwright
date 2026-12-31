@@ -22,7 +22,7 @@ pub enum SlotState {
 }
 
 impl SlotState {
-    /// The state's name: the word a person reads, and what the page's marks key on.
+    /// The state's name, which the page's marks key on.
     pub const fn name(self) -> &'static str {
         match self {
             Self::Free => "free",
@@ -30,6 +30,17 @@ impl SlotState {
             Self::Queued => "queued",
             Self::Stalled => "stalled",
             Self::Offered => "offered",
+        }
+    }
+
+    /// The word a person reads for it.
+    pub fn words(self) -> &'static str {
+        match self {
+            Self::Free => tr!("free"),
+            Self::Held => tr!("held"),
+            Self::Queued => tr!("queued"),
+            Self::Stalled => tr!("stalled"),
+            Self::Offered => tr!("offered"),
         }
     }
 }

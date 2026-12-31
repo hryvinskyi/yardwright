@@ -4,15 +4,20 @@
 use super::*;
 
 use yw_domain::ids::RunOrderId;
+use yw_domain::program::ProgramVersion;
 use yw_domain::report::MachineId;
 use yw_domain::retention::RunOrdersPast;
+use yw_domain::review::PrRef;
 use yw_domain::run::agents::{
     AgentChoice, AgentProgramName, AgentWord, MachineAgents, ProfileName, Profiles, Reviewer,
     RunAgent, RunAgents,
 };
 use yw_domain::run::listener::{MachineLack, RestingRuns, RunListener, RunMachine};
 use yw_domain::run::order::{ItemDigest, OrderState, RunOrder, Wanted};
-use yw_domain::run::pipeline::{MachinePipelines, PipelineChoice, PipelineName, PipelineTitle};
+use yw_domain::run::pipeline::{
+    AnswerOnly, MachinePipelines, PipelineChoice, PipelineName, PipelineTitle,
+};
+use yw_domain::run::start_point::{Agreed, FromPull, NewBranchName, OpensAs, PullWay, StartsFrom};
 use yw_domain::run::{
     KeptRun, KeptSteps, RunItem, RunItems, RunKey, RunReason, RunReport, RunStanding, RunState,
 };
@@ -92,7 +97,13 @@ fn listener(member: MemberId, digit: &str, seen: i64) -> RunListener {
         lacks: BTreeSet::from([MachineLack::ForgeTool]),
         agents: Some(agents()),
         pipelines: Some(pipelines()),
+        answer_only: AnswerOnly::new([plan()].into()).unwrap(),
         shows_setup: true,
+        takes_commands: true,
+        names_files: false,
+        begins_from: true,
+        ends_and_checks: true,
+        version: Some(ProgramVersion::parse("0.9.1").unwrap()),
         seen_at: at(seen),
     }
 }
@@ -105,7 +116,37 @@ fn start(item: ItemId) -> Wanted {
         base: Some(BranchName::parse("release/2").unwrap()),
         profile: Some(quick()),
         pipeline: Some(plan()),
+        from: None,
+        branch: Some(NewBranchName::parse("alice/42-round").unwrap()),
+        opens: Some(OpensAs::Draft),
     }
+}
+
+/// One that begins from a pull request, with all that was agreed to.
+fn start_from_pull(item: ItemId) -> Wanted {
+    Wanted::Start {
+        item,
+        areas: areas(&["web:billing"]),
+        seen: ItemDigest::parse(&"d".repeat(64)).unwrap(),
+        base: None,
+        profile: None,
+        pipeline: None,
+        from: Some(StartsFrom::Pull(FromPull {
+            pr: PrRef::parse("acme/widgets#12").unwrap(),
+            head: head(),
+            way: PullWay::Beside,
+            agreed: Agreed {
+                their_branch: false,
+                fork_code: true,
+            },
+        })),
+        branch: None,
+        opens: Some(OpensAs::Ready),
+    }
+}
+
+fn head() -> CommitSha {
+    CommitSha::parse(&"c".repeat(40)).unwrap()
 }
 
 fn stop() -> Wanted {
@@ -175,6 +216,9 @@ async fn seed_run(store: &Arc<dyn Store>) {
             spending: None,
             story: None,
             pipeline: None,
+            sessions: None,
+            began: None,
+            drift: None,
         },
         started_at: at(1),
         reported_at: at(1),
@@ -226,7 +270,13 @@ async fn a_listener_is_one_per_checkout_of_a_member_and_is_replaced_whole(store:
         lacks: BTreeSet::from([MachineLack::ForgeSignIn]),
         agents: None,
         pipelines: None,
+        answer_only: AnswerOnly::default(),
         shows_setup: false,
+        takes_commands: false,
+        names_files: true,
+        begins_from: false,
+        ends_and_checks: false,
+        version: None,
         seen_at: at(30),
         ..first.clone()
     };
@@ -253,6 +303,25 @@ async fn an_order_is_kept_whole_and_replaced_whole(store: Arc<dyn Store>) {
         order(2, stop(), refused(6)),
         order(3, resume(), OrderState::Waiting),
         order(4, bring_in(), OrderState::Waiting),
+        order(5, start_from_pull(SECOND), OrderState::Waiting),
+        order(6, Wanted::Publish { run: key(KEY) }, OrderState::Waiting),
+        order(
+            7,
+            Wanted::Retarget {
+                run: key(KEY),
+                base: BranchName::parse("release/3").unwrap(),
+                moved: true,
+            },
+            OrderState::Waiting,
+        ),
+        order(
+            8,
+            Wanted::GoOnFrom {
+                run: key(KEY),
+                head: head(),
+            },
+            OrderState::Waiting,
+        ),
     ];
     // The one placed last is stored first.
     let mut stored = orders.clone();
@@ -261,7 +330,7 @@ async fn an_order_is_kept_whole_and_replaced_whole(store: Arc<dyn Store>) {
     let mut tx = store.begin().await.unwrap();
     assert_eq!(tx.run_orders_of(A, ALICE).await.unwrap(), orders);
     assert_eq!(tx.run_orders_of(A, BOB).await.unwrap(), []);
-    let [first, second, third, fourth] = &orders;
+    let [first, second, third, ..] = &orders;
     let read = tx.run_order(A, first.id).await.unwrap();
     assert_eq!(read.as_ref(), Some(first));
     assert_eq!(tx.run_order(B, first.id).await.unwrap(), None);
@@ -269,8 +338,7 @@ async fn an_order_is_kept_whole_and_replaced_whole(store: Arc<dyn Store>) {
     let now = order(1, start(FIRST), refused(7));
     tx.save_run_order(A, &now).await.unwrap();
     let kept = tx.run_orders_of(A, ALICE).await.unwrap();
-    let rest = [second.clone(), third.clone(), fourth.clone()];
-    assert_eq!(kept, [&[now][..], &rest].concat());
+    assert_eq!(kept, [&[now][..], &orders[1..]].concat());
     for _ in 0..2 {
         tx.delete_run_order(A, second.id).await.unwrap();
     }

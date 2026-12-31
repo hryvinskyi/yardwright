@@ -10,10 +10,11 @@
 
 import { expect, test } from './fixtures.js';
 import { holdBack } from './hold-back.js';
+import { askFromRun } from './machine-api.js';
 import { moveProjects } from './move-project.js';
 import { TITLES, seedWidgets } from './seed.js';
 import { signIn } from './sign-in.js';
-import { askFromRun, claimFrom, completeItem, importItems } from './yw-api.js';
+import { claimFrom, completeItem, importItems } from './yw-api.js';
 
 /** @typedef {import('@playwright/test').Page} Page */
 /** @typedef {import('./server-process.js').RunningServer} RunningServer */

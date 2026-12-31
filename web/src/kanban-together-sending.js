@@ -5,17 +5,19 @@
  * The board is read again meanwhile, so what is sent, and what is said of each item, is of the cards as
  * they were when the form was sent. What is done loses its mark; what is not keeps it, with the reason,
  * until the form is sent again or put away. An item that is so already is not asked to change. Where no
- * answer comes the rest is not sent. A hold sent again as it was goes under the key it went under, so an
- * item is never held twice for a lost answer.
+ * answer comes, or nothing can be sent, the rest is not sent. A hold sent again as it was goes under the key
+ * it went under, so an item is never held twice for a lost answer.
  */
 
 import { BROKEN, LOOK_FIRST, SESSION_ENDED, isUnmoved, refusalText } from './kanban-outcomes.js';
 import { focusOn } from './kanban-place.js';
 import { actOf, markedCards, picksOf, sorted } from './kanban-together.js';
+import { isUnsent } from './server-door.js';
+import { tr, trCount } from './translate.js';
 
 /** @typedef {import('./kanban-cards.js').Card} Card */
 /** @typedef {import('./kanban-filled.js').Filled} Filled */
-/** @typedef {import('./kanban-store.js').KanbanState} KanbanState */
+/** @typedef {import('./kanban-state.js').KanbanState} KanbanState */
 /** @typedef {import('./kanban-together.js').Act} Act */
 /** @typedef {import('./kanban-together.js').LeftOut} LeftOut */
 
@@ -32,21 +34,25 @@ import { actOf, markedCards, picksOf, sorted } from './kanban-together.js';
  */
 
 /** What a person reads of an item that was not where the board showed it. */
-const UNMOVED = 'Nothing changed: somebody moved it meanwhile.';
+const UNMOVED = tr('Nothing changed: somebody moved it meanwhile.');
 
 /** What a person reads of those that were asked for and not changed. @param {number} count */
-const unchanged = (count) => (count === 1 ? '1 item stays as it was.' : `${count} items stay as they were.`);
+const unchanged = (count) => trCount('1 item stays as it was.', '{count} items stay as they were.', count);
 
 /** What a person reads of an item whose turn did not come. */
-const NOT_SENT = 'Not sent.';
+const NOT_SENT = tr('Not sent.');
+
+/** @param {number} rest */
+const unsentText = (rest) => trCount('1 item was not sent.', '{count} items were not sent.', rest);
 
 /**
  * What ended a sending before its end.
- * @type {Readonly<Record<'stopped' | 'lost' | 'signed-out', (rest: number) => string>>}
+ * @type {Readonly<Record<'stopped' | 'unconnected' | 'lost' | 'signed-out', (rest: number) => string>>}
  */
 const ENDED = Object.freeze({
-  stopped: (rest) => (rest === 1 ? 'Stopped. 1 item was not sent.' : `Stopped. ${rest} items were not sent.`),
-  lost: (rest) => (rest === 0 ? '' : 'The rest were not sent.'),
+  stopped: (rest) => `${tr('Stopped.')} ${unsentText(rest)}`,
+  unconnected: (rest) => `${tr('There was no connection.')} ${unsentText(rest)}`,
+  lost: (rest) => (rest === 0 ? '' : tr('The rest were not sent.')),
   'signed-out': () => SESSION_ENDED,
 });
 
@@ -105,7 +111,7 @@ export function createTogether({ state, set, deliver, refresh, unmark, newKey, s
    * @param {Card} card
    * @param {Filled} filled
    * @param {string} pick
-   * @returns {Promise<{ why: string | null, end: 'lost' | 'signed-out' | null }>}
+   * @returns {Promise<{ why: string | null, end: 'unconnected' | 'lost' | 'signed-out' | null }>}
    */
   const ask = async (act, card, filled, pick) => {
     const already = act.already?.(card, filled) ?? null;
@@ -124,7 +130,7 @@ export function createTogether({ state, set, deliver, refresh, unmark, newKey, s
       return { why: NOT_SENT, end: 'signed-out' };
     }
     if (answer.kind === 'refused') {
-      return { why: refusalText(answer), end: null };
+      return isUnsent(answer) ? { why: NOT_SENT, end: 'unconnected' } : { why: refusalText(answer), end: null };
     }
     return { why: isUnmoved(answer.body) ? UNMOVED : null, end: null };
   };

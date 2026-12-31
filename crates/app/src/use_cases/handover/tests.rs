@@ -10,6 +10,7 @@ use yw_domain::area::QualifiedArea;
 use yw_domain::event::{AreaPassing, ClaimNarrowed, EventKind};
 use yw_domain::handover::ClaimKind;
 use yw_domain::ids::{ItemId, ThreadId};
+use yw_domain::member::Role;
 use yw_domain::message::{Author, Importance, Recipients};
 use yw_domain::review::PrRef;
 
@@ -861,6 +862,7 @@ async fn an_admins_force_release_or_the_removal_of_the_debt_holder_hands_over() 
 async fn an_area_handed_over_from_a_removed_member_names_them_without_a_way_to_write_to_them() {
     let env = Env::with_settings(SETTINGS).await;
     let (_debt, feature) = alice_holds_debt(&env).await;
+    env.signed_in("carol", Role::Admin).await;
     claim(&env, &env.bob, feature, &["billing"], None)
         .await
         .unwrap();
@@ -980,7 +982,7 @@ async fn a_takeover_of_a_stale_feature_claim_inherits_its_waits_unless_it_is_mad
             &env.alice.actor,
             crate::use_cases::CreateMemberInput {
                 member: crate::use_cases::testing::new_member("carol"),
-                role: yw_domain::member::Role::Member,
+                role: Role::Member,
             },
         )
         .await

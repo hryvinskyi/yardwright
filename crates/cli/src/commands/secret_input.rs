@@ -32,6 +32,11 @@ pub(crate) trait TokenInput {
     fn warn(&mut self, text: &str);
 }
 
+/// Whether a line that a person typed is a yes.
+pub(crate) fn is_yes(line: &str) -> bool {
+    ["y", "yes"].contains(&line.trim().to_ascii_lowercase().as_str())
+}
+
 /// The process's standard input; at a terminal, the line is read from the terminal with echo off,
 /// unless `hides` is false.
 pub(crate) struct StandardInput {

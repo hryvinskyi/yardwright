@@ -1,0 +1,27 @@
+A class over a type of the language stays itself behind a check for that type.
+==> pyproject.toml
+[project]
+name = "acme-kinds"
+version = "1.0.0"
+==> kinds.py
+from enum import Enum
+
+
+class Kind(str, Enum):
+    def label(self) -> None:
+        pass
+
+
+class Shelf(dict):
+    def save(self) -> None:
+        pass
+
+
+def run(kind: Kind, shelf: Shelf) -> None:
+    if isinstance(kind, str):
+        kind.label()
+~ label calls kinds.py#Kind::label
+    if not isinstance(shelf, dict):
+        return
+    shelf.save()
+~ save calls kinds.py#Shelf::save

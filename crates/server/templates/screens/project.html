@@ -1,0 +1,4 @@
+{% extends "shell.html" %}
+{% block title %}{{ tr!("Project") }}{% endblock %}
+{% block list %}<div class="project-page" data-handle="{{ shell.handle }}" data-project-page><div class="bar-top"><h1 tabindex="-1">{{ tr!("Project") }}</h1></div>
+<noscript><p class="note">{% for piece in tr_pieces!("This page needs scripts. Without them, {claims} shows who works on what.", claims) %}{% if piece.is("claims") %}<a class="lnk" href="/ui/claims">{{ tr!("Claims") }}</a>{% else %}{{ piece }}{% endif %}{% endfor %}</p></noscript></div>{% endblock %}

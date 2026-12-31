@@ -5,6 +5,9 @@ import { parseSetupAnswer } from '../src/machine-setup.js';
 
 export const LISTENER = 'a11ce000a11ce000a11ce000a11ce000';
 
+/** What the page reads of an agent that the machine tells no more of than its words. */
+export const NOTHING_MORE = Object.freeze({ isTimed: false, hasVariables: false, hasServers: false });
+
 /** An agent as the machine tells it. @param {object} [over] */
 export const agent = (over = {}) => ({ program: 'any', model: null, effort: null, is_timed: false, ...over });
 
@@ -28,7 +31,7 @@ export const stands = (over = {}, beside = {}) => ({
   setup: setup(over),
   digest: 'a'.repeat(64),
   programs: [
-    { id: 'alpha', name: 'Alpha', efforts: ['low', 'high', 'most'], is_explicit: false },
+    { id: 'alpha', name: 'Alpha', efforts: ['low', 'high', 'most'], models: ['example-model', 'example-quick'], is_explicit: false },
     { id: 'beta', name: 'Beta', efforts: ['low', 'high'], is_explicit: false },
     { id: 'delta', name: 'Delta', efforts: ['low'], is_explicit: true },
   ],

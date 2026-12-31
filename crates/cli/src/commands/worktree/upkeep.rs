@@ -34,10 +34,11 @@ use yw_domain::worktree::WorktreeName;
 use crate::commands::worktree::beats::{Beats, Sent};
 use crate::commands::worktree::pool::Pool;
 use crate::commands::worktree::project::{ProjectCommands, ShellCommands, Site, Step};
-use crate::commands::worktree::{clock, locate, machine};
+use crate::commands::worktree::{locate, machine};
 use crate::context::Context;
 use crate::failure::{Failure, Kind};
 use crate::guard::SystemClock;
+use crate::output::moment;
 
 /// What one run did, as `--json` prints it.
 #[derive(Debug, Default, Serialize)]
@@ -99,6 +100,7 @@ pub async fn upkeep(ctx: &Context) -> Result<(), Failure> {
         pool: &pool,
         commands: &ShellCommands,
         clock: &clock,
+        tell: &|text| ctx.printer.warn(text),
     };
     keeper.keep(holds.as_ref(), &mut upkept).await;
     upkept.beyond = pool.beyond_count();
@@ -131,7 +133,7 @@ async fn server_holds(
     upkept: &mut Upkept,
 ) -> Result<Option<ServerHolds>, Failure> {
     let local = "Only the worktrees released on this machine count as free.";
-    let connection = match ctx.connect().await {
+    let connection = match ctx.connect_to(pool.checkout()).await {
         Ok(connection) => connection,
         Err(failure) if failure.kind == Kind::Unreachable => {
             ctx.printer.warn(&format!("{} {local}", failure.message));
@@ -148,11 +150,14 @@ async fn server_holds(
         }
         Err(failure) => return Err(failure),
     };
+    let printer = ctx.printer;
     let beats = Beats {
         client: &connection.client,
         state: pool.state(),
         sender: session,
         machine: &machine,
+        state_base: locations.state_dir(),
+        tell: &|text| printer.warn(text),
     };
     match beats.send(clock.now()).await {
         Ok(sent) => upkept.beats = sent,
@@ -194,6 +199,8 @@ struct Keeper<'a, P: ProjectCommands> {
     pool: &'a Pool,
     commands: &'a P,
     clock: &'a dyn Clock,
+    /// Who is told what was learned under a hold that is over and could not be deleted.
+    tell: &'a dyn Fn(&str),
 }
 
 impl<P: ProjectCommands> Keeper<'_, P> {
@@ -205,7 +212,7 @@ impl<P: ProjectCommands> Keeper<'_, P> {
             if let (Some(held), Some(holds)) = (&record, holds)
                 && let_go(held, holds.held.contains(&name), holds.asked)
             {
-                if let Err(error) = files.forget_hold(&name) {
+                if let Err(error) = self.pool.forget_hold(&name, self.tell) {
                     tracing::debug!(error = %error, "a worktree's holder could not be forgotten");
                 }
                 upkept.let_go.push(name.clone());
@@ -350,7 +357,7 @@ fn upkept_text(pool: &Pool, upkept: &Upkept) -> String {
     for name in &upkept.stopped {
         let since = files
             .free_since(name)
-            .map_or_else(String::new, |at| format!(", free since {}", clock(at)));
+            .map_or_else(String::new, |at| format!(", free since {}", moment(at)));
         line(format!("Stopped the environment of {name}{since}."));
     }
     for name in &upkept.busy {
@@ -396,6 +403,7 @@ mod tests {
             managed_run: false,
             taken_at,
             reset_done: true,
+            code_key: None,
         }
     }
 

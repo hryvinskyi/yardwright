@@ -1,19 +1,23 @@
 //! `PATCH /ui/api/runs/{run}` and `PUT /ui/api/runs/{run}/seen`: what a member keeps of a run of theirs,
 //! which each member reads and changes of their own runs alone. Every member reads the name of a run.
 
+use std::collections::BTreeMap;
+
 use axum::Json;
 use axum::extract::rejection::{JsonRejection, PathRejection};
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::response::Response;
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 use yw_domain::run::marks::{MarksChange, RunMarks, RunName, RunNote};
+use yw_domain::run::sessions::SessionNumber;
 use yw_domain::run::turn::RunTurn;
 
 use crate::auth::Authed;
 use crate::error::ApiError;
-use crate::fields::{parse, required, run_in_path};
+use crate::fields::{parse, parse_unless_blank, required, run_in_path, shaped};
 use crate::http::AppState;
 use crate::views::{Done, reply};
 
@@ -47,6 +51,8 @@ impl MarksView {
 #[serde(deny_unknown_fields)]
 pub struct MarksBody {
     name: Option<String>,
+    /// The names of sessions of the run, by the numbers of the sessions.
+    session_names: Option<Value>,
     note: Option<String>,
     pinned: Option<bool>,
     archived: Option<bool>,
@@ -65,7 +71,8 @@ pub struct SeenBody {
 /// # Errors
 /// `forbidden` for an integration; `invalid_json` for a field the route does not know;
 /// `invalid_request` for one that breaks its rule; `not_found` for a run nobody reported and for another
-/// member's; `run_not_over` when a run that goes on was to go into the archive.
+/// member's; `run_not_over` when a run that goes on was to go into the archive; `run_session_unknown`
+/// for the name of a session that the run does not name.
 pub async fn change(
     State(state): State<AppState>,
     Authed(actor): Authed,
@@ -78,6 +85,9 @@ pub async fn change(
     let Json(body) = body?;
     let change = MarksChange {
         name: kept_or_gone("name", body.name.as_deref(), RunName::parse)?,
+        session_names: body
+            .session_names
+            .map_or_else(|| Ok(BTreeMap::new()), session_names)?,
         note: kept_or_gone("note", body.note.as_deref(), RunNote::parse)?,
         pinned: body.pinned,
         archived: body.archived,
@@ -104,6 +114,21 @@ pub async fn seen(
     let shown = required("turned", body.turned)?;
     state.app.run_marking.see(&actor, run, shown).await?;
     Ok(reply(StatusCode::OK, &Done {}))
+}
+
+/// The names under `session_names` of the body; an empty one is taken away.
+fn session_names(asked: Value) -> Result<BTreeMap<SessionNumber, Option<RunName>>, ApiError> {
+    const FIELD: &str = "session_names";
+    let rule = format!(
+        "it has the names of sessions, each under the number of its session, '1' to '{}'",
+        SessionNumber::MAX
+    );
+    let asked: BTreeMap<SessionNumber, String> = shaped(FIELD, asked, &rule)?;
+    let names = asked.into_iter().map(|(number, text)| {
+        let name = parse_unless_blank(FIELD, Some(&text), RunName::parse)?;
+        Ok((number, name))
+    });
+    names.collect()
 }
 
 /// What becomes of a text a request may change: nothing when it does not name it, none for an empty one.

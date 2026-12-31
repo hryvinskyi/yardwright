@@ -1,7 +1,7 @@
 // @ts-check
 /**
  * Applies the regions of an answer to the page, region by region: a region its own script keeps
- * current is left as it is, one the person is using a form in is held, and any other is swapped.
+ * current is left to that script, one the person is using a form in is held, and any other is swapped.
  * Once the person leaves the held regions without a change in any of them, they are released and
  * the page is told, so it can ask for them again.
  */
@@ -13,6 +13,8 @@ import { findRegion } from './region-on-page.js';
 /**
  * @typedef {object} ApplyDeps
  * @property {(current: Element, incoming: Element) => void} swap swaps one region in
+ * @property {(current: Element, incoming: Element) => void} leave hands a region that its own script keeps
+ *   current, as the answer has it, to that script
  * @property {() => void} onReleased called when the person has left the held regions, with no
  *   change in any of them
  * @property {AbortSignal} signal ends the watch on the held regions
@@ -30,7 +32,7 @@ import { findRegion } from './region-on-page.js';
  * @param {ApplyDeps} deps
  * @returns {RegionApplier}
  */
-export function regionApplier(app, { swap, onReleased, signal }) {
+export function regionApplier(app, { swap, leave, onReleased, signal }) {
   /** The regions the last answer held, because the person was using them. @type {Set<string>} */
   let held = new Set();
 
@@ -62,7 +64,7 @@ export function regionApplier(app, { swap, onReleased, signal }) {
       /** @type {{ [A in import('./region-action.js').RegionAction]: (current: Element, incoming: Element, name: string) => void }} */
       const act = {
         swap: (current, incoming) => swap(current, incoming),
-        skip: () => {},
+        skip: (current, incoming) => leave(current, incoming),
         hold: (_current, _incoming, name) => {
           holding.add(name);
         },

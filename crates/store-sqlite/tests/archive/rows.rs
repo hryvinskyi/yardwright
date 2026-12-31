@@ -13,9 +13,19 @@ INSERT INTO settings VALUES ({p}, '{"of":{p}}');
 INSERT INTO members VALUES
     ({p}, ~11, 'alice', 'Alice', 'alice-gh', 'admin', 1001, NULL),
     ({p}, ~12, 'bob', 'Bob', NULL, 'member', 1002, 1900);
-INSERT INTO tokens (hash, project_id, prefix, member_id, created_at, revoked_at) VALUES
-    ('hash-{p}-a', {p}, 'yw_a', ~11, 1003, NULL),
-    ('hash-{p}-b', {p}, 'yw_b', ~12, 1004, 1901);
+INSERT INTO tokens (hash, project_id, prefix, member_id, created_at, revoked_at, again_key) VALUES
+    ('hash-{p}-a', {p}, 'yw_a', ~11, 1003, NULL, 'key-{p}'),
+    ('hash-{p}-b', {p}, 'yw_b', ~12, 1004, 1901, NULL);
+INSERT INTO invitations VALUES
+    ({p}, ~95, 'secret-{p}-a', 'member', ~11, 1150, 2150, 1150, 'erin@example.com', NULL, NULL),
+    ({p}, ~96, 'secret-{p}-b', 'admin', ~11, 1151, 2151, NULL, NULL, 1152, ~12);
+INSERT INTO candidate_proposals VALUES
+    ({p}, ~97, 'candidate-a', 'production', '{"name":"release"}', ~11, 1160, ~81, 'publishing', ~12,
+        1161, 'The tag is there', 1162, 'run 12', NULL, NULL, NULL, 'process-1', ~11, 'alice-mac', 1163,
+        1164),
+    ({p}, ~98, 'candidate-b', 'staging', '{"name":"trial"}', ~12, 1165, NULL, 'declined', NULL, NULL,
+        NULL, NULL, NULL, ~11, 1166, '{"kind":"declined","why":"Not on Friday"}', NULL, NULL, NULL, NULL,
+        NULL);
 INSERT INTO member_calls VALUES ({p}, ~11, 1905);
 INSERT INTO items (project_id, id, external_ref, title, status, repo, remote, created_by,
     created_at, priority, areas_hint, source_status, closed, source, severity, module,
@@ -71,8 +81,8 @@ INSERT INTO threads VALUES
     ({p}, ~32, 'The week', NULL, NULL, 1, 1051, NULL);
 INSERT INTO thread_recipients VALUES ({p}, ~31, ~12);
 INSERT INTO messages VALUES
-    ({p}, ~41, ~31, ~11, 'alice', 'May I take billing?', 1052, 'urgent', 1),
-    ({p}, ~42, ~31, ~12, 'bob', 'Yes.', 1053, 'normal', 0);
+    ({p}, ~41, ~31, ~11, 'alice', 'May I take billing?', 1052, 'urgent', 1, 'key-41'),
+    ({p}, ~42, ~31, ~12, 'bob', 'Yes.', 1053, 'normal', 0, NULL);
 INSERT INTO reads VALUES ({p}, ~12, ~41, 1054);
 INSERT INTO acks VALUES ({p}, ~41, ~12, 1055);
 INSERT INTO raised_messages VALUES ({p}, ~41, ~12, 1056);
@@ -104,6 +114,9 @@ INSERT INTO news_opened VALUES ({p}, ~11, ~2);
 INSERT INTO saved_texts VALUES
     ({p}, ~11, 'bug-report', 'Steps, expected, actual'),
     ({p}, ~12, 'tests', 'Say which tests you ran.');
+INSERT INTO first_steps VALUES
+    ({p}, ~11, 'signed_in'),
+    ({p}, ~12, 'listens');
 INSERT INTO footprints VALUES
     ({p}, ~51, 'acme/widgets', 'sort', 'main', 'abc1', 1080, 1, 2, '{"files":2}', 3, 1);
 INSERT INTO footprint_paths VALUES
@@ -129,20 +142,27 @@ INSERT INTO worktree_holds VALUES
 INSERT INTO runs VALUES
     ({p}, 'r-0123456789ab', ~11, 4, 'failed', 1, 2, 3, 4, 'The disk is full', 1102, 1103, 1104, 1, 2,
         1, 'fedcba9876543210fedcba9876543210', 'desktop',
-        '{"fixes":4}', '{"title":"Round the bill"}', '{"name":"bug"}', 3);
+        '{"fixes":4}', '{"title":"Round the bill"}', '{"name":"bug"}', 3, '{"current":1}',
+        '{"profile":"fast"}', '{"unpublished":true}');
 INSERT INTO run_marks VALUES
-    ({p}, 'r-0123456789ab', 'The first try', 'Ask Bob about the fee.', 1, 3, 2);
+    ({p}, 'r-0123456789ab', 'The first try', 'Ask Bob about the fee.', 1, 3, 2,
+        '{"1":"The rounding"}');
 INSERT INTO run_listeners VALUES
     ({p}, ~11, '0123456789abcdef0123456789abcdef', 'fedcba9876543210fedcba9876543210', 'desktop',
         'default', 3, '["r-0123456789ab"]', 1107, '["forge_tool"]',
-        '{"usual":{"unready":"None is installed"},"profiles":{}}', '{"plan":"unfit"}', 1);
+        '{"usual":{"unready":"None is installed"},"profiles":{}}', '{"plan":"unfit"}', 1, 1, 1, 1, 1,
+        '0.9.1', '["plan"]');
 INSERT INTO run_orders VALUES
     (~1, {p}, ~11, '0123456789abcdef0123456789abcdef', 'desktop', 'stop', NULL, 'r-0123456789ab',
-        '[]', NULL, 1108, NULL, NULL, NULL, NULL, NULL, NULL, NULL);
+        '[]', NULL, 1108, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
+        NULL);
 INSERT INTO run_steps VALUES
-    ({p}, 'r-0123456789ab', 1, 1106, NULL, NULL, '{"kind":"lost"}');
+    ({p}, 'r-0123456789ab', 1, 1106, NULL, NULL, '{"kind":"lost"}', 1, 4);
 INSERT INTO run_words VALUES
-    ({p}, 'r-0123456789ab', 'w-1', 'Keep the old button.', 1109, NULL, NULL);
+    ({p}, 'r-0123456789ab', 'w-1', 'Keep the old button.', 1109, NULL, NULL, 1110,
+        '{"new_session":true}');
+INSERT INTO run_word_pictures VALUES
+    ({p}, 'r-0123456789ab', 'p-1', 'cart.png', 'png', 3, 1109, 'w-1', 0, X'0A0B0C');
 INSERT INTO run_changes VALUES
     ({p}, 'r-0123456789ab', 4, 1, 2, 3, '{}');
 INSERT INTO run_pictures VALUES
@@ -179,14 +199,14 @@ INSERT INTO tracker_forge_statuses VALUES
     ({p}, 'acme/widgets', 'abc2', 'yw/claims', 'success', 'No overlap', 1132);
 INSERT INTO tracker_forge_pulls VALUES
     ({p}, 'acme/widgets', 43, 'merged', 1133, 1134, 'alice-gh', 'sort', 'acme/widgets', 'abc1',
-        'main', 'etag-5', 'merged', 1, 0, 1);
+        'main', 'etag-5', 'merged', 1, 0, 1, 'Sort the results (#42)');
 INSERT INTO item_text (project_id, item_id, title, summary, notes) VALUES
     ({p}, ~51, 'Sort the results', 'By date.', 'Seen on two pages');
 INSERT INTO item_vectors VALUES ({p}, ~51, 'a-model', '1', X'00000000');
 INSERT INTO search_cursors VALUES ({p}, ~2);
-INSERT INTO ui_sessions VALUES ('ui-{p}', {p}, ~11, 'hash-{p}-a', 9000);
+INSERT INTO ui_sessions VALUES ('ui-{p}', {p}, ~11, 'hash-{p}-a', 9000, 8000);
 INSERT INTO notify_channels VALUES
-    ({p}, ~11, 'email', 'confirmed', 'alice@example.com', NULL, NULL, NULL, 1140, NULL, 1141);
+    ({p}, ~11, 'email', 'confirmed', 'alice@example.com', NULL, NULL, NULL, 1140, NULL, 1141, 1);
 INSERT INTO notify_code_clock VALUES ({p}, ~11, 'email', 1142);
 INSERT INTO run_question_opt_ins VALUES ({p}, ~11, 'email');
 INSERT INTO run_question_deliveries VALUES ({p}, ~11, ~63, 'email', 1140, 1, 1143, 1, NULL, NULL);

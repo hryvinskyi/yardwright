@@ -73,6 +73,9 @@ pub struct SettingsDocument {
     /// Which areas of the project's only repository depend on which others, each area by its name.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub area_deps: BTreeMap<String, Vec<String>>,
+    /// Who reads the published code graph of the project's only repository, and what is kept of it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub code: Option<CodeDocument>,
     /// The project's repositories, when it has several.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub repos: Vec<RepoDocument>,
@@ -82,12 +85,34 @@ pub struct SettingsDocument {
     /// The handles of the members who settle what agents do not agree on.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub arbiters: Vec<String>,
+    /// Who gets what the project publishes, and who decides on it. Once one is named, nothing is
+    /// published to a recipient that is not.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub recipients: Vec<RecipientDocument>,
     /// The names the project allows for its items' modules, environments and work types.
     #[serde(default, skip_serializing_if = "ListsDocument::is_empty")]
     pub lists: ListsDocument,
     /// The outside tracker the project's items are written to, if any.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tracker: Option<TrackerDocument>,
+}
+
+/// One recipient as written (`[[recipients]]`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RecipientDocument {
+    /// Its name, as a release scenario names who gets the result (`production`).
+    pub name: String,
+    /// The handles of the members who may approve what goes there; at least one.
+    #[serde(default)]
+    pub approvers: Vec<String>,
+    /// The handles of the members who may publish there what was approved; every person of the project
+    /// when it is left out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub publishers: Option<Vec<String>>,
+    /// Whether whoever proposes may not approve (default no).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub second_person: bool,
 }
 
 /// The lists of names a project allows for its items' fields, as written (`[lists]`).
@@ -184,6 +209,29 @@ pub struct RepoDocument {
     /// by their name in this repository or as `repo:area` in another.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub area_deps: BTreeMap<String, Vec<String>>,
+    /// Who reads its published code graph, and what is kept of it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub code: Option<CodeDocument>,
+}
+
+/// What is said of a repository's published code graph, as written.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CodeDocument {
+    /// The handles of the members who read it (every member when it is not written; nobody when it
+    /// is empty).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub readers: Option<Vec<String>>,
+    /// Whether texts of the source are kept and shown beside the graph (default false).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub texts: Option<bool>,
+    /// How many generations of each target are kept (1 to 50; default 5).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub keep: Option<u32>,
+    /// The default branch, which a question that names no branch is about (`main`; without it, the
+    /// one the forge names, and else `main`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch: Option<String>,
 }
 
 /// One published contract as written.

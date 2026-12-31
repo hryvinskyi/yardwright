@@ -18,6 +18,8 @@ const WORKS: &str = "r-000000003035";
 /// browser.
 struct Desk {
     world: World,
+    /// Who runs `ASKS`.
+    owner: Person,
     alice: Browser,
     bob: Browser,
     item: u64,
@@ -45,6 +47,7 @@ impl Desk {
             alice: sign_in(&world, &alice).await,
             bob: sign_in(&world, &bob).await,
             item: refund,
+            owner: alice,
             world,
         }
     }
@@ -76,10 +79,29 @@ impl Desk {
     }
 }
 
+/// The sessions of a run that had two.
+fn two_sessions() -> Value {
+    let session = |number| json!({"number": number, "program": "some-agent", "began_at": "2026-03-02T10:00:00Z"});
+    json!({"current": 2, "list": [session(1), session(2)]})
+}
+
 async fn report(world: &World, who: &Person, run: &str, state: &str, items: &[u64]) {
+    report_of(world, who, run, (4, state), items, two_sessions()).await;
+}
+
+/// Reports that the run came to this state, in its report of this number, and had these sessions.
+async fn report_of(
+    world: &World,
+    who: &Person,
+    run: &str,
+    (seq, state): (u64, &str),
+    items: &[u64],
+    sessions: Value,
+) {
     let items: Vec<Value> = items.iter().map(|item| json!({ "item": item })).collect();
     let report = json!({
-        "seq": 4, "items": items, "state": state, "round": 1, "reason": "It asks which way to round",
+        "seq": seq, "items": items, "state": state, "round": 1, "sessions": sessions,
+        "reason": "It asks which way to round",
         "machine": {"id": "00000000000000000000000000000a11", "host": "alice-mac"},
     });
     let kept = world.put(who, &format!("/v1/runs/{run}"), report).await;
@@ -89,7 +111,10 @@ async fn report(world: &World, who: &Person, run: &str, state: &str, items: &[u6
 #[tokio::test]
 async fn everybody_reads_the_name_of_a_run_and_its_member_alone_what_else_they_keep_of_it() {
     let desk = Desk::new().await;
-    let kept = json!({"name": " Half up ", "note": "Ask about the fee.", "pinned": true});
+    let kept = json!({
+        "name": " Half up ", "session_names": {"2": " Another try "}, "note": "Ask about the fee.",
+        "pinned": true,
+    });
     let changed = desk.change(&desk.alice, ASKS, kept).await;
     assert_eq!((changed.status, changed.body), (StatusCode::OK, json!({})));
 
@@ -114,6 +139,7 @@ async fn everybody_reads_the_name_of_a_run_and_its_member_alone_what_else_they_k
         (&json!("Half up"), &marks)
     );
     assert_eq!(window["note"], "Ask about the fee.");
+    assert_eq!(window["session_names"], json!({"2": "Another try"}));
 
     let bobs = desk.read(&desk.bob, "/ui/api/runs?whose=all&q=half").await;
     assert_eq!(bobs["new"], 0);
@@ -132,28 +158,90 @@ async fn everybody_reads_the_name_of_a_run_and_its_member_alone_what_else_they_k
         (&window["marks"], &window["note"]),
         (&Value::Null, &Value::Null)
     );
+    assert_eq!(window["session_names"], Value::Null);
     for told in [bobs.to_string(), window.to_string()] {
         assert!(!told.contains("Ask about the fee"), "{told}");
+        assert!(!told.contains("Another try"), "{told}");
         assert!(!told.contains("alice-mac"), "{told}");
         assert!(!told.contains("which way to round"), "{told}");
     }
 }
 
 #[tokio::test]
+async fn the_runs_of_one_machine_are_listed_for_its_member_alone() {
+    const ON_THE_LAPTOP: &str = "r-00000000001a";
+    const LAPTOP: &str = "00000000000000000000000000000b22";
+    let desk = Desk::new().await;
+    let report = json!({
+        "seq": 1, "items": [{"item": desk.item}], "state": "implementing", "round": 1,
+        "machine": {"id": LAPTOP, "host": "alice-air"},
+    });
+    let path = format!("/v1/runs/{ON_THE_LAPTOP}");
+    let kept = desk.world.put(&desk.owner, &path, report).await;
+    assert_eq!(kept.status, StatusCode::OK, "{}", kept.body);
+
+    let on = |machine: &str| format!("{LIST}?whose=all&machine={machine}");
+    let alices = desk.read(&desk.alice, &on(LAPTOP)).await;
+    let runs = alices["runs"].as_array().unwrap();
+    let keys: Vec<&Value> = runs.iter().map(|run| &run["run"]).collect();
+    assert_eq!(keys, [ON_THE_LAPTOP]);
+    assert_eq!(
+        alices["machine"],
+        json!({"id": LAPTOP, "host": "alice-air"})
+    );
+
+    let bobs = desk.read(&desk.bob, &on(LAPTOP)).await;
+    assert_eq!(
+        (&bobs["runs"], &bobs["machine"]),
+        (&json!([]), &Value::Null)
+    );
+    for unknown in ["00000000000000000000000000000c33", "alice-air"] {
+        assert_eq!(desk.read(&desk.bob, &on(unknown)).await, bobs, "{unknown}");
+    }
+}
+
+#[tokio::test]
 async fn a_run_that_its_member_saw_is_new_no_more_and_an_empty_name_takes_theirs_away() {
     let desk = Desk::new().await;
-    let named = json!({"name": "Half up", "note": "Ask."});
+    let named = json!({
+        "name": "Half up", "session_names": {"1": "First try", "2": "Another try"}, "note": "Ask.",
+    });
     desk.change(&desk.alice, ASKS, named).await;
     let seen = desk.see(&desk.alice, ASKS, json!({"turned": 4})).await;
     assert_eq!((seen.status, seen.body), (StatusCode::OK, json!({})));
-    desk.change(&desk.alice, ASKS, json!({"name": "", "note": " "}))
-        .await;
+    let emptied = json!({"name": "", "session_names": {"2": " "}, "note": " "});
+    desk.change(&desk.alice, ASKS, emptied).await;
     let list = desk.read(&desk.alice, LIST).await;
     assert_eq!(list["new"], 0);
     assert_eq!(list["runs"][0]["marks"]["new"], false);
     assert_eq!(list["runs"][0]["name"], Value::Null);
     let window = desk.in_the_window(&desk.alice).await;
     assert_eq!(window["note"], Value::Null);
+    assert_eq!(window["session_names"], json!({"1": "First try"}));
+}
+
+#[tokio::test]
+async fn the_name_of_a_session_shows_again_once_the_machine_tells_of_its_sessions_again() {
+    let desk = Desk::new().await;
+    let named = json!({"session_names": {"2": "Another try"}});
+    desk.change(&desk.alice, ASKS, named).await;
+    for (seq, sessions, shown) in [
+        (5, Value::Null, Value::Null),
+        (6, two_sessions(), json!({"2": "Another try"})),
+    ] {
+        let came_to = (seq, "waiting_for_answer");
+        report_of(
+            &desk.world,
+            &desk.owner,
+            ASKS,
+            came_to,
+            &[desk.item],
+            sessions,
+        )
+        .await;
+        let window = desk.in_the_window(&desk.alice).await;
+        assert_eq!(window["session_names"], shown, "{seq}");
+    }
 }
 
 #[tokio::test]
@@ -192,6 +280,11 @@ async fn a_change_that_breaks_a_rule_is_refused_and_one_of_anothers_run_finds_no
     for (body, field) in [
         (json!({"name": "a".repeat(81)}), "name"),
         (json!({"note": "a\u{7}b"}), "note"),
+        (
+            json!({"session_names": {"2": "a".repeat(81)}}),
+            "session_names",
+        ),
+        (json!({"session_names": {"0": "None"}}), "session_names"),
     ] {
         let refused = desk.change(alice, ASKS, body).await;
         assert_error(&refused, invalid, "invalid_request");
@@ -216,6 +309,9 @@ async fn a_change_that_breaks_a_rule_is_refused_and_one_of_anothers_run_finds_no
     }
     let goes_on = desk.change(alice, ASKS, json!({"archived": true})).await;
     assert_error(&goes_on, StatusCode::CONFLICT, "run_not_over");
+    let lost = json!({"session_names": {"3": "Lost"}});
+    let lost = desk.change(alice, ASKS, lost).await;
+    assert_error(&lost, StatusCode::CONFLICT, "run_session_unknown");
     let named = desk.change(alice, WORKS, json!({"name": "Mine"})).await;
     let seen = desk.see(alice, WORKS, json!({"turned": 4})).await;
     for refused in [named, seen] {

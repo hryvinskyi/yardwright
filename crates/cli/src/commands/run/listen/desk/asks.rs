@@ -1,4 +1,5 @@
-//! What members ask of the runs on this machine beside orders: their outputs and their trees.
+//! What members ask of the runs on this machine beside orders: their outputs, their trees, the names of
+//! their files, what conflicts with their base, and that the work they left is deleted.
 
 use std::io;
 
@@ -19,17 +20,29 @@ impl Desk {
     ///
     /// # Errors
     /// The list of the run's outputs cannot be read.
-    pub fn answer(
+    pub async fn answer(
         &mut self,
         ask: &GivenRunAsk,
         here: &Here,
     ) -> io::Result<(MachineAnswer, Option<TreeNews>)> {
         let run = &ask.run;
-        let news = match ask.want {
-            RunWant::Outputs { part } => return Ok((self.outputs(run, part, here)?, None)),
+        let news = match &ask.want {
+            RunWant::Outputs { part } => return Ok((self.outputs(run, *part, here)?, None)),
             RunWant::Trees => None,
             RunWant::OpenTree => self.openers.begin(run, TreeAim::Open, &self.runs),
             RunWant::CloseTree => self.openers.begin(run, TreeAim::Close, &self.runs),
+            RunWant::Files { sought } => {
+                let files = self.files_of(run, sought.clone()).await;
+                return Ok((MachineAnswer::Files { files }, None));
+            }
+            RunWant::Conflicts => {
+                let conflicts = self.conflicts_of(run);
+                return Ok((MachineAnswer::Conflicts { conflicts }, None));
+            }
+            RunWant::DeleteWork { loses } => {
+                let deletion = self.deletions.asked(run, loses.as_ref(), &self.runs);
+                return Ok((MachineAnswer::Deletion { deletion }, None));
+            }
         };
         let trees = self.openers.trees(run, &self.runs);
         Ok((MachineAnswer::Trees { trees }, news))

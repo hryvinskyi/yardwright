@@ -2,8 +2,12 @@
 //! each with configuration and state directories of their own, and git checkouts to run in.
 
 use std::fs;
+#[cfg(unix)]
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::Output;
+#[cfg(unix)]
+use std::process::Stdio;
 
 use assert_cmd::Command;
 use serde_json::Value;
@@ -38,6 +42,11 @@ impl Setup {
     /// with a stand-in for GitHub.
     pub fn with_tracker() -> Self {
         Self::on(TestServer::with_tracker().unwrap())
+    }
+
+    /// As [`new`](Self::new), on a server that keeps the code graphs its members publish.
+    pub fn with_code_graphs() -> Self {
+        Self::on(TestServer::with_code_graphs().unwrap())
     }
 
     fn on(server: TestServer) -> Self {
@@ -77,6 +86,12 @@ impl Setup {
     /// `yw` run as `who` in `cwd`, its directories the person's own.
     pub fn yw(&self, who: &Person, cwd: &Path) -> Command {
         self.yw_as(&who.handle, cwd)
+    }
+
+    /// What `yw <args>` came to, run as the person with this handle outside every checkout.
+    pub fn run(&self, handle: &str, args: &[&str]) -> Output {
+        let mut yw = self.yw_as(handle, &self.elsewhere());
+        yw.args(args).output().unwrap()
     }
 
     /// `yw` run as the person with this handle.
@@ -180,6 +195,25 @@ pub fn write(dir: &Path, path: &str, content: &str) {
     let file = dir.join(path);
     fs::create_dir_all(file.parent().unwrap()).unwrap();
     fs::write(file, content).unwrap();
+}
+
+/// Puts a shell program that does what the `script` says at `path`.
+///
+/// Another process writes it. Linux starts no program that is open for writing, and one that a test beside this
+/// one starts at that moment would hold the file open, had this process opened it.
+#[cfg(unix)]
+pub fn write_program(path: &Path, script: &str) {
+    let mut writes = std::process::Command::new("/bin/sh")
+        .args(["-c", "cat > \"$1\" && chmod 700 \"$1\"", "sh"])
+        .arg(path)
+        .stdin(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut input = writes.stdin.take().unwrap();
+    let program = format!("#!/bin/sh\n{script}\n");
+    input.write_all(program.as_bytes()).unwrap();
+    drop(input);
+    assert!(writes.wait().unwrap().success(), "{}", path.display());
 }
 
 pub fn text(bytes: &[u8]) -> String {

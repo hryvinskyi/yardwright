@@ -162,7 +162,7 @@ impl BranchSource {
     pub const fn pr(&self) -> Option<&PrRef> {
         match self {
             Self::PullRequest(pr) => Some(pr),
-            _ => None,
+            Self::Worktree(_) | Self::Named | Self::Checkout => None,
         }
     }
 
@@ -170,7 +170,7 @@ impl BranchSource {
     pub const fn worktree(&self) -> Option<&WorktreeRef> {
         match self {
             Self::Worktree(worktree) => Some(worktree),
-            _ => None,
+            Self::PullRequest(_) | Self::Named | Self::Checkout => None,
         }
     }
 

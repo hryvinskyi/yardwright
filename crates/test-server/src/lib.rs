@@ -12,14 +12,25 @@
 //! notification passes only when the test asks.
 //!
 //! The server runs on a runtime of its own, so a test may drive it from plain synchronous code (a
-//! child process it spawns) or from a runtime of its own. Setting up projects and members goes
-//! through the use cases directly, as no route creates a project.
+//! child process it spawns) or from a runtime of its own. Projects and members are set up through the
+//! use cases directly. The admins of a project may make others here.
+
+#![cfg_attr(
+    not(test),
+    deny(
+        clippy::string_slice,
+        clippy::wildcard_enum_match_arm,
+        clippy::cast_possible_truncation,
+        clippy::cast_possible_wrap,
+        clippy::cast_sign_loss
+    )
+)]
 
 mod browser;
 mod programs;
 
 use std::collections::BTreeSet;
-use std::io::{Read, Write};
+use std::io::{self, Read, Write};
 use std::net::{SocketAddr, TcpListener};
 use std::sync::atomic::{AtomicI64, AtomicU8, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -29,6 +40,7 @@ use axum::extract::{Request, State};
 use axum::http::StatusCode;
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
+use futures_util::stream::{self, StreamExt as _};
 
 use serde_json::Value;
 use tempfile::TempDir;
@@ -41,8 +53,8 @@ use yw_app::ports::{Clock, Meaning, StepPage, StepsOf, TokenTools, TrackerOff, T
 use yw_app::public_url::PublicUrl;
 use yw_app::use_cases::{
     Addressees, AttachFileInput, ClaimItemInput, CreateMemberInput, FootprintInput,
-    FootprintRecorded, InitProjectInput, ItemContextInput, LinkReport, NewMember, NotifySweep,
-    PrReport, ReportedEnd, RunOrderAsk, SendReport, StartThreadInput, UseCases,
+    FootprintRecorded, InitProjectInput, ItemContextInput, LinkReport, NewMember, NewProjects,
+    NotifySweep, PrReport, ReportedEnd, RunOrderAsk, SendReport, StartThreadInput, UseCases,
 };
 use yw_app::{Actor, Dependencies};
 use yw_domain::commit::CommitSha;
@@ -65,6 +77,7 @@ use yw_fake_endpoints::{FakeHttp, FakeSmtp, HttpAnswer};
 use yw_notify::{Secret, SmtpSecurity, SmtpSettings};
 use yw_search::{SearchItems, StoredSimilarity};
 use yw_server::adapters::BroadcastNotifier;
+use yw_server::code_graphs::{CodeGraphs, GraphLimits};
 use yw_server::config::{NotifyConfig, SlackConfig, TelegramConfig};
 use yw_server::http::{HttpOptions, router};
 use yw_server::notify::notify_parts;
@@ -73,7 +86,7 @@ use yw_server::versions::ClientVersions;
 use yw_store_sqlite::SqliteStore;
 use yw_token_cipher::{OsNonces, TokenKey, XChaChaSealer};
 
-pub use browser::Browser;
+pub use browser::{Browser, Entered};
 pub use programs::copy_program;
 pub use yw_fake_endpoints::Mail;
 
@@ -173,7 +186,7 @@ struct Traffic {
     paths: Mutex<Vec<String>>,
     whole: Mutex<Vec<String>>,
     delay_ms: AtomicU64,
-    refusals: Mutex<Vec<Refusal>>,
+    failing: Mutex<Vec<Failing>>,
     meanwhile: Mutex<Vec<Meanwhile>>,
 }
 
@@ -184,11 +197,24 @@ struct Meanwhile {
     act: Box<dyn FnOnce() + Send>,
 }
 
-struct Refusal {
+/// What goes wrong with one request.
+struct Failing {
     method: String,
     path: String,
-    after_apply: bool,
-    status: StatusCode,
+    fault: Fault,
+}
+
+/// How a request fails.
+#[derive(Clone, Copy)]
+enum Fault {
+    /// It is answered with this status and not applied.
+    Refused(StatusCode),
+    /// It is answered that there is no room for work on graphs of code, and not applied.
+    Busy,
+    /// It is applied, and its success is answered with a temporary error.
+    AnswerLost,
+    /// It is applied, and the connection breaks off once half of the answer's body went out.
+    BrokenOff,
 }
 
 impl Traffic {
@@ -205,8 +231,8 @@ impl Traffic {
     }
 }
 
-/// The most of a request body the log keeps.
-const LOGGED_BODY: usize = 1024 * 1024;
+/// The most of a request body that is read: more than the largest pack of a code graph.
+const LOGGED_BODY: usize = 4 * 1024 * 1024;
 
 /// Logs the request's path, and the whole of it — method, path, query, headers and body — waits
 /// the delay, then lets the router answer.
@@ -228,20 +254,20 @@ async fn record(State(traffic): State<Arc<Traffic>>, request: Request, next: Nex
         headers.join("\n"),
         String::from_utf8_lossy(&bytes)
     ));
-    let refuse = {
-        let mut refusals = traffic
-            .refusals
+    let fault = {
+        let mut failing = traffic
+            .failing
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        refusals
+        failing
             .iter()
-            .position(|fault| {
-                parts.method.as_str() == fault.method && parts.uri.path() == fault.path
-            })
-            .map(|at| refusals.remove(at))
+            .position(|it| parts.method.as_str() == it.method && parts.uri.path() == it.path)
+            .map(|at| failing.remove(at).fault)
     };
-    if let Some(fault) = refuse.as_ref().filter(|fault| !fault.after_apply) {
-        return refusal_answer(fault.status);
+    match fault {
+        Some(Fault::Refused(status)) => return refusal_answer(status),
+        Some(Fault::Busy) => return busy_answer(),
+        Some(Fault::AnswerLost | Fault::BrokenOff) | None => {}
     }
     let request = Request::from_parts(parts, axum::body::Body::from(bytes));
     let delay = traffic.delay_ms.load(Ordering::SeqCst);
@@ -263,15 +289,39 @@ async fn record(State(traffic): State<Arc<Traffic>>, request: Request, next: Nex
     if let Some(meanwhile) = meanwhile {
         let _ = tokio::task::spawn_blocking(meanwhile.act).await;
     }
-    if refuse.is_some() && answer.status().is_success() {
-        return refusal_answer(StatusCode::SERVICE_UNAVAILABLE);
+    match fault {
+        Some(Fault::AnswerLost) if answer.status().is_success() => {
+            refusal_answer(StatusCode::SERVICE_UNAVAILABLE)
+        }
+        Some(Fault::BrokenOff) => broken_off(answer).await,
+        Some(Fault::Refused(_) | Fault::Busy | Fault::AnswerLost) | None => answer,
     }
-    answer
+}
+
+/// How long the first half of an answer has to go out before its connection breaks off.
+const HALF_SENT_WITHIN: StdDuration = StdDuration::from_millis(200);
+
+/// The answer, whose connection breaks off once half of its body went out.
+async fn broken_off(answer: Response) -> Response {
+    let (mut parts, body) = answer.into_parts();
+    let whole = axum::body::to_bytes(body, usize::MAX).await;
+    let mut half = whole.unwrap_or_default();
+    half.truncate(half.len() / 2);
+    let breaks = async {
+        tokio::time::sleep(HALF_SENT_WITHIN).await;
+        Err(io::Error::from(io::ErrorKind::ConnectionAborted))
+    };
+    let sent = stream::once(async { Ok(half) }).chain(stream::once(breaks));
+    parts.headers.remove(axum::http::header::CONTENT_LENGTH);
+    Response::from_parts(parts, axum::body::Body::from_stream(sent))
 }
 
 fn refusal_answer(status: StatusCode) -> Response {
     if status == StatusCode::NOT_FOUND {
         return yw_server::error::ApiError::no_route().into_response();
+    }
+    if status == StatusCode::TOO_MANY_REQUESTS {
+        return yw_server::error::ApiError::too_many_attempts(1).into_response();
     }
     (
         status,
@@ -282,6 +332,16 @@ fn refusal_answer(status: StatusCode) -> Response {
         .into_response()
 }
 
+fn busy_answer() -> Response {
+    yw_server::error::ApiError::new(
+        StatusCode::TOO_MANY_REQUESTS,
+        "code_graph_busy",
+        "Try again.",
+    )
+    .with_retry_after(1)
+    .into_response()
+}
+
 /// A running server.
 pub struct TestServer {
     runtime: Runtime,
@@ -290,6 +350,7 @@ pub struct TestServer {
     search: Arc<SearchItems>,
     notifier: Arc<BroadcastNotifier>,
     versions: ClientVersions,
+    code: CodeGraphs,
     shutdown: Mutex<Arc<Shutdown>>,
     address: SocketAddr,
     traffic: Arc<Traffic>,
@@ -298,12 +359,25 @@ pub struct TestServer {
     _dir: TempDir,
 }
 
+/// How a server is started.
+#[derive(Default)]
+struct Setting {
+    versions: ClientVersions,
+    /// The stand-ins its members are told through.
+    endpoints: Option<Endpoints>,
+    /// The stand-in for GitHub that checks the members' tracker tokens.
+    verifier: Option<Arc<ScriptedVerifier>>,
+    /// Whether it keeps graphs of code.
+    keeps_graphs: bool,
+}
+
 /// What one listener serves: the router over the use cases, with its own shutdown.
 struct Listening {
     app: Arc<UseCases>,
     search: Arc<SearchItems>,
     notifier: Arc<BroadcastNotifier>,
     versions: ClientVersions,
+    code: CodeGraphs,
     fakes: Fakes,
     traffic: Arc<Traffic>,
 }
@@ -324,6 +398,8 @@ impl Listening {
             clock: self.fakes.clock.clone(),
             tokens: self.fakes.tokens.clone(),
             versions: self.versions,
+            new_projects: NewProjects::Admins,
+            code: self.code,
             ..HttpOptions::default()
         };
         let service = router(self.app, self.search, streams, options)
@@ -345,7 +421,7 @@ impl TestServer {
     /// # Errors
     /// When the runtime, the database or the port cannot be set up.
     pub fn start() -> Setup<Self> {
-        Self::serving(ClientVersions::default(), None, None)
+        Self::serving(Setting::default())
     }
 
     /// Starts a server, as [`start`](Self::start) does, whose members can be told through Slack,
@@ -358,7 +434,22 @@ impl TestServer {
     /// # Errors
     /// When a stand-in, the runtime, the database or the port cannot be set up.
     pub fn with_channels() -> Setup<Self> {
-        Self::serving(ClientVersions::default(), Some(Endpoints::start()?), None)
+        Self::serving(Setting {
+            endpoints: Some(Endpoints::start()?),
+            ..Setting::default()
+        })
+    }
+
+    /// Starts a server, as [`start`](Self::start) does, that keeps the graphs of code its members
+    /// publish, in a file beside its database. It sweeps them on no schedule.
+    ///
+    /// # Errors
+    /// When the runtime, one of the files or the port cannot be set up.
+    pub fn with_code_graphs() -> Setup<Self> {
+        Self::serving(Setting {
+            keeps_graphs: true,
+            ..Setting::default()
+        })
     }
 
     /// Starts a server that serves `yw` clients from `min` on and recommends `latest`, each a
@@ -374,7 +465,10 @@ impl TestServer {
         };
         let versions = ClientVersions::new(parse(min)?, parse(latest)?)
             .map_err(failed("the client versions"))?;
-        Self::serving(versions, None, None)
+        Self::serving(Setting {
+            versions,
+            ..Setting::default()
+        })
     }
 
     /// Starts a server, as [`start`](Self::start) does, that keeps its members' tracker tokens,
@@ -384,11 +478,10 @@ impl TestServer {
     /// # Errors
     /// When the runtime, the database or the port cannot be set up.
     pub fn with_tracker() -> Setup<Self> {
-        Self::serving(
-            ClientVersions::default(),
-            None,
-            Some(Arc::new(ScriptedVerifier::default())),
-        )
+        Self::serving(Setting {
+            verifier: Some(Arc::new(ScriptedVerifier::default())),
+            ..Setting::default()
+        })
     }
 
     /// Has the stand-in for GitHub accept `token` as signing in as `login` with these `scopes`
@@ -416,11 +509,13 @@ impl TestServer {
         self.fakes.tracker.signs_in(token, login);
     }
 
-    fn serving(
-        versions: ClientVersions,
-        endpoints: Option<Endpoints>,
-        verifier: Option<Arc<ScriptedVerifier>>,
-    ) -> Setup<Self> {
+    fn serving(setting: Setting) -> Setup<Self> {
+        let Setting {
+            versions,
+            endpoints,
+            verifier,
+            keeps_graphs,
+        } = setting;
         let config = endpoints.as_ref().map(Endpoints::config).transpose()?;
         let tracker_tokens = match &verifier {
             Some(verifier) => TrackerTokens::On(TokenTools {
@@ -440,9 +535,10 @@ impl TestServer {
         let dir = tempfile::tempdir().map_err(failed("a directory for the database"))?;
         let fakes = Fakes::new(START);
         let path = dir.path().join("yw.db");
+        let graphs = dir.path().join("code.db");
         let traffic = Arc::new(Traffic::default());
         let logged = traffic.clone();
-        let (app, search, notifier, shutdown, address) = runtime.block_on(async {
+        let (app, search, notifier, code, shutdown, address) = runtime.block_on(async {
             let result: Setup<_> = async {
                 let store = Arc::new(
                     SqliteStore::open(&path)
@@ -459,11 +555,20 @@ impl TestServer {
                     notifier: notifier.clone(),
                     channels: notify.channels,
                     link_inbox: notify.link_inbox,
+                    mailer: notify.mailer,
                     public_url: notify.public_url,
                     tracker_tokens,
                     ..fakes.dependencies()
                 };
                 let app = Arc::new(UseCases::new(&deps));
+                let code = if keeps_graphs {
+                    CodeGraphs::open(&deps, &graphs, GraphLimits::default(), Meaning::Off)
+                } else {
+                    CodeGraphs::Off
+                };
+                if matches!(code, CodeGraphs::Unusable) {
+                    return Err(SetupError("the file of the code graphs opens".to_owned()));
+                }
                 let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
                     .await
                     .map_err(failed("an ephemeral port"))?;
@@ -473,11 +578,12 @@ impl TestServer {
                     search: search.clone(),
                     notifier: notifier.clone(),
                     versions: versions.clone(),
+                    code: code.clone(),
                     fakes: fakes.clone(),
                     traffic: logged,
                 }
                 .serve(listener);
-                Ok((app, search, notifier, shutdown, address))
+                Ok((app, search, notifier, code, shutdown, address))
             }
             .await;
             result
@@ -489,6 +595,7 @@ impl TestServer {
             search,
             notifier,
             versions,
+            code,
             shutdown: Mutex::new(shutdown),
             address,
             traffic,
@@ -633,12 +740,26 @@ impl TestServer {
 
     /// Returns one temporary failure for the named method and path, without applying the request.
     pub fn refuse_once(&self, method: &str, path: &str) {
-        self.fail_once(method, path, false, StatusCode::SERVICE_UNAVAILABLE);
+        self.fail_once(
+            method,
+            path,
+            Fault::Refused(StatusCode::SERVICE_UNAVAILABLE),
+        );
+    }
+
+    /// Answers once that the caller asks too often, without applying the request.
+    pub fn turn_away_once(&self, method: &str, path: &str) {
+        self.fail_once(method, path, Fault::Refused(StatusCode::TOO_MANY_REQUESTS));
     }
 
     /// Applies the named request once but replaces its successful answer with a temporary error.
     pub fn refuse_response_once(&self, method: &str, path: &str) {
-        self.fail_once(method, path, true, StatusCode::SERVICE_UNAVAILABLE);
+        self.fail_once(method, path, Fault::AnswerLost);
+    }
+
+    /// Applies the named request once and breaks its connection off in the middle of the answer.
+    pub fn break_off_once(&self, method: &str, path: &str) {
+        self.fail_once(method, path, Fault::BrokenOff);
     }
 
     /// Does this once the named request was served, before its answer goes out: whoever asked reads
@@ -657,19 +778,23 @@ impl TestServer {
 
     /// Answers once as a server without this route, without applying the request.
     pub fn omit_route_once(&self, method: &str, path: &str) {
-        self.fail_once(method, path, false, StatusCode::NOT_FOUND);
+        self.fail_once(method, path, Fault::Refused(StatusCode::NOT_FOUND));
     }
 
-    fn fail_once(&self, method: &str, path: &str, after_apply: bool, status: StatusCode) {
+    /// Answers once that there is no room for work on graphs of code, without applying the request.
+    pub fn be_busy_once(&self, method: &str, path: &str) {
+        self.fail_once(method, path, Fault::Busy);
+    }
+
+    fn fail_once(&self, method: &str, path: &str, fault: Fault) {
         self.traffic
-            .refusals
+            .failing
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .push(Refusal {
+            .push(Failing {
                 method: method.to_owned(),
                 path: path.to_owned(),
-                after_apply,
-                status,
+                fault,
             });
     }
 
@@ -702,6 +827,7 @@ impl TestServer {
             search: self.search.clone(),
             notifier: self.notifier.clone(),
             versions: self.versions.clone(),
+            code: self.code.clone(),
             fakes: self.fakes.clone(),
             traffic: self.traffic.clone(),
         }
@@ -856,11 +982,13 @@ impl TestServer {
             let after = StepPage::After(steps.last().map_or(0, |step| step.seq));
             let page = self
                 .runtime
-                .block_on(
-                    self.app
-                        .run_steps
-                        .read(&who.actor, key.clone(), &StepsOf::Agent, after),
-                )
+                .block_on(self.app.run_steps.read(
+                    &who.actor,
+                    key.clone(),
+                    &StepsOf::Agent,
+                    None,
+                    after,
+                ))
                 .map_err(failed("the steps are read"))?
                 .steps;
             if page.is_empty() {
@@ -920,6 +1048,9 @@ impl TestServer {
             base: None,
             profile: None,
             pipeline: None,
+            from: None,
+            branch: None,
+            opens: None,
         };
         self.runtime
             .block_on(self.app.run_orders.place(&who.actor, ask))
@@ -1129,10 +1260,7 @@ pub fn unreachable() -> Setup<String> {
 /// # Errors
 /// When no port can be bound, or `target` is no `http://<address>` URL.
 pub fn resetting_first_connection(target: &str) -> Setup<String> {
-    let upstream: SocketAddr = target
-        .strip_prefix("http://")
-        .and_then(|address| address.parse().ok())
-        .ok_or_else(|| SetupError(format!("{target} is not http://<address>")))?;
+    let upstream = address_of(target)?;
     let listener = TcpListener::bind("127.0.0.1:0").map_err(failed("an ephemeral port"))?;
     let address = listener.local_addr().map_err(failed("the bound address"))?;
     std::thread::spawn(move || {
@@ -1149,6 +1277,63 @@ pub fn resetting_first_connection(target: &str) -> Setup<String> {
         }
     });
     Ok(format!("http://{address}"))
+}
+
+/// A server in front of `target` that passes the first request it gets on and, once the answer starts to
+/// arrive, resets the connection in place of passing that back. Every later connection it passes through
+/// unchanged. Answers its base URL; it listens until the process ends.
+///
+/// # Errors
+/// When no port can be bound, or `target` is no `http://<address>` URL.
+pub fn losing_first_answer(target: &str) -> Setup<String> {
+    let upstream = address_of(target)?;
+    let listener = TcpListener::bind("127.0.0.1:0").map_err(failed("an ephemeral port"))?;
+    let address = listener.local_addr().map_err(failed("the bound address"))?;
+    std::thread::spawn(move || {
+        let mut incoming = listener.incoming();
+        if let Some(Ok(first)) = incoming.next() {
+            let _ = lose_the_answer(&first, upstream);
+        }
+        for client in incoming.flatten() {
+            std::thread::spawn(move || pass_through(client, upstream));
+        }
+    });
+    Ok(format!("http://{address}"))
+}
+
+/// Passes the request of `client` on and waits for its answer. The request is looked at and never taken
+/// out of the socket's buffer, so that closing the socket resets the connection.
+fn lose_the_answer(client: &std::net::TcpStream, upstream: SocketAddr) -> io::Result<()> {
+    let mut request = vec![0_u8; 64 * 1024];
+    let mut came = 0;
+    while !is_whole(request.get(..came).unwrap_or_default()) {
+        std::thread::sleep(StdDuration::from_millis(5));
+        came = client.peek(&mut request)?;
+    }
+    let mut server = std::net::TcpStream::connect(upstream)?;
+    server.write_all(request.get(..came).unwrap_or_default())?;
+    server.read_exact(&mut [0_u8; 1])
+}
+
+/// Whether these bytes are a request with everything its head says is in the body.
+fn is_whole(request: &[u8]) -> bool {
+    let request = String::from_utf8_lossy(request);
+    let Some((head, body)) = request.split_once("\r\n\r\n") else {
+        return false;
+    };
+    let length = head.lines().find_map(|line| {
+        let (name, value) = line.split_once(':')?;
+        name.eq_ignore_ascii_case("content-length")
+            .then(|| value.trim().parse().ok())?
+    });
+    body.len() >= length.unwrap_or(0)
+}
+
+fn address_of(target: &str) -> Setup<SocketAddr> {
+    target
+        .strip_prefix("http://")
+        .and_then(|address| address.parse().ok())
+        .ok_or_else(|| SetupError(format!("{target} is not http://<address>")))
 }
 
 /// Copies the bytes of `client` to `upstream` and back until either side closes.

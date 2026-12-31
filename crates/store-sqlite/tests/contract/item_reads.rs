@@ -7,13 +7,14 @@ use super::*;
 
 use yw_app::item_facts::{PrState, ReportedPr};
 use yw_app::records::{GivenEvidence, PublishedFilter, QueueFilter, QueuePosition, SourceKey};
+use yw_domain::colour::Colour;
 use yw_domain::event::{Linked, PrMerged, PrReported, Renewed, ReviewStarted};
 use yw_domain::ids::HoldId;
 use yw_domain::item::{
     Evidence, EvidenceDigest, Hold, HoldKind, HoldText, ItemState, LinkKind, Listed, NeedsPerson,
     Severity, Stage,
 };
-use yw_domain::label::{Label, LabelColour, LabelFilter, LabelName};
+use yw_domain::label::{Label, LabelFilter, LabelName};
 
 contract!(
     items_are_read_in_queue_order_after_a_position_and_by_what_they_hold,
@@ -79,7 +80,7 @@ async fn items_are_read_in_queue_order_after_a_position_and_by_what_they_hold(
     seed(&store).await;
     let mut tx = store.begin().await.unwrap();
     for name in labels(&["bug", "ui"]) {
-        let colour = LabelColour::Gray;
+        let colour = Colour::Gray;
         tx.put_label(A, &Label { name, colour }).await.unwrap();
     }
     tx.commit().await.unwrap();

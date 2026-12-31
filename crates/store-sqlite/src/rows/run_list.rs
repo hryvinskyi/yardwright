@@ -13,7 +13,7 @@ use yw_domain::run::turn::{RunStands, RunTurn};
 use yw_domain::run::{RunKey, RunState};
 
 use super::run_marks::marks_but_the_note;
-use super::runs::standing;
+use super::runs::{machine, standing};
 use crate::SqliteTx;
 use crate::codec::{Fields, int, json};
 
@@ -27,8 +27,8 @@ macro_rules! lines_of {
     ($whose:literal) => {
         concat!(
             "SELECT r.run, r.member_id, r.state, r.held_up, r.turned_seq, r.started_at, \
-             r.reported_at, m.name, COALESCE(m.pinned, 0) AS pinned, m.archived_seq, \
-             COALESCE(m.seen_seq, 0) AS seen_seq \
+             r.reported_at, r.machine, r.host, m.name, COALESCE(m.pinned, 0) AS pinned, m.archived_seq, \
+             COALESCE(m.seen_seq, 0) AS seen_seq, m.session_names \
              FROM runs r LEFT JOIN run_marks m ON m.project_id = r.project_id AND m.run = r.run \
              WHERE r.project_id = ?1",
             $whose
@@ -59,6 +59,7 @@ fn line(row: &SqliteRow) -> StoreResult<RunLine> {
         },
         started_at: f.time("started_at")?,
         reported_at: f.time("reported_at")?,
+        machine: machine(&f)?,
         marks: marks_but_the_note(&f)?,
         items: Vec::new(),
     })

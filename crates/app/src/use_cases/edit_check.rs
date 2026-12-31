@@ -20,7 +20,7 @@ use crate::dependencies::Dependencies;
 use crate::error::AppError;
 use crate::named::{NamedVerdict, Names, item_ref};
 use crate::ports::{Clock, EventNotifier, IdGen, Store};
-use crate::use_cases::common::own_session;
+use crate::use_cases::lookups::own_session;
 use crate::use_cases::radar::{FromCheckout, Radar, fed_by_checkout, report_checkout};
 use crate::use_cases::run_claim::edit_claims;
 use crate::use_cases::wide_asks::Announcer;
@@ -73,15 +73,17 @@ impl EditVerdicts {
             } else {
                 None
             };
-            let waiting_ref = match &verdict.verdict {
-                Verdict::HeldBy {
-                    reason:
-                        edit::HeldReason::AskHolder {
-                            waiting: Some(waiting),
-                        },
-                    ..
-                } => item_ref(work, waiting.item).await?,
-                _ => None,
+            let waiting_ref = if let Verdict::HeldBy {
+                reason:
+                    edit::HeldReason::AskHolder {
+                        waiting: Some(waiting),
+                    },
+                ..
+            } = &verdict.verdict
+            {
+                item_ref(work, waiting.item).await?
+            } else {
+                None
             };
             let mut touched_refs = Vec::new();
             if let Verdict::AllowedWithNote { touched_by, .. } = &verdict.verdict {

@@ -8,6 +8,7 @@
 import { keyName } from './key-name.js';
 import { LEAD, isHeld, pressed } from './key-sequence.js';
 import { isTaken } from './key-taken.js';
+import { tr } from './translate.js';
 import { required } from './view-config.js';
 
 /**
@@ -37,20 +38,27 @@ export function mountPageKeys(app, { help, commandKey, sendsWith, showHelp, open
 
   help.offer(() => [
     {
-      title: 'Everywhere',
+      title: tr('Everywhere'),
       rows: [
-        { keys: ['/', `${commandKey} K`], words: 'Search, or do something' },
-        { keys: ['@'], words: 'Insert a saved text, in a field of several lines' },
-        { keys: ['?'], words: 'Show these keys' },
+        { keys: ['/', `${commandKey} K`], words: tr('Search, or do something') },
+        { keys: ['@'], words: tr('Insert a saved text, in a field of several lines') },
+        { keys: ['?'], words: tr('Show these keys') },
       ],
     },
     ...(doc.querySelector('[data-sends]') === null ? [] : [{
-      title: 'While you write',
+      title: tr('While you write'),
       rows: [
-        { keys: [...(sendsWith() === 'plain' ? ['Enter'] : []), `${commandKey} Enter`], words: 'Send a comment, an answer or a message' },
+        { keys: [...(sendsWith() === 'plain' ? ['Enter'] : []), `${commandKey} Enter`], words: tr('Send a comment, an answer or a message') },
+        ...(doc.querySelector('[data-formats]') === null ? [] : [
+          { keys: [`${commandKey} B`], words: tr('Bold') },
+          { keys: [`${commandKey} I`], words: tr('Italic') },
+        ]),
+        ...(doc.querySelector('[data-actions]') === null ? [] : [
+          { keys: ['/'], words: tr('Choose what to do with the run, at the beginning of your words to an agent') },
+        ]),
       ],
     }]),
-    { title: 'Go to', rows: goLinks(app).map(({ letter, name }) => ({ keys: [LEAD, letter], words: name })) },
+    { title: tr('Go to'), rows: goLinks(app).map(({ letter, name }) => ({ keys: [LEAD, letter], words: name })) },
   ]);
 
   doc.addEventListener('keydown', (event) => {

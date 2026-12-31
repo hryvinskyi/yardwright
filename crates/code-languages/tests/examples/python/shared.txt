@@ -1,0 +1,58 @@
+Values that a module holds and others import, a module that a package passes on, and the order of several base classes.
+==> pyproject.toml
+[project]
+name = "acme-shared"
+version = "1.0.0"
+==> src/acme/__init__.py
+from . import db as store
+==> src/acme/db.py
+class Db:
+    def open(self) -> None:
+        pass
+
+
+class Fake:
+    def open(self) -> None:
+        pass
+
+
+found = Db()
+stated: Db = Db()
+==> src/acme/order.py
+class Base:
+    def go(self) -> None:
+        pass
+
+
+class Left(Base):
+    pass
+
+
+class Right(Base):
+    def go(self) -> None:
+        pass
+
+
+class Both(Left, Right):
+    pass
+==> src/acme/app.py
+from acme import store
+
+from .db import found, stated
+~ found references src/acme/db.py#found
+~ stated references src/acme/db.py#stated
+from .order import Both
+
+
+def run(both: Both) -> None:
+    found.open()
+~ found references src/acme/db.py#found
+~ open may_call src/acme/db.py#Db::open
+    stated.open()
+~ stated references src/acme/db.py#stated
+~ open calls src/acme/db.py#Db::open
+    store.stated.open()
+~ stated references src/acme/db.py#stated
+~ open calls src/acme/db.py#Db::open
+    both.go()
+~ go calls src/acme/order.py#Right::go

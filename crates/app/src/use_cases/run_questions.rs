@@ -4,10 +4,6 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use yw_domain::ids::{HoldId, ItemId, MemberId};
-
-mod delivery;
-pub use delivery::QuestionChannel;
-pub(crate) use delivery::TelegramReply;
 use yw_domain::item::{HoldKind, ItemError, Note, NoteFiles, NoteText};
 use yw_domain::run::questions::Questions;
 
@@ -19,6 +15,13 @@ use crate::records::{SourceKey, StoredNote};
 use crate::run_note_text::answer_header;
 use crate::use_cases::{AddNote, AddNoteInput, RunNote, RunNoteKind, RunQuestionHold};
 use crate::work::Work;
+
+mod channels;
+mod replies;
+mod sending;
+
+pub use channels::QuestionChannel;
+pub(crate) use replies::TelegramReply;
 
 /// A question whose run still holds its item for the member's answer.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -83,7 +86,7 @@ pub struct RunQuestions {
     store: Arc<dyn Store>,
     clock: Arc<dyn Clock>,
     notes: AddNote,
-    delivery: delivery::Channels,
+    channels: channels::Channels,
 }
 
 impl RunQuestions {
@@ -93,7 +96,7 @@ impl RunQuestions {
             store: deps.store.clone(),
             clock: deps.clock.clone(),
             notes: AddNote::new(deps),
-            delivery: delivery::Channels::new(deps),
+            channels: channels::Channels::new(deps),
         }
     }
 

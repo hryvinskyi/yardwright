@@ -101,7 +101,7 @@ pub struct EditInput {
     pub environment: Option<String>,
     /// The work type, one the project's settings list; `none` takes it away.
     pub work_type: Option<String>,
-    /// What the item is about; an empty text takes it away.
+    /// What the item is about, in Markdown (up to 8000 characters); an empty text takes it away.
     pub summary: Option<String>,
     /// The item it is part of, by local id or reference; `none` takes it out of what it is part of.
     pub parent: Option<ItemKeyInput>,
@@ -125,7 +125,7 @@ impl EditInput {
             .as_ref()
             .map(|parent| match parent {
                 ItemKeyInput::Text(text) if text.trim() == "none" => Ok(None),
-                key => key.key("parent").map(Some),
+                key @ (ItemKeyInput::Id(_) | ItemKeyInput::Text(_)) => key.key("parent").map(Some),
             })
             .transpose()
     }

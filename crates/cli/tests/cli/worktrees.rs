@@ -7,8 +7,12 @@
 //! or whose reset fails is set aside and the next one taken; a worktree somebody still works in is
 //! skipped; a take waits for a release; a take under a deadline starts a preparation in the
 //! background, one at a time, answers at once when it has nothing to offer, and logs the project's
-//! output rather than leaving it on the caller's pipes; a preparation leaves a held worktree alone;
-//! a rescue names the untracked files it committed; and a checkout without a pool says so.
+//! output rather than leaving it on the caller's pipes; a preparation leaves a held worktree alone and
+//! follows the settings when they change under it, and so does a take that waits, which goes by what
+//! came of the worktree meanwhile as well; a held worktree beyond the pool can be released; a rescue
+//! names the untracked files it committed; what a cut-off copying left is cleared before anything is
+//! rescued, and a worktree that cannot be cleared of it is set aside; and a checkout without a pool
+//! says so.
 //!
 //! A pool's table in a committed `.yw.toml` runs nothing, and the rest of the file still governs;
 //! a pool worktree is marked prepared in its git directory, nothing yw writes lies in its tree,
@@ -36,10 +40,10 @@
 //! a session's end let go of what they held.
 
 use std::fs;
-use std::io::{Read, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
-use std::process::{Output, Stdio};
+use std::process::{Child, Output, Stdio};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
@@ -49,9 +53,9 @@ use crate::support::{API_REMOTE, Setup, git, json, make_checkout, status, text, 
 
 /// A checkout `widgets` lending a pool of `count` worktrees, the scripts its commands run, and the
 /// log those scripts write.
-struct Pool {
-    setup: Setup,
-    checkout: PathBuf,
+pub(crate) struct Pool {
+    pub(crate) setup: Setup,
+    pub(crate) checkout: PathBuf,
     kit: PathBuf,
     log: PathBuf,
 }
@@ -70,9 +74,19 @@ const RESET: &str = r#"#!/bin/sh
 echo "reset $YW_WORKTREE_NAME|$YW_WORKTREE_PATH|$YW_WORKTREE_BASE|$YW_CHECKOUT|$(pwd -P)" >> "$KIT/log"
 echo "resetting $YW_WORKTREE_NAME"
 if [ -e "$KIT/background-reset" ]; then sleep 30 & fi
+if [ -e "$KIT/slow-reset" ]; then sleep 3; fi
 if [ -e "$KIT/fail-reset-$YW_WORKTREE_NAME" ]; then exit 7; fi
 cd "$YW_WORKTREE_PATH" && git checkout -q --detach "$YW_WORKTREE_BASE" && git clean -ffdq
 "#;
+
+/// The lock `file`, had by somebody else.
+fn locked(file: &Path) -> fs::File {
+    let mut lock = fs::OpenOptions::new();
+    let lock = lock.create(true).truncate(false).write(true);
+    let lock = lock.open(file).unwrap();
+    lock.lock().unwrap();
+    lock
+}
 
 const IDLE: &str = r#"#!/bin/sh
 echo "idle $YW_WORKTREE_NAME|$YW_WORKTREE_PATH|$YW_WORKTREE_BASE|$YW_CHECKOUT|$(pwd -P)" >> "$KIT/log"
@@ -82,7 +96,7 @@ echo "idle $YW_WORKTREE_NAME|$YW_WORKTREE_PATH|$YW_WORKTREE_BASE|$YW_CHECKOUT|$(
 const IDLE_AFTER: Duration = Duration::from_secs(1);
 
 impl Pool {
-    fn new(count: u8) -> Self {
+    pub(crate) fn new(count: u8) -> Self {
         let setup = Setup::new();
         let server = setup.server.url();
         Self::on(setup, &server, count)
@@ -145,7 +159,7 @@ impl Pool {
     }
 
     /// `yw` as alice, in `cwd`.
-    fn yw_in(&self, cwd: &Path, args: &[&str]) -> Output {
+    pub(crate) fn yw_in(&self, cwd: &Path, args: &[&str]) -> Output {
         self.setup
             .yw(&self.setup.alice, cwd)
             .args(args)
@@ -154,18 +168,40 @@ impl Pool {
     }
 
     /// `yw` as alice, in the checkout.
-    fn yw(&self, args: &[&str]) -> Output {
+    pub(crate) fn yw(&self, args: &[&str]) -> Output {
         self.yw_in(&self.checkout, args)
     }
 
     /// A take by `agent` that must succeed; answers the path it printed as its last line.
-    fn take(&self, agent: &str) -> PathBuf {
+    pub(crate) fn take(&self, agent: &str) -> PathBuf {
         let out = self.yw(&["worktree", "take", "--agent", agent]);
         assert_eq!(status(&out), 0);
         last_line(&out)
     }
 
-    fn release(&self, name: &str) {
+    /// A take by `agent` with `more` arguments, begun and not waited for.
+    fn taking(&self, agent: &str, more: &[&str]) -> Child {
+        self.setup
+            .process_as(&self.setup.alice.handle, &self.checkout)
+            .args(["worktree", "take", "--agent", agent])
+            .args(more)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap()
+    }
+
+    /// A take by `agent` that waits for its turn, which somebody else has.
+    fn taking_in_turn(&self, agent: &str) -> Child {
+        let before = self.asked("/v1/sessions");
+        let waiting = self.taking(agent, &[]);
+        self.wait_for(|| self.asked("/v1/sessions") > before, "the session");
+        std::thread::sleep(Duration::from_millis(500));
+        waiting
+    }
+
+    pub(crate) fn release(&self, name: &str) {
         let out = self.yw(&["worktree", "release", name]);
         assert_eq!(status(&out), 0);
     }
@@ -222,28 +258,125 @@ impl Pool {
         panic!("no state of {name} under {}", base.display());
     }
 
-    fn listed(&self) -> serde_json::Value {
+    /// The pool's settings with its worktrees in `../elsewhere`, made ready by a command that notes
+    /// itself as `another`.
+    fn moved(&self) -> String {
+        let another = PREPARE
+            .replace("echo \"prepare ", "echo \"another ")
+            .replacen(
+                "#!/bin/sh\n",
+                &format!("#!/bin/sh\nKIT='{}'\n", self.kit.display()),
+                1,
+            );
+        write(&self.kit, "another.sh", &another);
+        let table = fs::read_to_string(self.settings_file()).unwrap();
+        table.replace("prepare.sh", "another.sh") + "root = \"../elsewhere\"\n"
+    }
+
+    /// `yw worktree prepare worktree1`, for which the pool's settings become `table` while it waits
+    /// for a worktree that somebody else has.
+    fn prepare_and_wait(&self, table: &str) -> Output {
+        let lock = self.lock("worktree1");
+        let mut preparing = self
+            .setup
+            .process_as(&self.setup.alice.handle, &self.checkout)
+            .args(["worktree", "prepare", "worktree1"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut said = BufReader::new(preparing.stderr.take().unwrap());
+        let mut stderr = String::new();
+        while !stderr.contains("waiting for it") {
+            assert_ne!(said.read_line(&mut stderr).unwrap(), 0, "{stderr}");
+        }
+        fs::write(self.settings_file(), table).unwrap();
+        drop(lock);
+        said.read_to_string(&mut stderr).unwrap();
+        Output {
+            status: preparing.wait().unwrap(),
+            stdout: Vec::new(),
+            stderr: stderr.into_bytes(),
+        }
+    }
+
+    /// A take of the only worktree by `agent-2`, which asks every second for 20 seconds. Once it asked, the
+    /// pool's settings become `table`, and `then` is done.
+    fn take_and_wait(&self, table: &str, then: impl FnOnce()) -> Output {
+        let before = self.asked("/v1/worktrees/take");
+        let waiting = self
+            .setup
+            .process_as(&self.setup.alice.handle, &self.checkout)
+            .args(["worktree", "take", "--agent", "agent-2"])
+            .args(["--wait", "20s", "--poll-every", "1s"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        self.wait_for(|| self.asked("/v1/worktrees/take") > before, "a take");
+        fs::write(self.settings_file(), table).unwrap();
+        then();
+        waiting.wait_with_output().unwrap()
+    }
+
+    /// How often the server was asked for `path`.
+    fn asked(&self, path: &str) -> usize {
+        let log = self.setup.server.request_log();
+        log.iter().filter(|line| line.contains(path)).count()
+    }
+
+    /// Has `yw worktree prepare worktree1` be at the project's command, for some seconds, by the time the
+    /// next take hears from the server.
+    fn prepare_during_the_next_take(&self) {
+        write(&self.kit, "slow-prepare", "");
+        let handle = &self.setup.alice.handle;
+        let mut prepare = self.setup.process_as(handle, &self.checkout);
+        prepare.args(["worktree", "prepare", "worktree1"]);
+        prepare.stdin(Stdio::null()).stdout(Stdio::null());
+        prepare.stderr(Stdio::null());
+        let log = self.log.clone();
+        let steps = move || fs::read_to_string(&log).unwrap_or_default().lines().count();
+        let before = steps();
+        let begins = move || {
+            std::thread::spawn(move || prepare.status());
+            let started = Instant::now();
+            while steps() == before && started.elapsed() < Duration::from_secs(20) {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        };
+        let server = &self.setup.server;
+        server.meanwhile("POST", "/v1/worktrees/take", begins);
+    }
+
+    /// The lock of the worktree `name`, had by somebody else.
+    fn lock(&self, name: &str) -> fs::File {
+        locked(&self.lock_file(name))
+    }
+
+    pub(crate) fn listed(&self) -> serde_json::Value {
         let out = self.yw(&["worktree", "list", "--json"]);
         assert_eq!(status(&out), 0);
         json(&out)
     }
 
     /// `yw worktree upkeep --json`, which must succeed; answers what it printed.
-    fn upkeep(&self) -> serde_json::Value {
+    pub(crate) fn upkeep(&self) -> serde_json::Value {
         let out = self.yw(&["worktree", "upkeep", "--json"]);
         assert_eq!(status(&out), 0);
         json(&out)
     }
 
     /// Leaves a sign of life in a worktree through the command line.
-    fn beat(&self, name: &str) {
+    pub(crate) fn beat(&self, name: &str) {
         let out = self.yw(&["worktree", "beat", name]);
         assert_eq!(status(&out), 0);
     }
 
     /// `yw hook neutral <event>` in `cwd`, for the hook session `sess-1234-abcd`, with the
     /// event's own `fields`.
-    fn hook(&self, cwd: &Path, event: &str, fields: serde_json::Value) -> Output {
+    pub(crate) fn hook(&self, cwd: &Path, event: &str, fields: serde_json::Value) -> Output {
         let mut input = serde_json::json!({
             "protocol": 1,
             "session": "sess-1234-abcd",
@@ -261,7 +394,7 @@ impl Pool {
     }
 
     /// The decision of a hook's reply, which exits 0.
-    fn decided(out: &Output) -> serde_json::Value {
+    pub(crate) fn decided(out: &Output) -> serde_json::Value {
         assert_eq!(status(out), 0, "{}", text(&out.stderr));
         json(out)
     }
@@ -333,6 +466,17 @@ impl Pool {
     fn wait_out_idle_after(&self) {
         std::thread::sleep(IDLE_AFTER + Duration::from_millis(200));
     }
+}
+
+/// The `.yw.toml` of the checkout at `root` names `project` from now on.
+fn names_project(root: &Path, project: &str) {
+    let file = root.join(".yw.toml");
+    let named = fs::read_to_string(&file).unwrap();
+    let named = named.lines().map(|line| match line.starts_with("project") {
+        true => format!("project = \"{project}\"\n"),
+        false => format!("{line}\n"),
+    });
+    fs::write(&file, named.collect::<String>()).unwrap();
 }
 
 /// The `[worktrees]` table of a pool of `count` worktrees whose commands are the scripts in `kit`.
@@ -474,6 +618,49 @@ fn a_worktree_is_a_governed_checkout_that_takes_from_its_checkouts_pool() {
 }
 
 #[test]
+fn a_worktree_whose_yw_toml_names_another_project_is_still_of_its_checkouts_pool() {
+    let pool = Pool::new(2);
+    let worktree = pool.take("agent-1");
+    names_project(&worktree, "globex");
+    let inside = |args: &[&str]| {
+        let out = pool.yw_in(&worktree, &[&["worktree"], args].concat());
+        assert_eq!(status(&out), 0, "{args:?}: {}", text(&out.stderr));
+        out
+    };
+    for args in [
+        &["beat", "worktree1"][..],
+        &["upkeep"],
+        &["prepare", "worktree2"],
+        &["take", "--agent", "agent-2"],
+    ] {
+        inside(args);
+    }
+    let sent = || {
+        let asked = pool.setup.server.request_log();
+        asked
+            .iter()
+            .filter(|call| call.contains("/v1/worktrees/beat"))
+            .count()
+    };
+    let before = sent();
+    pool.beat("worktree1");
+    let synced = pool.yw_in(&worktree, &["sync", "--force"]);
+    assert_eq!(status(&synced), 0, "{}", text(&synced.stderr));
+    assert_eq!(sent(), before + 1, "a sync there sends the sign of life");
+    let doctor = pool.yw_in(&worktree, &["doctor"]);
+    let told = text(&doctor.stderr);
+    let passed_over = format!("{} is ignored", worktree.join(".yw.toml").display());
+    assert_eq!(told.matches(&passed_over).count(), 1, "said once: {told}");
+    let listed = json(&inside(&["list", "--json"]));
+    assert_eq!(listed["worktrees"][0]["held"]["agent"], "agent-1");
+    assert_eq!(listed["worktrees"][1]["held"]["agent"], "agent-2");
+    inside(&["release"]);
+    let listed = pool.listed();
+    assert_eq!(listed["worktrees"][0]["held"], serde_json::Value::Null);
+    assert_eq!(listed["worktrees"][1]["held"]["agent"], "agent-2");
+}
+
+#[test]
 fn the_work_a_reused_worktree_held_is_rescued_and_a_clean_one_is_not() {
     let pool = Pool::new(1);
     let path = pool.take("agent-1");
@@ -563,6 +750,7 @@ fn a_worktree_mid_rebase_is_set_aside_and_the_next_one_is_taken() {
     pool.release("worktree1");
     let git_dir = git(&first, &["rev-parse", "--absolute-git-dir"]);
     fs::create_dir_all(Path::new(git_dir.trim()).join("rebase-merge")).unwrap();
+    write(&first, ".yw-copying", "TOKEN=x\n");
 
     let out = pool.yw(&["worktree", "take", "--agent", "agent-2"]);
     assert_eq!(status(&out), 0);
@@ -571,6 +759,11 @@ fn a_worktree_mid_rebase_is_set_aside_and_the_next_one_is_taken() {
     assert!(said.contains("a rebase is in progress"), "{said}");
     assert!(said.contains("yw worktree prepare worktree1"), "{said}");
     assert!(pool.rescues().is_empty());
+    #[cfg(unix)]
+    assert!(
+        !first.join(".yw-copying").exists(),
+        "whoever finishes the rebase finds no part of a copied file to commit"
+    );
     let listed = pool.listed();
     assert!(
         listed["worktrees"][0]["broken"]["reason"]
@@ -713,6 +906,331 @@ fn a_waiting_take_gets_the_worktree_once_its_holder_releases_it() {
     let out = waiting.wait_with_output().unwrap();
     assert_eq!(status(&out), 0);
     assert_eq!(last_line(&out), path);
+}
+
+#[test]
+fn a_take_that_waits_for_a_free_worktree_goes_on_with_the_pool_there_is_by_then() {
+    let pool = Pool::new(1);
+    pool.take("agent-1");
+    let out = pool.take_and_wait(&pool.moved(), || {});
+    assert_eq!(status(&out), 0, "{}", text(&out.stderr));
+    let elsewhere = pool.setup.root.path().join("elsewhere/worktree1");
+    assert_eq!(last_line(&out), canonical(&elsewhere));
+    assert_eq!(pool.steps(), ["prepare worktree1", "another worktree1"]);
+}
+
+#[test]
+fn a_take_that_waited_for_the_worktree_it_got_does_what_the_file_says_by_then() {
+    let pool = Pool::new(1);
+    let path = pool.take("agent-1");
+    pool.release("worktree1");
+    let table = fs::read_to_string(pool.settings_file()).unwrap();
+    let reset = fs::read_to_string(pool.kit.join("reset.sh")).unwrap();
+    let corrected = reset.replace("echo \"reset ", "echo \"corrected ");
+    write(&pool.kit, "corrected.sh", &corrected);
+
+    let lock = pool.lock("worktree1");
+    let table = table.replace("reset.sh", "corrected.sh");
+    let out = pool.take_and_wait(&table, || drop(lock));
+    assert_eq!(status(&out), 0, "{}", text(&out.stderr));
+    assert_eq!(last_line(&out), path);
+    assert_eq!(pool.steps(), ["prepare worktree1", "corrected worktree1"]);
+    pool.release("worktree1");
+
+    let renamed = format!("{table}prefix = \"tree\"\n");
+    for (by_then, command, name) in [
+        (renamed, "prepare", "tree1"),
+        (pool.moved(), "another", "worktree1"),
+    ] {
+        let lock = pool.lock("worktree1");
+        let before = pool.steps().len();
+        let out = pool.take_and_wait(&by_then, || drop(lock));
+        assert_eq!(status(&out), 0, "{}", text(&out.stderr));
+        assert_ne!(last_line(&out), path);
+        assert_eq!(pool.steps()[before..], [format!("{command} {name}")]);
+        pool.release(name);
+        fs::write(pool.settings_file(), &table).unwrap();
+        assert!(pool.listed()["worktrees"][0]["held"].is_null());
+    }
+}
+
+#[test]
+fn a_take_goes_on_with_the_pool_there_is_once_a_worktree_failed_and_tells_only_of_that_pool() {
+    let pool = Pool::new(1);
+    pool.take("agent-1");
+    pool.release("worktree1");
+    write(&pool.kit, "next.toml", &pool.moved());
+    let moves = "mv \"$KIT/next.toml\" \"$YW_CHECKOUT/.git/yw/worktrees.toml\"\nexit 7\n";
+    let reset = fs::read_to_string(pool.kit.join("reset.sh")).unwrap();
+    let reset = reset.replace(
+        "cd \"$YW_WORKTREE_PATH\"",
+        &format!("{moves}cd \"$YW_WORKTREE_PATH\""),
+    );
+    write(&pool.kit, "reset.sh", &reset);
+    write(&pool.kit, "fail-prepare-worktree1", "");
+
+    let out = pool.yw(&["worktree", "take", "--agent", "agent-2", "--json"]);
+    assert_eq!(
+        pool.steps(),
+        ["prepare worktree1", "reset worktree1", "another worktree1"]
+    );
+    assert_eq!(
+        json(&out)["error"]["message"],
+        "No worktree of this pool could be made ready: worktree1: its prepare command failed with status 5."
+    );
+}
+
+#[test]
+fn a_take_that_waited_for_a_preparation_goes_by_what_came_of_it() {
+    let pool = Pool::new(1);
+    pool.prepare_during_the_next_take();
+    let out = pool.yw(&["worktree", "take", "--agent", "agent-1"]);
+    assert_eq!(status(&out), 0, "{}", text(&out.stderr));
+    assert_eq!(pool.steps(), ["prepare worktree1", "reset worktree1"]);
+    pool.release("worktree1");
+
+    write(&pool.kit, "fail-prepare-worktree1", "");
+    pool.prepare_during_the_next_take();
+    let out = pool.yw(&["worktree", "take", "--agent", "agent-2", "--json"]);
+    assert_eq!(
+        json(&out)["error"]["message"],
+        "No worktree of this pool is free to hand out. Set aside as broken: worktree1; yw worktree prepare <name> takes one back."
+    );
+    assert!(text(&out.stderr).contains("yw worktree prepare worktree1 takes it back"));
+    assert!(pool.listed()["worktrees"][0]["held"].is_null());
+}
+
+#[test]
+fn a_take_whose_worktree_was_set_aside_meanwhile_sees_what_else_the_pool_has() {
+    let pool = Pool::new(2);
+    pool.take("agent-1");
+    pool.release("worktree1");
+    write(&pool.kit, "fail-prepare-worktree1", "");
+    pool.prepare_during_the_next_take();
+    let args = ["--agent", "agent-2", "--deadline", "60s", "--json"];
+    let out = pool.yw(&[&["worktree", "take"], &args[..]].concat());
+    assert_eq!(json(&out)["error"]["code"], "worktree_preparing");
+    let is_ready = || pool.marker("worktree2").exists();
+    pool.wait_for(is_ready, "the other worktree");
+}
+
+#[test]
+fn a_holder_who_asks_again_while_their_worktree_is_being_reset_gets_it_untouched() {
+    let pool = Pool::new(1);
+    let path = pool.take("agent-1");
+    pool.release("worktree1");
+    write(&pool.kit, "slow-reset", "");
+    let mut first = pool.taking("agent-1", &[]);
+    pool.wait_for(|| pool.steps().len() == 2, "the reset");
+    assert_eq!(pool.take("agent-1"), path);
+    assert!(first.wait().unwrap().success());
+    assert_eq!(pool.steps(), ["prepare worktree1", "reset worktree1"]);
+}
+
+#[test]
+fn a_holder_whose_first_take_ran_out_of_time_gets_the_worktree_reset_by_the_second() {
+    let pool = Pool::new(1);
+    pool.take("agent-1");
+    pool.release("worktree1");
+    write(&pool.kit, "slow-reset", "");
+    let mut first = pool.taking("agent-1", &["--deadline", "2s"]);
+    pool.wait_for(|| pool.steps().len() == 2, "the reset");
+    fs::remove_file(pool.kit.join("slow-reset")).unwrap();
+    pool.take("agent-1");
+    assert!(!first.wait().unwrap().success());
+    let twice = ["prepare worktree1", "reset worktree1", "reset worktree1"];
+    assert_eq!(pool.steps(), twice);
+    assert_eq!(pool.listed()["worktrees"][0]["held"]["agent"], "agent-1");
+}
+
+#[test]
+fn a_take_that_ends_while_another_of_its_holder_goes_on_leaves_the_worktree_held() {
+    let pool = Pool::new(1);
+    pool.take("agent-1");
+    pool.release("worktree1");
+    write(&pool.kit, "slow-reset", "");
+    let mut first = pool.taking("agent-1", &[]);
+    pool.wait_for(|| pool.steps().len() == 2, "the reset");
+    let (second, _) = pool.take_within("agent-1", "1s");
+    assert_eq!(json(&second)["error"]["code"], "worktree_unusable");
+    assert!(first.wait().unwrap().success());
+    assert_eq!(pool.steps(), ["prepare worktree1", "reset worktree1"]);
+    assert_eq!(pool.listed()["worktrees"][0]["held"]["agent"], "agent-1");
+}
+
+#[test]
+fn a_take_that_waited_its_turn_goes_by_the_pool_there_is_by_then() {
+    let pool = Pool::new(1);
+    let turn = pool.turn_of("agent-1");
+    write(&pool.kit, "fail-prepare-worktree1", "");
+    assert_eq!(status(&pool.yw(&["worktree", "prepare", "worktree1"])), 1);
+    let turn = locked(&turn);
+    let waiting = pool.taking_in_turn("agent-1");
+    let table = fs::read_to_string(pool.settings_file()).unwrap();
+    let larger = table.replace("count = 1", "count = 2");
+    fs::write(pool.settings_file(), larger).unwrap();
+    drop(turn);
+    let out = waiting.wait_with_output().unwrap();
+    assert_eq!(status(&out), 0, "{}", text(&out.stderr));
+    assert_eq!(last_line(&out), pool.worktree("worktree2"));
+}
+
+#[test]
+fn a_take_whose_pool_moved_while_it_waited_its_turn_waits_for_its_turn_there() {
+    let pool = Pool::new(1);
+    let table = fs::read_to_string(pool.settings_file()).unwrap();
+    let here = pool.turn_of("agent-1");
+    let moved = pool.moved();
+    fs::write(pool.settings_file(), &moved).unwrap();
+    let there = pool.turn_of("agent-1");
+    assert_ne!(here, there);
+    fs::write(pool.settings_file(), &table).unwrap();
+    let (here, there) = (locked(&here), locked(&there));
+    let mut waiting = pool.taking_in_turn("agent-1");
+    fs::write(pool.settings_file(), &moved).unwrap();
+    for turn in [here, there] {
+        std::thread::sleep(Duration::from_millis(500));
+        assert!(waiting.try_wait().unwrap().is_none());
+        drop(turn);
+    }
+    let out = waiting.wait_with_output().unwrap();
+    assert_eq!(status(&out), 0, "{}", text(&out.stderr));
+    let elsewhere = pool.setup.root.path().join("elsewhere/worktree1");
+    assert_eq!(last_line(&out), canonical(&elsewhere));
+}
+
+#[test]
+fn a_take_that_waits_for_a_free_worktree_does_not_hold_up_another_of_its_holder() {
+    let pool = Pool::new(1);
+    pool.take("agent-1");
+    let before = pool.asked("/v1/worktrees/take");
+    let mut waiting = pool.taking("agent-2", &["--wait", "20s", "--poll-every", "10s"]);
+    let has_asked = || pool.asked("/v1/worktrees/take") > before;
+    pool.wait_for(has_asked, "a take");
+    let (other, _) = pool.take_within("agent-2", "3s");
+    assert_eq!(json(&other)["error"]["code"], "worktree_busy");
+    waiting.kill().unwrap();
+    waiting.wait().unwrap();
+}
+
+#[test]
+fn a_take_that_was_killed_while_it_waited_for_the_worktree_is_finished_by_the_next_one() {
+    let pool = Pool::new(1);
+    pool.take("agent-1");
+    pool.release("worktree1");
+    let lock = pool.lock("worktree1");
+    let mut killed = pool.taking("agent-2", &[]);
+    let record = pool.state_file("worktree1", "hold.json");
+    pool.wait_for(|| record.exists(), "the record of the holder");
+    killed.kill().unwrap();
+    killed.wait().unwrap();
+    drop(lock);
+    pool.take("agent-2");
+    assert_eq!(pool.steps(), ["prepare worktree1", "reset worktree1"]);
+}
+
+#[test]
+fn a_take_whose_worktree_was_released_meanwhile_ends_with_one_it_holds() {
+    let pool = Pool::new(1);
+    pool.take("agent-1");
+    pool.release("worktree1");
+    let lock = pool.lock("worktree1");
+    let mut waiting = pool.taking("agent-2", &[]);
+    let record = pool.state_file("worktree1", "hold.json");
+    pool.wait_for(|| record.exists(), "the record of the holder");
+    pool.release("worktree1");
+    drop(lock);
+    assert!(waiting.wait().unwrap().success());
+    assert_eq!(pool.listed()["worktrees"][0]["held"]["agent"], "agent-2");
+
+    pool.release("worktree1");
+    write(&pool.kit, "slow-reset", "");
+    let mut resetting = pool.taking("agent-2", &[]);
+    pool.wait_for(|| pool.steps().len() == 3, "the reset");
+    pool.release("worktree1");
+    assert!(resetting.wait().unwrap().success());
+    assert_eq!(pool.listed()["worktrees"][0]["held"]["agent"], "agent-2");
+}
+
+#[test]
+fn a_worktree_that_could_not_be_released_is_reset_by_the_next_take_of_its_holder() {
+    let pool = Pool::new(1);
+    pool.take("agent-1");
+    pool.release("worktree1");
+    write(&pool.kit, "slow-reset", "");
+    pool.setup
+        .server
+        .refuse_once("POST", "/v1/worktrees/release");
+    let (cut_short, _) = pool.take_within("agent-1", "2s");
+    assert_eq!(json(&cut_short)["error"]["code"], "worktree_unusable");
+    fs::remove_file(pool.kit.join("slow-reset")).unwrap();
+    pool.take("agent-1");
+    let twice = ["prepare worktree1", "reset worktree1", "reset worktree1"];
+    assert_eq!(pool.steps(), twice);
+}
+
+#[test]
+fn a_holder_whom_this_machine_forgot_gets_their_worktree_untouched_while_the_pool_has_it() {
+    let pool = Pool::new(2);
+    pool.take("agent-1");
+    let path = pool.take("agent-2");
+    pool.release("worktree1");
+    let steps = pool.steps();
+    let record = pool.state_file("worktree2", "hold.json");
+    fs::remove_file(&record).unwrap();
+    assert_eq!(pool.take("agent-2"), path);
+    assert_eq!(pool.steps(), steps);
+
+    fs::remove_file(&record).unwrap();
+    let lock = pool.lock("worktree2");
+    let table = fs::read_to_string(pool.settings_file()).unwrap();
+    let smaller = table.replace("count = 2", "count = 1");
+    assert_ne!(smaller, table);
+    let out = pool.take_and_wait(&smaller, || drop(lock));
+    assert_eq!(status(&out), 0, "{}", text(&out.stderr));
+    assert_eq!(last_line(&out), pool.worktree("worktree1"));
+}
+
+#[test]
+fn a_worktree_set_aside_is_not_handed_back_to_a_holder_whom_this_machine_forgot() {
+    let pool = Pool::new(2);
+    pool.take("agent-1");
+    fs::remove_file(pool.state_file("worktree1", "hold.json")).unwrap();
+    write(&pool.kit, "fail-prepare-worktree1", "");
+    let prepared = pool.yw(&["worktree", "prepare", "worktree1"]);
+    assert_eq!(status(&prepared), 1, "{}", text(&prepared.stderr));
+
+    let server = &pool.setup.server;
+    server.refuse_once("POST", "/v1/worktrees/release");
+    let out = pool.yw(&["worktree", "take", "--agent", "agent-1", "--json"]);
+    assert_eq!(
+        json(&out)["error"]["message"],
+        "worktree1 could not be used, and the server still holds it for the one who asked. Run yw worktree release worktree1, then try again."
+    );
+    let why = "it is set aside (its prepare command failed with status 5), and yw worktree prepare worktree1 takes it back";
+    assert!(text(&out.stderr).contains(why), "{}", text(&out.stderr));
+    assert_eq!(pool.take("agent-1"), pool.worktree("worktree2"));
+    assert!(pool.listed()["worktrees"][0]["held"].is_null());
+}
+
+#[test]
+fn a_take_under_a_deadline_does_not_prepare_a_worktree_that_lost_its_preparation_meanwhile() {
+    let pool = Pool::new(1);
+    pool.take("agent-1");
+    pool.release("worktree1");
+    let (lock, marker) = (pool.lock("worktree1"), pool.marker("worktree1"));
+    let loses_it = move || {
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_secs(1));
+            fs::remove_file(marker).unwrap();
+            drop(lock);
+        });
+    };
+    let server = &pool.setup.server;
+    server.meanwhile("POST", "/v1/worktrees/take", loses_it);
+    let args = ["--agent", "agent-2", "--deadline", "60s", "--json"];
+    let out = pool.yw(&[&["worktree", "take"], &args[..]].concat());
+    assert_eq!(json(&out)["error"]["code"], "worktree_preparing");
 }
 
 #[test]
@@ -1049,6 +1567,79 @@ fn a_preparation_leaves_a_worktree_still_worked_in_alone() {
 }
 
 #[test]
+fn a_preparation_of_the_whole_pool_goes_on_with_what_the_file_says_by_then() {
+    let pool = Pool::new(2);
+    write(&pool.kit, "next.toml", &pool.moved());
+    let changes = "mv \"$KIT/next.toml\" \"$YW_CHECKOUT/.git/yw/worktrees.toml\"\necho \"prepared";
+    let prepare = fs::read_to_string(pool.kit.join("prepare.sh")).unwrap();
+    write(
+        &pool.kit,
+        "prepare.sh",
+        &prepare.replace("echo \"prepared", changes),
+    );
+    let all = pool.yw(&["worktree", "prepare", "--all"]);
+    assert_eq!(status(&all), 0, "{}", text(&all.stderr));
+    assert_eq!(
+        pool.steps(),
+        [
+            "prepare worktree1",
+            "another worktree1",
+            "another worktree2"
+        ]
+    );
+    let root = pool.setup.root.path();
+    assert!(!root.join("widgets-worktrees/worktree2").exists());
+    assert!(root.join("elsewhere/worktree2/.git").exists());
+}
+
+#[test]
+fn a_preparation_that_waited_for_a_worktree_does_what_the_file_says_by_then() {
+    let pool = Pool::new(1);
+    pool.take("agent-1");
+    pool.release("worktree1");
+    let table = fs::read_to_string(pool.settings_file()).unwrap();
+    let renamed = pool.prepare_and_wait(&format!("{table}prefix = \"tree\"\n"));
+    let said = text(&renamed.stderr);
+    assert!(
+        said.contains("This pool has no worktree worktree1; its worktrees are tree1."),
+        "{said}"
+    );
+    assert_ne!(status(&renamed), 0);
+    assert_eq!(pool.steps(), ["prepare worktree1"]);
+
+    fs::write(pool.settings_file(), &table).unwrap();
+    let moved = pool.prepare_and_wait(&pool.moved());
+    assert_eq!(status(&moved), 0, "{}", text(&moved.stderr));
+    assert_eq!(pool.steps(), ["prepare worktree1", "another worktree1"]);
+}
+
+#[test]
+fn a_held_worktree_the_pool_does_not_have_any_more_is_released_by_its_name() {
+    let pool = Pool::new(2);
+    pool.take("agent-1");
+    pool.take("agent-2");
+    let hold = pool.state_file("worktree2", "hold.json");
+    let record = fs::read(&hold).unwrap();
+    write(
+        &pool.checkout.join(".git/yw"),
+        "worktrees.toml",
+        &pool_table(&pool.kit, 1),
+    );
+
+    // The server alone says who holds it, and then this machine alone does.
+    fs::remove_file(&hold).unwrap();
+    pool.release("worktree2");
+    fs::write(&hold, record).unwrap();
+    let refused = |code: &str| {
+        let out = pool.yw(&["worktree", "release", "worktree2", "--json"]);
+        assert_eq!(json(&out)["error"]["code"], code);
+    };
+    refused("worktree_not_held");
+    assert!(!hold.exists(), "this machine knows better now");
+    refused("unknown_worktree");
+}
+
+#[test]
 fn a_take_started_preparation_leaves_a_worktree_prepared_meanwhile_alone() {
     let pool = Pool::new(1);
     let prepared = pool.yw(&["worktree", "prepare", "worktree1"]);
@@ -1148,6 +1739,87 @@ fn a_rescue_names_the_untracked_files_it_committed() {
     assert!(said.contains("before you push the branch"), "{said}");
 }
 
+/// The files a branch holds, as paths of its tree.
+#[cfg(unix)]
+fn files_of(checkout: &Path, branch: &str) -> Vec<String> {
+    git(checkout, &["ls-tree", "-r", "--name-only", branch])
+        .lines()
+        .map(str::to_owned)
+        .collect()
+}
+
+#[cfg(unix)]
+#[test]
+fn a_take_clears_what_a_cut_off_copying_left_and_rescues_the_rest() {
+    let pool = Pool::new(1);
+    write(&pool.checkout.join(".git/info"), "exclude", "local/\n");
+    let path = pool.take("agent-1");
+    pool.release("worktree1");
+    let unfinished = [".yw-copying", "config/.yw-copying", "local/.yw-copying"];
+    for file in unfinished {
+        write(&path, file, "TOKEN=x\n");
+    }
+    write(&path, "notes.txt", "keep me\n");
+
+    let out = pool.yw(&["worktree", "take", "--agent", "agent-2"]);
+    assert_eq!(status(&out), 0);
+    let rescued = files_of(&pool.checkout, &pool.new_rescue(&[]));
+    assert!(rescued.contains(&"notes.txt".to_owned()), "{rescued:?}");
+    assert!(
+        !rescued.iter().any(|file| file.ends_with(".yw-copying")),
+        "{rescued:?}"
+    );
+    let said = text(&out.stderr);
+    assert!(
+        said.contains("It committed 1 untracked file: notes.txt;"),
+        "{said}"
+    );
+    for file in unfinished {
+        assert!(!path.join(file).exists(), "{file} still stands");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn what_a_cut_off_copying_left_is_no_work_to_rescue() {
+    let pool = Pool::new(1);
+    let path = pool.take("agent-1");
+    pool.release("worktree1");
+    write(&path, "config/.yw-copying", "TOKEN=x\n");
+    pool.take("agent-2");
+    let rescues = pool.rescues();
+    assert!(rescues.is_empty(), "{rescues:?}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_worktree_that_cannot_be_cleared_of_a_cut_off_copying_is_set_aside_and_not_rescued() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let pool = Pool::new(1);
+    let path = pool.take("agent-1");
+    pool.release("worktree1");
+    write(&path, "config/.yw-copying", "TOKEN=x\n");
+    let folder = path.join("config");
+    fs::set_permissions(&folder, fs::Permissions::from_mode(0o555)).unwrap();
+    if tempfile::tempfile_in(&folder).is_ok() {
+        fs::set_permissions(&folder, fs::Permissions::from_mode(0o755)).unwrap();
+        eprintln!("skipped: this user writes a directory whose mode refuses writes");
+        return;
+    }
+    let out = pool.yw(&["worktree", "take", "--agent", "agent-2"]);
+    fs::set_permissions(&folder, fs::Permissions::from_mode(0o755)).unwrap();
+
+    let rescues = pool.rescues();
+    assert!(rescues.is_empty(), "{rescues:?}");
+    assert_eq!(status(&out), 1);
+    let listed = pool.listed();
+    let reason = listed["worktrees"][0]["broken"]["reason"].as_str().unwrap();
+    assert!(
+        reason.contains("yw left unfinished in it could not be cleared"),
+        "{reason}"
+    );
+}
+
 #[test]
 fn a_server_that_answers_the_worktree_routes_again_is_sent_the_signs_of_life() {
     let setup = Setup::new();
@@ -1179,18 +1851,36 @@ impl Pool {
     /// The lock file of the worktree `name`, which a take, a preparation or an upkeep holds while
     /// it works on it.
     fn lock_file(&self, name: &str) -> PathBuf {
+        self.cached("worktree-", &format!("-{name}.lock")).unwrap()
+    }
+
+    /// The lock file by which the takes of `agent` at the pool there is now go one after another. It is
+    /// there only while one is under way, so one is made for it, and its worktree is released.
+    fn turn_of(&self, agent: &str) -> PathBuf {
+        write(&self.kit, "slow-prepare", "");
+        let before = self.steps().len();
+        let mut taking = self.taking(agent, &[]);
+        self.wait_for(|| self.steps().len() > before, "the preparation");
+        let turn = self.cached("take-", ".lock").unwrap();
+        assert!(taking.wait().unwrap().success());
+        fs::remove_file(self.kit.join("slow-prepare")).unwrap();
+        self.release("worktree1");
+        turn
+    }
+
+    /// The file of the project's cache whose name begins and ends so.
+    fn cached(&self, prefix: &str, suffix: &str) -> Option<PathBuf> {
         let cache = self.setup.home(&self.setup.alice).join("state/cache");
-        let suffix = format!("-{name}.lock");
         for scope in fs::read_dir(&cache).unwrap() {
             for file in fs::read_dir(scope.unwrap().path()).unwrap() {
                 let path = file.unwrap().path();
                 let file_name = path.file_name().unwrap().to_string_lossy().into_owned();
-                if file_name.starts_with("worktree-") && file_name.ends_with(&suffix) {
-                    return path;
+                if file_name.starts_with(prefix) && file_name.ends_with(suffix) {
+                    return Some(path);
                 }
             }
         }
-        panic!("no lock of {name} under {}", cache.display());
+        None
     }
 }
 
@@ -1931,6 +2621,22 @@ fn a_tool_take_is_an_agent_of_its_own_and_the_command_line_sees_and_releases_it(
 }
 
 #[test]
+fn the_worktree_tools_leave_a_pool_alone_whose_checkout_names_another_project_by_now() {
+    let pool = Pool::new(1);
+    let mut tools = Mcp::start(&pool.setup, "alice", &pool.checkout);
+    tools.tool("yw_worktrees", serde_json::json!({})).ok();
+    names_project(&pool.checkout, "globex");
+    let refused = tools.tool("yw_worktree_take", serde_json::json!({"purpose": "x"}));
+    let why = "a tool server that runs already has to be started again";
+    assert!(refused.error().contains(why), "{}", refused.text);
+    names_project(&pool.checkout, "acme");
+    assert_eq!(
+        pool.listed()["worktrees"][0]["held"],
+        serde_json::Value::Null
+    );
+}
+
+#[test]
 fn a_tool_take_with_every_worktree_held_says_who_holds_them_and_waits_for_a_release() {
     let pool = Pool::new(1);
     let mut tools = Mcp::start(&pool.setup, "alice", &pool.checkout);
@@ -2002,6 +2708,8 @@ fn the_tools_release_by_name_only_a_worktree_their_session_took() {
 
     let own = tools.tool("yw_worktree_take", serde_json::json!({"purpose": "x"}));
     assert_eq!(own.ok()["worktree"], "worktree2");
+    // The pool is smaller by now, and the session still has what it took.
+    fs::write(pool.settings_file(), pool_table(&pool.kit, 1)).unwrap();
     let released = tools.tool(
         "yw_worktree_release",
         serde_json::json!({"name": "worktree2"}),

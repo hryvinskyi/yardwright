@@ -3,9 +3,9 @@ import { test } from 'node:test';
 
 import { planMove } from '../src/kanban-moves.js';
 import { cardActions } from '../src/kanban-menu.js';
-import { mayAsk, needsViewer, nextSteps } from '../src/kanban-next-steps.js';
+import { mayAsk, mayAskAgain, mayBeginIn, needsViewer, nextSteps } from '../src/kanban-next-steps.js';
 import { RUN_STATES, runLabel } from '../src/kanban-runs.js';
-import { alice, bob, card, checked, claim, held, run, standing } from './kanban-sample.js';
+import { alice, bob, card, checked, claim, held, order, pullOf, run, standing } from './kanban-sample.js';
 
 /** @typedef {import('../src/kanban-cards.js').Card} Card */
 
@@ -99,6 +99,9 @@ test('a request that came to nothing can be made again only where it can work', 
   assert.equal(mayAsk(atWork, 'resume'), false);
   assert.equal(mayAsk(published, 'bring_in_base'), true);
   assert.equal(mayAsk(heldUp, 'bring_in_base'), false);
+  for (const kind of /** @type {const} */ (['publish', 'retarget', 'go_on_from'])) {
+    assert.deepEqual([mayAsk(published, kind), mayAsk(heldUp, kind)], [true, false], kind);
+  }
   assert.equal(mayAsk({ ...atWork, claim: claim({ holder: bob, mine: false }) }, 'stop'), false);
 });
 
@@ -186,4 +189,39 @@ test('the menu of an item that waits with an answer offers lifting its hold, and
   const actions = { ask: nothing, move: nothing, follow: nothing, showMoves: null, movesKey: null, copyLink: nothing };
   const labels = cardActions(withAnswer(true), actions).map(({ label }) => label);
   assert.deepEqual(labels.filter((label) => ['Lift the hold…', 'Drop it…'].includes(label)), ['Lift the hold…', 'Drop it…']);
+});
+
+const pulls = [pullOf('acme/widgets#12')];
+const twelve = { number: 12, path: 'acme/widgets' };
+const inReview = card({ column: 'review', claim: claim(), pulls });
+
+/** @type {[string, Card, boolean][]} */
+const AT_A_PULL = [
+  ['of an item nobody holds', card({ pulls }), true],
+  ['that the viewer has in review themselves', inReview, true],
+  ['whose claim is in work again', card({ ...inReview, column: 'working' }), false],
+  ['a run of theirs left to them', card({ ...published, pulls }), false],
+  ['a run went on in under their own claim', card({ ...inReview, run: run({ state: 'waiting_for_person' }) }), false],
+  ['under the claim of another member', card({ ...inReview, claim: claim({ holder: bob, mine: false }) }), false],
+];
+
+for (const [what, on, may] of AT_A_PULL) {
+  test(`agents ${may ? 'may' : 'may not'} be given a pull request ${what}`, () => {
+    assert.equal(mayBeginIn(on, twelve), may);
+  });
+}
+
+test('a claim lets agents into the pull request it has in review, and into no other', () => {
+  assert.equal(mayBeginIn(inReview, { ...twelve, number: 13 }), false);
+});
+
+test('a start that came to nothing is asked for again under a claim the viewer made by hand only in the pull request which that has in review', () => {
+  const start = (/** @type {import('../src/kanban-began.js').Began['from']} */ from) => order({
+    standing: 'refused', asked: { base: null, profile: null, from, pipeline: null, branch: null, opens: null },
+  });
+  const inTwelve = start({ kind: 'pull', pr: 'acme/widgets#12', way: 'go_on' });
+  assert.equal(mayAskAgain(inReview, inTwelve), true);
+  assert.equal(mayAskAgain(inReview, start(null)), false);
+  assert.equal(mayAskAgain(card({ pulls }), start(null)), true, 'nobody holds the item');
+  assert.equal(mayAskAgain(card({ ...inReview, run: run({ state: 'stopped' }) }), inTwelve), true, 'an earlier run is over');
 });

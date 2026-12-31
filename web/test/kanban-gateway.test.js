@@ -2,18 +2,21 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { kanbanGateway } from '../src/kanban-gateway.js';
+import { isUnsent } from '../src/server-door.js';
 
 /**
  * A door over a server that answers as told, and the requests it was sent.
  * @param {() => Response | Promise<Response>} answer
+ * @param {{ isLost?: () => boolean }} [given]
  */
-function door(answer) {
+function door(answer, given = {}) {
   /** @type {{ url: string, init: RequestInit }[]} */
   const sent = [];
   const gateway = kanbanGateway({
     base: '/ui/api',
     token: 'form-token',
     member: '7',
+    ...given,
     fetchImpl: async (url, init) => {
       sent.push({ url: String(url), init: init ?? {} });
       return answer();
@@ -57,6 +60,18 @@ for (const [what, answer, kind] of CHANGES) {
   });
 }
 
+test('while the server is lost a change is refused here, and a read goes', async () => {
+  let isLost = true;
+  const { gateway, sent } = door(json(200, { released: true }), { isLost: () => isLost });
+  const outcome = await gateway.send(CHANGE);
+  assert.deepEqual([outcome.kind, isUnsent(outcome), sent.length], ['refused', true, 0]);
+  await gateway.item(7, new AbortController().signal);
+  assert.equal(sent.length, 1);
+  isLost = false;
+  assert.equal(isUnsent(await gateway.send(CHANGE)), false);
+  assert.equal(sent.length, 2);
+});
+
 test('a refusal keeps its code and what it is about', async () => {
   const { gateway } = door(json(409, error('held')));
   assert.deepEqual(await gateway.send(CHANGE), { kind: 'refused', code: 'held', message: 'Refused.', details: { holder: 'bob' } });
@@ -92,16 +107,14 @@ test('a read given up by the page is no failure to show', async () => {
   await assert.rejects(gateway.board(given.signal), { name: 'AbortError' });
 });
 
-const TO = { item: 7, name: 'звіт за день.csv', key: 'k1', draft: true };
+const TO = /** @type {const} */ ({ method: 'PUT', path: '/runs/r-1/words/pictures/k1?name=a.png' });
 
-test('a file goes as its bytes, under its name and the token of the page', async () => {
+test('a file goes as its bytes, to its place and under the token of the page', async () => {
   const { gateway, sent } = door(json(201, { file: { id: 3 } }));
   const answer = await gateway.upload(TO, new Blob(['a;b']), new AbortController().signal);
   assert.deepEqual(answer, { kind: 'ok', body: { file: { id: 3 } } });
   const [{ url, init } = { url: '', init: {} }] = sent;
-  const { pathname, searchParams } = new URL(url, 'https://yw.example.com');
-  assert.equal(pathname, '/ui/api/items/7/files');
-  assert.deepEqual(Object.fromEntries(searchParams), { name: 'звіт за день.csv', key: 'k1', draft: 'true' });
+  assert.deepEqual([init.method, url], ['PUT', '/ui/api/runs/r-1/words/pictures/k1?name=a.png']);
   assert.equal(new Headers(init.headers).get('x-form-token'), 'form-token');
   assert.equal(new Headers(init.headers).get('content-type'), 'application/octet-stream');
   assert.equal(await new Response(init.body).text(), 'a;b');

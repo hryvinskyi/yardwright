@@ -112,7 +112,7 @@ impl GhForge {
         }
         let endpoint = format!("repos/{repo}/pulls/{number}");
         let (pull, _): (Pull, _) = self.get(self.budget(), &endpoint)?;
-        if pull.number != number || !pull.base.in_repository(repo) {
+        if !pull.is(repo, number) {
             return Err(
                 self.unreadable("pull request response did not match the requested reference")
             );
@@ -132,7 +132,7 @@ pub(super) struct Pull {
     state: String,
     #[serde(deserialize_with = "Deserialize::deserialize")]
     merged_at: Option<String>,
-    base: PullBranch,
+    pub(super) base: PullBranch,
     pub(super) head: PullBranch,
     #[serde(default)]
     pub(super) draft: bool,
@@ -154,6 +154,10 @@ impl Pull {
         }
     }
 
+    pub(super) fn is(&self, repo: &str, number: u64) -> bool {
+        self.number == number && self.base.in_repository(repo)
+    }
+
     pub(super) fn matches(&self, repo: &str, base: &str, head: &str) -> bool {
         self.base.branch == base
             && self.head.branch == head
@@ -165,13 +169,13 @@ impl Pull {
 #[derive(Deserialize)]
 pub(super) struct PullBranch {
     #[serde(rename = "ref")]
-    branch: String,
+    pub(super) branch: String,
     pub(super) sha: Option<CommitSha>,
-    repo: Option<PullRepository>,
+    pub(super) repo: Option<PullRepository>,
 }
 
 impl PullBranch {
-    fn in_repository(&self, path: &str) -> bool {
+    pub(super) fn in_repository(&self, path: &str) -> bool {
         self.repo
             .as_ref()
             .is_some_and(|repo| repo.full_name.eq_ignore_ascii_case(path))
@@ -179,6 +183,9 @@ impl PullBranch {
 }
 
 #[derive(Deserialize)]
-struct PullRepository {
-    full_name: String,
+pub(super) struct PullRepository {
+    pub(super) full_name: String,
+    /// Left out where only the repository is named.
+    #[serde(default)]
+    pub(super) default_branch: Option<String>,
 }

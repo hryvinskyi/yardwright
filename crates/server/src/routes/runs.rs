@@ -9,8 +9,12 @@ use axum::response::Response;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use yw_domain::run::agents::{AgentProgramName, AgentWord, ProfileName};
+use yw_domain::run::drift::{PullDrift, ToldDrift};
 use yw_domain::run::pipeline::{PipelineName, PipelinePlace};
+use yw_domain::run::sessions::{RunSessions, SessionNumber};
 use yw_domain::run::spending::{Amount, Measure, RunSpending};
+use yw_domain::run::start_point::Began;
 use yw_domain::run::story::{PublishedStory, Story};
 use yw_domain::run::view::{Picture, PictureDigest, PngSize, ShownView, ViewName};
 use yw_domain::run::{
@@ -30,6 +34,8 @@ use crate::views::reply;
 struct Capabilities {
     /// Whether a run can claim work under a worktree of a member's pool.
     pool: bool,
+    /// Whether words to a run can ask for a new session of its agent, or for other agents.
+    sessions: bool,
 }
 
 /// What the server does for a managed run, asked before the run counts on it.
@@ -38,7 +44,11 @@ struct Capabilities {
 /// `forbidden` for an integration.
 pub async fn capabilities(Authed(actor): Authed) -> Result<Response, ApiError> {
     actor.require_person()?;
-    Ok(reply(StatusCode::OK, &Capabilities { pool: true }))
+    let capabilities = Capabilities {
+        pool: true,
+        sessions: true,
+    };
+    Ok(reply(StatusCode::OK, &capabilities))
 }
 
 /// The body of `PUT /v1/runs/{run}`.
@@ -55,6 +65,9 @@ pub struct ReportBody {
     spending: Option<SpendingBody>,
     story: Option<Value>,
     pipeline: Option<Value>,
+    sessions: Option<Value>,
+    began: Option<Value>,
+    drift: Option<Value>,
 }
 
 #[derive(Deserialize)]
@@ -170,6 +183,47 @@ fn pipeline(told: Value) -> Result<PipelinePlace, ApiError> {
     shaped("pipeline", told, &rule)
 }
 
+/// The sessions under `sessions` of the body.
+fn sessions(told: Value) -> Result<RunSessions, ApiError> {
+    let rule = format!(
+        "it has a 'list' of 1 to {} sessions, their 'number' counted from 1 with none missing, and \
+         'current', the number of the one the run works in; each has the 'program' of its agent, one \
+         line of 1 to {} characters, and the time it 'began_at', in RFC 3339; it may have a 'model' \
+         and an 'effort', 1 to {} letters, digits and '-', '.', '_', '/', ':' each, and 'agents', the \
+         name of a profile, 1 to {} lowercase letters, digits, '-' and '_', all three beginning with \
+         a letter or a digit; and a 'context', the tokens 'used' and those its 'window' holds, 1 at \
+         least, and how many times it was 'shortened'; beside the list 'takes' may name what the run \
+         can be asked for together with words, and 'put_off' the 'key' of words it left waiting and \
+         'why'; 'turns' may name the turns of its agents and 'returns' the times it went back, each with \
+         a 'number' that goes up from one to the next and the time 'at' which it was, in RFC 3339; a \
+         turn has its 'session' and under 'files' whether they 'can' go back to it; a return has \
+         'files', whether they went back too, 'files_before', whether they 'can' go back to before it, \
+         and 'to', the 'turn' or the 'return' before it that it led to",
+        SessionNumber::MAX,
+        AgentProgramName::MAX_CHARS,
+        AgentWord::MAX_CHARS,
+        ProfileName::MAX_CHARS,
+    );
+    shaped("sessions", told, &rule)
+}
+
+/// What the run was started with, under `began` of the body.
+fn began(told: Value) -> Result<Began, ApiError> {
+    let rule = "it may have the 'base' and the 'profile' that were chosen, and 'from', where the run \
+                began: a 'pull' with its 'pr', written '<owner>/<name>#<number>', and its 'way', \
+                'go_on' or 'beside', or the key of a 'run'";
+    shaped("began", told, rule)
+}
+
+/// How the pull request of the run differs from what the run knows of it, under `drift` of the body.
+fn drift(told: Value) -> Result<Option<PullDrift>, ApiError> {
+    let rule = "it may have the 'target', the branch the pull request goes into, the 'head', the commit \
+                its branch shows, in all of its 40 or 64 hexadecimal digits, 'unpublished', whether the \
+                run keeps work that it does not show, 'goes_back', whether the run is still to go back \
+                to an earlier turn, and 'without_files', whether it can only do that without the files";
+    shaped("drift", told, rule).map(ToldDrift::drift)
+}
+
 impl ReportBody {
     fn report(self) -> Result<RunReport, ApiError> {
         let seq = required("seq", self.seq)?;
@@ -203,6 +257,9 @@ impl ReportBody {
             spending: self.spending.map(SpendingBody::spending).transpose()?,
             story: self.story.map(story).transpose()?,
             pipeline: self.pipeline.map(pipeline).transpose()?,
+            sessions: self.sessions.map(sessions).transpose()?,
+            began: self.began.map(began).transpose()?,
+            drift: self.drift.map(drift).transpose()?.flatten(),
         })
     }
 }

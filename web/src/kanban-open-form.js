@@ -4,7 +4,7 @@
  * and the move that was refused in place of one. One form is open at a time.
  */
 
-import { ASKS_MACHINE, MEANT, READ_FOR } from './kanban-asked.js';
+import { ASKS_MACHINE, MEANT, READ_FOR, THEN, followedBy } from './kanban-asked.js';
 import { pickedIn } from './kanban-filled.js';
 import { planMove } from './kanban-moves.js';
 import { startedFrom } from './kanban-new-item.js';
@@ -12,14 +12,14 @@ import { createdItem } from './kanban-outcomes.js';
 import { focusOn } from './kanban-place.js';
 
 /** @typedef {import('./kanban-requests.js').Ask} Ask */
-/** @typedef {import('./kanban-store.js').KanbanState} KanbanState */
+/** @typedef {import('./kanban-state.js').KanbanState} KanbanState */
 
 /**
  * @param {object} deps
  * @param {() => KanbanState} deps.state
  * @param {(change: Partial<KanbanState>) => void} deps.set
  * @param {(id: number) => import('./kanban-cards.js').Card | null} deps.card
- * @param {() => Promise<void>} deps.readMachines
+ * @param {() => Promise<unknown>} deps.readMachines
  * @param {(item: number) => void} deps.readBrief reads what an item says, for the form that shows it
  * @param {ReturnType<typeof import('./kanban-sending.js').createSending>['send']} deps.send
  */
@@ -48,6 +48,34 @@ export function createOpenForm({ state, set, card, readMachines, readBrief, send
         }
       });
     }
+  };
+
+  /**
+   * Sends a filled form, and right after it what is to follow it, both for the dialog that was open at the
+   * press. Once all of that is made, closes that dialog, and one opened again for it meanwhile unless
+   * something else was picked with that one than was sent, and gives the focus to the card it was about. When
+   * only what follows was refused, the dialog stays for it.
+   * @param {KanbanState['asked']} sender the form that was open at the press
+   * @param {Ask} ask
+   * @param {import('./kanban-requests.js').Subject | null} subject the item it is about; none for a new one
+   * @param {import('./kanban-filled.js').Filled} filled
+   * @param {readonly import('./kanban-requests.js').Similar[]} similar the items it answers about
+   * @param {string} [pick] what was picked with it
+   * @returns {Promise<import('./kanban-sending.js').Sent>}
+   */
+  const sendFrom = async (sender, ask, subject, filled, similar, pick = '') => {
+    const sent = await send(ask, subject, filled, similar, pick);
+    const next = followedBy(ask, filled);
+    if (sent.kind === 'done' && next !== undefined) {
+      return sendFrom(sender, next, subject, filled, [], pickedIn(next, filled));
+    }
+    const { asked: form } = state();
+    const isOfForm = form !== null && (form.ask === ask || THEN[form.ask] === ask) && form.id === (subject?.id ?? null);
+    const answered = form === sender || (form?.pick === '' && form.id !== null) || (form !== null && form.pick === pickedIn(form.ask, filled));
+    if (sent.kind === 'done' && isOfForm && answered) {
+      set({ asked: null, ...focusOn(state(), subject?.id ?? createdItem(sent.body)) });
+    }
+    return sent;
   };
 
   return {
@@ -89,25 +117,13 @@ export function createOpenForm({ state, set, card, readMachines, readBrief, send
     },
 
     /**
-     * Sends a filled form. Once its request is made, closes the dialog that sent it, and one opened
-     * again for it meanwhile unless something else was picked with that one than was sent, and gives
-     * the focus to the card it was about.
+     * Sends a filled form.
      * @param {Ask} ask
-     * @param {import('./kanban-requests.js').Subject | null} subject the item it is about; none for a new one
+     * @param {import('./kanban-requests.js').Subject | null} subject
      * @param {import('./kanban-filled.js').Filled} filled
-     * @param {readonly import('./kanban-requests.js').Similar[]} similar the items it answers about
-     * @param {string} [pick] what was picked with it
-     * @returns {Promise<import('./kanban-sending.js').Sent>}
+     * @param {readonly import('./kanban-requests.js').Similar[]} similar
+     * @param {string} [pick]
      */
-    async send(ask, subject, filled, similar, pick = '') {
-      const { asked: sender } = state();
-      const sent = await send(ask, subject, filled, similar, pick);
-      const { asked: form } = state();
-      const answered = form === sender || (form?.pick === '' && form.id !== null) || form?.pick === pickedIn(ask, filled);
-      if (sent.kind === 'done' && form?.ask === ask && form.id === (subject?.id ?? null) && answered) {
-        set({ asked: null, ...focusOn(state(), subject?.id ?? createdItem(sent.body)) });
-      }
-      return sent;
-    },
+    send: (ask, subject, filled, similar, pick) => sendFrom(state().asked, ask, subject, filled, similar, pick),
   };
 }

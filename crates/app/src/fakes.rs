@@ -7,12 +7,14 @@
 //! the files that stand, writing none.
 
 mod archives;
+mod erasing;
 mod sealer;
 mod store;
 mod tracker;
 mod tracker_reads;
 
 pub use archives::{ArchiveCall, ArchiveStep, FakeArchives};
+pub use erasing::ScriptedErasing;
 pub use sealer::FakeSealer;
 pub use store::MemoryStore;
 pub use tracker::{FakeBoardCatalog, FakeIssue, FakeTracker, Gate, Scripted, TrackerCall};
@@ -30,15 +32,15 @@ use yw_domain::hot_rule::HotRuleRegistry;
 use yw_domain::ids::{EventId, ProjectId};
 use yw_domain::item::AttachedFile;
 use yw_domain::member::ExternalLogin;
-use yw_domain::notify::{ChannelAddress, ChannelKind, ConfirmCode};
+use yw_domain::notify::{ChannelAddress, ChannelKind, ConfirmCode, SendFailureKind};
 use yw_domain::ref_scheme::RefSchemeRegistry;
 
 use crate::dependencies::Dependencies;
 use crate::ports::{
-    ChannelRegistry, ChannelSender, Clock, EmbedError, Embedder, EventNotifier, IdGen, ItemScope,
-    ItemSimilarity, LinkInbox, LinkUpdate, ModelId, Outgoing, Pacer, SendFailure, SimilarItem,
-    SimilarTo, SimilarityError, TextRole, TokenGenerator, TokenHasher, TokenVerifier, TrackerOff,
-    TrackerTokens, Vector, Verified, VerifyError,
+    ChannelRegistry, ChannelSender, Clock, EmbedError, Embedder, EventNotifier, FailureReason,
+    IdGen, ItemScope, ItemSimilarity, Letter, LinkInbox, LinkUpdate, Mailer, ModelId, Outgoing,
+    Pacer, SendFailure, SimilarItem, SimilarTo, SimilarityError, TextRole, TokenGenerator,
+    TokenHasher, TokenVerifier, TrackerOff, TrackerTokens, Vector, Verified, VerifyError,
 };
 use crate::token::{SecretToken, TokenHash};
 use crate::tracker_token::TrackerToken;
@@ -481,6 +483,69 @@ impl ItemSimilarity for ScriptedSimilarity {
     }
 }
 
+/// A mail server that keeps what it is sent, or refuses it as the test says.
+#[derive(Debug, Default)]
+pub struct FakeMailer {
+    sent: Mutex<Vec<Letter>>,
+    refuses: Mutex<Option<SendFailure>>,
+    busy_for: Mutex<u32>,
+    is_mute: AtomicBool,
+}
+
+impl FakeMailer {
+    /// Takes every letter from now on without an answer that says so.
+    pub fn answer_no_more(&self) {
+        self.is_mute.store(true, Ordering::Relaxed);
+    }
+
+    /// Cannot take the next letters, this many of them, and takes the ones after.
+    pub fn be_busy_for(&self, letters: u32) {
+        *self.busy_for.lock().unwrap_or_else(PoisonError::into_inner) = letters;
+    }
+
+    /// Refuses every letter from now on, with this failure; takes them again on `None`.
+    pub fn refuse(&self, failure: Option<SendFailure>) {
+        *self.refuses.lock().unwrap_or_else(PoisonError::into_inner) = failure;
+    }
+
+    /// Every letter it took, oldest first.
+    pub fn sent(&self) -> Vec<Letter> {
+        self.sent
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+}
+
+#[async_trait]
+impl Mailer for FakeMailer {
+    async fn send(&self, letter: &Letter) -> Result<(), SendFailure> {
+        let refuses = *self.refuses.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(failure) = refuses {
+            return Err(failure);
+        }
+        let mut busy_for = self.busy_for.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(left) = busy_for.checked_sub(1) {
+            *busy_for = left;
+            return Err(SendFailure {
+                kind: SendFailureKind::Transient,
+                reason: FailureReason::Timeout,
+            });
+        }
+        self.sent
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(letter.clone());
+        if self.is_mute.load(Ordering::Relaxed) {
+            return Err(SendFailure {
+                kind: SendFailureKind::Transient,
+                reason: FailureReason::Unanswered,
+            });
+        }
+        Ok(())
+    }
+}
+
 /// One fake of every port, kept so a test can move the clock, read the store and see the
 /// notifications after driving the use cases built from [`Fakes::dependencies`].
 #[derive(Clone)]
@@ -507,7 +572,9 @@ pub struct Fakes {
     pub ingest: Arc<FakeIngest>,
     /// The stand-in for what the forge reads from the tracker.
     pub forge: Arc<FakeForge>,
-    /// The waits between writes under one token, which move the clock.
+    /// The erasing of projects, as the test scripts it.
+    pub erasing: Arc<ScriptedErasing>,
+    /// The waits between writes under one token, and between parts of an erasing, which move the clock.
     pub pacer: Arc<FakePacer>,
 }
 
@@ -517,6 +584,7 @@ impl Fakes {
         let clock = Arc::new(FixedClock::new(at));
         Self {
             store: Arc::new(MemoryStore::default()),
+            erasing: Arc::new(ScriptedErasing::default()),
             pacer: Arc::new(FakePacer::new(clock.clone())),
             clock,
             ids: Arc::new(SequentialIds::default()),
@@ -536,6 +604,7 @@ impl Fakes {
     pub fn dependencies(&self) -> Dependencies {
         Dependencies {
             store: self.store.clone(),
+            erasing: self.erasing.clone(),
             similarity: self.similarity.clone(),
             clock: self.clock.clone(),
             ids: self.ids.clone(),
@@ -546,6 +615,8 @@ impl Fakes {
             ref_schemes: Arc::new(RefSchemeRegistry::standard()),
             channels: Arc::new(ChannelRegistry::default()),
             link_inbox: None,
+            mailer: None,
+            mail_sign_in: true,
             public_url: None,
             tracker_tokens: TrackerTokens::Off(TrackerOff::NoKey),
             tracker: Some(self.tracker.clone()),

@@ -3,6 +3,10 @@
 //! connection.
 
 #[cfg(test)]
+mod captured;
+#[cfg(test)]
+mod publisher;
+#[cfg(test)]
 mod support;
 
 #[cfg(test)]
@@ -14,9 +18,17 @@ mod auth;
 #[cfg(test)]
 mod claims;
 #[cfg(test)]
+mod code_meaning;
+#[cfg(test)]
+mod code_publish;
+#[cfg(test)]
+mod code_read;
+#[cfg(test)]
 mod deliveries;
 #[cfg(test)]
 mod edit_check;
+#[cfg(test)]
+mod enter;
 #[cfg(test)]
 mod events;
 #[cfg(test)]
@@ -26,13 +38,19 @@ mod grants;
 #[cfg(test)]
 mod handover;
 #[cfg(test)]
+mod invitations;
+#[cfg(test)]
 mod item_contract;
 #[cfg(test)]
 mod item_qa;
 #[cfg(test)]
 mod items;
 #[cfg(test)]
+mod join;
+#[cfg(test)]
 mod labels;
+#[cfg(test)]
+mod mail_sign_in;
 #[cfg(test)]
 mod moved_projects;
 #[cfg(test)]
@@ -45,6 +63,12 @@ mod notify;
 mod older_callers;
 #[cfg(test)]
 mod people;
+#[cfg(test)]
+mod project;
+#[cfg(test)]
+mod project_items;
+#[cfg(test)]
+mod proposals;
 #[cfg(test)]
 mod radar;
 #[cfg(test)]
@@ -106,9 +130,13 @@ mod ui;
 #[cfg(test)]
 mod ui_areas;
 #[cfg(test)]
+mod ui_candidates;
+#[cfg(test)]
 mod ui_claims;
 #[cfg(test)]
 mod ui_files;
+#[cfg(test)]
+mod ui_impact;
 #[cfg(test)]
 mod ui_inbox;
 #[cfg(test)]
@@ -131,5 +159,7 @@ mod ui_support;
 mod versions;
 #[cfg(test)]
 mod wide;
+#[cfg(test)]
+mod word_pictures;
 #[cfg(test)]
 mod worktrees;

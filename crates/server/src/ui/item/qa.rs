@@ -81,28 +81,32 @@ impl QaRow {
 }
 
 /// What an outcome is called, and how that stands out.
-const fn words(result: QaResult, standing: QaStanding) -> (&'static str, Tone) {
+fn words(result: QaResult, standing: QaStanding) -> (&'static str, Tone) {
     match (standing, result) {
-        (QaStanding::Current, QaResult::Passed) => ("QA passed", Tone::Review),
-        (QaStanding::Current, QaResult::Failed) => ("QA failed", Tone::Bad),
-        (QaStanding::Current, QaResult::Blocked) => ("QA blocked", Tone::Warn),
-        (QaStanding::OtherCommit, QaResult::Passed) => ("QA passed another commit", Tone::Plain),
-        (QaStanding::OtherCommit, QaResult::Failed) => ("QA failed another commit", Tone::Plain),
-        (QaStanding::OtherCommit, QaResult::Blocked) => {
-            ("QA blocked on another commit", Tone::Plain)
+        (QaStanding::Current, QaResult::Passed) => (tr!("QA passed"), Tone::Review),
+        (QaStanding::Current, QaResult::Failed) => (tr!("QA failed"), Tone::Bad),
+        (QaStanding::Current, QaResult::Blocked) => (tr!("QA blocked"), Tone::Warn),
+        (QaStanding::OtherCommit, QaResult::Passed) => {
+            (tr!("QA passed another commit"), Tone::Plain)
         }
-        (QaStanding::WentBack, QaResult::Passed) => ("Earlier QA: passed", Tone::Plain),
-        (QaStanding::WentBack, QaResult::Failed) => ("Earlier QA: failed", Tone::Plain),
-        (QaStanding::WentBack, QaResult::Blocked) => ("Earlier QA: blocked", Tone::Plain),
+        (QaStanding::OtherCommit, QaResult::Failed) => {
+            (tr!("QA failed another commit"), Tone::Plain)
+        }
+        (QaStanding::OtherCommit, QaResult::Blocked) => {
+            (tr!("QA blocked on another commit"), Tone::Plain)
+        }
+        (QaStanding::WentBack, QaResult::Passed) => (tr!("Earlier QA: passed"), Tone::Plain),
+        (QaStanding::WentBack, QaResult::Failed) => (tr!("Earlier QA: failed"), Tone::Plain),
+        (QaStanding::WentBack, QaResult::Blocked) => (tr!("Earlier QA: blocked"), Tone::Plain),
     }
 }
 
 /// Why an outcome may not be so any more.
-const fn note(standing: QaStanding) -> Option<&'static str> {
+fn note(standing: QaStanding) -> Option<&'static str> {
     match standing {
         QaStanding::Current => None,
-        QaStanding::OtherCommit => Some("The pull request is at another commit."),
-        QaStanding::WentBack => Some("The work went back since this check."),
+        QaStanding::OtherCommit => Some(tr!("The pull request is at another commit.")),
+        QaStanding::WentBack => Some(tr!("The work went back since this check.")),
     }
 }
 

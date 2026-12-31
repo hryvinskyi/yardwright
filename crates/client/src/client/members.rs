@@ -6,7 +6,9 @@ use serde::Deserialize;
 use yw_domain::handle::Handle;
 
 use super::{Client, Empty, percent_encode_segment};
-use crate::api::{Enrolled, Me, Member, MemberRemoved, NewMember, TokenRevoked};
+use crate::api::{
+    ChangeRole, Enrolled, Me, Member, MemberRemoved, NewMember, RoleChanged, TokenRevoked,
+};
 use crate::error::ClientError;
 
 #[derive(Deserialize)]
@@ -51,6 +53,21 @@ impl Client {
                 .json(&Empty {}),
         )
         .await
+    }
+
+    /// `PATCH /v1/admin/members/{handle}`: gives a person another role.
+    ///
+    /// # Errors
+    /// `forbidden` unless the caller is an admin; `role_fixed` for an integration,
+    /// `role_changed_meanwhile` and `last_admin`; [`ClientError::ServerTooOld`] from a server that
+    /// changes no role; [`ClientError`].
+    pub async fn change_role(
+        &self,
+        handle: &Handle,
+        change: &ChangeRole,
+    ) -> Result<RoleChanged, ClientError> {
+        let request = self.request(Method::PATCH, &format!("/v1/admin/members/{handle}"));
+        self.newer_route(self.send_repeatable(request.json(change)).await)
     }
 
     /// `DELETE /v1/admin/members/{handle}`: removes a member from the project, releasing what they

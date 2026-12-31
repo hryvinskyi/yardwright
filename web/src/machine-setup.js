@@ -5,7 +5,7 @@
  * like, and what of it can be chosen there. Pure: nothing here reads or draws.
  */
 
-import { ContractError, flag, isRecord, list, nullable, oneOf, record, text } from './shape.js';
+import { flag, list, nullable, oneOf, oneWay, record, text } from './shape.js';
 
 /** @typedef {import('./shape.js').Parse<string>} ParseText */
 
@@ -21,7 +21,13 @@ export const UNKNOWN_PROGRAM = '?';
  * @typedef {{ program: string, model: string, effort: string }} SetAgent
  */
 
-/** An agent of the file. `isTimed`: the file bounds its time too. @typedef {SetAgent & { isTimed: boolean }} FileAgent */
+/**
+ * What the file says of an agent beside its words, which this form does not change: whether it bounds its
+ * time, and whether it gives it environment variables and tool servers.
+ * @typedef {{ isTimed: boolean, hasVariables: boolean, hasServers: boolean }} AgentRest
+ */
+
+/** An agent of the file. @typedef {SetAgent & AgentRest} FileAgent */
 
 /** Which agents a profile names; `null` for one that stays as it is without the profile. @typedef {{ name: string, implementer: FileAgent | null, reviewer: FileAgent | null }} FileProfile */
 
@@ -54,9 +60,10 @@ export const UNKNOWN_PROGRAM = '?';
  */
 
 /**
- * A program that can be chosen, with how much it can be told to reason. `isExplicit`: a run works in it
- * only where it is named; else the machine can choose it as well.
- * @typedef {{ id: string, name: string, efforts: readonly string[], isExplicit: boolean }} Program
+ * A program that can be chosen, with how much it can be told to reason and the models that the machine knows
+ * for it, which are not all it can work with. `isExplicit`: a run works in it only where it is named; else the
+ * machine can choose it as well.
+ * @typedef {{ id: string, name: string, efforts: readonly string[], models: readonly string[], isExplicit: boolean }} Program
  */
 
 /**
@@ -87,39 +94,11 @@ export const UNKNOWN_PROGRAM = '?';
 
 /** @typedef {{ kind: 'stands', standing: Standing } | { kind: 'closed', why: Closed } | { kind: 'refused', refusal: Refusal }} SetupAnswer */
 
-/**
- * A choice as the machine writes it: its name, or an object whose one field is its name and holds the
- * rest of it.
- * @type {import('./shape.js').Parse<{ name: string, rest: unknown }>}
- */
-const choice = (value, path) => {
-  const [field, ...others] = isRecord(value) ? Object.entries(value) : [];
-  if (field === undefined) {
-    return { name: text(value, path), rest: undefined };
-  }
-  if (others.length > 0) {
-    throw new ContractError(path, 'one field');
-  }
-  return { name: field[0], rest: field[1] };
-};
-
-/**
- * Parses a choice by the parser that its name leads to.
- * @template T
- * @param {Readonly<Record<string, (rest: unknown, path: string) => T>>} each
- * @returns {import('./shape.js').Parse<T>}
- */
-const oneWay = (each) => (value, path) => {
-  const { name, rest } = choice(value, path);
-  const parse = Object.hasOwn(each, name) ? each[name] : undefined;
-  if (parse === undefined) {
-    throw new ContractError(path, Object.keys(each).join(' or '));
-  }
-  return parse(rest, `${path}.${name}`);
-};
-
 /** A word the machine leaves out where it has none. @type {ParseText} */
 const word = (value, path) => nullable(text)(value, path) ?? '';
+
+/** A fact the machine leaves out where it is not so. @type {import('./shape.js').Parse<boolean>} */
+const fact = (value, path) => nullable(flag)(value, path) ?? false;
 
 /** @type {import('./shape.js').Parse<FileAgent>} */
 const agent = (value, path) => {
@@ -129,6 +108,8 @@ const agent = (value, path) => {
     model: word(raw.model, `${path}.model`),
     effort: word(raw.effort, `${path}.effort`),
     isTimed: flag(raw.is_timed, `${path}.is_timed`),
+    hasVariables: fact(raw.has_variables, `${path}.has_variables`),
+    hasServers: fact(raw.has_tool_servers, `${path}.has_tool_servers`),
   };
 };
 
@@ -191,6 +172,7 @@ const program = (value, path) => {
     id: text(raw.id, `${path}.id`),
     name: text(raw.name, `${path}.name`),
     efforts: list(text)(raw.efforts, `${path}.efforts`),
+    models: nullable(list(text))(raw.models, `${path}.models`) ?? [],
     isExplicit: flag(raw.is_explicit, `${path}.is_explicit`),
   };
 };

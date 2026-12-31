@@ -66,3 +66,81 @@ fn the_repository_asked_for_is_the_items_own_unless_its_reference_names_another(
         );
     }
 }
+
+fn github_repos() -> ProjectSettings {
+    crate::testing::settings(
+        r#"{"repos":[
+            {"id":"api","remote":"https://github.com/acme/api.git"},
+            {"id":"web","remote":"git@github.com:acme/web.git"}]}"#,
+    )
+}
+
+fn create(text: Option<&str>, by: Role) -> Result<ItemRepository, CreateRefused> {
+    let reference = text.map(|t| ExternalRef::parse(t).unwrap());
+    decide_create_item(
+        reference.as_ref(),
+        by,
+        &github_repos(),
+        &RefSchemeRegistry::standard(),
+    )
+}
+
+#[test]
+fn an_item_in_a_listed_repository_belongs_to_it() {
+    for role in [Role::Admin, Role::Member, Role::Importer] {
+        assert_eq!(
+            create(Some("gh:Acme/Web#12"), role),
+            Ok(ItemRepository::Listed(RepoId::parse("web").unwrap()))
+        );
+    }
+}
+
+#[test]
+fn a_person_creating_an_item_in_an_unlisted_repository_is_refused() {
+    let remote = RemoteUrl::parse("github.com/acme/wbe").unwrap();
+    for role in [Role::Admin, Role::Member] {
+        assert_eq!(
+            create(Some("gh:acme/wbe#12"), role),
+            Err(CreateRefused::UnlistedRepository {
+                remote: remote.clone()
+            }),
+            "{role:?}"
+        );
+    }
+}
+
+#[test]
+fn the_importer_creates_an_item_in_an_unlisted_repository() {
+    assert_eq!(
+        create(Some("gh:acme/search#3"), Role::Importer),
+        Ok(ItemRepository::Unlisted(
+            RemoteUrl::parse("github.com/acme/search").unwrap()
+        ))
+    );
+}
+
+#[test]
+fn a_reference_naming_no_repository_is_not_checked() {
+    for text in [None, Some("jira:ACME-12")] {
+        assert_eq!(
+            create(text, Role::Member),
+            Ok(ItemRepository::Unnamed),
+            "{text:?}"
+        );
+    }
+}
+
+#[test]
+fn a_project_without_listed_repositories_accepts_any_reference() {
+    let single = crate::testing::settings("{}");
+    let reference = ExternalRef::parse("gh:acme/api#1").unwrap();
+    assert_eq!(
+        decide_create_item(
+            Some(&reference),
+            Role::Member,
+            &single,
+            &RefSchemeRegistry::standard()
+        ),
+        Ok(ItemRepository::Unnamed)
+    );
+}

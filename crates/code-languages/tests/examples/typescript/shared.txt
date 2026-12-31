@@ -1,0 +1,42 @@
+Values that a file holds and others import have the type of what stands there, also when a file passes the whole module on.
+==> package.json
+{"name": "acme-shared", "version": "1.0.0"}
+==> src/api.ts
+export class Api { send(): void {} }
+export class Fake { send(): void {} }
+export const api = new Api();
+export const stated: Api = make();
+~ make calls src/api.ts#make
+export const made = make();
+~ make calls src/api.ts#make
+export default api;
+~ api references src/api.ts#api
+function make(): Api { return new Api(); }
+==> src/index.ts
+export * as shared from './api';
+export { api } from './api';
+~ api references src/api.ts#api
+==> src/app.ts
+import main, { api, made, stated } from './api';
+~ main references src/api.ts#api
+~ api references src/api.ts#api
+~ made references src/api.ts#made
+~ stated references src/api.ts#stated
+import { shared, api as passed } from './index';
+~ api references src/api.ts#api
+export function run(): void {
+  api.send(); made.send(); stated.send();
+~ api references src/api.ts#api
+~ made references src/api.ts#made
+~ stated references src/api.ts#stated
+~ send calls src/api.ts#Api::send
+~ send@2 calls src/api.ts#Api::send
+~ send@3 calls src/api.ts#Api::send
+  main.send(); passed.send(); shared.api.send();
+~ main references src/api.ts#api
+~ passed references src/api.ts#api
+~ api references src/api.ts#api
+~ send calls src/api.ts#Api::send
+~ send@2 calls src/api.ts#Api::send
+~ send@3 calls src/api.ts#Api::send
+}

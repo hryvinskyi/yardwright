@@ -1,0 +1,28 @@
+JavaScript with its two kinds of modules, and types in comments, which prove no call.
+==> package.json
+{"name": "acme-scripts", "version": "1.0.0"}
+==> lib/store.js
+class Store {
+  open() { return this; }
+}
+function make() { return new Store(); }
+module.exports = { Store, make };
+~ make references lib/store.js#make
+==> lib/run.cjs
+const { make: build, Store } = require('./store.js');
+~ make references lib/store.js#make
+/** @param {Store} store */
+function open(store) { store.open(); }
+~ open@2 may_call lib/store.js#Store::open
+function start() { open(build()); build().open(); }
+~ open calls lib/run.cjs#open
+~ build calls lib/store.js#make
+~ build@2 calls lib/store.js#make
+~ open@2 may_call lib/store.js#Store::open
+==> web/view.mjs
+export const show = (name) => name;
+const table = { show, hide() {} };
+~ show references web/view.mjs#show
+export function draw() { show('a'); table.hide(); }
+~ show calls web/view.mjs#show
+~ hide calls web/view.mjs#table::hide

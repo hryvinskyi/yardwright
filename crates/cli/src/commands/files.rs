@@ -16,7 +16,7 @@ use serde::Serialize;
 use sha2::{Digest as _, Sha256};
 use yw_client::api::{ItemFile, NewFile};
 use yw_client::paths::names_a_device;
-use yw_client::{Client, ClientOptions};
+use yw_client::{Client, ClientError, ClientOptions};
 use yw_domain::ids::ItemId;
 use yw_domain::item::{AttachedFile, FileName, FileRefused, FileSize, SendingKey};
 
@@ -226,11 +226,7 @@ async fn send_one(
         draft: note.is_some(),
     };
     let attached = client.attach_file(item, &file, content).await;
-    let attached = attached.map_err(|error| {
-        let mut failure = Failure::from(error);
-        failure.message = format!("{}: {}", path.display(), failure.message);
-        failure
-    })?;
+    let attached = attached.map_err(|error| not_taken(path, error))?;
     Ok(SentFile {
         file: attached.file,
         existing: attached.existing,
@@ -254,8 +250,19 @@ pub async fn take_back<'a>(
     }
 }
 
+/// Why the server did not take the file at `path`, whose path the sentence begins with.
+pub fn not_taken(path: &Path, error: ClientError) -> Failure {
+    let mut failure = Failure::from(error);
+    failure.message = format!("{}: {}", path.display(), failure.message);
+    failure
+}
+
 /// The name a file goes under, once its path is seen to name one the server could take.
-fn sendable(path: &Path) -> Result<FileName, Failure> {
+///
+/// # Errors
+/// A [`Failure`] for a path that names no file, one that is too large and one whose name cannot be
+/// kept.
+pub fn sendable(path: &Path) -> Result<FileName, Failure> {
     let about = fs::metadata(path).map_err(|error| unreadable(path, &error))?;
     let shown = path.display();
     if !about.is_file() {
@@ -287,13 +294,17 @@ fn sendable(path: &Path) -> Result<FileName, Failure> {
     })
 }
 
-fn unreadable(path: &Path, error: &io::Error) -> Failure {
+/// The failure of reading the file at `path`.
+pub fn unreadable(path: &Path, error: &io::Error) -> Failure {
     let message = format!("{} cannot be read: {error}.", path.display());
     Failure::config("unreadable_file", message)
 }
 
 /// The client files go and come through.
-fn transfers(connection: &Connection) -> Result<Client, Failure> {
+///
+/// # Errors
+/// A [`Failure`] when it cannot be made.
+pub fn transfers(connection: &Connection) -> Result<Client, Failure> {
     let client = connection.client.separate(ClientOptions::for_files());
     client.map_err(Failure::from)
 }
@@ -359,12 +370,14 @@ fn local_name(name: &FileName) -> String {
 /// Writes a file that is not there yet, whole or not at all.
 fn write_new(path: &Path, content: &[u8]) -> Result<(), Failure> {
     let shown = path.display();
-    let mut file = fs::File::create_new(path).map_err(|error| match error.kind() {
-        io::ErrorKind::AlreadyExists => Failure::config(
+    let mut file = fs::File::create_new(path).map_err(|error| {
+        if error.kind() != io::ErrorKind::AlreadyExists {
+            return unwritable(path, &error);
+        }
+        Failure::config(
             "file_exists",
             format!("{shown} is there already and stays as it is; name another path with --to."),
-        ),
-        _ => unwritable(path, &error),
+        )
     })?;
     file.write_all(content).map_err(|error| {
         if let Err(left) = fs::remove_file(path) {

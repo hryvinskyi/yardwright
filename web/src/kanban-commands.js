@@ -6,12 +6,12 @@
  * another would take the place of.
  */
 
-import { plural } from './amount-text.js';
 import { NO_FILTER, narrows } from './kanban-filter.js';
 import { focusedLink, itemOf, rowOf } from './kanban-focus.js';
 import { cardActions } from './kanban-menu.js';
 import { needsViewer } from './kanban-next-steps.js';
 import { offered } from './kanban-together.js';
+import { tr, trCount } from './translate.js';
 
 /** @typedef {import('./palette-commands.js').Command} Command */
 
@@ -63,7 +63,7 @@ function ofMarked({ kanban, writable }) {
   const state = kanban.state();
   return !writable || state.opened !== null ? [] : offered(state).map(({ act, count }) => ({
     label: act.label,
-    about: plural(count, 'marked card'),
+    about: trCount('1 marked card', '{count} marked cards', count),
     run: () => kanban.startTogether(act.id),
   }));
 }
@@ -79,11 +79,11 @@ export function boardCommands(board) {
   return [
     ...ofMarked(board),
     ...ofCard(board),
-    ...(writable ? [{ label: 'New item', key: 'n', run: () => kanban.ask('new', null) }] : []),
-    ...(waiting === 0 || filter.who === 'needs' ? [] : [{ label: 'Show only what needs you', also: 'filter', run: () => kanban.narrow({ who: 'needs' }) }]),
-    ...(narrows(filter) ? [{ label: 'Clear the filters', also: 'reset all', run: () => kanban.narrow(NO_FILTER) }] : []),
+    ...(writable ? [{ label: tr('New item'), key: 'n', run: () => kanban.ask('new', null) }] : []),
+    ...(waiting === 0 || filter.who === 'needs' ? [] : [{ label: tr('Show only what needs you'), also: tr('filter'), run: () => kanban.narrow({ who: 'needs' }) }]),
+    ...(narrows(filter) ? [{ label: tr('Clear the filters'), also: tr('reset all'), run: () => kanban.narrow(NO_FILTER) }] : []),
     layout.view === 'list'
-      ? { label: 'Show the board in columns', also: 'view', run: () => kanban.arrange({ view: 'board' }) }
-      : { label: 'Show the board as a list', also: 'view', run: () => kanban.arrange({ view: 'list' }) },
+      ? { label: tr('Show the board in columns'), also: tr('view'), run: () => kanban.arrange({ view: 'board' }) }
+      : { label: tr('Show the board as a list'), also: tr('view'), run: () => kanban.arrange({ view: 'list' }) },
   ];
 }

@@ -19,8 +19,10 @@ use crate::routes::events::{StreamQuery, stream_from};
 use crate::ui::session::ScriptSession;
 
 /// `GET /ui/events/stream`: the project's log as server-sent events for the signed-in browser,
-/// exactly as `GET /v1/events/stream` sends it to the same member, from the `Last-Event-ID` header,
-/// else `?after=`, else from now on. The stream ends at its next read once the browser signs out
+/// as `GET /v1/events/stream` sends it to the same member, from the `Last-Event-ID` header, else
+/// `?after=`, else from now on. That it is open it says in an event of its own
+/// ([`ALIVE`](crate::stream::ALIVE)), which the
+/// page's script hears. The stream ends at its next read once the browser signs out
 /// or its session ends.
 ///
 /// # Errors

@@ -1,0 +1,58 @@
+A class makes objects of itself, unless something else may stand under its name.
+==> package.json
+{"name": "acme-boxes", "version": "1.0.0"}
+==> tsconfig.json
+{"compilerOptions": {"strict": true, "experimentalDecorators": true}}
+==> src/boxes.ts
+import { task } from './task';
+export class Item { open(): void {} }
+export class Box<T> { item: T; get(): T { return this.item; } }
+@task
+export class Jar<T> {
+  item: T;
+  get(): T { return this.item; }
+  static make(): void {}
+}
+export class Tin { get(): void {} }
+export class Can extends Tin { static get(): void {} }
+export function run(any: Jar<Item> | Tin): void {
+  new Jar<Item>().get(); Jar.make();
+~ get may_call src/boxes.ts#Jar::get
+~ make may_call src/boxes.ts#Jar::make
+  if (any instanceof Jar) { any.get(); } else { any.get(); }
+~ get may_call src/boxes.ts#Jar::get
+~ get@2 may_call src/boxes.ts#Jar::get
+~ get@2 may_call src/boxes.ts#Tin::get
+}
+==> src/task.ts
+export function task(target: unknown): void {}
+==> src/run.ts
+import { Box, Can, Item, Jar } from './boxes';
+export function run(): void {
+  new Box<Item>().get().open();
+~ get calls src/boxes.ts#Box::get
+~ open calls src/boxes.ts#Item::open
+  new Can().get(); Can.get();
+~ get calls src/boxes.ts#Tin::get
+~ get@2 calls src/boxes.ts#Can::get
+  new Jar<Item>().get().open();
+~ get may_call src/boxes.ts#Jar::get
+~ open may_call src/boxes.ts#Item::open
+}
+==> src/table.ts
+export interface Port { open(): void; }
+export const port: Port = { open() {} };
+export class Own { go(): void {} }
+export const table = {
+  go() { this.stop(); },
+~ stop calls src/table.ts#table::stop
+  stop() {},
+};
+export function run(any: Port): void {
+  table.go(); Own.go(); any.open();
+~ go calls src/table.ts#table::go
+~ go@2 nowhere
+~ open calls src/table.ts#Port::open
+}
+==> answers
+implementations src/table.ts#Port::open = src/table.ts#port::open

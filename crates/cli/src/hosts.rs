@@ -1,6 +1,8 @@
 //! The agent hosts this binary supports, built from the adapter crates it links. Adding a host is
 //! one more entry here and the adapter crate it comes from; nothing else in the binary changes.
 
+use std::path::Path;
+
 use time::OffsetDateTime;
 use yw_agent_host::neutral::Neutral;
 use yw_agent_host::{HostId, HostRegistry, SessionKey};
@@ -10,7 +12,7 @@ use yw_host_codex::Codex;
 #[cfg(unix)]
 use yw_run::AgentProgram;
 
-use crate::guard::remote::short_name;
+use crate::guard::session_names::short_name;
 
 /// The registry of every linked host.
 pub fn registry() -> HostRegistry {
@@ -30,9 +32,21 @@ pub const AGENT_PROGRAMS: [(&str, &dyn AgentProgram); 1] = [("claude-code", &Cla
 pub const EXPLICIT_AGENT_PROGRAMS: [(&str, &dyn AgentProgram); 1] = [(Codex::ID.as_str(), &Codex)];
 
 #[cfg(unix)]
+/// The program that a person reads the `name` of, with what `run.toml` calls it; `None` when no
+/// host here has it.
+pub fn agent_program(name: &str) -> Option<(&'static str, &'static dyn AgentProgram)> {
+    let mut known = AGENT_PROGRAMS.into_iter().chain(EXPLICIT_AGENT_PROGRAMS);
+    known.find(|(_, program)| program.name() == name)
+}
+
+#[cfg(unix)]
+/// The variable by which the operator opts in to checking the isolated host.
+pub const OPTED_IN_BY: &str = Codex::ISOLATED_ROOT;
+
+#[cfg(unix)]
 /// The operator's environment opts in to checking the isolated host.
 pub fn opted_in(lookup: impl Fn(&str) -> Option<String>) -> bool {
-    lookup(Codex::ISOLATED_ROOT).is_some()
+    lookup(OPTED_IN_BY).is_some()
 }
 
 #[cfg(unix)]
@@ -169,6 +183,37 @@ pub fn host_process(
         .and_then(var)
         .and_then(|value| value.trim().parse().ok());
     named.or(parent)
+}
+
+/// The session a command runs in, when the environment, read through `var`, names one. It is the session
+/// the host process runs now, as its hooks last wrote it down in `state_dir`, which after a `/clear` is
+/// no longer the one the shell was started in.
+pub fn session_of_shell(
+    var: impl Fn(&str) -> Option<String>,
+    state_dir: &Path,
+) -> Option<HostSession> {
+    let registry = registry();
+    let named = session_named(None, &registry, &var)?;
+    let process = host_process(named.host, &registry, &var, None);
+    Some(named.following(&HostProcesses::new(state_dir), process, None))
+}
+
+/// The session a tool server acts as, when the environment, read through `var`, names one: from now on
+/// the one its host process runs, as the hooks write it down in `state_dir`.
+pub fn session_of_server(
+    var: impl Fn(&str) -> Option<String>,
+    state_dir: &Path,
+) -> Option<FollowedSession> {
+    let registry = registry();
+    let named = session_named(None, &registry, &var)?;
+    let process = host_process(named.host, &registry, &var, parent_process());
+    let processes = Some(HostProcesses::new(state_dir));
+    Some(FollowedSession::new(
+        named,
+        process,
+        processes,
+        OffsetDateTime::now_utc(),
+    ))
 }
 
 /// The id of this process's parent, where the platform says it.

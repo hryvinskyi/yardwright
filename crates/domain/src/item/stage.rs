@@ -119,6 +119,7 @@ const fn row(kind: &EventKind) -> Move {
         | EventKind::PrClosed(_)
         | EventKind::PrDropped(_)
         | EventKind::ClaimNarrowed(_)
+        | EventKind::ClaimPassed(_)
         | EventKind::ItemCreated(_)
         | EventKind::ItemUpdated(_)
         | EventKind::ItemChanged(_)
@@ -163,6 +164,13 @@ const fn row(kind: &EventKind) -> Move {
         | EventKind::SlotStallTakenOver(_)
         | EventKind::Escalated(_)
         | EventKind::MemberRemoved(_)
+        | EventKind::ProjectChanged(_)
+        | EventKind::MemberRoleChanged(_)
+        | EventKind::MemberJoined(_)
+        | EventKind::InvitationMade(_)
+        | EventKind::InvitationWithdrawn(_)
+        | EventKind::ProjectEnding(_)
+        | EventKind::ProjectKept(_)
         | EventKind::Pruned(_)
         | EventKind::ThreadDeleted(_)
         | EventKind::BranchRecorded(_)
@@ -179,7 +187,8 @@ const fn row(kind: &EventKind) -> Move {
         | EventKind::PrHeadChanged(_)
         | EventKind::WorktreeTaken(_)
         | EventKind::WorktreeReleased(_)
-        | EventKind::RunMoved(_) => Move::Stays,
+        | EventKind::RunMoved(_)
+        | EventKind::CandidateMoved(_) => Move::Stays,
     }
 }
 

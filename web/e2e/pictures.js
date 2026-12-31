@@ -14,7 +14,7 @@ const SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 const COLOURS = [8, 2, 0, 0, 0];
 
 /** @typedef {readonly [number, number, number]} Colour */
-/** @typedef {{ named: import('./yw-api.js').NamedPicture, content: Buffer }} Picture */
+/** @typedef {{ named: import('./machine-api.js').NamedPicture, content: Buffer }} Picture */
 
 /** @param {number} number */
 const word = (number) => {

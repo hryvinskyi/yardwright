@@ -9,8 +9,9 @@
  * a slot taken shows as held in the rail; an overlap reported shows as a card on Now; a feature
  * claim's wait for an area debt work holds shows on the claim, and goes once the area is handed over;
  * a reply in an existing conversation raises the rail's Inbox count on Claims; a branch a heartbeat
- * records replaces the claim's branch on an open Claims page; and a page drawn for one member takes
- * nothing in for another who signed in since.
+ * records replaces the claim's branch on an open Claims page; a page drawn for one member takes
+ * nothing in for another who signed in since; and the notice of a project that is to be deleted comes
+ * and goes on the board, whose own script draws the rest of it.
  */
 
 import { ageClaim } from './claim-age.js';
@@ -21,14 +22,17 @@ import {
   claimItem,
   heartbeatOn,
   importItems,
+  keepProject,
   narrowClaim,
   openSession,
   postMessage,
+  releaseItem,
   reportFootprint,
   startThread,
   takeSlot,
   widgetsSettings,
 } from './yw-api.js';
+import { deleteProject } from './delete-project.js';
 import { expect, test } from './fixtures.js';
 import { expectKept, expectReplaced, expectSameDocument, markDocument, markElement } from './same-document.js';
 import { signIn } from './sign-in.js';
@@ -113,6 +117,28 @@ test('a page drawn for one member says that its session ended once another signe
   await expect(list(page)).not.toContainText('Round the invoice totals');
 });
 
+test('the notice of a project that is to be deleted comes and goes on the open board', async ({ page, browser, yw }) => {
+  await signIn(page, yw.url, yw.memberToken);
+  await page.goto(`${yw.url}/ui/kanban`);
+  const notice = page.getByRole('note').filter({ hasText: 'alice asked to delete this project' });
+  await expect(page.getByRole('button', { name: 'New item' }).first()).toBeVisible();
+  await expect(notice).toHaveCount(0);
+  await markDocument(page);
+
+  const elsewhere = await browser.newContext();
+  const admins = await elsewhere.newPage();
+  await signIn(admins, yw.url, yw.adminToken);
+  await deleteProject(admins, 'widgets');
+  await expect(notice).toBeVisible();
+  await expect(page.getByRole('button', { name: 'New item' })).toHaveCount(0);
+
+  await keepProject(yw.url, yw.adminToken);
+  await expect(notice).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'New item' }).first()).toBeVisible();
+  await expectSameDocument(page);
+  await elsewhere.close();
+});
+
 test('a half-typed take-over reason survives an event while the list follows, and the inspector catches up once the form is left', async ({
   page,
   yw,
@@ -179,19 +205,20 @@ test('a heading that has the focus keeps it when its region is refreshed', async
 test('a refresh gives the focus to nothing else when nothing stands for the element that had it', async ({ page, yw }) => {
   await applySettings(yw.url, yw.adminToken, widgetsSettings());
   const ids = await importItems(yw.url, yw.adminToken, [
-    { ref: 'gh:acme/widgets#1', title: 'Shown in the inspector' },
-    { ref: 'gh:acme/widgets#2', title: 'Claimed meanwhile' },
+    { ref: 'gh:acme/widgets#1', title: 'Kept' },
+    { ref: 'gh:acme/widgets#2', title: 'Released meanwhile' },
   ]);
   const session = await claimFrom(yw.url, yw.adminToken, itemAt(ids, 0), 'alice-laptop');
-  await signIn(page, yw.url, yw.memberToken);
-  await page.goto(`${yw.url}/ui/claims/${itemAt(ids, 0)}`);
-  const button = inspector(page).getByRole('button', { name: 'Copy link' });
-
-  await button.focus();
-  await expect(button).toBeFocused();
-  await markElement(inspector(page));
   await claimItem(yw.url, yw.adminToken, itemAt(ids, 1), session);
-  await expectReplaced(inspector(page));
+  await signIn(page, yw.url, yw.memberToken);
+  await page.goto(`${yw.url}/ui/claims`);
+  const row = list(page).getByRole('link', { name: 'Released meanwhile' });
+
+  await row.focus();
+  await expect(row).toBeFocused();
+  await markElement(list(page));
+  await releaseItem(yw.url, yw.adminToken, itemAt(ids, 1));
+  await expectReplaced(list(page));
   await expect(page.locator('body')).toBeFocused();
 });
 

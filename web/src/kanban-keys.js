@@ -12,6 +12,7 @@ import { RUNS, drawnAt, drawnLinks, focusedLink, itemOf, placesIn, rowOf } from 
 import { WALK_KEYS, walkTo } from './kanban-walk.js';
 import { keyName, keySign } from './key-name.js';
 import { isElsewhere } from './key-taken.js';
+import { tr } from './translate.js';
 
 /**
  * What the keys act on.
@@ -81,10 +82,10 @@ const reach = (key) => (board) => {
 
 /** @type {readonly BoardKey[]} */
 const BOARD_KEYS = Object.freeze([
-  { keys: WALK_KEYS, words: 'Go from card to card', goesOn: true, act: walk },
+  { keys: WALK_KEYS, words: tr('Go from card to card'), goesOn: true, act: walk },
   {
     keys: ['x'],
-    words: 'Mark the card, to do one thing with several',
+    words: tr('Mark the card, to do one thing with several'),
     changes: true,
     act: () => ({ kanban }) => {
       const link = focusedLink();
@@ -94,10 +95,10 @@ const BOARD_KEYS = Object.freeze([
       return link !== null;
     },
   },
-  { keys: ALONG.map((key) => `${SHIFT}${key}`), words: 'Mark the cards on the way', changes: true, goesOn: true, act: reach },
+  { keys: ALONG.map((key) => `${SHIFT}${key}`), words: tr('Mark the cards on the way'), changes: true, goesOn: true, act: reach },
   {
     keys: [`${COMMAND}a`],
-    words: 'Mark every card shown, once a card has the focus',
+    words: tr('Mark every card shown, once a card has the focus'),
     changes: true,
     act: () => ({ root, kanban }) => {
       const isMeant = focusedLink() !== null || kanban.state().marks.ids.size > 0;
@@ -109,7 +110,7 @@ const BOARD_KEYS = Object.freeze([
   },
   {
     keys: ['m'],
-    words: 'Show where the card can go, or what can be done with the marked ones',
+    words: tr('Show where the card can go, or what can be done with the marked ones'),
     changes: true,
     act: () => ({ root, openMenu }) => {
       const first = root.querySelector('.mark-bar .acts button');
@@ -128,7 +129,7 @@ const BOARD_KEYS = Object.freeze([
   },
   {
     keys: ['n'],
-    words: 'Start a new item',
+    words: tr('Start a new item'),
     changes: true,
     act: () => ({ kanban }) => {
       kanban.ask('new', null);
@@ -137,8 +138,8 @@ const BOARD_KEYS = Object.freeze([
   },
   {
     keys: ['Escape'],
-    words: 'Close what is open over the board, then take the marks away',
-    reading: 'Close what is open over the board',
+    words: tr('Close what is open over the board, then take the marks away'),
+    reading: tr('Close what is open over the board'),
     act: () => ({ kanban }) => {
       const { refused, marks } = kanban.state();
       if (refused === null && marks.ids.size > 0) {
@@ -173,7 +174,7 @@ function shownAs(name, commandKey) {
  * @returns {import('./key-help-view.js').KeyGroup}
  */
 export const boardKeyGroup = (writable, commandKey) => ({
-  title: 'On the board',
+  title: tr('On the board'),
   rows: working(writable).map(({ keys, words, reading = words }) => ({
     keys: keys.map((name) => shownAs(name, commandKey)),
     words: writable ? words : reading,

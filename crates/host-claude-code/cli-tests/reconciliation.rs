@@ -14,7 +14,7 @@ const TOKEN: &str = "ghp_madeUpAliceToken0000000000000000006";
 const LABEL_ROUTE: &str = "/v1/tracker/labels";
 const VERIFIER: &str = r#"#!/bin/sh
 IFS= read -r facts || [ -n "$facts" ] || exit 1
-echo called >> verifier-calls
+printf '%s\n' "$facts" >> verifier-calls
 [ -f proof ] || exit 1
 IFS= read -r proof < proof || [ -n "$proof" ] || exit 1
 case "$proof" in
@@ -237,4 +237,36 @@ fn an_issue_opened_after_the_claim_is_pinned_before_verification() {
         "{}",
         text(&sent.stdout)
     );
+}
+
+#[test]
+fn a_run_vouches_for_the_commit_that_it_published_and_for_none_that_it_found_in_the_pull_request() {
+    let lab = tracking_lab("delivered", true);
+    let ran = lab.yw(&["run", &lab.item(31, "Round the refund")]);
+    assert!(ran.status.success(), "{}", text(&ran.stderr));
+    let key = Lab::key(&ran);
+    let journal = lab.journal(&key);
+    let mut record: Value = serde_json::from_slice(&fs::read(&journal).unwrap()).unwrap();
+    let published = record["publication"]["target"].clone();
+    record["publication"]["phase"] = json!({"began_in": {"pull": "acme/api#7"}});
+    record["publication"]["target"]["head"] = json!("c".repeat(40));
+    fs::write(lab.bin.join("proof"), "release_inclusion").unwrap();
+    let calls = lab.bin.join("verifier-calls");
+    let mut reconciles = |earlier: Value| {
+        record["text_of"] = earlier;
+        fs::write(&journal, serde_json::to_vec(&record).unwrap()).unwrap();
+        let reconciled = lab.yw(&["run", "reconcile", &key]);
+        assert!(reconciled.status.success(), "{}", text(&reconciled.stderr));
+        text(&reconciled.stdout)
+    };
+
+    let out = reconciles(json!([]));
+    assert!(out.contains("pending"), "{out}");
+    assert!(!calls.exists(), "{out}");
+    assert_eq!(lab.server.requests_to(LABEL_ROUTE), 0);
+
+    let out = reconciles(json!([published]));
+    assert_eq!(lab.server.requests_to(LABEL_ROUTE), 1, "{out}");
+    let facts: Value = serde_json::from_slice(&fs::read(&calls).unwrap()).unwrap();
+    assert_eq!(facts["checked_sha"], published["head"]);
 }

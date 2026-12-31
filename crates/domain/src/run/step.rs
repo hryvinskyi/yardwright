@@ -8,10 +8,20 @@ use time::OffsetDateTime;
 
 use super::RunState;
 use super::output::OutputNumber;
+use super::sessions::SessionNumber;
+use super::turns::{FilesWentBack, GoBackTo, ReturnNumber, TurnNumber};
+use super::wishes::WordsWish;
+use super::words::WordPictures;
 use crate::text::{has_control, one_line, string_value};
 
+mod review;
 #[cfg(test)]
 mod tests;
+
+pub use review::{
+    NoReview, OnRequest, ReviewDecision, ReviewFinding, ReviewFindingError, ReviewSaid,
+    ReviewSaidError,
+};
 
 /// The name a program gives to a call or to a helper of its agent.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -194,9 +204,9 @@ fn head(text: &str, most: usize) -> &str {
     if text.len() <= most {
         return text;
     }
-    let kept = &text[..text.floor_char_boundary(most)];
+    let kept = text.split_at(text.floor_char_boundary(most)).0;
     match kept.rfind('\n') {
-        Some(line) if line >= most - most / 4 => &kept[..=line],
+        Some(line) if line >= most - most / 4 => kept.split_at(line + 1).0,
         _ => kept,
     }
 }
@@ -204,9 +214,10 @@ fn head(text: &str, most: usize) -> &str {
 /// The end of `text`, `most` bytes at most, from the beginning of a line when one begins in its first
 /// quarter.
 fn tail(text: &str, most: usize) -> &str {
-    let kept = &text[text.ceil_char_boundary(text.len().saturating_sub(most))..];
+    let left_out = text.ceil_char_boundary(text.len().saturating_sub(most));
+    let kept = text.split_at(left_out).1;
     match kept.find('\n') {
-        Some(line) if line < most / 4 => &kept[line + 1..],
+        Some(line) if line < most / 4 => kept.split_at(line + 1).1,
         _ => kept,
     }
 }
@@ -365,6 +376,18 @@ pub enum HelperEnd {
     Stopped,
 }
 
+/// What is known of why an agent was not allowed a call.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Refusal {
+    /// The person who runs it can allow such a call before a run begins.
+    CanAllow,
+    /// No setting allows it.
+    Never,
+    /// The agent's program does not tell what refused it.
+    Unknown,
+}
+
 /// What happened in one step.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -382,6 +405,9 @@ pub enum RunStepBody {
     Said {
         /// What.
         text: StepText,
+        /// What it decided and found, when it said that as the reviewer of the work.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        review: Option<ReviewSaid>,
     },
     /// The agent thought before it went on.
     Thought {
@@ -416,6 +442,9 @@ pub enum RunStepBody {
         failed: bool,
         /// The status a command exited with, when the program tells.
         exit: Option<i32>,
+        /// Why it was refused, when it was.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        refused: Option<Refusal>,
         /// What it printed or answered.
         output: StepText,
     },
@@ -476,6 +505,30 @@ pub enum RunStepBody {
     Told {
         /// What they said.
         text: StepText,
+        /// The pictures that went with it.
+        #[serde(default, skip_serializing_if = "WordPictures::is_empty")]
+        pictures: WordPictures,
+        /// What they asked for together with it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        wish: Option<WordsWish>,
+    },
+    /// A review that its person asked for ended without a decision.
+    NotReviewed {
+        /// Why.
+        why: NoReview,
+    },
+    /// The run went back, and its agent goes on from there. The steps after that place stay.
+    WentBack {
+        /// The number of this return.
+        #[serde(rename = "return")]
+        number: ReturnNumber,
+        /// Where to.
+        to: GoBackTo,
+        /// What became of the files.
+        files: FilesWentBack,
+        /// The beginning of what the agent had answered there; `None` when nothing is kept of it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        reply: Option<StepText>,
     },
     /// The agent ended before its answer, and the run starts it again.
     CutOff,
@@ -493,6 +546,12 @@ pub struct RunStep {
     pub at: OffsetDateTime,
     /// The helper that did it; `None` for the run's own agent and for the run itself.
     pub agent: Option<StepId>,
+    /// The session of the run it belongs to; `None` stands for the first.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session: Option<SessionNumber>,
+    /// The turn that ended with it; `None` for every other step.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub turn: Option<TurnNumber>,
     /// What happened.
     #[serde(flatten)]
     pub body: RunStepBody,
@@ -501,6 +560,11 @@ pub struct RunStep {
 impl RunStep {
     /// What a step weighs beside the text it holds, in bytes.
     const FRAME: usize = 64;
+
+    /// The session of the run it belongs to: the first, when it names none.
+    pub fn in_session(&self) -> SessionNumber {
+        self.session.unwrap_or(SessionNumber::FIRST)
+    }
 
     /// How much of the room for steps it takes, in bytes: the text it holds, and a little for the
     /// step itself.
@@ -514,7 +578,20 @@ impl RunStepBody {
     pub fn helper(&self) -> Option<&StepId> {
         match self {
             Self::HelperStarted { helper, .. } | Self::HelperEnded { helper, .. } => Some(helper),
-            _ => None,
+            Self::Entered { .. }
+            | Self::Said { .. }
+            | Self::Thought { .. }
+            | Self::Planned { .. }
+            | Self::Called { .. }
+            | Self::Answered { .. }
+            | Self::Edited { .. }
+            | Self::Checked { .. }
+            | Self::Asked { .. }
+            | Self::Told { .. }
+            | Self::NotReviewed { .. }
+            | Self::WentBack { .. }
+            | Self::CutOff
+            | Self::Lost => None,
         }
     }
 
@@ -522,8 +599,12 @@ impl RunStepBody {
     fn held(&self) -> usize {
         let some = |text: &Option<StepText>| text.as_ref().map_or(0, StepText::held);
         match self {
-            Self::Entered { .. } | Self::CutOff | Self::Lost => 0,
-            Self::Said { text } | Self::Asked { text } | Self::Told { text } => text.held(),
+            Self::Entered { .. } | Self::NotReviewed { .. } | Self::CutOff | Self::Lost => 0,
+            Self::Said { text, review } => {
+                text.held() + review.as_ref().map_or(0, ReviewSaid::held)
+            }
+            Self::Asked { text } => text.held(),
+            Self::Told { text, pictures, .. } => text.held() + pictures.held(),
             Self::Thought { text, .. } => some(text),
             Self::Planned { entries } => {
                 let lengths = entries
@@ -537,6 +618,7 @@ impl RunStepBody {
             Self::Edited { path, diff, .. } => path.as_str().len() + some(diff),
             Self::HelperStarted { title, task, .. } => title.as_str().len() + task.held(),
             Self::HelperEnded { summary, .. } => some(summary),
+            Self::WentBack { reply, .. } => some(reply),
             Self::Checked { name, output, .. } => name.as_str().len() + output.held(),
         }
     }

@@ -13,7 +13,8 @@ use yw_run_local::{Stage, StageEvent, StageResult, Trees, WorktreeMode};
 use super::super::journal::Journal;
 use super::super::journal::record::Record;
 use super::super::lease::Lease;
-use super::layout::runs_root;
+use super::cleaning::clean_up_after;
+use super::layout::{run_trees, runs_root};
 use super::saved::{begin_stage, checkpoint};
 use crate::context::{Connection, Context};
 use crate::failure::Failure;
@@ -79,7 +80,7 @@ pub(super) async fn take_slot(
     record.lease = Some(lease);
     if let Err(error) = checkpoint(journal, record) {
         if let Some(lease) = &record.lease {
-            lease.release(connection, ctx).await?;
+            lease.release(connection, &run_trees(record), ctx).await?;
         }
         return Err(error);
     }
@@ -96,12 +97,7 @@ pub(super) async fn confirm_slot(
         if Some(lease.session) != record.claim_session {
             return Err(missing_lease());
         }
-        if let Some(place) = record
-            .progress
-            .run
-            .workplace()
-            .or(record.preparing_tree.as_ref())
-        {
+        if let Some(place) = record.place() {
             owned_tree(record, &place.tree, ctx)?;
         }
         lease.confirm(connection, ctx).await?;
@@ -131,7 +127,7 @@ pub(super) async fn release_tree(
         if record.lease.is_some() {
             return Err(missing_lease());
         }
-        return remove_tree(trees, journal, record);
+        return remove_tree(connection, trees, journal, record, ctx).await;
     }
     if keep_worktree(&record.progress.run) || record.lease.is_none() {
         return Ok(());
@@ -142,21 +138,18 @@ pub(super) async fn release_tree(
     if record.claim_session != Some(lease.session) {
         return Err(missing_lease());
     }
-    let run = &record.progress.run;
     // Work that is not taken up after all may have been brought into another slot than the run's last.
-    let held = run
-        .workplace()
-        .or(record.preparing_tree.as_ref())
-        .map(|place| Workplace {
-            tree: lease.path.clone(),
-            ..place.clone()
-        });
-    if let Some(held) = held
-        && let Err(error) = trees.let_go_of_branch(&held)
-    {
-        tracing::debug!(%error, "the slot given back is not taken off the run's branch");
+    let held = record.place().map(|place| Workplace {
+        tree: lease.path.clone(),
+        ..place.clone()
+    });
+    if let Some(held) = held {
+        clean_up_after(&held.tree, connection, trees, journal, record, ctx).await;
+        if let Err(error) = trees.let_go_of_branch(&held) {
+            tracing::debug!(%error, "the slot given back is not taken off the run's branch");
+        }
     }
-    let released = lease.release(connection, ctx).await;
+    let released = lease.release(connection, trees, ctx).await;
     let result = if released.is_ok() {
         StageResult::Passed
     } else {
@@ -174,11 +167,16 @@ pub(super) async fn release_tree(
     released
 }
 
-fn remove_tree(trees: &Trees, journal: &Journal, record: &mut Record) -> Result<(), Failure> {
+async fn remove_tree(
+    connection: &Connection,
+    trees: &Trees,
+    journal: &Journal,
+    record: &mut Record,
+    ctx: &Context,
+) -> Result<(), Failure> {
     let run = &record.progress.run;
-    if let Some(path) = run
-        .workplace()
-        .or(record.preparing_tree.as_ref())
+    if let Some(path) = record
+        .place()
         .filter(|place| !keep_worktree(run) && place.tree.exists())
         .map(|place| place.tree.clone())
     {
@@ -188,7 +186,13 @@ fn remove_tree(trees: &Trees, journal: &Journal, record: &mut Record) -> Result<
         }
         standalone_tree(record, &path)?;
         let (stage, started) = begin_stage(journal, record, Stage::Cleanup)?;
-        let removed = trees.remove(&path).is_ok();
+        clean_up_after(&path, connection, trees, journal, record, ctx).await;
+        // Git keeps a tree in which it finds a file that it does not ignore.
+        let removed = trees
+            .clear_before_removal(&path)
+            .and_then(|()| trees.remove(&path))
+            .inspect_err(|error| tracing::debug!(%error, "the run's tree could not be removed"))
+            .is_ok();
         let result = if removed {
             StageResult::Passed
         } else {

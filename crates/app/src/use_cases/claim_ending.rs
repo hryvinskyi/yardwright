@@ -13,11 +13,22 @@ use crate::error::AppError;
 use crate::named::{ItemName, Names};
 use crate::ports::IdGen;
 use crate::use_cases::claim_notice::ClaimNotice;
-use crate::use_cases::common::{existing_item, remove_claim};
 use crate::use_cases::grant_endings::end_orphaned_grants;
 use crate::use_cases::handover::Handovers;
+use crate::use_cases::lookups::existing_item;
 use crate::use_cases::writing::titled_body;
 use crate::work::Work;
+
+/// Removes a claim together with the paths recorded as shared under it, its footprints and every
+/// overlap that names it.
+pub(crate) async fn remove_claim(work: &mut Work, claim: &Claim) -> Result<(), AppError> {
+    let project = work.project_id();
+    work.delete_shared_paths(project, claim.item).await?;
+    work.delete_footprints(project, claim.item).await?;
+    work.delete_overlaps_of(project, claim.item).await?;
+    work.delete_claim(project, claim.item).await?;
+    Ok(())
+}
 
 /// What ending a claim leaves behind: the item's new status and the event that records the end.
 pub(crate) struct Ending {

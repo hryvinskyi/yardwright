@@ -1,0 +1,16 @@
+{
+  "code": "7KQ2-M9XD-RT4H-B3WP",
+  "checkout": "3f9a0c5de17b4826a0d4c1b7e95f2806",
+  "number": "00f1a2b3c4d5e6f708192a3b4c5d6eff",
+  "ask": {
+    "nonce": "fbeffe0102030405060708ff",
+    "body": "00ff72756e20636865636b73",
+    "sealed": "--_-AQIDBAUGBwj_Vx6_KsHn2IJfVgAmNiwwi8Lm-BqSj_IVA2VogR-zEe8Mg8GEaZ9I7aFxZpk"
+  },
+  "answer": {
+    "nonce": "0a1b2c3d4e5f60718293a4b5",
+    "body": "646f6e6580fe00",
+    "sealed": "ChssPU5fYHGCk6S1icgTk_-zBZtEsEnlax-4fPlcPS51yb8"
+  },
+  "ask_without_a_number": "ERITFBUWFxgZGhscujYZ8hRj1u2Y4EUCXoovhh7oCaE7kNvpDmpPEC1pGg"
+}

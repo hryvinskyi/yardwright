@@ -121,7 +121,7 @@ impl TickSlots {
         for project in projects {
             match self.sweep(project).await {
                 Ok(events) => report.events += events,
-                Err(error) if error.is_project_moved() => {}
+                Err(error) if error.takes_no_changes() => {}
                 Err(error) => report.failed.push((project, error)),
             }
         }

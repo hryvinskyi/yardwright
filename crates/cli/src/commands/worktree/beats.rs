@@ -23,6 +23,8 @@
 //! Every sending that ends, with beats or without, is remembered as the last one, so the same signs
 //! of life are not sent twice.
 
+use std::path::Path;
+
 use serde::{Deserialize, Serialize};
 use time::{Duration, OffsetDateTime};
 
@@ -40,6 +42,7 @@ use yw_domain::slot::Purpose;
 use yw_domain::worktree::{PoolId, WorktreeName};
 
 use crate::commands::worktree::DEFAULT_PURPOSE;
+use crate::commands::worktree::holders::Holders;
 
 /// How long a server found to serve no worktree pools is not asked again.
 pub const UNSERVED_FOR: Duration = Duration::days(1);
@@ -104,6 +107,10 @@ pub struct Beats<'a> {
     pub sender: SessionId,
     /// This machine.
     pub machine: &'a MachineId,
+    /// The state directory of the client.
+    pub state_base: &'a Path,
+    /// Who is told what was learned under a hold that is over and could not be deleted.
+    pub tell: &'a (dyn Fn(&str) + Sync),
 }
 
 impl Beats<'_> {
@@ -159,7 +166,7 @@ impl Beats<'_> {
             };
             sent.beats += count;
             for kept in &answer.kept {
-                learn_item(&files, kept);
+                self.learn_item(&files, kept);
             }
             for unknown in &answer.unknown {
                 self.take_again(&pool, &files, unknown, &mut sent).await?;
@@ -212,7 +219,8 @@ impl Beats<'_> {
             }
             Ok(_) => {
                 if files.hold(name).is_some_and(|record| is_holder(&record)) {
-                    if let Err(error) = files.forget_hold(name) {
+                    let root = files.pool().map(|pool| pool.root);
+                    if let Err(error) = self.holders(files, root.as_deref()).forget(name) {
                         tracing::debug!(error = %error, "a worktree's holder could not be forgotten");
                     }
                     sent.forgotten.push(name.clone());
@@ -234,22 +242,33 @@ impl Beats<'_> {
             tracing::debug!(error = %error, "the sending of signs of life could not be remembered");
         }
     }
-}
 
-/// Writes the item the server says a kept hold is for into this machine's record of that hold,
-/// when the record names the kept hold's holder and the item changes it.
-fn learn_item(files: &WorktreeState, kept: &BeatenWorktree) {
-    let Some(record) = files
-        .hold(&kept.worktree)
-        .filter(|record| record.is_of(kept.holder_session, kept.agent.as_ref()))
-    else {
-        return;
-    };
-    let Some(learned) = record.answered(kept.item) else {
-        return;
-    };
-    if let Err(error) = files.remember_hold(&kept.worktree, &learned) {
-        tracing::debug!(error = %error, "the item a worktree's hold learned could not be recorded");
+    /// Writes the item the server says a kept hold is for into this machine's record of that hold,
+    /// when the record names the kept hold's holder and the item changes it.
+    fn learn_item(&self, files: &WorktreeState, kept: &BeatenWorktree) {
+        let Some(record) = files
+            .hold(&kept.worktree)
+            .filter(|record| record.is_of(kept.holder_session, kept.agent.as_ref()))
+        else {
+            return;
+        };
+        let Some(learned) = record.answered(kept.item) else {
+            return;
+        };
+        let root = files.pool().map(|pool| pool.root);
+        let holders = self.holders(files, root.as_deref());
+        if let Err(error) = holders.remember(&kept.worktree, &learned) {
+            tracing::debug!(error = %error, "the item a worktree's hold learned could not be recorded");
+        }
+    }
+
+    fn holders<'h>(&'h self, files: &'h WorktreeState, root: Option<&'h Path>) -> Holders<'h> {
+        Holders {
+            files,
+            root,
+            state_base: self.state_base,
+            tell: self.tell,
+        }
     }
 }
 
@@ -308,6 +327,7 @@ mod tests {
             managed_run: false,
             taken_at,
             reset_done: true,
+            code_key: None,
         }
     }
 

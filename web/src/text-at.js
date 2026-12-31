@@ -1,17 +1,21 @@
 // @ts-check
 /**
- * The saved text a person calls by its name while they write: `@` and the first letters of the name.
- * What of a field is such a name, which texts it can mean and whether they fit in the field, what a key
- * does to their list, and where the list stands. Pure, so a test reaches it without a page.
+ * What a person calls by its name while they write: a sign and the first letters of the name. After `@`,
+ * where a saved text or a file is called, it can go on as a path does. What of a field is such a name, which
+ * texts it can mean and whether they fit in the field, what a key does to their list, and where the list
+ * stands. Pure, so a test reaches it without a page.
  */
 
 import { isComposing } from './key-name.js';
 import { nameAsKept } from './saved-texts.js';
 
-/** What the names of texts are made of. */
-const OF_NAME = String.raw`[\p{Alphabetic}\p{N}\p{M}_-]`;
-const NAME = new RegExp(`^${OF_NAME}*$`, 'u');
-const GOES_ON = new RegExp(`^${OF_NAME}`, 'u');
+/** What a word of a name is made of. */
+const OF_WORD = String.raw`[\p{Alphabetic}\p{N}\p{M}_-]`;
+/** What joins the words of a path: a name can have it anywhere, at its end while the path is being typed. */
+const JOINT = '[./]';
+const NAME = new RegExp(`^(?:${OF_WORD}|${JOINT})*$`, 'u');
+/** After the caret a joint carries the name on only with a word behind it: without one it ends a sentence. */
+const GOES_ON = new RegExp(`^${JOINT}*${OF_WORD}`, 'u');
 
 /** What an `@` that calls a text stands after, where it does not begin the field. An address has a letter there. */
 const BEFORE = /[\s([{<"'«“„‘‹`]/;
@@ -37,17 +41,19 @@ export function nameAt(value, caret) {
 
 /**
  * The names at the carets of a page's fields, but for one whose list was put away: it stays so until its
- * `@` is gone, or a list was put away elsewhere.
+ * sign is gone, or a list was put away elsewhere.
+ * @param {string} [sign] the character a name begins with
+ * @param {typeof nameAt} [at] which name ends at a caret
  */
-export function namesTyped() {
+export function namesTyped(sign = '@', at = nameAt) {
   /** @type {{ field: Typed, at: number } | null} */
   let away = null;
   /** @param {Typed} field */
-  const under = (field) => (field.selectionStart === field.selectionEnd ? nameAt(field.value, field.selectionStart) : null);
+  const under = (field) => (field.selectionStart === field.selectionEnd ? at(field.value, field.selectionStart) : null);
   return {
     /** @param {Typed} field @returns {TypedName | null} */
     of(field) {
-      if (away !== null && away.field.value.charAt(away.at) !== '@') {
+      if (away !== null && away.field.value.charAt(away.at) !== sign) {
         away = null;
       }
       const name = under(field);
@@ -62,7 +68,7 @@ export function namesTyped() {
       }
     },
 
-    /** A new `@` was typed at the caret: a list put away there was that of the one before. @param {Typed} field */
+    /** A new sign was typed at the caret: a list put away there was that of the one before. @param {Typed} field */
     begun(field) {
       if (away?.field === field && away.at === under(field)?.at) {
         away = null;
@@ -110,7 +116,8 @@ const ACTS = {
 
 /**
  * What a key does to a list of `count` texts with the one at `index` marked; `null` for a key that is
- * the field's, as every key held with another one and every key that composes a letter is.
+ * the field's, as every key held with another one and every key that composes a letter is. While there is
+ * no text the only key of the list is the one that puts it away.
  * @param {Pick<KeyboardEvent, 'key' | 'keyCode' | 'metaKey' | 'ctrlKey' | 'shiftKey' | 'altKey' | 'isComposing'>} event
  * @param {number} index
  * @param {number} count
@@ -118,6 +125,9 @@ const ACTS = {
  */
 export function keyAct(event, index, count) {
   if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey || isComposing(event)) {
+    return null;
+  }
+  if (count === 0 && event.key !== 'Escape') {
     return null;
   }
   return Object.hasOwn(ACTS, event.key) ? ACTS[event.key]?.(index, count) ?? null : null;

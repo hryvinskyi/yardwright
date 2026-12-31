@@ -6,7 +6,11 @@ use std::sync::atomic::{AtomicU32, Ordering};
 
 use super::super::ci::{key_of_the_run, waiting, watched};
 use super::super::pipelines::{QUICK, describe};
+use super::super::profiles::configured;
 use super::*;
+
+#[path = "sealed_setups.rs"]
+mod sealed_setups;
 
 /// Where the machine that listens is asked how its runs work.
 fn asks(browser: &Browser) -> String {
@@ -15,13 +19,22 @@ fn asks(browser: &Browser) -> String {
 }
 
 /// What the machine answers to `ask`.
-fn answer(browser: &Browser, ask: &Value) -> Value {
+pub(super) fn answer(browser: &Browser, ask: &Value) -> Value {
+    answer_to(browser, &placed(browser, ask))
+}
+
+/// Has the machine asked: where its answer will be.
+pub(super) fn placed(browser: &Browser, ask: &Value) -> String {
     let path = asks(browser);
     let asked = browser.change(&path, ask).unwrap();
-    let path = format!("{path}/{}", asked["ask"]);
+    format!("{path}/{}", asked["ask"])
+}
+
+/// What the machine answers to the ask that was `placed`.
+pub(super) fn answer_to(browser: &Browser, placed: &str) -> Value {
     let mut answer = Value::Null;
     until("the machine answers", || {
-        answer = browser.read(&path).unwrap()["answer"].clone();
+        answer = browser.read(placed).unwrap()["answer"].clone();
         !answer.is_null()
     });
     answer
@@ -93,6 +106,15 @@ fn begun_elsewhere(lab: &Lab, run: &str) {
     }
 }
 
+/// Leaves the record of the run as a yw writes it that knows of no such `mark`.
+fn without_mark(lab: &Lab, run: &str, mark: &str) {
+    let journal = lab.journal(run);
+    let mut record: Value = serde_json::from_slice(&fs::read(&journal).unwrap()).unwrap();
+    let had = record.as_object_mut().unwrap().remove(mark);
+    assert_eq!(had, Some(json!(true)), "{mark}");
+    fs::write(&journal, record.to_string()).unwrap();
+}
+
 /// Has every run of the lab open its pull request with a description.
 fn described(lab: &Lab) {
     let path = settings(lab);
@@ -145,7 +167,10 @@ fn a_machine_shows_how_its_runs_work_and_changes_nothing_it_cannot_put_right() {
     );
     assert_eq!(told["programs"][0]["id"], "claude-code", "{told}");
     let pipelines = told["pipelines"].as_object().unwrap().keys();
-    assert_eq!(pipelines.collect::<Vec<_>>(), ["feature", "quick"]);
+    assert_eq!(
+        pipelines.collect::<Vec<_>>(),
+        ["feature", "plan-first", "quick"]
+    );
     for kept in ["alice", "deploy", "NPM_HOME", "20m", ".git"] {
         assert!(!told.to_string().contains(kept), "{kept}: {told}");
     }
@@ -278,13 +303,8 @@ fn a_change_that_would_stop_a_run_at_work_is_refused_with_its_name() {
     let look = &changed["stands"]["setup"]["pull_request"];
     assert_eq!(look["describe"], false, "{changed}");
 
-    // A yw that knows of no such mark writes the record without it.
     let works = at_work(&lab, &lab.item(243, "Round the bill"));
-    let journal = lab.journal(&works);
-    let mut record: Value = serde_json::from_slice(&fs::read(&journal).unwrap()).unwrap();
-    let mark = record.as_object_mut().unwrap().remove("keeps_its_own");
-    assert_eq!(mark, Some(json!(true)));
-    fs::write(&journal, record.to_string()).unwrap();
+    without_mark(&lab, &works, "keeps_its_own");
     let before = fs::read_to_string(settings(&lab)).unwrap();
     let older = in_the_way(&works, "led_by_an_older_yw");
     assert_eq!(change(&browser, model("example-newer")), older);
@@ -292,6 +312,43 @@ fn a_change_that_would_stop_a_run_at_work_is_refused_with_its_name() {
     begun_elsewhere(&lab, &works);
     assert_eq!(change(&browser, model("example-newer")), older);
     assert_eq!(fs::read_to_string(settings(&lab)).unwrap(), before);
+}
+
+#[test]
+fn a_profile_whose_variable_an_unfinished_run_holds_stays_and_the_run_is_named() {
+    let lab = lab(true);
+    let _ends = Ends(&lab);
+    let given = "environment = { LOG_LEVEL = \"debug-5417\" }";
+    configured(
+        &lab,
+        &format!("[run.profiles.careful.implementer_profile]\n{given}"),
+    );
+    fs::write(lab.bin.join("ask-implement"), "").unwrap();
+    let item = lab.item(245, "Skip refunds of zero");
+    let asked = lab.yw(&["run", &item, "--profile", "careful"]);
+    assert!(asked.status.success(), "{}", text(&asked.stderr));
+    let run = Lab::key(&asked);
+    let _listener = Listener::start(&lab, &[]);
+    let browser = browser(&lab);
+    let whole = fs::read_to_string(settings(&lab)).unwrap();
+    let refused = change(&browser, |wanted| wanted["profiles"] = json!([]));
+    let field = &refused["refused"]["field"];
+    assert_eq!(field["field"], "profiles", "{refused}");
+    let why = field["why"].as_str().unwrap();
+    assert!(why.contains(&run) && why.contains("Agent tools"), "{why}");
+    assert_eq!(fs::read_to_string(settings(&lab)).unwrap(), whole);
+
+    // The program that the machine has takes variables, so the agent can be told to work in it.
+    let changed = change(&browser, |wanted| {
+        wanted["profiles"][0]["implementer"] =
+            json!({"agent": agent("claude-code", "example-new")});
+    });
+    let agent = &changed["stands"]["setup"]["profiles"]["careful"]["implementer"];
+    assert_eq!(agent["has_variables"], true, "{changed}");
+    let told = lab.server.request_log();
+    for part in ["LOG_LEVEL", "debug-5417"] {
+        assert!(!told.iter().any(|request| request.contains(part)), "{part}");
+    }
 }
 
 /// What such a run would fix after a refused check could not be published.
@@ -308,4 +365,19 @@ fn a_run_at_work_on_its_open_pull_request_keeps_the_description_on() {
     works.wait().unwrap();
     let changed = change(&browser, undescribed);
     assert_eq!(changed["stands"]["described"], json!([run]), "{changed}");
+}
+
+#[test]
+fn a_machine_that_takes_no_commands_says_so_to_what_is_sealed_and_does_nothing_else() {
+    let lab = lab(true);
+    let before = fs::read_to_string(settings(&lab)).unwrap();
+    let listener = Listener::start(&lab, &[]);
+    let browser = browser(&lab);
+    let says = listener.printed().clone();
+    let sealed = json!({"want": "sealed", "sealed": "Zm9v-YmFy_09"});
+    assert_eq!(answer(&browser, &sealed), json!({"closed": "commands"}));
+    // It has a file of settings, so that the answer is about commands and not about the file.
+    assert!(read(&browser)["stands"].is_object());
+    assert_eq!(*listener.printed(), says);
+    assert_eq!(fs::read_to_string(settings(&lab)).unwrap(), before);
 }

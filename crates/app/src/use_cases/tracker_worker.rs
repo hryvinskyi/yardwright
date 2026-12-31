@@ -118,6 +118,8 @@ struct Taken {
     runner: MemberId,
     /// Whether that token only looks for an earlier write, its author having none to write with.
     finding_only: bool,
+    /// The login the action is written under: its author's, or the runner's when it has none.
+    login: Option<ExternalLogin>,
 }
 
 /// An action marked running, with what its call needs.
@@ -165,7 +167,7 @@ impl TrackerWorker {
                     report.ran += ran;
                 }
                 Ok(None) => {}
-                Err(error) if error.is_project_moved() => {}
+                Err(error) if error.takes_no_changes() => {}
                 Err(error) => report.failed.push((project, error)),
             }
         }
@@ -287,8 +289,7 @@ impl TrackerWorker {
             let runner = match action.author {
                 Some(author) if usable(author, &tokens) => Some((author, false)),
                 Some(_)
-                    if action.payload.kind() == ActionKind::CreateIssue
-                        && action.state == ActionState::Unknown =>
+                    if action.payload.kind() == ActionKind::CreateIssue && action.is_in_doubt() =>
                 {
                     reader
                         .filter(|reader| usable(*reader, &tokens))
@@ -311,8 +312,7 @@ impl TrackerWorker {
             waiting.push(Waiting {
                 action: action.id,
                 token: runner,
-                first: action.payload.kind() == ActionKind::CreateIssue
-                    && action.state == ActionState::Unknown,
+                first: action.payload.kind() == ActionKind::CreateIssue && action.is_in_doubt(),
             });
             taken.insert(
                 action.id,
@@ -320,6 +320,9 @@ impl TrackerWorker {
                     action: action.clone(),
                     runner,
                     finding_only,
+                    login: tokens
+                        .get(&action.author.unwrap_or(runner))
+                        .and_then(|state| state.login.clone()),
                 },
             );
         }
@@ -438,12 +441,11 @@ impl TrackerWorker {
             return Ok(false);
         };
         state.last_write = Some(self.clock.now());
-        let creator = started.action.login.as_ref().or(state.login.as_ref());
         let call = CallFor {
             tracker,
             writer: (!taken.finding_only).then_some(&token),
             finder: &token,
-            creator,
+            login: taken.login.as_ref(),
             action: &started.action,
             from: started.from,
             item: started.item.as_ref(),
@@ -662,7 +664,13 @@ async fn put_back(
         let left = match action.state {
             ActionState::Running => true,
             ActionState::Held => now - action.updated_at >= HELD_LONGEST,
-            _ => false,
+            ActionState::Queued
+            | ActionState::Done
+            | ActionState::Failed
+            | ActionState::Blocked
+            | ActionState::Cancelled
+            | ActionState::WaitingForToken
+            | ActionState::Unknown => false,
         };
         if left {
             outbox::move_action(&mut **work, project, action.id, |action| action.lose(now)).await?;

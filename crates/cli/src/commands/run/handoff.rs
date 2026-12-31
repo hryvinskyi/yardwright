@@ -2,39 +2,39 @@
 //! text.
 
 use yw_client::api::RunReviewRequest;
+use yw_domain::ids::ItemId;
 use yw_domain::radar::BranchName;
 use yw_domain::review::PrRef;
-use yw_run::{PublicationPhase, PublicationTarget};
+use yw_run::PublicationTarget;
 use yw_run_local::GhForge;
 
 use super::super::journal::Journal;
 use super::super::journal::record::{LinkedClaim, PendingCode, Record};
 use super::claims::{managed_owner, review_identity};
-use super::publication::{pending, pending_forge};
+use super::publication::{by_its_base_now, pending, pending_forge};
 use super::saved::checkpoint;
 use crate::context::Connection;
 use crate::failure::Failure;
 
 pub(super) fn handoffs_complete(record: &Record) -> bool {
     record.publication.as_ref().is_some_and(|attempt| {
-        matches!(&attempt.phase, PublicationPhase::Found { .. })
-            && attempt
-                .target
-                .items
-                .iter()
-                .all(|item| record.acknowledged.contains(item))
+        let mut items = attempt.target.items.iter();
+        attempt.shown_in().is_some()
+            && items.all(|item| record.acknowledged.contains(item) || !has_its_work(record, *item))
     })
+}
+
+/// Whether the claim on `item` waits for the pull request of the run in `record`, or is to. Before the run
+/// published anything there, only that on its own item does: nothing of the others is in it.
+pub(super) fn has_its_work(record: &Record, item: ItemId) -> bool {
+    item == record.item() || record.is_published() || record.acknowledged.contains(&item)
 }
 
 pub(super) fn label_pending(record: &Record) -> bool {
     !record.labeled
         && label(record).is_some()
-        && record.publication.as_ref().is_some_and(|attempt| {
-            matches!(
-                &attempt.phase,
-                PublicationPhase::Found { created: true, .. }
-            )
-        })
+        && record.in_a_pull().is_some()
+        && record.opened_its_pull()
 }
 
 fn label(record: &Record) -> Option<&str> {
@@ -68,18 +68,20 @@ pub(super) async fn handoff(
     let Some(attempt) = record.publication.clone() else {
         return Ok(());
     };
-    let PublicationPhase::Found { pull, .. } = attempt.phase else {
+    let Some(pull) = attempt.shown_in().cloned() else {
         return Ok(());
     };
-    renew_text(journal, record, forge, &attempt.target, &pull)?;
+    renew_text(journal, record, forge, &pull)?;
     if handoffs_complete(record) && !label_pending(record) {
         if clear_handoff_pending(record) {
             checkpoint(journal, record)?;
         }
         return Ok(());
     }
-    if let Err(error) = forge.checked_state(&attempt.target, &pull) {
-        return pending_forge(journal, record, error);
+    let look = |target: &PublicationTarget| forge.checked_state(target, &pull);
+    match by_its_base_now(&attempt.target, look) {
+        Ok((_, goes)) => record.apart.base = Some(goes.base),
+        Err(error) => return pending_forge(journal, record, error),
     }
     for link in record
         .primary
@@ -87,7 +89,7 @@ pub(super) async fn handoff(
         .into_iter()
         .chain(record.related.clone())
     {
-        if record.acknowledged.contains(&link.item) {
+        if record.acknowledged.contains(&link.item) || !has_its_work(record, link.item) {
             continue;
         }
         let run = managed_owner(record, link.item);
@@ -133,12 +135,11 @@ fn renew_text(
     journal: &Journal,
     record: &mut Record,
     forge: &GhForge,
-    target: &PublicationTarget,
     pull: &PrRef,
 ) -> Result<(), Failure> {
-    if record.text_of.is_empty() {
+    let Some(target) = due_text(record) else {
         return Ok(());
-    }
+    };
     if let Err(error) = forge.renew_text(pull, &record.text_of, target) {
         tracing::debug!(%error, "the pull request keeps the text of an earlier commit");
         journal.note("pull_request_text_unchanged");
@@ -148,7 +149,16 @@ fn renew_text(
     checkpoint(journal, record)
 }
 
-async fn review_claim(
+/// The publication by which the text of the pull request is due to be written anew: one of the run, as
+/// it writes over no text of others.
+pub(super) fn due_text(record: &Record) -> Option<&PublicationTarget> {
+    let attempt = record.publication.as_ref()?;
+    let is_due = !record.text_of.is_empty() && attempt.published_in().is_some();
+    is_due.then_some(&attempt.target)
+}
+
+/// Has the claim of `link`, which `run` owns when one is named, wait in review with `pull`.
+pub(super) async fn review_claim(
     connection: &Connection,
     link: &LinkedClaim,
     pull: &PrRef,

@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
+import { runSessions } from '../src/kanban-context.js';
 import { filledWith } from '../src/kanban-filled.js';
 import { NOTHING, harness, settle, showing, shown } from './kanban-harness.js';
-import { RUN, alice, bob, board, card, claim, held, item, itemRun, standing, ticket } from './kanban-sample.js';
+import { RUN, alice, bob, board, card, claim, held, item, itemRun, standing, stepsOf, text, ticket } from './kanban-sample.js';
 
 /** @template T @typedef {import('../src/kanban-gateway.js').ReadOutcome<T>} ReadOutcome */
 
@@ -38,7 +39,7 @@ test('the answer for a window closed or changed meanwhile is not shown', async (
   kanban.open(2);
   items[0]?.answer({ kind: 'missing' });
   await settle();
-  assert.deepEqual(kanban.state().opened, { id: 2, session: null, status: 'reading', item: null });
+  assert.deepEqual(kanban.state().opened, { id: 2, part: null, status: 'reading', item: null });
 });
 
 test('opening and closing a window goes through the address and keeps the filters', async () => {
@@ -89,6 +90,23 @@ test('the steps of a run are asked for once its item says that it is the viewerâ
   kanban.open(1, { run: 'r-2', helper: null });
   assert.equal(kanban.state().feed, null);
   assert.deepEqual(read, ['r-1 h-1'], 'another memberâ€™s are never asked for');
+});
+
+test('another session of a run is read from its start, and shows none of the steps of the one before', async () => {
+  const { kanban, items, read, steps } = harness({ href: 'https://yw.example.com/ui/kanban/items/1/runs/r-1' });
+  kanban.refresh();
+  const list = [1, 2].map((number) => ({ number, program: 'Some Agent', began_at: '2026-03-02T09:05:00Z' }));
+  const sessions = runSessions({ current: 2, list }, '$');
+  items[0]?.answer({ kind: 'ok', value: item({ id: 1, runs: [itemRun({ run: 'r-1', sessions, agentSession: sessions[1] ?? null })] }) });
+  await settle();
+  const page = { more: false, helpers: [], ended: false, full: false, removed: false, words: null, changed: null };
+  steps[0]?.({ kind: 'ok', value: { ...page, steps: stepsOf({ kind: 'said', text: text('Hi') }) } });
+  await settle();
+  assert.equal(kanban.state().feed?.steps.length, 1);
+
+  kanban.open(1, { run: 'r-1', session: 2, helper: null });
+  assert.deepEqual(read, ['r-1', 'r-1 session 2']);
+  assert.deepEqual(kanban.state().feed?.steps, []);
 });
 
 test('word of a change to the item has the steps of the run in its window read at once', async () => {
@@ -244,23 +262,52 @@ test('a read of the changes that failed is made again when it is asked for', asy
   assert.deepEqual(kanban.state().changes, { status: 'shown', told: 1, value: { base: 'b45e', head: '4ead', files: [], tally: { files: 0, added: 0, removed: 0 } } });
 });
 
-test('remarks go to the agent as one request, again as it was when no answer came, until the server has them', async () => {
-  let asked = 0;
-  const { kanban, sent } = harness({
-    change: () => {
-      asked += 1;
-      return asked === 1 ? { kind: 'unknown' } : { kind: 'ok', body: {} };
-    },
-  });
-  kanban.remarks.write('r-1', { path: 'src/fees.rs', side: 'now', line: 3, quote: 'total', text: 'Round it up.', commit: '4ead' });
+test('remarks go to the agent as one request, again as it was when no answer came, until the server looks at them', async () => {
+  /** @param {string} code @returns {import('../src/server-door.js').ChangeOutcome} */
+  const refused = (code) => ({ kind: 'refused', code, message: 'Not now.', details: {} });
+  /** @type {import('../src/server-door.js').ChangeOutcome[]} */
+  const left = [{ kind: 'unknown' }, refused('form_expired'), refused('store_busy'), refused('words_wait')];
+  const { kanban, sent } = harness({ change: () => left.shift() ?? { kind: 'ok', body: {} } });
+  kanban.remarks.write('r-1', { kind: 'line', path: 'src/fees.rs', side: 'now', line: 3, quote: 'total', text: 'Round it up.', commit: '4ead' });
   kanban.remarks.keep('r-1');
   const say = () => kanban.remarkSending.say({ id: 1, label: '#1' }, 'r-1', { text: 'Round it up.', insteadOf: '7' });
+  while (left.length > 0) {
+    await say();
+    assert.equal(kanban.remarks.of('r-1').length, 1);
+  }
   await say();
-  assert.equal(kanban.remarks.of('r-1').length, 1);
-  await say();
-  const request = { method: 'PUT', path: '/runs/r-1/words', body: { text: 'Round it up.', instead_of: '7', key: '1' } };
-  assert.deepEqual(sent, [request, request]);
+  /** @param {string} key */
+  const request = (key) => ({ method: 'PUT', path: '/runs/r-1/words', body: { text: 'Round it up.', instead_of: '7', key } });
+  assert.deepEqual(sent, [request('1'), request('1'), request('1'), request('1'), request('2')]);
   assert.deepEqual(kanban.remarks.of('r-1'), []);
+});
+
+const WHY = 'Cents got lost on long invoices.';
+
+/** A run of the viewer that waits for them and told of its change. @param {string} run */
+const told = (run) => itemRun({
+  run,
+  steps: 'kept',
+  machine: null,
+  story: {
+    title: 'Late fees are rounded once', why: WHY, changes: [], views: [], noViews: null, checks: [], moreChecks: 0, shared: true, pull: ticket(12),
+  },
+});
+
+test('a run that tells a story over the one remarked on is not read as if it were remarked on', async () => {
+  const { kanban, items, read } = await showing([card({ id: 1 })]);
+  kanban.open(1);
+  items[0]?.answer({ kind: 'ok', value: item({ id: 1, runs: [told('r-1')] }) });
+  await settle();
+  kanban.remarks.write('r-1', { kind: 'point', part: 'why', nth: null, quote: WHY, text: '', commit: null });
+  kanban.remarks.leave('r-1');
+  assert.notEqual(kanban.state().feed, null, 'what waits for its agent stays in sight');
+
+  kanban.refresh();
+  items[1]?.answer({ kind: 'ok', value: item({ id: 1, runs: [told('r-2'), told('r-1')] }) });
+  await settle();
+  assert.equal(kanban.state().feed, null);
+  assert.deepEqual(read, ['r-1']);
 });
 
 test('a window that turns to a run and back keeps the item it read', async () => {
@@ -274,7 +321,7 @@ test('a window that turns to a run and back keeps the item it read', async () =>
 
   bar.href = 'https://yw.example.com/ui/kanban/items/1';
   kanban.showAddress();
-  assert.equal(kanban.state().opened?.session, null);
+  assert.equal(kanban.state().opened?.part, null);
   assert.equal(kanban.state().opened?.item?.id, 1);
   assert.equal(kanban.state().feed, null);
 });
@@ -524,6 +571,19 @@ test('a form that changes nothing is not sent', async () => {
   assert.deepEqual(sent, []);
 });
 
+test('an item is read again at once when somebody changed its description meanwhile', async () => {
+  const { kanban, items } = await showing([card({ id: 1 })], {
+    change: { kind: 'refused', code: 'item_edited_meanwhile', message: 'Changed.', details: {} },
+  });
+  kanban.open(1);
+  items[0]?.answer(withRuns(1, {}));
+  await settle();
+  const fields = { title: 'A', summary: '', priority: 2, severity: null, module: null, environment: null, workType: null };
+  const read = items.length;
+  await kanban.send('edit', { id: 1, label: '#1', fields }, filledWith([['title', 'A'], ['summary', 'Half up.'], ['priority', '2']]), []);
+  assert.deepEqual(items.slice(read).map(({ id }) => id), [1]);
+});
+
 test('what was typed outlives a closed form, a refusal and an answer that never came, and goes once it is made', async () => {
   /** @type {[string, string][]} */
   const typed = [['text', 'See the log'], ['publish', 'yes']];
@@ -563,6 +623,10 @@ test('a request is on its way until the board was read again, and every form of 
   const refused = await showing([card({ id: 1 })], { change: { kind: 'refused', code: 'too_long', message: 'Too long.', details: {} } });
   await refused.kanban.send('note', { id: 1, label: '#1' }, filledWith([['text', 'See the log']]), []);
   assert.deepEqual(refused.kanban.progress('note', 1), { sending: false, refusal: { why: 'Too long.', similar: [] }, done: 0 });
+
+  const ofField = await showing([card({ id: 1 })], { change: { kind: 'refused', code: 'invalid_request', message: 'No branch.', details: { field: 'base' } } });
+  await ofField.kanban.send('claim', { id: 1, label: '#1' }, filledWith([['who', 'agents']]), []);
+  assert.equal(ofField.kanban.progress('claim', 1).refusal?.field, 'base', 'the form says it beside its field');
 });
 
 test('a dialog closed and opened again is about the request on its way and closes with it, unless it lifts another hold', async () => {
@@ -592,6 +656,7 @@ test('a form about what was picked closes with its request when it was closed an
   for (const { ask, pick, other, filled, body } of /** @type {const} */ ([
     { ask: 'apart', pick: '40', other: '50', filled: [['parent', '40'], ['reason', 'On its own']], body: { item: { id: 7 }, changes: [{ field: 'parent' }] } },
     { ask: 'name-run', pick: 'r-1', other: 'r-2', filled: [['run', 'r-1'], ['name', 'Second try']], body: {} },
+    { ask: 'name-session', pick: 'r-1 2', other: 'r-1 3', filled: [['run', 'r-1'], ['session', '2'], ['name', 'Second try']], body: {} },
   ])) {
     const { kanban, boards } = await showing([card({ id: 7 })], { change: { kind: 'ok', body } });
     kanban.ask(ask, 7, pick);
@@ -639,11 +704,21 @@ test('the form of a move closes once the move is made, also when another place w
   assert.equal(kanban.state().asked, null);
 });
 
+test('a board that is shown tells whether it could be read again, and one never read says that itself', async () => {
+  const { kanban, boards, told } = harness();
+  for (const answer of [/** @type {const} */ ({ kind: 'failed' }), shown([card({ id: 1 })]), /** @type {const} */ ({ kind: 'failed' })]) {
+    const read = kanban.refresh();
+    boards.shift()?.(answer);
+    await read;
+  }
+  assert.deepEqual(told, [true, false]);
+});
+
 test('a session that the event stream finds ended stops the board for good, as one a read finds ended', async () => {
   const { kanban, signedOut } = await showing([card({ id: 1 })]);
-  kanban.follow('ended');
-  kanban.follow('live');
-  assert.deepEqual([kanban.state().stream, signedOut()], ['ended', 1]);
+  kanban.end();
+  kanban.end();
+  assert.deepEqual([kanban.state().isOver, signedOut()], [true, 1]);
 });
 
 test('an ended session stops the board and is told once to the page', async () => {
@@ -652,7 +727,7 @@ test('an ended session stops the board and is told once to the page', async () =
   kanban.refresh();
   boards.shift()?.({ kind: 'signed-out' });
   await settle();
-  assert.equal(kanban.state().stream, 'ended');
+  assert.equal(kanban.state().isOver, true);
   assert.equal(signedOut(), 1);
 });
 

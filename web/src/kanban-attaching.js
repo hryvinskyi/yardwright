@@ -4,11 +4,19 @@
  * and what a paste brings. Pure, so each rule is proven without a page.
  */
 
+import { tr, trCount, trNumber } from './translate.js';
+
 /** The largest file the server takes, in bytes. */
 export const MOST_BYTES = 10 * 1024 * 1024;
 
 /** The most files a comment may have. */
 export const MOST_ON_NOTE = 10;
+
+/** The most pictures that go with one message to an agent. */
+export const MOST_WITH_WORDS = 10;
+
+/** The kinds of picture an agent is shown, as a browser names them. */
+export const PICTURE_KINDS = Object.freeze(['image/png', 'image/jpeg', 'image/gif', 'image/webp']);
 
 const KB = 1024;
 const MB = KB * KB;
@@ -22,7 +30,7 @@ const MB = KB * KB;
  * @property {string} name
  * @property {Blob} content
  * @property {'waits' | 'sending' | 'sent' | 'refused'} standing
- * @property {number | null} file its id once the server has it
+ * @property {string | null} file the name the server knows it by, once it has it
  * @property {string} why it did not reach the server, when it did not
  */
 
@@ -41,10 +49,12 @@ export const NOTHING_CHOSEN = Object.freeze({ files: [], leftOut: '' });
  */
 export function sizeText(bytes) {
   if (bytes < KB) {
-    return bytes === 1 ? '1 byte' : `${bytes} bytes`;
+    return trCount('1 byte', '{count} bytes', bytes);
   }
   const tenths = Math.floor((bytes * 10) / MB);
-  return bytes < MB ? `${Math.floor(bytes / KB)} KB` : `${tenths % 10 === 0 ? tenths / 10 : (tenths / 10).toFixed(1)} MB`;
+  return bytes < MB
+    ? tr('{size} KB', { size: Math.floor(bytes / KB) })
+    : tr('{size} MB', { size: trNumber(tenths / 10, { maximumFractionDigits: 1 }) });
 }
 
 /**
@@ -52,28 +62,43 @@ export function sizeText(bytes) {
  * @param {Picked} picked
  * @returns {string | null}
  */
-function flaw({ content: { size } }) {
+export function flawOf({ content: { size } }) {
   if (size > MOST_BYTES) {
-    return `is larger than ${sizeText(MOST_BYTES)}`;
+    return tr('is larger than {size}', { size: sizeText(MOST_BYTES) });
   }
-  return size === 0 ? 'is empty' : null;
+  return size === 0 ? tr('is empty') : null;
 }
+
+/**
+ * Why a file cannot go as a picture. A browser names the kind by the ending of the name, and names none for
+ * an ending it does not know; the server looks at what the file holds, and has the last word.
+ * @param {Picked} picked
+ * @returns {string | null}
+ */
+export const flawOfPicture = (picked) => {
+  const { type } = picked.content;
+  return flawOf(picked) ?? (type === '' || PICTURE_KINDS.includes(type) ? null : tr('is no PNG, JPEG, GIF or WebP'));
+};
 
 /**
  * The files chosen for a place once more are picked for it. One that cannot go is left out by name,
  * and the rest stay.
  * @param {Choice} choice
  * @param {readonly Picked[]} picked
- * @param {{ newKey: () => string, most: number }} rules `most` is how many the place takes
+ * @param {object} rules
+ * @param {() => string} rules.newKey
+ * @param {number} rules.most how many the place takes
+ * @param {number} [rules.beside] how many of those it has already
+ * @param {(picked: Picked) => string | null} [rules.flaw] why one cannot go
  * @returns {Choice}
  */
-export function withPicked({ files }, picked, { newKey, most }) {
+export function withPicked({ files }, picked, { newKey, most, beside = 0, flaw = flawOf }) {
   const flaws = picked.flatMap((one) => {
     const why = flaw(one);
-    return why === null ? [] : [`${one.name} ${why}.`];
+    return why === null ? [] : [tr('{name} {why}.', { name: one.name, why })];
   });
   const fine = picked.filter((one) => flaw(one) === null);
-  const room = Math.max(0, most - files.length);
+  const room = Math.max(0, most - beside - files.length);
   const crowded = fine.slice(room).map(({ name }) => name);
   return {
     files: [
@@ -84,7 +109,7 @@ export function withPicked({ files }, picked, { newKey, most }) {
     ],
     leftOut: [
       ...flaws,
-      ...(crowded.length === 0 ? [] : [`${most} files are the most here, so ${crowded.join(', ')} stayed out.`]),
+      ...(crowded.length === 0 ? [] : [tr('{most} files are the most here, so {names} stayed out.', { most, names: crowded.join(', ') })]),
     ].join(' '),
   };
 }

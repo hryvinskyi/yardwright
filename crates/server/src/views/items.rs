@@ -39,7 +39,8 @@ use crate::versions::ClientReads;
 use crate::views::files::FileView;
 use crate::views::{ClaimView, EventView, ExcludedItemView, ItemView, NotReadyView, ReadyItemView};
 
-/// The most bytes the answer about one item holds, unless what is never left out takes more.
+/// The most bytes the answer about one item holds beside the text of its summary, unless what is
+/// never left out takes more.
 pub const ITEM_ANSWER_LIMIT: usize = 8 * 1024;
 
 /// The most bytes one page of a list holds.
@@ -80,14 +81,16 @@ impl ItemAnswer {
     }
 
     /// Leaves out what matters least, one entry at a time, until the answer holds at most `limit`
-    /// bytes: the oldest notes first, then the oldest evidence, the footprints, its last files,
-    /// the links, the items it holds back, its last subtasks, the items it waits for, the oldest pull
-    /// requests and the last holds. Each list counts what it left out. An answer that already fits is left
-    /// whole. The item, its claim, its summary, its labels, its parent and its last check are never cut,
-    /// so an answer where these alone are longer stays longer.
+    /// bytes beside the text of its summary, which is always whole: the oldest notes first, then
+    /// the oldest evidence, the footprints, its last files, the links, the items it holds back, its
+    /// last subtasks, the items it waits for, the oldest pull requests and the last holds. Each
+    /// list counts what it left out. An answer that already fits is left whole. The item, its
+    /// claim, its labels, its parent and its last check are never cut either, so an answer where
+    /// these alone are longer stays longer.
     pub fn fit(&mut self, limit: usize) {
+        let summary = bytes_of(&self.context.summary) - bytes_of(&Summary::default());
         loop {
-            let size = bytes_of(self);
+            let size = bytes_of(self) - summary;
             if size <= limit {
                 return;
             }
@@ -800,8 +803,8 @@ pub struct SimilarItemView {
     pub external_ref: Option<ExternalRef>,
     /// Its title.
     pub title: Title,
-    /// What it is about.
-    pub summary: Summary,
+    /// The start of what it is about.
+    pub summary: String,
     /// Its claim state.
     pub status: ItemStatus,
     /// How far its work got.
@@ -817,7 +820,7 @@ impl SimilarItemView {
             id: candidate.item,
             external_ref: candidate.external_ref,
             title: candidate.title,
-            summary: candidate.summary,
+            summary: Summary::start_of(candidate.summary.as_str()).into_owned(),
             status: candidate.status,
             stage: candidate.stage,
             score: candidate.score,

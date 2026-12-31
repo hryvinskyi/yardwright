@@ -5,8 +5,10 @@
  * stays as it was filled and asks for them.
  */
 
+import { tr } from './translate.js';
+
 /** What the field for the person's own words asks for. */
-const WANTED = 'Write your own words here.';
+const WANTED = tr('Write your own words here.');
 
 /**
  * Whether `form` leaves something to the person's own words that they have not written.

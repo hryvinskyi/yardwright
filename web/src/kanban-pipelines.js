@@ -4,7 +4,11 @@
  * asks for one, which it offers, and why no run can be started with the one chosen. Pure.
  */
 
+import { lackOf } from './kanban-lacks.js';
+import { tr } from './translate.js';
+
 /** @typedef {import('./kanban-control.js').Pipeline} Pipeline */
+/** @typedef {Pick<import('./kanban-control.js').Machine, 'host' | 'lacks' | 'pipelines'>} Machine */
 
 /**
  * A pipeline to choose, by its name, `null` for the one the machine decides on; what is said of it, and
@@ -16,15 +20,31 @@
 const USUAL = 'feature';
 
 /** How a machine decides on the pipeline of a run that was asked for none. */
-const DECIDES = 'By the item’s label, then by the run settings there, then the usual steps.';
+const DECIDES = tr('By the item’s label, then by the run settings there, then the usual steps.');
 
 /**
- * Whether a run can follow the pipeline of this name on a machine that names these.
- * @param {readonly Pipeline[]} pipelines
+ * Why no run by a pipeline can start on a machine; `null` when one can. One that may open a pull request needs what
+ * the machine lacks, and so does a run whose pipeline the machine decides on.
+ * @param {Machine} machine
+ * @param {Pipeline | null} pipeline
+ * @returns {string | null}
+ */
+const whyNone = (machine, pipeline) => pipeline?.why ?? (pipeline?.answerOnly === true ? null : lackOf(machine)?.says ?? null);
+
+/**
+ * Whether a run by the pipeline of this name can start on a machine.
+ * @param {Machine} machine
  * @param {string | null} name
  * @returns {boolean}
  */
-export const fitsPipeline = (pipelines, name) => pipelines.some((one) => one.name === name && one.why === null);
+export const fitsPipeline = (machine, name) => machine.pipelines.some((one) => one.name === name && whyNone(machine, one) === null);
+
+/**
+ * Whether a run by some pipeline can start on a machine.
+ * @param {Machine} machine
+ * @returns {boolean}
+ */
+export const startsSome = (machine) => whyNone(machine, null) === null || machine.pipelines.some(({ name }) => fitsPipeline(machine, name));
 
 /**
  * Whether the form asks for a pipeline: the machine names another than the usual one, or one was
@@ -36,27 +56,38 @@ export const fitsPipeline = (pipelines, name) => pipelines.some((one) => one.nam
 export const isPipelineChoice = (pipelines, chosen) => chosen !== null || pipelines.some(({ name }) => name !== USUAL);
 
 /**
- * The pipelines to choose from, after what the machine decides by itself. The chosen one stays in reach
- * when it stops fitting, so that it is still what the form holds.
- * @param {readonly Pipeline[]} pipelines
+ * The pipelines to choose from, after what the machine decides by itself. One that no run can start by says why
+ * and is out of reach. The chosen one stays in reach when it stops fitting, so that it is still what the form
+ * holds.
+ * @param {Machine} machine
  * @param {string | null} chosen
  * @returns {readonly PipelineChoice[]}
  */
-export const pipelineChoices = (pipelines, chosen) => [
-  { pipeline: null, says: DECIDES, out: false },
-  ...pipelines.map(({ name, title, why }) => ({ pipeline: name, says: title ?? why, out: why !== null && name !== chosen })),
-];
+export function pipelineChoices(machine, chosen) {
+  /** @type {(pipeline: Pipeline | null, says: string) => PipelineChoice} */
+  const choice = (pipeline, says) => {
+    const name = pipeline?.name ?? null;
+    const why = whyNone(machine, pipeline);
+    return { pipeline: name, says: why ?? says, out: why !== null && name !== chosen };
+  };
+  return [choice(null, DECIDES), ...machine.pipelines.map((one) => choice(one, one.title ?? one.why))];
+}
 
 /**
- * Why no run can be started with the pipeline chosen on a machine; `null` when one can.
- * @param {Pick<import('./kanban-control.js').Machine, 'host' | 'pipelines'>} machine
+ * Why no run can be started with the pipeline chosen on a machine, and what to choose; `null` when one can.
+ * @param {Machine} machine
  * @param {string | null} chosen
  * @returns {string | null}
  */
-export function pipelineStops({ host, pipelines }, chosen) {
-  if (chosen === null || fitsPipeline(pipelines, chosen)) {
+export function pipelineStops(machine, chosen) {
+  const { host, pipelines } = machine;
+  const pipeline = pipelines.find(({ name }) => name === chosen) ?? null;
+  if (chosen !== null && pipeline === null) {
+    return `${tr('{host} names no pipeline {chosen} any more.', { host, chosen })} ${tr('Choose another pipeline.')}`;
+  }
+  const why = whyNone(machine, pipeline);
+  if (why === null) {
     return null;
   }
-  const why = pipelines.find(({ name }) => name === chosen)?.why ?? `${host} names no pipeline ${chosen} any more.`;
-  return `${why} Choose another pipeline.`;
+  return `${why} ${lackOf(machine) === null ? tr('Choose another pipeline.') : tr('Choose a pipeline that ends with an answer, or another machine.')}`;
 }

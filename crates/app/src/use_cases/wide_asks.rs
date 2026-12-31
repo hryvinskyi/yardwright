@@ -32,7 +32,7 @@ use crate::named::{ItemName, NamedGrant, Names};
 use crate::ports::{IdGen, StoreError};
 use crate::records::GrantRecord;
 use crate::use_cases::claim_footprints::ClaimFootprints;
-use crate::use_cases::common::existing_item;
+use crate::use_cases::lookups::existing_item;
 use crate::use_cases::writing::{Posted, SystemPost, SystemReply, TITLE_NOTE, titled_body};
 use crate::work::Work;
 

@@ -1,28 +1,33 @@
 //! How the runs of a machine work, as far as the person whose machine it is reads and changes it from
 //! the browser: who works, and what a pull request looks like. What is executed there, what a run may
-//! take and where its work goes is never part of it.
+//! take and where its work goes is never part of it. What the browser and the machine say of that is
+//! sealed, and nobody between them reads it.
 
 mod place;
+mod sealed;
+mod setup_ask;
+#[cfg(test)]
+mod setup_ask_tests;
 mod wanted;
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use thiserror::Error;
 
 use super::RunKey;
 use super::agents::{AgentProgramName, AgentWord, ProfileName};
 use super::pipeline::{MachinePipelines, PipelineName};
-use crate::ids::SetupAskId;
 use crate::item::SendingKey;
 use crate::radar::BranchName;
-use crate::session::CheckoutToken;
 use crate::text::{is_sha256, is_slug, string_value, written};
 
 pub use place::{AgentField, FieldRefused, RunRole, SetupPlace, SetupPlaceError};
+pub use sealed::{SealedText, SealedTextError};
+pub use setup_ask::{SetupAnswer, SetupAsk, SetupWant};
 pub use wanted::{
-    AgentDraft, ProfileDraft, PullRequestDraft, RoleDraft, SetupDraft, WantedAgent, WantedProfile,
-    WantedPullRequest, WantedRole, WantedSetup,
+    AgentDraft, ProfileDraft, PullRequestDraft, RoleDraft, SetupDraft, SetupError, WantedAgent,
+    WantedProfile, WantedPullRequest, WantedRole, WantedSetup,
 };
 
 /// What the run settings of a machine call an agent's program.
@@ -81,14 +86,6 @@ impl BranchPrefix {
         begins
             .then(|| Self(text.to_owned()))
             .ok_or(BranchPrefixError)
-    }
-
-    /// The prefix, and each shorter one that ends before a `/`. Git keeps no branch of these names
-    /// beside one that begins with the prefix.
-    pub fn stems(&self) -> impl Iterator<Item = &str> {
-        let ends = self.0.match_indices('/').map(|(at, _)| at);
-        ends.chain([self.0.len()])
-            .filter_map(|end| self.0.get(..end))
     }
 }
 
@@ -180,6 +177,12 @@ pub struct SetAgent {
     /// Whether the file bounds the time of its commands, which is changed there alone.
     #[serde(default)]
     pub is_timed: bool,
+    /// Whether the file gives it environment variables. Neither their names nor what they hold is told.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub has_variables: bool,
+    /// Whether the file gives it tool servers.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub has_tool_servers: bool,
 }
 
 /// The agents of a profile; `None` for a role that it leaves as it is without the profile.
@@ -275,8 +278,51 @@ pub struct OfferedProgram {
     pub name: AgentProgramName,
     /// How much it can be told to reason, from the least; empty when it cannot be told.
     pub efforts: Vec<AgentWord>,
+    /// The models that the machine knows for it, as [`Self::models_of`] keeps them. The program can
+    /// work with others too.
+    #[serde(
+        default,
+        skip_serializing_if = "Vec::is_empty",
+        deserialize_with = "known_models"
+    )]
+    pub models: Vec<AgentWord>,
     /// Whether a run works in it only where it is named; else the machine can choose it as well.
     pub is_explicit: bool,
+}
+
+impl OfferedProgram {
+    /// The most models that are told of a program.
+    pub const MOST_MODELS: usize = 20;
+
+    /// The first of these `names`, each once. A text that names no model is left out: the names are a help
+    /// to whoever fills in a form, and nothing depends on them.
+    pub fn models_of(names: impl IntoIterator<Item = impl AsRef<str>>) -> Vec<AgentWord> {
+        let mut models = Vec::new();
+        for name in names {
+            if models.len() == Self::MOST_MODELS {
+                break;
+            }
+            if let Ok(model) = AgentWord::parse(name.as_ref())
+                && !models.contains(&model)
+            {
+                models.push(model);
+            }
+        }
+        models
+    }
+}
+
+fn known_models<'de, D: Deserializer<'de>>(from: D) -> Result<Vec<AgentWord>, D::Error> {
+    Vec::<String>::deserialize(from).map(OfferedProgram::models_of)
+}
+
+/// A model that a program said it worked with in a run.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReportedModel {
+    /// The program.
+    pub program: AgentProgramName,
+    /// The model.
+    pub model: AgentWord,
 }
 
 /// The setup of a machine as it stands, with what a person needs to change it.
@@ -298,7 +344,7 @@ pub struct StandingSetup {
     pub made: Vec<SendingKey>,
 }
 
-/// Why a machine shows no setup.
+/// Why a machine does nothing of what it is asked.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SetupClosed {
@@ -306,6 +352,8 @@ pub enum SetupClosed {
     NoFile,
     /// The file cannot be used as it is. Only the machine's own terminal says why, as that quotes it.
     Unusable,
+    /// It takes no commands from the browser.
+    Commands,
 }
 
 /// Why a run at work would not go on with a changed setup.
@@ -337,54 +385,4 @@ pub enum SetupRefusal {
     Linked,
     /// The file could not be written. Only the machine's own terminal says why.
     NotWritten,
-}
-
-/// What is asked of a checkout that listens.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "want", rename_all = "snake_case")]
-pub enum SetupWant {
-    /// To be told how its runs work.
-    Read,
-    /// To have them work so from now on.
-    Change {
-        /// The name the page gave to this change, by which the machine makes it once.
-        key: SendingKey,
-        /// The setup the person was shown.
-        seen: SetupDigest,
-        /// What they want of it.
-        wanted: Box<WantedSetup>,
-    },
-}
-
-/// One thing a member asks of a checkout of theirs that listens.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SetupAsk {
-    /// Its id, never given to another ask.
-    pub id: SetupAskId,
-    /// The checkout.
-    pub checkout: CheckoutToken,
-    /// What is asked.
-    pub want: SetupWant,
-}
-
-/// What the checkout answers.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum SetupAnswer {
-    /// Its runs work so now: as they did, or as they were asked to.
-    Stands(Box<StandingSetup>),
-    /// There is nothing to show or change.
-    Closed(SetupClosed),
-    /// Nothing was changed, and why.
-    Refused(SetupRefusal),
-}
-
-impl SetupWant {
-    /// Whether `answer` is one to this.
-    pub const fn is_answered_by(&self, answer: &SetupAnswer) -> bool {
-        match answer {
-            SetupAnswer::Stands(_) | SetupAnswer::Closed(_) => true,
-            SetupAnswer::Refused(_) => matches!(self, Self::Change { .. }),
-        }
-    }
 }

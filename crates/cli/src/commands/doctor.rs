@@ -2,6 +2,10 @@
 //! this binary supports and what each can carry, what is installed for them, the checkout and
 //! sign-in of the current directory, the switch, and how long hooks took today.
 
+mod reset;
+#[cfg(unix)]
+mod told;
+
 use std::collections::{BTreeMap, HashMap};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
@@ -12,15 +16,19 @@ use time::OffsetDateTime;
 use yw_agent_host::{HostAdapter, Probe};
 use yw_client::checkout::Checkout;
 use yw_client::credentials::{
-    CredentialKey, Credentials, ReadMode, TokenLookup, os_credential_store,
+    CredentialError, CredentialKey, Credentials, ReadMode, TokenLookup, os_credential_store,
 };
 use yw_client::locations::Locations;
 use yw_client::state::StateDir;
 
+use crate::context::TOKEN_NOT_GIVEN;
 use crate::failure::{Failure, sentence};
 use crate::guard::{OFF_VAR, switched_off, timing};
 use crate::hosts;
 use crate::output::Printer;
+pub use reset::reset_state;
+#[cfg(unix)]
+pub use told::machine_check;
 
 #[derive(Serialize)]
 struct Report {
@@ -40,9 +48,35 @@ struct CheckoutReport {
     server: String,
     project: String,
     repo: Option<String>,
-    signed_in: bool,
+    #[serde(flatten)]
+    sign_in: SignIn,
     #[serde(with = "time::serde::rfc3339::option")]
     unreachable_since: Option<OffsetDateTime>,
+}
+
+/// Whether there is a token for the server and the project of a checkout.
+#[derive(Serialize)]
+struct SignIn {
+    /// `None` when one is stored and could not be read in time.
+    signed_in: Option<bool>,
+    /// What is in the way of one that is stored.
+    #[serde(rename = "sign_in_why", skip_serializing_if = "Option::is_none")]
+    why: Option<String>,
+}
+
+impl SignIn {
+    /// It by what was `found`.
+    fn of(found: Result<TokenLookup, CredentialError>) -> Self {
+        let (signed_in, why) = match found {
+            Ok(TokenLookup::Found { .. }) => (Some(true), None),
+            Ok(TokenLookup::Missing) => (Some(false), None),
+            Ok(TokenLookup::StoreUnavailable) => {
+                (None, Some(format!("{TOKEN_NOT_GIVEN} So may a run.")))
+            }
+            Err(error) => (Some(false), Some(sentence(&error.to_string()))),
+        };
+        Self { signed_in, why }
+    }
 }
 
 #[derive(Serialize)]
@@ -82,24 +116,33 @@ struct ProbeReport {
 pub fn doctor(env: &HashMap<String, String>, printer: Printer) -> Result<(), Failure> {
     let cwd = std::env::current_dir()
         .map_err(|_| Failure::config("no_directory", "The current directory cannot be read."))?;
-    let lookup = |name: &str| env.get(name).cloned();
-    let locations = Locations::from_env(&lookup).ok();
-    let checkout = Checkout::discover(&cwd)
-        .map_err(|error| Failure::config("invalid_checkout", sentence(&error.to_string())))?;
+    let checkout = checkout_at(&cwd)?;
     if let Some(ignored) = checkout.as_ref().and_then(Checkout::ignored_tables) {
         printer.warn(&ignored);
     }
+    let report = report(&cwd, checkout.as_ref(), env);
+    printer.show(&report, || text(&report));
+    Ok(())
+}
+
+fn checkout_at(cwd: &Path) -> Result<Option<Checkout>, Failure> {
+    Checkout::discover(cwd)
+        .map_err(|error| Failure::config("invalid_checkout", sentence(&error.to_string())))
+}
+
+/// What there is here for a session in `cwd`, which `checkout` governs, with the variables `env`.
+fn report(cwd: &Path, checkout: Option<&Checkout>, env: &HashMap<String, String>) -> Report {
+    let lookup = |name: &str| env.get(name).cloned();
+    let locations = Locations::from_env(&lookup).ok();
     let registry = hosts::registry();
     let today = OffsetDateTime::now_utc().date();
-    let report = Report {
+    Report {
         #[cfg(unix)]
-        run: super::run::diagnostics::inspect(&cwd, env),
+        run: super::run::diagnostics::inspect(cwd, env),
         version: env!("CARGO_PKG_VERSION"),
         state_dir: locations.as_ref().map(|l| l.state_dir().to_path_buf()),
         switched_off: switched_off(env.get(OFF_VAR).map(String::as_str)),
-        checkout: checkout
-            .as_ref()
-            .map(|checkout| checkout_report(checkout, locations.as_ref(), &lookup)),
+        checkout: checkout.map(|checkout| checkout_report(checkout, locations.as_ref(), &lookup)),
         hosts: registry
             .adapters()
             .map(|adapter| host_report(adapter, env))
@@ -114,9 +157,7 @@ pub fn doctor(env: &HashMap<String, String>, printer: Printer) -> Result<(), Fai
                 })
             })
             .unwrap_or_default(),
-    };
-    printer.show(&report, || text(&report));
-    Ok(())
+    }
 }
 
 fn checkout_report(
@@ -128,10 +169,9 @@ fn checkout_report(
         server: checkout.config().server.clone(),
         project: checkout.config().project.clone(),
     };
-    let signed_in = locations.is_some_and(|locations| {
+    let stored = locations.map_or(Ok(TokenLookup::Missing), |locations| {
         Credentials::new(locations.credentials_file(), os_credential_store(), lookup)
             .and_then(|credentials| credentials.token(&key, ReadMode::Hook))
-            .is_ok_and(|found| matches!(found, TokenLookup::Found { .. }))
     });
     let unreachable_since = locations
         .and_then(|locations| StateDir::new(locations.state_dir(), &key).unreachable_since());
@@ -140,7 +180,7 @@ fn checkout_report(
         server: key.server.to_string(),
         project: key.project.to_string(),
         repo: checkout.config().repo.as_ref().map(ToString::to_string),
-        signed_in,
+        sign_in: SignIn::of(stored),
         unreachable_since,
     }
 }
@@ -236,7 +276,11 @@ fn text(report: &Report) -> String {
                     .as_ref()
                     .map_or_else(String::new, |repo| format!(", repo {repo}"))
             );
-            let _ = writeln!(out, "Signed in: {}", yes(checkout.signed_in));
+            let signed_in = checkout.sign_in.signed_in.map_or("not known", yes);
+            let _ = writeln!(out, "Signed in: {signed_in}");
+            if let Some(why) = &checkout.sign_in.why {
+                let _ = writeln!(out, "  {why}");
+            }
             if let Some(since) = checkout.unreachable_since {
                 let _ = writeln!(out, "Server unreachable since: {since}");
             }

@@ -8,14 +8,14 @@
 import { expect, test } from './fixtures.js';
 import { holdBack } from './hold-back.js';
 import { openItem, part, windowOf } from './item-window.js';
+import { runOn, sendPicture } from './machine-api.js';
 import { pageShot } from './pictures.js';
 import { seedWidgets } from './seed.js';
-import { runOn, sendPicture } from './yw-api.js';
 
 /** @typedef {import('@playwright/test').Page} Page */
 /** @typedef {import('@playwright/test').Locator} Locator */
 /** @typedef {import('./pictures.js').Picture} Picture */
-/** @typedef {NonNullable<import('./yw-api.js').RunStory['views']>} Views */
+/** @typedef {NonNullable<import('./machine-api.js').RunStory['views']>} Views */
 
 const BASE = 'b'.repeat(40);
 const WORK = 'c'.repeat(40);

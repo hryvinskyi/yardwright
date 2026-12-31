@@ -114,3 +114,34 @@ export const oneOf = (names) => (value, path) => {
   }
   return known;
 };
+
+/**
+ * A choice as a machine writes it: its name, or an object whose one field is its name and holds the
+ * rest of it.
+ * @type {Parse<{ name: string, rest: unknown }>}
+ */
+const choice = (value, path) => {
+  const [field, ...others] = isRecord(value) ? Object.entries(value) : [];
+  if (field === undefined) {
+    return { name: text(value, path), rest: undefined };
+  }
+  if (others.length > 0) {
+    throw new ContractError(path, 'one field');
+  }
+  return { name: field[0], rest: field[1] };
+};
+
+/**
+ * Parses a choice by the parser that its name leads to.
+ * @template T
+ * @param {Readonly<Record<string, (rest: unknown, path: string) => T>>} each
+ * @returns {Parse<T>}
+ */
+export const oneWay = (each) => (value, path) => {
+  const { name, rest } = choice(value, path);
+  const parse = Object.hasOwn(each, name) ? each[name] : undefined;
+  if (parse === undefined) {
+    throw new ContractError(path, Object.keys(each).join(' or '));
+  }
+  return parse(rest, `${path}.${name}`);
+};

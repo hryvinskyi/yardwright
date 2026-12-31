@@ -9,8 +9,8 @@ use crate::actor::Actor;
 use crate::dependencies::Dependencies;
 use crate::error::AppError;
 use crate::named::{NamedEvent, NamedMessage, Names};
-use crate::ports::Store;
-use crate::use_cases::authenticate::is_in_use;
+use crate::ports::{Clock, Store};
+use crate::use_cases::authenticate::still_signed_in;
 use crate::use_cases::list_events::{EventCursor, visible_page};
 use crate::work::Work;
 
@@ -38,10 +38,12 @@ pub struct FollowPage {
 
 /// Reads a page of the caller's project's log for a person following it: the events
 /// [`ListEvents`](crate::use_cases::ListEvents) shows them, each announced message with its text.
-/// Each read checks that the token the caller signed in with still works, so a follower whose
-/// token was revoked is refused at its next read.
+/// Each read checks that the token the caller signed in with still works and that their project is
+/// still there, so a follower whose token was revoked, or whose project's time ran out, is refused at
+/// its next read.
 pub struct FollowEvents {
     store: Arc<dyn Store>,
+    clock: Arc<dyn Clock>,
 }
 
 impl FollowEvents {
@@ -49,6 +51,7 @@ impl FollowEvents {
     pub fn new(deps: &Dependencies) -> Self {
         Self {
             store: deps.store.clone(),
+            clock: deps.clock.clone(),
         }
     }
 
@@ -57,9 +60,10 @@ impl FollowEvents {
     /// [`EventCursor::Latest`] the page holds no event, only the cursor of the newest one.
     ///
     /// # Errors
-    /// [`AppError::Forbidden`] for an integration; [`AppError::Unauthorized`] when the caller's
-    /// token was revoked or its member is gone; [`AppError::CursorExpired`] for a cursor behind
-    /// events the retention removed; [`AppError::Store`] when the store fails.
+    /// [`AppError::Forbidden`] for an integration, and for an admin who is none any more;
+    /// [`AppError::Unauthorized`] when the caller's token was revoked, its member is gone, or the
+    /// time of their project ran out; [`AppError::CursorExpired`] for a cursor behind events the retention removed;
+    /// [`AppError::Store`] when the store fails.
     pub async fn execute(
         &self,
         actor: &Actor,
@@ -68,7 +72,7 @@ impl FollowEvents {
     ) -> Result<FollowPage, AppError> {
         actor.require_person()?;
         let mut work = Work::begin_for(&*self.store, actor).await?;
-        still_signed_in(&mut work, actor).await?;
+        still_signed_in(&mut work, actor, self.clock.now()).await?;
         let page = visible_page(&mut work, actor, from, limit).await?;
         let names = Names::load(&mut work).await?;
         let mut events = Vec::new();
@@ -88,15 +92,6 @@ impl FollowEvents {
         }
         let (next, more) = (page.next, page.more);
         Ok(FollowPage { events, next, more })
-    }
-}
-
-/// Refuses an actor whose token no longer authenticates them in their project.
-async fn still_signed_in(work: &mut Work, actor: &Actor) -> Result<(), AppError> {
-    if is_in_use(work, actor.member, &actor.token).await? {
-        Ok(())
-    } else {
-        Err(AppError::Unauthorized)
     }
 }
 
@@ -212,7 +207,7 @@ mod tests {
         assert!(first.more);
         assert_eq!(first.next, Some(all[1].id));
         let rest = follow
-            .execute(&env.bob.actor, EventCursor::After(all[1].id), 2)
+            .execute(&env.bob.actor, EventCursor::After(all[1].id), MAX_PAGE)
             .await
             .unwrap();
         let ids: Vec<EventId> = rest.events.iter().map(|e| e.event.event.id).collect();

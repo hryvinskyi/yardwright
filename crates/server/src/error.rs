@@ -1,6 +1,6 @@
 //! The error answer of every route: `{ "error": { "code": "...", "message": "..." } }`, with a
-//! stable `snake_case` code for clients to act on, an English sentence for the person reading it,
-//! and, where a refusal names something the caller can act on, a `details` object. The sentence
+//! stable `snake_case` code for clients to act on, a sentence for the person reading it, in English
+//! or in the language of the page that asks, and, where a refusal names something the caller can act on, a `details` object. The sentence
 //! never carries an internal error's text; that goes to the log.
 
 mod refusals;
@@ -12,9 +12,11 @@ use serde::Serialize;
 use serde_json::{Map, Value, json};
 
 use yw_app::AppError;
+use yw_code_team::CodeError;
 use yw_domain::item::FileSize;
 
-use refusals::{details_of, status_of};
+use crate::ui::language::{refusal_words, too_large_words, tr, unfit_words};
+use refusals::{details_of, status_of, told};
 
 /// A refusal or failure as the client receives it.
 #[derive(Debug, Clone, PartialEq)]
@@ -74,13 +76,21 @@ impl ApiError {
 
     /// Too many failed sign-ins from one address; the client may try again after `seconds`.
     pub fn too_many_attempts(seconds: u64) -> Self {
-        let mut error = Self::new(
+        Self::new(
             StatusCode::TOO_MANY_REQUESTS,
             "too_many_attempts",
-            "too many attempts with an invalid token from this address; wait before trying again",
-        );
-        error.retry_after = Some(seconds);
-        error.with_detail("retry_after", seconds)
+            tr!(
+                "too many attempts with an invalid token from this address; wait before trying again"
+            ),
+        )
+        .with_retry_after(seconds)
+    }
+
+    /// Says that the same request may be sent again after `seconds`.
+    #[must_use]
+    pub fn with_retry_after(mut self, seconds: u64) -> Self {
+        self.retry_after = Some(seconds);
+        self.with_detail("retry_after", seconds)
     }
 
     /// The service failed in a way the caller cannot fix.
@@ -88,7 +98,7 @@ impl ApiError {
         Self::new(
             StatusCode::INTERNAL_SERVER_ERROR,
             "internal",
-            "the service could not complete the request; try again",
+            tr!("the service could not complete the request; try again"),
         )
     }
 
@@ -97,7 +107,7 @@ impl ApiError {
         Self::new(
             StatusCode::SERVICE_UNAVAILABLE,
             "timeout",
-            "the service took too long to answer; try again",
+            tr!("the service took too long to answer; try again"),
         )
     }
 
@@ -121,9 +131,37 @@ impl ApiError {
 
     /// What a request carries is longer than the `most` bytes it may be.
     pub fn file_too_large(most: u64) -> Self {
-        let sentence = format!("a file holds at most {}", FileSize(most));
-        Self::new(StatusCode::PAYLOAD_TOO_LARGE, "file_too_large", &sentence)
+        Self::new(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            "file_too_large",
+            &too_large_words(most),
+        )
+        .with_detail("limit", most)
+    }
+
+    /// A pack of a code graph is longer than the `most` bytes it may be, as it is sent or unpacked.
+    pub fn pack_too_large(most: u64) -> Self {
+        let sentence = format!("this pack may hold at most {}", FileSize(most));
+        Self::new(StatusCode::PAYLOAD_TOO_LARGE, "pack_too_large", &sentence)
             .with_detail("limit", most)
+    }
+
+    /// This server keeps no graphs of code, because it was told not to.
+    pub fn code_graphs_off() -> Self {
+        Self::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "code_graph_unavailable",
+            "this server keeps no graphs of code; whoever runs it turns them on with YW_CODE_DATABASE",
+        )
+    }
+
+    /// The graphs of code cannot be read or written, for a reason that the log has.
+    pub fn code_graphs_unusable() -> Self {
+        Self::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "code_graph_unavailable",
+            "the graphs of code cannot be used now; whoever runs the server finds the reason in its log",
+        )
     }
 
     /// As many files are on their way in as the service, or the member, may have.
@@ -131,7 +169,7 @@ impl ApiError {
         Self::new(
             StatusCode::SERVICE_UNAVAILABLE,
             "too_many_uploads",
-            "the service is taking in as many files as it can at once; try again in a minute",
+            tr!("the service is taking in as many files as it can at once; try again in a minute"),
         )
     }
 
@@ -140,7 +178,7 @@ impl ApiError {
         Self::new(
             StatusCode::SERVICE_UNAVAILABLE,
             "too_many_downloads",
-            "the service is sending as many files as it can at once; try again in a minute",
+            tr!("the service is sending as many files as it can at once; try again in a minute"),
         )
     }
 
@@ -163,7 +201,7 @@ impl ApiError {
         Self::new(
             StatusCode::UNPROCESSABLE_ENTITY,
             "invalid_request",
-            &format!("the field '{field}' is required"),
+            &tr!("the field '{field}' is required", field = field),
         )
         .with_detail("field", field)
     }
@@ -173,7 +211,7 @@ impl ApiError {
         Self::new(
             StatusCode::UNPROCESSABLE_ENTITY,
             "invalid_request",
-            &format!("the field '{field}' is not valid: {reason}"),
+            &unfit_words(field, reason),
         )
         .with_detail("field", field)
     }
@@ -186,7 +224,10 @@ impl ApiError {
             tracing::error!(code = error.code(), error = ?error, "a request failed");
             return Self::internal();
         }
-        let mut answer = Self::new(status, error.code(), &error.to_string());
+        if matches!(error, AppError::Store(_)) {
+            tracing::warn!(code = error.code(), error = ?error, "a request was not carried out");
+        }
+        let mut answer = Self::new(status, error.code(), &refusal_words(&error));
         answer.details = details_of(&error);
         answer
     }
@@ -198,14 +239,28 @@ impl From<AppError> for ApiError {
     }
 }
 
+impl From<CodeError> for ApiError {
+    fn from(error: CodeError) -> Self {
+        told(error)
+    }
+}
+
 impl From<JsonRejection> for ApiError {
     fn from(rejection: JsonRejection) -> Self {
         tracing::debug!(reason = %rejection.body_text(), "a request body was refused");
+        Self::unread_body(&rejection)
+    }
+}
+
+impl ApiError {
+    /// The body of a request could not be read as what its route takes. What the reading said of it may
+    /// quote the body, so a route that takes a secret there answers this without writing it to the log.
+    pub fn unread_body(rejection: &JsonRejection) -> Self {
         match rejection.status() {
             StatusCode::PAYLOAD_TOO_LARGE => Self::new(
                 StatusCode::PAYLOAD_TOO_LARGE,
                 "body_too_large",
-                "the request body is larger than this service accepts",
+                tr!("the request body is larger than this service accepts"),
             ),
             StatusCode::UNSUPPORTED_MEDIA_TYPE => Self::new(
                 StatusCode::UNSUPPORTED_MEDIA_TYPE,

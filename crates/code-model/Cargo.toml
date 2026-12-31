@@ -1,0 +1,23 @@
+[package]
+name = "yw-code-model"
+description = "What is known of code: facts of files, types, evidence, snapshots and the answers told of them"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+base64 = "0.23.1"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+sha2 = "0.11.3"
+thiserror = "2.0.27"
+
+[features]
+# A graph in memory and a builder of a file's facts, for tests of the crates that read graphs.
+fakes = []

@@ -1,13 +1,21 @@
-//! Which requests are sent once more after their connection was lost.
+//! Which requests are sent once more after a sending the server did not carry out, or whose answer
+//! was lost.
 
 use std::error::Error as _;
 
-/// How a request's connection was lost.
+use crate::error::refusal_code;
+
+use super::Answer;
+
+/// Why a sending has to be done over.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Lost {
-    /// It could not be opened in time: nothing was sent.
+    /// Its connection could not be opened in time: nothing was sent.
     Unopened,
-    /// It was reset before the answer was read whole: the server may have acted on the request.
+    /// The server's store was busy with other changes: the request changed nothing.
+    Busy,
+    /// Its connection was reset before the answer was read whole: the server may have acted on the
+    /// request.
     Reset,
 }
 
@@ -21,23 +29,51 @@ pub(super) enum Repeat {
     Repeatable,
     /// A change that names itself by a key: a repeat is answered with what the first one made.
     Keyed,
+    /// The making of something under a key that an older server passes over, and then makes the thing
+    /// twice.
+    Made,
     /// A change sent once only.
     Once,
 }
 
-/// Whether a request is sent again after its connection was lost. A read and a change that names
-/// itself by a key always are. A repeatable change is sent again only when nothing was sent, so that its answer never reports
-/// as unchanged what the lost sending changed. Any other change never is.
-pub(super) fn sends_again(lost: Lost, repeat: Repeat) -> bool {
+/// Whether a request is sent again.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Again {
+    /// It is.
+    Yes,
+    /// It is when the server says that it looks at the keys of sendings.
+    WithKeys,
+    /// It is not.
+    No,
+}
+
+/// Whether a request is sent again. A read and a change that names itself by a key always are. Any other
+/// that may be repeated is sent again when the first sending changed nothing. After a reset, which may
+/// follow the change, something made under a key is sent again only to a server that looks at the key,
+/// and a repeatable change is not, so that its answer never reports as unchanged what the lost sending
+/// changed.
+pub(super) fn again(lost: Lost, repeat: Repeat) -> Again {
     match (lost, repeat) {
-        (_, Repeat::Read | Repeat::Keyed) | (Lost::Unopened, Repeat::Repeatable) => true,
-        (Lost::Reset, Repeat::Repeatable) | (_, Repeat::Once) => false,
+        (_, Repeat::Read | Repeat::Keyed)
+        | (Lost::Unopened | Lost::Busy, Repeat::Repeatable | Repeat::Made) => Again::Yes,
+        (Lost::Reset, Repeat::Made) => Again::WithKeys,
+        (Lost::Reset, Repeat::Repeatable) | (_, Repeat::Once) => Again::No,
+    }
+}
+
+/// Why a sending has to be done over, when it has to.
+pub(super) fn lost(sent: &Result<Answer, reqwest::Error>) -> Option<Lost> {
+    match sent {
+        Ok(answer) => (answer.status == 503
+            && refusal_code(&answer.body).as_deref() == Some("store_busy"))
+        .then_some(Lost::Busy),
+        Err(error) => lost_connection(error),
     }
 }
 
 /// How the connection of a failed request was lost, when it was: not opened within the connect
 /// limit, or reset before the answer was read whole.
-pub(super) fn lost(error: &reqwest::Error) -> Option<Lost> {
+fn lost_connection(error: &reqwest::Error) -> Option<Lost> {
     if error.is_connect() && error.is_timeout() {
         return Some(Lost::Unopened);
     }
@@ -61,15 +97,20 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_read_is_sent_again_after_any_lost_connection_and_a_change_only_when_nothing_was_sent() {
-        assert!(sends_again(Lost::Unopened, Repeat::Read));
-        assert!(sends_again(Lost::Reset, Repeat::Read));
-        assert!(sends_again(Lost::Unopened, Repeat::Repeatable));
-        assert!(
-            !sends_again(Lost::Reset, Repeat::Repeatable),
+    fn a_read_is_sent_again_after_any_loss_and_a_change_only_when_the_first_changed_nothing() {
+        assert_eq!(again(Lost::Unopened, Repeat::Read), Again::Yes);
+        assert_eq!(again(Lost::Reset, Repeat::Read), Again::Yes);
+        assert_eq!(again(Lost::Unopened, Repeat::Repeatable), Again::Yes);
+        assert_eq!(again(Lost::Busy, Repeat::Repeatable), Again::Yes);
+        assert_eq!(again(Lost::Busy, Repeat::Once), Again::No);
+        assert_eq!(
+            again(Lost::Reset, Repeat::Repeatable),
+            Again::No,
             "a reset may follow the change: its repeat would answer that nothing changed"
         );
-        assert!(!sends_again(Lost::Unopened, Repeat::Once));
-        assert!(!sends_again(Lost::Reset, Repeat::Once));
+        assert_eq!(again(Lost::Unopened, Repeat::Made), Again::Yes);
+        assert_eq!(again(Lost::Reset, Repeat::Made), Again::WithKeys);
+        assert_eq!(again(Lost::Unopened, Repeat::Once), Again::No);
+        assert_eq!(again(Lost::Reset, Repeat::Once), Again::No);
     }
 }

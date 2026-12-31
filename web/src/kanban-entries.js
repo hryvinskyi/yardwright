@@ -5,13 +5,15 @@
  * Pure, so it is proven without a page.
  */
 
+
 /** @typedef {import('./kanban-steps.js').Step} Step */
 /** @typedef {import('./kanban-steps.js').StepBody} StepBody */
 /** @typedef {import('./kanban-steps.js').StepText} StepText */
+/** @typedef {import('./kanban-wishes.js').ReviewWish} ReviewWish */
 
 /**
  * @template {StepBody['kind']} K
- * @typedef {Extract<StepBody, { kind: K }>} Body
+ * @typedef {{ [P in K]: { kind: P } & Extract<StepBody, { kind: P }> }[K]} Body
  */
 
 /**
@@ -20,9 +22,12 @@
  */
 
 /**
- * What a person reads as one thing. A call has ended once `ended` says when.
+ * What a person reads as one thing. A call has ended once `ended` says when. `asked` is whom the person
+ * asked for a review; `null` for one they did not ask for, and when that is not among the steps read.
  * @typedef {{ kind: 'state', state: import('./kanban-runs.js').RunState, round: number, program: string | null }
  *   | { kind: 'said', text: StepText }
+ *   | { kind: 'review', review: import('./kanban-steps.js').Review, asked: ReviewWish | null }
+ *   | { kind: 'not_reviewed', why: import('./kanban-steps.js').WhyNotReviewed, asked: ReviewWish | null }
  *   | { kind: 'thought', text: StepText | null, tookMs: number | null }
  *   | { kind: 'plan', entries: Body<'planned'>['entries'] }
  *   | {
@@ -32,7 +37,7 @@
  *     title: string,
  *     input: StepText | null,
  *     ended: Date | null,
- *     answer: { failed: boolean, exit: number | null, output: StepText } | null,
+ *     answer: Omit<Body<'answered'>, 'kind' | 'call'> | null,
  *     edits: readonly Edit[],
  *     left: boolean,
  *   }
@@ -48,7 +53,8 @@
  *   | { kind: 'result', state: import('./kanban-steps.js').HelperEnd, text: StepText | null }
  *   | { kind: 'check', name: string, passed: boolean, hadToFail: boolean, output: StepText, whole: number | null }
  *   | { kind: 'asked', text: StepText }
- *   | { kind: 'told', text: StepText }
+ *   | { kind: 'told', text: StepText, pictures: readonly import('./kanban-steps.js').WordPicture[] } & import('./kanban-wishes.js').AskedFor
+ *   | Body<'went_back'>
  *   | { kind: 'cut' }
  *   | { kind: 'lost' }} What
  */
@@ -58,6 +64,12 @@
  * @property {number} seq the number of the step it began with, which names it for good
  * @property {Date} at
  * @property {What} what
+ */
+
+/**
+ * What a person reads, of one kind.
+ * @template {What['kind']} K
+ * @typedef {{ [P in K]: { kind: P } & Extract<What, { kind: P }> }[K]} WhatOf
  */
 
 /** @typedef {Extract<What, { kind: 'call' }>} Call */
@@ -79,6 +91,8 @@ function reading(helper) {
   const entries = [];
   /** Where the latest call or helper of a name stands among them. @type {Map<string, number>} */
   const places = new Map();
+  /** The review that was asked for last. @type {ReviewWish | null} */
+  let asked = null;
 
   /** @param {Step} step @param {What} what @param {string} [name] what later steps call it */
   const add = ({ seq, at }, what, name) => {
@@ -125,7 +139,11 @@ function reading(helper) {
   /** @type {{ [K in StepBody['kind']]: (body: Body<K>, step: Step) => void }} */
   const read = {
     entered: ({ state, round, program }, step) => divide(step, { kind: 'state', state, round, program }),
-    said: ({ text }, step) => add(step, { kind: 'said', text }),
+    said: ({ text, review }, step) => add(
+      step,
+      review === null ? { kind: 'said', text } : { kind: 'review', review, asked: review.onRequest === null ? null : asked },
+    ),
+    not_reviewed: ({ why }, step) => add(step, { kind: 'not_reviewed', why, asked }),
     thought: ({ text, tookMs }, step) => {
       if (text !== null || tookMs !== null) {
         add(step, { kind: 'thought', text, tookMs });
@@ -137,8 +155,8 @@ function reading(helper) {
       { kind: 'call', tool, does, title, input, ended: null, answer: null, edits: [], left: false },
       `call ${call}`,
     ),
-    answered: ({ call, failed, exit, output }, step) => {
-      amend(`call ${call}`, 'call', (what) => ({ ...what, ended: step.at, answer: { failed, exit, output } }));
+    answered: ({ call, failed, exit, refused, output }, step) => {
+      amend(`call ${call}`, 'call', (what) => ({ ...what, ended: step.at, answer: { failed, exit, refused, output } }));
     },
     edited: ({ call, path, change, diff }, step) => {
       const edit = { path, change, diff };
@@ -167,18 +185,20 @@ function reading(helper) {
     },
     checked: ({ name, passed, hadToFail, output, whole }, step) => add(step, { kind: 'check', name, passed, hadToFail, output, whole }),
     asked: ({ text }, step) => add(step, { kind: 'asked', text }),
-    told: ({ text }, step) => add(step, { kind: 'told', text }),
+    told: (body, step) => {
+      asked = body.forReviewer ?? asked;
+      add(step, body);
+    },
+    went_back: (body, step) => divide(step, body),
     cut_off: (_, step) => divide(step, { kind: 'cut' }),
     lost: (_, step) => divide(step, { kind: 'lost' }),
   };
 
   return {
     entries,
-    /** @template {StepBody['kind']} K @param {Step & { body: Body<K> }} step */
+    /** @template {StepBody['kind']} K @param {Omit<Step, 'body'> & { body: Body<K> }} step */
     take: (step) => {
-      /** @type {(body: Body<K>, step: Step) => void} */
-      const take = read[/** @type {K} */ (step.body.kind)];
-      take(step.body, step);
+      read[step.body.kind](step.body, step);
     },
   };
 }

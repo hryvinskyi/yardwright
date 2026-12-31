@@ -4,10 +4,23 @@
  * Pure: nothing here reads or draws.
  */
 
+import { tr, trAnyOf, trCount, trList } from './translate.js';
+
 /** @typedef {import('./kanban-whose.js').RunClaim} RunClaim */
+/** @typedef {import('./kanban-steps.js').WaitingWords} WaitingWords */
 
 /** The most characters that are said at once. */
 export const LONGEST = 8000;
+
+/**
+ * That a text is longer than what is said at once, and by how much; `''` when it is not.
+ * @param {string} text
+ * @returns {string}
+ */
+export function tooLongText(text) {
+  const over = Array.from(text).length - LONGEST;
+  return over > 0 ? trCount('This is {count} character longer than what is said at once.', 'This is {count} characters longer than what is said at once.', over) : '';
+}
 
 /**
  * What a person can do about saying something: write it, change or take back what waits, only take it
@@ -54,7 +67,7 @@ export function roomToSay({ standing, ended }, claim) {
 /**
  * What there is to do about words that wait to be heard.
  * @param {Pick<import('./kanban-item.js').Run, 'standing' | 'ended'>} run
- * @param {Pick<import('./kanban-steps.js').WaitingWords, 'taken'>} words
+ * @param {Pick<WaitingWords, 'taken'>} words
  * @param {RunClaim} claim
  * @returns {RoomOfWords}
  */
@@ -75,33 +88,55 @@ export function roomOfWords({ standing, ended }, { taken }, claim) {
 }
 
 /**
- * Whether what was typed changes the words that wait.
- * @param {import('./kanban-filled.js').Filled} typed
- * @param {Pick<import('./kanban-steps.js').WaitingWords, 'key' | 'text'>} words
- * @returns {boolean}
+ * Whether words wait because the yw that came for them does not take all that goes with them, and a newer
+ * one would still be given them.
+ * @param {RoomOfWords} room
+ * @param {Pick<WaitingWords, 'picturesNotTaken'>} words
  */
-export const isChangeOf = (typed, { key, text }) => typed.text('instead_of') === key && !['', text].includes(typed.text('text'));
+export const isKeptFromOldYw = (room, { picturesNotTaken }) => picturesNotTaken && room !== 'taken' && !isTooLate(room);
 
 /**
- * What was typed and is not among the words that wait: neither those words, nor how they are being
- * changed.
- * @param {import('./kanban-filled.js').Filled} typed
- * @param {Pick<import('./kanban-steps.js').WaitingWords, 'key' | 'text'> | null} words
- * @returns {string} `''` when there is none
- */
-export function typedBeside(typed, words) {
-  const text = typed.text('text');
-  return words !== null && (text === words.text || typed.text('instead_of') === words.key) ? '' : text;
-}
-
-/**
- * What the form begins with: what was typed into it, after the words it changes when it was typed
- * beside them.
- * @param {import('./kanban-filled.js').Filled} typed
- * @param {Pick<import('./kanban-steps.js').WaitingWords, 'key' | 'text'> | null} words the words it changes
+ * What to do about words that wait for a newer yw. A process keeps the yw it began with, also after an
+ * update, and to stop a run that has no pull request yet ends it: a run at work hears the words once it did
+ * its part and goes on in a new process. Words that were changed keep what else was asked for with them, so
+ * a way without the update is to say them anew. A yw that waits for an answer in a terminal and is ended
+ * leaves nobody there to go on with it, until another waits.
+ * @param {Pick<WaitingWords, 'pictures' | 'wish' | 'forReviewer' | 'back'>} words
+ * @param {RoomOfWords} room
+ * @param {{ key: string, isDriven: boolean }} run its key, and whether a process is at it
  * @returns {string}
  */
-export function startOf(typed, words) {
-  const beside = typedBeside(typed, words);
-  return words === null || beside === '' ? typed.text('text') || words?.text || '' : `${words.text}\n\n${beside}`;
+export function oldYwText({ pictures, wish: { newSession, agents }, forReviewer, back }, room, { key, isDriven }) {
+  const lacks = [
+    ...(pictures.length > 0 ? [{ does: tr('take pictures'), part: tr('the picture') }] : []),
+    ...(newSession ? [{ does: tr('start a new session'), part: tr('the new session') }] : []),
+    ...(agents === null ? [] : [{ does: tr('have another agent go on'), part: tr('the other agent') }]),
+    ...(forReviewer === null ? [] : [{ does: tr('review what waits'), part: tr('the review') }]),
+    ...(back === null ? [] : [{ does: tr('go back'), part: tr('going back') }]),
+  ];
+  const lack = trAnyOf(lacks.map(({ does }) => does));
+  const parts = trList(lacks.map(({ part }) => part));
+  const toAgent = forReviewer === null;
+  const why = toAgent
+    ? tr('The yw that runs this is too old to {lack}, so the agent has not heard this.', { lack })
+    : tr('The yw that runs this is too old to {lack}, so no reviewer has looked.', { lack });
+  if (room === 'held') {
+    return [
+      why,
+      toAgent
+        ? tr('It waits for your answer first. Update yw there before you answer, and it hears this after the answer.')
+        : tr('It waits for your answer first. Update yw there before you answer, and a reviewer looks once the pull request waits for you again.'),
+      tr('If yw waits for the answer in a terminal, end that yw with Ctrl-C before the update, and start {command} there after it.', { command: `yw run watch ${key}` }),
+      tr('You can also take this back.'),
+    ].join(' ');
+  }
+  return isDriven
+    ? [
+      why,
+      toAgent
+        ? tr('The run stays on that yw until this piece of its work is over. Update yw there. Once the pull request waits for you, have it go on, and the agent hears this.')
+        : tr('The run stays on that yw until this piece of its work is over. Update yw there. Once the pull request waits for you, have it go on, and a reviewer looks.'),
+      tr('You can also take this back and say it again without {parts}.', { parts }),
+    ].join(' ')
+    : `${why} ${tr('Update it there, or take this back and say it again without {parts}.', { parts })}`;
 }

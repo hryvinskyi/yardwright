@@ -8,7 +8,8 @@ use thiserror::Error;
 use crate::text::{plain_line, string_value};
 
 /// The two agents of a run.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum RunRole {
     /// The one that does the work.
     Implementer,
@@ -49,7 +50,7 @@ impl AgentField {
 
 /// A field of a wanted setup, by the names that lead to it with dots between them, such as
 /// `profiles.0.reviewer.model` for the first profile of the list.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(try_from = "String", into = "String")]
 pub struct SetupPlace(String);
 

@@ -6,6 +6,7 @@ use std::cmp::Reverse;
 use thiserror::Error;
 use time::OffsetDateTime;
 
+use super::listener::RunMachine;
 use super::marks::{RunMarks, RunName};
 use super::pipeline::PipelinePlace;
 use super::turn::{RunStands, RunTurn};
@@ -85,6 +86,9 @@ impl RunWords {
 pub struct RunQuery {
     /// Whether the runs of the other members are in it too.
     pub everyone: bool,
+    /// The id of the machine whose runs alone are in it, as the member named it. Only their own machines
+    /// have one here: any other text finds nothing.
+    pub machine: Option<String>,
     /// Which runs are shown.
     pub show: RunShow,
     /// Their order.
@@ -135,6 +139,8 @@ pub struct RunLine {
     pub started_at: OffsetDateTime,
     /// When its latest report came.
     pub reported_at: OffsetDateTime,
+    /// The machine it works on, for its member alone; none when that did not say.
+    pub machine: Option<RunMachine>,
     /// What its member keeps of it, without the note.
     pub marks: RunMarks,
     /// What it works on, the item it was started for first; empty when the query does not need it.
@@ -153,8 +159,8 @@ impl RunLine {
         self.marks.name.as_ref().map(RunName::as_str)
     }
 
-    /// The run as `member` reads it in the list. What the member who runs it keeps of it, beside the name
-    /// they gave it, is for them alone.
+    /// The run as `member` reads it in the list. Its machine, and what the member who runs it keeps of it
+    /// beside the name they gave it, are for that member alone.
     fn read_by(self, member: MemberId) -> Self {
         if self.member == member {
             return self;
@@ -164,6 +170,7 @@ impl RunLine {
                 seq: 0,
                 ..self.turn
             },
+            machine: None,
             marks: self.marks.as_read_by_others(),
             ..self
         }
@@ -177,6 +184,11 @@ impl RunLine {
     /// Whether it is new to the member who runs it.
     pub fn is_new(&self) -> bool {
         self.marks.is_new(self.turn)
+    }
+
+    /// Whether it works on the machine of this id.
+    fn is_on(&self, machine: &str) -> bool {
+        (self.machine.as_ref()).is_some_and(|works| works.id.as_str() == machine)
     }
 
     fn has(&self, words: &RunWords) -> bool {
@@ -206,6 +218,8 @@ pub struct RunList {
     pub more: bool,
     /// How many runs of the member are new to them, shown or not.
     pub new: usize,
+    /// The machine asked for, by the name it had last; none when no run of the member works there.
+    pub machine: Option<RunMachine>,
 }
 
 impl RunList {
@@ -215,8 +229,14 @@ impl RunList {
             .map(|line| line.read_by(viewer))
             .collect();
         let new = lines.iter().filter(|line| line.is_new()).count();
+        let asked = query.machine.as_deref();
+        let machine = asked.and_then(|asked| {
+            let there = lines.iter().filter(|line| line.is_on(asked));
+            there.max_by_key(|line| line.reported_at)?.machine.clone()
+        });
         let mut runs: Vec<RunLine> = (lines.into_iter())
             .filter(|line| query.everyone || line.member == viewer)
+            .filter(|line| asked.is_none_or(|asked| line.is_on(asked)))
             .filter(|line| match query.show {
                 RunShow::All => !line.is_archived(),
                 RunShow::Standing(stands) => !line.is_archived() && line.turn.stands == stands,
@@ -229,6 +249,11 @@ impl RunList {
         runs.sort_by_key(|line| !line.marks.pinned);
         let more = runs.len() > query.limit;
         runs.truncate(query.limit);
-        Self { runs, more, new }
+        Self {
+            runs,
+            more,
+            new,
+            machine,
+        }
     }
 }

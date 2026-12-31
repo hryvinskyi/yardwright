@@ -1,29 +1,36 @@
 // @ts-check
 /**
  * The form of a claim: who works on the item — the person, or their agents on one of their machines,
- * which agents and by which pipeline — what the item tells those agents to do, the areas nobody else may edit
+ * which agents, by which pipeline and from where — what the item tells those agents to do, the areas nobody else may edit
  * meanwhile, and what claiming the item brings with it.
  */
 
 import { Machines, ToRun, WhichAgents, WhichPipeline } from './kanban-claim-agents.js';
 import { NOT_KNOWN } from './kanban-control.js';
-import { Field, Stops } from './kanban-form-parts.js';
+import { Stops } from './kanban-form-parts.js';
+import { Formatted } from './kanban-parts.js';
 import { isReferenced, plain } from './kanban-references.js';
-import { UNCHOSEN, claimOf, outOfReach, settle, startOffer, startStops } from './kanban-start.js';
+import { useBeginning, useStartFrom } from './kanban-start-from.js';
+import { goneFrom, settleLike } from './kanban-start-like.js';
+import { claimOf, heldAlready, outOfReach, startOffer, takesOver } from './kanban-start.js';
+import { UNCHOSEN, startStops } from './kanban-start-choice.js';
 import { h, useLayoutEffect, useRef, useState } from './preact.js';
+import { tr, trCount } from './translate.js';
 
 /** @typedef {import('./kanban-cards.js').TakenArea} TakenArea */
 /** @typedef {import('./kanban-start.js').Offer} Offer */
-/** @typedef {import('./kanban-start.js').Chosen} Chosen */
+/** @typedef {import('./kanban-start-choice.js').Chosen} Chosen */
 
 /**
  * What is said of an area the claim does not simply get.
  * @type {Readonly<Record<import('./kanban-cards.js').Way, (taken: TakenArea, me: string) => string>>}
  */
 const SAYS = Object.freeze({
-  held: ({ holder, ticket }) => `held by ${holder.handle} for ${ticket.label}`,
-  waited: (taken, me) => `${claimOf(taken, me)} already waits for it`,
-  handed_over: ({ holder }) => `${holder.handle} holds it for clean-up; your claim waits until they hand it over`,
+  held: ({ holder, ticket }) => tr('held by {handle} for {label}', { handle: holder.handle, label: ticket.label }),
+  waited: ({ holder, ticket }, me) => (holder.handle === me
+    ? tr('your claim for {label} already waits for it', { label: ticket.label })
+    : tr('the claim of {handle} for {label} already waits for it', { handle: holder.handle, label: ticket.label })),
+  handed_over: ({ holder }) => tr('{handle} holds it for clean-up; your claim waits until they hand it over', { handle: holder.handle }),
 });
 
 /**
@@ -51,7 +58,7 @@ function AreaChoice({ area, taken, me, fixed, ticked, onTick }) {
     }),
     h('span', { class: 'mono' }, area),
     taken === null ? null : h('span', { class: 'faint' }, SAYS[taken.way](taken, me)),
-    fixed && taken === null ? h('span', { class: 'faint' }, 'the item names it, so agents take it') : null,
+    fixed && taken === null ? h('span', { class: 'faint' }, tr('the item names it, so agents take it')) : null,
   );
 }
 
@@ -72,7 +79,7 @@ function WhoWorks({ offer: { obstacle, known }, chosen, choose }) {
       now.focus();
     }
   }, [chosen.who]);
-  /** @param {{ who: import('./kanban-start.js').Who, title: string, note: string, disabled: boolean }} props */
+  /** @param {{ who: import('./kanban-start-choice.js').Who, title: string, note: string, disabled: boolean }} props */
   const mode = ({ who, title, note, disabled }) => h(
     'label',
     { class: 'choice', key: who },
@@ -89,11 +96,11 @@ function WhoWorks({ offer: { obstacle, known }, chosen, choose }) {
   return h(
     'fieldset',
     { ref: box, class: 'choices', ...(obstacle === null ? {} : { 'aria-describedby': OBSTACLE_ID }) },
-    h('legend', {}, 'Who works on it'),
+    h('legend', {}, tr('Who works on it')),
     mode({
       who: 'agents',
-      title: 'My agents',
-      note: 'A run on your machine claims the item, does the work and opens a pull request for what it changed.',
+      title: tr('My agents'),
+      note: tr('A run on your machine claims the item, does the work and opens a pull request for what it changed.'),
       disabled: obstacle !== null && chosen.who !== 'agents',
     }),
     obstacle === null
@@ -101,29 +108,18 @@ function WhoWorks({ offer: { obstacle, known }, chosen, choose }) {
       : h('p', { class: 'hint', id: OBSTACLE_ID, 'aria-busy': known ? undefined : 'true' }, obstacle.words, h(ToRun, { remedy: obstacle.remedy })),
     mode({
       who: 'me',
-      title: 'I do',
-      note: 'You hold the item and its areas until you release it or its pull request merges.',
+      title: tr('I do'),
+      note: tr('You hold the item and its areas until you release it or its pull request merges.'),
       disabled: false,
     }),
   );
 }
 
-/** The branch the agents work from, where it is not the one their machine's settings name. */
-const BaseBranch = () => h(Field, {
-  id: 'kb-base',
-  label: 'Base branch',
-  hint: 'They work from it, and a pull request of theirs goes to it. Leave it empty for the one the run settings on that machine name.',
-  children: h('input', {
-    class: 'input mono',
-    id: 'kb-base',
-    name: 'base',
-    maxLength: 255,
-    autocomplete: 'off',
-    autocapitalize: 'off',
-    spellcheck: false,
-    'aria-describedby': 'kb-base-hint',
-  }),
-});
+/**
+ * What a start like an earlier one cannot have of it. Its place stays, so that what comes later is announced.
+ * @param {{ gone: readonly string[] }} props
+ */
+const Gone = ({ gone }) => h('div', { class: 'gone', role: 'status' }, gone.map((words) => h('p', { class: 'hint', key: words }, words)));
 
 /** The id of the heading over what the item says. */
 const BRIEF_ID = 'kb-brief';
@@ -135,13 +131,15 @@ const BRIEF_ID = 'kb-brief';
 const WhatItSays = ({ brief: { item } }) => (item === null ? null : h(
   'section',
   { class: 'brief', 'aria-labelledby': BRIEF_ID },
-  h('h3', { id: BRIEF_ID }, 'What your agents will work by'),
+  h('h3', { id: BRIEF_ID }, tr('What your agents will work by')),
   item.summary === null
-    ? h('p', { class: 'hint' }, `Nobody described it yet, so they have its title${item.files.length === 0 ? '' : ' and its files'} only.`)
-    : h('p', { class: 'brief__text', tabIndex: 0 }, plain(item.summary)),
+    ? h('p', { class: 'hint' }, item.files.length === 0
+      ? tr('Nobody described it yet, so they have its title only.')
+      : tr('Nobody described it yet, so they have its title and its files only.'))
+    : h('div', { class: 'brief__text', tabIndex: 0 }, h(Formatted, { text: item.summary, open: null })),
   item.files.length === 0
     ? null
-    : h('p', { class: 'brief__files' }, `They read its ${item.files.length === 1 ? 'file' : `${item.files.length} files`} too: `, item.files.map(({ id, name }, at) => [at === 0 ? '' : ', ', h('span', { class: 'brief__file', key: id }, name)])),
+    : h('p', { class: 'brief__files' }, trCount('They read its file too:', 'They read its {count} files too:', item.files.length), ' ', item.files.map(({ id, name }, at) => [at === 0 ? '' : ', ', h('span', { class: 'brief__file', key: id }, name)])),
   h('input', { type: 'hidden', name: 'seen', value: item.digest }),
 ));
 
@@ -153,47 +151,63 @@ const WhatItSays = ({ brief: { item } }) => (item === null ? null : h(
  * @param {import('./kanban-dialog.js').BodyProps} props
  * @returns {import('./kanban-dialog.js').Fields}
  */
-export function useClaim({ board, card, control, looked, brief }) {
+export function useClaim({ kanban, board, card, item, pick, control, looked, brief, starts, refused }) {
   const { me, taken, choices } = board;
   const [picked, choose] = useState(/** @type {Chosen} */ (UNCHOSEN));
   const [added, setAdded] = useState(/** @type {readonly string[]} */ ([]));
   const [unticked, setUnticked] = useState(/** @type {readonly string[]} */ ([]));
+  const beginning = useBeginning({ kanban, pick, item, control });
+  const { earlier, note } = beginning;
   const says = brief.item;
-  const offer = startOffer({
+  const ground = {
     control: looked ? control : NOT_KNOWN,
     brief,
     card,
     board,
     added: added.filter((area) => !unticked.includes(area)),
-  });
-  const chosen = settle(picked, offer);
+    goesOnIn: beginning.goesOnIn(starts, picked.machine),
+  };
+  const offer = startOffer(ground);
+  const chosen = settleLike(picked, offer, earlier);
   useLayoutEffect(() => choose(chosen), [chosen.who, chosen.machine?.listener]);
 
   const agents = chosen.who === 'agents';
-  const stops = startStops(chosen, offer, brief.status);
-  const on = offer.machines.find(({ machine, fits }) => fits && machine.listener === chosen.machine?.listener)?.machine;
+  const on = offer.machines.find(({ machine, fits }) => fits && machine.listener === chosen.machine?.listener)?.machine ?? null;
+  const from = useStartFrom(beginning, { kanban, on: agents ? on : null, starts, refused, cards: board.cards });
+  const stops = startStops(chosen, offer, brief.status) ?? (chosen.who === 'me' ? heldAlready(card) : null) ?? from.stops;
   const given = agents ? says : null;
   const likely = (given ?? card)?.areas.map((area) => area.full) ?? [];
   const listed = [...likely, ...added.filter((area) => !likely.includes(area))];
   const others = choices.areas.filter((area) => !listed.includes(area));
   const fields = [
     h(WhoWorks, { offer, chosen, choose }),
-    offer.machines.length > 0 && (agents || offer.machines.every(({ fits }) => !fits))
-      ? h(Machines, { machines: offer.machines, chosen, choose })
+    earlier === null && note === null
+      ? null
+      : h(Gone, { gone: agents ? [...(note === null ? [] : [note]), ...goneFrom(earlier, offer, on), ...from.gone] : [] }),
+    // What every one of them lacks is told before its person chooses agents: with it no run is suggested.
+    offer.machines.length > 0 && (agents || offer.machines.every(({ fits, remedy }) => !fits || remedy !== null))
+      ? h(Machines, {
+        machines: offer.machines,
+        chosen,
+        choose: (next) => {
+          beginning.turnTo(next.machine, chosen.machine);
+          choose(next);
+        },
+      })
       : null,
-    agents && on !== undefined ? h(WhichAgents, { key: on.listener, pairs: on.agents, chosen, choose }) : null,
-    agents && on !== undefined ? h(WhichPipeline, { key: `pipeline ${on.listener}`, pipelines: on.pipelines, chosen, choose }) : null,
-    agents ? h(BaseBranch, {}) : null,
+    agents && on !== null ? h(WhichAgents, { key: on.listener, pairs: on.agents, chosen, choose }) : null,
+    agents && on !== null ? h(WhichPipeline, { key: `pipeline ${on.listener}`, machine: on, chosen, choose }) : null,
+    from.fields,
     agents ? h(WhatItSays, { brief }) : null,
     h(
       'fieldset',
       { class: 'choices' },
-      h('legend', {}, 'Areas nobody else may edit meanwhile'),
+      h('legend', {}, tr('Areas nobody else may edit meanwhile')),
       listed.map((area) => h(AreaChoice, {
         key: area,
         area,
         me,
-        taken: taken.find((one) => one.area === area) ?? null,
+        taken: taken.find((one) => one.area === area && !(agents && takesOver(ground, one))) ?? null,
         fixed: agents && likely.includes(area),
         ticked: !unticked.includes(area),
         onTick: (ticked) => setUnticked(ticked ? unticked.filter((one) => one !== area) : [...unticked, area]),
@@ -202,7 +216,7 @@ export function useClaim({ board, card, control, looked, brief }) {
         'select',
         {
           class: 'input',
-          'aria-label': 'Add an area',
+          'aria-label': tr('Add an area'),
           onChange: (/** @type {Event} */ { currentTarget }) => {
             if (currentTarget instanceof HTMLSelectElement && currentTarget.value !== '') {
               setAdded([...added, currentTarget.value]);
@@ -210,19 +224,19 @@ export function useClaim({ board, card, control, looked, brief }) {
             }
           },
         },
-        h('option', { value: '' }, 'Add an area…'),
+        h('option', { value: '' }, tr('Add an area…')),
         others.map((area) => h('option', { key: area, value: area }, area)),
       ),
     ),
     h(
       'p',
       { class: 'hint' },
-      'When nothing is heard of the work for long, the claim goes silent and others can take it over.',
+      tr('When nothing is heard of the work for long, the claim goes silent and others can take it over.'),
       choices.tracker !== null && card !== null && !isReferenced(card.ticket)
-        ? ' An issue with its title and description opens in the tracker.'
+        ? ` ${tr('An issue with its title and description opens in the tracker.')}`
         : null,
     ),
     h(Stops, { why: stops }),
   ];
-  return { fields, stops, ...(given === null ? {} : { title: plain(given.title) }) };
+  return { fields, stops, says: from.says, ...(given === null ? {} : { title: plain(given.title) }) };
 }

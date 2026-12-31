@@ -14,40 +14,73 @@ use crate::text::{has_control, is_slug, one_line, string_value};
 
 pub mod agents;
 pub mod ask;
+mod bounded;
 pub mod changes;
+pub mod commands;
+pub mod conflicts;
+pub mod copied;
+pub mod deletion;
+pub mod drift;
+pub mod foreign_line;
 mod helpers;
+mod in_pull;
 mod kept;
 mod kept_steps;
 pub mod listener;
 pub mod listing;
+pub mod machine_ask;
+pub mod machine_check;
+pub mod machine_want;
 pub mod marks;
 pub mod order;
 pub mod output;
 pub mod pipeline;
 pub mod questions;
+pub mod sessions;
 pub mod setup;
 pub mod spending;
+pub mod start_point;
+pub mod starts;
 pub mod step;
 pub mod story;
+pub mod tools;
 pub mod tree;
+pub mod tree_files;
 pub mod turn;
+pub mod turns;
+mod typed;
 pub mod view;
+pub mod wishes;
 pub mod words;
 
+use drift::PullDrift;
 pub use helpers::{HelperNews, HelperWord, RunHelper};
+pub use in_pull::{OpenRun, PullTaken};
 pub use kept::{KeptRun, run_of_claim};
 pub use kept_steps::KeptSteps;
 use listener::RunMachine;
 use pipeline::PipelinePlace;
+use sessions::RunSessions;
 use spending::RunSpending;
+use start_point::Began;
 use story::PublishedStory;
 
 #[cfg(test)]
 mod agents_tests;
 #[cfg(test)]
+mod copied_tests;
+#[cfg(test)]
+mod deletion_tests;
+#[cfg(test)]
+mod drift_tests;
+#[cfg(test)]
+mod in_pull_tests;
+#[cfg(test)]
 mod listener_tests;
 #[cfg(test)]
 mod listing_tests;
+#[cfg(test)]
+mod machine_ask_tests;
 #[cfg(test)]
 mod marks_tests;
 #[cfg(test)]
@@ -57,13 +90,25 @@ mod pipeline_tests;
 #[cfg(test)]
 mod questions_tests;
 #[cfg(test)]
+mod sessions_tests;
+#[cfg(test)]
 mod setup_tests;
+#[cfg(test)]
+mod start_point_tests;
+#[cfg(test)]
+mod starts_tests;
 #[cfg(test)]
 mod story_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
+mod tree_files_tests;
+#[cfg(test)]
+mod turns_tests;
+#[cfg(test)]
 mod view_tests;
+#[cfg(test)]
+mod wishes_tests;
 #[cfg(test)]
 mod words_tests;
 
@@ -416,6 +461,18 @@ pub struct RunReport {
     /// run that follows the usual order and from a yw that does not tell it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pipeline: Option<PipelinePlace>,
+    /// The sessions it had, for the person who runs it alone; `None` from a yw that does not tell
+    /// them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sessions: Option<RunSessions>,
+    /// What it was started with, for the person who runs it alone; `None` from a yw that does not tell
+    /// it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub began: Option<Began>,
+    /// How its open pull request differs from what it knows of it, for the person who runs it alone;
+    /// `None` when nothing differs and from a yw that does not tell it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub drift: Option<PullDrift>,
 }
 
 impl RunReport {

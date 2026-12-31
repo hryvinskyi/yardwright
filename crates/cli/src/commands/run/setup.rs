@@ -2,13 +2,13 @@
 //! person who asks for it in the browser. A change is made to the text as it stands under a lock that
 //! every `yw` of this machine takes for it.
 
-use std::fmt::Display;
+use std::ffi::OsString;
 use std::fs;
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use yw_client::git_dirs::GitDirs;
-use yw_client::private_file::{self, Principal};
+use yw_client::private_file::Principal;
 use yw_domain::item::SendingKey;
 use yw_domain::run::agents::{AgentProgramName, AgentWord};
 use yw_domain::run::pipeline::MachinePipelines;
@@ -16,23 +16,38 @@ use yw_domain::run::setup::{
     FieldRefused, OfferedProgram, OwnTemplate, ProgramId, RunSetup, SetBase, SetPullRequest,
     SetupAnswer, SetupClosed, SetupDigest, SetupPlace, SetupRefusal, StandingSetup, WantedSetup,
 };
+use yw_domain::run::tools::GivenChange;
 use yw_run::AgentKind;
-use yw_run_local::{Catalogue, ChangeRefused, NotBeside, RunFile, SetupFile, Trees};
+use yw_run_local::{
+    Catalogue, ChangeRefused, MachineProgram, NotBeside, RunFile, SetupFile, Trees,
+};
 
+use super::agents::executable;
 use super::pipelines::{Offer, is_link};
 use super::settings::{path_of_settings, read_template};
 use super::work::runs_root;
 use crate::context::Context;
-use crate::failure::sentence;
 use crate::hosts;
 
 mod at_work;
+mod changing;
+mod commands;
+mod first;
 mod made;
+#[cfg(test)]
+mod models_tests;
+mod pool;
+mod tools;
 mod turn;
 
-pub(super) use at_work::AtWork;
+pub(super) use at_work::{AtWork, OpenRuns, held, is_of};
+pub(super) use changing::Told;
+pub(in crate::commands) use changing::{COMPARES, price_for};
+use changing::{Unchanged, Unwritten, not_written};
+pub(in crate::commands) use first::{NotPut, Place, Surveyed};
 use made::Made;
-use turn::Turn;
+pub(super) use pool::{Beside, Lender, PoolAsk, PoolDone, ServerSays, is_ready, unusable};
+pub(super) use turn::SettingsTurn;
 
 /// The files that say how the runs of a repository work here, with what this machine can work with.
 pub(super) struct Setups {
@@ -40,14 +55,8 @@ pub(super) struct Setups {
     settings: PathBuf,
     template: PathBuf,
     trees: Trees,
-    programs: Vec<OfferedProgram>,
+    programs: Vec<MachineProgram>,
     principal: Principal,
-}
-
-/// What whoever asked is told, and what is said on this machine's terminal of it.
-pub(super) struct Told {
-    pub(super) answer: SetupAnswer,
-    pub(super) news: Option<String>,
 }
 
 /// The files as they were read.
@@ -57,35 +66,53 @@ struct Found {
     made: Made,
 }
 
-/// Why nothing was changed.
-enum Unchanged {
-    /// Whoever asked is told all of it.
-    Told(SetupAnswer),
-    /// It could not be written, and why is for the person at this machine alone.
-    NotWritten(String),
+/// Why the run settings have no text.
+enum Unread {
+    /// There is no such file.
+    NoFile,
+    /// It is there and cannot be read.
+    Unusable,
 }
 
-impl From<SetupRefusal> for Unchanged {
-    fn from(refusal: SetupRefusal) -> Self {
-        Self::Told(SetupAnswer::Refused(refusal))
+impl From<Unread> for SetupClosed {
+    fn from(unread: Unread) -> Self {
+        match unread {
+            Unread::NoFile => Self::NoFile,
+            Unread::Unusable => Self::Unusable,
+        }
     }
 }
 
-impl From<FieldRefused> for Unchanged {
+impl From<SetupRefusal> for Unchanged<SetupAnswer> {
+    fn from(refusal: SetupRefusal) -> Self {
+        Self::Told(SetupAnswer::Refused(refusal).into())
+    }
+}
+
+impl From<FieldRefused> for Unchanged<SetupAnswer> {
     fn from(refused: FieldRefused) -> Self {
         SetupRefusal::Field(refused).into()
     }
 }
 
-impl From<SetupClosed> for Unchanged {
+impl From<SetupClosed> for Unchanged<SetupAnswer> {
     fn from(closed: SetupClosed) -> Self {
-        Self::Told(SetupAnswer::Closed(closed))
+        Self::Told(SetupAnswer::Closed(closed).into())
     }
 }
 
-impl From<SetupAnswer> for Told {
-    fn from(answer: SetupAnswer) -> Self {
-        Self { answer, news: None }
+impl From<Unread> for Unchanged<SetupAnswer> {
+    fn from(unread: Unread) -> Self {
+        SetupClosed::from(unread).into()
+    }
+}
+
+impl From<Unwritten> for Unchanged<SetupAnswer> {
+    fn from(unwritten: Unwritten) -> Self {
+        match unwritten {
+            Unwritten::Linked => SetupRefusal::Linked.into(),
+            Unwritten::Failed(why) => Self::NotWritten(why),
+        }
     }
 }
 
@@ -118,25 +145,20 @@ impl Setups {
     }
 
     /// Has them work as is `wanted` by a person who was shown the setup that `seen` tells. A change that
-    /// was made under this `key` is not made again.
+    /// was made under this `key` is not made again. The `runs` are looked for during the turn to change
+    /// the files.
     pub(super) fn change(
         &self,
         key: &SendingKey,
         seen: &SetupDigest,
         wanted: &WantedSetup,
-        runs: &AtWork,
-    ) -> Told {
-        match self.changed(key, seen, wanted, runs) {
-            Ok(told) => told,
-            Err(Unchanged::Told(answer)) => answer.into(),
-            Err(Unchanged::NotWritten(why)) => Told {
-                answer: SetupAnswer::Refused(SetupRefusal::NotWritten),
-                news: Some(format!(
-                    "How runs work here was to be changed from the browser, and was not: {}",
-                    sentence(&why)
-                )),
-            },
-        }
+        runs: impl FnOnce() -> AtWork,
+    ) -> Told<SetupAnswer> {
+        self.changed(key, seen, wanted, runs)
+            .unwrap_or_else(|unchanged| {
+                let not_written = SetupAnswer::Refused(SetupRefusal::NotWritten);
+                unchanged.told("How runs work here", not_written)
+            })
     }
 
     fn changed(
@@ -144,13 +166,10 @@ impl Setups {
         key: &SendingKey,
         seen: &SetupDigest,
         wanted: &WantedSetup,
-        runs: &AtWork,
-    ) -> Result<Told, Unchanged> {
-        // The lock lies beside the file, and none is left where there is no such file.
-        if !self.settings.exists() {
-            return Err(SetupClosed::NoFile.into());
-        }
-        let _turn = Turn::to_change(&self.settings).map_err(not_written)?;
+        runs: impl FnOnce() -> AtWork,
+    ) -> Result<Told<SetupAnswer>, Unchanged<SetupAnswer>> {
+        let _turn = self.turn()?;
+        let runs = &runs();
         let found = self.found()?;
         let file = &found.file;
         if found.made.has(key) {
@@ -176,6 +195,11 @@ impl Setups {
         self.is_free(file, &next)?;
         self.has_base(file, &next)?;
         runs.go_on(file.setup(), next.setup())?;
+        let given = GivenChange {
+            before: file.gives().clone(),
+            after: next.gives().clone(),
+        };
+        runs.keep_what_they_hold(&given, wanted)?;
         let made = found.made.and(key);
         self.write(file, &next, &made)?;
         let news = format!(
@@ -193,29 +217,39 @@ impl Setups {
         })
     }
 
-    /// The files as they are now.
-    fn found(&self) -> Result<Found, SetupClosed> {
-        let text = fs::read_to_string(&self.settings).map_err(|error| {
+    /// The text of the run settings as it is now.
+    fn text(&self) -> Result<String, Unread> {
+        fs::read_to_string(&self.settings).map_err(|error| {
             if error.kind() == io::ErrorKind::NotFound {
-                SetupClosed::NoFile
+                Unread::NoFile
             } else {
                 tracing::debug!(%error, "the run settings could not be read");
-                SetupClosed::Unusable
+                Unread::Unusable
             }
-        })?;
-        let file = RunFile::parse(&text).map_err(|_| SetupClosed::Unusable)?;
+        })
+    }
+
+    /// What this machine can work with by the `file`.
+    fn catalogue(&self, file: &RunFile) -> Result<Catalogue, Unread> {
         // What the file says of pipelines can be unfit while the rest of it is not.
         let led = file.pipelines().cloned().unwrap_or_default();
         let named = Offer::of(&self.dirs, &led).named;
         let remotes = self.trees.remotes().map_err(|error| {
             tracing::debug!(%error, "the remotes could not be listed");
-            SetupClosed::Unusable
+            Unread::Unusable
         })?;
-        let catalogue = Catalogue {
+        Ok(Catalogue {
             programs: self.programs.clone(),
             pipelines: MachinePipelines::new(named).unwrap_or_default(),
             remotes,
-        };
+        })
+    }
+
+    /// The files as they are now.
+    fn found(&self) -> Result<Found, SetupClosed> {
+        let text = self.text()?;
+        let file = RunFile::parse(&text).map_err(|_| SetupClosed::Unusable)?;
+        let catalogue = self.catalogue(&file)?;
         let own_template = match read_template(&self.template) {
             Ok(Some(text)) => OwnTemplate::Text(text),
             Ok(None) => OwnTemplate::Absent,
@@ -231,7 +265,7 @@ impl Setups {
     }
 
     /// Whether Git can make branches that begin as those of `after` do.
-    fn is_free(&self, before: &SetupFile, after: &SetupFile) -> Result<(), Unchanged> {
+    fn is_free(&self, before: &SetupFile, after: &SetupFile) -> Result<(), Unchanged<SetupAnswer>> {
         let set = before.setup().branch_prefix.as_ref();
         let wanted = after.setup().branch_prefix.as_ref();
         let Some(prefix) = wanted.filter(|prefix| set != Some(*prefix)) else {
@@ -249,7 +283,11 @@ impl Setups {
 
     /// Whether the checkout has the branch that work begins from by `after`. One of a remote is looked for
     /// when a run begins.
-    fn has_base(&self, before: &SetupFile, after: &SetupFile) -> Result<(), Unchanged> {
+    fn has_base(
+        &self,
+        before: &SetupFile,
+        after: &SetupFile,
+    ) -> Result<(), Unchanged<SetupAnswer>> {
         let (set, wanted) = (&before.setup().base, &after.setup().base);
         let SetBase::Local(branch) = wanted else {
             return Ok(());
@@ -261,9 +299,14 @@ impl Setups {
         Err(FieldRefused::new(SetupPlace::base(), &why).into())
     }
 
-    /// Writes what differs, and then that it was `made`: a change that is told as made has to be. The
-    /// template comes first: settings that name one before it is there would stop every run in between.
-    fn write(&self, before: &SetupFile, after: &SetupFile, made: &Made) -> Result<(), Unchanged> {
+    /// Writes what differs, and that it was `made`. The template comes first: settings that name one
+    /// before it is there would stop every run in between.
+    fn write(
+        &self,
+        before: &SetupFile,
+        after: &SetupFile,
+        made: &Made,
+    ) -> Result<(), Unchanged<SetupAnswer>> {
         let own = |file: &SetupFile| match &file.setup().pull_request.own_template {
             OwnTemplate::Text(text) => Some(text.clone()),
             OwnTemplate::Absent | OwnTemplate::InFile => None,
@@ -273,26 +316,26 @@ impl Setups {
         let changes = before.text() != after.text();
         let settings = changes.then(|| (self.settings.as_path(), after.text().to_owned()));
         let files = template.into_iter().chain(settings);
-        let files: Vec<(&Path, String)> = files.chain([(made.path(), made.text())]).collect();
-        if files.iter().any(|(path, _)| is_link(path)) {
-            return Err(SetupRefusal::Linked.into());
-        }
-        private_file::write_all(&files, &self.principal).map_err(not_written)
+        self.put(files.collect(), made).map_err(Unchanged::from)
     }
 }
 
-fn not_written(why: impl Display) -> Unchanged {
-    Unchanged::NotWritten(why.to_string())
-}
-
-/// The programs a run can work in here, as the run settings name them.
-fn programs(lookup: &dyn Fn(&str) -> Option<String>) -> Vec<OfferedProgram> {
+/// The programs a run can work in here, as the run settings name them, and which of them are installed.
+fn programs(lookup: &dyn Fn(&str) -> Option<String>) -> Vec<MachineProgram> {
+    let path = lookup("PATH").map(OsString::from);
+    let machine = |id: &str, program: &dyn AgentKind, is_explicit| {
+        Some(MachineProgram {
+            offered: offered(id, program, is_explicit)?,
+            takes: program.takes(),
+            is_installed: executable(path.as_deref(), program.command()),
+        })
+    };
     let explicit = hosts::opted_in(lookup).then_some(&hosts::EXPLICIT_AGENT_PROGRAMS);
     let explicit = explicit.into_iter().flatten();
     let chosen = hosts::AGENT_PROGRAMS.iter();
     let offered = chosen
-        .map(|(id, program)| offered(id, *program, false))
-        .chain(explicit.map(|(id, program)| offered(id, *program, true)));
+        .map(|(id, program)| machine(id, *program, false))
+        .chain(explicit.map(|(id, program)| machine(id, *program, true)));
     offered.flatten().collect()
 }
 
@@ -304,6 +347,7 @@ fn offered(id: &str, program: &dyn AgentKind, is_explicit: bool) -> Option<Offer
         efforts: efforts
             .filter_map(|level| AgentWord::parse(level).ok())
             .collect(),
+        models: Vec::new(),
         is_explicit,
     })
 }
@@ -317,7 +361,7 @@ fn standing(found: Found, runs: &AtWork) -> StandingSetup {
     StandingSetup {
         setup: file.setup().clone(),
         digest: file.digest().clone(),
-        programs: catalogue.programs,
+        programs: file.programs(&catalogue, &runs.reported),
         pipelines: catalogue.pipelines,
         described: runs.described.clone(),
         made: made.into_keys(),

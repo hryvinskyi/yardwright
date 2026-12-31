@@ -10,10 +10,13 @@ use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::response::Response;
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use time::OffsetDateTime;
 
 use yw_app::use_cases::{RunControl, RunOrderAsk, ShownOrder};
+use yw_domain::commit::CommitSha;
 use yw_domain::ids::{ItemId, RunOrderId};
+use yw_domain::program::ProgramVersion;
 use yw_domain::radar::BranchName;
 use yw_domain::repo::RepoId;
 use yw_domain::report::MachineId;
@@ -22,18 +25,28 @@ use yw_domain::run::agents::{
 };
 use yw_domain::run::listener::{MachineLack, RestingRuns, RunListener};
 use yw_domain::run::order::{ItemDigest, OrderState, Wanted};
-use yw_domain::run::pipeline::{MachinePipelines, PipelineChoice, PipelineName, PipelineTitle};
+use yw_domain::run::pipeline::{
+    AnswerOnly, MachinePipelines, PipelineChoice, PipelineName, PipelineTitle,
+};
+use yw_domain::run::start_point::{
+    Began, NewBranchName, OpensAs, StartMisfit, StartsFrom, go_together,
+};
 use yw_domain::run::{RunKey, RunReason};
 use yw_domain::session::{CheckoutToken, HostName};
 
 use crate::auth::Authed;
 use crate::error::{ApiError, sentence};
-use crate::fields::{item_in_body, made_run, parse, run_order_in_path};
+use crate::fields::{item_in_body, made_run, parse, run_order_in_path, shaped};
 use crate::http::AppState;
+use crate::ui::language::refusal_words;
+use crate::versions::ClientVersions;
 use crate::views::{Done, reply};
 
-/// Why no run can follow a pipeline, for the member whose machine named it.
-const UNFIT: &str = "Its description does not fit. yw run pipelines says why on that machine.";
+/// Where a run can begin that does not begin from its base.
+const FROM: &str = "it is a 'pull' with its 'pr', written '<owner>/<name>#<number>', the 'head' it showed, the 'way', 'go_on' or 'beside', and what was 'agreed', or the key of a 'run'";
+
+/// How a run opens its pull request.
+const OPENS: &str = "it is 'draft' or 'ready'";
 
 /// The answer of `GET /ui/api/run-control`.
 #[derive(Serialize)]
@@ -68,6 +81,20 @@ struct ListenerView {
     pipelines: Vec<PipelineView>,
     /// Whether it shows and changes how its runs work when the member asks.
     shows_setup: bool,
+    /// Whether it takes commands from the member's browser.
+    takes_commands: bool,
+    /// Whether it names the files of its trees when the member asks.
+    names_files: bool,
+    /// Whether it begins a run from a pull request or another run, names its branch and says how it opens
+    /// its pull request, and does what else came with that. Without it such an order or ask is refused.
+    begins_from: bool,
+    /// Whether it ends when the member asks it to, and looks its machine over for them.
+    ends_and_checks: bool,
+    /// The version of its `yw`; `None` when it named none.
+    version: Option<ProgramVersion>,
+    /// The version it is told to update to; `None` when it is not older than that, and when this server
+    /// recommends none.
+    newer_version: Option<String>,
 }
 
 /// Agents a run can be started with.
@@ -94,13 +121,16 @@ struct PipelineView {
     title: Option<PipelineTitle>,
     /// Why no run can follow it; `None` when one can.
     why: Option<&'static str>,
+    /// Whether a run by it opens no pull request, so that one can start on a machine that lacks what opens
+    /// one.
+    answer_only: bool,
 }
 
 /// An order.
 #[derive(Serialize)]
 struct OrderView {
     id: RunOrderId,
-    /// `start`, `stop` or `resume`.
+    /// `start`, `stop`, `resume`, `bring_in_base`, `publish`, `retarget` or `go_on_from`.
     kind: &'static str,
     /// The item it is about, or the one its run was started for.
     item: ItemId,
@@ -112,11 +142,28 @@ struct OrderView {
     host: HostName,
     /// `waiting`, `lapsed`, `taken`, `unheard` or `refused`.
     standing: &'static str,
-    /// Why it was not carried out, a sentence; `None` unless it was refused.
+    /// A sentence: for a refused one why it was not carried out, and for one that waits what holds it up
+    /// though its checkout listens; `None` when there is nothing to say.
     why: Option<String>,
+    /// What a start was asked for with; `None` for any other order.
+    asked: Option<AskedView>,
     /// When it was asked.
     #[serde(serialize_with = "time::serde::rfc3339::serialize")]
     placed_at: OffsetDateTime,
+}
+
+/// What a start was asked for with, for the member to ask for another like it. What they did not choose is
+/// left out: the machine decides it. Nothing of what they agreed to is in it, as that was for the one start.
+#[derive(Serialize)]
+struct AskedView {
+    #[serde(flatten)]
+    began: Began,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pipeline: Option<PipelineName>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    branch: Option<NewBranchName>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    opens: Option<OpensAs>,
 }
 
 /// The answer of `POST /ui/api/run-orders`.
@@ -158,22 +205,36 @@ impl AgentsView {
 }
 
 impl PipelineView {
-    fn of(name: PipelineName, choice: PipelineChoice) -> Self {
+    fn of(name: PipelineName, choice: PipelineChoice, answer_only: &AnswerOnly) -> Self {
         let (title, why) = match choice {
             PipelineChoice::Fit(title) => (Some(title), None),
-            PipelineChoice::Unfit => (None, Some(UNFIT)),
+            PipelineChoice::Unfit => (
+                None,
+                Some(tr!(
+                    "Its description does not fit. yw run pipelines says why on that machine."
+                )),
+            ),
         };
-        Self { name, title, why }
+        Self {
+            answer_only: answer_only.has(&name),
+            name,
+            title,
+            why,
+        }
     }
 
-    fn all(pipelines: MachinePipelines) -> Vec<Self> {
+    fn all(pipelines: MachinePipelines, answer_only: &AnswerOnly) -> Vec<Self> {
         let named = BTreeMap::from(pipelines).into_iter();
-        named.map(|(name, choice)| Self::of(name, choice)).collect()
+        named
+            .map(|(name, choice)| Self::of(name, choice, answer_only))
+            .collect()
     }
 }
 
 impl ListenerView {
-    fn of(listener: RunListener) -> Self {
+    fn of(listener: RunListener, versions: &ClientVersions) -> Self {
+        let version = listener.version.as_ref();
+        let newer_version = version.and_then(|version| versions.newer_than(version));
         Self {
             listener: listener.checkout,
             machine: listener.machine.id,
@@ -183,8 +244,16 @@ impl ListenerView {
             resting: listener.resting,
             lacks: listener.lacks,
             agents: listener.agents.map_or_else(Vec::new, AgentsView::all),
-            pipelines: listener.pipelines.map_or_else(Vec::new, PipelineView::all),
+            pipelines: listener.pipelines.map_or_else(Vec::new, |pipelines| {
+                PipelineView::all(pipelines, &listener.answer_only)
+            }),
             shows_setup: listener.shows_setup,
+            takes_commands: listener.takes_commands,
+            names_files: listener.names_files,
+            begins_from: listener.begins_from,
+            ends_and_checks: listener.ends_and_checks,
+            newer_version: newer_version.map(ToString::to_string),
+            version: listener.version,
         }
     }
 }
@@ -192,14 +261,40 @@ impl ListenerView {
 impl OrderView {
     fn of(shown: ShownOrder) -> Self {
         let order = shown.order;
+        let (kind, asked) = match order.wanted {
+            Wanted::Start {
+                base,
+                profile,
+                pipeline,
+                from,
+                branch,
+                opens,
+                ..
+            } => {
+                let from = from.as_ref().map(Into::into);
+                let began = Began {
+                    base,
+                    profile,
+                    from,
+                };
+                let asked = AskedView {
+                    began,
+                    pipeline,
+                    branch,
+                    opens,
+                };
+                ("start", Some(asked))
+            }
+            Wanted::Stop { .. } => ("stop", None),
+            Wanted::Resume { .. } => ("resume", None),
+            Wanted::BringInBase { .. } => ("bring_in_base", None),
+            Wanted::Publish { .. } => ("publish", None),
+            Wanted::Retarget { .. } => ("retarget", None),
+            Wanted::GoOnFrom { .. } => ("go_on_from", None),
+        };
         Self {
             id: order.id,
-            kind: match order.wanted {
-                Wanted::Start { .. } => "start",
-                Wanted::Stop { .. } => "stop",
-                Wanted::Resume { .. } => "resume",
-                Wanted::BringInBase { .. } => "bring_in_base",
-            },
+            kind,
             item: shown.item,
             run: shown.run,
             listener: order.listener,
@@ -207,20 +302,23 @@ impl OrderView {
             standing: shown.standing.name(),
             why: match order.state {
                 OrderState::Refused { why, .. } => Some(sentence(why.as_str())),
-                OrderState::Waiting | OrderState::Taken { .. } => None,
+                OrderState::Waiting | OrderState::Taken { .. } => shown
+                    .held_up
+                    .map(|refused| sentence(&refusal_words(&refused.into()))),
             },
+            asked,
             placed_at: order.placed_at,
         }
     }
 }
 
 impl ControlView {
-    fn of(control: RunControl) -> Self {
+    fn of(control: RunControl, versions: &ClientVersions) -> Self {
         Self {
             listeners: control
                 .listeners
                 .into_iter()
-                .map(ListenerView::of)
+                .map(|listener| ListenerView::of(listener, versions))
                 .collect(),
             orders: control.orders.into_iter().map(OrderView::of).collect(),
         }
@@ -249,6 +347,13 @@ pub enum OrderBody {
         profile: Option<String>,
         /// The pipeline the run is to follow; the one the machine chooses when it is left out.
         pipeline: Option<String>,
+        /// Where the run is to begin; its base when it is left out.
+        from: Option<Value>,
+        /// The name of the branch it makes; one the machine makes when it is left out.
+        branch: Option<String>,
+        /// Whether it opens its pull request as a `draft` or `ready`; the way the machine's settings
+        /// name when it is left out.
+        opens: Option<Value>,
     },
     /// Stop a run.
     Stop {
@@ -265,6 +370,28 @@ pub enum OrderBody {
         /// Its key.
         run: String,
     },
+    /// Check, review and show the work a run kept and did not show in its pull request.
+    Publish {
+        /// Its key.
+        run: String,
+    },
+    /// Give the pull request of a run another base.
+    Retarget {
+        /// Its key.
+        run: String,
+        /// The branch it is to go into.
+        base: String,
+        /// Whether it goes there already; not when it is left out.
+        #[serde(default)]
+        moved: bool,
+    },
+    /// Have a run go on from commits that others pushed to its pull request.
+    GoOnFrom {
+        /// Its key.
+        run: String,
+        /// The last of them, by its full name.
+        head: String,
+    },
 }
 
 impl OrderBody {
@@ -278,21 +405,37 @@ impl OrderBody {
                 base,
                 profile,
                 pipeline,
-            } => RunOrderAsk::Start {
-                item: item_in_body("item", Some(item))?,
-                areas,
-                listener: parse("listener", &listener, CheckoutToken::parse)?,
-                seen: parse("seen", &seen, ItemDigest::parse)?,
-                base: base
-                    .map(|base| parse("base", &base, BranchName::parse))
-                    .transpose()?,
-                profile: profile
-                    .map(|profile| parse("profile", &profile, ProfileName::parse))
-                    .transpose()?,
-                pipeline: pipeline
-                    .map(|pipeline| parse("pipeline", &pipeline, PipelineName::parse))
-                    .transpose()?,
-            },
+                from,
+                branch,
+                opens,
+            } => {
+                let base = base.map(|base| parse("base", &base, BranchName::parse_base));
+                let base = base.transpose()?;
+                let from = from.map(|from| shaped::<StartsFrom>("from", from, FROM));
+                let from = from.transpose()?;
+                let branch = branch.map(|branch| parse("branch", &branch, NewBranchName::parse));
+                let branch = branch.transpose()?;
+                let opens = opens.map(|opens| shaped::<OpensAs>("opens", opens, OPENS));
+                let opens = opens.transpose()?;
+                go_together(base.as_ref(), from.as_ref(), branch.as_ref(), opens)
+                    .map_err(|misfit| ApiError::invalid_field(field_of(misfit), &misfit))?;
+                RunOrderAsk::Start {
+                    item: item_in_body("item", Some(item))?,
+                    areas,
+                    listener: parse("listener", &listener, CheckoutToken::parse)?,
+                    seen: parse("seen", &seen, ItemDigest::parse)?,
+                    base,
+                    profile: profile
+                        .map(|profile| parse("profile", &profile, ProfileName::parse))
+                        .transpose()?,
+                    pipeline: pipeline
+                        .map(|pipeline| parse("pipeline", &pipeline, PipelineName::parse))
+                        .transpose()?,
+                    from,
+                    branch,
+                    opens,
+                }
+            }
             Self::Stop { run } => RunOrderAsk::Stop {
                 run: parse("run", &run, made_run)?,
             },
@@ -302,7 +445,29 @@ impl OrderBody {
             Self::BringInBase { run } => RunOrderAsk::BringInBase {
                 run: parse("run", &run, made_run)?,
             },
+            Self::Publish { run } => RunOrderAsk::Publish {
+                run: parse("run", &run, made_run)?,
+            },
+            Self::Retarget { run, base, moved } => RunOrderAsk::Retarget {
+                run: parse("run", &run, made_run)?,
+                base: parse("base", &base, BranchName::parse_base)?,
+                moved,
+            },
+            Self::GoOnFrom { run, head } => RunOrderAsk::GoOnFrom {
+                run: parse("run", &run, made_run)?,
+                head: parse("head", &head, CommitSha::parse_full)?,
+            },
         })
+    }
+}
+
+/// The field a page shows the misfit beside.
+const fn field_of(misfit: StartMisfit) -> &'static str {
+    match misfit {
+        StartMisfit::Base => "base",
+        StartMisfit::Branch => "branch",
+        StartMisfit::Opens => "opens",
+        StartMisfit::Run => "from",
     }
 }
 
@@ -315,11 +480,14 @@ pub async fn control(
     Authed(actor): Authed,
 ) -> Result<Response, ApiError> {
     let control = state.app.run_orders.shown(&actor).await?;
-    Ok(reply(StatusCode::OK, &ControlView::of(control)))
+    Ok(reply(
+        StatusCode::OK,
+        &ControlView::of(control, &state.versions),
+    ))
 }
 
 /// `POST /ui/api/run-orders`: asks a machine of the member's to start a run, to stop one, to have one
-/// go on or to bring its base in.
+/// go on or to have one work at its pull request.
 ///
 /// # Errors
 /// `invalid_request` for a field that breaks its rule; `not_found` for an unknown item, for a run

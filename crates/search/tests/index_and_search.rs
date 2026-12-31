@@ -277,6 +277,25 @@ mod index_and_search {
     }
 
     #[tokio::test]
+    async fn words_far_down_a_long_summary_are_found_by_a_search_and_make_no_item_similar() {
+        let world = World::new().await;
+        let plan = format!("{} refund totals rounding", "step ".repeat(200));
+        let item = world.item("Quarterly plan", &plan).await;
+        world.index(Meaning::Off).await;
+        let similarity = StoredSimilarity::new(world.store(), Meaning::Off);
+        let similar = async |title: &str| {
+            let to = SimilarTo::Text(title.to_owned());
+            let found = similarity.similar(world.alice.project, &to, ItemScope::Open, 5);
+            let found = found.await.unwrap();
+            found.iter().map(|one| one.item).collect::<Vec<_>>()
+        };
+
+        assert_eq!(world.found(Meaning::Off, "rounding").await, [item]);
+        assert_eq!(similar("Refund totals").await, []);
+        assert_eq!(similar("Plan each step").await, [item]);
+    }
+
+    #[tokio::test]
     async fn a_note_is_found_by_its_words_until_it_is_deleted_and_embeds_nothing_again() {
         let world = World::new().await;
         let item = world.item("Export invoices as CSV", "").await;

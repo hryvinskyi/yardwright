@@ -6,6 +6,7 @@
 
 import { itemMeant, offered } from './kanban-find-item.js';
 import { h, useState } from './preact.js';
+import { tr } from './translate.js';
 
 /** @typedef {import('./kanban-parts.js').Children} Children */
 
@@ -47,12 +48,12 @@ export function useNamedItem({ board, id }) {
   const named = itemMeant(board.cards, typed);
   const shown = others.find((one) => one.id === named);
   const itself = named !== null && named === id;
-  const stops = itself ? 'That is this very item.' : named === null ? 'Pick an item, or write its number, like #43.' : null;
+  const stops = itself ? tr('That is this very item.') : named === null ? tr('Pick an item, or write its number, like #43.') : null;
   const field = [
     h(Field, {
       id: 'kb-item',
-      label: 'Which item',
-      hint: named === null || itself ? '' : shown === undefined ? `#${named}, which is not on the board` : offered(shown),
+      label: tr('Which item'),
+      hint: named === null || itself ? '' : shown === undefined ? tr('{item}, which is not on the board', { item: `#${named}` }) : offered(shown),
       children: [
         h('input', {
           class: 'input',
@@ -82,8 +83,8 @@ export function useNamedItem({ board, id }) {
  */
 export const Why = ({ id, value = '' }) => h(Field, {
   id,
-  label: 'Why',
-  hint: 'Everyone sees it in the history of the item.',
+  label: tr('Why'),
+  hint: tr('Everyone sees it in the history of the item.'),
   children: h('input', {
     class: 'input',
     id,
@@ -133,11 +134,11 @@ export const Choice = ({ id, name, label, names, value, none, required = false, 
 /** The priority of an item; `''` has the person choose one. @param {{ id: string, value: string }} props */
 export const PriorityChoice = ({ id, value }) => h(Field, {
   id,
-  label: 'Priority',
+  label: tr('Priority'),
   children: h(
     'select',
     { class: 'input', id, name: 'priority', required: true },
-    value === '' ? h('option', { value: '', selected: true }, 'Choose…') : null,
+    value === '' ? h('option', { value: '', selected: true }, tr('Choose…')) : null,
     PRIORITIES.map((one) => h('option', { key: one, value: one, selected: one === value }, `P${one}`)),
   ),
 });
@@ -156,10 +157,10 @@ export const Sorting = ({ id, board: { choices }, value, onSeverity }) => h(
   { class: 'fields' },
   h(PriorityChoice, { id: `${id}-priority`, value: value('priority') }),
   [
-    { name: 'severity', label: 'Severity', names: choices.severities, onPick: onSeverity },
-    { name: 'module', label: 'Module', names: choices.modules },
-    { name: 'environment', label: 'Environment', names: choices.environments },
-    { name: 'work_type', label: 'Work type', names: choices.workTypes },
+    { name: 'severity', label: tr('Severity'), names: choices.severities, onPick: onSeverity },
+    { name: 'module', label: tr('Module'), names: choices.modules },
+    { name: 'environment', label: tr('Environment'), names: choices.environments },
+    { name: 'work_type', label: tr('Work type'), names: choices.workTypes },
   ]
     .filter(({ name, names }) => names.length > 0 || value(name) !== '')
     .map(({ name, ...choice }) => h(Choice, {
@@ -167,7 +168,7 @@ export const Sorting = ({ id, board: { choices }, value, onSeverity }) => h(
       id: `${id}-${name}`,
       name,
       value: value(name),
-      none: 'Not set',
+      none: tr('Not set'),
       ...choice,
     })),
 );
@@ -204,5 +205,5 @@ export const Publish = ({ words, ticked, onTick, because = null }) => h(
 export const FilesStay = ({ goes, files }) => h(
   'p',
   { class: 'form-stops', role: 'status' },
-  goes && files.length > 0 ? 'The files stay in yw. Only the text goes to the issue.' : null,
+  goes && files.length > 0 ? tr('The files stay in yw. Only the text goes to the issue.') : null,
 );

@@ -6,7 +6,7 @@ import { setupDesk } from '../src/machine-setup-desk.js';
 import { begunAgent, branchOf, typedWith, withBranch, withProfile } from '../src/machine-setup-form.js';
 import { fileSays } from '../src/machine-setup-words.js';
 import { machine } from './kanban-sample.js';
-import { LISTENER, agent, parsed, setup, standing, stands } from './machine-setup-sample.js';
+import { LISTENER, NOTHING_MORE, agent, parsed, setup, standing, stands } from './machine-setup-sample.js';
 
 /** @typedef {import('../src/kanban-gateway.js').ChangeOutcome} Made */
 /** @typedef {import('../src/kanban-gateway.js').ReadOutcome<import('../src/machine-setup.js').SetupAnswer | null>} Read */
@@ -177,7 +177,7 @@ test('while nobody knows whether a form was saved, nothing is typed into it, and
   at.one.type(LISTENER, (all) => withBranch(all, 'late'));
   assert.equal(branchOf(at.form().form.typed.base), 'next');
   await at.one.save(LISTENER);
-  assert.deepEqual(at.asked.map(({ body }) => /** @type {any} */ (body).want), ['read', 'change', 'read', 'read']);
+  assert.deepEqual(at.asked.slice(2).map(({ body }) => body), [{ want: 'read' }, { want: 'read' }], 'the server takes no more than this');
   assert.equal(at.one.isSaved(LISTENER), true);
 });
 
@@ -224,7 +224,7 @@ test('a change that somebody else made too is told as saved, unless what only th
   const reviewed = (/** @type {object} */ over) => ({ ...careful, reviewer: agent({ ...careful.reviewer, ...over }) });
   const before = { implementer: agent({ is_timed: true }), profiles: { careful } };
   const inModel = (/** @type {Typed} */ typed) => typedWith(typed, { implementer: { ...typed.implementer, model: 'model-1' } });
-  const reviewedInModel = (/** @type {Typed} */ typed) => withProfile(typed, 'p1', { reviewer: { program: 'beta', model: 'model-1', effort: 'high', isTimed: true } });
+  const reviewedInModel = (/** @type {Typed} */ typed) => withProfile(typed, 'p1', { reviewer: { program: 'beta', model: 'model-1', effort: 'high', ...NOTHING_MORE, isTimed: true } });
   /** Has the profile name an agent anew. @param {import('../src/machine-setup-form.js').Role} role */
   const naming = (role) => (/** @type {Typed} */ typed) => withProfile(typed, 'p1', { [role]: { ...begunAgent({ was: 'careful' }, role, standing(before).setup), model: 'model-1' } });
   const fromNext = (/** @type {Typed} */ typed) => withBranch(typed, 'next');
@@ -256,7 +256,7 @@ test('a change that somebody else made too is told as saved, unless what only th
       assert.equal(at.one.isSaved(LISTENER), true);
     } else {
       const { form, unsaved } = at.form();
-      assert.deepEqual([unsaved?.is, [...fileSays(form)]], [came, said]);
+      assert.deepEqual([unsaved?.is, [...fileSays(form, true)]], [came, said]);
     }
   }
 });

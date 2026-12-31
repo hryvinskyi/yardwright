@@ -5,6 +5,7 @@
 
 use std::process::ExitCode;
 
+use yw_client::credentials::CredentialError;
 use yw_client::{ClientError, ErrorDetails};
 
 /// The class of a failure, which decides the exit status.
@@ -104,6 +105,14 @@ impl Failure {
         self
     }
 
+    /// The same failure with a `sentence` more, which may leave this machine.
+    #[must_use]
+    pub fn followed_by(mut self, sentence: &str) -> Self {
+        self.message = format!("{} {sentence}", self.message);
+        self.told = self.told.map(|told| format!("{told} {sentence}"));
+        self
+    }
+
     /// The exit status of the class.
     pub fn exit_code(&self) -> ExitCode {
         ExitCode::from(match self.kind {
@@ -112,6 +121,12 @@ impl Failure {
             Kind::Unreachable => 3,
             Kind::Passed(status) => status,
         })
+    }
+}
+
+impl From<CredentialError> for Failure {
+    fn from(error: CredentialError) -> Self {
+        Self::config("credentials", sentence(&error.to_string()))
     }
 }
 

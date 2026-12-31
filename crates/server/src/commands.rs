@@ -10,17 +10,14 @@
 //! mail clients log only from a warning up: a client logs at debug what it sends, and the address
 //! a Telegram bot is called at holds its token.
 
+mod logging;
 mod project;
 
 use std::path::Path;
 use std::process::ExitCode;
 use std::sync::Arc;
 
-use tracing::Subscriber;
 use tracing::level_filters::LevelFilter;
-use tracing_subscriber::filter::Targets;
-use tracing_subscriber::fmt::MakeWriter;
-use tracing_subscriber::layer::SubscriberExt;
 use tracing_subscriber::util::SubscriberInitExt;
 
 use yw_app::token::SecretToken;
@@ -42,12 +39,10 @@ use crate::hold::{DatabaseHold, HoldError};
 use crate::restore::restore;
 use crate::serve::{ServeError, serve, shutdown_signal, use_cases};
 use crate::snapshot::Snapshots;
-
+use logging::log_to_stderr;
 use project::ImportKeys;
 
-/// The crates whose own lines are written only from a warning up, whatever `YW_LOG` says: the
-/// HTTP, TLS and mail clients, which log what they send at debug.
-const CLIENT_TARGETS: [&str; 6] = ["reqwest", "hyper", "hyper_util", "h2", "rustls", "lettre"];
+pub use logging::logger;
 
 /// A command's outcome when it did not do what it was asked.
 enum Failed {
@@ -153,7 +148,11 @@ async fn serve_until_stopped(config: Config, notices: &Notices) -> Result<(), Fa
             ServeError::Channel(_) | ServeError::TokenKey(_) | ServeError::GitHub(_) => {
                 Failed::Config(error.to_string())
             }
-            _ => {
+            ServeError::Held(_)
+            | ServeError::Lock(_)
+            | ServeError::Database(_)
+            | ServeError::Bind(_)
+            | ServeError::Serve(_) => {
                 tracing::error!(error = ?error, "the server stopped");
                 Failed::Refused(error.to_string())
             }
@@ -193,20 +192,23 @@ async fn migrate(database: &Path) -> Result<(), Failed> {
 /// import is looked at, so one that cannot be used is refused before the database is opened or
 /// made; no other command reads a key.
 async fn admin(command: AdminCommand, config: &Config) -> Result<(), Failed> {
-    let keys = match &command {
-        AdminCommand::Project(ProjectCommand::Import(args)) => {
-            let keys = ImportKeys::load(config.token_key.as_deref(), args)?;
-            project::refuse_no_export(&args.file)?;
-            keys
-        }
-        _ => ImportKeys::default(),
+    let keys = if let AdminCommand::Project(ProjectCommand::Import(args)) = &command {
+        let keys = ImportKeys::load(config.token_key.as_deref(), args)?;
+        project::refuse_no_export(&args.file)?;
+        keys
+    } else {
+        ImportKeys::default()
     };
     let store = match &command {
         AdminCommand::Init(_) => open(&config.database).await?,
         AdminCommand::Project(ProjectCommand::Import(_)) => {
             open_for_import(&config.database).await?
         }
-        _ => open_existing(&config.database).await?,
+        AdminCommand::Member(_)
+        | AdminCommand::Token(_)
+        | AdminCommand::Thread(_)
+        | AdminCommand::Project(_)
+        | AdminCommand::Snapshot => open_existing(&config.database).await?,
     };
     let done = admin_on(command, config, keys, &store).await;
     store.close().await;
@@ -275,7 +277,7 @@ async fn admin_on(
                 .await
                 .map_err(refused)?;
             println!(
-                "Removed '{}' from the project '{}': {} token(s) revoked, {} browser session(s) ended, {} claim(s) released, {} slot hold(s) ended, {} queue place(s) and {} offer(s) given up. Their messages stay.",
+                "Removed '{}' from the project '{}': {} token(s) revoked, {} browser session(s) ended, {} claim(s) released, {} slot hold(s) ended, {} queue place(s) and {} offer(s) given up, {} open invitation(s) withdrawn. Their messages stay.",
                 removed.member.handle,
                 args.project,
                 removed.tokens_revoked,
@@ -283,7 +285,8 @@ async fn admin_on(
                 removed.released.len(),
                 removed.slots.held.len(),
                 removed.slots.waited.len(),
-                removed.slots.offered.len()
+                removed.slots.offered.len(),
+                removed.invitations_withdrawn
             );
         }
         AdminCommand::Thread(ThreadCommand::Delete(args)) => {
@@ -314,7 +317,7 @@ async fn admin_on(
             );
         }
         AdminCommand::Project(command) => {
-            project::run(command, keys, &config.database, store.clone()).await?;
+            project::run(command, keys, &config.database, store.clone(), &app).await?;
         }
         AdminCommand::Snapshot => {
             let Some(settings) = &config.snapshots else {
@@ -396,56 +399,4 @@ fn show_token(sentence: &str, token: &SecretToken) {
         "{sentence} The token follows on standard output, shown this once; hand it over through a password manager."
     );
     println!("{}", token.expose());
-}
-
-fn log_to_stderr(level: LevelFilter) {
-    logger(level, std::io::stderr).init();
-}
-
-/// The log of every command: JSON lines into `writer`, yw's own up to `level`, and those of the
-/// HTTP, TLS and mail clients up to a warning at most.
-pub fn logger<W>(level: LevelFilter, writer: W) -> impl Subscriber + Send + Sync + 'static
-where
-    W: for<'w> MakeWriter<'w> + Send + Sync + 'static,
-{
-    tracing_subscriber::registry()
-        .with(
-            tracing_subscriber::fmt::layer()
-                .json()
-                .with_current_span(false)
-                .with_span_list(false)
-                .with_writer(writer),
-        )
-        .with(log_targets(level))
-}
-
-/// The level of each target: `level` for all, and no more than a warning for the clients'.
-fn log_targets(level: LevelFilter) -> Targets {
-    let clients = level.min(LevelFilter::WARN);
-    Targets::new()
-        .with_default(level)
-        .with_targets(CLIENT_TARGETS.map(|target| (target, clients)))
-}
-
-#[cfg(test)]
-mod tests {
-    use tracing::Level;
-
-    use super::*;
-
-    #[test]
-    fn a_quieter_level_than_a_warning_quiets_the_clients_as_much() {
-        for level in [LevelFilter::ERROR, LevelFilter::OFF] {
-            let targets = log_targets(level);
-            assert!(
-                !targets.would_enable("reqwest::connect", &Level::WARN),
-                "{level}"
-            );
-            assert_eq!(
-                targets.would_enable("reqwest::connect", &Level::ERROR),
-                targets.would_enable("yw_server::serve", &Level::ERROR),
-                "{level}"
-            );
-        }
-    }
 }

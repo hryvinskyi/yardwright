@@ -13,10 +13,10 @@ test('an address opens the board as it was left: the filters, the layout and the
   /** @type {import('../src/kanban-list.js').Layout} */
   const layout = { view: 'list', group: 'area', sort: 'newest', way: 'back' };
   const run = 'r-0123456789ab';
-  /** @type {(import('../src/kanban-paths.js').Session | null)[]} */
-  const sessions = [null, { run, helper: null }, { run, helper: 'toolu/1 é' }, { run, helper: null, shows: 'changes' }, { run, helper: null, shows: 'changes', file: 'src/a b#1?.rs' }, { run, helper: null, shows: 'output' }, { run, helper: null, shows: 'output', output: 12 }];
-  for (const session of sessions) {
-    const place = { filter, layout, spot: { item: 12, session } };
+  /** @type {(import('../src/kanban-paths.js').RunPart | null)[]} */
+  const parts = [null, { run, helper: null }, { run, helper: 'toolu/1 é' }, { run, session: 2, helper: null }, { run, session: 2, helper: 'toolu/1 é' }, { run, helper: null, shows: 'changes' }, { run, helper: null, shows: 'changes', file: 'src/a b#1?.rs' }, { run, helper: null, shows: 'output' }, { run, helper: null, shows: 'output', output: 12 }];
+  for (const part of parts) {
+    const place = { filter, layout, spot: { item: 12, part } };
     assert.deepEqual(placeOf(`${ORIGIN}${addressOf(place)}`), place);
   }
   assert.equal(addressOf({ filter: NO_FILTER, layout: COLUMNS_VIEW, spot: null }), '/ui/kanban');
@@ -30,9 +30,9 @@ test('a word of an address that means nothing here is left out, and the rest is 
 });
 
 test('an output that no program can have is as none named', () => {
-  const session = { run: 'r-1', helper: null, shows: 'output' };
-  for (const part of ['0', 'last', '1.5', '%']) {
-    assert.deepEqual(spotAt(`/ui/kanban/items/7/runs/r-1/output/${part}`), { item: 7, session }, part);
+  const part = { run: 'r-1', helper: null, shows: 'output' };
+  for (const number of ['0', 'last', '1.5', '%']) {
+    assert.deepEqual(spotAt(`/ui/kanban/items/7/runs/r-1/output/${number}`), { item: 7, part }, number);
   }
 });
 
@@ -78,8 +78,8 @@ test('a pressed priority joins the ones chosen, and leaves them when it is press
   assert.equal(pressed('1', '1'), '');
 });
 
-test('an address that names no item opens the board alone', () => {
-  for (const path of ['/ui/kanban', '/ui/kanban/items/', '/ui/kanban/items/0', '/ui/kanban/items/seven', '/ui/kanban/items/7/runs/', '/ui/items/7']) {
+test('an address that names no item, or a session no run can have, opens the board alone', () => {
+  for (const path of ['/ui/kanban', '/ui/kanban/items/', '/ui/kanban/items/0', '/ui/kanban/items/seven', '/ui/kanban/items/7/runs/', '/ui/items/7', '/ui/kanban/items/7/runs/r-1/sessions/0', '/ui/kanban/items/7/runs/r-1/sessions/two']) {
     assert.equal(spotAt(path), null, path);
   }
 });

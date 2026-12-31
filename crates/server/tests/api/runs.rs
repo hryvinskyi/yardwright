@@ -114,6 +114,28 @@ async fn a_report_that_breaks_a_rule_is_refused_naming_the_field() {
             ),
             "pipeline",
         ),
+        (
+            RUN,
+            with(
+                "sessions",
+                json!({
+                    "current": 2,
+                    "list": [{
+                        "number": 1, "program": "agent-one", "began_at": "2026-03-02T10:00:00Z",
+                    }],
+                }),
+            ),
+            "sessions",
+        ),
+        (
+            RUN,
+            with(
+                "began",
+                json!({"from": {"pull": {"pr": "#12", "way": "beside"}}}),
+            ),
+            "began",
+        ),
+        (RUN, with("drift", json!({"head": "main"})), "drift"),
     ] {
         let answer = world.put(&alice, path, body).await;
         assert_error(&answer, StatusCode::UNPROCESSABLE_ENTITY, "invalid_request");
@@ -146,7 +168,7 @@ async fn read(world: &World, browser: &Browser, query: &str) -> (StatusCode, Vec
 }
 
 #[tokio::test]
-async fn steps_are_taken_once_and_in_order() {
+async fn steps_are_taken_once_and_in_order_and_read_as_the_machine_told_them() {
     let world = World::new().await;
     let alice = world.project("acme", "alice").await;
     let item = world.item(&alice, None, "Round the bill").await;
@@ -178,10 +200,34 @@ async fn steps_are_taken_once_and_in_order() {
         (ok, vec![1, 2, 3])
     );
     assert_eq!(read(&world, &browser, "?after=53").await, (ok, vec![54]));
+
+    let told = json!([
+        {
+            "seq": 55, "at": "2026-03-02T10:00:00Z", "agent": null, "session": 1,
+            "kind": "answered", "call": "c-1", "failed": true, "exit": null,
+            "refused": "can_allow", "output": {"start": "Not allowed"},
+        },
+        {
+            "seq": 56, "at": "2026-03-02T10:00:00Z", "agent": null, "session": 2,
+            "kind": "said", "text": {"start": "Not yet"},
+            "review": {
+                "decision": "revise",
+                "findings": [
+                    {"path": "src/bill.rs", "line": 7, "text": {"start": "Cents get lost"}},
+                ],
+                "left_out": 2,
+            },
+        },
+    ]);
+    let answer = world.post(&alice, &path, json!({ "steps": told })).await;
+    assert_eq!(answer.body, json!({"after": 56, "full": false}));
+    let last = "/ui/api/runs/r-0123456789ab/steps?after=54";
+    let page = browser.script(&world, Method::GET, last, None).await;
+    assert_eq!(page.body["steps"], told);
 }
 
 #[tokio::test]
-async fn a_helpers_steps_are_read_apart_and_every_page_names_the_helpers() {
+async fn the_steps_of_a_helper_or_a_session_are_read_apart_and_every_page_names_the_helpers() {
     let world = World::new().await;
     let alice = world.project("acme", "alice").await;
     let item = world.item(&alice, None, "Round the bill").await;
@@ -227,6 +273,31 @@ async fn a_helpers_steps_are_read_apart_and_every_page_names_the_helpers() {
     });
     assert_eq!(page.body["helpers"], json!([told]), "{}", page.body);
     assert_eq!(page.body["more"], false);
+
+    let mut second = [
+        step(
+            5,
+            json!({
+                "kind": "helper_started", "helper": "toolu_2", "call": null, "role": "Explore",
+                "title": "Find the tests", "task": {"start": "Find them"},
+            }),
+        ),
+        said(6, "Rounded it"),
+    ];
+    for step in &mut second {
+        step["session"] = json!(2);
+    }
+    world.post(&alice, &path, json!({ "steps": second })).await;
+    let of_the_second = "/ui/api/runs/r-0123456789ab/steps?session=2";
+    let page = browser
+        .script(&world, Method::GET, of_the_second, None)
+        .await;
+    assert_eq!(page.body["steps"], json!(second));
+    let told = json!({
+        "helper": "toolu_2", "role": "Explore", "title": "Find the tests", "end": null,
+    });
+    assert_eq!(page.body["helpers"], json!([told]), "{}", page.body);
+    assert_eq!(read(&world, &browser, "?session=3").await, (ok, vec![]));
 }
 
 #[tokio::test]
@@ -239,6 +310,7 @@ async fn a_page_nobody_can_name_is_refused_naming_the_field() {
         (format!("after={too_high}"), "after"),
         (format!("before={too_high}"), "before"),
         ("after=1&before=3".to_owned(), "after"),
+        ("session=101".to_owned(), "session"),
     ] {
         let path = format!("/ui/api/runs/r-0123456789ab/steps?{query}");
         let answer = browser.script(&world, Method::GET, &path, None).await;

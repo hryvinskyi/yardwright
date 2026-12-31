@@ -36,12 +36,18 @@ fn an_issue_title_is_kept_to_200_characters_on_one_line_and_never_empty() {
 }
 
 #[test]
-fn an_issue_summary_is_the_bodys_first_600_characters_with_its_line_breaks_and_no_other_control() {
-    let long = "s".repeat(601);
-    assert_eq!(issue_summary(&long).as_str(), &long[..600]);
+fn an_issue_summary_is_the_whole_body_or_its_start_and_a_line_sending_the_reader_to_the_issue() {
+    let exact = "ї".repeat(8000);
+    assert_eq!(issue_summary(&exact).as_str(), exact);
+    let closing = "\n\n… The full text is on the issue.";
+    let start = "ї".repeat(8000 - closing.chars().count());
     assert_eq!(
-        issue_summary("First line\r\nsecond\u{7}line").as_str(),
-        "First line\nsecondline"
+        issue_summary(&"ї".repeat(8001)).as_str(),
+        format!("{start}{closing}")
+    );
+    assert_eq!(
+        issue_summary("First line\r\n\tsecond\u{7}line").as_str(),
+        "First line\n\tsecondline"
     );
     assert!(issue_summary("").is_none());
 }

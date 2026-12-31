@@ -6,11 +6,12 @@ use tokio::sync::OnceCell;
 use yw_client::credentials::CredentialKey;
 use yw_client::state::StateDir;
 
-use super::super::item_files;
+use super::super::agent_copies;
 use super::super::journal::Journal;
 use super::super::journal::envelope::{NewerRun, Unread};
 use super::super::journal::record::Record;
 use super::super::report::{LastWord, ReportedWork, is_unheard, settle_in_turn};
+use super::passing::{give_back_later, owes_it_back};
 use super::printed;
 use super::reviewed::{Seen, waits_for_a_review};
 use super::saved::principal;
@@ -35,7 +36,7 @@ enum Listed {
 #[derive(Serialize)]
 #[serde(untagged)]
 enum ListedSummary<'a> {
-    Run(Summary<'a>),
+    Run(Box<Summary<'a>>),
     Newer(NewerSummary<'a>),
 }
 
@@ -64,7 +65,7 @@ impl Listed {
 
     fn summary(&self) -> ListedSummary<'_> {
         match self {
-            Self::Run { record, .. } => ListedSummary::Run(summary(record)),
+            Self::Run { record, .. } => ListedSummary::Run(Box::new(summary(record))),
             Self::Newer(newer) => ListedSummary::Newer(newer_summary(newer)),
         }
     }
@@ -119,8 +120,18 @@ pub async fn status(ctx: &Context) -> Result<(), Failure> {
         };
         if journal.driver().is_none() {
             current.interrupt_stage();
-            item_files::clear(journal, &current);
+            agent_copies::clear(journal, &current);
             printed::delete_old(journal, &current);
+        }
+        if owes_it_back(&current) && journal.driver().is_none() {
+            let server = connection.get_or_init(|| async { ctx.connect().await.ok() });
+            if let Some(connection) = server.await {
+                give_back_later(connection, journal).await;
+                let Ok(now) = journal.read() else {
+                    continue;
+                };
+                current = now;
+            }
         }
         let waits = waits_for_a_review(&current);
         let turn = waits
@@ -137,7 +148,10 @@ pub async fn status(ctx: &Context) -> Result<(), Failure> {
         }
         let seen = if waits {
             let server = connection.get_or_init(|| async { ctx.connect().await.ok() });
-            server.await.as_ref().and_then(|_| Seen::of(&current))
+            server
+                .await
+                .as_ref()
+                .and_then(|_| Seen::of(&current, journal))
         } else {
             None
         };

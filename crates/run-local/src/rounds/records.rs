@@ -7,6 +7,7 @@ use std::path::Path;
 use yw_run::output::OutputStage;
 use yw_run::{Run, Workplace};
 
+use crate::environment::Owner;
 use crate::launch::Place;
 use crate::outputs::StageRecords;
 
@@ -19,6 +20,14 @@ pub(super) fn records_of(root: &Path, run: &Run) -> Result<StageRecords, String>
     let words = run.told().len() + run.heard().len();
     if words > 0 {
         let _ = write!(name, "-after-{words}-words");
+    }
+    // A run that went back knows fewer words again, and has other work for its agents.
+    if let Some(last) = run.turns().returns().last() {
+        let _ = write!(name, "-after-return-{}", last.number.get());
+    }
+    let reviews = run.reviews_requested();
+    if reviews > 0 {
+        let _ = write!(name, "-after-{reviews}-requests");
     }
     let stage = OutputStage::of(run.state().plain());
     let round = run.fixes().saturating_add(1);
@@ -36,13 +45,27 @@ pub fn opening_records(records: &Path, run: &Run) -> io::Result<StageRecords> {
     StageRecords::make(records, "opened".to_owned(), OutputStage::Opening, round)
 }
 
+/// Where the commands print to that clean up after the tree of `run`.
+///
+/// # Errors
+/// The directory cannot be made.
+pub fn cleaning_records(records: &Path, run: &Run) -> io::Result<StageRecords> {
+    let round = run.fixes().saturating_add(1);
+    StageRecords::make(
+        records,
+        "cleaning".to_owned(),
+        OutputStage::Preparing,
+        round,
+    )
+}
+
 pub(super) fn step_place<'p>(
     run: &'p Run,
     place: &'p Workplace,
     records: &'p StageRecords,
 ) -> Place<'p> {
     Place {
-        run: run.key(),
+        owner: Owner::run(run.key()),
         tree: &place.tree,
         records,
     }

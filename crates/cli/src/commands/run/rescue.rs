@@ -39,7 +39,7 @@ pub(super) async fn rescue_work(
         owned_tree(record, &place.tree, ctx)?;
         let issues = if let Some(policy) = &record.policy
             && policy.settings.refs
-            && !trees.is_at(&place.tree, &place.base).unwrap_or_default()
+            && !trees.is_at(&place.tree, place.start()).unwrap_or_default()
         {
             rescue_issues(record)
         } else {
@@ -88,7 +88,8 @@ fn rescue_issues(record: &Record) -> Vec<u64> {
     Vec::new()
 }
 
-async fn can_rescue_ending_tree(
+/// Whether the tree of a run that ends is still the run's to change.
+pub(super) async fn can_rescue_ending_tree(
     connection: &Connection,
     ctx: &Context,
     record: &Record,

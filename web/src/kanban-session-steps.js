@@ -5,39 +5,52 @@
  * with them only while its end is in sight, and says that there are more below otherwise.
  */
 
-import { plural, runningText } from './amount-text.js';
+import { runningText } from './amount-text.js';
+import { placesAt } from './kanban-back.js';
+import { takesCommandsOf } from './kanban-control.js';
 import { helperStateOf } from './kanban-crew.js';
 import { doingWords } from './kanban-doing.js';
 import { doingNow, entriesOf } from './kanban-entries.js';
 import { groupSizes, isNarrowed, ownWordsOf, seenOf } from './kanban-entry-filter.js';
 import { EntryView } from './kanban-entry-view.js';
+import { placeOfRunPicked } from './kanban-filled.js';
 import { Icon } from './kanban-parts.js';
-import { pathOf } from './kanban-paths.js';
+import { pathOf, wordPicturePath } from './kanban-paths.js';
 import { useReadingPlace } from './kanban-reading-place.js';
 import { RunWhy } from './kanban-run-view.js';
 import { isAtWork } from './kanban-runs.js';
-import { h, useEffect, useRef, useState } from './preact.js';
+import { marksOver, setAsideOf } from './kanban-set-aside.js';
+import { placeNamed } from './kanban-turns.js';
+import { AsideMark } from './kanban-went-back-view.js';
+import { h, useEffect, useMemo, useRef, useState } from './preact.js';
+import { tr, trCount, trWith } from './translate.js';
 
 /** @typedef {import('./kanban-entry-filter.js').Group} Group */
 /** @typedef {import('./kanban-entries.js').Entry} Entry */
 /** @typedef {import('./kanban-feed.js').FeedState} FeedState */
-/** @typedef {import('./kanban-paths.js').Session} Session */
+/** @typedef {import('./kanban-paths.js').RunPart} RunPart */
 /** @typedef {import('./kanban-item.js').Run} Run */
 /** @typedef {import('./kanban-store.js').Kanban} Kanban */
 
 /** How near the first step older ones are asked for, in pixels. */
 const NEAR_START = 400;
 
+/** Where a person changes the commands of their machines. @type {import('./kanban-references.js').Link} */
+const COMMANDS = Object.freeze({ href: '/ui/settings#settings-machines', outside: false });
+
+/** The turns of a helper. @type {Run['turns']} */
+const NO_TURNS = Object.freeze([]);
+
 /** How often the running clock is worded again, in milliseconds. */
 const TICK_MS = 1000;
 
 /** The groups to choose from, in their order. @type {readonly { group: Group, name: string }[]} */
 const GROUPS = Object.freeze([
-  { group: 'all', name: 'Everything' },
-  { group: 'messages', name: 'Messages' },
-  { group: 'commands', name: 'Commands' },
-  { group: 'files', name: 'Files' },
-  { group: 'helpers', name: 'Helpers' },
+  { group: 'all', name: tr('Everything') },
+  { group: 'messages', name: tr('Messages') },
+  { group: 'commands', name: tr('Commands') },
+  { group: 'files', name: tr('Files') },
+  { group: 'helpers', name: tr('Helpers') },
 ]);
 
 /**
@@ -46,15 +59,18 @@ const GROUPS = Object.freeze([
  */
 const OwnWords = ({ own, older, at, go }) => h(
   'div',
-  { class: 'feedbar__own', role: 'group', 'aria-label': 'What you said' },
+  { class: 'feedbar__own', role: 'group', 'aria-label': tr('What you said') },
   h(
     'span',
     { role: 'status' },
-    'You said ',
-    h('span', { class: 'k' }, `${at !== null && own.includes(at) && !older ? `${own.indexOf(at) + 1} of ` : ''}${own.length}${older ? '+' : ''}`),
+    trWith('You said {count}', {
+      count: h('span', { class: 'k' }, at !== null && own.includes(at) && !older
+        ? tr('{here} of {count}', { here: own.indexOf(at) + 1, count: own.length })
+        : `${own.length}${older ? '+' : ''}`),
+    }),
   ),
-  h('button', { type: 'button', 'aria-label': 'What you said before', title: 'What you said before', onClick: () => go('before') }, h(Icon, { name: 'up' })),
-  h('button', { type: 'button', 'aria-label': 'What you said after', title: 'What you said after', onClick: () => go('after') }, h(Icon, { name: 'down' })),
+  h('button', { type: 'button', 'aria-label': tr('What you said before'), title: tr('What you said before'), onClick: () => go('before') }, h(Icon, { name: 'up' })),
+  h('button', { type: 'button', 'aria-label': tr('What you said after'), title: tr('What you said after'), onClick: () => go('after') }, h(Icon, { name: 'down' })),
 );
 
 /**
@@ -74,7 +90,7 @@ const FeedFilters = ({ sizes, older, asked, ask, own, at, go }) => h(
   { class: 'feedbar' },
   h(
     'div',
-    { class: 'feedbar__pick', role: 'group', 'aria-label': 'Show' },
+    { class: 'feedbar__pick', role: 'group', 'aria-label': tr('Show') },
     GROUPS.filter(({ group }) => group === 'all' || group === asked.group || sizes.has(group)).map(({ group, name }) => h(
       'button',
       { key: group, type: 'button', 'aria-pressed': String(asked.group === group), onClick: () => ask({ ...asked, group }) },
@@ -86,8 +102,8 @@ const FeedFilters = ({ sizes, older, asked, ask, own, at, go }) => h(
   h('input', {
     class: 'input feedbar__find',
     type: 'search',
-    placeholder: 'Find in the steps',
-    'aria-label': 'Find in the steps',
+    placeholder: tr('Find in the steps'),
+    'aria-label': tr('Find in the steps'),
     value: asked.find,
     onInput: (/** @type {Event} */ { currentTarget }) => {
       if (currentTarget instanceof HTMLInputElement) {
@@ -112,30 +128,33 @@ function NowLine({ doing: { on, since }, live, clock }) {
     'p',
     { class: `nowline${live ? '' : ' is-off'}` },
     h('i', { 'aria-hidden': 'true' }),
-    h('b', {}, live ? 'Now' : 'Last seen'),
+    h('b', {}, live ? tr('Now') : tr('Last seen')),
     h('span', { class: `nowline__what${literal ? ' mono' : ''}` }, words),
     h('span', { class: 'nowline__time mono', 'aria-hidden': 'true' }, runningText(clock().getTime() - since.getTime())),
   );
 }
 
-/** What is said in place of the steps when there are none. @param {{ kanban: Kanban, run: Run, session: Session, feed: FeedState }} props */
-function NoSteps({ kanban, run, session, feed }) {
+/** What is said in place of the steps when there are none. @param {{ kanban: Kanban, run: Run, part: RunPart, isHere: boolean, feed: FeedState }} props */
+function NoSteps({ kanban, run, part, isHere, feed }) {
   if (feed.status === 'reading') {
-    return h('p', { class: 'dim', role: 'status' }, 'Reading the steps…');
+    return h('p', { class: 'dim', role: 'status' }, tr('Reading the steps…'));
   }
   if (feed.status === 'failed') {
-    return h('div', { class: 'acts' }, h('p', {}, 'The steps could not be read.'), h('button', { type: 'button', class: 'btn', onClick: kanban.readNewSteps }, 'Read them again'));
+    return h('div', { class: 'acts' }, h('p', {}, tr('The steps could not be read.')), h('button', { type: 'button', class: 'btn', onClick: kanban.readNewSteps }, tr('Read them again')));
   }
   if (feed.removed) {
-    return h('p', { class: 'dim' }, 'The steps of this run are no longer on this server.');
+    return h('p', { class: 'dim' }, tr('The steps of this run are no longer on this server.'));
   }
   if (feed.status === 'missing') {
-    return h('p', { class: 'dim' }, 'The server has no such run of yours.');
+    return h('p', { class: 'dim' }, tr('The server has no such run of yours.'));
   }
-  if (session.helper !== null) {
-    return h('p', { class: 'dim' }, 'Nothing is known of this helper.');
+  if (part.helper !== null) {
+    return h('p', { class: 'dim' }, tr('Nothing is known of this helper.'));
   }
-  return h('p', { class: 'dim' }, isAtWork(run.standing) ? 'Nothing is written down yet. The first steps show up here by themselves.' : 'Its machine sent no steps of this run.');
+  if (!isHere) {
+    return h('p', { class: 'dim' }, tr('Its machine sent no steps of this session.'));
+  }
+  return h('p', { class: 'dim' }, isAtWork(run.standing) ? tr('Nothing is written down yet. The first steps show up here by themselves.') : tr('Its machine sent no steps of this run.'));
 }
 
 /**
@@ -157,21 +176,29 @@ function useEntries(steps, helper) {
  *   kanban: Kanban,
  *   item: number,
  *   run: Run,
- *   session: Session,
+ *   part: RunPart,
  *   feed: FeedState,
  *   control: import('./kanban-control.js').Known,
  *   live: boolean,
  *   working: boolean,
+ *   isHere: boolean,
+ *   picks: import('./kanban-findings-view.js').Picks | null,
+ *   askReview: (() => void) | null,
+ *   back: import('./kanban-back.js').BackAsk | null,
  *   folds: Map<number, boolean>,
  *   clock: () => Date,
  *   now: Date,
- * }} props
+ * }} props `isHere` whether the agent of the run is among these steps, and not in a session after them
  */
-export function Steps({ kanban, item, run, session, feed, control, live, working, folds, clock, now }) {
+export function Steps({ kanban, item, run, part, feed, control, live, working, isHere, picks, askReview, back, folds, clock, now }) {
   const [asked, setAsked] = useState(/** @type {import('./kanban-entry-filter.js').Asked} */ ({ group: 'all', find: '' }));
-  const entries = useEntries(feed.steps, session.helper);
+  const entries = useEntries(feed.steps, part.helper);
   const seen = seenOf(entries, asked);
   const own = ownWordsOf(seen);
+  // A helper has steps of its own, and the run's turns are not among them.
+  const turns = part.helper === null ? run.turns : NO_TURNS;
+  const aside = useMemo(() => setAsideOf(feed.steps, turns, feed.older), [feed.steps, turns, feed.older]);
+  const marks = marksOver(seen, aside);
   const narrowed = isNarrowed(asked);
   const goesOn = feed.older && !feed.readingOlder && feed.status === 'shown';
   const { box, below, onScroll, toEnd, stay, at, goAmong } = useReadingPlace(feed.steps.at(-1)?.seq ?? 0, {
@@ -182,7 +209,9 @@ export function Steps({ kanban, item, run, session, feed, control, live, working
     },
   });
 
-  const works = working && (session.helper === null || feed.helpers.some(({ helper, end }) => helper === session.helper && end === null));
+  /** Whether it is known that the agent of a helper is not with it any more. @param {string | undefined} name */
+  const isLeft = (name) => feed.helpers.some(({ helper, left }) => helper === name && left);
+  const works = working && (part.helper === null || feed.helpers.some((one) => one.helper === part.helper && helperStateOf(one, true).atWork));
   const doing = works ? doingNow(entries) : null;
   /** @type {import('./kanban-entry-view.js').Drawing} */
   const drawing = {
@@ -191,14 +220,21 @@ export function Steps({ kanban, item, run, session, feed, control, live, working
     waits: run.standing.state === 'waiting_for_answer',
     folds,
     onUnfold: stay,
-    helperState: (end) => helperStateOf(end, working),
+    helperState: (end, helper) => helperStateOf({ end, left: isLeft(helper) }, working),
     at,
+    linkToCommands: takesCommandsOf(control, run) ? COMMANDS : null,
     linkToFile: (path) => (feed.changed === null || path.startsWith('/')
       ? null
-      : { href: pathOf({ item, session: { run: session.run, helper: null, shows: 'changes', file: path } }), outside: false }),
-    linkToOutput: (output) => ({ href: pathOf({ item, session: { run: session.run, helper: null, shows: 'output', output } }), outside: false }),
-    linkTo: (helper) => ({ href: pathOf({ item, session: { run: session.run, helper } }), outside: false }),
+      : { href: pathOf({ item, part: { run: part.run, helper: null, shows: 'changes', file: path } }), outside: false }),
+    linkToOutput: (output) => ({ href: pathOf({ item, part: { run: part.run, helper: null, shows: 'output', output } }), outside: false }),
+    pictureAt: (key) => wordPicturePath(part.run, key),
+    linkTo: (helper) => ({ href: pathOf({ item, part: { ...part, helper } }), outside: false }),
     open: kanban.open,
+    picks,
+    askReview,
+    aside,
+    places: placesAt(back, feed.steps),
+    goBack: (place) => kanban.ask('go-back', item, placeOfRunPicked(run.run, placeNamed(place))),
   };
 
   return [
@@ -212,7 +248,7 @@ export function Steps({ kanban, item, run, session, feed, control, live, working
         class: 'session__scroll',
         tabIndex: 0,
         role: 'region',
-        'aria-label': 'Steps',
+        'aria-label': tr('Steps'),
         onScroll,
       },
       h(
@@ -223,23 +259,31 @@ export function Steps({ kanban, item, run, session, feed, control, live, working
             'div',
             { class: 'session__older' },
             narrowed && goesOn
-              ? [`Only the last ${plural(feed.steps.length, 'step')} were looked through. `, h('button', { type: 'button', class: 'mini', onClick: kanban.readOlderSteps }, 'Look through older ones')]
-              : 'Reading older steps…',
+              ? [trCount('Only the last step was looked through.', 'Only the last {count} steps were looked through.', feed.steps.length), ' ', h('button', { type: 'button', class: 'mini', onClick: kanban.readOlderSteps }, tr('Look through older ones'))]
+              : tr('Reading older steps…'),
           )
           : null,
-        entries.length === 0 ? h(NoSteps, { kanban, run, session, feed }) : null,
-        entries.length > 0 && seen.length === 0 ? h('p', { class: 'dim', role: 'status' }, 'No step matches.') : null,
-        seen.map(({ seq, at, what }) => h(EntryView, { key: seq, seq, at, what, drawing })),
-        feed.full ? h('p', { class: 'entry entry--note' }, 'The run did more than is kept of one run. What came after this is only on its machine.') : null,
-        session.helper === null ? h(RunWhy, { run, control }) : null,
+        entries.length === 0 ? h(NoSteps, { kanban, run, part, isHere, feed }) : null,
+        entries.length > 0 && seen.length === 0 ? h('p', { class: 'dim', role: 'status' }, tr('No step matches.')) : null,
+        // One flat list, as a list within it is told from the next by its place and not by a key: older steps
+        // above would then draw all the others anew, and what a person selected in them would be lost.
+        seen.flatMap(({ seq, at, what }) => {
+          const mark = marks.get(seq);
+          return [
+            ...(mark === undefined ? [] : [h(AsideMark, { key: `aside ${seq}`, words: mark })]),
+            h(EntryView, { key: seq, seq, at, what, drawing }),
+          ];
+        }),
+        feed.full ? h('p', { class: 'entry entry--note' }, tr('The run did more than is kept of one run. What came after this is only on its machine.')) : null,
+        part.helper === null && isHere ? h(RunWhy, { run, control }) : null,
       ),
     ),
     h(
       'div',
       { class: 'session__foot' },
-      below ? h('button', { type: 'button', class: 'btn session__newest', onClick: toEnd }, 'New steps below') : null,
+      below ? h('button', { type: 'button', class: 'btn session__newest', onClick: toEnd }, tr('New steps below')) : null,
       feed.status === 'failed' && entries.length > 0
-        ? h('p', { class: 'nowline', role: 'alert' }, h('span', { class: 'nowline__what' }, 'New steps could not be read. '), h('button', { type: 'button', class: 'mini', onClick: kanban.readNewSteps }, 'Read them again'))
+        ? h('p', { class: 'nowline', role: 'alert' }, h('span', { class: 'nowline__what' }, tr('New steps could not be read.')), ' ', h('button', { type: 'button', class: 'mini', onClick: kanban.readNewSteps }, tr('Read them again')))
         : null,
       doing === null ? null : h(NowLine, { doing, live, clock }),
     ),

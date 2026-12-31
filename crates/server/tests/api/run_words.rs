@@ -43,13 +43,32 @@ impl Desk {
     }
 
     async fn comes_to(&self, seq: u64, state: &str) {
-        let report = json!({
-            "seq": seq,
-            "items": [{"item": self.item, "claimed_at": null}],
-            "state": state,
-            "round": 1,
-        });
+        self.tells(json!({"seq": seq, "state": state})).await;
+    }
+
+    /// The run is at work, had `count` sessions, and its machine can do these wishes.
+    async fn talked(&self, seq: u64, count: u32, takes: &[&str]) {
+        let session = |number| {
+            json!({
+                "number": number, "program": "some-agent", "began_at": "2026-03-02T10:00:00Z",
+            })
+        };
+        let list: Vec<Value> = (1..=count).map(session).collect();
+        let sessions = json!({"current": count, "list": list, "takes": takes});
+        self.tells(json!({"seq": seq, "state": "implementing", "sessions": sessions}))
+            .await;
+    }
+
+    async fn tells(&self, mut report: Value) {
+        report["items"] = json!([{"item": self.item, "claimed_at": null}]);
+        report["round"] = json!(1);
         let answer = self.world.put(&self.bob, RUN, report).await;
+        assert_eq!(answer.status, StatusCode::OK, "{}", answer.body);
+    }
+
+    /// Bob says something that is kept.
+    async fn said(&self, words: Value) {
+        let answer = self.world.put(&self.bob, WORDS, words).await;
         assert_eq!(answer.status, StatusCode::OK, "{}", answer.body);
     }
 
@@ -66,7 +85,12 @@ impl Desk {
 
     /// What the process at the run's work is given.
     async fn is_given(&self) -> Value {
-        let path = format!("{WORDS}/take");
+        self.is_given_for("").await
+    }
+
+    /// What it is given when it asks with `query`.
+    async fn is_given_for(&self, query: &str) -> Value {
+        let path = format!("{WORDS}/take{query}");
         let answer = self.world.post(&self.bob, &path, json!({})).await;
         assert_eq!(answer.status, StatusCode::OK, "{}", answer.body);
         answer.body["words"].clone()
@@ -200,9 +224,115 @@ async fn words_that_break_a_rule_are_refused_naming_the_field() {
             json!({"key": "w-1", "text": "Yes", "instead_of": ""}),
             "instead_of",
         ),
+        (json!({"key": "w-1", "text": "Yes", "wish": {}}), "wish"),
     ] {
         let answer = desk.world.put(&desk.bob, WORDS, body).await;
         assert_error(&answer, StatusCode::UNPROCESSABLE_ENTITY, "invalid_request");
         assert_eq!(answer.body["error"]["details"]["field"], field);
     }
+    let seen = format!("{WORDS}/take?key=W-1");
+    let answer = desk.world.post(&desk.bob, &seen, json!({})).await;
+    assert_error(&answer, StatusCode::UNPROCESSABLE_ENTITY, "invalid_request");
+    assert_eq!(answer.body["error"]["details"]["field"], "key");
+}
+
+#[tokio::test]
+async fn what_is_asked_for_with_words_is_given_with_them_to_a_yw_that_can_do_it_and_the_page_is_told()
+ {
+    let desk = Desk::new().await;
+    desk.talked(2, 1, &["new_session", "agents"]).await;
+    let wish = json!({"new_session": true, "agents": {"profile": "fast"}});
+    let first = json!({"key": "w-1", "text": "Keep it.", "wish": wish});
+    desk.said(first).await;
+    assert_eq!(desk.waits().await["wish"], wish);
+
+    let looked = desk.world.get(&desk.bob, WORDS).await;
+    assert_eq!(looked.body, json!({"words": null}));
+    assert_eq!(desk.is_given().await, Value::Null);
+    let waits = desk.waits().await;
+    assert_eq!(waits["pictures_not_taken"], true, "it was not taken");
+    assert_eq!(waits["taken"], false, "it can be changed");
+
+    let all = "?wishes=new_session,fly,agents";
+    let looked = desk.world.get(&desk.bob, &format!("{WORDS}{all}")).await;
+    assert_eq!(looked.body["words"]["wish"], wish, "{}", looked.body);
+    let second = json!({"key": "w-2", "text": "Keep it.", "instead_of": "w-1"});
+    desk.said(second).await;
+    let seen_before = desk.is_given_for(&format!("{all}&key=w-1")).await;
+    assert_eq!(seen_before, Value::Null);
+    assert_eq!(desk.waits().await["taken"], false);
+    let given = desk.is_given_for(&format!("{all}&key=w-2")).await;
+    assert_eq!(
+        given,
+        json!({"key": "w-2", "text": "Keep it.", "wish": wish})
+    );
+}
+
+#[tokio::test]
+async fn what_was_asked_for_with_words_is_taken_away_by_null_alone() {
+    let desk = Desk::new().await;
+    desk.talked(2, 1, &["agents"]).await;
+    let usual = json!({"agents": {"profile": null}});
+    desk.said(json!({"key": "w-1", "text": "Keep it.", "wish": usual}))
+        .await;
+    assert_eq!(desk.waits().await["wish"], usual);
+    desk.said(json!({"key": "w-2", "text": "Keep it.", "instead_of": "w-1", "wish": null}))
+        .await;
+    assert_eq!(desk.waits().await.get("wish"), None);
+}
+
+#[tokio::test]
+async fn a_wish_the_run_cannot_do_is_refused_by_name_and_nothing_waits() {
+    let desk = Desk::new().await;
+    let anew = json!({"key": "w-1", "text": "Keep it.", "wish": {"new_session": true}});
+    let refused = desk.world.put(&desk.bob, WORDS, anew.clone()).await;
+    assert_error(&refused, StatusCode::CONFLICT, "run_words_not_understood");
+    desk.talked(2, 100, &["new_session"]).await;
+    let refused = desk.world.put(&desk.bob, WORDS, anew).await;
+    assert_error(&refused, StatusCode::CONFLICT, "too_many_sessions");
+    desk.talked(3, 1, &["review"]).await;
+    let review = json!({"key": "w-1", "text": "Look at it.", "wish": {"to": "reviewer"}});
+    let refused = desk.world.put(&desk.bob, WORDS, review).await;
+    assert_error(&refused, StatusCode::CONFLICT, "run_not_waiting");
+    assert_eq!(desk.waits().await, Value::Null);
+}
+
+#[tokio::test]
+async fn a_run_is_asked_back_to_a_turn_its_machine_told_and_for_files_that_nobody_elses_work_is_among()
+ {
+    let desk = Desk::new().await;
+    let back = |turn, files| json!({"back": {"turn": turn, "files": files}});
+    let asked = |wish: Value| {
+        let words = json!({"key": "w-1", "text": "Try it by hand.", "wish": wish});
+        desk.world.put(&desk.bob, WORDS, words)
+    };
+    desk.talked(2, 1, &["new_session", "agents", "review"])
+        .await;
+    let refused = asked(back(4, true)).await;
+    assert_error(&refused, StatusCode::CONFLICT, "run_words_not_understood");
+
+    let when = "2026-03-02T10:00:00Z";
+    let sessions = json!({
+        "current": 1,
+        "list": [{"number": 1, "program": "some-agent", "began_at": when}],
+        "takes": ["back"],
+        "turns": [
+            {"number": 3, "session": 1, "at": when, "files": "others_came_in"},
+            {"number": 4, "session": 1, "at": when, "files": "can"},
+        ],
+    });
+    desk.tells(json!({"seq": 3, "state": "implementing", "sessions": sessions}))
+        .await;
+    for (wish, code) in [
+        (back(2, false), "run_turn_unknown"),
+        (back(3, true), "run_files_moved"),
+    ] {
+        let refused = asked(wish).await;
+        assert_error(&refused, StatusCode::CONFLICT, code);
+    }
+    assert_eq!(desk.waits().await, Value::Null);
+
+    let kept = asked(back(4, true)).await;
+    assert_eq!(kept.status, StatusCode::OK, "{}", kept.body);
+    assert_eq!(desk.waits().await["wish"], back(4, true));
 }

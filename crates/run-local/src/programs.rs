@@ -2,11 +2,22 @@
 //! other than the implementer whenever another is installed, so the work is read with other eyes.
 
 use std::collections::BTreeMap;
-use std::ffi::OsStr;
+use std::fs;
+use std::os::unix::fs::PermissionsExt as _;
+use std::path::PathBuf;
+use std::process::Command;
+use std::sync::atomic::AtomicBool;
+use std::time::{Duration, Instant};
 
 use thiserror::Error;
 
 use yw_run::{AgentIsolation, AgentProgram};
+use yw_supervise::capture;
+
+use crate::environment::Environment;
+
+/// How long a program is given to say which version it is.
+const VERSION_TIME: Duration = Duration::from_secs(10);
 
 /// The implementer and the reviewer of a run.
 pub struct Programs<'a> {
@@ -54,6 +65,32 @@ pub enum ProgramError {
         /// The names yw knows.
         known: String,
     },
+}
+
+/// What the installed `program` says of its version with the variables of `environment`, or with
+/// those of its `isolation` where it has one; none when it says nothing.
+pub fn version_of(
+    program: &dyn AgentProgram,
+    isolation: Option<&AgentIsolation>,
+    environment: &Environment<'_>,
+) -> Option<String> {
+    let mut command;
+    if let Some(isolated) = isolation {
+        command = Command::new(&isolated.program);
+        command
+            .env_clear()
+            .envs(isolated.environment.iter().cloned());
+    } else {
+        command = Command::new(program.command());
+        command
+            .env_clear()
+            .envs(environment.of_program(program.variables()));
+    }
+    command.arg("--version");
+    let deadline = Instant::now() + VERSION_TIME;
+    let output = capture(command, None, deadline, &AtomicBool::new(false)).ok()?;
+    let said = String::from_utf8_lossy(&output.stdout).trim().to_owned();
+    (output.status.success() && !said.is_empty()).then_some(said)
 }
 
 /// The programs of a run, among `known` by their names: `implementer` and `reviewer` where named,
@@ -127,16 +164,15 @@ pub fn choose_explicit<'a>(
     };
     let implementer = match implementer {
         Some(name) => named(name)?,
-        None => present()
-            .next()
+        None => unnamed(present(), |_| false)
             .ok_or_else(|| ProgramError::NoneInstalled { known: names() })?,
     };
     let reviewer = match reviewer {
         Some(name) => named(name)?,
-        None => present()
-            .find(|program| program.command() != implementer.command())
-            .or_else(|| present().next())
-            .ok_or_else(|| ProgramError::NoneInstalled { known: names() })?,
+        None => unnamed(present(), |program| {
+            program.command() == implementer.command()
+        })
+        .ok_or_else(|| ProgramError::NoneInstalled { known: names() })?,
     };
     Ok(Programs {
         implementer,
@@ -145,13 +181,35 @@ pub fn choose_explicit<'a>(
     })
 }
 
-/// Whether `command` is a file in one of the directories of `path`.
-pub fn on_path(path: Option<&OsStr>, command: &str) -> bool {
-    path.is_some_and(|path| std::env::split_paths(path).any(|dir| dir.join(command).is_file()))
+/// The program of a role that names none: the first of those `installed` that is not `taken` by the
+/// implementer, or the first again where it is the only one. Nothing is taken when the implementer
+/// itself is looked for.
+pub(crate) fn unnamed<P>(
+    mut installed: impl Iterator<Item = P> + Clone,
+    taken: impl Fn(&P) -> bool,
+) -> Option<P> {
+    let other = installed.clone().find(|program| !taken(program));
+    other.or_else(|| installed.next())
+}
+
+/// The program `command` in the first of the `directories` that has it: a file that can be started.
+pub fn program_in(
+    directories: impl IntoIterator<Item = PathBuf>,
+    command: &str,
+) -> Option<PathBuf> {
+    let mut files = directories
+        .into_iter()
+        .map(|directory| directory.join(command));
+    files.find(|file| {
+        fs::metadata(file)
+            .is_ok_and(|entry| entry.is_file() && entry.permissions().mode() & 0o111 != 0)
+    })
 }
 
 #[cfg(test)]
 mod tests {
+    use std::fs::Permissions;
+
     use yw_run::{AgentKind, Answer, Exit, Invocation, Order, Said};
 
     use super::*;
@@ -186,6 +244,8 @@ mod tests {
                 session: None,
                 cost: None,
                 tokens: None,
+                context: None,
+                shortened: 0,
                 said: Said::Done(yw_run::Report::default()),
             }
         }
@@ -258,13 +318,19 @@ mod tests {
     }
 
     #[test]
-    fn a_command_is_installed_when_a_directory_of_the_path_holds_it() {
-        let empty = tempfile::tempdir().unwrap();
-        let holding = tempfile::tempdir().unwrap();
-        std::fs::write(holding.path().join("one"), "").unwrap();
-        let path = std::env::join_paths([empty.path(), holding.path()]).unwrap();
-        assert!(on_path(Some(&path), "one"));
-        assert!(!on_path(Some(&path), "two"));
-        assert!(!on_path(None, "one"));
+    fn a_program_is_the_first_file_of_its_name_that_can_be_started() {
+        let [closed, holding, later] = [0o644, 0o755, 0o755].map(|mode| {
+            let folder = tempfile::tempdir().unwrap();
+            let file = folder.path().join("one");
+            fs::write(&file, "").unwrap();
+            fs::set_permissions(file, Permissions::from_mode(mode)).unwrap();
+            folder
+        });
+        let directories = || [&closed, &holding, &later].map(|folder| folder.path().to_owned());
+        assert_eq!(
+            program_in(directories(), "one"),
+            Some(holding.path().join("one"))
+        );
+        assert_eq!(program_in(directories(), "two"), None);
     }
 }

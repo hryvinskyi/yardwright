@@ -9,7 +9,8 @@
 //! session, it also pushes what would otherwise wait for the session's next tool call.
 
 mod answer;
-mod inputs;
+pub mod code;
+pub mod inputs;
 mod link;
 mod push;
 mod tools;
@@ -64,6 +65,7 @@ pub async fn serve(args: McpArgs, ctx: &Context) -> Result<(), Failure> {
     let tools = Tools::new(ctx.clone(), pusher.clone(), paired).named_by_calls(call_names);
     let opening = tools.clone();
     tokio::spawn(async move { opening.open().await });
+    let served = tools.clone();
     let service = tools
         .clone()
         .serve(rmcp::transport::stdio())
@@ -81,6 +83,7 @@ pub async fn serve(args: McpArgs, ctx: &Context) -> Result<(), Failure> {
         }
         None => waiting.await,
     };
+    served.close();
     ended.map_err(|error| transport_failure(&error))?;
     Ok(())
 }

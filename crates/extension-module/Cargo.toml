@@ -1,0 +1,23 @@
+[package]
+name = "yw-extension-module"
+description = "Runs a WebAssembly module that may read the folders it is given and nothing else"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[target."cfg(unix)".dependencies]
+async-trait = "0.1.89"
+cap-std = "3.4.6"
+thiserror = "2.0.27"
+wasmi = { version = "2.0.6", default-features = false, features = ["auto-dispatch", "stable", "std", "validate"] }
+wasmi_wasi = "2.0.6"
+
+[target."cfg(unix)".dev-dependencies]
+tempfile = "3.27.0"
+wat = "1.264.0"

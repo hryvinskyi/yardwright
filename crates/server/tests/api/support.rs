@@ -3,6 +3,7 @@
 //! wakes the event streams and the composition of the outside channels included.
 
 use std::net::SocketAddr;
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use axum::Router;
@@ -14,6 +15,7 @@ use serde_json::Value;
 use tempfile::TempDir;
 use time::OffsetDateTime;
 use time::macros::datetime;
+use tokio::sync::broadcast;
 use tower::ServiceExt;
 
 use yw_app::fakes::{Fakes, ScriptedVerifier};
@@ -25,13 +27,15 @@ use yw_app::public_url::PublicUrl;
 use yw_app::use_cases::{CreateMemberInput, InitProjectInput, NewMember, UseCases};
 use yw_app::{Actor, Dependencies};
 use yw_domain::handle::Handle;
+use yw_domain::item::AttachedFile;
 use yw_domain::member::{DisplayName, Role};
 use yw_domain::project::ProjectSlug;
 use yw_domain::settings::SettingsDocument;
 use yw_fake_endpoints::{FakeGitHub, FakeHttp, FakeSmtp, HttpAnswer};
 use yw_notify::{Secret, SmtpSecurity, SmtpSettings};
 use yw_search::{Indexer, SearchItems, StoredSimilarity};
-use yw_server::adapters::BroadcastNotifier;
+use yw_server::adapters::{BroadcastNotifier, Wakeup};
+use yw_server::code_graphs::{CodeGraphs, GraphLimits};
 use yw_server::config::{NotifyConfig, SlackConfig, TelegramConfig};
 use yw_server::http::{HttpOptions, router};
 use yw_server::notify::notify_parts;
@@ -191,8 +195,10 @@ pub struct World {
     pub meaning: Meaning,
     /// The tracker tokens the use cases read.
     pub credentials: Arc<dyn TrackerCredentials>,
+    /// The graphs of code that the router serves; off unless the world is told to keep them.
+    pub graphs: CodeGraphs,
     notifier: Arc<BroadcastNotifier>,
-    _dir: Arc<TempDir>,
+    dir: Arc<TempDir>,
 }
 
 /// The tracker tokens of a server that encrypts them under a key of 32 bytes `key` and checks
@@ -295,6 +301,19 @@ impl World {
         world
     }
 
+    /// A world whose projects hold at most `limit` bytes of files each.
+    pub async fn with_files_limit(limit: u64) -> Self {
+        let mut world = Self::new().await;
+        let tracker = TrackerTokens::Off(TrackerOff::NoKey);
+        let mut wiring = world.wiring(&tracker, true);
+        wiring.files_limit = limit;
+        let (app, credentials, router) = wiring.wire();
+        world.app = app;
+        world.credentials = credentials;
+        world.router = router;
+        world
+    }
+
     /// The same database, clock and ids, wired again with the tracker tokens `tracker` says: a
     /// server restarted with another key, say.
     pub fn rewired(&self, tracker: TrackerTokens) -> Self {
@@ -307,8 +326,32 @@ impl World {
             shutdown: self.shutdown.clone(),
             meaning: self.meaning.clone(),
             credentials,
+            graphs: CodeGraphs::Off,
             notifier: self.notifier.clone(),
-            _dir: self._dir.clone(),
+            dir: self.dir.clone(),
+        }
+    }
+
+    /// The same database, clock and ids, served by a server that keeps the graphs of code in the file
+    /// `code.db` beside the database: one that was started again, when this one kept them already.
+    pub fn keeping_graphs(mut self, limits: GraphLimits) -> Self {
+        // The file is kept by one server at a time.
+        self.router = Router::new();
+        self.graphs = CodeGraphs::Off;
+        let deps = Dependencies {
+            store: self.store.clone(),
+            ..self.fakes.dependencies()
+        };
+        self.graphs = CodeGraphs::open(&deps, &self.path("code.db"), limits, self.meaning.clone());
+        let tracker = TrackerTokens::Off(TrackerOff::NoKey);
+        let mut wiring = self.wiring(&tracker, true);
+        wiring.options.code = self.graphs.clone();
+        let (app, credentials, router) = wiring.wire();
+        Self {
+            app,
+            credentials,
+            router,
+            ..self
         }
     }
 
@@ -328,6 +371,7 @@ impl World {
             tracker,
             connected,
             github: None,
+            files_limit: AttachedFile::MOST_IN_PROJECT,
         }
     }
 
@@ -361,7 +405,8 @@ impl World {
         .await
     }
 
-    async fn composed(
+    /// A world with these network and stream options, whose channels are those `notify` configures.
+    pub async fn composed(
         options: HttpOptions,
         stream: StreamOptions,
         notify: Option<&NotifyConfig>,
@@ -404,6 +449,7 @@ impl World {
             tracker: &tracker,
             connected: true,
             github: None,
+            files_limit: AttachedFile::MOST_IN_PROJECT,
         }
         .wire();
         Self {
@@ -414,9 +460,20 @@ impl World {
             shutdown,
             meaning,
             credentials,
+            graphs: CodeGraphs::Off,
             notifier,
-            _dir: Arc::new(dir),
+            dir: Arc::new(dir),
         }
+    }
+
+    /// A path in the directory of the database, whose file is `yw.db`.
+    pub fn path(&self, name: &str) -> PathBuf {
+        self.dir.path().join(name)
+    }
+
+    /// What tells of every write from now on.
+    pub fn wakeups(&self) -> broadcast::Receiver<Wakeup> {
+        self.notifier.subscribe()
     }
 
     /// Runs one pass of the search indexer, as the server runs it after writes.
@@ -626,6 +683,7 @@ struct Wiring<'a> {
     tracker: &'a TrackerTokens,
     connected: bool,
     github: Option<Arc<GitHubTracker>>,
+    files_limit: u64,
 }
 
 impl Wiring<'_> {
@@ -649,9 +707,11 @@ impl Wiring<'_> {
             notifier: self.notifier.clone(),
             channels: notify.channels,
             link_inbox: notify.link_inbox,
+            mailer: notify.mailer,
             public_url: notify.public_url,
             tokens: self.tokens,
             tracker_tokens: self.tracker.clone(),
+            files_limit: self.files_limit,
             ..self.fakes.dependencies()
         };
         let deps = if let Some(github) = self.github {

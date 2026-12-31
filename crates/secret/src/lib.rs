@@ -17,6 +17,17 @@
 //! Nothing here does I/O, reads the clock or draws a random number: those are [`ports`], which the
 //! adapters implement and the composition roots inject.
 
+#![cfg_attr(
+    not(test),
+    deny(
+        clippy::string_slice,
+        clippy::wildcard_enum_match_arm,
+        clippy::cast_possible_truncation,
+        clippy::cast_possible_wrap,
+        clippy::cast_sign_loss
+    )
+)]
+
 pub mod model;
 pub mod ports;
 pub mod use_cases;

@@ -7,15 +7,11 @@ use std::time::{Duration, Instant};
 
 use yw_client::git_dirs::GitDirs;
 use yw_domain::run::RunReason;
-use yw_domain::run::agents::{
-    AgentChoice, AgentProgramName, AgentWord, MachineAgents, Profiles, Reviewer, RunAgent,
-    RunAgents,
-};
-use yw_domain::run::pipeline::{MachinePipelines, PipelineName};
-use yw_run::{AgentKind, AgentProfile};
+use yw_domain::run::agents::{AgentChoice, MachineAgents, Profiles, Reviewer, RunAgents};
+use yw_domain::run::pipeline::{AnswerOnly, MachinePipelines, PipelineName};
 use yw_run_local::{Programs, RunFile, RunSettings};
 
-use super::super::agents::{Unusable, isolation, selected};
+use super::super::agents::{Proven, Unusable, begins_by, isolation};
 use super::super::order::SAID_THERE;
 use super::super::pipelines::Offer;
 use super::super::settings::{NO_SETTINGS, able_git, needs_merges, pipelines, run_file};
@@ -64,6 +60,8 @@ pub(super) struct Told {
     pub(super) agents: Option<MachineAgents>,
     /// The pipelines it could follow; none when the settings cannot be used, so that no run starts.
     pub(super) pipelines: Option<MachinePipelines>,
+    /// Those of them whose runs open no pull request.
+    pub(super) answer_only: AnswerOnly,
     /// What there is to say here since the look before.
     pub(super) news: Vec<String>,
 }
@@ -77,6 +75,7 @@ impl Crews {
                 return Told {
                     agents: unusable(),
                     pipelines: None,
+                    answer_only: AnswerOnly::default(),
                     news: self.amiss(Some(why)).into_iter().collect(),
                 };
             }
@@ -87,7 +86,18 @@ impl Crews {
             agents,
             news: news.chain(self.left_out(offer.left_out)).collect(),
             pipelines: MachinePipelines::new(offer.named).ok(),
+            // The offer names no more than a machine may.
+            answer_only: AnswerOnly::new(offer.answering).unwrap_or_default(),
         }
+    }
+
+    /// What was found last of each program that was looked at.
+    pub(super) fn proven(&self) -> Proven {
+        let found = self.proofs.iter().map(|(command, proof)| {
+            let found = proof.refused.clone().map_or(Ok(()), Err);
+            (*command, found)
+        });
+        found.collect()
     }
 
     /// The agents that `file` names. Nothing is told of agents whose names cannot be.
@@ -97,13 +107,15 @@ impl Crews {
         has_unreviewed: bool,
         ctx: &Context,
     ) -> Option<MachineAgents> {
-        let usual = self.choice(&file.settings, has_unreviewed, ctx).await?;
+        let usual = self
+            .choice(file, &file.settings, has_unreviewed, ctx)
+            .await?;
         let mut profiles = BTreeMap::new();
         for name in file.profiles() {
             let Some(settings) = file.with(name) else {
                 continue;
             };
-            let choice = self.choice(&settings, has_unreviewed, ctx).await?;
+            let choice = self.choice(file, &settings, has_unreviewed, ctx).await?;
             profiles.insert(name.clone(), choice);
         }
         let profiles = Profiles::new(profiles).ok()?;
@@ -140,7 +152,7 @@ impl Crews {
         }
         let names: Vec<&str> = self.left_out.iter().map(PipelineName::as_str).collect();
         Some(format!(
-            "The board can offer {} pipelines of a machine at most. Left out: {}. Those that run.toml leads to come first, then the others by name.",
+            "The board can offer {} pipelines of a machine at most. Left out: {}. Those that come with yw are first, then those that run.toml leads to, then the others by name.",
             MachinePipelines::MAX,
             names.join(", ")
         ))
@@ -159,27 +171,31 @@ impl Crews {
         ))
     }
 
-    /// The agents of `settings`: those of a run with a review where such a run can start, and else the
-    /// one of a run without, where a pipeline has none. None when their names cannot be told.
+    /// The agents of `settings`, which are of `file`: those of a run with a review where such a run can
+    /// start, and else the one of a run without, where a pipeline has none. None when their names cannot
+    /// be told.
     async fn choice(
         &mut self,
+        file: &RunFile,
         settings: &RunSettings,
         has_unreviewed: bool,
         ctx: &Context,
     ) -> Option<AgentChoice> {
-        let (programs, reviewer) = match self.programs(settings, true, ctx).await {
+        let (programs, reviewer) = match self.programs(file, settings, true, ctx).await {
             Ok(programs) => {
-                let reviewer = agent(programs.reviewer, &settings.reviewer_profile)?;
+                let reviewer = settings.reviewer_profile.agent_in(programs.reviewer)?;
                 (programs, Reviewer::Ready(reviewer))
             }
-            Err(why) if has_unreviewed => match self.programs(settings, false, ctx).await {
+            Err(why) if has_unreviewed => match self.programs(file, settings, false, ctx).await {
                 Ok(programs) => (programs, Reviewer::Unready(RunReason::of(&why)?)),
                 Err(_) => return unready(&why),
             },
             Err(why) => return unready(&why),
         };
         Some(AgentChoice::Ready(RunAgents {
-            implementer: agent(programs.implementer, &settings.implementer_profile)?,
+            implementer: settings
+                .implementer_profile
+                .agent_in(programs.implementer)?,
             reviewer,
         }))
     }
@@ -190,12 +206,12 @@ impl Crews {
     /// Why no such run can work with them.
     async fn programs(
         &mut self,
+        file: &RunFile,
         settings: &RunSettings,
         reviewed: bool,
         ctx: &Context,
     ) -> Result<Programs<'static>, String> {
-        let programs = selected(settings, reviewed, &|name| ctx.var(name));
-        let programs = programs.map_err(|why| why.told())?;
+        let programs = begins_by(file, settings, reviewed, ctx).map_err(|why| why.told())?;
         for program in [programs.implementer, programs.reviewer] {
             let ctx = ctx.clone();
             let look = move || {
@@ -243,15 +259,6 @@ fn unusable() -> Option<MachineAgents> {
 
 fn unready(why: &str) -> Option<AgentChoice> {
     RunReason::of(why).map(AgentChoice::Unready)
-}
-
-fn agent(program: &dyn AgentKind, profile: &AgentProfile) -> Option<RunAgent> {
-    let word = |word: Option<&String>| word.map(|word| AgentWord::parse(word)).transpose();
-    Some(RunAgent {
-        program: AgentProgramName::parse(program.name()).ok()?,
-        model: word(profile.model.as_ref()).ok()?,
-        effort: word(profile.reasoning_effort.as_ref()).ok()?,
-    })
 }
 
 #[cfg(test)]

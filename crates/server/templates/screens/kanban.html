@@ -1,4 +1,4 @@
 {% extends "shell.html" %}
-{% block title %}Kanban{% endblock %}
-{% block list %}<div class="board" data-kanban><div class="bar-top"><h1 tabindex="-1">Kanban</h1></div>
-<noscript><p class="note">The board needs scripts. Without them, <a class="lnk" href="/ui/queue">Queue</a> shows what waits and <a class="lnk" href="/ui/claims">Claims</a> who works on what{% if let Some(id) = open %}, and the item has <a class="lnk" href="/ui/items/{{ id }}">its own page</a>{% endif %}.</p></noscript></div>{% endblock %}
+{% block title %}{{ tr!("Kanban") }}{% endblock %}
+{% block list %}<div class="board" data-kanban><div class="bar-top"><h1 tabindex="-1">{{ tr!("Kanban") }}</h1></div>
+<noscript><p class="note">{% for piece in tr_pieces!("The board needs scripts. Without them, {queue} shows what waits and {claims} who works on what.", queue, claims) %}{% if piece.is("queue") %}<a class="lnk" href="/ui/queue">{{ tr!("Queue") }}</a>{% else if piece.is("claims") %}<a class="lnk" href="/ui/claims">{{ tr!("Claims") }}</a>{% else %}{{ piece }}{% endif %}{% endfor %}{% if let Some(id) = open %} {% for piece in tr_pieces!("The item has {page}.", page) %}{% if piece.is("page") %}<a class="lnk" href="/ui/items/{{ id }}">{{ tr!("its own page") }}</a>{% else %}{{ piece }}{% endif %}{% endfor %}{% endif %}</p></noscript></div>{% endblock %}

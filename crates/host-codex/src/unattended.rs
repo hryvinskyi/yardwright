@@ -12,6 +12,7 @@ use std::path::Path;
 use serde::Deserialize;
 use serde_json::Value;
 
+use yw_run::tools::ToolServer;
 use yw_run::{
     AgentKind, AgentProgram, AgentSession, Answer, Argument, Exit, IMPLEMENT_SCHEMA, Invocation,
     Order, REVIEW_SCHEMA, Said, StepReader, Work, read_report, read_review,
@@ -117,6 +118,10 @@ impl AgentKind for Codex {
     fn efforts(&self) -> &'static [&'static str] {
         &["none", "minimal", "low", "medium", "high", "xhigh"]
     }
+
+    fn tells_cost(&self) -> bool {
+        false
+    }
 }
 
 impl AgentProgram for Codex {
@@ -214,11 +219,14 @@ impl AgentProgram for Codex {
                 .map(|id| AgentSession { id, cost: None }),
             cost: None,
             tokens: told.tokens,
+            context: None,
+            shortened: 0,
             said: said(order, exit, told),
         }
     }
 
-    fn steps(&self, tree: &Path) -> Box<dyn StepReader> {
+    /// It says nothing of tool servers, and is given none.
+    fn steps(&self, tree: &Path, _tool_servers: &[ToolServer]) -> Box<dyn StepReader> {
         Box::new(Steps::in_tree(tree))
     }
 
@@ -289,14 +297,17 @@ mod tests {
     const IMPLEMENT: Work<'_> = Work::Implement {
         session: None,
         commands: &[],
+        tool_servers: &[],
     };
+
+    static NO_OPTIONS: AgentProfile = AgentProfile::DEFAULT;
 
     fn order(work: Work<'_>) -> Order<'_> {
         Order {
             prompt: "Fix the refund",
             work,
             budget: None,
-            profile: &AgentProfile::DEFAULT,
+            profile: &NO_OPTIONS,
             readable: &[],
         }
     }
@@ -342,6 +353,9 @@ mod tests {
             matches!(answer.said, Said::Done(report) if report.summary.starts_with("Fixed `add()`"))
         );
         assert_eq!(answer.cost, None);
+        // It counts the tokens of the command, which say nothing of how large the session is.
+        assert!(answer.tokens.is_some());
+        assert_eq!((answer.context, answer.shortened), (None, 0));
         assert_eq!(
             answer.session,
             Some(AgentSession {
@@ -453,6 +467,7 @@ mod tests {
             &order(Work::Implement {
                 session: Some(&session),
                 commands: &[],
+                tool_servers: &[],
             }),
             &[],
         );

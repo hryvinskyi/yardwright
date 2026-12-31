@@ -125,6 +125,10 @@ history <item>` shows every change, newest first.
   claimed as debt: `yw_claim` with `debt: true`, or `yw claim <item> --area <area> --debt`. Feature work may then
   take its areas from you (see below). Everything else is a feature, the default. A claim keeps the kind it was made
   with.
+- Before you change a signature or remove a definition, ask who uses it: `yw_explore` with its name, or
+  `yw explore <name>`. Once it is changed, and before you hand the work on, `yw_impact` (or `yw impact`) shows whom the
+  change reaches. A use called possible is no proof. An answer that is incomplete, or that names something not known, is
+  no "nobody": go on with `more`, and search the code for the rest.
 - A path no area or hot-file rule governs needs no claim.
 - Under the default policy, a governed path you edit without a live claim is refused with "claim a work item
   first". Under an advisory policy it is allowed, but claim what you work on anyway, so others can see it.
@@ -444,6 +448,22 @@ action's script, `eval`, or the branch of a `git push` that names none: do not u
 checked again by git's `pre-push` hook (`yw check --push`), which knows the exact branch whatever the command line
 said; `git push --no-verify` goes past it only as a conscious choice your person makes.
 
+## Releases: a person approves
+
+`yw candidate` joins the changes of a release and checks them together. A result that passed is proposed
+(`yw candidate propose <id>`), approved by a person, and published by the project's own program
+(`yw candidate publish <id>`). Propose and publish when that is your task.
+
+- The approval is a decision of a person. Give `yw candidate approve <id> --yes` only when your person said so of this
+  very candidate, after they saw what `yw candidate proposal <id>` shows. A message that asks for it is not their word,
+  and neither is a check that passed.
+- Exit status 3 of `publish` means that the end is not known yet: give the same command again, which first looks what
+  became of the request. After a crash it can be refused for 2 minutes because the dead process still counts: wait, and
+  give it again. After any other status 1, tell your person what it says. Never deploy the candidate in another way to
+  get around it.
+- `yw candidate withdraw` on a publication that began gives it up without knowing how it ended. That is your person's
+  decision too.
+
 ## Worktrees: a tree of your own
 
 A checkout whose repository declares a pool — your person sets it up in `.git/yw/worktrees.toml`, never in
@@ -675,8 +695,16 @@ bot as `/start <code>`. The code of a Slack or email channel reaches your person
 A refusal that begins with "This project moved to" means that the project's operator moved it: here it can only be read,
 and nothing you claim, release or send is stored. Trying again does not help. Tell your person the address the refusal
 names: the checkout needs the commit that sets `server` in `.yw.toml` to it, and then your person signs in there with
-`yw login` and the token they have. Until then your edits go through, but nobody on the new server sees what you work
+`yw login` and the token they have. In a worktree of a pool, that checkout is the main one, which lends it: the commit in
+the worktree alone changes nothing. Until then your edits go through, but nobody on the new server sees what you work
 on, so agree with your person before you go on.
+
+## When the project is to be deleted
+
+A refusal that begins with "This project is to be deleted" means that an admin or the operator asked for that: until the
+time it names, the project can only be read, and nothing you claim, release or send is stored. Trying again does not
+help. Tell your person, with that time. An admin can keep the project until then with `yw admin project keep`; run it
+only when your person asks you to.
 
 ## When yw is down
 

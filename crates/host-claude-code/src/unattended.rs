@@ -4,69 +4,31 @@
 //! The person's own settings stay in force, since they hold the plugin whose hooks guard the run. What
 //! those settings allow is narrowed on the command line, where a refusal wins over any permission:
 //! nothing is asked of a person, no tool server of theirs is started, and an agent is refused a push
-//! and GitHub's own program. A reviewer is given no tool that writes or runs anything, and neither is
-//! an agent that only answers.
+//! and GitHub's own program. The agent that does the work is given the tool servers of its order and
+//! no other, and may use every tool of theirs: what such a tool does is held to none of these limits.
+//! A reviewer is given no tool that writes or runs anything and no tool server, and neither is an
+//! agent that only answers.
 //!
 //! An error is told by `is_error`; `subtype` says `success` for a request the provider refused. The
 //! cost printed is the whole session's, so what an order cost is what it adds to it.
 
 use std::path::Path;
 
-use serde::Deserialize;
-use serde_json::Value;
+use serde_json::{Map, Value, json};
 
+use yw_run::tools::{ServerIs, ToolServer};
 use yw_run::{
     AgentKind, AgentProgram, AgentSession, Answer, Argument, Exit, IMPLEMENT_SCHEMA, Invocation,
-    Money, Order, REVIEW_SCHEMA, Said, StepReader, Work, read_report, read_review,
+    Money, Order, REVIEW_SCHEMA, Said, StepReader, Takes, Work, read_report, read_review,
 };
 
 use crate::ClaudeCode;
-use crate::steps::Steps;
-
-/// What an agent is never allowed, whatever the person's settings allow.
-const REFUSED: [&str; 4] = [
-    "Bash(git push)",
-    "Bash(git push *)",
-    "Bash(git * push *)",
-    "Bash(gh *)",
-];
+use crate::closing::{Closing, times_shortened};
+use crate::refusals::{never_allowed, rule_for};
+use crate::steps::{Steps, tools_of};
 
 /// The options that say more of the work: without the first, what a helper says is not printed.
 const OPTIONAL: [&str; 1] = ["--forward-subagent-text"];
-
-/// The kind of the line that closes the work.
-const CLOSED: &str = "result";
-
-/// The line Claude Code prints at its end. Fields nothing here reads are ignored.
-#[derive(Deserialize)]
-struct Printed {
-    is_error: bool,
-    session_id: Option<String>,
-    total_cost_usd: Option<f64>,
-    usage: Option<Value>,
-    terminal_reason: Option<String>,
-    result: Option<String>,
-    structured_output: Option<Value>,
-    #[serde(default)]
-    errors: Vec<String>,
-}
-
-#[derive(Deserialize)]
-struct Usage {
-    input_tokens: u64,
-    cache_creation_input_tokens: u64,
-    cache_read_input_tokens: u64,
-    output_tokens: u64,
-}
-
-impl Usage {
-    fn total(&self) -> Option<u64> {
-        self.input_tokens
-            .checked_add(self.cache_creation_input_tokens)?
-            .checked_add(self.cache_read_input_tokens)?
-            .checked_add(self.output_tokens)
-    }
-}
 
 impl AgentKind for ClaudeCode {
     fn name(&self) -> &'static str {
@@ -79,6 +41,13 @@ impl AgentKind for ClaudeCode {
 
     fn efforts(&self) -> &'static [&'static str] {
         &["low", "medium", "high", "xhigh", "max"]
+    }
+
+    fn takes(&self) -> Takes {
+        Takes {
+            environment: true,
+            tool_servers: true,
+        }
     }
 }
 
@@ -99,7 +68,7 @@ impl AgentProgram for ClaudeCode {
 
     fn invocation(&self, order: &Order<'_>, options: &[&'static str]) -> Invocation {
         // Without `--verbose` the program refuses to print its work line by line.
-        let mut arguments: Vec<String> = [
+        let mut arguments = [
             "--print",
             "--output-format",
             "stream-json",
@@ -108,9 +77,19 @@ impl AgentProgram for ClaudeCode {
             "none",
             "--strict-mcp-config",
         ]
-        .map(str::to_owned)
+        .map(Argument::from)
         .to_vec();
-        let mut add = |more: &[&str]| arguments.extend(more.iter().map(|&text| text.to_owned()));
+        // The option takes every argument up to the next option, and one always comes after it.
+        if !order.work.tool_servers().is_empty() {
+            arguments.extend([
+                "--mcp-config".into(),
+                Argument::File {
+                    name: "tool-servers.json",
+                    content: described(order.work.tool_servers()).to_string(),
+                },
+            ]);
+        }
+        let mut add = |more: &[&str]| arguments.extend(more.iter().map(|&text| text.into()));
         add(options);
         if let Some(model) = &order.profile.model {
             add(&["--model", model]);
@@ -121,11 +100,6 @@ impl AgentProgram for ClaudeCode {
         if let Some(budget) = order.budget {
             add(&["--max-budget-usd", &dollars(budget)]);
         }
-        let readable: Vec<String> = order
-            .readable
-            .iter()
-            .map(|folder| may_read(folder))
-            .collect();
         let schema = match order.work {
             Work::Implement { .. } | Work::Answer { .. } => IMPLEMENT_SCHEMA,
             Work::Review => REVIEW_SCHEMA,
@@ -134,46 +108,38 @@ impl AgentProgram for ClaudeCode {
             add(&["--resume", &session.id]);
         }
         match order.work {
-            Work::Implement { commands, .. } => {
+            Work::Implement { .. } => {
                 add(&["--permission-mode", "acceptEdits", "--json-schema", schema]);
-                if !commands.is_empty() || !readable.is_empty() {
-                    add(&["--allowedTools"]);
-                    for command in commands {
-                        add(&[&format!("Bash({command})"), &format!("Bash({command} *)")]);
-                    }
-                    for rule in &readable {
-                        add(&[rule]);
-                    }
-                }
                 add(&["--disallowedTools"]);
-                add(&REFUSED);
-            }
-            Work::Answer { .. } | Work::Review => {
-                add(&[
-                    "--permission-mode",
-                    "dontAsk",
-                    "--tools",
-                    "Read,Grep,Glob",
-                    "--json-schema",
-                    schema,
-                ]);
-                if !readable.is_empty() {
-                    add(&["--allowedTools"]);
-                    for rule in &readable {
-                        add(&[rule]);
-                    }
+                for rule in never_allowed() {
+                    add(&[&rule]);
                 }
+            }
+            Work::Answer { .. } | Work::Review => add(&[
+                "--permission-mode",
+                "dontAsk",
+                "--tools",
+                "Read,Grep,Glob",
+                "--json-schema",
+                schema,
+            ]),
+        }
+        let allowed = allowed(order);
+        if !allowed.is_empty() {
+            add(&["--allowedTools"]);
+            for rule in &allowed {
+                add(&[rule]);
             }
         }
         Invocation {
             program: self.command().to_owned(),
-            arguments: arguments.into_iter().map(Argument::Text).collect(),
+            arguments,
             input: order.prompt.to_owned(),
         }
     }
 
-    fn steps(&self, tree: &Path) -> Box<dyn StepReader> {
-        Box::new(Steps::in_tree(tree))
+    fn steps(&self, tree: &Path, tool_servers: &[ToolServer]) -> Box<dyn StepReader> {
+        Box::new(Steps::in_tree(tree, tool_servers))
     }
 
     fn without_hooks(&self) -> &'static str {
@@ -181,64 +147,58 @@ impl AgentProgram for ClaudeCode {
     }
 
     fn reported_model(&self, exit: &Exit) -> Option<String> {
-        let closing = closing(&exit.stdout)?;
-        let models = closing.get("modelUsage")?.as_object()?;
-        if models.len() != 1 {
-            return None;
-        }
-        models.keys().next().cloned()
+        Closing::of(&exit.stdout)?.model()
     }
 
     fn read(&self, order: &Order<'_>, exit: &Exit) -> Answer {
-        let printed = closing(&exit.stdout).and_then(|line| serde_json::from_value(line).ok());
-        let Some::<Printed>(mut printed) = printed else {
+        let shortened = times_shortened(&exit.stdout);
+        let Some(closing) = Closing::of(&exit.stdout) else {
             return Answer {
                 session: None,
                 cost: None,
                 tokens: None,
+                context: None,
+                shortened,
                 said: Said::Broken(match first_line(&exit.stderr) {
                     Some(line) => format!("Claude Code ended without an answer: {line}"),
                     None => "Claude Code ended without an answer".to_owned(),
                 }),
             };
         };
-        let tokens = printed
-            .usage
-            .take()
-            .and_then(|usage| serde_json::from_value::<Usage>(usage).ok())
-            .and_then(|usage| usage.total());
-        let whole = printed.total_cost_usd.map(Money::from_dollars);
+        let whole = closing.cost();
         let before = order
             .work
             .session()
             .and_then(|session| session.cost)
             .unwrap_or_default();
         Answer {
-            session: printed
+            session: closing
                 .session_id
                 .clone()
                 .map(|id| AgentSession { id, cost: whole }),
             cost: whole.map(|whole| whole.less(before)),
-            tokens,
-            said: said(order, exit, printed),
+            tokens: closing.tokens(),
+            context: closing.context(&exit.stdout),
+            shortened,
+            said: said(order, exit, closing),
         }
     }
 }
 
-/// What the printed object says of the work.
-fn said(order: &Order<'_>, exit: &Exit, printed: Printed) -> Said {
-    if printed.terminal_reason.as_deref() == Some("budget_exhausted") {
+/// What the closing line says of the work.
+fn said(order: &Order<'_>, exit: &Exit, closing: Closing) -> Said {
+    if closing.terminal_reason.as_deref() == Some("budget_exhausted") {
         return Said::OutOfBudget;
     }
-    if printed.is_error || !exit.success {
-        let why = printed
+    if closing.is_error || !exit.success {
+        let why = closing
             .result
-            .or_else(|| printed.errors.into_iter().next())
+            .or_else(|| closing.errors.into_iter().next())
             .unwrap_or_else(|| "it gave no reason".to_owned());
         return Said::Broken(format!("Claude Code stopped with an error: {why}"));
     }
     match order.work {
-        Work::Implement { .. } | Work::Answer { .. } => match printed.structured_output {
+        Work::Implement { .. } | Work::Answer { .. } => match closing.structured_output {
             None => {
                 Said::Broken("Claude Code ended its work without the closing answer".to_owned())
             }
@@ -247,7 +207,7 @@ fn said(order: &Order<'_>, exit: &Exit, printed: Printed) -> Said {
                 Err(error) => Said::Broken(error.to_string()),
             },
         },
-        Work::Review => match printed.structured_output {
+        Work::Review => match closing.structured_output {
             None => Said::Broken("Claude Code ended its review without a verdict".to_owned()),
             Some(answer) => match read_review(&answer.to_string()) {
                 Ok(review) => Said::Reviewed(review),
@@ -257,20 +217,51 @@ fn said(order: &Order<'_>, exit: &Exit, printed: Printed) -> Said {
     }
 }
 
+/// The rules for what the agent of `order` may do without a question: its commands, every tool of its
+/// tool servers, and reading the folders it is given.
+fn allowed(order: &Order<'_>) -> Vec<String> {
+    let commands = match order.work {
+        Work::Implement { commands, .. } => commands,
+        Work::Answer { .. } | Work::Review => &[],
+    };
+    let commands = commands.iter();
+    let commands =
+        commands.flat_map(|command| [rule_for(command), rule_for(&format!("{command} *"))]);
+    let servers = order.work.tool_servers().iter();
+    let servers = servers.map(|server| tools_of(&server.name));
+    let readable = order.readable.iter().map(|folder| may_read(folder));
+    commands.chain(servers).chain(readable).collect()
+}
+
+/// What `servers` are, as the program reads it from a file. It has the names of variables and never
+/// what they hold: the program puts that in the place of `${NAME}`.
+fn described(servers: &[ToolServer]) -> Value {
+    let servers = servers.iter().map(|server| {
+        let is = match &server.is {
+            ServerIs::Program(program) => {
+                json!({ "command": program.command(), "args": program.arguments() })
+            }
+            ServerIs::Address(address) => {
+                let headers = address.headers().iter();
+                let headers = headers.map(|header| {
+                    let value = format!("${{{}}}", header.variable());
+                    (header.name().to_owned(), Value::from(value))
+                });
+                let headers: Map<_, _> = headers.collect();
+                json!({ "type": "http", "url": address.url(), "headers": headers })
+            }
+        };
+        (server.name.to_string(), is)
+    });
+    let servers: Map<_, _> = servers.collect();
+    json!({ "mcpServers": servers })
+}
+
 /// The rule that allows reading below `folder`, an absolute path, and nothing else there: a folder
 /// given with `--add-dir` could be changed too. A path from the root of the disk starts with a second
 /// slash in a rule.
 fn may_read(folder: &Path) -> String {
     format!("Read(/{}/**)", folder.display())
-}
-
-/// The line that closes the work, the last one of its kind.
-fn closing(stdout: &str) -> Option<Value> {
-    stdout
-        .lines()
-        .rev()
-        .filter_map(|line| serde_json::from_str::<Value>(line).ok())
-        .find(|line| line.get("type").and_then(Value::as_str) == Some(CLOSED))
 }
 
 /// The first line of `text` that says something.
@@ -303,14 +294,17 @@ mod tests {
     const IMPLEMENT: Work<'_> = Work::Implement {
         session: None,
         commands: &[],
+        tool_servers: &[],
     };
+
+    static NO_OPTIONS: AgentProfile = AgentProfile::DEFAULT;
 
     fn order(work: Work<'_>) -> Order<'_> {
         Order {
             prompt: "Fix the refund",
             work,
             budget: None,
-            profile: &AgentProfile::DEFAULT,
+            profile: &NO_OPTIONS,
             readable: &[],
         }
     }
@@ -375,6 +369,7 @@ mod tests {
         let on = Work::Implement {
             session: Some(&session),
             commands: &[],
+            tool_servers: &[],
         };
         let answer = read(on, true, include_str!("../unattended/resume.json"));
         assert_eq!(answer.cost, Some(Money::from_micros(595)));
@@ -492,6 +487,7 @@ mod tests {
                 ..order(Work::Implement {
                     session: Some(&session),
                     commands: &commands,
+                    tool_servers: &[],
                 })
             },
             &[],
@@ -523,6 +519,7 @@ mod tests {
         let on = |commands| Work::Implement {
             session: Some(&session),
             commands,
+            tool_servers: &[],
         };
         let allowed = |work, readable: &[&Path]| {
             let order = Order {

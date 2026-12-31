@@ -11,17 +11,24 @@
 import { createDrafts } from './kanban-drafts.js';
 import { alsoFilledWith } from './kanban-filled.js';
 import { leftText } from './kanban-left-text.js';
-import { BROKEN, FILE_GONE, SESSION_ENDED, askedAbout, createdItem, goneIn, refusalText, saidOf, similarIn, unansweredText } from './kanban-outcomes.js';
+import { BROKEN, SESSION_ENDED, askedAbout, createdItem, goneIn, lackingText, refusalText, saidOf, similarIn, unansweredText } from './kanban-outcomes.js';
 import { changeOf } from './kanban-requests.js';
+import { isUnheard } from './server-door.js';
+import { tr } from './translate.js';
 
 /** @typedef {import('./kanban-requests.js').Ask} Ask */
 /** @typedef {import('./kanban-filled.js').Entries} Entries */
 /** @typedef {import('./kanban-requests.js').Similar} Similar */
 
 /** What a person reads when a form would change nothing. */
-const UNCHANGED = 'Nothing is changed yet.';
+const UNCHANGED = tr('Nothing is changed yet.');
 
-/** Why a request was refused, and the similar items to answer about. @typedef {{ why: string, similar: readonly Similar[] }} Refusal */
+/**
+ * Why a request was refused, and the similar items to answer about. `lacking` are the files it named that
+ * neither the server nor the page has any more, by the names the server knew them by. `field` is the one that
+ * the server did not take, by its name in the request.
+ * @typedef {{ why: string, similar: readonly Similar[], lacking?: readonly string[], field?: string }} Refusal
+ */
 
 /**
  * How a request about an item goes.
@@ -32,9 +39,14 @@ const UNCHANGED = 'Nothing is changed yet.';
  */
 
 /**
- * What sending a filled form came to: made, with what the server answered, or refused; `lost` when no
- * answer came, so that it may have been made.
- * @typedef {{ kind: 'done', body: unknown } | { kind: 'refused', lost: boolean } & Refusal} Sent
+ * How a request ended that was not made: `refused` by the server, `lost` when no answer came, so that it may
+ * have been made, or `unsent` when the server never looked at it, which tells nothing of an earlier sending.
+ * @typedef {'refused' | 'lost' | 'unsent'} End
+ */
+
+/**
+ * What sending a filled form came to: made, with what the server answered, or not.
+ * @typedef {{ kind: 'done', body: unknown } | { kind: 'refused', end: End } & Refusal} Sent
  */
 
 /**
@@ -63,16 +75,16 @@ const UNSENT = Object.freeze({ sending: false, refusal: null, done: 0 });
  * @type {ReadonlySet<Ask>}
  */
 const OF_PICK = new Set(/** @type {const} */ ([
-  'new', 'lift', 'stop', 'resume', 'bring-in-base', 'withdraw', 'apart', 'wait-no-more', 'unlink', 'drop-pr', 'write', 'edit-note', 'delete-note', 'react',
-  'label', 'make-label', 'remove-file', 'tell', 'untell', 'remark', 'name-run', 'note-run',
+  'new', 'lift', 'stop', 'resume', 'bring-in-base', 'publish', 'retarget', 'go-on-from', 'withdraw', 'apart', 'wait-no-more', 'unlink', 'drop-pr', 'write', 'edit-note', 'delete-note', 'react',
+  'label', 'make-label', 'remove-file', 'tell', 'untell', 'remark', 'ask-review', 'go-back', 'name-run', 'name-session', 'note-run',
 ]));
 
 /**
- * The requests that are refused because the words they are about, of a comment or to an agent, are
- * others by now, or gone: what the window shows is read again then.
+ * The requests that are refused because the words they are about, of a description, of a comment or to a
+ * run, are others by now, or gone: what the window shows is read again then.
  * @type {ReadonlySet<Ask>}
  */
-const OF_WORDS = new Set(/** @type {const} */ (['edit-note', 'delete-note', 'react', 'tell', 'untell', 'remark']));
+const OF_WORDS = new Set(/** @type {const} */ (['edit', 'edit-note', 'delete-note', 'react', 'tell', 'untell', 'remark', 'ask-review', 'go-back']));
 
 /**
  * The request a form is about. Each hold of an item is lifted by a request of its own, and so are its
@@ -90,7 +102,7 @@ const keyOf = (ask, id, pick = '') => `${ask} ${id ?? ''} ${OF_PICK.has(ask) ? p
  * @param {string} [pick]
  * @returns {import('./kanban-uploads.js').OfForm}
  */
-const formOf = (ask, id, pick) => ({ ask, item: id, key: keyOf(ask, id, pick) });
+const formOf = (ask, id, pick = '') => ({ ask, item: id, pick, key: keyOf(ask, id, pick) });
 
 /** @param {SendingDeps} deps */
 export function createSending({ deliver, readBack, namesNow, files, newKey, storage, say, redraw, onSignedOut }) {
@@ -137,17 +149,17 @@ export function createSending({ deliver, readBack, namesNow, files, newKey, stor
    * Refuses a request. The items to answer about and the files go with the text they are about, so
    * none is kept when it was forgotten meanwhile.
    * @param {import('./kanban-uploads.js').OfForm} form
+   * @param {End} end
    * @param {Refusal} refusal
-   * @param {boolean} [lost] whether no answer came
    * @returns {Sent}
    */
-  const refuse = (form, refusal, lost = false) => {
+  const refuse = (form, end, refusal) => {
     const kept = drafts.entries(form).length > 0;
     if (!kept) {
       files.forget(form);
     }
     go(form.key, { sending: false, refusal: kept ? refusal : { ...refusal, similar: [] } });
-    return { kind: 'refused', lost, ...refusal };
+    return { kind: 'refused', end, ...refusal };
   };
 
   return {
@@ -159,11 +171,12 @@ export function createSending({ deliver, readBack, namesNow, files, newKey, stor
      * @param {Ask} ask
      * @param {number | null} id
      * @param {string} [pick]
+     * @param {number} [beside] how many files the form has that were not chosen in it
      * @returns {import('./kanban-uploads.js').Attaching}
      */
-    attaching(ask, id, pick) {
+    attaching(ask, id, pick, beside) {
       const form = formOf(ask, id, pick);
-      const chosen = files.ofForm(form, progressOf(form.key).sending);
+      const chosen = files.ofForm(form, progressOf(form.key).sending, beside);
       /**
        * Does it, and notes how many files are chosen then.
        * @template {readonly unknown[]} A
@@ -217,6 +230,15 @@ export function createSending({ deliver, readBack, namesNow, files, newKey, stor
     },
 
     /**
+     * How many files were chosen in a form on an earlier page, which does not keep them, and in whose place
+     * none was chosen since.
+     * @param {Ask} ask
+     * @param {number | null} id
+     * @param {string} [pick]
+     */
+    filesGone: (ask, id, pick) => drafts.filesGone(formOf(ask, id, pick)),
+
+    /**
      * Keeps what is typed into a form until it is made.
      * @param {Ask} ask
      * @param {number | null} id
@@ -257,7 +279,7 @@ export function createSending({ deliver, readBack, namesNow, files, newKey, stor
       const { key } = form;
       const about = subject ?? { id: 0, label: '' };
       if (changeOf(ask, about, filled, similar) === null) {
-        return refuse(form, { why: UNCHANGED, similar });
+        return refuse(form, 'unsent', { why: UNCHANGED, similar });
       }
       const nameOf = namesNow();
       go(key, { sending: true });
@@ -265,7 +287,7 @@ export function createSending({ deliver, readBack, namesNow, files, newKey, stor
         const ready = await files.ready(form);
         const change = 'why' in ready ? null : changeOf(ask, about, alsoFilledWith(filled, ready.entries), similar);
         if (change === null) {
-          return refuse(form, { why: 'why' in ready ? ready.why : UNCHANGED, similar });
+          return refuse(form, 'unsent', { why: 'why' in ready ? ready.why : UNCHANGED, similar });
         }
         const answer = await deliver(underKey(form, change, 'entries' in ready && ready.entries.length === 0));
         if (answer.kind === 'signed-out' || answer.kind === 'refused') {
@@ -273,20 +295,23 @@ export function createSending({ deliver, readBack, namesNow, files, newKey, stor
         }
         if (answer.kind === 'signed-out') {
           onSignedOut();
-          return refuse(form, { why: SESSION_ENDED, similar });
+          return refuse(form, 'unsent', { why: SESSION_ENDED, similar });
         }
         if (answer.kind === 'refused') {
           if (OF_WORDS.has(ask)) {
             readBeside(ask);
           }
-          if (answer.code === FILE_GONE) {
-            files.gone(form, goneIn(answer.details));
-          }
-          return refuse(form, { why: refusalText(answer), similar: askedAbout(similar, similarIn(answer.details)) });
+          const lacking = files.gone(form, goneIn(answer));
+          return refuse(form, isUnheard(answer) ? 'unsent' : 'refused', {
+            why: lacking.length === 0 ? refusalText(answer) : lackingText(lacking.length),
+            similar: askedAbout(similar, similarIn(answer.details)),
+            ...(lacking.length === 0 ? {} : { lacking }),
+            ...(typeof answer.details.field === 'string' ? { field: answer.details.field } : {}),
+          });
         }
         if (answer.kind === 'unknown') {
           readBeside(ask);
-          return refuse(form, { why: unansweredText(ask), similar }, true);
+          return refuse(form, 'lost', { why: unansweredText(ask), similar });
         }
         const { body } = answer;
         drafts.made(form);
@@ -299,7 +324,7 @@ export function createSending({ deliver, readBack, namesNow, files, newKey, stor
         go(key, { sending: false, refusal: null, done: progressOf(key).done + 1 });
         return { kind: 'done', body: answer.body };
       } catch (error) {
-        refuse(form, { why: BROKEN, similar });
+        refuse(form, 'lost', { why: BROKEN, similar });
         throw error;
       }
     },

@@ -8,8 +8,10 @@ use tempfile::TempDir;
 
 use yw_domain::radar::BranchName;
 use yw_domain::run::setup::BranchPrefix;
-use yw_run::RunKey;
+use yw_run::{RunKey, Workplace};
 use yw_run_local::{NotBeside, TreeError, Trees};
+
+use crate::opened_trees::{IDENTITY, SUBMODULE};
 
 pub(crate) fn git(dir: &Path, arguments: &[&str]) -> String {
     let output = Command::new("git")
@@ -23,7 +25,7 @@ pub(crate) fn git(dir: &Path, arguments: &[&str]) -> String {
 }
 
 /// A repository with one commit on `main`.
-fn repository(dir: &Path) {
+pub(crate) fn repository(dir: &Path) {
     fs::create_dir_all(dir).unwrap();
     git(dir, &["init", "-q", "-b", "main"]);
     git(dir, &["config", "user.name", "Alice"]);
@@ -129,6 +131,55 @@ fn a_tree_starts_from_the_base_as_its_remote_has_it_now() {
         git(&bench.checkout, &["rev-parse", "--abbrev-ref", "HEAD"]),
         "main"
     );
+}
+
+#[test]
+fn a_checkout_that_fetches_only_another_branch_gets_the_base_as_well_and_no_tag_with_it() {
+    let bench = Bench::new();
+    let of_dev = "+refs/heads/dev:refs/remotes/origin/dev";
+    git(&bench.checkout, &["config", "remote.origin.fetch", of_dev]);
+    for name in ["refs/remotes/origin/HEAD", "refs/remotes/origin/main"] {
+        git(&bench.checkout, &["update-ref", "--no-deref", "-d", name]);
+    }
+    for (run, branch) in [("r-1", "alice/42-refund"), ("r-2", "alice/43-refund")] {
+        git(
+            &bench.remote,
+            &["commit", "-q", "--allow-empty", "-m", "Next"],
+        );
+        let tag = format!("refs/tags/{run}");
+        git(&bench.remote, &["update-ref", &tag, "HEAD"]);
+        let newest = git(&bench.remote, &["rev-parse", "HEAD"]);
+        let branch = BranchName::parse(branch).unwrap();
+        let place = bench.trees.make(&key(run), &branch, "origin/main").unwrap();
+        assert_eq!(place.base.to_string(), newest, "{run}");
+    }
+    assert_eq!(git(&bench.checkout, &["tag"]), "");
+}
+
+/// A run that is to go into one of them is refused a branch that only the remote has where the settings
+/// name one of the checkout, and one whose name git takes for a tag there.
+#[test]
+fn the_bases_to_choose_from_are_what_the_remote_has_now_as_far_as_the_checkout_can_name_them() {
+    let bench = Bench::new();
+    for branch in ["release/1", "release/2", "v1"] {
+        git(&bench.remote, &["branch", branch]);
+    }
+    for branch in ["release/1", "v1", "alice/42-refund"] {
+        git(&bench.checkout, &["branch", branch]);
+    }
+    git(&bench.checkout, &["tag", "-m", "First", "v1"]);
+    let told = |base: &str| {
+        let bases = bench.trees.bases_beside(base).unwrap();
+        let names = bases.names.iter().map(ToString::to_string);
+        (names.collect::<Vec<_>>(), bases.are_all)
+    };
+    let every = ["main", "release/1", "release/2", "v1"].map(str::to_owned);
+    assert_eq!(told("origin/main"), (every.to_vec(), true));
+    let both = ["main", "release/1"].map(str::to_owned);
+    assert_eq!(told("main"), (both.to_vec(), true));
+
+    fs::rename(&bench.remote, bench.dir.path().join("moved")).unwrap();
+    assert_eq!(told("origin/main"), (vec!["main".to_owned()], false));
 }
 
 /// A base is on the remote the settings name, or in the checkout alone, whatever a branch is called.
@@ -288,6 +339,54 @@ fn the_work_is_committed_past_the_repositorys_hooks_and_the_tree_tells_when_it_m
 
     fs::write(place.tree.join("refund.rs"), "fn refund() {}\n").unwrap();
     assert!(!bench.trees.is_at(&place.tree, &commit).unwrap());
+}
+
+/// The tree of a run whose commit holds a submodule at `vendor/refunds`, which is checked out there.
+fn with_submodule(bench: &Bench) -> Workplace {
+    let place = bench.trees.make(&key("r-1"), &branch(), "main").unwrap();
+    let remote = bench.remote.to_str().unwrap();
+    let add = ["add", remote, "vendor/refunds"];
+    git(&place.tree, &[&SUBMODULE[..], &add].concat());
+    bench.trees.commit(&place.tree, "Refunds").unwrap();
+    place
+}
+
+#[test]
+fn work_that_no_commit_can_take_out_of_a_submodule_is_not_taken_for_saved() {
+    let bench = Bench::new();
+    let place = with_submodule(&bench);
+    let changed = place.tree.join("vendor/refunds/refund.rs");
+    fs::write(&changed, "fn refund() { zero() }\n").unwrap();
+
+    let rescued = bench.trees.rescue(&place, "Left");
+    assert!(
+        matches!(rescued, Err(TreeError::Refused { .. })),
+        "{rescued:?}"
+    );
+    let held = fs::read_to_string(&changed).unwrap();
+    assert_eq!(held, "fn refund() { zero() }\n");
+}
+
+#[test]
+fn a_staged_move_of_a_submodule_is_committed_though_its_changes_are_to_be_ignored() {
+    let bench = Bench::new();
+    let tree = with_submodule(&bench).tree;
+    let ignore = ["submodule.vendor/refunds.ignore", "all"];
+    git(
+        &tree,
+        &[&["config", "--file", ".gitmodules"][..], &ignore].concat(),
+    );
+    bench.trees.commit(&tree, "Ignored").unwrap();
+    let submodule = tree.join("vendor/refunds");
+    let moved = ["commit", "-q", "--allow-empty", "-m", "Moved"];
+    git(&submodule, &[&IDENTITY[..], &moved].concat());
+    git(&tree, &["add", "--force", "vendor/refunds"]);
+
+    bench.trees.commit(&tree, "Round").unwrap();
+    assert_eq!(
+        git(&tree, &["rev-parse", "HEAD:vendor/refunds"]),
+        git(&submodule, &["rev-parse", "HEAD"])
+    );
 }
 
 #[test]

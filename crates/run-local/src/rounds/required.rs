@@ -8,7 +8,7 @@ use yw_run::{Expect, Run, Spent, Step, Workplace};
 
 use super::ends::{broken, check_failure, elapsed, time_left, tree_failure};
 use super::records::{records_of, step_place};
-use crate::checks::{CheckedOutcome, Checker, Judges};
+use crate::checks::{CheckedOutcome, Checker};
 use crate::settings::{CheckCommand, RunSettings};
 use crate::trees::Trees;
 
@@ -23,22 +23,20 @@ pub fn before_publication(
     records: &Path,
     run: &Run,
     stop: &AtomicBool,
-) -> Result<Spent, (Step, Spent)> {
+) -> Result<Spent, Box<(Step, Spent)>> {
     if stop.load(Ordering::Relaxed) {
-        return Err((Step::Stopped, Spent::default()));
+        return Err(Box::new((Step::Stopped, Spent::default())));
     }
     let (Some(place), Some(head)) = (run.workplace(), run.checked_head()) else {
-        return Err((
-            broken("the approved commit is unavailable".to_owned()),
-            Spent::default(),
-        ));
+        let unavailable = broken("the approved commit is unavailable".to_owned());
+        return Err(Box::new((unavailable, Spent::default())));
     };
     // A resumed attempt may have waited while its tree changed. Check the
     // recorded commit before asking for evidence as well as after each command.
     if !settings.before_push.is_empty()
         && let Err(error) = trees.require_at(place, head)
     {
-        return Err((tree_failure(error), Spent::default()));
+        return Err(Box::new((tree_failure(error), Spent::default())));
     }
     let (failure, spent) = RequiredChecks {
         checker,
@@ -54,10 +52,10 @@ pub fn before_publication(
         "before push",
     );
     if let Some(failure) = failure {
-        return Err((failure, spent));
+        return Err(Box::new((failure, spent)));
     }
     if stop.load(Ordering::Relaxed) {
-        return Err((Step::Stopped, spent));
+        return Err(Box::new((Step::Stopped, spent)));
     }
     Ok(spent)
 }
@@ -85,16 +83,14 @@ impl RequiredChecks<'_> {
             Ok(records) => records,
             Err(why) => return (Some(broken(why)), Spent::default()),
         };
-        let judges = Judges {
-            commands,
-            expect: Expect::Pass,
-            evidence_head,
-        };
+        let judges = self
+            .checker
+            .judges_of(commands, Expect::Pass, evidence_head);
         let checked = self.checker.run_stage(
-            judges,
+            &judges,
             step_place(run, place, &records),
             self.trees.time_left(time_left(run)),
-            || self.trees.require_at(place, head),
+            &|| self.trees.require_at(place, head),
         );
         let failure = match checked.outcome {
             CheckedOutcome::Ran(checks) if checks.passed() => None,
@@ -110,7 +106,12 @@ impl RequiredChecks<'_> {
                     failed.join(", ")
                 )))
             }
-            other => Some(check_failure(other)),
+            other @ (CheckedOutcome::OutOfTime
+            | CheckedOutcome::Stopped
+            | CheckedOutcome::NotRun(_)
+            | CheckedOutcome::HeldUp(_)
+            | CheckedOutcome::WorkChanged(_)
+            | CheckedOutcome::NotIgnored(_)) => Some(check_failure(other)),
         };
         (failure, Spent::time(elapsed(checked.took)))
     }

@@ -1,56 +1,27 @@
-//! The text of the run settings changed key by key, so that the comments, the order and everything
-//! the change is not about stay as the person wrote them.
+//! The table of runs changed key by key, so that the comments, the order and everything the change is
+//! not about stay as the person wrote them.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
-use toml_edit::{DocumentMut, InlineTable, Item, Key, Table, Value};
+use toml_edit::{DocumentMut, Item, Key, Value};
 
 use yw_domain::run::agents::{AgentWord, ProfileName};
 use yw_domain::run::setup::{
     BranchPrefix, ProgramId, RunRole, RunSetup, SetAgent, SetProgram, TemplateUse, WantedAgent,
     WantedProfile, WantedRole, WantedSetup,
 };
+use yw_settings_text::Place;
 
-use super::{ChangeRefused, LIMIT, options_of};
-
-/// The `text` that says `setup` made to say what is `wanted`, with `base` for what the work begins
-/// from when that is to be another.
-///
-/// # Errors
-/// [`ChangeRefused::LineEnds`] when it has to be changed and its lines end in two ways, as the editor
-/// ends every line that it writes in one, and [`ChangeRefused::Unsafe`] when it holds no table of runs.
-pub(super) fn edited(
-    text: &str,
-    setup: &RunSetup,
-    wanted: &WantedSetup,
-    base: Option<&str>,
-) -> Result<String, ChangeRefused> {
-    let plain = text.replace("\r\n", "\n");
-    let mut document: DocumentMut = plain.parse().map_err(|_| ChangeRefused::Unsafe)?;
-    // The editor ends the last line too, also where the person did not.
-    let as_it_was = document.to_string();
-    edit(&mut document, setup, wanted, base).ok_or(ChangeRefused::Unsafe)?;
-    let edited = document.to_string();
-    if edited == as_it_was {
-        return Ok(text.to_owned());
-    }
-    let ends_as_on_windows = text.contains("\r\n");
-    if ends_as_on_windows && text.replace("\r\n", "").contains('\n') {
-        return Err(ChangeRefused::LineEnds);
-    }
-    Ok(if ends_as_on_windows {
-        edited.replace('\n', "\r\n")
-    } else {
-        edited
-    })
-}
+use super::works::HandedOn;
+use super::{ENVIRONMENT, LIMIT, TOOL_SERVERS, options_of};
 
 /// Has the `document` that says `setup` say what is `wanted`; `None` when it holds no table of runs.
-fn edit(
+pub(super) fn edit(
     document: &mut DocumentMut,
     setup: &RunSetup,
     wanted: &WantedSetup,
     base: Option<&str>,
+    handed: &HandedOn<'_>,
 ) -> Option<()> {
     let mut run = Place::of(document.as_table_mut().get_mut("run")?)?;
 
@@ -67,7 +38,7 @@ fn edit(
             put_agent(&mut run, role, Some(set), wanted, Unnamed::Absent);
         }
     }
-    put_profiles(&mut run, setup, &wanted.profiles);
+    put_profiles(&mut run, setup, &wanted.profiles, handed);
     if let Some(pipeline) = &wanted.pipeline
         && setup.pipeline.as_ref() != Some(pipeline)
     {
@@ -96,111 +67,6 @@ fn edit(
         run.or_new("pull_request")?.set("template", template);
     }
     Some(())
-}
-
-/// A table of the file, whichever way it is written.
-enum Place<'a> {
-    /// Under a header of its own, or as the first part of dotted keys.
-    Table(&'a mut Table),
-    /// Between braces.
-    Inline(&'a mut InlineTable),
-}
-
-impl<'a> Place<'a> {
-    fn of(item: &'a mut Item) -> Option<Self> {
-        match item {
-            Item::Table(table) => Some(Self::Table(table)),
-            Item::Value(Value::InlineTable(table)) => Some(Self::Inline(table)),
-            _ => None,
-        }
-    }
-
-    fn item(&mut self, key: &str) -> Option<&mut Item> {
-        match self {
-            Self::Table(table) => table.get_mut(key),
-            Self::Inline(table) => toml_edit::TableLike::get_mut(*table, key),
-        }
-    }
-
-    /// The table `key` of this one.
-    fn at(&mut self, key: &str) -> Option<Place<'_>> {
-        self.item(key).and_then(Place::of)
-    }
-
-    /// The table `key` of this one, which is made when there is none.
-    fn or_new(&mut self, key: &str) -> Option<Place<'_>> {
-        if self.item(key).is_none() {
-            let new = self.empty();
-            self.put(&Key::new(key), new);
-        }
-        self.at(key)
-    }
-
-    /// An empty table that can stand in this one.
-    fn empty(&self) -> Item {
-        match self {
-            Self::Table(table) if !table.is_dotted() => Item::Table(Table::new()),
-            Self::Table(_) | Self::Inline(_) => Item::Value(Value::InlineTable(InlineTable::new())),
-        }
-    }
-
-    fn is_empty(&self) -> bool {
-        match self {
-            Self::Table(table) => table.is_empty(),
-            Self::Inline(table) => table.is_empty(),
-        }
-    }
-
-    fn keys(&self) -> Vec<String> {
-        match self {
-            Self::Table(table) => table.iter().map(|(key, _)| key.to_owned()).collect(),
-            Self::Inline(table) => table.iter().map(|(key, _)| key.to_owned()).collect(),
-        }
-    }
-
-    /// Puts `item` under `key`, which it did not have.
-    fn put(&mut self, key: &Key, item: Item) {
-        match self {
-            Self::Table(table) => {
-                table.insert_formatted(key, item);
-            }
-            Self::Inline(table) => {
-                if let Ok(value) = item.into_value() {
-                    table.insert_formatted(key, value);
-                }
-            }
-        }
-    }
-
-    fn take(&mut self, key: &str) -> Option<(Key, Item)> {
-        match self {
-            Self::Table(table) => table.remove_entry(key),
-            Self::Inline(table) => {
-                let (key, value) = table.remove_entry(key)?;
-                Some((key, Item::Value(value)))
-            }
-        }
-    }
-
-    /// Gives `key` this value. What is written beside the one it had stays there.
-    fn set(&mut self, key: &str, value: impl Into<Value>) {
-        let mut value = value.into();
-        if let Some(had) = self.item(key).and_then(Item::as_value_mut) {
-            *value.decor_mut() = had.decor().clone();
-            *had = value;
-        } else {
-            self.put(&Key::new(key), Item::Value(value));
-        }
-    }
-
-    fn set_or_take(&mut self, key: &str, value: Option<&str>) {
-        match value {
-            Some(value) => self.set(key, value),
-            None => {
-                self.take(key);
-            }
-        }
-    }
 }
 
 /// How a table says that a role has an agent of which nothing is named.
@@ -268,15 +134,22 @@ fn put_agent(
     }
 }
 
-/// Has the table `run` hold the profiles that are `wanted`, and no other.
-fn put_profiles(run: &mut Place<'_>, setup: &RunSetup, wanted: &[WantedProfile]) {
+/// Has the table `run` hold the profiles that are `wanted`, and no other, with what is `handed` on to
+/// their agents.
+fn put_profiles(
+    run: &mut Place<'_>,
+    setup: &RunSetup,
+    wanted: &[WantedProfile],
+    handed: &HandedOn<'_>,
+) {
     let stay = wanted
         .iter()
         .filter(|profile| profile.was.as_ref() == Some(&profile.name));
     if wanted.len() != setup.profiles.len() || stay.count() != wanted.len() {
         name_profiles(run, wanted);
     }
-    let [does, reviews] = [RunRole::Implementer, RunRole::Reviewer].map(|role| limit_of(run, role));
+    let [does, reviews] =
+        [RunRole::Implementer, RunRole::Reviewer].map(|role| rest_of_usual(run, role));
     let Some(mut profiles) = run.at("profiles") else {
         return;
     };
@@ -299,8 +172,8 @@ fn put_profiles(run: &mut Place<'_>, setup: &RunSetup, wanted: &[WantedProfile])
                 &reviews,
             ),
         ];
-        for (role, set, wanted, limit) in roles {
-            match wanted {
+        for (role, set, agent, usual) in roles {
+            match agent {
                 WantedRole::Kept => {}
                 WantedRole::Left => {
                     table.take(role.as_str());
@@ -308,11 +181,15 @@ fn put_profiles(run: &mut Place<'_>, setup: &RunSetup, wanted: &[WantedProfile])
                 }
                 WantedRole::Agent(agent) => {
                     put_agent(&mut table, role, set, agent, Unnamed::Empty);
-                    if set.is_none()
-                        && let Some(limit) = limit
-                        && let Some(mut options) = table.or_new(options_of(role))
-                    {
-                        options.set(LIMIT, limit.clone());
+                    if set.is_some() {
+                        continue;
+                    }
+                    for key in handed.to(profile, role) {
+                        if let Some(item) = usual.get(key)
+                            && let Some(mut options) = table.or_new(options_of(role))
+                        {
+                            options.put(&Key::new(key), item.clone());
+                        }
                     }
                 }
             }
@@ -320,12 +197,20 @@ fn put_profiles(run: &mut Place<'_>, setup: &RunSetup, wanted: &[WantedProfile])
     }
 }
 
-/// How long the usual agent of `role` may take for a command, as the table `run` says it.
-fn limit_of(run: &mut Place<'_>, role: RunRole) -> Option<Value> {
-    let mut options = run.at(options_of(role))?;
-    let mut limit = options.item(LIMIT)?.as_value()?.clone();
-    limit.decor_mut().clear();
-    Some(limit)
+/// What the table `run` says of the usual agent of `role` beside the setup, by its keys.
+fn rest_of_usual(run: &mut Place<'_>, role: RunRole) -> BTreeMap<&'static str, Item> {
+    let Some(mut options) = run.at(options_of(role)) else {
+        return BTreeMap::new();
+    };
+    let keys = [LIMIT, ENVIRONMENT, TOOL_SERVERS].into_iter();
+    keys.filter_map(|key| {
+        let mut item = copy_of(options.item(key)?);
+        if let Some(value) = item.as_value_mut() {
+            value.decor_mut().clear();
+        }
+        Some((key, item))
+    })
+    .collect()
 }
 
 /// Has the table `run` hold one table for each name that is `wanted`, made of the profile it was: that

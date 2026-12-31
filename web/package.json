@@ -5,7 +5,9 @@
   "scripts": {
     "test": "node --test 'test/**/*.test.js'",
     "typecheck": "tsc --noEmit -p tsconfig.json",
+    "texts": "node texts/check.js",
     "e2e": "playwright test",
+    "guide:pictures": "playwright test -c guide-pictures.config.js",
     "vendor": "node vendor/build.js"
   },
   "devDependencies": {

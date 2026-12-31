@@ -1,11 +1,11 @@
 // @ts-check
 
 import { DatabaseSync } from 'node:sqlite';
-import { startServer } from './server-process.js';
 import { expect, serverBinary, test } from './fixtures.js';
-import { seedWidgets } from './seed.js';
+import { askFromRun } from './machine-api.js';
+import { TITLES, seedWidgets } from './seed.js';
+import { SENDS_MAIL, startServer } from './server-process.js';
 import { signIn } from './sign-in.js';
-import { askFromRun } from './yw-api.js';
 
 /**
  * @param {import('./server-process.js').RunningServer} yw
@@ -34,6 +34,8 @@ test('live questions preserve a draft and only the answered turn leaves the badg
   await expect(page.getByText('Answer saved', { exact: true })).toBeVisible();
   await expect(page.getByText(reply)).toBeVisible();
   await expect(page.getByText('Which currency?')).toBeVisible();
+  await expect(page.getByRole('heading', { name: `widgets#3 ${TITLES.queued}` })).toBeVisible();
+  await expect(page.getByRole('heading', { name: `widgets#1 ${TITLES.working}` })).toBeVisible();
   await expect(link.locator('.k')).toHaveText('1');
   const response = await fetch(`${yw.url}/v1/run-questions`, {
     headers: { authorization: `Bearer ${yw.adminToken}` },
@@ -69,6 +71,36 @@ test('what an agent offers to choose from is answered by a choice, and what it l
   await send.click();
   await expect(page.getByText('Answer saved', { exact: true })).toBeVisible();
   await expect(page.locator('.question__reply .question__text')).toHaveText('1. None\n\nEuro.', { useInnerText: true });
+});
+
+test('what an agent asks is shown with its marks drawn and its number, and the answers as they are typed', async ({ yw, page }) => {
+  const { queued, working } = await seedWidgets(yw);
+  const asked = '1. Which **rate** applies?\n   a) The **published** one\n2. Which `currency` does each row have, and what is written in a row that has none of its own because it was made before there were any?';
+  await ask(yw, queued, 'r-first', `Run r-first asks:\n${asked}\n\nAnswer with: yw run answer r-first "<your answer>"\n\nQuestion turn 1.`);
+  await ask(yw, working, 'r-other', 'Is `round()` **exact**? See https://example.com/a*b*c.');
+  await signIn(page, yw.url, yw.adminToken);
+  await page.goto(`${yw.url}/ui/questions`);
+  const first = page.locator('.question').filter({ hasText: 'r-first' });
+  const other = page.locator('.question').filter({ hasText: 'r-other' });
+  await expect(other.locator('strong')).toHaveText('exact');
+  await expect(other.locator('code')).toHaveText('round()');
+  await expect(other.getByRole('link', { name: 'https://example.com/a*b*c', exact: true })).toHaveAttribute('href', 'https://example.com/a*b*c');
+
+  await expect(first.getByRole('group', { name: '1. Which rate applies?' }).locator('strong')).toHaveText('rate');
+  const second = first.locator('.question__asked');
+  await expect(second).toHaveText(/^2\.\s+Which currency does each row have/, { useInnerText: true });
+  const number = second.getByText('2.', { exact: true });
+  expect(await number.evaluate((element) => {
+    const words = document.createRange();
+    words.selectNodeContents(element);
+    return words.getClientRects().length;
+  }), 'the number keeps its point beside it').toBe(1);
+  await expect(first.locator('code')).toHaveText('currency');
+  await expect(first.locator('ol')).toHaveCount(0);
+  await first.getByRole('radio', { name: 'The **published** one' }).check();
+  await first.getByLabel('In your own words').fill('In `EUR`.');
+  await first.getByRole('button', { name: 'Send answer' }).click();
+  await expect(first.locator('.question__reply .question__text')).toHaveText('1. The **published** one\n\nIn `EUR`.', { useInnerText: true });
 });
 
 test('own words chosen and not written are asked for with the choices kept, and another choice does without them', async ({ yw, page }) => {
@@ -149,14 +181,14 @@ test('a phone keyboard can open a question and send its answer without horizonta
 });
 
 test('alerts require confirmed channels and each choice persists separately', async ({ page }) => {
-  const yw = await startServer(serverBinary(), true);
+  const yw = await startServer(serverBinary(), SENDS_MAIL);
   try {
     await signIn(page, yw.url, yw.adminToken);
     await page.goto(`${yw.url}/ui/questions`);
     const telegram = page.getByRole('checkbox', { name: 'Telegram' });
     const email = page.getByRole('checkbox', { name: 'Email' });
     await expect(email).toBeDisabled();
-    await expect(page.getByText('yw notify email you@example.com')).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Confirm your mail address in Settings' })).toHaveAttribute('href', '/ui/settings#settings-mail');
     await expect(page.getByText(/up to 500 characters/)).toBeVisible();
 
     // Simulate a confirmed email and an existing opt-in after Telegram became unavailable.
@@ -180,12 +212,16 @@ test('alerts require confirmed channels and each choice persists separately', as
     expect(expired.status()).toBe(403);
     await email.check();
     await page.getByRole('button', { name: 'Save email alerts' }).click();
+    // The page that comes after a save has the tick in its markup; one that was only clicked has not.
+    await expect(email).toHaveAttribute('checked');
     await expect(telegram).toBeChecked();
     await telegram.uncheck();
     await page.getByRole('button', { name: 'Save telegram alerts' }).click();
-    await page.reload();
     await expect(telegram).toHaveCount(0);
     await expect(email).toBeChecked();
+    await page.reload();
+    await expect(email).toBeChecked();
+    await expect(telegram).toHaveCount(0);
   } finally {
     await yw.stop();
   }

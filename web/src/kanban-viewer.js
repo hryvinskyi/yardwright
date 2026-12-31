@@ -7,6 +7,7 @@
 import { useCloseBeside } from './kanban-beside.js';
 import { Icon } from './kanban-parts.js';
 import { h, useLayoutEffect, useRef, useState } from './preact.js';
+import { tr } from './translate.js';
 
 /** @typedef {import('./kanban-parts.js').Children} Children */
 
@@ -31,7 +32,7 @@ import { h, useLayoutEffect, useRef, useState } from './preact.js';
 export function LargePicture({ href, name, sides }) {
   const [broken, setBroken] = useState(false);
   return broken
-    ? h('p', { class: 'dim', role: 'alert' }, 'The picture could not be shown. Download it to look at it.')
+    ? h('p', { class: 'dim', role: 'alert' }, tr('The picture could not be shown. Download it to look at it.'))
     : h('img', { ...sides, src: href, alt: name, draggable: false, onError: () => setBroken(true) });
 }
 
@@ -42,12 +43,12 @@ export function LargePicture({ href, name, sides }) {
  * @param {{
  *   all: readonly Shown[],
  *   first: Shown,
- *   kind: string,
+ *   ways: { before: string, after: string },
  *   goneWords: string,
  *   close: () => void,
- * }} props `kind` is what one of them is called, and `goneWords` tell that the one shown is gone
+ * }} props `ways` name the buttons to the one before and the one after, and `goneWords` tell that the one shown is gone
  */
-export function Viewer({ all, first, kind, goneWords, close }) {
+export function Viewer({ all, first, ways, goneWords, close }) {
   const box = useRef(/** @type {HTMLDialogElement | null} */ (null));
   const closing = useRef(/** @type {HTMLButtonElement | null} */ (null));
   const [chosen, choose] = useState(first);
@@ -103,7 +104,7 @@ export function Viewer({ all, first, kind, goneWords, close }) {
         { class: 'viewer__what', role: 'status' },
         h('b', { id: 'kb-viewer-name' }, shown.name),
         ' ',
-        h('span', { class: 'faint' }, shown.about, gone || all.length === 1 ? null : ` · ${place + 1} of ${all.length}`),
+        h('span', { class: 'faint' }, shown.about, gone || all.length === 1 ? null : ` · ${tr('{here} of {count}', { here: place + 1, count: all.length })}`),
         gone ? h('p', { class: 'form-error' }, goneWords) : null,
       ),
       h(
@@ -111,13 +112,13 @@ export function Viewer({ all, first, kind, goneWords, close }) {
         { class: 'acts' },
         several
           ? [
-            h('button', { type: 'button', class: 'btn btn--icon', 'aria-label': `Previous ${kind}`, onClick: () => step(-1) }, h(Icon, { name: 'back' })),
-            h('button', { type: 'button', class: 'btn btn--icon', 'aria-label': `Next ${kind}`, onClick: () => step(1) }, h(Icon, { name: 'forward' })),
+            h('button', { type: 'button', class: 'btn btn--icon', 'aria-label': ways.before, onClick: () => step(-1) }, h(Icon, { name: 'back' })),
+            h('button', { type: 'button', class: 'btn btn--icon', 'aria-label': ways.after, onClick: () => step(1) }, h(Icon, { name: 'forward' })),
           ]
           : null,
-        gone ? null : h('a', { class: 'btn', href: shown.href, download: shown.saveAs }, 'Download'),
+        gone ? null : h('a', { class: 'btn', href: shown.href, download: shown.saveAs }, tr('Download')),
         gone ? null : shown.actions,
-        h('button', { ref: closing, type: 'button', class: 'x', 'aria-label': 'Close', onClick: close }, '×'),
+        h('button', { ref: closing, type: 'button', class: 'x', 'aria-label': tr('Close'), onClick: close }, '×'),
       ),
     ),
     h('div', { class: 'viewer__in' }, shown.content),

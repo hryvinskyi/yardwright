@@ -56,9 +56,9 @@ impl Unread {
         let threads: Vec<String> = self.threads.iter().map(ThreadId::to_string).collect();
         Marking {
             label: if q.trim().is_empty() {
-                "Mark all as read"
+                tr!("Mark all as read")
             } else {
-                "Mark these as read"
+                tr!("Mark these as read")
             },
             fields: vec![
                 ("through", self.through.to_string()),

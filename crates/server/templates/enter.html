@@ -1,0 +1,19 @@
+{% import "look.html" as looks %}<!doctype html>
+{% call looks::root(look) %}{% endcall %}
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+{% call looks::scheme(look) %}{% endcall %}
+<title>{{ tr!("Sign in") }} · Yardwright</title>
+<link rel="stylesheet" href="/ui/static/{{ assets }}/yw.css">
+{% call looks::texts(assets) %}{% endcall %}<script type="module" src="/ui/static/{{ assets }}/enter.js"></script>
+</head>
+<body>
+<a class="skip" href="#main">{{ tr!("Skip to content") }}</a>
+<main id="main" class="login" data-form-token="{{ form_token }}" data-by="{{ by }}" data-next="{{ next }}">
+  <div class="brand"><b>Yardwright</b></div>
+  <noscript><p>{% for piece in tr_pieces!("Signing in with this link needs scripts, which this browser does not run here. Allow them for this address, or {way}.", way) %}{% if piece.is("way") %}<a href="/ui/login">{{ tr!("sign in with your token") }}</a>{% else %}{{ piece }}{% endif %}{% endfor %}</p></noscript>
+  <div data-enter></div>
+</main>
+</body>
+</html>

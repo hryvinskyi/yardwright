@@ -5,6 +5,7 @@
 use std::collections::BTreeMap;
 use std::fmt;
 
+use crate::commit::CommitSha;
 use crate::radar::BranchName;
 use crate::repo::RemoteUrl;
 
@@ -27,6 +28,16 @@ pub trait Forge: Send + Sync + fmt::Debug {
     /// The page of a file at a revision.
     fn file(&self, repo: &RemoteUrl, at: Revision<'_>, path: &str) -> String;
 
+    /// The page of a file at a revision, at the lines from `first` to `last`, both counted from one.
+    fn lines(
+        &self,
+        repo: &RemoteUrl,
+        at: Revision<'_>,
+        path: &str,
+        first: u32,
+        last: u32,
+    ) -> String;
+
     /// The page of a directory at a revision; an empty path is the repository's root.
     fn directory(&self, repo: &RemoteUrl, at: Revision<'_>, path: &str) -> String;
 
@@ -41,6 +52,8 @@ pub enum Revision<'a> {
     DefaultBranch,
     /// A branch by its name.
     Branch(&'a BranchName),
+    /// A commit, whatever the branches are at now.
+    Commit(&'a CommitSha),
 }
 
 /// The forges a deployment knows, by the host of a repository's remote. A host it does not know
@@ -91,6 +104,7 @@ impl GitHub {
         match at {
             Revision::DefaultBranch => "HEAD".to_owned(),
             Revision::Branch(branch) => encode(branch.as_str()),
+            Revision::Commit(commit) => encode(commit.as_str()),
         }
     }
 }
@@ -119,6 +133,22 @@ impl Forge for GitHub {
             Self::revision(at),
             encode(in_repository(path))
         )
+    }
+
+    fn lines(
+        &self,
+        repo: &RemoteUrl,
+        at: Revision<'_>,
+        path: &str,
+        first: u32,
+        last: u32,
+    ) -> String {
+        let file = self.file(repo, at, path);
+        if last > first {
+            format!("{file}#L{first}-L{last}")
+        } else {
+            format!("{file}#L{first}")
+        }
     }
 
     fn directory(&self, repo: &RemoteUrl, at: Revision<'_>, path: &str) -> String {
@@ -198,6 +228,18 @@ mod tests {
             GitHub.commit(&repo, "a1b2c3d"),
             "https://github.com/acme/widgets/commit/a1b2c3d"
         );
+    }
+
+    #[test]
+    fn github_shows_the_lines_of_a_file_at_a_commit() {
+        let repo = widgets();
+        let commit = CommitSha::parse("A1B2C3D4").unwrap();
+        let lines = |first, last| {
+            GitHub.lines(&repo, Revision::Commit(&commit), "src/a #1.rs", first, last)
+        };
+        let file = "https://github.com/acme/widgets/blob/a1b2c3d4/src/a%20%231.rs";
+        assert_eq!(lines(10, 14), format!("{file}#L10-L14"));
+        assert_eq!(lines(10, 10), format!("{file}#L10"));
     }
 
     #[test]

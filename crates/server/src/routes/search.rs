@@ -7,6 +7,7 @@ use axum::http::StatusCode;
 use axum::response::Response;
 use serde::{Deserialize, Serialize};
 
+use yw_domain::item::Summary;
 use yw_search::{MOST_HITS, MeaningUsed, SearchError, SearchHit};
 
 use crate::auth::Authed;
@@ -37,8 +38,9 @@ struct SearchAnswerView {
 }
 
 /// The items the phrase `q` finds, best first: `limit` of them (1 to 10, 5 when absent), each
-/// with its state and summary, in at most 16 KiB; an answer that would be larger holds fewer items
-/// and says `shrunk: true`. `meaning` says whether the items were matched by meaning too.
+/// with its state and the start of its summary, in at most 16 KiB; an answer that would be larger
+/// holds fewer items and says `shrunk: true`. `meaning` says whether the items were matched by
+/// meaning too.
 ///
 /// # Errors
 /// `invalid_request` naming `q` when it is missing or blank, or `limit` outside 1 to 10;
@@ -99,7 +101,7 @@ fn view(hit: SearchHit) -> SimilarItemView {
         id: hit.item,
         external_ref: hit.external_ref,
         title: hit.title,
-        summary: hit.summary,
+        summary: Summary::start_of(hit.summary.as_str()).into_owned(),
         status: hit.status,
         stage: hit.stage,
         score: hit.score,

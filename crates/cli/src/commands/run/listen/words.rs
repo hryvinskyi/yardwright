@@ -1,6 +1,7 @@
 //! What a listener says on its terminal of the runs and orders it takes care of.
 
 use super::attendants::{Aim, News};
+use super::deletions::DeletionNews;
 use super::openers::{TreeAim, TreeNews};
 use yw_client::api::RunOrderWork;
 use yw_domain::ids::ItemId;
@@ -29,20 +30,37 @@ impl Listener<'_> {
     pub(super) fn say_tree_news(&self, run: &RunKey, news: &TreeNews) {
         let left = news.left.iter().map(|path| path.display().to_string());
         let left = left.collect::<Vec<_>>().join(", ");
+        let not_all = news.uncleaned.iter().map(|why| format!(" {why}"));
+        let not_all: String = not_all.collect();
         let went = match (news.aim, &news.failed) {
             (TreeAim::Open, None) => "has a tree open for you.".to_owned(),
             (TreeAim::Open, Some(why)) => format!("has no tree ready for you: {why}"),
-            (TreeAim::Close, None) if left.is_empty() => "has your tree removed.".to_owned(),
+            (TreeAim::Close, None) if left.is_empty() => format!("has your tree removed.{not_all}"),
             (TreeAim::Close, None) => {
                 format!(
-                    "has your tree removed. Files of removed trees could not be deleted: {left}."
+                    "has your tree removed. Files of removed trees could not be deleted: {left}.{not_all}"
                 )
             }
+            (TreeAim::Clear, None) if left.is_empty() => {
+                format!("has its opened tree removed, since it is over.{not_all}")
+            }
             (TreeAim::Clear, None) => {
-                format!("has files of removed trees that could not be deleted: {left}.")
+                format!("has files of removed trees that could not be deleted: {left}.{not_all}")
             }
             (TreeAim::Close | TreeAim::Clear, Some(why)) => format!("keeps your tree: {why}"),
         };
+        println!("{}run {run} {went}", of_item(self.desk.item(run)));
+    }
+
+    pub(super) fn say_deletion_news(&self, run: &RunKey, news: &DeletionNews) {
+        let DeletionNews { failed, uncleaned } = news;
+        let mut went = match failed {
+            None => "has its work deleted.".to_owned(),
+            Some(why) => format!("keeps its work: {why}"),
+        };
+        if let Some(why) = uncleaned {
+            went.push_str(&format!(" {why}"));
+        }
         println!("{}run {run} {went}", of_item(self.desk.item(run)));
     }
 
@@ -52,6 +70,9 @@ impl Listener<'_> {
             (Wanted::Stop { run }, Some(why)) => self.not_stopped(run, why),
             (Wanted::Resume { run }, Some(why)) => self.not_resumed(run, why),
             (Wanted::BringInBase { run }, Some(why)) => self.not_brought_in(run, why),
+            (Wanted::Publish { run }, Some(why)) => self.not_published(run, why),
+            (Wanted::Retarget { run, .. }, Some(why)) => self.not_retargeted(run, why),
+            (Wanted::GoOnFrom { run, .. }, Some(why)) => self.not_gone_on_from(run, why),
             (Wanted::Start { item, run, .. }, None) => {
                 format!("#{item}: run {run} started.")
             }
@@ -67,6 +88,18 @@ impl Listener<'_> {
                     of_item(self.desk.item(run))
                 )
             }
+            (Wanted::Publish { run }, None) => format!(
+                "{}run {run} has what it left judged and published.",
+                of_item(self.desk.item(run))
+            ),
+            (Wanted::Retarget { run, base }, None) => format!(
+                "{}run {run} takes its pull request to {base}.",
+                of_item(self.desk.item(run))
+            ),
+            (Wanted::GoOnFrom { run, head }, None) => format!(
+                "{}run {run} goes on from commit {head}.",
+                of_item(self.desk.item(run))
+            ),
         }
     }
 
@@ -76,6 +109,9 @@ impl Listener<'_> {
             RunOrderWork::Stop { run } => self.not_stopped(run, why),
             RunOrderWork::Resume { run } => self.not_resumed(run, why),
             RunOrderWork::BringInBase { run } => self.not_brought_in(run, why),
+            RunOrderWork::Publish { run } => self.not_published(run, why),
+            RunOrderWork::Retarget { run, .. } => self.not_retargeted(run, why),
+            RunOrderWork::GoOnFrom { run, .. } => self.not_gone_on_from(run, why),
         }
     }
 
@@ -89,6 +125,27 @@ impl Listener<'_> {
     fn not_brought_in(&self, run: &RunKey, why: &str) -> String {
         format!(
             "{}run {run} does not bring its base in: {why}",
+            of_item(self.desk.item(run))
+        )
+    }
+
+    fn not_published(&self, run: &RunKey, why: &str) -> String {
+        format!(
+            "{}run {run} does not publish what it left: {why}",
+            of_item(self.desk.item(run))
+        )
+    }
+
+    fn not_retargeted(&self, run: &RunKey, why: &str) -> String {
+        format!(
+            "{}run {run} leaves the base of its pull request: {why}",
+            of_item(self.desk.item(run))
+        )
+    }
+
+    fn not_gone_on_from(&self, run: &RunKey, why: &str) -> String {
+        format!(
+            "{}run {run} does not go on from the commits of others: {why}",
             of_item(self.desk.item(run))
         )
     }

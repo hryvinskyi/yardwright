@@ -8,6 +8,7 @@ use time::OffsetDateTime;
 use yw_domain::event::EventKind;
 use yw_domain::ids::{ActionId, ItemId, MemberId, ProjectId};
 use yw_domain::item::ItemState;
+use yw_domain::member::ExternalLogin;
 use yw_domain::settings::TrackerSettings;
 use yw_domain::tracker::{
     Action, ActionKind, ActionOn, ActionPayload, ActionState, ActionTransitionError, Arrival,
@@ -175,8 +176,8 @@ pub(crate) async fn requeue_waiting(
     Ok(())
 }
 
-/// Ends every unfinished action of `member` blocked for `reason`: nothing is written in their
-/// name once they are gone.
+/// Blocks every unfinished action of `member`, who left the project and whose tracker login was
+/// `login`: nothing is written in their name once they are gone.
 ///
 /// # Errors
 /// [`AppError::Store`] when the store fails.
@@ -184,12 +185,12 @@ pub(crate) async fn block_unfinished(
     tx: &mut dyn Tx,
     project: ProjectId,
     member: MemberId,
+    login: Option<&ExternalLogin>,
     at: OffsetDateTime,
-    reason: &str,
 ) -> Result<(), AppError> {
     for unfinished in tx.unfinished_tracker_actions_by(project, member).await? {
         let mut blocked = unfinished.clone();
-        blocked.block(at, reason).map_err(corrupt)?;
+        blocked.lose_author(at, login).map_err(corrupt)?;
         store_moved(tx, project, &blocked, &unfinished).await?;
     }
     Ok(())

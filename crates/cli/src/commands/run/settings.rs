@@ -10,7 +10,9 @@ use yw_client::paths::{own_dir, plain};
 use yw_client::worktree_pool::read_settings;
 use yw_domain::run::agents::ProfileName;
 use yw_domain::run::setup::{TemplateText, TemplateTextError, TemplateUse};
-use yw_run_local::{Pipelines, RunFile, RunSettings, SettingsError, WorktreeMode, remakes_merges};
+use yw_run_local::{
+    CommandsFile, Pipelines, RunFile, RunSettings, SettingsError, WorktreeMode, remakes_merges,
+};
 
 use crate::failure::Failure;
 
@@ -19,19 +21,32 @@ use crate::failure::Failure;
 /// # Errors
 /// A [`Failure`] when they are to work in one and there is none.
 pub(super) fn require_pool(dirs: &GitDirs, mode: WorktreeMode) -> Result<(), Failure> {
-    if mode == WorktreeMode::Pool {
-        let main = dirs.main_work_tree().ok_or_else(missing_pool)?;
-        if read_settings(dirs, &main)
+    if mode == WorktreeMode::Pool
+        && read_settings(dirs, &main_of(dirs)?)
             .map_err(|_| missing_pool())?
             .is_none()
-        {
-            return Err(missing_pool());
-        }
+    {
+        return Err(missing_pool());
     }
     Ok(())
 }
 
-fn missing_pool() -> Failure {
+/// The main work tree of the repository, beside which its runs work.
+///
+/// # Errors
+/// A [`Failure`] when it has none.
+pub(super) fn main_of(dirs: &GitDirs) -> Result<PathBuf, Failure> {
+    dirs.main_work_tree().ok_or_else(|| {
+        Failure::refused(
+            "no_main_work_tree",
+            "Runs work beside the main work tree of a repository, and this one has none: it is bare, or its git \
+             directory lies somewhere else. Make an ordinary clone and run yw there.",
+        )
+    })
+}
+
+/// That runs are to work in a pool and there is none to be used.
+pub(super) fn missing_pool() -> Failure {
     Failure::refused(
         "run_pool_unavailable",
         "This run requires a configured worktree pool. Check yw worktree list and the pool settings.",
@@ -92,26 +107,51 @@ pub(super) fn pipelines<'f>(dirs: &GitDirs, file: &'f RunFile) -> Result<&'f Pip
         .map_err(|error| invalid(&path_of_settings(dirs), error))
 }
 
+/// The commands by the run settings of the repository; `None` where it has none.
+///
+/// # Errors
+/// A [`Failure`] when they cannot be read, and when no run could follow them.
+pub(super) fn commands_file(dirs: &GitDirs) -> Result<Option<CommandsFile>, Failure> {
+    let path = path_of_settings(dirs);
+    let Some(text) = text_of(&path)? else {
+        return Ok(None);
+    };
+    let file = CommandsFile::read(text).map_err(|error| invalid(&path, &error))?;
+    Ok(Some(file))
+}
+
+/// The text of the run settings at `path`; `None` where there are none.
+///
+/// # Errors
+/// A [`Failure`] when they are there and cannot be read.
+pub(super) fn text_of(path: &Path) -> Result<Option<String>, Failure> {
+    match fs::read_to_string(path) {
+        Ok(text) => Ok(Some(text)),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(_) => Err(Failure::config(
+            "unreadable_run_settings",
+            "The run settings could not be read.",
+        )),
+    }
+}
+
 /// The run file of the repository as it reads now. What it says of pipelines can be unfit still:
 /// [`pipelines`] says so.
-pub(super) fn run_file(dirs: &GitDirs) -> Result<RunFile, Failure> {
+pub(in crate::commands) fn run_file(dirs: &GitDirs) -> Result<RunFile, Failure> {
     let path = path_of_settings(dirs);
-    let text = fs::read_to_string(&path).map_err(|error| {
-        if error.kind() == io::ErrorKind::NotFound {
-            Failure::config(
-                "no_run_settings",
-                format!(
-                    "{} does not exist. Name at least the check that says whether the work holds:\n\n\
-                     [[run.checks]]\nname = \"tests\"\ncommand = \"cargo test\"",
-                    path.display()
-                ),
-            )
-        } else {
-            Failure::config("unreadable_run_settings", "The run settings could not be read.")
-        }
+    let text = text_of(&path)?.ok_or_else(|| {
+        Failure::config(
+            "no_run_settings",
+            format!(
+                "{} does not exist. Run yw init in the checkout to have it written for you. Or name at least \
+                 the check that says whether the work holds yourself:\n\n\
+                 [[run.checks]]\nname = \"tests\"\ncommand = \"<what tests this project>\"",
+                path.display()
+            ),
+        )
     })?;
     let mut file = RunFile::parse(&text).map_err(|error| invalid(&path, &error))?;
-    if read_settings(dirs, &dirs.main_work_tree().ok_or_else(missing_pool)?)
+    if read_settings(dirs, &main_of(dirs)?)
         .map_err(|_| missing_pool())?
         .is_some()
     {
@@ -171,20 +211,26 @@ pub(super) fn read_template(path: &Path) -> Result<Option<TemplateText>, String>
 
 /// How a run works by `file` with the agents of `profile`; with those of every run when none is
 /// named.
-pub(super) fn chosen(file: RunFile, profile: Option<&ProfileName>) -> Result<RunSettings, Failure> {
+pub(super) fn chosen(
+    file: &RunFile,
+    profile: Option<&ProfileName>,
+) -> Result<RunSettings, Failure> {
     let Some(name) = profile else {
-        return Ok(file.settings);
+        return Ok(file.settings.clone());
     };
-    file.with(name).ok_or_else(|| {
-        let known: Vec<&str> = file.profiles().map(ProfileName::as_str).collect();
-        let known = if known.is_empty() {
-            "They name none.".to_owned()
-        } else {
-            format!("They name {}.", known.join(", "))
-        };
-        Failure::config(
-            "unknown_run_profile",
-            format!("The run settings here name no profile {name}. {known}"),
-        )
-    })
+    file.with(name).ok_or_else(|| unknown_profile(file, name))
+}
+
+/// That `file` has no profile `name`, and which ones it has.
+pub(super) fn unknown_profile(file: &RunFile, name: &ProfileName) -> Failure {
+    let known: Vec<&str> = file.profiles().map(ProfileName::as_str).collect();
+    let known = if known.is_empty() {
+        "They name none.".to_owned()
+    } else {
+        format!("They name {}.", known.join(", "))
+    };
+    Failure::config(
+        "unknown_run_profile",
+        format!("The run settings here name no profile {name}. {known}"),
+    )
 }

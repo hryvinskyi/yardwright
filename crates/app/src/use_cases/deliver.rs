@@ -20,7 +20,7 @@ use crate::error::AppError;
 use crate::ports::{Clock, EventNotifier, IdGen, Store};
 use crate::use_cases::ack::readable_message;
 use crate::use_cases::acks::{people, reached};
-use crate::use_cases::common::own_session;
+use crate::use_cases::lookups::own_session;
 use crate::use_cases::slots::Scene;
 use crate::work::Work;
 

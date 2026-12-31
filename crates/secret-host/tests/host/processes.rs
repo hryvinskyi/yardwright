@@ -73,9 +73,14 @@ fn a_process_is_known_by_its_start_and_the_real_path_of_its_program() {
     let found = KernelProcesses::new().identify(waiting.id).unwrap();
     assert_eq!(found.id, waiting.id);
     assert_eq!(found.program.unwrap().as_path(), helper);
-    // Linux tells the time its clock started at in whole seconds.
-    let second = Duration::from_secs(1);
-    assert!((before - second..=after + second).contains(&found.started));
+    // Linux tells the time its clock started at in whole seconds, and when a process started after
+    // that in ticks, a hundredth of a second each: both cut off what is left over.
+    let cut_off = Duration::from_millis(1_010);
+    let started = found.started;
+    assert!(
+        (before - cut_off..=after + cut_off).contains(&started),
+        "it started at {started}, between {before} and {after}"
+    );
     waiting.stop();
 }
 

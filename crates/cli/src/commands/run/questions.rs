@@ -4,29 +4,33 @@ use std::sync::atomic::Ordering;
 
 use yw_client::api::{HoldRecorded, ReasonRequest, RunNoteKind};
 use yw_domain::item::NoteText;
-use yw_domain::run::step::StepText;
 use yw_run::{Questions, Run, RunKey, Spent, State, Step};
-use yw_run_local::Trees;
 
-use super::super::agents::programs;
 use super::super::journal::Journal;
-use super::super::journal::record::Record;
+use super::super::journal::record::{Record, RemoteAnswer};
 use super::answer_note::put_answer;
 use super::caller::Caller;
 use super::claims::{begin_claim, claim, remember_claim};
+use super::crew::{Crew, RunPrograms, Team};
 use super::destination::checked_work_forge;
 use super::drive::drive;
-use super::layout::{checkout_of, runs_root};
+use super::layout::{checkout_of, run_trees};
 use super::policy::{
-    check_recorded_worktree, is_reviewed, pin_policy, require_recorded_worktree, saved_settings,
+    check_recorded_worktree, pin_policy, require_recorded_worktree, saved_settings,
 };
 use super::refusals::unwritable;
+use super::resume::Aim;
 use super::saved::{checkpoint, lock_run, principal, read};
-use super::stepping::{broken, limit_reached, settle};
+use super::stepping::{limit_reached, settle};
 use super::stop::stop_on_signals;
 use super::tree::confirm_slot;
 use crate::context::{Connection, Context};
-use crate::failure::{Failure, Kind};
+use crate::failure::{Failure, Kind, sentence};
+
+#[path = "questions/wording.rs"]
+mod wording;
+
+pub(super) use wording::{said_beside, what_is_asked};
 
 /// Answers what run `key`'s agent asked, in `answer` (`-` reads it from standard input), and goes
 /// on with the run.
@@ -50,9 +54,10 @@ pub async fn answer(key: &RunKey, answer: String, ctx: &Context) -> Result<(), F
     };
     let connection = ctx.connect().await?;
     let journal = Journal::of(connection.state.runs(), key, principal(ctx));
-    let _driving = lock_run(&connection, &journal, key).await?;
+    let driving = lock_run(&connection, &journal, key).await?;
     let record = read(&journal, key)?;
     let (stop, _signals) = stop_on_signals(&journal);
+    driving.stops_by(&stop);
     let caller = Caller { stop, order: None };
     answer_record(&connection, &journal, record, answer, ctx, &caller).await
 }
@@ -104,19 +109,25 @@ pub(super) async fn answer_record(
         record.progress.run.limit_before_agent()
     };
     let programs = (!ends && reached.is_none())
-        .then(|| programs(&settings, is_reviewed(&record), ctx))
+        .then(|| RunPrograms::of_begun(&record, &settings, ctx))
         .transpose()?;
     pin_policy(journal, &mut record, &settings, programs.as_ref())?;
+    let crew = programs
+        .map(|programs| Crew::now(programs, &record, &settings, ctx))
+        .transpose()?;
     if let Some(limit) = reached {
         record.remote_answer = None;
         record.progress.run = settle(&record.progress.run, limit_reached(limit));
         record.told = false;
         checkpoint(journal, &record)?;
-        return drive(connection, journal, record, &settings, None, ctx, caller).await;
+        let team = Team::new(settings, None);
+        return drive(connection, journal, record, team, ctx, caller).await;
     }
     if !ends {
-        let trees = Trees::new(&record.checkout, &runs_root(&record.checkout));
-        checked_work_forge(&trees, &settings, &record)?;
+        if record.progress.run.pipeline().has_work() {
+            let trees = run_trees(&record);
+            checked_work_forge(&trees, &settings, &record)?;
+        }
         confirm_slot(connection, ctx, &record).await?;
     }
     if record.progress.run.waits_for_approval() {
@@ -135,20 +146,55 @@ pub(super) async fn answer_record(
         )
         .await
         .map_err(|error| connection.failed(error))?;
-    lift_question(connection, journal, &mut record, "was answered").await?;
-    let step = if ends {
-        Step::Answered(answer)
-    } else {
-        claimed_again(connection, journal, &mut record, answer).await?
-    };
+    // Nobody is asked again once the hold is lifted, so the answer has to outlive this process. Until its
+    // note was taken, another one could still be given on the board.
+    record.remote_answer = Some(RemoteAnswer {
+        turn: record.progress.run.asked(),
+        text: answer.clone(),
+    });
+    checkpoint(journal, &record)?;
+    let step = taken(connection, journal, &mut record, answer, ends)
+        .await
+        .map_err(|failure| kept(&key, failure))?;
     record.remote_answer = None;
     record.progress.run = settle(&record.progress.run, step);
     record.told = false;
     checkpoint(journal, &record)?;
-    drive(
-        connection, journal, record, &settings, programs, ctx, caller,
-    )
-    .await
+    let team = Team::new(settings, crew);
+    drive(connection, journal, record, team, ctx, caller).await
+}
+
+/// The step that `answer` makes once its note is on the item and it is saved: the question is taken off the
+/// item, and the item is claimed again unless the run `ends` with it.
+async fn taken(
+    connection: &Connection,
+    journal: &Journal,
+    record: &mut Record,
+    answer: String,
+    ends: bool,
+) -> Result<Step, Failure> {
+    lift_question(connection, journal, record, "was answered").await?;
+    if ends {
+        return Ok(Step::Answered(answer));
+    }
+    claimed_again(connection, journal, record, answer).await
+}
+
+/// The `failure` of run `key` after its answer was saved, with the command that goes on with it. What
+/// is in its way can also stay for good, as an item that somebody closed does.
+fn kept(key: &RunKey, failure: Failure) -> Failure {
+    let again = Aim::GoOn.command(key);
+    let way = if failure.kind == Kind::Unreachable {
+        format!("{again} goes on with it.")
+    } else {
+        format!(
+            "once nothing is in its way, {again} goes on with it, and yw run stop {key} ends it."
+        )
+    };
+    Failure {
+        message: format!("{} The answer is saved: {way}", sentence(&failure.message)),
+        ..failure
+    }
 }
 
 /// Whether `run` is over with `answer`, as its person's consent to the last thing it said is.
@@ -160,8 +206,8 @@ pub(super) fn is_the_end(run: &Run, answer: &str) -> bool {
 /// The step that takes `answer` to the agent of the run, once the item is claimed for its work again.
 ///
 /// # Errors
-/// The failure of a server that gave no decision. The run goes on waiting, so the same answer can be
-/// given again once the server is back, and a watcher gives the one it saved.
+/// The failure to claim it, also when the server refused: whatever is in the way can go. The run goes on
+/// waiting.
 async fn claimed_again(
     connection: &Connection,
     journal: &Journal,
@@ -169,56 +215,9 @@ async fn claimed_again(
     answer: String,
 ) -> Result<Step, Failure> {
     let session = begin_claim(connection, journal, record).await?;
-    match claim(connection, record, session).await {
-        Ok(claimed) => {
-            remember_claim(connection, record, claimed).await?;
-            Ok(Step::Answered(answer))
-        }
-        Err(failure) if failure.kind == Kind::Unreachable => Err(failure),
-        Err(failure) => {
-            tracing::debug!(code = failure.code, "the item could not be claimed again");
-            Ok(broken("the item could not be claimed again".to_owned()))
-        }
-    }
-}
-
-/// What the terminal says of a run that waits for its person: what it asks and the commands that answer
-/// it, once that is on the item, and how it gets there before. None for a run that asks nothing.
-pub(super) fn what_is_asked(record: &Record) -> Option<String> {
-    let run = &record.progress.run;
-    let State::WaitingForAnswer(questions) = run.state() else {
-        return None;
-    };
-    if !record.told {
-        let missing = record.unnoted_answer().map_or("question", |_| "answer");
-        return Some(format!(
-            "The server has not confirmed that the {missing} is on the item, so nothing is asked of you yet. yw run resume {} puts it there and asks you.\n",
-            run.key()
-        ));
-    }
-    let approval = run.waits_for_approval().then_some(record);
-    let beside = approval.and_then(said_beside).unwrap_or_default();
-    Some(format!("{beside}{questions}{}\n", how_to_answer(run)))
-}
-
-/// The line that says what the agent told its person alone beside its answer; none when it told them
-/// nothing.
-pub(super) fn said_beside(record: &Record) -> Option<String> {
-    let reply = StepText::said(&record.progress.reply)?;
-    Some(format!("Its agent answered: {}\n", reply.start()))
-}
-
-/// The commands that answer what `run` asks.
-fn how_to_answer(run: &Run) -> String {
-    let key = run.key();
-    if run.waits_for_approval() {
-        return format!(
-            "Approve it with yw run answer {key} Approve, or say what to change with yw run answer {key} \"<your changes>\", or stop the run with yw run stop {key}."
-        );
-    }
-    format!(
-        "Answer with yw run answer {key} \"<your answer>\", or stop the run with yw run stop {key}."
-    )
+    let claimed = claim(connection, record, session).await?;
+    remember_claim(connection, record, claimed).await?;
+    Ok(Step::Answered(answer))
 }
 
 /// Puts the agent's questions on the item, as a note, and holds the item for a person meanwhile,
@@ -302,7 +301,3 @@ fn question_unconfirmed() -> Failure {
         "The run cannot confirm its question note or hold. Inspect the item before retrying.",
     )
 }
-
-#[cfg(test)]
-#[path = "questions_tests.rs"]
-mod tests;

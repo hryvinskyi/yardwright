@@ -63,6 +63,7 @@ impl ArrivalTx for MemoryTx {
         for (hash, token) in from.tokens.iter().filter(|(_, t)| t.project == left) {
             let mut token = token.clone();
             token.project = into;
+            token.record.again_key = None;
             if self.work.tokens.insert(hash.clone(), token).is_some() {
                 return Err(StoreError::Duplicate);
             }

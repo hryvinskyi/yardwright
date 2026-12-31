@@ -1,12 +1,17 @@
-use std::fs::File;
+use std::fs::{self, File};
+use std::os::unix::fs::symlink;
 use std::path::Path;
 
-use yw_client::api::RunOrderWork;
+use yw_client::api::{GivenRunAsk, RunOrderWork};
 use yw_client::private_file::Principal;
+use yw_domain::ids::RunAskId;
+use yw_domain::run::ask::RunWant;
 use yw_domain::run::order::ItemDigest;
 use yw_domain::session::CheckoutToken;
+use yw_domain::worktree::settings::PoolAnswer;
 
 use super::super::super::order::{Kept, OrderDir};
+use super::super::super::setup::{PoolDone, Told};
 use super::orders::ON_ITS_WAY;
 use super::*;
 
@@ -24,9 +29,13 @@ fn elsewhere(wanted: Wanted) -> Kept {
 
 /// The desk of the listener of a checkout, on a machine whose state is in `state`.
 fn desk(state: &Path) -> Desk {
+    desk_of(token('a'), state)
+}
+
+fn desk_of(token: CheckoutToken, state: &Path) -> Desk {
     let place = Place {
         checkout: state.join("widgets"),
-        token: token('a'),
+        token,
         state: state.to_owned(),
         runs: state.join("runs"),
         orders: state.join("run-orders"),
@@ -87,6 +96,9 @@ fn a_run_another_checkouts_listener_has_just_begun_takes_a_place_on_the_machine(
         base: None,
         profile: None,
         pipeline: None,
+        from: None,
+        branch: None,
+        opens: None,
         run: run("r-00000000000a"),
     };
     let stop = Wanted::Stop {
@@ -119,7 +131,7 @@ fn a_run_that_a_newer_yw_wrote_down_is_neither_over_nor_at_rest_and_an_order_abo
     let mut desk = desk(state.path());
     let run = RunKey::parse("r-00000000000b").unwrap();
     let head = serde_json::json!({
-        "contract": 2, "run": run, "item": 42, "state": "stopped", "pipeline": "bug", "record": {},
+        "contract": 6, "run": run, "item": 42, "state": "stopped", "pipeline": "bug", "record": {},
     });
     let journal = state
         .path()
@@ -151,4 +163,68 @@ fn a_run_that_a_newer_yw_wrote_down_is_neither_over_nor_at_rest_and_an_order_abo
         panic!("{:?}", dir.word());
     };
     assert!(refusal.why.contains("needs a newer yw"), "{refusal:?}");
+}
+
+/// A pool that was changed so that there are worktrees to prepare.
+fn has_worktrees_to_prepare() -> Told<PoolDone> {
+    let standing = serde_json::json!({
+        "says": "none",
+        "defaults": {"root": null, "prefix": "worktree", "base": "main", "idle_after": "30m"},
+        "digest": "a".repeat(64), "made": [], "worktrees": {"ready": 0, "preparing": false},
+    });
+    let done = PoolDone {
+        answer: PoolAnswer::Stands(serde_json::from_value(standing).unwrap()),
+        prepares: true,
+    };
+    done.into()
+}
+
+#[test]
+fn worktrees_are_told_to_be_in_the_making_once_the_process_for_it_has_begun() {
+    let state = tempfile::tempdir().unwrap();
+    fs::create_dir(state.path().join("widgets")).unwrap();
+    let tells = |desk: &mut Desk| {
+        let told = desk.answered(has_worktrees_to_prepare());
+        let PoolAnswer::Stands(standing) = told.answer else {
+            panic!("{:?}", told.answer);
+        };
+        (standing.worktrees.unwrap().preparing, told.news.unwrap())
+    };
+    let (preparing, news) = tells(&mut desk(state.path()));
+    assert!(!preparing, "there is no program to begin: {news}");
+    assert!(news.contains("yw worktree prepare <name>"), "{news}");
+
+    symlink("/bin/sh", state.path().join("yw")).unwrap();
+    let (preparing, news) = tells(&mut desk(state.path()));
+    assert!(preparing, "{news}");
+}
+
+#[test]
+fn what_is_printed_of_the_worktrees_of_two_checkouts_is_kept_apart() {
+    let state = tempfile::tempdir().unwrap();
+    for digit in ['a', 'b'] {
+        desk_of(token(digit), state.path()).answered(has_worktrees_to_prepare());
+    }
+    let kept = fs::read_dir(state.path().join("run-orders")).unwrap();
+    assert_eq!(kept.count(), 2);
+}
+
+/// Whoever asked waits for an answer, and is asked for again until there is one.
+#[tokio::test]
+async fn files_that_cannot_be_listed_are_told_as_a_list_without_a_name_that_is_not_whole() {
+    let state = tempfile::tempdir().unwrap();
+    let mut desk = desk(state.path());
+    let unlisted = serde_json::json!({"names": [], "whole": false});
+    let here = desk.files_here(None).await;
+    assert_eq!(serde_json::to_value(here).unwrap(), unlisted);
+
+    let ask = GivenRunAsk {
+        id: RunAskId(3),
+        run: RunKey::parse("r-00000000000b").unwrap(),
+        want: RunWant::Files { sought: None },
+    };
+    let here = desk.look();
+    let (answer, _) = desk.answer(&ask, &here).await.unwrap();
+    let answer = serde_json::to_value(answer).unwrap();
+    assert_eq!(answer, serde_json::json!({"files": unlisted}));
 }

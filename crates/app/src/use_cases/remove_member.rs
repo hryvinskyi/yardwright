@@ -7,22 +7,23 @@ use yw_domain::event::{self, EventKind, MemberRemoved};
 use yw_domain::handle::Handle;
 use yw_domain::hot_rule::HotRuleRegistry;
 use yw_domain::item::ItemStatus;
+use yw_domain::member::leaves_no_admin;
 use yw_domain::message::{Author, Importance, Recipients};
 use yw_domain::ref_scheme::RefSchemeRegistry;
 use yw_domain::slot::{RemovedFromSlots, SlotName, decide_member_removed};
-use yw_domain::tracker::MEMBER_REMOVED;
 use yw_domain::worktree::decide_member_removed as worktrees_member_removed;
 
 use crate::authority::AdminAuthority;
 use crate::dependencies::Dependencies;
-use crate::error::AppError;
+use crate::error::{AppError, MembershipRefused};
 use crate::named::{ItemName, Names};
 use crate::outbox;
 use crate::ports::{Clock, EventNotifier, IdGen, Store};
 use crate::records::{MemberRecord, NotificationState};
+use crate::use_cases::change_role::other_admins;
 use crate::use_cases::claim_ending::{Ending, end_claim};
-use crate::use_cases::common::{existing_item, present_member_by_handle};
 use crate::use_cases::handover::Handovers;
+use crate::use_cases::lookups::{existing_item, present_member_by_handle};
 use crate::use_cases::slots::Scene;
 use crate::use_cases::worktrees::PoolScene;
 use crate::use_cases::writing::{Posted, SystemPost, system_body, titled_body};
@@ -43,6 +44,8 @@ pub struct RemovedMember {
     pub tokens_revoked: u64,
     /// How many of their browser sessions ended.
     pub ui_sessions_ended: u64,
+    /// How many of their invitations were withdrawn.
+    pub invitations_withdrawn: u64,
 }
 
 /// Removes a member from a project, for an admin of it — never the admin themself — or for the
@@ -53,9 +56,10 @@ pub struct RemovedMember {
 /// what they changed and each story of a change that only the member could read, with its pictures, are
 /// deleted, with the notes they wrote about their runs, what they asked of their machines and the
 /// listeners on those; what they follow and what they read of its news is forgotten, and the texts they
-/// saved for themself are deleted; their
-/// outside channels go and every notification still to be sent to them is withdrawn, so nothing more
-/// reaches them there; each of their claims is released, its item open again (`force_released`);
+/// saved for themself and the steps they took to their first run are deleted; the invitations they made
+/// that are open are withdrawn; a publication that a process of theirs leads is free for somebody else to go
+/// on with; their outside channels go and every notification still to be sent to them
+/// is withdrawn, so nothing more reaches them there; each of their claims is released, its item open again (`force_released`);
 /// their holds on slots end and their places in queues and the offers to them go, the freed slots
 /// offered on (`slot_force_released`); every hold of their worktree pools ends
 /// (`worktree_released`); the removal is recorded (`member_removed`); and yw tells the project, in
@@ -89,7 +93,8 @@ impl RemoveMember {
     /// # Errors
     /// [`AppError::Forbidden`] unless `by` may administer the project; [`AppError::NotFound`] when
     /// the project has no such member, or removed them before; [`AppError::SelfRemoval`] when an
-    /// admin names themself; [`AppError::Store`] when the store fails.
+    /// admin names themself; [`AppError::Membership`] when the operator names the only admin;
+    /// [`AppError::Store`] when the store fails.
     pub async fn execute(
         &self,
         by: &impl AdminAuthority,
@@ -102,6 +107,10 @@ impl RemoveMember {
         let member = present_member_by_handle(&mut work, handle).await?;
         if admin == Some(member.id) {
             return Err(AppError::SelfRemoval);
+        }
+        if leaves_no_admin(member.role, other_admins(&mut work, member.id).await?) {
+            let member = member.handle;
+            return Err(MembershipRefused::OnlyAdmin { member }.into());
         }
         work.remove_member(project, member.id, now).await?;
         let mut tokens_revoked = 0;
@@ -119,7 +128,16 @@ impl RemoveMember {
         work.delete_tracker_token(project, member.id).await?;
         work.forget_news_of(project, member.id).await?;
         work.delete_saved_texts_of(project, member.id).await?;
-        outbox::block_unfinished(&mut *work, project, member.id, now, MEMBER_REMOVED).await?;
+        work.delete_first_steps_of(project, member.id).await?;
+        let invitations_withdrawn = work
+            .withdraw_invitations_of(project, member.id, now)
+            .await?;
+        for mut proposal in work.open_proposals_led_by(project, member.id).await? {
+            proposal.let_go_of_member(member.id);
+            work.update_proposal(project, &proposal).await?;
+        }
+        let login = member.external_login.as_ref();
+        outbox::block_unfinished(&mut *work, project, member.id, login, now).await?;
         for notification in work.pending_notifications(project).await? {
             if notification.member == member.id {
                 work.set_notification_state(
@@ -210,6 +228,7 @@ impl RemoveMember {
             worktrees,
             tokens_revoked,
             ui_sessions_ended,
+            invitations_withdrawn,
         })
     }
 }
@@ -301,9 +320,9 @@ mod tests {
 
     use crate::use_cases::{
         Addressees, Authenticate, ClaimItem, ClaimItemInput, CreateItem, CreateItemInput,
-        CreateMember, CreateMemberInput, HoldMode, Inbox, InboxQuery, ListMembers, OpenUiSession,
-        OperateProject, ReadThread, ResolveUiSession, SavedTexts, StartThread, StartThreadInput,
-        TakeSlot, TakeSlotInput,
+        CreateMember, CreateMemberInput, FirstSteps, HoldMode, Inbox, InboxQuery, ListMembers,
+        OpenUiSession, OperateProject, ReadThread, ResolveUiSession, SavedTexts, StartThread,
+        StartThreadInput, TakeSlot, TakeSlotInput,
     };
 
     const SETTINGS: &str = r#"{
@@ -410,6 +429,11 @@ mod tests {
         for by in [&erin_person, &env.bob] {
             texts.save(&by.actor, &text, None).await.unwrap();
         }
+        let first_steps = FirstSteps::new(&env.deps);
+        first_steps
+            .client_signed_in(&erin_person.actor)
+            .await
+            .unwrap();
         let before = env.events().await.len();
 
         let removed = RemoveMember::new(&env.deps)
@@ -440,6 +464,7 @@ mod tests {
         let mut tx = env.deps.store.read().await.unwrap();
         let project = env.alice.actor.project;
         assert_eq!(tx.saved_texts(project, erin_id).await.unwrap(), []);
+        assert!(tx.first_steps(project, erin_id).await.unwrap().is_empty());
         drop(tx);
         assert_eq!(texts.list(&env.bob.actor).await.unwrap(), [text]);
         let alice = Some(env.alice.actor.member);

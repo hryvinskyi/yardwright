@@ -2,7 +2,8 @@
 
 use serde::{Deserialize, Serialize};
 
-use yw_domain::label::{LabelColour, LabelName};
+use yw_domain::colour::Colour;
+use yw_domain::label::LabelName;
 
 /// `GET /v1/labels`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -17,7 +18,7 @@ pub struct ProjectLabel {
     /// What it is known by.
     pub name: LabelName,
     /// Its colour.
-    pub colour: LabelColour,
+    pub colour: Colour,
     /// How many items have it, whatever stage they are at.
     pub items: u64,
 }
@@ -29,7 +30,7 @@ pub struct SaveLabelRequest {
     pub name: LabelName,
     /// Its colour; `None` leaves a label the one it has, and makes a new one gray.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub colour: Option<LabelColour>,
+    pub colour: Option<Colour>,
     /// The label it takes the place of; `None` for a new one.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub instead_of: Option<LabelName>,

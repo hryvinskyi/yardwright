@@ -3,28 +3,34 @@
 //!
 //! Every request carries the member's bearer token and `User-Agent: yw/<version>`, connects
 //! within 2 s and is answered within 5 s unless [`ClientOptions`] say otherwise, each sending with
-//! limits of its own. Only what the options allow is sent once more: a `GET`, or a request whose
-//! repeat changes nothing the first did not, when its connection could not be opened in time and
-//! so nothing was sent; and a `GET`, or a change that names itself by a key, also when its
-//! connection was reset, since only those are answered the same however often the server saw them. A caller decides what any other failure means
-//! for it. The event stream is the one long-lived request; it has no total limit, notices a silent
-//! connection by its read limit, and reconnects where it left off.
+//! limits of its own. Only what the options allow is sent once more: a `GET`, something new, or a
+//! request whose repeat changes nothing the first did not, when its connection could not be opened in
+//! time or the store was busy and so nothing was changed; and a `GET`, or what names itself by a key,
+//! also when its connection was reset, since only those are answered the same however often the server
+//! saw them. A caller decides what any other failure means for it. The event stream is the one
+//! long-lived request; it has no total limit, notices a silent connection by its read limit, and
+//! reconnects where it left off.
 //!
 //! This file holds how a request is sent and answered; the routes of one subject stand in a file of
 //! their own.
 
 mod claims;
+mod code;
 mod escalations;
 mod event_stream;
 mod events;
 mod files;
 mod grants;
+mod health;
+mod invitations;
 mod items;
 mod labels;
 mod members;
 mod news;
 mod notes;
 mod notify;
+mod project;
+mod proposals;
 mod repeat;
 mod run_asks;
 mod run_changes;
@@ -34,6 +40,7 @@ mod run_words;
 mod runs;
 mod sessions;
 mod settings;
+mod sign_in_tickets;
 mod slots;
 mod threads;
 mod tracker;
@@ -42,12 +49,14 @@ mod worktrees;
 use std::time::Duration;
 
 use reqwest::header::{ACCEPT, CONTENT_TYPE, HeaderValue};
-use reqwest::{Method, RequestBuilder};
+use reqwest::{ClientBuilder, Method, RequestBuilder};
+use ring::rand::{SecureRandom, SystemRandom};
 use serde::Deserialize;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
 use yw_domain::ids::SessionId;
+use yw_domain::item::SendingKey;
 
 use crate::api::Versions;
 use crate::error::{ClientError, Response, decode};
@@ -55,8 +64,11 @@ use crate::server_url::ServerUrl;
 use crate::token::Token;
 use time::OffsetDateTime;
 
+pub use code::PackedPack;
 pub use event_stream::Followed;
-use repeat::{Repeat, lost, sends_again};
+pub use health::is_serving;
+pub use project::ItemsTable;
+use repeat::{Again, Repeat, again, lost};
 
 /// The `User-Agent` of every request.
 pub const USER_AGENT: &str = concat!("yw/", env!("CARGO_PKG_VERSION"));
@@ -75,10 +87,11 @@ pub struct ClientOptions {
     pub stream_backoff: Duration,
     /// The longest wait before the event stream reconnects.
     pub stream_backoff_max: Duration,
-    /// Whether a request is sent once more when its connection is lost: a `GET`, or a route
-    /// documented as one whose repeat changes nothing, when its connection could not be opened in
-    /// time; a `GET` or a change that names itself by a key when its connection was reset.
-    pub retry_lost_connection: bool,
+    /// Whether a request is sent once more: a `GET`, something new, a change that names itself by a
+    /// key, or a route documented as one whose repeat changes nothing, when its connection could not be
+    /// opened in time or the server's store was busy; all but the last also when their connection was
+    /// reset.
+    pub sends_once_more: bool,
 }
 
 impl Default for ClientOptions {
@@ -91,7 +104,7 @@ impl Default for ClientOptions {
             stream_silence: Duration::from_secs(60),
             stream_backoff: Duration::from_secs(1),
             stream_backoff_max: Duration::from_secs(30),
-            retry_lost_connection: false,
+            sends_once_more: false,
         }
     }
 }
@@ -99,13 +112,12 @@ impl Default for ClientOptions {
 impl ClientOptions {
     /// The limits of a command a person runs and watches: 5 s to connect and 20 s in all for each
     /// sending, longer than the server's own 10 s limit on a request, and a request sent once more
-    /// when its connection is lost as [`ClientOptions::retry_lost_connection`] says, so that one
-    /// request may take up to 40 s.
+    /// as [`ClientOptions::sends_once_more`] says, so that one request may take up to 40 s.
     pub fn for_person() -> Self {
         Self {
             connect_timeout: Duration::from_secs(5),
             timeout: Duration::from_secs(20),
-            retry_lost_connection: true,
+            sends_once_more: true,
             ..Self::default()
         }
     }
@@ -140,6 +152,14 @@ pub struct Client {
 #[derive(Serialize, Deserialize)]
 struct Empty {}
 
+/// Something new with the key of its sending.
+#[derive(Serialize)]
+struct UnderKey<'a, B> {
+    key: &'a SendingKey,
+    #[serde(flatten)]
+    new: &'a B,
+}
+
 #[derive(Serialize)]
 struct DeliverBody {
     session_id: SessionId,
@@ -160,21 +180,18 @@ impl Client {
         token: Token,
         options: ClientOptions,
     ) -> Result<Self, ClientError> {
-        install_crypto_provider();
         let setup_failed = |error: reqwest::Error| {
             tracing::debug!(error = %error, "the HTTP client could not be built");
             ClientError::Network {
                 server: server.to_string(),
             }
         };
-        let http = reqwest::Client::builder()
-            .user_agent(USER_AGENT)
+        let http = connecting_to(&server)
             .connect_timeout(options.connect_timeout)
             .timeout(options.timeout)
             .build()
             .map_err(setup_failed)?;
-        let stream_http = reqwest::Client::builder()
-            .user_agent(USER_AGENT)
+        let stream_http = connecting_to(&server)
             .connect_timeout(options.connect_timeout)
             .read_timeout(options.stream_silence)
             .build()
@@ -257,6 +274,30 @@ impl Client {
         self.exchange(request, Repeat::Repeatable).await
     }
 
+    /// Has the server make something new, under a key of its own when it may be sent once more. Whatever
+    /// the answer says was there before was then made by the first of the two sendings.
+    async fn make<T: DeserializeOwned>(
+        &self,
+        path: &str,
+        new: &impl Serialize,
+    ) -> Result<T, ClientError> {
+        let unnamed = self.request(Method::POST, path).json(new);
+        let mut bytes = [0; 32];
+        if !self.options.sends_once_more || SystemRandom::new().fill(&mut bytes).is_err() {
+            return self.send(unnamed).await;
+        }
+        let key = &SendingKey::from_bytes(bytes);
+        let named = self
+            .request(Method::POST, path)
+            .json(&UnderKey { key, new });
+        let made = self.exchange(named, Repeat::Made).await;
+        // A server that does not know the field refuses the body as a whole, and makes nothing.
+        if made.as_ref().is_err_and(ClientError::is_unread_body) {
+            return self.send(unnamed).await;
+        }
+        made
+    }
+
     async fn exchange<T: DeserializeOwned>(
         &self,
         request: RequestBuilder,
@@ -275,8 +316,8 @@ impl Client {
         })
     }
 
-    /// The answer to a request, which is sent once more when its connection is lost and `repeat`
-    /// lets it.
+    /// The answer to a request, which is sent once more when its connection is lost or the server's
+    /// store was busy, and `repeat` lets it.
     async fn answered(
         &self,
         request: RequestBuilder,
@@ -288,21 +329,39 @@ impl Client {
         } else {
             repeat
         };
-        let spare = if self.options.retry_lost_connection {
+        let spare = if self.options.sends_once_more {
             request.try_clone()
         } else {
             None
         };
-        match (self.attempt(request).await, spare) {
-            (Err(error), Some(spare))
-                if lost(&error).is_some_and(|lost| sends_again(lost, repeat)) =>
-            {
-                tracing::debug!(error = %error, "the connection was lost; sending the request once more");
-                self.attempt(spare).await
+        let sent = self.attempt(request).await;
+        let lost = lost(&sent);
+        if let (Some(lost), Some(spare)) = (lost, spare)
+            && match again(lost, repeat) {
+                Again::Yes => true,
+                Again::WithKeys => self.looks_at_keys().await,
+                Again::No => false,
             }
-            (answer, _) => answer,
+        {
+            tracing::debug!(?lost, "sending the request once more");
+            return self
+                .attempt(spare)
+                .await
+                .map_err(|error| self.failed(&error));
         }
-        .map_err(|error| self.failed(&error))
+        sent.map_err(|error| self.failed(&error))
+    }
+
+    /// Whether the server says that it looks at the key of whatever is made under one.
+    async fn looks_at_keys(&self) -> bool {
+        let Ok(request) = self.request(Method::GET, "/v1/version").build() else {
+            return false;
+        };
+        let answer = self.attempt(request).await;
+        answer.is_ok_and(|answer| {
+            self.decoded::<Versions>(&answer)
+                .is_ok_and(|versions| versions.sending_keys)
+        })
     }
 
     /// One sending of `request`, its answer read whole.
@@ -350,6 +409,19 @@ fn percent_encode_segment(text: &str) -> String {
     out
 }
 
+/// How every request to `server` goes out. One to a server on this computer goes there itself, whatever
+/// proxy the environment names: a proxy elsewhere would look for the server on its own machine, and see
+/// the token on the way.
+fn connecting_to(server: &ServerUrl) -> ClientBuilder {
+    install_crypto_provider();
+    let builder = reqwest::Client::builder().user_agent(USER_AGENT);
+    if server.is_on_this_computer() {
+        builder.no_proxy()
+    } else {
+        builder
+    }
+}
+
 /// Makes rustls use the `ring` provider for every TLS connection of this process, unless one is
 /// already chosen.
 pub(crate) fn install_crypto_provider() {
@@ -367,7 +439,7 @@ mod tests {
         let options = ClientOptions::default();
         assert_eq!(options.connect_timeout, Duration::from_secs(2));
         assert_eq!(options.timeout, Duration::from_secs(5));
-        assert!(!options.retry_lost_connection);
+        assert!(!options.sends_once_more);
         assert!(USER_AGENT.starts_with("yw/"));
         assert_eq!(USER_AGENT, format!("yw/{}", env!("CARGO_PKG_VERSION")));
     }
@@ -377,7 +449,7 @@ mod tests {
         let person = ClientOptions::for_person();
         assert_eq!(person.connect_timeout, Duration::from_secs(5));
         assert_eq!(person.timeout, Duration::from_secs(20));
-        assert!(person.retry_lost_connection);
+        assert!(person.sends_once_more);
         let machine = ClientOptions::default();
         assert_eq!(person.stream_silence, machine.stream_silence);
         assert_eq!(person.stream_backoff, machine.stream_backoff);

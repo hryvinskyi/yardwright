@@ -1,11 +1,12 @@
 //! What of a failure leaves the machine when its own sentence repeats a program or the settings.
 
+use yw_domain::run::tools::AgentVariable;
 use yw_run::ForgeError;
-use yw_run_local::{ProgramError, TreeError};
+use yw_run_local::{NotGiven, ProgramError, TreeError};
 
 use super::super::order::Refusal;
+use super::open_pull::not_brought_back;
 use super::publication::forge_failure;
-use super::taken_up::not_brought_back;
 use crate::commands::run::agents::Unusable;
 use crate::failure::Failure;
 
@@ -24,22 +25,34 @@ fn what_a_program_printed_and_what_the_settings_hold_stays_on_the_machine() {
         name: secret.to_owned(),
         known: "some-agent".to_owned(),
     };
-    for (failure, told) in [
+    let gone = NotGiven::Gone {
+        table: "run.implementer_profile".to_owned(),
+        variable: AgentVariable::parse("LOG_LEVEL").unwrap(),
+    };
+    for (failure, stays, told) in [
         (
             forge_failure(forge),
+            secret,
             "The forge did not do what the run asked of it.",
         ),
         (
             not_brought_back(git),
+            secret,
             "The run's branch could not be checked out again: git could not complete its work.",
         ),
         (
             Failure::from(Unusable::Program(unknown)),
+            secret,
             "The settings in run.toml name a program yw does not run; yw runs some-agent unattended.",
+        ),
+        (
+            Failure::from(Unusable::Given(gone)),
+            "LOG_LEVEL",
+            "A variable of the run's agent is not in the run settings any more.",
         ),
     ] {
         let refusal = Refusal::of(&failure, &[]);
-        assert!(refusal.in_full().contains(secret), "{refusal:?}");
+        assert!(refusal.in_full().contains(stays), "{refusal:?}");
         assert_eq!(
             refusal.why,
             format!("{told} The terminal of yw run listen on that machine says why.")

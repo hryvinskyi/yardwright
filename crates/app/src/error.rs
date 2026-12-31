@@ -2,14 +2,22 @@
 //! stand in a file of their own.
 
 mod label;
+mod membership;
+mod missing;
+mod project;
+mod proposal;
 mod run_orders;
 mod run_pictures;
 mod run_words;
 mod saved_text;
+mod sentences;
+mod sign_in;
 mod tracker;
 mod tracker_token;
+mod word_pictures;
 
 use thiserror::Error;
+use time::OffsetDateTime;
 
 use yw_domain::claim::{ClaimRefused, ForceReleaseRefused, HolderOnly, TakeoverRefused};
 use yw_domain::delivery::DeliveryRefused;
@@ -18,23 +26,16 @@ use yw_domain::edit::EditCheckRefused;
 use yw_domain::escalation::EscalationRefused;
 use yw_domain::grant::{AskRefused, GrantRefused, RevokeRefused};
 use yw_domain::handle::Handle;
-use yw_domain::ids::{
-    ActionId, EventId, FileId, GrantId, ItemId, MessageId, NoteId, RunAskId, RunOrderId, SessionId,
-    SetupAskId, ThreadId,
-};
+use yw_domain::ids::{EventId, ThreadId};
 use yw_domain::import::BatchRefused;
 use yw_domain::item::{
     CreateRefused, ExternalRef, FileRefused, ItemError, ItemStatus, NoteRefused, ParentRefused,
 };
-use yw_domain::label::LabelName;
 use yw_domain::message::{AckRefused, ImportanceLimited, RecipientsError};
 use yw_domain::notify::{AddressError, ConfirmRefused};
 use yw_domain::repo::RepoId;
 use yw_domain::review::{DropRefused, ReviewRefused};
-use yw_domain::run::RunKey;
-use yw_domain::run::marks::RunNotOver;
-use yw_domain::run::view::PictureDigest;
-use yw_domain::saved_text::TextName;
+use yw_domain::run::marks::MarksRefused;
 use yw_domain::settings::{AreaLookupError, SettingsError};
 use yw_domain::slot::{BeatRefused, SlotRefused};
 use yw_domain::wide::WideScopeError;
@@ -43,101 +44,23 @@ use yw_domain::worktree::WorktreeRefused;
 use crate::named::Refusal;
 use crate::ports::{SealError, SimilarityError, StoreError};
 use crate::public_url::PublicUrl;
-use crate::token::TokenPrefix;
 use crate::use_cases::SimilarCandidate;
-use yw_domain::project::ProjectSlug;
+use crate::utc_text::{utc_clock, utc_time};
+use sentences::{ending_sentence, moved_sentence, similar_sentence};
 
 pub use label::LabelRefused;
+pub use membership::MembershipRefused;
+pub use missing::{Duplicate, Missing};
+pub use project::ProjectRefused;
+pub use proposal::{CandidateRefused, ProposalRefusal};
 pub use run_orders::RunOrderRefused;
 pub use run_pictures::RunPictureRefused;
 pub use run_words::RunWordsRefused;
 pub use saved_text::SavedTextRefused;
+pub use sign_in::SignInRefused;
 pub use tracker::TrackerRefused;
 pub use tracker_token::TrackerTokenRefused;
-
-/// What a request named that does not exist in the caller's project. A record of another project is
-/// reported the same way, so the answer never confirms that it exists.
-#[derive(Debug, Clone, PartialEq, Eq, Error)]
-pub enum Missing {
-    /// No such work item.
-    #[error("there is no work item {0}")]
-    Item(ItemId),
-    /// No such note on the item asked for.
-    #[error("there is no note {0} on the item")]
-    Note(NoteId),
-    /// No such file on the item asked for, or one the caller is not told of.
-    #[error("there is no file {0} on the item")]
-    File(FileId),
-    /// No current run question owned by the caller.
-    #[error("there is no current run question at that turn")]
-    RunQuestion,
-    /// No run of that key belonging to the caller.
-    #[error("there is no run {0} of yours")]
-    Run(RunKey),
-    /// No such picture of a run, or one the caller is not told of.
-    #[error("there is no picture {0} of that run")]
-    RunPicture(PictureDigest),
-    /// No text of that name saved by the caller.
-    #[error("you have no saved text '{0}'")]
-    SavedText(TextName),
-    /// No label of that name in the project.
-    #[error("the project has no label '{0}'")]
-    Label(LabelName),
-    /// Nothing of that id the caller asked of a machine of theirs.
-    #[error("there is no run order {0} of yours")]
-    RunOrder(RunOrderId),
-    /// Nothing of that id the caller asked of the machine of a run of theirs, or no longer.
-    #[error(
-        "nothing is asked under {0} of the machine of a run of yours; an ask is kept for a minute"
-    )]
-    RunAsk(RunAskId),
-    /// Nothing of that id the caller asked of a checkout of theirs, or no longer.
-    #[error(
-        "nothing is asked under {0} of the setup of a machine of yours; an ask is kept for a minute"
-    )]
-    SetupAsk(SetupAskId),
-    /// No such thread, or one the caller may not read.
-    #[error("there is no thread {0}")]
-    Thread(ThreadId),
-    /// No such message, or one in a thread the caller may not read.
-    #[error("there is no message {0}")]
-    Message(MessageId),
-    /// No such grant.
-    #[error("there is no grant {0}")]
-    Grant(GrantId),
-    /// No member of that handle.
-    #[error("there is no member '{0}'")]
-    Member(Handle),
-    /// No session of that id belonging to the caller.
-    #[error("there is no session {0} of yours; register the session first")]
-    Session(SessionId),
-    /// No token of that prefix.
-    #[error("there is no token starting with {0}")]
-    Token(TokenPrefix),
-    /// No project of that slug.
-    #[error("there is no project '{0}'")]
-    Project(ProjectSlug),
-    /// No repository of that id or remote path.
-    #[error("the project lists no repository '{0}'")]
-    Repository(String),
-    /// No branch of that name.
-    #[error("'{0}' is not a branch")]
-    Branch(String),
-    /// No write to the tracker of that id in the project.
-    #[error("there is no tracker action {0}")]
-    Action(ActionId),
-}
-
-/// A record that would duplicate one that exists.
-#[derive(Debug, Clone, PartialEq, Eq, Error)]
-pub enum Duplicate {
-    /// A project of that slug exists.
-    #[error("a project '{0}' already exists")]
-    Project(ProjectSlug),
-    /// A member of that handle exists in the project.
-    #[error("the handle '{0}' is taken in this project")]
-    Handle(Handle),
-}
+pub use word_pictures::WordPictureRefused;
 
 /// Why a use case refused or failed. [`AppError::code`] names each cause in a stable form; the
 /// `Display` text is a sentence for the person who asked.
@@ -199,18 +122,30 @@ pub enum AppError {
     /// Nothing was said to a run of the caller's, or what was said stays as it is.
     #[error(transparent)]
     RunWords(#[from] RunWordsRefused),
-    /// A run of the caller's that goes on is not put into the archive.
+    /// What the caller keeps of a run of theirs stays as it is.
     #[error(transparent)]
-    RunNotOver(#[from] RunNotOver),
+    RunMarks(#[from] MarksRefused),
     /// A picture of a run of the caller's is not taken.
     #[error(transparent)]
     RunPicture(#[from] RunPictureRefused),
+    /// A picture for what the caller says to a run of theirs is not taken, or does not go with it.
+    #[error(transparent)]
+    WordPicture(#[from] WordPictureRefused),
     /// A text of the caller's is not saved.
     #[error(transparent)]
     SavedText(#[from] SavedTextRefused),
+    /// A proposal of a candidate is not made, or stays as it is. Boxed, so that a refusal stays small enough
+    /// to travel in every result.
+    #[error(transparent)]
+    Candidate(Box<CandidateRefused>),
     /// A label is not saved, or an item does not get the labels it was to have.
     #[error(transparent)]
     Label(#[from] LabelRefused),
+    /// The claim a run was given is not the one its member saw: it was renewed or made anew since.
+    #[error(
+        "the claim was renewed or made anew after it was given to this run, so it stays as it is; look at the item and give it to a run again"
+    )]
+    RunClaimChanged,
     /// The run session has no live worktree hold for the item.
     #[error("the run needs a live managed worktree hold for this item")]
     RunWorktreeRequired,
@@ -326,6 +261,23 @@ pub enum AppError {
         /// The address it moved to; `None` when the move named none.
         to: Option<PublicUrl>,
     },
+    /// The project is to be deleted: until then it answers questions and takes no change.
+    #[error("{}", ending_sentence(*at, by.as_ref()))]
+    ProjectEnds {
+        /// When its time runs out.
+        at: OffsetDateTime,
+        /// The admin who asked for it; `None` for the operator of the service.
+        by: Option<Handle>,
+    },
+    /// What was asked of the project itself is not done.
+    #[error(transparent)]
+    Project(#[from] ProjectRefused),
+    /// Nobody is invited, joins, or gets another role.
+    #[error(transparent)]
+    Membership(#[from] MembershipRefused),
+    /// A link signs nobody in.
+    #[error(transparent)]
+    SignIn(#[from] SignInRefused),
     /// An admin asked to remove themself.
     #[error("you cannot remove yourself from the project; another admin, or the operator, can")]
     SelfRemoval,
@@ -371,7 +323,7 @@ pub enum AppError {
     )]
     CodeTooSoon {
         /// When a new code may be asked for.
-        retry_at: time::OffsetDateTime,
+        retry_at: OffsetDateTime,
     },
     /// The stored settings no longer parse with the rule kinds this deployment knows.
     #[error("the service could not complete the request; an admin needs to check the settings")]
@@ -399,11 +351,11 @@ pub enum AppError {
 }
 
 impl AppError {
-    /// Whether the change was refused because the project moved to another server. A pass that
-    /// meets it ends for that project: there is nothing left to do for it here, and no failure to
-    /// report.
-    pub const fn is_project_moved(&self) -> bool {
-        matches!(self, Self::ProjectMoved { .. })
+    /// Whether the change was refused because the project takes none: it moved to another server, or
+    /// is to be deleted. A pass that meets it ends for that project: there is nothing left to do for
+    /// it here, and no failure to report.
+    pub const fn takes_no_changes(&self) -> bool {
+        matches!(self, Self::ProjectMoved { .. } | Self::ProjectEnds { .. })
     }
 
     /// The cause in a stable `snake_case` form, for clients to act on.
@@ -414,6 +366,7 @@ impl AppError {
             Self::NotFound(_) => "not_found",
             Self::Duplicate(Duplicate::Project(_)) => "project_exists",
             Self::Duplicate(Duplicate::Handle(_)) => "handle_taken",
+            Self::Duplicate(Duplicate::Login(_)) => "login_taken",
             Self::ItemClosed { .. } => "item_closed",
             Self::NotARecipient(_) => "not_a_recipient",
             Self::NotAuthor => "not_author",
@@ -432,11 +385,17 @@ impl AppError {
             Self::RunNoteChanged => "run_note_changed",
             Self::RunSessionMismatch => "run_session_mismatch",
             Self::RunWorktreeRequired => "run_worktree_required",
+            Self::RunClaimChanged => "run_claim_changed",
             Self::RunOrder(refused) => refused.code(),
             Self::RunWords(refused) => refused.code(),
-            Self::RunNotOver(_) => "run_not_over",
+            Self::RunMarks(refused) => match refused {
+                MarksRefused::NotOver => "run_not_over",
+                MarksRefused::UnknownSession => "run_session_unknown",
+            },
             Self::RunPicture(refused) => refused.code(),
+            Self::WordPicture(refused) => refused.code(),
             Self::SavedText(refused) => refused.code(),
+            Self::Candidate(refused) => refused.code(),
             Self::Label(refused) => refused.code(),
             Self::Claim(refused) => match refused.reason {
                 ClaimRefused::RunConflict => "run_claim_conflict",
@@ -553,6 +512,10 @@ impl AppError {
             Self::Escalation(EscalationRefused::NoArbiters) => "no_arbiters",
             Self::AlreadyEscalated { .. } => "already_escalated",
             Self::ProjectMoved { .. } => "project_moved",
+            Self::ProjectEnds { .. } => "project_ends",
+            Self::Project(refused) => refused.code(),
+            Self::Membership(refused) => refused.code(),
+            Self::SignIn(refused) => refused.code(),
             Self::SelfRemoval => "self_removal",
             Self::CursorExpired { .. } => "cursor_expired",
             Self::ChannelUnavailable => "channel_unavailable",
@@ -566,8 +529,19 @@ impl AppError {
             Self::TrackerToken(refused) => refused.code(),
             Self::Tracker(refused) => refused.code(),
             Self::PublishedThenRefused { refusal, .. } => refusal.code(),
-            Self::StoredSettings(_) | Self::TokenSeal(_) | Self::Store(_) => "internal",
+            Self::Store(StoreError::Busy) => "store_busy",
+            Self::StoredSettings(_)
+            | Self::TokenSeal(_)
+            | Self::Store(
+                StoreError::Duplicate | StoreError::Corrupt { .. } | StoreError::Backend(_),
+            ) => "internal",
         }
+    }
+}
+
+impl From<CandidateRefused> for AppError {
+    fn from(refused: CandidateRefused) -> Self {
+        Self::Candidate(Box::new(refused))
     }
 }
 
@@ -581,18 +555,6 @@ impl From<ConfirmRefused> for AppError {
     }
 }
 
-/// A time to the second as a sentence names it: `14:05:09 UTC`.
-pub(crate) fn utc_time(at: time::OffsetDateTime) -> String {
-    let at = at.to_offset(time::UtcOffset::UTC);
-    format!("{:02}:{:02}:{:02} UTC", at.hour(), at.minute(), at.second())
-}
-
-/// A time as a sentence names it: `14:05 UTC`.
-fn utc_clock(at: time::OffsetDateTime) -> String {
-    let at = at.to_offset(time::UtcOffset::UTC);
-    format!("{:02}:{:02} UTC", at.hour(), at.minute())
-}
-
 impl From<SimilarityError> for AppError {
     fn from(error: SimilarityError) -> Self {
         match error {
@@ -601,35 +563,13 @@ impl From<SimilarityError> for AppError {
     }
 }
 
-/// The sentence of a change refused because the project moved, to this address when one is known.
-fn moved_sentence(to: Option<&PublicUrl>) -> String {
-    match to {
-        Some(to) => {
-            format!("this project moved to {to}; here it can only be read, so work on it there")
-        }
-        None => "this project moved to another server; here it can only be read, so ask its admin for the new address".to_owned(),
-    }
-}
-
-/// The sentence of a creation refused until `count` similar open items are answered.
-fn similar_sentence(count: usize) -> String {
-    let items = if count == 1 {
-        "1 open item looks like this one".to_owned()
-    } else {
-        format!("{count} open items look like this one")
-    };
-    format!(
-        "{items}; say how the new work relates to each (same, follow_up, sibling, twin or differs) and send it again"
-    )
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn the_importance_limit_says_when_it_frees_up() {
-        let frees_at = time::OffsetDateTime::UNIX_EPOCH
+        let frees_at = OffsetDateTime::UNIX_EPOCH
             + time::Duration::hours(10)
             + time::Duration::seconds(42 * 60 + 7);
         let error = AppError::from(ImportanceLimited {

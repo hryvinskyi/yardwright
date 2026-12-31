@@ -123,7 +123,7 @@ impl TickGrants {
                     report.left_to_holders += swept.left_to_holders;
                     report.announcements_closed += swept.announcements_closed;
                 }
-                Err(error) if error.is_project_moved() => {}
+                Err(error) if error.takes_no_changes() => {}
                 Err(error) => report.failed.push((project, error)),
             }
         }

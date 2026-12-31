@@ -8,10 +8,11 @@ use std::collections::BTreeSet;
 const STATUS_CHANGES: &str = "claimed renewed taken_over released completed force_released \
      reserved wide_claimed wide_granted_by_ack granted grant_revoked review_started pr_merged \
      pr_closed pr_dropped review_ended completed_by_merge completed_by_close branch_recorded \
-     area_handed_over wait_withdrawn claim_narrowed released_stale areas_returned areas_handed_on";
+     area_handed_over wait_withdrawn claim_narrowed released_stale areas_returned areas_handed_on \
+     claim_passed";
 
-/// The kinds of event that change the items, the slots, the worktrees, the escalations and the
-/// overlaps between claims.
+/// The kinds of event that change the items, the slots, the worktrees, the escalations, the overlaps
+/// between claims, and the project itself with its people.
 const PROJECT_CHANGES: &str = "item_created item_updated dependency_added dependency_removed \
      settings_changed slot_taken slot_renewed slot_queued slot_left slot_offered \
      slot_offer_lapsed slot_released slot_expired slot_force_released slot_stalled slot_resumed \
@@ -20,7 +21,8 @@ const PROJECT_CHANGES: &str = "item_created item_updated dependency_added depend
      claim_narrowed item_reopened worktree_taken worktree_released released_stale \
      areas_returned areas_handed_on item_changed item_moved hold_set hold_lifted note_added \
      note_changed note_removed file_attached file_removed linked unlinked item_dropped stage_changed evidence_given \
-     qa_told item_published label_changed";
+     qa_told item_published label_changed project_changed member_role_changed member_joined \
+     project_ending project_kept candidate_moved";
 
 /// The kinds of event that change the conversations: one started, written in, acknowledged,
 /// deleted by an admin, or removed by the daily retention.
@@ -38,6 +40,9 @@ const OFFICE_CHANGES: &str = "run_moved pr_head_changed";
 /// The kinds of event an item's page reads itself again on, beyond those of every screen.
 const ITEM_PAGE_CHANGES: &str = "pr_head_changed note_reacted";
 
+/// The kinds of event the project's page reads itself again on, beyond those of every screen.
+const PROJECT_PAGE_CHANGES: &str = "invitation_made invitation_withdrawn";
+
 /// A screen of the pages.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Screen {
@@ -53,6 +58,8 @@ pub enum Screen {
     Queue,
     /// The areas and who holds them.
     Areas,
+    /// The candidates that were proposed for approval.
+    Candidates,
     /// The conversations.
     Inbox,
     /// Questions from paused runs.
@@ -61,8 +68,14 @@ pub enum Screen {
     Search,
     /// One item, read-only.
     Item,
+    /// The project: who is in it, how it looks and its end.
+    Project,
     /// What the viewer sets for their browser, and what their machines are set to.
     Settings,
+    /// What the releases of yw brought.
+    Releases,
+    /// How the pages are used.
+    Help,
 }
 
 impl Screen {
@@ -75,11 +88,15 @@ impl Screen {
             Self::Claims => "claims",
             Self::Queue => "queue",
             Self::Areas => "areas",
+            Self::Candidates => "candidates",
             Self::Inbox => "inbox",
             Self::Questions => "questions",
             Self::Search => "search",
             Self::Item => "item",
+            Self::Project => "project",
             Self::Settings => "settings",
+            Self::Releases => "releases",
+            Self::Help => "help",
         }
     }
 
@@ -92,28 +109,36 @@ impl Screen {
             Self::Claims => "/ui/claims",
             Self::Queue => "/ui/queue",
             Self::Areas => "/ui/areas",
+            Self::Candidates => "/ui/candidates",
             Self::Inbox => "/ui/inbox",
             Self::Questions => "/ui/questions",
             Self::Search => "/ui/search",
             Self::Item => "/ui/items",
+            Self::Project => "/ui/project",
             Self::Settings => "/ui/settings",
+            Self::Releases => "/ui/new",
+            Self::Help => "/ui/help",
         }
     }
 
     /// The screen's name in the navigation.
-    pub const fn label(self) -> &'static str {
+    pub fn label(self) -> &'static str {
         match self {
-            Self::Now => "Now",
-            Self::Kanban => "Kanban",
-            Self::Agents => "Agents",
-            Self::Claims => "Claims",
-            Self::Queue => "Queue",
-            Self::Areas => "Areas",
-            Self::Inbox => "Inbox",
-            Self::Questions => "Questions",
-            Self::Search => "Search",
-            Self::Item => "Item",
-            Self::Settings => "Settings",
+            Self::Now => tr!("Now"),
+            Self::Kanban => tr!("Kanban"),
+            Self::Agents => tr!("Agents"),
+            Self::Claims => tr!("Claims"),
+            Self::Queue => tr!("Queue"),
+            Self::Areas => tr!("Areas"),
+            Self::Candidates => tr!("Candidates"),
+            Self::Inbox => tr!("Inbox"),
+            Self::Questions => tr!("Questions"),
+            Self::Search => tr!("Search"),
+            Self::Item => tr!("Item"),
+            Self::Project => tr!("Project"),
+            Self::Settings => tr!("Settings"),
+            Self::Releases => tr!("What is new"),
+            Self::Help => tr!("Help"),
         }
     }
 
@@ -126,10 +151,13 @@ impl Screen {
             Self::Claims => Some('c'),
             Self::Queue => Some('q'),
             Self::Areas => Some('r'),
+            Self::Candidates => Some('d'),
             Self::Inbox => Some('i'),
             Self::Questions => Some('u'),
+            Self::Project => Some('p'),
             Self::Settings => Some('s'),
-            Self::Search | Self::Item => None,
+            Self::Help => Some('h'),
+            Self::Search | Self::Item | Self::Releases => None,
         }
     }
 
@@ -143,14 +171,26 @@ impl Screen {
                 | Self::Questions
                 | Self::Search
                 | Self::Item
+                | Self::Project
                 | Self::Settings
+                | Self::Releases
+                | Self::Help
         )
+    }
+
+    /// Whether nothing that happens in the project changes what the screen shows, so the refresh
+    /// leaves its region as it is.
+    pub const fn stands_still(self) -> bool {
+        matches!(self, Self::Releases | Self::Help)
     }
 
     /// Whether a script of its own draws the screen and keeps it current, so the refresh that
     /// swaps the other screens' regions leaves its region as it is.
     pub const fn draws_itself(self) -> bool {
-        matches!(self, Self::Kanban | Self::Agents | Self::Settings)
+        matches!(
+            self,
+            Self::Kanban | Self::Agents | Self::Project | Self::Settings
+        )
     }
 
     /// The kinds of event that change this screen alone, and nothing the rail shows.
@@ -159,14 +199,18 @@ impl Screen {
             Self::Kanban => BOARD_CHANGES,
             Self::Agents => OFFICE_CHANGES,
             Self::Item => ITEM_PAGE_CHANGES,
+            Self::Project => PROJECT_PAGE_CHANGES,
             Self::Now
             | Self::Claims
             | Self::Queue
             | Self::Areas
+            | Self::Candidates
             | Self::Inbox
             | Self::Questions
             | Self::Search
-            | Self::Settings => "",
+            | Self::Settings
+            | Self::Releases
+            | Self::Help => "",
         }
     }
 }
@@ -213,18 +257,22 @@ mod tests {
             .collect()
     }
 
-    const ALL: [Screen; 11] = [
+    const ALL: [Screen; 15] = [
         Screen::Now,
         Screen::Kanban,
         Screen::Agents,
         Screen::Claims,
         Screen::Queue,
         Screen::Areas,
+        Screen::Candidates,
         Screen::Inbox,
         Screen::Questions,
         Screen::Search,
         Screen::Item,
+        Screen::Project,
         Screen::Settings,
+        Screen::Releases,
+        Screen::Help,
     ];
 
     /// The kinds that change nothing a screen or the rail shows.
@@ -238,6 +286,9 @@ mod tests {
         // Whether a pull request merges cleanly, shown on no screen.
         "pr_state_reported",
     ];
+
+    /// The kinds that change the project's own page alone.
+    const INVITED: [&str; 2] = ["invitation_made", "invitation_withdrawn"];
 
     #[test]
     fn every_screen_refreshes_on_every_kind_of_event_that_changes_what_it_or_the_rail_shows() {
@@ -253,7 +304,7 @@ mod tests {
         }
         for &kind in &every {
             assert!(
-                refreshing.contains(kind) != UNSHOWN.contains(&kind),
+                refreshing.contains(kind) != (UNSHOWN.contains(&kind) || INVITED.contains(&kind)),
                 "{kind} is refreshed on or explicitly not shown, and not both"
             );
         }
@@ -279,17 +330,25 @@ mod tests {
                 _ => &["run_moved", "pr_head_changed", "note_reacted"],
             };
             assert_eq!(missing, expected, "{}", screen.name());
+            let alone: Vec<&str> = (others.split(' '))
+                .filter(|kind| !refreshing.contains(kind))
+                .collect();
+            let expected: &[&str] = match screen {
+                Screen::Project => &INVITED,
+                _ => &[],
+            };
+            assert_eq!(alone, expected, "{}", screen.name());
         }
     }
 
     #[test]
-    fn four_screens_show_an_inspector_and_each_has_its_own_address() {
+    fn five_screens_show_an_inspector_and_each_has_its_own_address() {
         let split: Vec<&str> = ALL
             .iter()
             .filter(|screen| screen.has_inspector())
             .map(|screen| screen.name())
             .collect();
-        assert_eq!(split, ["claims", "queue", "areas", "inbox"]);
+        assert_eq!(split, ["claims", "queue", "areas", "candidates", "inbox"]);
         let paths: BTreeSet<&str> = ALL.iter().map(|screen| screen.path()).collect();
         assert_eq!(paths.len(), ALL.len());
     }
