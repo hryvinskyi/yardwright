@@ -41,9 +41,6 @@ const saysTheSame = (one, other) => runTheSame(one, other)
   && one.runs.length === other.runs.length
   && one.runs.every(({ text, more }, at) => text === other.runs[at]?.text && more === other.runs[at]?.more);
 
-/** Whether the person said something of a proposal. @param {Decision} decision */
-const isTouched = ({ proposal, choice: { isTaken, isOwn } }) => isTaken !== proposal.isMarked || isOwn;
-
 /** The command of a decision: what the project names by now, unless it is the person's own. @param {Decision} decision @param {Proposal} next */
 const commandNow = ({ choice: { text, isOwn } }, next) => (isOwn || next.commands.some((one) => one.text === text)
   ? text
@@ -71,7 +68,7 @@ export const movedTo = (form, standing) => {
   const { typed: { checks, unmet } } = form;
   const now = standing.proposals;
   const decided = [
-    ...asked(form).map(({ proposal, choice }) => ({ proposal, choice, was: proposal.now })).map((decision) => ({ decision, isTheirs: isTouched(decision) })),
+    ...asked(form).map(({ proposal, choice }) => ({ decision: { proposal, choice, was: proposal.now }, isTheirs: choice.isTouched })),
     ...unmet.map((decision) => ({ decision, isTheirs: true })),
   ];
   const before = decided.map(({ decision: { proposal } }) => proposal);
@@ -81,7 +78,7 @@ export const movedTo = (form, standing) => {
   const choiceOf = (proposal) => {
     const its = came.find(({ next }) => next === proposal);
     return its !== undefined && (its.isTheirs || saysTheSame(its.decision.proposal, proposal))
-      ? { ...its.decision.choice, text: commandNow(its.decision, proposal) }
+      ? { ...its.decision.choice, text: commandNow(its.decision, proposal), isTouched: its.isTheirs }
       : untouched(proposal);
   };
   return {

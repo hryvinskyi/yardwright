@@ -6,6 +6,7 @@ use yw_domain::run::machine_project::{OwnCheck, ProjectDraft, ProposalChoice};
 
 use super::*;
 use crate::run_text::ChangeRefused;
+use crate::settings::RunFile;
 
 /// A check of the package in `root` that a manifest names, a good first answer.
 fn check(root: &str, name: &str, commands: &[&str]) -> Proposal {
@@ -538,6 +539,19 @@ fn proposals_that_a_person_is_not_shown_are_neither_taken_nor_forgotten() {
     kept.answers = decided.answers.unwrap();
     assert_eq!(kept.stands(&proposals, 1), (Stands::New, false));
     assert_eq!(kept.stands(&proposals, 2), (Stands::LeftOut, false));
+}
+
+#[test]
+fn new_settings_that_name_no_base_have_the_place_where_a_person_writes_it() {
+    let proposals = [check("", "test", &["npm run test"])];
+    let mut kept = Kept::default();
+    kept.decide(&proposals, &ProjectDraft::default());
+    let text = kept.file.unwrap().text().replace(
+        "# base = \"<remote>/<branch>\"",
+        "base = \"upstream/trunk\"",
+    );
+    let read = RunFile::parse(&text).unwrap();
+    assert_eq!(read.settings.base, "upstream/trunk");
 }
 
 #[test]

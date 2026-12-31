@@ -20,6 +20,12 @@ const HEAD: &str = "\
 # What yw runs for this checkout, on this machine alone. `yw init` wrote it, and it is yours to change.
 ";
 
+/// What stands in new settings in place of the branch that nobody could name.
+const NO_BASE: &str = "\
+# The branch that runs begin from:
+# base = \"<remote>/<branch>\"
+";
+
 /// A row that the settings get, or that runs something else in them.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Line {
@@ -271,12 +277,12 @@ fn new_settings(lines: &[Line], base: Option<&str>) -> Result<CommandsFile, Choi
     }
     // What the form of commands refuses it could not change later either.
     wanted(drafted(lines, |_| Vec::new()))?;
-    let mut text = HEAD.to_owned();
-    if let Some(base) = base.and_then(|base| value_of(base, false)) {
-        text.push_str(&format!("[run]\nbase = {base}\n"));
-    }
-    text.push_str(&as_rows(lines));
-    Ok(CommandsFile::read(text)?)
+    let base = match base.and_then(|base| value_of(base, false)) {
+        Some(base) => format!("base = {base}\n"),
+        None => NO_BASE.to_owned(),
+    };
+    let rows = as_rows(lines);
+    Ok(CommandsFile::read(format!("{HEAD}[run]\n{base}{rows}"))?)
 }
 
 /// The settings of `file` with the `lines`.

@@ -92,12 +92,12 @@ export const baseSaid = (base) => {
   const { why, remotes, begins } = base;
   const reason = WHY_UNSAID[why](remotes.map((remote) => withSignsShown(remote)).join(', '));
   if (begins !== null) {
-    return { says: `${reason} ${tr('Runs will begin from {base}. For another branch, save this and press “Change…”.', { base: withSignsShown(begins) })}`, write: null };
+    return { says: `${reason} ${tr('Runs will begin from {base}, if the remote has that branch. For another one, save this and press “Change…”.', { base: withSignsShown(begins) })}`, write: null };
   }
   const [only, ...others] = remotes;
   const remote = only === undefined ? '' : `${others.length === 0 ? only : '<remote>'}/`;
   return {
-    says: `${reason} ${tr('No run can begin until .git/yw/run.toml names the branch, under [run]:')}`,
+    says: `${reason} ${tr('No run can begin until .git/yw/run.toml names the branch. Save this first, then write there, under [run]:')}`,
     write: `base = "${remote}<branch>"`,
   };
 };

@@ -1376,8 +1376,9 @@ Linux. While it looks, it changes nothing and starts no program but `git` and th
    It shows the rows that it adds, asks, and ends with *Written to … run.toml*. In a script, `--yes` agrees. New
    settings also get the branch that work begins from, `base`, when your clone says which branch of its remote is the
    first one. The remote is `origin`, or the only one there is. When the clone does not say it, runs begin from
-   `origin/main`. For another branch, and for a remote with another name, write `base = "<remote>/<branch>"` under
-   `[run]`. In a repository without a remote, write `base = "<branch>"`: a run that only answers can begin then.
+   `origin/main`, if there is such a branch. For another branch, and for a remote with another name, write
+   `base = "<remote>/<branch>"` under `[run]`. In a repository without a remote, write `base = "<branch>"`: a run that
+   only answers can begin then.
 
 3. See whether the checks work in your folder:
 
@@ -1846,7 +1847,7 @@ either. What differs:
 | *The machine could not look at its project: Git failed there, or took too long.* | Git did not name the files within 10 seconds, or failed. The terminal of the listener says more. Put it right, or run `yw init` there. |
 | *What was left out there before cannot be read, so nothing is taken from here.* | `init.toml` beside `run.toml` is damaged. The terminal of the listener says how. Put it right, or remove it: yw then goes by `run.toml` alone. |
 | *There is more in this project than an answer to this page holds.* | Run `yw init` in the checkout. |
-| *No run can begin until .git/yw/run.toml names the branch, under [run]:* | Your clone does not say which branch work begins from, and there is no remote `origin` to take one of. Save, and write the line below it into `run.toml`, with the name of your branch. |
+| *No run can begin until .git/yw/run.toml names the branch.* | Your clone does not say which branch work begins from, and there is no remote `origin` to take one of. Save, and then write the line that the page shows into `run.toml`, under `[run]`, with the name of your branch. |
 | *Not saved. The project or its settings changed after you opened this.* | What you chose stays, beside what the project proposes now. Look it over and save again. |
 | *Not saved. The file is written in a way that only you change.* | Put the rows that the page shows into `run.toml`. Where the part has a row with the same name already, change its `command` and add no second one. |
 | Anything else | As for [the commands](#change-the-commands-of-runs-from-the-browser). |

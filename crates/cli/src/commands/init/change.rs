@@ -17,7 +17,8 @@ fn unsaid(why: &BaseUnsaid, begins: Option<&str>) -> String {
         let base = format!("base = \"{remote}/<branch>\" under [run]");
         match begins {
             Some(begins) => format!(
-                "Runs begin from {begins} then. If work begins from another one, write that one there: {base}."
+                "Runs begin from {begins} then, if {remote} has that branch. If work begins from another one, \
+                 write that one there: {base}."
             ),
             None => format!("No run can begin until you write one there: {base}."),
         }

@@ -15,6 +15,7 @@ takes its description from here.
 
 - `yw init` names the unfinished runs in the way of the first run settings of a checkout too, and writes nothing until
   you agree with `--despite-runs`.
+- When `yw init` cannot tell which branch work begins from, the new `run.toml` holds the place where you write it.
 
 ## 0.10.0 (2026-12-31)
 

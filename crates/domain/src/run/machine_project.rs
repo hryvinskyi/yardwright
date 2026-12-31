@@ -260,7 +260,8 @@ string_value!(ProjectDigest, ProjectDigestError);
 pub enum NewBase {
     /// This one.
     Named(String),
-    /// Nothing, for the reason `why`. Runs begin from the branch `begins` then, or cannot begin without one.
+    /// Nothing, for the reason `why`. Runs begin from the branch `begins` then, if its remote has it; without one
+    /// none can begin.
     Unsaid {
         why: BaseUnsaid,
         #[serde(default, skip_serializing_if = "Option::is_none")]

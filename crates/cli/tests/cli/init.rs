@@ -469,7 +469,10 @@ fn a_command_that_the_project_leaves_open_is_written_as_the_person_says_it() {
         (None, "a run that only answers can begin"),
         (Some("upstream"), "base = \"upstream/<branch>\""),
         (Some("mirror"), "none of the remotes mirror, upstream"),
-        (Some("origin"), "Runs begin from origin/main then"),
+        (
+            Some("origin"),
+            "Runs begin from origin/main then, if origin has that branch",
+        ),
     ] {
         if let Some(name) = added {
             git(&desk.project(), &["remote", "add", name, theirs]);
@@ -477,6 +480,20 @@ fn a_command_that_the_project_leaves_open_is_written_as_the_person_says_it() {
         let unasked = text(&desk.init(&["--check", "lines=wc -l README.md"]).stderr);
         assert!(unasked.contains(advice), "{added:?}: {unasked}");
     }
+    let hidden = "refs/remotes/origin/tr\u{202e}unk";
+    let calls: [&[&str]; 5] = [
+        &["config", "user.name", "Alice"],
+        &["config", "user.email", "alice@example.com"],
+        &["commit", "--quiet", "--allow-empty", "-m", "Begin"],
+        &["update-ref", hidden, "HEAD"],
+        &["symbolic-ref", "refs/remotes/origin/HEAD", hidden],
+    ];
+    for call in calls {
+        git(&desk.project(), call);
+    }
+    let unshown = text(&desk.init(&["--check", "lines=wc -l README.md"]).stderr);
+    let advice = "the first branch of origin has a name that cannot be shown as it is";
+    assert!(unshown.contains(advice), "{unshown}");
     let unsaid = desk.init(&["--yes", "--json"]);
     assert_eq!(status(&unsaid), 1);
     assert_eq!(json(&unsaid)["error"]["code"], "no_check");

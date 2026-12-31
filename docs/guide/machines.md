@@ -64,8 +64,9 @@ The page says **Saved. The runs that begin next use what .git/yw/run.toml says n
 you left without a tick, and does not propose the same ones again. When there was nothing to decide, the form only
 closes.
 
-When the page says **No run can begin until .git/yw/run.toml names the branch**, open that file on the computer and add
-the line that the page shows under `[run]`, with the name of the branch that work begins from.
+When the page says **No run can begin until .git/yw/run.toml names the branch**, copy the line that it shows, and press
+**Save**. Then open that file on the computer and write the line under `[run]`, with the name of the branch that work
+begins from.
 
 Do it again when the project changed. Look through the whole list then: a new command has no tick, and neither has every
 one that the project words differently. What runs execute already stands under **In the settings already**, and what you

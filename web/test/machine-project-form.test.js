@@ -146,17 +146,19 @@ test('the command of the project follows it through each of its changes, and one
   const either = open('test', ['pnpm test', 'yarn test']);
   const its = { isTaken: true };
   const own = { isTaken: true, text: 'npm test -- --ci' };
-  for (const [what, before, words, between, unmet, wanted] of /** @type {const} */ ([
-    ['the row ran something else', FOUND, its, theirs, ['npm test'], 'take'],
-    ['the row ran something else, beside a command of the person', FOUND, own, theirs, ['npm test -- --ci'], { set: 'npm test -- --ci' }],
-    ['the row ran one of several commands', FOUND, its, { ...either, stands: 'there', now: 'pnpm test' }, ['npm test'], 'take'],
-    ['the project named several commands', FOUND, its, OPEN, [], 'take'],
-    ['the person had picked one of several', OPEN, { isTaken: true, text: 'pnpm test' }, either, [], { set: 'pnpm test' }],
+  const picked = { isTaken: true, text: 'pnpm test' };
+  for (const [what, before, words, between, unmet, last, wanted] of /** @type {const} */ ([
+    ['the row ran something else', FOUND, its, theirs, ['npm test'], 'npm run all', 'take'],
+    ['the row ran something else, beside a command of the person', FOUND, own, theirs, ['npm test -- --ci'], 'npm run all', { set: 'npm test -- --ci' }],
+    ['the row ran one of several commands', FOUND, its, { ...either, stands: 'there', now: 'pnpm test' }, ['npm test'], 'npm run all', 'take'],
+    ['the project named several commands', FOUND, its, OPEN, [], 'npm run all', 'take'],
+    ['the person had picked one of several', OPEN, picked, either, [], 'npm run all', { set: 'pnpm test' }],
+    ['the project names alone what the person had picked', OPEN, picked, either, [], 'pnpm test', { set: 'pnpm test' }],
   ])) {
     const first = movedTo(filled({ has_settings: true, proposals: [before] }, says(TEST, words)), standing({ has_settings: true, proposals: [between] }));
     assert.deepEqual(comes(first)[1], unmet, what);
-    const last = movedTo(first, standing({ has_settings: true, proposals: [proposed('test', 'npm run all', { is_marked: false })] }));
-    assert.deepEqual(wantedOf(last).proposals, { [TEST]: wanted }, what);
+    const then = movedTo(first, standing({ has_settings: true, proposals: [proposed('test', last, { is_marked: false })] }));
+    assert.deepEqual(wantedOf(then).proposals, { [TEST]: wanted }, what);
   }
 });
 
@@ -170,6 +172,22 @@ test('a tick that nobody touched goes by what the machine recommends once the pr
     ['the person had taken the tick away', CHANGED, { isTaken: false }, { ...CHANGED, runs: script }, false],
   ])) {
     const form = movedTo(filled({ has_settings: true, proposals: [before] }, says(TEST, change)), standing({ has_settings: true, proposals: [now] }));
+    assert.equal(form.typed.choices.get(TEST)?.isTaken, isTaken, what);
+  }
+});
+
+test('a tick that the person set or took away stays, also after the machine recommended the same for a while', () => {
+  const marked = { ...CHANGED, runs: [{ text: 'vitest run', more: 0 }] };
+  const unmarked = { ...CHANGED, is_marked: false, runs: [{ text: 'vitest', more: 900 }] };
+  for (const [what, before, change, steps, isTaken] of /** @type {const} */ ([
+    ['taken away', CHANGED, { isTaken: false }, [[unmarked], [marked]], false],
+    ['set', unmarked, { isTaken: true }, [[marked], [{ ...unmarked, now: 'npm run older' }]], true],
+    ['told as not come true while the proposal was gone', MARKED, {}, [[], [FOUND], [{ ...FOUND, runs: unmarked.runs }]], true],
+  ])) {
+    const form = steps.reduce(
+      (/** @type {ProjectForm} */ at, proposals) => movedTo(at, standing({ has_settings: true, proposals })),
+      filled({ has_settings: true, proposals: [before] }, says(TEST, change)),
+    );
     assert.equal(form.typed.choices.get(TEST)?.isTaken, isTaken, what);
   }
 });

@@ -19,8 +19,9 @@ import { bytesIn, faultOf } from './machine-typed-text.js';
 
 /**
  * What a person says of a proposal: whether they take it, and the command that it is to run. That is theirs, `isOwn`,
- * once they wrote or picked it; until then it is the one that the project named.
- * @typedef {{ isTaken: boolean, text: string, isOwn: boolean }} Choice
+ * once they wrote or picked it; until then it is the one that the project named. `isTouched` tells that they said
+ * something of the proposal at all.
+ * @typedef {{ isTaken: boolean, text: string, isOwn: boolean, isTouched: boolean }} Choice
  */
 
 /** What a person said of a proposal, and what its row ran when they said it. @typedef {{ proposal: Proposal, choice: Choice, was: string | null }} Decision */
@@ -50,7 +51,7 @@ export const isAsked = ({ stands }) => stands !== 'there';
 export const isOpen = ({ commands }) => commands.length !== 1;
 
 /** What holds of a proposal while the person says nothing. @param {Proposal} proposal @returns {Choice} */
-export const untouched = (proposal) => ({ isTaken: proposal.isMarked, text: itsCommand(proposal), isOwn: false });
+export const untouched = (proposal) => ({ isTaken: proposal.isMarked, text: itsCommand(proposal), isOwn: false, isTouched: false });
 
 /** The proposals that a person decides about, each with what they say of it and its place. @param {Pick<ProjectForm, 'standing' | 'typed'>} form */
 export const asked = ({ standing: { proposals }, typed: { choices } }) => proposals.flatMap((proposal, at) => (isAsked(proposal)
@@ -70,7 +71,7 @@ export const isLeftOut = ({ proposal }) => proposal.stands === 'left_out';
 /** @param {Typed} typed @param {string} id @param {Partial<Choice>} words @returns {Typed} */
 const withChoice = (typed, id, words) => {
   const choice = typed.choices.get(id);
-  return choice === undefined ? typed : { ...typed, choices: new Map(typed.choices).set(id, { ...choice, ...words }) };
+  return choice === undefined ? typed : { ...typed, choices: new Map(typed.choices).set(id, { ...choice, ...words, isTouched: true }) };
 };
 
 /** What was typed with a proposal taken, or left. @param {Typed} typed @param {string} id @param {boolean} isTaken */
@@ -110,9 +111,9 @@ const comesAgain = ({ stands }) => stands === 'new' || stands === 'changed' || s
 
 /** What is asked of the machine, as the request writes it: what the person takes, and what they leave of all that would be proposed again. @param {ProjectForm} form */
 export const wantedOf = (form) => ({
-  proposals: Object.fromEntries(asked(form).flatMap(({ proposal, choice: { isTaken, text } }) => {
+  proposals: Object.fromEntries(asked(form).flatMap(({ proposal, choice: { isTaken, text, isOwn } }) => {
     if (isTaken) {
-      return [[proposal.id, text === itsCommand(proposal) ? 'take' : { set: text }]];
+      return [[proposal.id, isOwn || text !== itsCommand(proposal) ? { set: text } : 'take']];
     }
     return comesAgain(proposal) ? [[proposal.id, 'leave']] : [];
   })),

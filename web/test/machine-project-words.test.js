@@ -14,8 +14,8 @@ const said = (base) => {
 
 test('settings without a base say why, and the line to write unless runs begin all the same', () => {
   for (const [why, begins, reason, write] of /** @type {const} */ ([
-    [{ unknown: 'origin' }, 'origin/main', /^This clone does not say which branch of origin .* Runs will begin from origin\/main\./u, null],
-    [{ unknown: 'upstream' }, undefined, /^This clone does not say which branch of upstream .* No run can begin/u, 'base = "upstream/<branch>"'],
+    [{ unknown: 'origin' }, 'origin/main', /^This clone does not say which branch of origin .* Runs will begin from origin\/main, if the remote has that branch\./u, null],
+    [{ unknown: 'upstream' }, undefined, /^This clone does not say which branch of upstream .* No run can begin .* Save this first/u, 'base = "upstream/<branch>"'],
     [{ not_shown: 'upstream' }, undefined, /^The first branch of upstream has a name .* No run can begin/u, 'base = "upstream/<branch>"'],
     [{ any_of: ['mirror', 'upstream'] }, undefined, /^None of the remotes mirror, upstream is called origin\. No run can begin/u, 'base = "<remote>/<branch>"'],
     ['no_remote', undefined, /^The repository has no remote.* No run can begin/u, 'base = "<branch>"'],
