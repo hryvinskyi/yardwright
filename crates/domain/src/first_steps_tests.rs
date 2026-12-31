@@ -34,6 +34,7 @@ fn machine(lacks: &[MachineLack], agents: Value) -> RunListener {
         names_files: false,
         begins_from: false,
         ends_and_checks: false,
+        keeps_candidates: false,
         version: None,
         seen_at: at(0),
     }

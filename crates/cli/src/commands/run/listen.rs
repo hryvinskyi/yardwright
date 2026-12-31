@@ -254,6 +254,7 @@ impl Listener<'_> {
             names_files: true,
             begins_from: true,
             ends_and_checks: true,
+            keeps_candidates: false,
         };
         self.asked = true;
         let asked = self

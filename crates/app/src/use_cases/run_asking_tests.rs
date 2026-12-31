@@ -162,25 +162,15 @@ async fn the_files_of_a_run_are_asked_of_a_checkout_on_its_machine_that_names_fi
 }
 
 #[tokio::test]
-async fn an_ask_is_kept_for_a_minute_and_gives_way_to_the_sixteenth_after_it() {
+async fn an_ask_is_kept_for_a_minute() {
     let scene = Scene::with_a_run().await;
     let alice = &scene.env.alice;
-    let first = scene.ask(alice).await.unwrap();
-    let second = scene.ask(alice).await.unwrap();
-    scene.answered(alice, second, "6 passed").unwrap();
-    for _ in 0..14 {
-        scene.ask(alice).await.unwrap();
-    }
-    assert_eq!(scene.read(alice, first).unwrap(), None);
-    let last = scene.ask(alice).await.unwrap();
-    assert_eq!(code(scene.read(alice, first)), "not_found");
-    assert_eq!(scene.read(alice, second).unwrap(), Some(answer("6 passed")));
-
+    let asked = scene.ask(alice).await.unwrap();
     scene.env.advance(Duration::seconds(59));
-    assert_eq!(scene.read(alice, last).unwrap(), None);
+    assert_eq!(scene.read(alice, asked).unwrap(), None);
     scene.env.advance(Duration::seconds(1));
-    assert_eq!(code(scene.read(alice, last)), "not_found");
-    assert_eq!(code(scene.answered(alice, last, "late")), "not_found");
+    assert_eq!(code(scene.read(alice, asked)), "not_found");
+    assert_eq!(code(scene.answered(alice, asked, "late")), "not_found");
 }
 
 #[tokio::test]

@@ -78,6 +78,8 @@ impl Desk {
             SetupWant::Starts { search } => self
                 .starts(search.as_ref(), ctx)
                 .map(|starts| SetupAnswer::Starts(Box::new(starts)).into()),
+            // The listener says that it takes no such ask.
+            SetupWant::Candidates { .. } => None,
             SetupWant::End => Some(Told {
                 answer: SetupAnswer::Ends,
                 news: Some("You asked in the browser to stop listening.".to_owned()),

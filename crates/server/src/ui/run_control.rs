@@ -90,6 +90,9 @@ struct ListenerView {
     begins_from: bool,
     /// Whether it ends when the member asks it to, and looks its machine over for them.
     ends_and_checks: bool,
+    /// Whether it tells of the candidates that its machine checks, and checks and publishes them, when the
+    /// member asks.
+    keeps_candidates: bool,
     /// The version of its `yw`; `None` when it named none.
     version: Option<ProgramVersion>,
     /// The version it is told to update to; `None` when it is not older than that, and when this server
@@ -252,6 +255,7 @@ impl ListenerView {
             names_files: listener.names_files,
             begins_from: listener.begins_from,
             ends_and_checks: listener.ends_and_checks,
+            keeps_candidates: listener.keeps_candidates,
             newer_version: newer_version.map(ToString::to_string),
             version: listener.version,
         }

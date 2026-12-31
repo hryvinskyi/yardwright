@@ -50,6 +50,7 @@ fn listening() -> ListenRequest {
         names_files: true,
         begins_from: false,
         ends_and_checks: false,
+        keeps_candidates: false,
     }
 }
 
@@ -300,7 +301,7 @@ type Said = (&'static str, fn(&mut ListenRequest));
 
 #[test]
 fn a_listener_says_what_an_older_server_does_not_know_only_when_it_does_it() {
-    let does: [Said; 5] = [
+    let does: [Said; 6] = [
         ("takes_commands", |listening| {
             listening.takes_commands = true
         }),
@@ -308,6 +309,9 @@ fn a_listener_says_what_an_older_server_does_not_know_only_when_it_does_it() {
         ("begins_from", |listening| listening.begins_from = true),
         ("ends_and_checks", |listening| {
             listening.ends_and_checks = true;
+        }),
+        ("keeps_candidates", |listening| {
+            listening.keeps_candidates = true;
         }),
         ("answer_only", |listening| {
             let names = ["research".parse().unwrap()].into();

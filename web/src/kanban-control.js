@@ -53,6 +53,7 @@ import { tr } from './translate.js';
  * @property {boolean} beginsFrom whether it can begin a run from a pull request or from another run, and tell from which
  * @property {boolean} endsAndChecks whether it can be asked to listen no more, and, by whoever has its code, to look
  *   itself over
+ * @property {boolean} keepsCandidates whether it can be asked about its candidates, and to check and publish them
  * @property {string | null} version of its yw; `null` when that does not say
  * @property {string | null} newerVersion the one that this server recommends, where that is newer
  */
@@ -168,6 +169,7 @@ const machine = (value, path) => {
     namesFiles: flag(raw.names_files, `${path}.names_files`),
     beginsFrom: flag(raw.begins_from, `${path}.begins_from`),
     endsAndChecks: flag(raw.ends_and_checks, `${path}.ends_and_checks`),
+    keepsCandidates: flag(raw.keeps_candidates, `${path}.keeps_candidates`),
     version: nullable(text)(raw.version, `${path}.version`),
     newerVersion: nullable(text)(raw.newer_version, `${path}.newer_version`),
   };

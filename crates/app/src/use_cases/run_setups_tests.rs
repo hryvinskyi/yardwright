@@ -1,6 +1,7 @@
 //! What a member asks of how the runs of their machine work, and who hears of it.
 
 use yw_domain::ids::SetupAskId;
+use yw_domain::run::candidates::CandidateWant;
 use yw_domain::run::setup::{SetupAnswer, SetupAsk, SetupClosed, SetupRefusal};
 
 use super::*;
@@ -73,7 +74,7 @@ async fn a_checkout_of_another_member_is_refused_as_one_there_is_not() {
 }
 
 #[tokio::test]
-async fn a_machine_whose_yw_shows_no_setup_or_does_not_end_when_asked_is_named_as_too_old() {
+async fn a_machine_whose_yw_does_not_do_what_is_asked_is_named_as_too_old() {
     let scene = Scene::new().await;
     let alice = &scene.env.alice;
     let older = ListenInput {
@@ -86,9 +87,14 @@ async fn a_machine_whose_yw_shows_no_setup_or_does_not_end_when_asked_is_named_a
     let end = scene
         .setups
         .ask(&alice.actor, checkout('a'), SetupWant::End);
+    let look = SetupWant::Candidates {
+        candidates: CandidateWant::Look { candidate: None },
+    };
+    let look = scene.setups.ask(&alice.actor, checkout('a'), look);
     for (asked, why) in [
         (scene.asks_setup(alice, 'a').await, "run_setup_unsupported"),
         (end.await, "end_unsupported"),
+        (look.await, "candidates_unsupported"),
     ] {
         let (code, said) = refusal(asked);
         assert_eq!(code, why);
@@ -167,4 +173,33 @@ async fn a_checkout_is_asked_for_files_when_it_names_them_whether_or_not_it_show
         };
         asks(able).await.unwrap();
     }
+}
+
+#[tokio::test]
+async fn an_ask_beyond_sixteen_takes_the_place_of_an_answered_one_before_that_of_one_that_waits() {
+    let scene = Scene::new().await;
+    let alice = &scene.env.alice;
+    let mut asked = Vec::new();
+    for _ in 0..16 {
+        asked.push(scene.asks_setup(alice, 'a').await.unwrap());
+    }
+    let (first, answered) = (asked[0], [asked[1], asked[2]]);
+    for id in answered {
+        scene.says_setup(alice, id, NO_FILE).unwrap();
+    }
+    let is_kept = |id| scene.reads_setup(alice, id).is_ok();
+    let mut kept = Vec::new();
+    for _ in 0..3 {
+        scene.asks_setup(alice, 'a').await.unwrap();
+        kept.push([first, answered[0], answered[1]].map(is_kept));
+    }
+    assert_eq!(
+        kept,
+        [
+            [true, false, true],
+            [true, false, false],
+            [false, false, false],
+        ],
+        "the first that waits, and the two that were answered"
+    );
 }

@@ -979,6 +979,7 @@ PUT /v1/run-listeners/{checkout} agents
 PUT /v1/run-listeners/{checkout} answer_only[]
 PUT /v1/run-listeners/{checkout} begins_from
 PUT /v1/run-listeners/{checkout} ends_and_checks
+PUT /v1/run-listeners/{checkout} keeps_candidates
 PUT /v1/run-listeners/{checkout} lacks[]
 PUT /v1/run-listeners/{checkout} machine
 PUT /v1/run-listeners/{checkout} names_files
@@ -1131,11 +1132,25 @@ branches::OverlapOrdered has the keys of OverlapOrder
 branches::OverlapOrdered.changed
 branches::OverlapOrdered.items[]
 branches::OverlapOrdered.kind = same_file | contract | main_moved
+candidates::CandidateAnswer.began
+candidates::CandidateAnswer.here: here::CandidatesHere
+candidates::CandidateAnswer.over
+candidates::CandidateAnswer.refused: candidates::CandidateRefusal
+candidates::CandidateAnswer.report
+candidates::CandidateAnswer.stops
 candidates::CandidateMoved.by
 candidates::CandidateMoved.candidate
 candidates::CandidateMoved.proposal
 candidates::CandidateMoved.recipient
 candidates::CandidateMoved.to = waiting | approved | publishing | taken | published | failed | declined | withdrawn
+candidates::CandidateRefusal.no_record
+candidates::CandidateRefusal.no_scenario
+candidates::CandidateRefusal.not_among_them
+candidates::CandidateRefusal.not_from_browser
+candidates::CandidateRefusal.not_started
+candidates::CandidateRefusal.runs
+candidates::CandidateRefusal.too_late
+candidates::CandidateRefusal.unreadable
 claims::AnnouncedView.acked_by_dibs = holder | untouched | in_review | idle | waited (may be null)
 claims::AnnouncedView.areas[]
 claims::AnnouncedView.message_id
@@ -1678,6 +1693,43 @@ grants::GrantView.id
 grants::GrantView.item
 grants::GrantView.to
 grants::RevokedAnswer.grant: grants::GrantView
+here::CandidateProcess.began_at
+here::CandidateProcess.candidate (may be null)
+here::CandidateProcess.key
+here::CandidateProcess.kind = check | again | propose | publish | tell | remove
+here::CandidateProcess.proposal (may be null)
+here::CandidateProcess.state: here::ProcessState
+here::CandidatesHere.has_more
+here::CandidatesHere.is_busy_in_terminal
+here::CandidatesHere.kept[]: here::KeptCandidate
+here::CandidatesHere.place
+here::CandidatesHere.processes[]: here::CandidateProcess
+here::CandidatesHere.scenarios: here::Scenarios
+here::KeptCandidate(read).began_at
+here::KeptCandidate(read).candidate
+here::KeptCandidate(read).may_be_proposed
+here::KeptCandidate(read).most_trials
+here::KeptCandidate(read).name
+here::KeptCandidate(read).recipient
+here::KeptCandidate(read).standing = checking | open | passed | no_answer | unsteady | base_fails | broken
+here::KeptCandidate(read).trials
+here::KeptCandidate(unreadable).candidate
+here::KeptCandidate(unreadable).why
+here::KeptCandidate.kind = read
+here::KeptCandidate.kind = unreadable
+here::ProcessState(done)
+here::ProcessState(refused): here::Said
+here::ProcessState(runs)
+here::ProcessState(unsure).said: here::Said (may be null)
+here::ProcessState.kind = done
+here::ProcessState.kind = refused
+here::ProcessState.kind = runs
+here::ProcessState.kind = unsure
+here::Said.code
+here::Said.words
+here::Scenarios.no_file
+here::Scenarios.told: lists::FirstOf
+here::Scenarios.unusable
 hold::HoldKind(needs_person): hold::NeedsPerson
 hold::HoldKind(until_commit): hold::UntilCommit
 hold::HoldKind(until_item): hold::UntilItem
@@ -2004,6 +2056,8 @@ left_out::LeftChange.title
 left_out::LeftOut.base: left_out::LeftBase (may be null)
 left_out::LeftOut.changes[]: left_out::LeftChange
 left_out::LeftOut.since
+lists::FirstOf.first[]
+lists::FirstOf.more
 machines::FeedbackGiven.about: report::Feedback
 machines::FeedbackGiven.member
 machines::FeedbackGiven.reason
@@ -2463,6 +2517,7 @@ setup::StandingSetup.made[]
 setup::StandingSetup.pipelines
 setup::StandingSetup.programs[]: setup::OfferedProgram
 setup::StandingSetup.setup: setup::RunSetup
+setup_ask::SetupAnswer.candidates: candidates::CandidateAnswer
 setup_ask::SetupAnswer.closed = no_file | unusable | commands
 setup_ask::SetupAnswer.ends
 setup_ask::SetupAnswer.files: tree_files::TreeFiles
@@ -2471,6 +2526,7 @@ setup_ask::SetupAnswer.refused: setup::SetupRefusal
 setup_ask::SetupAnswer.sealed
 setup_ask::SetupAnswer.stands: setup::StandingSetup
 setup_ask::SetupAnswer.starts: starts::Starts
+setup_ask::SetupWant(candidates).candidates: want::CandidateWant
 setup_ask::SetupWant(change).key
 setup_ask::SetupWant(change).seen
 setup_ask::SetupWant(change).wanted
@@ -2479,6 +2535,7 @@ setup_ask::SetupWant(files).sought (may be absent)
 setup_ask::SetupWant(read)
 setup_ask::SetupWant(sealed).sealed
 setup_ask::SetupWant(starts).search (may be absent)
+setup_ask::SetupWant.want = candidates
 setup_ask::SetupWant.want = change
 setup_ask::SetupWant.want = end
 setup_ask::SetupWant.want = files
@@ -2800,6 +2857,38 @@ views::SessionView.label
 views::SessionView.last_seen
 views::SessionView.push
 views::SessionView.session_id
+want::CandidateWant(again).candidate
+want::CandidateWant(again).how: want::Retry
+want::CandidateWant(again).key
+want::CandidateWant(check).changes: want::ChosenChanges
+want::CandidateWant(check).key
+want::CandidateWant(check).scenario
+want::CandidateWant(look).candidate (may be absent)
+want::CandidateWant(propose).candidate
+want::CandidateWant(propose).key
+want::CandidateWant(publish).candidate
+want::CandidateWant(publish).key
+want::CandidateWant(publish).proposal
+want::CandidateWant(remove).candidate
+want::CandidateWant(remove).key
+want::CandidateWant(report).candidate
+want::CandidateWant(stop).key
+want::CandidateWant(tell).candidate
+want::CandidateWant(tell).key
+want::CandidateWant.do = again
+want::CandidateWant.do = check
+want::CandidateWant.do = look
+want::CandidateWant.do = propose
+want::CandidateWant.do = publish
+want::CandidateWant.do = remove
+want::CandidateWant.do = report
+want::CandidateWant.do = stop
+want::CandidateWant.do = tell
+want::ChosenChanges.branches
+want::ChosenChanges.listed
+want::Retry.all_over
+want::Retry.go_on
+want::Retry.without
 word_pictures::RemovedAnswer.removed
 word_pictures::SentAnswer.picture: words::WordPicture
 words::SaidToRun.key
@@ -2860,6 +2949,7 @@ approval_lapsed
 area_held
 batch_too_large
 body_too_large
+candidates_unsupported
 channel_address_invalid
 channel_unavailable
 channel_unreachable

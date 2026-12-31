@@ -12,6 +12,8 @@ use yw_server::ui::{FORM_TOKEN_HEADER, LANGUAGE_HEADER};
 use crate::support::{Answer, PEER, Person, World, assert_error, request};
 use crate::ui_support::{Browser, sign_in};
 
+mod candidates;
+
 const LISTENER: &str = "/v1/run-listeners/0123456789abcdef0123456789abcdef";
 const ASKS: &str = "/ui/api/run-listeners/0123456789abcdef0123456789abcdef/asks";
 
@@ -39,7 +41,8 @@ impl Desk {
         desk
     }
 
-    /// What alice's machine is asked of how its runs work.
+    /// What alice's machine is asked of how its runs work. One that does not show that keeps no candidates
+    /// either.
     async fn listens(&self, shows_setup: bool) -> Value {
         let mut listening = json!({
             "machine": {"id": "00000000000000000000000000000a11", "host": "alice-mac"},
@@ -48,6 +51,7 @@ impl Desk {
         });
         if shows_setup {
             listening["shows_setup"] = json!(true);
+            listening["keeps_candidates"] = json!(true);
         }
         let told = self.world.put(&self.alice, LISTENER, listening).await;
         assert_eq!(told.status, StatusCode::OK, "{}", told.body);
@@ -87,6 +91,13 @@ fn wanted() -> Value {
         "pull_request": {
             "describe": true, "draft": false, "template": "own", "own_template": "## Why",
         },
+    })
+}
+
+/// What is asked to have these branches joined and checked.
+fn checks(branches: &[&str]) -> Value {
+    json!({
+        "do": "check", "key": "c-1", "scenario": "release", "changes": {"branches": branches},
     })
 }
 
@@ -179,6 +190,19 @@ async fn a_field_that_breaks_a_rule_is_named_by_the_way_that_leads_to_it() {
         (json!({"want": "end", "key": "c-1"}), "key"),
         (json!({"want": "end", "sealed": SEALED}), "sealed"),
         (json!({"want": "end", "sought": "ask"}), "sought"),
+        (json!({"want": "candidates"}), "candidates"),
+        (
+            json!({"want": "candidates", "candidates": {"do": "look"}, "key": "c-1"}),
+            "key",
+        ),
+        (
+            json!({"want": "read", "candidates": {"do": "look"}}),
+            "candidates",
+        ),
+        (
+            json!({"want": "candidates", "candidates": checks(&["feature-a", "-feature-b"])}),
+            "candidates",
+        ),
         (change(|body| body["sealed"] = json!(SEALED)), "sealed"),
         (json!({"want": "sealed"}), "sealed"),
         (
@@ -291,6 +315,49 @@ async fn what_a_run_can_begin_from_is_told_by_the_checkout_it_is_to_work_in() {
 }
 
 #[tokio::test]
+async fn a_check_of_two_branches_reaches_the_machine_as_it_is_and_its_answer_the_member_alone() {
+    let desk = Desk::new().await;
+    let wanted = json!({"want": "candidates", "candidates": checks(&["feature-a", "feature-b"])});
+    let asked = desk.asks(wanted.clone()).await;
+    assert_eq!(asked.status, StatusCode::CREATED, "{}", asked.body);
+    let ask = &asked.body["ask"];
+    let mut given = wanted;
+    given["id"] = ask.clone();
+    assert_eq!(desk.listens(true).await, json!([given]));
+
+    let stops = desk.answers(ask, json!({"candidates": "stops"})).await;
+    assert_error(&stops, StatusCode::NOT_FOUND, "not_found");
+    let began = json!({"candidates": "began"});
+    let taken = desk.answers(ask, began.clone()).await;
+    assert_eq!(taken.status, StatusCode::OK, "{}", taken.body);
+    let bob = desk.world.member(&desk.alice, "bob", Role::Admin).await;
+    let browser = sign_in(&desk.world, &bob).await;
+    let path = format!("{ASKS}/{ask}");
+    let by_bob = browser.script(&desk.world, Method::GET, &path, None).await;
+    assert_error(&by_bob, StatusCode::NOT_FOUND, "not_found");
+    assert_eq!(desk.reads(ask).await.body, json!({ "answer": began }));
+}
+
+#[tokio::test]
+async fn the_most_that_can_be_told_of_candidates_is_taken() {
+    let desk = Desk::new().await;
+    let id = "c".repeat(64);
+    for (does, answer) in [
+        (json!({"do": "look"}), json!({"here": candidates::here()})),
+        (
+            json!({"do": "report", "candidate": id}),
+            json!({"report": candidates::report()}),
+        ),
+    ] {
+        let asked = json!({"want": "candidates", "candidates": does});
+        let asked = desk.asks(asked).await;
+        let ask = &asked.body["ask"];
+        let taken = desk.answers(ask, json!({ "candidates": answer })).await;
+        assert_eq!(taken.status, StatusCode::OK, "{does}: {}", taken.body);
+    }
+}
+
+#[tokio::test]
 async fn a_checkout_is_asked_to_listen_no_more_and_says_that_it_ends() {
     let desk = Desk::new().await;
     let asked = desk.asks(json!({"want": "end"})).await;
@@ -320,6 +387,9 @@ async fn nobody_else_and_no_older_yw_is_asked() {
     desk.listens(false).await;
     let older = desk.asks(read).await;
     assert_error(&older, StatusCode::CONFLICT, "run_setup_unsupported");
+    let look = json!({"want": "candidates", "candidates": {"do": "look"}});
+    let older = desk.asks(look).await;
+    assert_error(&older, StatusCode::CONFLICT, "candidates_unsupported");
 }
 
 #[tokio::test]

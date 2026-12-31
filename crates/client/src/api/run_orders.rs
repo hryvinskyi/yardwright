@@ -59,6 +59,10 @@ pub struct ListenRequest {
     /// Whether it ends when its member asks it to, and looks its machine over for them.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub ends_and_checks: bool,
+    /// Whether it tells of the candidates that its machine checks, and checks and publishes them, when its
+    /// member asks.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub keeps_candidates: bool,
 }
 
 /// What a listening checkout is told. An order or an ask this client cannot read is left out of it,

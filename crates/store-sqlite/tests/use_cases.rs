@@ -774,6 +774,7 @@ mod use_cases {
             names_files: false,
             begins_from: false,
             ends_and_checks: false,
+            keeps_candidates: false,
             version: None,
         };
         app.run_listeners.listen(admin, said).await.unwrap();

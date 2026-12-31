@@ -31,6 +31,9 @@ pub fn not_asked(refused: &RunOrderRefused) -> Option<String> {
         RunOrderRefused::EndUnsupported { host } => format!(
             "на машині {host} yw застарий, щоб припинити слухати на прохання звідси; натисніть Ctrl-C там, де працює {LISTEN}"
         ),
+        RunOrderRefused::CandidatesUnsupported { host } => {
+            too_old(host, "показувати, перевіряти чи публікувати кандидатів")
+        }
         RunOrderRefused::ProfileUnknown { host, profile } => {
             format!("на машині {host} немає профілю агента {profile}, тож прогін не розпочато")
         }

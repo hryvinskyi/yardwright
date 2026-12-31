@@ -30,7 +30,7 @@ const STEPS_AT_ONCE = 100;
  * @param {string} token the member's token
  * @param {string} checkout
  * @param {Machine} machine
- * @param {{ room?: number, resting?: string[], repository?: string, lacks?: string[], agents?: Record<string, unknown>, pipelines?: Record<string, unknown>, answer_only?: string[], shows_setup?: boolean, takes_commands?: boolean, names_files?: boolean, begins_from?: boolean, ends_and_checks?: boolean }} [over]
+ * @param {{ room?: number, resting?: string[], repository?: string, lacks?: string[], agents?: Record<string, unknown>, pipelines?: Record<string, unknown>, answer_only?: string[], shows_setup?: boolean, takes_commands?: boolean, names_files?: boolean, begins_from?: boolean, ends_and_checks?: boolean, keeps_candidates?: boolean }} [over]
  * @param {string | null} [program] the yw that listens, as it names itself
  * @returns {Promise<{ waiting: Order[], asks: RunAsk[], setupAsks: SetupAsk[] }>} what waits for that checkout, what
  *   is asked of the runs of that machine, and what of how its runs work

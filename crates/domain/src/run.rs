@@ -15,6 +15,7 @@ use crate::text::{has_control, is_slug, one_line, string_value};
 pub mod agents;
 pub mod ask;
 mod bounded;
+pub mod candidates;
 pub mod changes;
 pub mod commands;
 pub mod conflicts;
@@ -67,6 +68,8 @@ use story::PublishedStory;
 
 #[cfg(test)]
 mod agents_tests;
+#[cfg(test)]
+mod candidates_tests;
 #[cfg(test)]
 mod copied_tests;
 #[cfg(test)]

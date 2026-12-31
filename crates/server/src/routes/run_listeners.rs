@@ -65,6 +65,8 @@ pub struct ListenBody {
     begins_from: bool,
     #[serde(default)]
     ends_and_checks: bool,
+    #[serde(default)]
+    keeps_candidates: bool,
 }
 
 impl ListenBody {
@@ -114,6 +116,7 @@ impl ListenBody {
             names_files: self.names_files,
             begins_from: self.begins_from,
             ends_and_checks: self.ends_and_checks,
+            keeps_candidates: self.keeps_candidates,
             version,
         })
     }

@@ -64,6 +64,9 @@ pub struct ListenInput {
     pub begins_from: bool,
     /// Whether it ends when its member asks it to, and looks its machine over for them.
     pub ends_and_checks: bool,
+    /// Whether it tells of the candidates that its machine checks, and checks and publishes them, when its
+    /// member asks.
+    pub keeps_candidates: bool,
     /// The version of its `yw`; `None` when it named none.
     pub version: Option<ProgramVersion>,
 }
@@ -139,6 +142,7 @@ impl RunListeners {
             names_files: input.names_files,
             begins_from: input.begins_from,
             ends_and_checks: input.ends_and_checks,
+            keeps_candidates: input.keeps_candidates,
             version: input.version,
             seen_at: now,
         };

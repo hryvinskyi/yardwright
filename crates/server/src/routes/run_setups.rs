@@ -1,15 +1,17 @@
 //! How the runs of a member's machine work, asked for and changed while the member looks at their
 //! settings, the names of the files of a checkout, asked for while they write, and what a run can begin
-//! from there, asked for while they start one; and that the checkout is to listen no more. The member asks
-//! a checkout that listens in the browser (`/ui/api/run-listeners/{checkout}/asks`) and reads the answer
-//! there, which the checkout gives with `PUT /v1/run-listeners/{checkout}/asks/{ask}`. What is sealed is
-//! passed on both ways as it is: nothing here opens it, and no refusal and no log repeats it.
+//! from there, asked for while they start one; what the checkout has of candidates, and what it is to do about
+//! them; and that it is to listen no more. The member asks a checkout that listens in the browser
+//! (`/ui/api/run-listeners/{checkout}/asks`) and reads the answer there, which the checkout gives with
+//! `PUT /v1/run-listeners/{checkout}/asks/{ask}`. What is sealed is passed on both ways as it is: nothing here
+//! opens it. No refusal and no log repeats an ask or an answer.
 
 use axum::Json;
 use axum::extract::rejection::{JsonRejection, PathRejection};
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::response::Response;
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -31,13 +33,16 @@ use crate::views::{Done, reply};
 pub const ASK_BODY_LIMIT: usize = 768 * 1024;
 
 /// What can be asked.
-const WANTS: &str = "it is 'read', 'change', 'sealed', 'files', 'starts' or 'end'";
+const WANTS: &str = "it is 'read', 'change', 'sealed', 'files', 'starts', 'candidates' or 'end'";
 
 /// What is wanted of a setup.
 const WANTED: &str = "it has 'implementer', 'reviewer', 'profiles', 'pipeline', 'base', 'branch_prefix' and 'pull_request', and nothing else";
 
+/// What is asked about candidates.
+const CANDIDATES: &str = "it has what to 'do': 'look', also at a 'candidate', 'report' on a 'candidate', or, under a 'key', 'check' the 'changes' of a 'scenario', 'listed' or up to 500 'branches', each once, 'again' a 'candidate', and 'how', 'go_on', 'all_over' or 'without' the changes at some places, 'stop', 'propose', 'tell' or 'remove' a 'candidate', or 'publish' the 'proposal' of a 'candidate'";
+
 /// What a machine answers.
-const ANSWER: &str = "it is 'stands' with the setup, its 'digest', what can be chosen and the changes 'made', 'closed' with 'no_file', 'unusable' or 'commands', 'refused' with why, 'sealed' with a sealed text, 'not_opened', 'files' with the 'names' of 5000 at most, 262144 bytes together, each a path inside the repository, and whether that is the 'whole' list, or 'starts' with the 'pulls' that were sought, 'listed' or 'unread' with why, the 'branches' and the 'runs' another can begin from, and whether 'all_branches' and 'all_runs' are told, or 'ends'";
+const ANSWER: &str = "it is 'stands' with the setup, its 'digest', what can be chosen and the changes 'made', 'closed' with 'no_file', 'unusable' or 'commands', 'refused' with why, 'sealed' with a sealed text, 'not_opened', 'files' with the 'names' of 5000 at most, 262144 bytes together, each a path inside the repository, and whether that is the 'whole' list, or 'starts' with the 'pulls' that were sought, 'listed' or 'unread' with why, the 'branches' and the 'runs' another can begin from, and whether 'all_branches' and 'all_runs' are told, 'candidates' with what is 'here', the 'report' on one, 'began', 'stops', 'over' or 'refused' with why, or 'ends'";
 
 /// The body of `POST /ui/api/run-listeners/{checkout}/asks`.
 #[derive(Deserialize)]
@@ -56,7 +61,37 @@ pub struct AskBody {
     sought: Option<String>,
     /// What the pull requests are to match, for `starts`.
     search: Option<String>,
+    /// What is asked about candidates, for `candidates`.
+    candidates: Option<Value>,
 }
+
+/// The fields that some kind takes beside `want`, each with the rule that keeps it from the others.
+const FIELDS: [(&str, &str, IsThere); 7] = [
+    ("search", "only an ask for 'starts' has one", |body| {
+        body.search.is_some()
+    }),
+    ("key", "only a 'change' has one", |body| body.key.is_some()),
+    ("seen", "only a 'change' has one", |body| {
+        body.seen.is_some()
+    }),
+    ("wanted", "only a 'change' has one", |body| {
+        body.wanted.is_some()
+    }),
+    ("sealed", "only what is 'sealed' has one", |body| {
+        body.sealed.is_some()
+    }),
+    ("sought", "only an ask for 'files' has one", |body| {
+        body.sought.is_some()
+    }),
+    (
+        "candidates",
+        "only an ask about 'candidates' has one",
+        |body| body.candidates.is_some(),
+    ),
+];
+
+/// Whether a body has some field.
+type IsThere = fn(&AskBody) -> bool;
 
 /// The kinds of what can be asked.
 enum Kind {
@@ -65,7 +100,22 @@ enum Kind {
     Sealed,
     Files,
     Starts,
+    Candidates,
     End,
+}
+
+impl Kind {
+    /// The fields it takes beside `want`.
+    const fn fields(&self) -> &'static [&'static str] {
+        match self {
+            Self::Read | Self::End => &[],
+            Self::Change => &["key", "seen", "wanted"],
+            Self::Sealed => &["sealed"],
+            Self::Files => &["sought"],
+            Self::Starts => &["search"],
+            Self::Candidates => &["candidates"],
+        }
+    }
 }
 
 impl AskBody {
@@ -76,54 +126,47 @@ impl AskBody {
             "sealed" => Ok(Kind::Sealed),
             "files" => Ok(Kind::Files),
             "starts" => Ok(Kind::Starts),
+            "candidates" => Ok(Kind::Candidates),
             "end" => Ok(Kind::End),
             _ => Err(WANTS),
         })?;
-        if self.search.is_some() && !matches!(kind, Kind::Starts) {
-            let rule = "only an ask for 'starts' has one";
-            return Err(ApiError::invalid_field("search", &rule));
-        }
+        self.has_only(kind.fields())?;
         match kind {
-            Kind::Read => {
-                self.has_nothing_of_a_change()?;
-                self.has_nothing_sealed()?;
-                self.has_nothing_sought()?;
-                Ok(SetupWant::Read)
-            }
-            Kind::Change => {
-                self.has_nothing_sealed()?;
-                self.has_nothing_sought()?;
-                self.change()
-            }
+            Kind::Read => Ok(SetupWant::Read),
+            Kind::Change => self.change(),
             Kind::Sealed => {
-                self.has_nothing_of_a_change()?;
-                self.has_nothing_sought()?;
                 let sealed = parse_required("sealed", self.sealed.as_deref(), SealedText::parse)?;
                 Ok(SetupWant::Sealed { sealed })
             }
             Kind::Files => {
-                self.has_nothing_of_a_change()?;
-                self.has_nothing_sealed()?;
                 let sought = self.sought.as_deref();
                 let sought = sought.map(|sought| parse("sought", sought, SoughtName::parse));
                 let sought = sought.transpose()?;
                 Ok(SetupWant::Files { sought })
             }
             Kind::Starts => {
-                self.has_nothing_of_a_change()?;
-                self.has_nothing_sealed()?;
-                self.has_nothing_sought()?;
                 let search = self.search.as_deref();
                 let search = search.map(|search| parse("search", search, SoughtPull::parse));
                 let search = search.transpose()?;
                 Ok(SetupWant::Starts { search })
             }
-            Kind::End => {
-                self.has_nothing_of_a_change()?;
-                self.has_nothing_sealed()?;
-                self.has_nothing_sought()?;
-                Ok(SetupWant::End)
+            Kind::Candidates => {
+                let candidates = required("candidates", self.candidates)?;
+                let candidates = unrepeated("candidates", candidates, CANDIDATES)?;
+                Ok(SetupWant::Candidates { candidates })
             }
+            Kind::End => Ok(SetupWant::End),
+        }
+    }
+
+    /// Refuses the first field that is there and not among `taken`.
+    fn has_only(&self, taken: &[&str]) -> Result<(), ApiError> {
+        let mut others = FIELDS
+            .iter()
+            .filter(|(field, _, is_there)| !taken.contains(field) && is_there(self));
+        match others.next() {
+            Some((field, rule, _)) => Err(ApiError::invalid_field(field, rule)),
+            None => Ok(()),
         }
     }
 
@@ -138,34 +181,12 @@ impl AskBody {
         let wanted = Box::new(wanted);
         Ok(SetupWant::Change { key, seen, wanted })
     }
+}
 
-    fn has_nothing_of_a_change(&self) -> Result<(), ApiError> {
-        let beside = [
-            ("key", self.key.is_some()),
-            ("seen", self.seen.is_some()),
-            ("wanted", self.wanted.is_some()),
-        ];
-        match beside.into_iter().find(|(_, is_there)| *is_there) {
-            Some((field, _)) => Err(ApiError::invalid_field(field, &"only a 'change' has one")),
-            None => Ok(()),
-        }
-    }
-
-    fn has_nothing_sealed(&self) -> Result<(), ApiError> {
-        if self.sealed.is_some() {
-            let rule = "only what is 'sealed' has one";
-            return Err(ApiError::invalid_field("sealed", &rule));
-        }
-        Ok(())
-    }
-
-    fn has_nothing_sought(&self) -> Result<(), ApiError> {
-        if self.sought.is_some() {
-            let rule = "only an ask for 'files' has one";
-            return Err(ApiError::invalid_field("sought", &rule));
-        }
-        Ok(())
-    }
+/// The field's JSON read as a `T`, or the refusal naming the field and `rule`. What the reading said can hold a
+/// part of the value, so it is told nowhere.
+fn unrepeated<T: DeserializeOwned>(field: &str, value: Value, rule: &str) -> Result<T, ApiError> {
+    serde_json::from_value(value).map_err(|_| ApiError::invalid_field(field, &rule))
 }
 
 /// The answer of `POST /ui/api/run-listeners/{checkout}/asks`.
@@ -190,7 +211,7 @@ struct Read {
 
 /// Asks a checkout of the viewer's that listens how its runs work, to have them work otherwise, for
 /// something that only the checkout can open, for the names of its files, for what a run can begin from
-/// in it, or to listen no more.
+/// in it, for something about its candidates, or to listen no more.
 ///
 /// # Errors
 /// `invalid_request` for a segment that is no checkout token and for a field that breaks its rule;
@@ -240,7 +261,7 @@ pub async fn answer(
     let Path((checkout, ask)) = path?;
     let (checkout, ask) = (checkout_in_path(&checkout)?, setup_ask_in_path(&ask)?);
     let Json(body) = body?;
-    let answer = shaped("answer", required("answer", body.answer)?, ANSWER)?;
+    let answer = unrepeated("answer", required("answer", body.answer)?, ANSWER)?;
     state
         .app
         .run_setups

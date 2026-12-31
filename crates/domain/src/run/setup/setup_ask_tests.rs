@@ -4,7 +4,9 @@ use serde_json::json;
 
 use super::{SealedText, SetupAnswer, SetupClosed, SetupDigest, SetupRefusal, SetupWant};
 use crate::item::SendingKey;
+use crate::proposal::ProposalWords;
 use crate::run::RunReason;
+use crate::run::candidates::{CandidateAnswer, CandidateRefusal, CandidateWant};
 use crate::run::setup_tests::draft;
 use crate::run::starts::{OfferedPulls, Starts};
 use crate::run::tree_files::TreeFiles;
@@ -43,51 +45,67 @@ fn a_machine_answers_what_it_was_asked() {
         runs: Vec::new(),
         all_runs: true,
     }));
+    let candidates = |why| SetupAnswer::Candidates(Box::new(CandidateAnswer::Refused(why)));
+    let why = ProposalWords::parse("It is not valid.").unwrap();
     let asked = [
         SetupWant::Read,
         change,
         SetupWant::Sealed { sealed: sealed() },
         SetupWant::Files { sought: None },
         SetupWant::Starts { search: None },
+        SetupWant::Candidates {
+            candidates: CandidateWant::Look { candidate: None },
+        },
         SetupWant::End,
     ];
     for (answer, answers) in [
-        (standing(), [true, true, false, false, false, false]),
+        (standing(), [true, true, false, false, false, false, false]),
         (
             SetupAnswer::Closed(SetupClosed::NoFile),
-            [true, true, false, false, false, false],
+            [true, true, false, false, false, false, false],
         ),
         (
             SetupAnswer::Closed(SetupClosed::Unusable),
-            [true, true, false, false, false, false],
+            [true, true, false, false, false, false, false],
         ),
         (
             SetupAnswer::Closed(SetupClosed::Commands),
-            [false, false, true, false, false, false],
+            [false, false, true, false, false, false, false],
         ),
         (
             SetupAnswer::Refused(SetupRefusal::Linked),
-            [false, true, false, false, false, false],
+            [false, true, false, false, false, false, false],
         ),
         (
             SetupAnswer::Sealed(sealed()),
-            [false, false, true, false, false, false],
+            [false, false, true, false, false, false, false],
         ),
         (
             SetupAnswer::NotOpened,
-            [false, false, true, false, false, false],
+            [false, false, true, false, false, false, false],
         ),
         (
             SetupAnswer::Files(files),
-            [false, false, false, true, false, false],
+            [false, false, false, true, false, false, false],
         ),
-        (starts, [false, false, false, false, true, false]),
-        (SetupAnswer::Ends, [false, false, false, false, false, true]),
+        (starts, [false, false, false, false, true, false, false]),
+        (
+            candidates(CandidateRefusal::Unreadable(why)),
+            [false, false, false, false, false, true, false],
+        ),
+        (
+            candidates(CandidateRefusal::NotFromBrowser),
+            [false, false, false, false, false, false, false],
+        ),
+        (
+            SetupAnswer::Ends,
+            [false, false, false, false, false, false, true],
+        ),
     ] {
         let taken = asked.each_ref().map(|want| want.is_answered_by(&answer));
         assert_eq!(
             taken, answers,
-            "{answer:?} to a read, a change, a sealed, files, starts, an end"
+            "{answer:?} to a read, a change, a sealed, files, starts, a look at candidates, an end"
         );
     }
 }

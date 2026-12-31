@@ -134,7 +134,8 @@ impl<A: Ask> Kept<A> {
 /// How long an ask is kept, with its answer or without.
 const KEPT: Duration = Duration::minutes(1);
 
-/// The most asks of one kind and one member that are kept. The one placed first gives way to another.
+/// The most asks of one kind and one member that are kept. The first of those that have their answer gives way
+/// to another, and the first of all only where each still waits for one.
 const MAX_OF_MEMBER: usize = 16;
 
 fn forget<A: Ask>(kept: &mut Vec<Kept<A>>, now: OffsetDateTime) -> usize {
@@ -160,13 +161,18 @@ impl<A: Ask> Asks<A> {
     /// Keeps an ask for `listener` to answer.
     pub(crate) fn place(&self, asker: Asker, listener: CheckoutToken, ask: A, now: OffsetDateTime) {
         let mut kept = self.at(now);
-        let theirs = kept.iter().filter(|one| one.asker == asker).count();
-        let mut too_many = (theirs + 1).saturating_sub(MAX_OF_MEMBER);
-        kept.retain(|one| {
-            let gives_way = too_many > 0 && one.asker == asker;
-            too_many -= usize::from(gives_way);
-            !gives_way
-        });
+        let theirs = || {
+            kept.iter()
+                .enumerate()
+                .filter(|(_, one)| one.asker == asker)
+        };
+        if theirs().count() >= MAX_OF_MEMBER {
+            let answered = theirs().find(|(_, one)| one.answer.is_some());
+            let gives_way = answered.or_else(|| theirs().next()).map(|(place, _)| place);
+            if let Some(place) = gives_way {
+                kept.remove(place);
+            }
+        }
         kept.push(Kept {
             asker,
             listener,

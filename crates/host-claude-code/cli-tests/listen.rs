@@ -332,6 +332,7 @@ fn said_to_listen(lab: &Lab, browser: &Browser, machine: RunMachine) -> RunOrder
         names_files: true,
         begins_from: true,
         ends_and_checks: true,
+        keeps_candidates: false,
     };
     let checkout = control(browser)["listeners"][0]["listener"].clone();
     let checkout = CheckoutToken::parse(checkout.as_str().unwrap()).unwrap();

@@ -61,6 +61,7 @@ fn says(digit: char, host: &str) -> ListenInput {
         names_files: false,
         begins_from: false,
         ends_and_checks: false,
+        keeps_candidates: false,
         version: None,
     }
 }

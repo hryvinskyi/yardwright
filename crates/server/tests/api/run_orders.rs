@@ -139,7 +139,7 @@ fn listening() -> Value {
         "pipelines": {"plan": {"fit": "A plan first"}, "broken": "unfit"},
         "answer_only": ["plan"],
         "takes_commands": true, "names_files": true, "begins_from": true,
-        "ends_and_checks": true,
+        "ends_and_checks": true, "keeps_candidates": true,
     })
 }
 
@@ -190,7 +190,7 @@ async fn a_start_asked_in_the_browser_reaches_its_checkout_and_why_it_failed_com
         "listener": CHECKOUT, "machine": MACHINE, "host": "alice-mac", "repository": "web",
         "room": 2, "resting": [RESTING], "lacks": ["forge_sign_in"], "shows_setup": false,
         "takes_commands": true, "names_files": true, "begins_from": true,
-        "ends_and_checks": true, "version": null, "newer_version": null,
+        "ends_and_checks": true, "keeps_candidates": true, "version": null, "newer_version": null,
         "agents": [
             {
                 "profile": null, "implementer": agent("example-1"),

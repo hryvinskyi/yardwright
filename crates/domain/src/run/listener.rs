@@ -144,6 +144,9 @@ pub struct RunListener {
     /// Whether it ends when its member asks it to, and looks its machine over for them. An older `yw` does
     /// neither.
     pub ends_and_checks: bool,
+    /// Whether it tells of the candidates that its machine checks, and checks and publishes them, when its
+    /// member asks. An older `yw` does not.
+    pub keeps_candidates: bool,
     /// The version of its `yw`; `None` when it named none.
     pub version: Option<ProgramVersion>,
     /// When it was last heard.
@@ -200,6 +203,7 @@ impl RunListener {
                 || self.names_files != kept.names_files
                 || self.begins_from != kept.begins_from
                 || self.ends_and_checks != kept.ends_and_checks
+                || self.keeps_candidates != kept.keeps_candidates
                 || self.version != kept.version
                 || self.seen_at - kept.seen_at > Self::TOLD_EVERY
         })

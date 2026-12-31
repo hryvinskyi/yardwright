@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use super::{SealedText, SetupClosed, SetupDigest, SetupRefusal, StandingSetup, WantedSetup};
 use crate::ids::SetupAskId;
 use crate::item::SendingKey;
+use crate::run::candidates::{CandidateAnswer, CandidateWant};
 use crate::run::starts::{SoughtPull, Starts};
 use crate::run::tree_files::{SoughtName, TreeFiles};
 use crate::session::CheckoutToken;
@@ -42,6 +43,11 @@ pub enum SetupWant {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         search: Option<SoughtPull>,
     },
+    /// Something about the candidates that its machine checks.
+    Candidates {
+        /// What it is.
+        candidates: CandidateWant,
+    },
     /// To listen no more, and to end. The runs at work there go on.
     End,
 }
@@ -76,18 +82,24 @@ pub enum SetupAnswer {
     Files(TreeFiles),
     /// What a run can begin from.
     Starts(Box<Starts>),
+    /// What it says of its candidates.
+    Candidates(Box<CandidateAnswer>),
     /// It takes nothing more to do, and ends.
     Ends,
 }
 
 impl SetupWant {
     /// Whether `answer` is one to this.
-    pub const fn is_answered_by(&self, answer: &SetupAnswer) -> bool {
+    pub fn is_answered_by(&self, answer: &SetupAnswer) -> bool {
         match answer {
             SetupAnswer::Stands(_)
             | SetupAnswer::Closed(SetupClosed::NoFile | SetupClosed::Unusable) => match self {
                 Self::Read | Self::Change { .. } => true,
-                Self::Sealed { .. } | Self::Files { .. } | Self::Starts { .. } | Self::End => false,
+                Self::Sealed { .. }
+                | Self::Files { .. }
+                | Self::Starts { .. }
+                | Self::Candidates { .. }
+                | Self::End => false,
             },
             SetupAnswer::Refused(_) => match self {
                 Self::Change { .. } => true,
@@ -95,6 +107,7 @@ impl SetupWant {
                 | Self::Sealed { .. }
                 | Self::Files { .. }
                 | Self::Starts { .. }
+                | Self::Candidates { .. }
                 | Self::End => false,
             },
             SetupAnswer::Closed(SetupClosed::Commands)
@@ -105,6 +118,7 @@ impl SetupWant {
                 | Self::Change { .. }
                 | Self::Files { .. }
                 | Self::Starts { .. }
+                | Self::Candidates { .. }
                 | Self::End => false,
             },
             SetupAnswer::Files(_) => match self {
@@ -113,6 +127,7 @@ impl SetupWant {
                 | Self::Change { .. }
                 | Self::Sealed { .. }
                 | Self::Starts { .. }
+                | Self::Candidates { .. }
                 | Self::End => false,
             },
             SetupAnswer::Starts(_) => match self {
@@ -121,6 +136,16 @@ impl SetupWant {
                 | Self::Change { .. }
                 | Self::Sealed { .. }
                 | Self::Files { .. }
+                | Self::Candidates { .. }
+                | Self::End => false,
+            },
+            SetupAnswer::Candidates(answer) => match self {
+                Self::Candidates { candidates } => candidates.is_answered_by(answer),
+                Self::Read
+                | Self::Change { .. }
+                | Self::Sealed { .. }
+                | Self::Files { .. }
+                | Self::Starts { .. }
                 | Self::End => false,
             },
             SetupAnswer::Ends => match self {
@@ -129,7 +154,8 @@ impl SetupWant {
                 | Self::Change { .. }
                 | Self::Sealed { .. }
                 | Self::Files { .. }
-                | Self::Starts { .. } => false,
+                | Self::Starts { .. }
+                | Self::Candidates { .. } => false,
             },
         }
     }

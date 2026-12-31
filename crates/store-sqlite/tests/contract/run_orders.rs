@@ -103,6 +103,7 @@ fn listener(member: MemberId, digit: &str, seen: i64) -> RunListener {
         names_files: false,
         begins_from: true,
         ends_and_checks: true,
+        keeps_candidates: true,
         version: Some(ProgramVersion::parse("0.9.1").unwrap()),
         seen_at: at(seen),
     }
@@ -276,6 +277,7 @@ async fn a_listener_is_one_per_checkout_of_a_member_and_is_replaced_whole(store:
         names_files: true,
         begins_from: false,
         ends_and_checks: false,
+        keeps_candidates: false,
         version: None,
         seen_at: at(30),
         ..first.clone()
