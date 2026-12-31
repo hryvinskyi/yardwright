@@ -13,12 +13,19 @@ pub(super) struct Body<'t> {
     pub(super) conflicts: Vec<Conflict>,
     /// Everything that either side changed, as one conflict.
     pub(super) whole: Conflict,
-    /// The pieces that it consists of, where only reading it again tells whether each stays what it is.
-    unsure: Option<Vec<Expected<'t>>>,
+    /// What it consists of, where only reading it again tells whether each piece stays what it is.
+    unsure: Option<Expected<'t>>,
+}
+
+/// The pieces that a text begins with.
+struct Expected<'t> {
+    pieces: Vec<ExpectedPiece<'t>>,
+    /// Whether it has no more of them.
+    are_all: bool,
 }
 
 /// The lines of a piece, and what it is in each text that has it.
-struct Expected<'t> {
+struct ExpectedPiece<'t> {
     lines: Vec<&'t str>,
     kinds: Vec<Kind>,
 }
@@ -30,8 +37,8 @@ impl Body<'_> {
             return true;
         };
         let read = Pieces::of(&text(), &mut Numbering::default());
-        read.all.len() == expected.len()
-            && expected.iter().enumerate().all(|(at, piece)| {
+        (!expected.are_all || read.all.len() == expected.pieces.len())
+            && expected.pieces.iter().enumerate().all(|(at, piece)| {
                 let kind = read.all.get(at).map(|piece| piece.kind);
                 read.lines_of(at) == piece.lines && piece.kinds.iter().any(|of| Some(*of) == kind)
             })
@@ -120,11 +127,10 @@ pub(super) fn merge<'t>(base: &Text<'t>, current: &Text<'t>, other: &Text<'t>) -
         mine: &mine.read,
         theirs: &theirs.read,
     };
-    // Where only one side changed something, all is as that side has it. And a block that somebody began and
-    // did not end takes in what is still told apart here.
+    // Where only one side changed something, all is as that side has it.
     let is_sure = [&mine.read, &theirs.read]
         .iter()
-        .any(|read| read.has_open_block || read.lines == was.lines);
+        .any(|read| read.lines == was.lines);
     Body {
         changes: texts.written(&runs, current),
         conflicts,
@@ -244,14 +250,15 @@ fn together(
             None => above,
         };
         at = (hunk.old.end, hunk.new.end);
-        let of_mine = by_place(above, mine, own(hunk.old));
-        let of_theirs = by_place(above, theirs, new(hunk.new));
+        let (of_mine, own) = by_place(above, mine, own(hunk.old));
+        let (of_theirs, new) = by_place(above, theirs, new(hunk.new));
         runs.extend(
             of_mine
                 .into_iter()
                 .zip(of_theirs)
                 .flat_map(|(own, new)| [Run::only(From::Mine, own), Run::only(From::Theirs, new)]),
         );
+        runs.extend(by_level(sections(mine, own), sections(theirs, new)));
     }
     runs
 }
@@ -323,9 +330,13 @@ fn is_bound(only: &[Kind], below: Kind) -> bool {
     }
 }
 
-/// `pieces` as what goes on the list `above` them, the names of the block above, what stands under the same
-/// heading as that block, and all from the next heading on.
-fn by_place(above: Option<Kind>, read: &Pieces<'_>, pieces: Range<usize>) -> [Range<usize>; 4] {
+/// `pieces` as what goes on the list `above` them, the names of the block above and what stands under the same
+/// heading as that block; and all from the next heading on.
+fn by_place(
+    above: Option<Kind>,
+    read: &Pieces<'_>,
+    pieces: Range<usize>,
+) -> ([Range<usize>; 3], Range<usize>) {
     let kinds = read.all.get(pieces.clone()).unwrap_or_default();
     let count = |from: usize, is_so: &dyn Fn(Kind) -> bool| {
         let kinds = kinds.iter().skip(from);
@@ -335,12 +346,45 @@ fn by_place(above: Option<Kind>, read: &Pieces<'_>, pieces: Range<usize>) -> [Ra
     let named = count(items, &|kind| kind == Kind::Label);
     let headed = count(named, &|kind| !matches!(kind, Kind::Heading(_)));
     let [items, named, headed] = [items, named, headed].map(|at| pieces.start + at);
-    [
-        pieces.start..items,
-        items..named,
-        named..headed,
+    (
+        [pieces.start..items, items..named, named..headed],
         headed..pieces.end,
-    ]
+    )
+}
+
+/// `pieces`, the first of which is a heading, as headings with all that stands under each; none is deeper than
+/// the one before it.
+fn sections(read: &Pieces<'_>, pieces: Range<usize>) -> Vec<(u8, Range<usize>)> {
+    let mut sections: Vec<(u8, Range<usize>)> = Vec::new();
+    for at in pieces {
+        let level = match read.all.get(at).map(|piece| piece.kind) {
+            Some(Kind::Heading(level)) => Some(level),
+            Some(Kind::Paragraph(_) | Kind::Mark | Kind::Rule | Kind::Label | Kind::Definition)
+            | None => None,
+        };
+        match sections.last_mut() {
+            Some((above, section)) if level.is_none_or(|level| level > *above) => {
+                section.end = at + 1;
+            }
+            Some(_) | None => sections.push((level.unwrap_or_default(), at..at + 1)),
+        }
+    }
+    sections
+}
+
+/// The sections of both sides, the deeper ones first: behind a higher heading of the other side they would be
+/// of that one.
+fn by_level(mine: Vec<(u8, Range<usize>)>, theirs: Vec<(u8, Range<usize>)>) -> Vec<Run> {
+    let mut runs = Vec::with_capacity(mine.len() + theirs.len());
+    let mut theirs = theirs.into_iter().peekable();
+    for (level, own) in mine {
+        while let Some((_, new)) = theirs.next_if(|(other, _)| *other > level) {
+            runs.push(Run::only(From::Theirs, new));
+        }
+        runs.push(Run::only(From::Mine, own));
+    }
+    runs.extend(theirs.map(|(_, new)| Run::only(From::Theirs, new)));
+    runs
 }
 
 /// The three texts of a merge.
@@ -380,24 +424,38 @@ impl<'m, 't> Texts<'m, 't> {
         }
     }
 
-    /// The pieces that the text of `runs` consists of.
-    fn expected(&self, runs: &[Run]) -> Vec<Expected<'t>> {
-        let pieces = runs.iter().flat_map(|run| {
-            let read = self.of(run.from);
-            run.own().clone().enumerate().map(move |(number, piece)| {
+    /// The pieces that the text of `runs` consists of, up to a block that somebody began and did not end: it
+    /// takes in what is still told apart here.
+    fn expected(&self, runs: &[Run]) -> Expected<'t> {
+        let all = runs
+            .iter()
+            .flat_map(|run| run.own().clone().map(move |piece| (run, piece)));
+        let is_open = |(run, piece): &(&Run, usize)| {
+            let open = self.of(run.from).open_from;
+            open.is_some_and(|open| open <= *piece)
+        };
+        let count = all.clone().count();
+        let pieces: Vec<_> = all
+            .take_while(|one| !is_open(one))
+            .map(|(run, piece)| {
+                let read = self.of(run.from);
+                let number = piece - run.own().start;
                 let kind = |read: &Pieces<'_>, own: &Range<usize>| {
                     let is_whole = own.len() == run.own().len();
                     let piece = read.all.get(own.start + number).filter(|_| is_whole);
                     piece.map(|piece| piece.kind)
                 };
                 let kinds = [kind(self.mine, &run.mine), kind(self.theirs, &run.theirs)];
-                Expected {
+                ExpectedPiece {
                     lines: read.lines_of(piece).to_vec(),
                     kinds: kinds.into_iter().flatten().collect(),
                 }
             })
-        });
-        pieces.collect()
+            .collect();
+        Expected {
+            are_all: pieces.len() == count,
+            pieces,
+        }
     }
 
     /// What makes `runs` of the current text.

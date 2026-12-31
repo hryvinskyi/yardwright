@@ -79,8 +79,8 @@ pub(super) struct Pieces<'t> {
     line_of: Vec<usize>,
     /// The piece of each of them.
     piece_of: Vec<usize>,
-    /// Whether somebody began a block above what stood there before and did not end it.
-    pub(super) has_open_block: bool,
+    /// The first piece of a block that somebody began above what stood there before and did not end.
+    pub(super) open_from: Option<usize>,
 }
 
 impl<'t> Pieces<'t> {
@@ -93,7 +93,7 @@ impl<'t> Pieces<'t> {
             said: Vec::new(),
             line_of: Vec::new(),
             piece_of: Vec::new(),
-            has_open_block: false,
+            open_from: None,
         };
         for part in &text.note.parts {
             let kind = match part.kind {
@@ -154,6 +154,17 @@ impl<'t> Pieces<'t> {
     pub(super) fn say(&self, pieces: &Range<usize>) -> impl DoubleEndedIterator<Item = usize> {
         let pieces = self.all.get(pieces.clone()).unwrap_or_default();
         pieces.iter().map(|piece| piece.number)
+    }
+
+    fn kinds(&self, pieces: &Range<usize>) -> impl DoubleEndedIterator<Item = Kind> {
+        let pieces = self.all.get(pieces.clone()).unwrap_or_default();
+        pieces.iter().map(|piece| piece.kind)
+    }
+
+    /// How many names of the block above `pieces` begin with.
+    fn names_from(&self, pieces: &Range<usize>) -> usize {
+        let is_name = |kind: &Kind| *kind == Kind::Label;
+        self.kinds(pieces).take_while(is_name).count()
     }
 
     /// The lines of a piece.
@@ -235,7 +246,7 @@ impl<'t> Pieces<'t> {
             ) && lines.last().is_some_and(Option::is_some)
                 && known.any(|of| Some(of) != first);
             if is_open {
-                self.has_open_block = true;
+                self.open_from.get_or_insert(self.all.len());
                 for (of, said) in runs(lines) {
                     let said = piece.said.start + said.start..piece.said.start + said.end;
                     let kind = of.and_then(|of| base.all.get(of)).map(|piece| piece.kind);
@@ -438,10 +449,6 @@ fn strangers(
     base: &Pieces<'_>,
     read: &Pieces<'_>,
 ) -> Vec<Change> {
-    let kinds = |pieces: &Pieces<'_>, range: &Range<usize>| -> Vec<Kind> {
-        let pieces = pieces.all.get(range.clone()).unwrap_or_default();
-        pieces.iter().map(|piece| piece.kind).collect()
-    };
     if came.is_empty() {
         let gone = pieces.map(|piece| Change {
             pieces: piece..piece + 1,
@@ -450,7 +457,7 @@ fn strangers(
         });
         return gone.collect();
     }
-    if !pieces.is_empty() && kinds(base, &pieces) == kinds(read, &came) {
+    if !pieces.is_empty() && base.kinds(&pieces).eq(read.kinds(&came)) {
         let each = pieces.zip(came).map(|(was, is)| Change {
             pieces: was..was + 1,
             came: is..is + 1,
@@ -466,7 +473,8 @@ fn strangers(
 }
 
 /// The changes of one side, in which what the other side put beside a changed piece as well is a change of its
-/// own: nothing in one text alone tells it from what became of the piece.
+/// own: nothing in one text alone tells it from what became of the piece. So are the names of the block above,
+/// where the other side put something below that block.
 fn parted(
     (read, changes): (&Pieces<'_>, &[Change]),
     (other, theirs): (&Pieces<'_>, &[Change]),
@@ -514,10 +522,14 @@ fn parted(
         let known: HashSet<_> = above.iter().collect();
         let last = is.iter().take(left).rposition(|one| known.contains(one));
         heads = last.map_or(heads, |last| heads.max(last + 1));
-        let left = is.len() - more.saturating_sub(heads);
+        if !above.is_empty() {
+            heads += read.names_from(&(came.start + heads..came.end));
+        }
+        let left = (is.len() - more.saturating_sub(heads)).max(heads);
         let known: HashSet<_> = below.iter().collect();
         let first = is.iter().skip(left).position(|one| known.contains(one));
         tails = first.map_or(tails, |first| tails.max(is.len() - left - first));
+        tails = tails.min(is.len() - heads);
         let rest = came.start + heads..came.end;
         let of = rest.start..rest.end - tails;
 
@@ -545,58 +557,113 @@ fn with_blocks(
     (read, changes): (&Pieces<'_>, &[Change]),
     (other, theirs): (&Pieces<'_>, &[Change]),
 ) -> Vec<Change> {
-    let kind = |pieces: &Pieces<'_>, at: usize| pieces.all.get(at).map(|piece| piece.kind);
-    let is_name = |change: &Change| {
-        change.pieces.is_empty() && kind(read, change.came.start) == Some(Kind::Label)
-    };
+    let blocks = Blocks::of(base, [(read, changes), (other, theirs)]);
     let mut named: Vec<Change> = Vec::with_capacity(changes.len());
-    let mut theirs = theirs
-        .iter()
-        .filter(|one| !one.pieces.is_empty())
-        .peekable();
-    // Whether what stands above, without what the other side took away, is an item of a list.
-    let mut is_list = false;
-    let mut at = 0;
     for change in changes {
         let place = change.pieces.start;
-        let mut is_gone = false;
-        while let Some(one) = theirs.next_if(|one| one.pieces.end <= place) {
-            if at < one.pieces.start {
-                is_list = kind(base, one.pieces.start - 1) == Some(ITEM);
-            }
-            at = one.pieces.end;
-            let was = kind(base, at - 1);
-            let last = one
-                .came
-                .end
-                .checked_sub(1)
-                .and_then(|last| kind(other, last));
-            let last = last.filter(|_| !one.came.is_empty());
-            let stays = match last {
-                Some(last) if was == Some(ITEM) => {
-                    let came = other.all.get(one.came.clone()).unwrap_or_default();
-                    last == ITEM && came.iter().all(|piece| piece.kind == ITEM)
-                }
-                Some(last) => was == Some(last) && one.pieces.len() == one.came.len(),
-                None => was == Some(ITEM) && is_list,
-            };
-            is_list = last.map_or(is_list, |last| last == ITEM);
-            is_gone = at == place && !stays;
-        }
-        if !is_name(change) || !is_gone {
+        let names = read.names_from(&change.came);
+        if names == 0 || !blocks.is_gone_above(place) {
             named.push(change.clone());
             continue;
         }
+        let behind = if change.pieces.is_empty() {
+            change.came.start + names..change.came.end
+        } else {
+            change.came.end..change.came.end
+        };
         match named.last_mut() {
-            Some(last) if last.pieces.end == place => last.came.end = change.came.end,
+            Some(last) if last.pieces.end == place => {
+                last.pieces.end = change.pieces.end;
+                last.came.end = behind.start;
+            }
             Some(_) | None => named.push(Change {
-                pieces: place - 1..place,
-                came: change.came.start - 1..change.came.end,
+                pieces: place - 1..change.pieces.end,
+                came: change.came.start - 1..behind.start,
                 is_kin: true,
             }),
         }
+        if !behind.is_empty() {
+            named.push(Change {
+                pieces: change.pieces.clone(),
+                came: behind,
+                is_kin: change.is_kin,
+            });
+        }
     }
     named
+}
+
+/// The blocks of the text that both came from, and what became of them.
+struct Blocks<'c, 't> {
+    base: &'c Pieces<'t>,
+    /// The other side's change of the piece above each place.
+    ended: HashMap<usize, &'c Change>,
+    /// Both texts, each with the pieces that came to each place.
+    sides: [(&'c Pieces<'t>, Vec<Range<usize>>); 2],
+    /// For each piece the first of the items that stand one below the other down to it.
+    lists: Vec<usize>,
+}
+
+impl<'c, 't> Blocks<'c, 't> {
+    /// Of the text `base` and both sides, the one that gave the names first.
+    fn of(base: &'c Pieces<'t>, sides: [(&'c Pieces<'t>, &'c [Change]); 2]) -> Self {
+        let [_, (_, theirs)] = sides;
+        let ended = theirs.iter().filter(|one| !one.pieces.is_empty());
+        let mut first = 0;
+        let lists = base.all.iter().enumerate().map(|(at, piece)| {
+            if piece.kind != ITEM {
+                first = at + 1;
+            }
+            first
+        });
+        Self {
+            base,
+            ended: ended.map(|one| (one.pieces.end, one)).collect(),
+            sides: sides.map(|(read, changes)| (read, places(base.all.len(), changes))),
+            lists: lists.collect(),
+        }
+    }
+
+    /// Whether the block that ends above the place is no more what a name behind it named.
+    fn is_gone_above(&self, place: usize) -> bool {
+        let Some(change) = self.ended.get(&place) else {
+            return false;
+        };
+        let Some(was) = self.base.all.get(place - 1).map(|piece| piece.kind) else {
+            return false;
+        };
+        if was == ITEM {
+            return !self.has_list_above(place);
+        }
+        let [_, (other, _)] = &self.sides;
+        let last = other.kinds(&change.came).next_back();
+        last != Some(was) || change.pieces.len() != change.came.len()
+    }
+
+    /// Whether an item that both sides have, or made another one of, still ends at the place, with nothing but
+    /// items behind it.
+    fn has_list_above(&self, place: usize) -> bool {
+        let first = self.lists.get(place - 1).copied().unwrap_or_default();
+        for item in (first..place).rev() {
+            let came = self.sides.each_ref().map(|(read, places)| {
+                let came_to = |at: usize| places.get(at).cloned().unwrap_or_default();
+                let is_list = |came: &Range<usize>| read.kinds(came).all(|kind| kind == ITEM);
+                let of_it = came_to(item).end..came_to(item + 1).start;
+                let is_left = !of_it.is_empty();
+                (is_left, is_list(&of_it), is_list(&came_to(item)))
+            });
+            if came.iter().any(|(_, is_list, _)| !is_list) {
+                return false;
+            }
+            if came.iter().all(|(is_left, ..)| *is_left) {
+                return true;
+            }
+            if came.iter().any(|(_, _, is_list_above)| !is_list_above) {
+                return false;
+            }
+        }
+        false
+    }
 }
 
 /// For each place between `count` pieces, the pieces that came there; what lies inside a change has no such

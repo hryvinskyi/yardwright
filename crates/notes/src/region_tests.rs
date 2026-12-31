@@ -55,9 +55,36 @@ fn a_mark_in_code_or_in_prose_is_an_example() {
         "<div>\n<b>a</b> <PRE class=\"x\">\n<!-- made:end -->\n</div>",
         "<div>\n<!-- a\n<!-- made:end -->\n</div>",
         "<div>\n<?php\n<!-- made:end -->\n?>\n</div>",
+        // An empty line ends the block, and not what is open in it.
+        "<details>\n<pre>\n<!-- made:start facts -->\nold\n\n<!-- made:end -->\n</pre>\n</details>",
+        "<div>\n<!-- a\n\n<!-- made:end -->\n</div>",
+        "<div>\n<Pre>\n\n<!-- made:start a -->\n\n<div>\n<!-- made:end -->\n</div>\n\n</PRE>",
     ] {
         let note = read(text);
         assert_eq!((note.regions, note.faults), (vec![], vec![]), "{text}");
+    }
+}
+
+#[test]
+fn a_region_behind_html_that_ended_or_never_ends_is_one() {
+    for above in [
+        "<details>\n<pre>\na\n\n<!-- made:end -->\n\nb\n</pre>\n</details>",
+        "<div>\n<pre>\n\n</pre> <!-- a\n\nb -->\n</div>",
+        "<div>\n<pre>\na\n</div>",
+        "<div>\n<pre>\n</div>\n\n<div>\n<pre>\n</div>",
+    ] {
+        let text = format!("{above}\n\n{TEXT}");
+        let note = read(&text);
+        let names: Vec<_> = note
+            .regions
+            .iter()
+            .map(|region| region.kind.as_str())
+            .collect();
+        assert_eq!(
+            (names, note.faults.clone()),
+            (vec!["facts"], vec![]),
+            "{above}"
+        );
     }
 }
 

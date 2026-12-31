@@ -267,7 +267,20 @@ fn what_each_put_beside_words_of_its_own_stays_with_them() {
             "A\n",
             "A\n\n## H\n\n### I\n\nX\n",
             "A\n\n### I\n\nX\n",
-            "A\n\n## H\n\n### I\n\nX\n\n### I\n\nX\n",
+            "A\n\n### I\n\nX\n\n## H\n\n### I\n\nX\n",
+        ),
+        // Notes of Monday, and Tuesday.
+        (
+            "# Log\n\n## Monday\n\nA\n",
+            "# Log\n\n## Monday\n\nA\n\n## Tuesday\n\nB\n",
+            "# Log\n\n## Monday\n\nA\n\n### Notes\n\nC\n",
+            "# Log\n\n## Monday\n\nA\n\n### Notes\n\nC\n\n## Tuesday\n\nB\n",
+        ),
+        (
+            "A\n",
+            "A\n\n### B\n\n## C\n\n### D\n",
+            "A\n\n#### E\n\n### F\n\n## G\n",
+            "A\n\n#### E\n\n### B\n\n### F\n\n## C\n\n### D\n\n## G\n",
         ),
         (
             "- a\n",
@@ -308,6 +321,74 @@ fn the_name_of_a_block_does_not_come_to_name_another_one() {
             );
         }
     }
+    // What came between the items, or stood there, parts the name from the first of them.
+    for (base, named, other, conflict) in [
+        (
+            "- a\n- b\n",
+            "- a\n\nX\n\n- b\n\n^one\n",
+            "- a\n\nX\n",
+            ["- b\n", "- b\n\n^one\n", ""],
+        ),
+        (
+            "- a\n\nX\n\n- b\n",
+            "- a\n\nX\n\n- b\n\n^one\n",
+            "- a\n",
+            ["- b\n", "- b\n\n^one\n", ""],
+        ),
+        (
+            "- a\n- b\n",
+            "- a\n\nX\n\n- b\n\n^one\n",
+            "- a\n",
+            ["- b\n", "- b\n\n^one\n", ""],
+        ),
+        // Each of them took away the other item.
+        (
+            "X\n\n- a\n- b\n",
+            "X\n\n- b\n\n^one\n",
+            "X\n\n- a\n",
+            ["- b\n", "- b\n\n^one\n", ""],
+        ),
+    ] {
+        let [was, own, left] = conflict;
+        for (current, other, conflict) in [
+            (named, other, [was, own, left]),
+            (other, named, [was, left, own]),
+        ] {
+            let (_, conflicts) = of(base, current, other);
+            assert_eq!(
+                conflicts,
+                vec![conflict.map(str::to_owned)],
+                "{current:?} {other:?}"
+            );
+        }
+    }
+    // A heading that one of them replaced by the name, and one that the other put above it.
+    let (base, named) = ("> q\n\n# H\n", "> q\n\n^one\n\nX\n");
+    let other = "> q\n\nX\n\n# H\n";
+    for (current, other) in [(named, other), (other, named)] {
+        let both = "> q\n\n^one\n\nX\n\nX\n".to_owned();
+        assert_eq!(of(base, current, other), (both, vec![]), "{current:?}");
+    }
+    for (current, other, conflict) in [
+        (named, "# H\n", ["> q\n\n# H\n", named, "# H\n"]),
+        ("# H\n", named, ["> q\n\n# H\n", "# H\n", named]),
+    ] {
+        assert_eq!(
+            of(base, current, other),
+            (current.to_owned(), vec![conflict.map(str::to_owned)])
+        );
+    }
+    // What stands behind the name is no part of its block.
+    let (named, other) = ("- a\n\n^one\n\nX\n", "X\n");
+    for (current, other, conflict) in [
+        (named, other, ["- a\n", "- a\n\n^one\n", ""]),
+        (other, named, ["- a\n", "", "- a\n\n^one\n"]),
+    ] {
+        assert_eq!(
+            of("- a\n", current, other),
+            (current.to_owned(), vec![conflict.map(str::to_owned)])
+        );
+    }
     let (base, named) = ("A\n\n- a\n", "A\n\n- a\n\n^one\n");
     for (other, left) in [
         ("A\n", ""),
@@ -347,6 +428,13 @@ fn a_piece_that_would_become_another_one_beside_the_other_change_is_a_conflict()
             "A\n\n```\ncode\n",
             "A\n\nX\n",
             ["", "```\ncode\n", "X\n"],
+        ),
+        // What a block took in that somebody did not end is told apart from there on, not above it.
+        (
+            "A\n\nB\n\nC\n\nD\n",
+            "A\n\n- a\n\nB\n\n```\nC\n\nD\n",
+            "A\n\n    code\n\nB\n\nC\n\nD\n",
+            ["B\n", "- a\n\nB\n\n```\n", "    code\n\nB\n"],
         ),
         // `B` goes on the item, and the block that both put in parts them.
         (
@@ -558,24 +646,62 @@ impl Drawn {
     }
 }
 
+/// The blocks of a text that have a number each: what they begin with, and the number.
+fn numbered(text: &str) -> Vec<(&str, &str)> {
+    let lines = text.lines().filter_map(|line| {
+        let at = line.find(|sign: char| sign.is_ascii_digit())?;
+        Some((&line[..at], &line[at..at + 2]))
+    });
+    lines.collect()
+}
+
+/// The number of the heading that the last one of `blocks` is under.
+fn heading_of<'t>(blocks: &[(&str, &'t str)]) -> Option<&'t str> {
+    let level = |begin: &str| begin.starts_with('#').then(|| begin.matches('#').count());
+    let (last, above) = blocks.split_last()?;
+    let own = level(last.0).unwrap_or(usize::MAX);
+    let is_above = |(begin, _): &&(&str, &str)| level(begin).is_some_and(|level| level < own);
+    above.iter().rfind(is_above).map(|(_, number)| *number)
+}
+
+/// The block that has the name.
+fn named<'t>(text: &'t str, name: &str) -> Option<&'t str> {
+    let labels = read(text).labels;
+    let label = labels.iter().find(|label| label.name == name)?;
+    Some(label.names.of(text))
+}
+
+/// Whether the name stands right below its block. One with nothing above it is a
+/// paragraph until somebody puts something there, and a definition above it is no block.
+fn is_below_its_block(text: &str, name: &str) -> bool {
+    let blocks = numbered(text);
+    let above = blocks.iter().take_while(|(_, number)| *number != name);
+    above
+        .last()
+        .is_some_and(|(begin, _)| !begin.starts_with(['^', '[']))
+}
+
 #[test]
 fn what_either_wrote_is_there_once_and_what_either_took_away_is_gone() {
-    const FORMS: [(&str, &str); 6] = [
-        ("words ", "\n\n"),
-        ("# head ", "\n"),
-        ("- item ", "\n\n"),
-        ("> quote ", "\n\n"),
-        ("```\ncode ", "\n```\n"),
+    const FORMS: [(&str, &str); 9] = [
+        ("words ", ".\n\n"),
+        ("# head ", ".\n"),
+        ("## head ", ".\n"),
+        ("### head ", ".\n"),
+        ("- item ", ".\n\n"),
+        ("> quote ", ".\n\n"),
+        ("```\ncode ", ".\n```\n"),
         ("[name]: file-", "\n"),
+        ("^name-", "\n\n"),
     ];
     let mut drawn = Drawn(11);
     let mut merges = 0;
-    for _ in 0..4000 {
+    for _ in 0..10_000 {
         let mut count = 0;
         let mut block = |drawn: &mut Drawn| {
             count += 1;
-            let (begin, end) = FORMS[drawn.next(6)];
-            format!("{begin}{count:02}.{end}")
+            let (begin, end) = FORMS[drawn.next(FORMS.len())];
+            format!("{begin}{count:02}{end}")
         };
         let base: Vec<_> = (0..=drawn.next(6)).map(|_| block(&mut drawn)).collect();
         // What the first side put in, which the second one can have put in as well.
@@ -606,7 +732,7 @@ fn what_either_wrote_is_there_once_and_what_either_took_away_is_gone() {
         }
         merges += 1;
         for number in 1..=count {
-            let number = format!("{number:02}.\n");
+            let number = format!("{number:02}");
             let has = |blocks: &[String]| blocks.iter().any(|block| block.contains(&number));
             let times = match (has(&base), sides.each_ref().map(|side| has(side))) {
                 (true, [true, true]) => 1..=1,
@@ -619,6 +745,49 @@ fn what_either_wrote_is_there_once_and_what_either_took_away_is_gone() {
                 times.contains(&text.matches(&number).count()),
                 "{number:?} of {base:?} {current:?} {other:?}: {text:?}"
             );
+        }
+        let merged = numbered(&text);
+        // A heading that stands for a block takes what stood below that block.
+        let only_put_in = base
+            .iter()
+            .all(|block| sides.iter().all(|side| side.contains(block)));
+        let base = base.concat();
+        for (at, (begin, number)) in merged.iter().enumerate() {
+            // What only one side has.
+            let (side, foreign) = match [&current, &other].map(|side| side.contains(number)) {
+                [true, false] => (&current, &other),
+                [false, true] => (&other, &current),
+                [true, true] | [false, false] => continue,
+            };
+            let heading = heading_of(&merged[..=at]).filter(|heading| !side.contains(heading));
+            if let Some(heading) = heading.filter(|_| only_put_in) {
+                let from = merged.iter().position(|(_, one)| *one == heading).unwrap();
+                assert!(
+                    merged[from..at].iter().any(|(_, one)| base.contains(one)),
+                    "{number} came under {heading}: {base:?} {current:?} {other:?}: {text:?}"
+                );
+            }
+            let name = format!("name-{number}");
+            let is_below = *begin == "^name-" && is_below_its_block(side, number);
+            if let Some(own) = named(side, &name).filter(|_| is_below) {
+                let block = named(&text, &name);
+                // A list with other items, or what the other side made of the block. A name at the very
+                // beginning is a paragraph.
+                let kind = |block: &str| {
+                    block
+                        .replacen("^name-", "words ", 1)
+                        .get(..2)
+                        .map(str::to_owned)
+                };
+                let is_it = |block: &str| {
+                    let is_other = own.starts_with("- ") || !foreign.contains(own);
+                    block == own || is_other && kind(block) == kind(own)
+                };
+                assert!(
+                    block.is_some_and(is_it),
+                    "{name} names {block:?}: {base:?} {current:?} {other:?}: {text:?}"
+                );
+            }
         }
     }
     assert!(merges > 1000, "{merges}");

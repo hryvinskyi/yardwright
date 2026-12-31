@@ -64,6 +64,7 @@ fn a_link_says_what_it_leads_to_the_place_there_and_what_it_shows() {
         ),
         ("[x](it&#39;s%3F.md)", "markdown it's?.md | x"),
         ("[x](a\u{a0}b.md)", "markdown a\u{a0}b.md | x"),
+        ("[x](docs\\ \"Title\")", "markdown docs\\ | x"),
         ("[x]\n\n[x]: \u{3000}a.md\n", "markdown \u{3000}a.md | x"),
         (
             "---\nby: \"[[\\u041d\\x41\\/a|\\\"it\\\"]]\"\n---\n",

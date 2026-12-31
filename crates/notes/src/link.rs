@@ -430,13 +430,13 @@ fn place_of(place: &str) -> (Vec<String>, Option<String>) {
     (headings, label)
 }
 
-/// Where the first sign stands that ends something, told how many parentheses are open before it.
+/// Where the first sign stands that ends something, told how many parentheses are open before it. Only a sign of
+/// punctuation can be escaped.
 fn unescaped(words: &str, ends: impl Fn(char, usize) -> bool) -> usize {
     let mut open = 0_usize;
     let mut is_escaped = false;
     for (at, sign) in words.char_indices() {
-        if is_escaped {
-            is_escaped = false;
+        if std::mem::take(&mut is_escaped) && sign.is_ascii_punctuation() {
             continue;
         }
         if ends(sign, open) {

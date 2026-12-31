@@ -50,6 +50,18 @@ pub(crate) struct Regions {
     open: Option<Region>,
     /// Whether another one began in the open region.
     is_broken: bool,
+    /// What an empty line left open in the HTML above.
+    left_open: Option<LeftOpen>,
+    /// The ends of such pieces that the rest of the text does not have.
+    never: HashSet<&'static str>,
+}
+
+/// A piece of HTML whose words are taken as they are, behind the block that it began in.
+#[derive(Clone, Copy)]
+struct LeftOpen {
+    closing: &'static str,
+    /// From the end of that block to the end of the piece.
+    place: Span,
 }
 
 enum Mark<'t> {
@@ -58,6 +70,56 @@ enum Mark<'t> {
 }
 
 impl Regions {
+    /// The pieces of the block of HTML at `html`: each mark on its line, and what stands between them. Such a
+    /// block goes on up to an empty line, whatever its lines are; but in a comment or a script a mark is an
+    /// example, also behind the empty line. With each piece comes whether it can be a mark.
+    pub(crate) fn parted(
+        &mut self,
+        text: &str,
+        html: Span,
+        marks: &Marks<'_>,
+    ) -> Vec<(Span, bool)> {
+        let above = self
+            .left_open
+            .filter(|open| open.place.holds(Span::empty(html.start)));
+        let mut pieces = Vec::new();
+        let mut rest = Span::empty(html.start);
+        let mut closing = above.map(|above| above.closing);
+        for line in html.of(text).split_inclusive('\n') {
+            let said = line.trim_end();
+            let at = Span::new(rest.end, rest.end + said.len());
+            rest.end += line.len();
+            if closing.is_none() && mark_of(said, marks).is_some() {
+                let between = trimmed(text, Span::new(rest.start, at.start));
+                pieces.extend([(between, false), (at, true)]);
+                rest.start = rest.end;
+            } else {
+                closing = closing_behind(line, closing);
+            }
+        }
+        pieces.push((trimmed(text, rest), false));
+        pieces.retain(|(piece, _)| !piece.is_empty());
+        if above.is_none_or(|above| above.place.end < html.end) {
+            self.left_open = closing.and_then(|closing| self.left_open(text, html.end, closing));
+        }
+        pieces
+    }
+
+    /// What is open behind `from` until `closing` comes; nothing where it never does.
+    fn left_open(&mut self, text: &str, from: usize, closing: &'static str) -> Option<LeftOpen> {
+        if self.never.contains(closing) {
+            return None;
+        }
+        let behind = text.as_bytes().get(from..).unwrap_or_default();
+        let ends = |words: &[u8]| words.eq_ignore_ascii_case(closing.as_bytes());
+        let Some(end) = behind.windows(closing.len()).position(ends) else {
+            self.never.insert(closing);
+            return None;
+        };
+        let place = Span::new(from, from + end);
+        Some(LeftOpen { closing, place })
+    }
+
     /// Takes the block at `span` if it is a mark.
     pub(crate) fn take(&mut self, text: &str, span: Span, marks: &Marks<'_>) -> bool {
         let is_at_edge = span.start == 0
@@ -116,29 +178,6 @@ impl Regions {
         }
         (self.all, self.faults)
     }
-}
-
-/// The pieces of the block of HTML at `html`: each mark on its line, and what stands between them. Such a
-/// block goes on up to an empty line, whatever its lines are; but in a comment or a script a mark is an
-/// example.
-pub(crate) fn by_marks(text: &str, html: Span, marks: &Marks<'_>) -> Vec<Span> {
-    let mut pieces = Vec::new();
-    let mut rest = Span::empty(html.start);
-    let mut closing = None;
-    for line in html.of(text).split_inclusive('\n') {
-        let said = line.trim_end();
-        let at = Span::new(rest.end, rest.end + said.len());
-        rest.end += line.len();
-        if closing.is_none() && mark_of(said, marks).is_some() {
-            pieces.extend([trimmed(text, Span::new(rest.start, at.start)), at]);
-            rest.start = rest.end;
-        } else {
-            closing = closing_behind(line, closing);
-        }
-    }
-    pieces.push(trimmed(text, rest));
-    pieces.retain(|piece| !piece.is_empty());
-    pieces
 }
 
 /// What begins a piece of HTML whose words are taken as they are, and what ends it.

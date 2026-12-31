@@ -9,7 +9,7 @@ use crate::link::{Link, Unlinkable, links_of, retargeted};
 use crate::mention::Mention;
 use crate::paragraph::{Paragraph, ParagraphKind, fingerprint, number};
 use crate::place::Span;
-use crate::region::{Marks, Region, Regions, by_marks};
+use crate::region::{Marks, Region, Regions};
 use crate::walk::{BlockKind, Label, trimmed, walked};
 
 /// What a document consists of. It is of the text that it was read from, and of no other.
@@ -92,12 +92,12 @@ impl Note {
                 continue;
             };
             let pieces = if kind == ParagraphKind::Html {
-                by_marks(text, span, marks)
+                regions.parted(text, span, marks)
             } else {
-                vec![span]
+                vec![(span, false)]
             };
-            for span in pieces {
-                if kind == ParagraphKind::Html && regions.take(text, span, marks) {
+            for (span, is_mark) in pieces {
+                if is_mark && regions.take(text, span, marks) {
                     parts.push(PartKind::Mark, span);
                     continue;
                 }

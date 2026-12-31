@@ -39,7 +39,8 @@ pub struct Conflict {
 ///
 /// Both can put something into one place. What they have in common stands there once, up to where each goes on
 /// in words of its own; from there on it is all of the current text and then all of the other one. What goes on
-/// the list above comes first and then the names of the block above; what stands under a new heading comes last.
+/// the list above comes first and then the names of the block above; what stands under a new heading comes last,
+/// the deeper headings before the higher ones.
 ///
 /// An empty line is added where two pieces would become one without it, and at the head where a rule would
 /// begin metadata. Where a piece would still become something else than it is in either text, as indented code

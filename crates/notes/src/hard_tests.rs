@@ -63,6 +63,12 @@ fn a_text_of_a_mebibyte_is_read_in_time_whatever_it_is() {
         ("<!--", full("<!--")),
         ("<a", full("<a ")),
         ("marks", full("<!-- made:start a -->\n\n")),
+        ("html that never ends", full("<p><pre>\n\n")),
+        ("html that ends far below", full("<p><pre>\n\n") + "</pre>"),
+        (
+            "html that ends further on",
+            full("<p><pre>\n\n<!--</pre>\n\n--><p>\n\n"),
+        ),
         (
             "regions",
             (0..LENGTH / 50)
