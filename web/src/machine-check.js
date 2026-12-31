@@ -12,7 +12,7 @@ import { count, list, nullable, oneOf, oneWay, record, text } from './shape.js';
 /** A part that says no more of itself than which it is. @typedef {'sign_in' | 'hooks' | 'settings' | 'forge_sign_in' | 'agents_at_work' | 'pool'} PlainPart */
 
 /**
- * What was looked at: one of the parts every machine has; a program that every run needs; an agent; the
+ * What was looked at: one of the parts every machine has; a program that runs need; an agent; the
  * checks of the settings; or something that is there for agents beside a run.
  * @typedef {{ part: PlainPart }
  *   | { part: 'program', name: string }
@@ -21,7 +21,7 @@ import { count, list, nullable, oneOf, oneWay, record, text } from './shape.js';
  *   | { part: 'installed', what: string }} Part
  */
 
-/** A part as it was found; `why` is what a run that it stops says, in the machine's own words. @typedef {Part & { standing: PartStanding, why: string | null }} CheckedPart */
+/** A part as it was found; `why` is what is in the way, in the machine's own words. @typedef {Part & { standing: PartStanding, why: string | null }} CheckedPart */
 
 /** @typedef {{ kind: 'found', parts: readonly CheckedPart[] } | { kind: 'closed', why: 'not_understood' }} CheckAnswer */
 

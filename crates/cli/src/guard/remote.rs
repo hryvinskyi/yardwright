@@ -1,5 +1,5 @@
 //! The connection hooks and the background sync use: signed in without asking anyone (the OS
-//! credential store is read within its deadline, a prompt counts as no token), with every call
+//! credential store is read within its deadline, a prompt counts as no answer), with every call
 //! bounded to two seconds, and the session a host's session is registered as.
 
 use std::collections::HashMap;
@@ -17,12 +17,13 @@ use yw_client::credentials::{
 use yw_client::locations::Locations;
 use yw_client::private_file::Principal;
 use yw_client::state::StateDir;
+use yw_client::token::Token;
 use yw_client::{Client, ClientError, ClientOptions};
 use yw_domain::ids::SessionId;
 use yw_domain::message::SessionLabel;
 use yw_domain::session::{AgentLabel, HostName};
 
-use crate::context::{host_name, label_on};
+use crate::context::{TOKEN_NOT_GIVEN, host_name, label_on};
 use crate::failure::sentence;
 
 /// How long a call of a hook or of the background sync may take: to connect, and in all.
@@ -118,18 +119,10 @@ impl Remote {
             &lookup,
         )
         .map_err(|error| RemoteError::Config(sentence(&error.to_string())))?;
-        let token = match credentials
+        let found = credentials
             .token(&self.key, ReadMode::Hook)
-            .map_err(|error| RemoteError::Config(sentence(&error.to_string())))?
-        {
-            TokenLookup::Found { token, .. } => token,
-            TokenLookup::Missing | TokenLookup::StoreUnavailable => {
-                return Err(RemoteError::Config(format!(
-                    "No token is stored for the project '{}' on {}; sign in with yw login.",
-                    self.key.project, self.key.server
-                )));
-            }
-        };
+            .map_err(|error| RemoteError::Config(sentence(&error.to_string())))?;
+        let token = token_of(found, &self.key)?;
         Ok(Client::new(self.key.server.clone(), token, options)?)
     }
 
@@ -262,9 +255,23 @@ pub fn checkout_of(cwd: &Path) -> Result<Option<Checkout>, RemoteError> {
     Checkout::discover(cwd).map_err(|error| RemoteError::Config(sentence(&error.to_string())))
 }
 
+/// The token that was `found` for `key`.
+fn token_of(found: TokenLookup, key: &CredentialKey) -> Result<Token, RemoteError> {
+    match found {
+        TokenLookup::Found { token, .. } => Ok(token),
+        TokenLookup::Missing => Err(RemoteError::Config(format!(
+            "No token is stored for the project '{}' on {}; sign in with yw login.",
+            key.project, key.server
+        ))),
+        TokenLookup::StoreUnavailable => Err(RemoteError::Config(TOKEN_NOT_GIVEN.to_owned())),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use yw_agent_host::{HostId, SessionKey};
+    use yw_client::server_url::ServerUrl;
+    use yw_domain::project::ProjectSlug;
 
     use super::*;
 
@@ -315,6 +322,22 @@ mod tests {
         assert!(first.as_str().ends_with("/ffca81ce"), "{first}");
         let random = label("5b9c0e1a-7f3d-4c2e-9a61-0d4e8f2b7c19");
         assert!(random.as_str().ends_with("/5b9c0e1a"), "{random}");
+    }
+
+    #[test]
+    fn only_a_project_without_a_token_is_told_to_sign_in() {
+        let key = CredentialKey {
+            server: ServerUrl::parse("https://yw.example.com").unwrap(),
+            project: ProjectSlug::parse("acme").unwrap(),
+        };
+        let told = |found| match token_of(found, &key) {
+            Err(RemoteError::Config(text)) => text,
+            other => panic!("{other:?}"),
+        };
+        assert!(told(TokenLookup::Missing).contains("yw login"));
+        let silent = told(TokenLookup::StoreUnavailable);
+        assert!(silent.contains("did not give it in time"), "{silent}");
+        assert!(!silent.contains("yw login"), "{silent}");
     }
 
     #[test]

@@ -32,7 +32,7 @@ fn checkout() -> (TempDir, PathBuf) {
 }
 
 #[test]
-fn a_missing_gh_stops_no_run_where_all_only_answer_but_stops_those_from_the_browser() {
+fn a_missing_gh_is_told_as_a_stop_even_where_the_settings_lead_every_run_to_an_answer() {
     let (place, settings) = checkout();
     let programs = place.path().display().to_string();
     let env = HashMap::from([("PATH".to_owned(), programs)]);

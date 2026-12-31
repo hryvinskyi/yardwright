@@ -91,7 +91,10 @@ export function mountSettings(root, app, { window, subscribe, connection, door, 
     hidden: () => document.hidden,
     held: () => true,
     works: () => false,
-    onChange: () => draw(),
+    onChange: () => {
+      ends.heard();
+      draw();
+    },
     onSignedOut,
   });
   const readMachines = () => machines.news().catch((error) => console.error('yw: the machines could not be read', error));

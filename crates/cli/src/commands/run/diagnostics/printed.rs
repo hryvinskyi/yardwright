@@ -13,8 +13,8 @@ const fn word(status: Status) -> &'static str {
     }
 }
 
-/// Writes why `finding` stops a run under its line, which begins with `indent`: every line of the
-/// reason further in than what else stands under there.
+/// Writes what `finding` says is in the way under its line, which begins with `indent`: every line of
+/// that further in than what else stands under there.
 fn write_why(out: &mut String, indent: &str, finding: &Finding) {
     for line in finding.why.iter().flat_map(|why| why.lines()) {
         if line.is_empty() {

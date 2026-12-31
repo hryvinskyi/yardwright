@@ -89,7 +89,7 @@ pub enum TokenLookup {
     },
     /// No token is stored for the key.
     Missing,
-    /// The token is in the OS store, which did not answer in time or refused.
+    /// The token is in the OS store, which did not answer in time.
     StoreUnavailable,
 }
 
@@ -214,8 +214,8 @@ impl Credentials {
     /// The token for a project on a server.
     ///
     /// # Errors
-    /// [`CredentialError`] when the file is exposed, unreadable or invalid, or, in
-    /// [`ReadMode::Interactive`], when the OS store fails.
+    /// [`CredentialError`] when the file is exposed, unreadable or invalid, or when the OS store
+    /// fails.
     pub fn token(
         &self,
         key: &CredentialKey,
@@ -242,18 +242,15 @@ impl Credentials {
             });
         }
         let read = match mode {
-            ReadMode::Interactive => self.store.read(key).map_err(CredentialError::Store)?,
-            ReadMode::Hook => match read_within(self.store.clone(), key.clone(), self.deadline) {
-                Some(Ok(token)) => token,
-                Some(Err(reason)) => {
-                    tracing::debug!(reason = %reason, "the credential store refused a read");
-                    return Ok(TokenLookup::StoreUnavailable);
-                }
-                None => return Ok(TokenLookup::StoreUnavailable),
-            },
+            ReadMode::Interactive => Some(self.store.read(key)),
+            ReadMode::Hook => read_within(self.store.clone(), key.clone(), self.deadline),
         };
+        let Some(read) = read else {
+            return Ok(TokenLookup::StoreUnavailable);
+        };
+        let token = read.map_err(CredentialError::Store)?;
         Ok(
-            read.map_or(TokenLookup::Missing, |token| TokenLookup::Found {
+            token.map_or(TokenLookup::Missing, |token| TokenLookup::Found {
                 token,
                 source: TokenSource::Keychain,
             }),
@@ -749,14 +746,12 @@ mod tests {
         });
         let older = holding(&acme, Some("yw_older"));
         let creds = over_both(dir.path(), &acme, current, older.clone());
-        assert!(matches!(
-            creds.token(&acme, ReadMode::Interactive),
-            Err(CredentialError::Store(_))
-        ));
-        assert_eq!(
-            creds.token(&acme, ReadMode::Hook).unwrap(),
-            TokenLookup::StoreUnavailable
-        );
+        for mode in [ReadMode::Interactive, ReadMode::Hook] {
+            assert!(matches!(
+                creds.token(&acme, mode),
+                Err(CredentialError::Store(_))
+            ));
+        }
         assert_eq!(*older.reads.lock().unwrap(), 0);
     }
 

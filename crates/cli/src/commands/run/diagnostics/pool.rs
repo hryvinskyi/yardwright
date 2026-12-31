@@ -66,6 +66,9 @@ pub(super) fn observe_pool(
         if locked || pool.in_use(&name, now) {
             return PoolLocal::Exhausted;
         }
+        if !pool.is_prepared(&name) || files.broken(&name).is_some() {
+            return PoolLocal::Unprepared;
+        }
         let free = files.free_since(&name);
         let old_beat = files
             .beat_at(&name)
@@ -77,11 +80,7 @@ pub(super) fn observe_pool(
         {
             return PoolLocal::Stale;
         }
-        if pool.is_prepared(&name) && files.broken(&name).is_none() {
-            PoolLocal::Ready
-        } else {
-            PoolLocal::Unprepared
-        }
+        PoolLocal::Ready
     });
     pool_readiness(states)
 }

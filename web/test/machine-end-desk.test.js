@@ -15,6 +15,9 @@ const LISTENER = MACHINE.listener;
 /** One request waits for the machine, one was taken, and one is another checkout's. */
 const FIRST = known([MACHINE], [order({ id: 6 }), order({ id: 8, standing: 'taken' }), order({ id: 9, listener: 'b0b00000b0b00000b0b00000b0b00000' })]);
 
+/** The machine still in the list that was read last, while the list cannot be read. @type {Known} */
+const UNREAD = { ...known([MACHINE]), status: 'failed' };
+
 /** A run in the list, as far as the desk reads it. @param {string} run @returns {import('../src/run-list.js').ListedRun} */
 const listed = (run) => ({
   run,
@@ -43,8 +46,12 @@ function desk({ made = { kind: 'ok', body: { ask: 1 } }, answer = async () => 'e
   const sent = [];
   const seen = { looks: 0, signedOut: 0 };
   const look = async () => {
+    const before = now;
     now = looks[seen.looks] ?? now;
     seen.looks += 1;
+    if (now !== before) {
+      one.heard();
+    }
   };
   const one = endDesk({
     gateway: {
@@ -159,15 +166,27 @@ test('whoever closed the window meanwhile is told that the machine did not stop,
 
 test('that nobody listens there is said no more once the machine listens again, and why it did not stop still is', async () => {
   for (const [code, why, stays] of /** @type {const} */ ([['nobody_listens', 'nobody', false], ['end_unsupported', 'old', true]])) {
-    const at = desk({ made: refused(code), looks: [known([]), known([MACHINE])] });
+    const at = desk({ made: refused(code), looks: [known([]), known([MACHINE]), UNREAD, known([])] });
     await at.one.open(MACHINE);
     const asked = at.one.agree(LISTENER);
     at.one.close(LISTENER);
     await asked;
     assert.deepEqual(at.one.missed().map((one) => one.why), [why]);
-    await at.look();
-    assert.deepEqual(at.one.missed().map((one) => one.why), stays ? [why] : []);
+    for (const then of ['it listens again', 'the machines cannot be read', 'it stopped once more']) {
+      await at.look();
+      assert.deepEqual(at.one.missed().map((one) => one.why), stays ? [why] : [], then);
+    }
   }
+});
+
+test('that nobody listens there is not said of a machine that was back at once', async () => {
+  const at = desk({ made: refused('nobody_listens'), looks: [FIRST, UNREAD] });
+  await at.one.open(MACHINE);
+  const asked = at.one.agree(LISTENER);
+  at.one.close(LISTENER);
+  await asked;
+  await at.look();
+  assert.deepEqual(at.one.missed(), []);
 });
 
 test('what was said of a machine is taken away for it alone', async () => {

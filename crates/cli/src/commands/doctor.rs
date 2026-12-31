@@ -21,6 +21,7 @@ use yw_client::credentials::{
 use yw_client::locations::Locations;
 use yw_client::state::StateDir;
 
+use crate::context::TOKEN_NOT_GIVEN;
 use crate::failure::{Failure, sentence};
 use crate::guard::{OFF_VAR, switched_off, timing};
 use crate::hosts;
@@ -69,10 +70,9 @@ impl SignIn {
         let (signed_in, why) = match found {
             Ok(TokenLookup::Found { .. }) => (Some(true), None),
             Ok(TokenLookup::Missing) => (Some(false), None),
-            Ok(TokenLookup::StoreUnavailable) => (
-                None,
-                Some("The token is in the credential store of this computer, which did not give it in time. It may wait for somebody to allow that there, and so may a run.".to_owned()),
-            ),
+            Ok(TokenLookup::StoreUnavailable) => {
+                (None, Some(format!("{TOKEN_NOT_GIVEN} So may a run.")))
+            }
             Err(error) => (Some(false), Some(sentence(&error.to_string()))),
         };
         Self { signed_in, why }

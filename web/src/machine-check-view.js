@@ -65,11 +65,12 @@ function nameOf(part) {
   }
 }
 
-/** What a person does about a part that is not there and gives no reason of its own. @type {Readonly<Partial<Record<CheckedPart['part'], Obstacle>>>} */
+/** What a person does about a part that is not as it should be and gives no reason of its own. @type {Readonly<Partial<Record<CheckedPart['part'], Obstacle>>>} */
 const ADVICE = Object.freeze({
   sign_in: { words: tr('yw is not signed in there.'), remedy: { words: tr('Sign it in there:'), command: 'yw login' } },
   hooks: { words: tr('YW_OFF is set there, which switches them off for the agents you start yourself. Those of its runs keep them.'), remedy: null },
   program: { words: tr('It is not installed there.'), remedy: null },
+  agent: { words: tr('The machine did not say why. Close this to read it on the card of the machine.'), remedy: null },
   forge_sign_in: { words: tr('gh is not signed in there.'), remedy: { words: tr('Sign it in there:'), command: 'gh auth login' } },
 });
 
@@ -89,7 +90,7 @@ function adviceOn({ part, standing, why }) {
  * @param {Extract<CheckedPart, { part: 'agent' }>} part
  * @param {boolean} hasProfiles whether the machine has profiles, each with agents of its own
  */
-function stoppedBy({ role, profile }, hasProfiles) {
+function stoppedByAgent({ role, profile }, hasProfiles) {
   if (role === 'reviewer') {
     if (profile !== null) {
       return tr('This stops only the runs that have a review and are started with the profile {profile}.', { profile });
@@ -102,13 +103,27 @@ function stoppedBy({ role, profile }, hasProfiles) {
   return hasProfiles ? tr('This stops only the runs that name no profile.') : null;
 }
 
+/** The program that opens pull requests. */
+const FORGE = 'gh';
+
+/** Which runs a part stops that is not as they need it; `null` when that is every one. @param {CheckedPart} part @param {boolean} hasProfiles */
+function stoppedBy(part, hasProfiles) {
+  if (part.part === 'agent') {
+    return stoppedByAgent(part, hasProfiles);
+  }
+  return part.part === 'forge_sign_in' || (part.part === 'program' && part.name === FORGE)
+    ? tr('This stops only the runs that open a pull request.')
+    : null;
+}
+
 /** Why a part is not as it should be, and which runs that stops where it is not all of them. @param {{ part: CheckedPart, hasProfiles: boolean }} props */
 const Why = ({ part, hasProfiles }) => {
   const advice = adviceOn(part);
+  const stops = part.standing === 'amiss' ? stoppedBy(part, hasProfiles) : null;
   return [
     part.why === null ? null : h('p', { key: 'why', class: 'checked__why' }, part.why),
     advice === null ? null : h('p', { key: 'advice' }, advice.words, h(ToRun, { remedy: advice.remedy })),
-    part.part !== 'agent' || part.standing !== 'amiss' ? null : h('p', { key: 'stops' }, stoppedBy(part, hasProfiles)),
+    stops === null ? null : h('p', { key: 'stops' }, stops),
   ];
 };
 

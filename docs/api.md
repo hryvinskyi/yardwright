@@ -2453,8 +2453,8 @@ The `why` of a field is `empty`, `long`, `character` (one that cannot stand ther
 there), `not_writable` or `in_file` (the field is changed in the file alone).
 
 **About the machine.** An ask `about` `check` has no other field: `{ "about": "check" }`. It has the listener look at
-all that `yw doctor` and `yw run preflight` look at there, and changes nothing. The answer is `"not_understood"` as
-above, or `{ "check": … }` with the `parts`:
+all that `yw doctor` and `yw run preflight` look at there, adds what it found when it last started the programs of its
+agents, and changes nothing. The answer is `"not_understood"` as above, or `{ "check": … }` with the `parts`:
 
 ```json
 { "check": { "parts": [
@@ -2471,7 +2471,7 @@ above, or `{ "check": … }` with the `parts`:
 | `sign_in` | Whether yw is signed in to this server. It is `unseen` when the credential store of that computer did not give the token in time. |
 | `hooks` | Whether the hooks of yw do their work for the agents beside a run, or `YW_OFF` switches them off there. Those of a run always do. |
 | `settings` | The file `run.toml`. When it cannot be used, no `agent`, `pool`, `checks` and `agents_at_work` are told. |
-| `program` | A program that every run needs, by its `name`. |
+| `program` | A program that runs need, by its `name`: `git` and `sh` every one, `gh` those that open a pull request. |
 | `forge_sign_in` | Whether `gh` is signed in. Left out when that is not known. |
 | `agent` | An agent of the settings: its `role`, `implementer` or `reviewer`, its `profile`, left out for a run that names none, and the `program`, left out when there is none to name. It is `unseen` while the listener has not tried its program. |
 | `agents_at_work` | Whether the agents are signed in and the hooks of yw reach them. |

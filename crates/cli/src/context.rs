@@ -29,6 +29,9 @@ use crate::output::Printer;
 /// The agent label of the sessions the command line registers.
 pub const AGENT: &str = "cli";
 
+/// What is in the way while the credential store has the token and does not answer.
+pub const TOKEN_NOT_GIVEN: &str = "The token is in the credential store of this computer, which did not give it in time. It may wait for somebody to allow that there.";
+
 /// The longest session label.
 const MAX_LABEL: usize = 64;
 

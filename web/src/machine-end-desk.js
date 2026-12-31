@@ -128,6 +128,15 @@ export function endDesk({ gateway, known, look, timer, onChange, onSignedOut }) 
     }
   };
 
+  /** That nobody listens on a machine is over once the list shows that it listens again. */
+  const takeBack = () => {
+    for (const { machine: { listener }, why } of missed.values()) {
+      if (why === 'nobody' && known().status === 'shown' && isThere(listener)) {
+        missed.delete(listener);
+      }
+    }
+  };
+
   /** Waits until a machine that said it ends has left. @param {string} listener @param {AbortSignal} signal */
   const left = async (listener, signal) => {
     for (let looks = 0; looks < LOOKS && !signal.aborted && (looks === 0 || isThere(listener)); looks += 1) {
@@ -151,6 +160,9 @@ export function endDesk({ gateway, known, look, timer, onChange, onSignedOut }) 
      * @returns {readonly Missed[]}
      */
     missed: () => [...missed.values()].filter(({ machine, why }) => why !== 'nobody' || known().status !== 'shown' || !isThere(machine.listener)),
+
+    /** Something new is known of which machines listen. */
+    heard: takeBack,
 
     /** Takes away what was said of a machine whose window is closed. @param {string} listener */
     unsay(listener) {
@@ -199,6 +211,7 @@ export function endDesk({ gateway, known, look, timer, onChange, onSignedOut }) 
         onChange();
       }
       await (heard.kind === 'signed-out' ? onSignedOut() : look());
+      takeBack();
     },
 
     /** Takes back a request that waits for a machine. @param {string} listener @param {Order} order */

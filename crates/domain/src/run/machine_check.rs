@@ -15,7 +15,7 @@ pub enum MachinePart {
     Hooks,
     /// The settings of the runs in this repository.
     Settings,
-    /// A program that every run needs.
+    /// A program that runs need, some of them or all.
     Program {
         /// The name it is started by.
         name: String,

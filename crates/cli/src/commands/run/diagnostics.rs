@@ -42,7 +42,7 @@ enum Status {
 struct Finding {
     status: Status,
     code: &'static str,
-    /// What a run that this stops says of it.
+    /// What is in the way, in lines; `None` when the code says it all.
     #[serde(skip_serializing_if = "Option::is_none")]
     why: Option<String>,
 }

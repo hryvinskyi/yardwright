@@ -1219,7 +1219,8 @@ start here with the agents of `[run]` or of any profile, and otherwise says why 
   *Agent tools…* for the [variables and tool servers of
   agents](docs/operations.md#change-what-agents-are-given-from-the-browser).
 - **Check the machine** with *Check this machine…*, in the same place and with the same code. It shows what `yw doctor`
-  and `yw run preflight` find there: first what stops its runs, then what only a run shows.
+  and `yw run preflight` find there, and whether the programs of its agents can be kept apart from your own setup:
+  first what stops its runs, then what only a run shows.
 - **Have it listen no more** with *Stop listening…*, in the same place. It shows what goes on and what waits before the
   machine stops, and does what Ctrl-C does in its terminal. Only the machine starts the listening again. [A
   service](docs/operations.md#keep-a-machine-listening-with-a-service) can do that when you sign in to the computer.

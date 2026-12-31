@@ -6,7 +6,7 @@ use time::{Duration as Span, OffsetDateTime};
 use yw_client::checkout::Checkout;
 use yw_client::credentials::CredentialKey;
 use yw_client::git_dirs::GitDirs;
-use yw_client::state::{StateDir, WorktreeState};
+use yw_client::state::{BrokenWorktree, StateDir, WorktreeState};
 use yw_client::worktree_pool::{PoolWorktree, pool_id, write_marker};
 use yw_domain::worktree::WorktreeName;
 
@@ -207,6 +207,19 @@ fn a_ready_pool_marker_and_local_heartbeat_are_observed_without_refreshing_them(
     assert!(why.contains("yw worktree release"), "{why}");
     assert_eq!(files.beat_at(&name), last_beat);
     assert_eq!(fs::read_dir(files.dir()).unwrap().count(), 1);
+    let broken = BrokenWorktree {
+        at: now,
+        reason: "It could not be reset.".to_owned(),
+    };
+    files.mark_broken(&name, &broken).unwrap();
+    let (standing, why) = for_a_run(&status());
+    assert_eq!(standing, "blocked", "no run gets one that is set aside");
+    assert!(why.contains("set aside as broken"), "{why}");
+    files.clear_broken(&name).unwrap();
+    assert_eq!(status()["local"], "stale");
+    fs::remove_dir_all(&tree).unwrap();
+    let (standing, _) = for_a_run(&status());
+    assert_eq!(standing, "blocked", "no run prepares one");
     assert_eq!(project_requests(&lab), requests);
 }
 
