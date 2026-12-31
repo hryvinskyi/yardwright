@@ -9,6 +9,7 @@ use std::time::Duration;
 use rand::RngExt as _;
 use tokio::time::{Instant, sleep};
 
+use yw_client::checkout::CheckoutConfig;
 use yw_client::client::is_serving;
 use yw_client::credentials::CredentialKey;
 use yw_client::server_url::ServerUrl;
@@ -406,10 +407,15 @@ fn server_at(port: u16) -> Result<ServerUrl, Failure> {
 
 /// The settings file that leads a checkout to the project of `key`.
 fn settings_text(key: &CredentialKey) -> String {
-    format!(
-        "# Written by yw try: a server on this computer alone. yw try --remove takes it away.\nserver = \"{}\"\nproject = \"{}\"\n",
-        key.server, key.project
-    )
+    let config = CheckoutConfig {
+        server: key.server.clone(),
+        project: key.project.clone(),
+        repo: None,
+        ignored: Vec::new(),
+    };
+    let head =
+        "# Written by yw try: a server on this computer alone. yw try --remove takes it away.\n";
+    format!("{head}{}", config.text())
 }
 
 /// A port of the range that nothing listens on now.

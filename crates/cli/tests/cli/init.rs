@@ -397,3 +397,48 @@ fn what_cannot_be_followed_is_refused_before_anything_is_written() {
     let refused = desk.init(&["--yes", "--json"]);
     assert_eq!(json(&refused)["error"]["code"], "not_a_repository");
 }
+
+#[test]
+fn the_file_that_leads_everybody_to_the_project_is_written_once_and_without_a_check_too() {
+    let desk = Desk::repository(&[]);
+    let file = desk.project().join(".yw.toml");
+    let server = "https://yw.example.com";
+    let of = |project: &str| {
+        let named = [
+            "--server",
+            server,
+            "--project",
+            project,
+            "--repo",
+            "widgets",
+        ];
+        desk.init(&[&named[..], &["--yes", "--json"]].concat())
+    };
+    let alone = desk.init(&["--project", "acme", "--yes"]);
+    assert_eq!(status(&alone), 2);
+    assert!(!file.exists());
+
+    let made = of("acme");
+    assert_eq!(status(&made), 0, "{}", text(&made.stderr));
+    assert!(text(&made.stderr).contains("a run needs a check"));
+    let made = json(&made);
+    assert_eq!(made["is_written"], false);
+    let is_new = |answer: &Value| answer["project_file"]["is_new"].clone();
+    assert_eq!(is_new(&made), true);
+    let written = fs::read_to_string(&file).unwrap();
+    assert!(!desk.project().join(".git/yw").exists());
+
+    // Checks come later, and the file that is there stays.
+    write(&desk.project(), RUST.0, RUST.1);
+    let other = json(&of("globex"));
+    assert_eq!(other["is_written"], true);
+    assert_eq!(is_new(&other), false);
+    assert_eq!(other["project_file"]["project"], "acme");
+    assert_eq!(other["project_file"]["repo"], "widgets");
+    assert_eq!(fs::read_to_string(&file).unwrap(), written);
+
+    let older = desk.project().join(".dibs.toml");
+    fs::rename(&file, &older).unwrap();
+    assert_eq!(is_new(&json(&of("globex"))), false);
+    assert!(!file.exists());
+}

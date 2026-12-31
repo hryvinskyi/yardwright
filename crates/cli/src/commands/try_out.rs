@@ -27,6 +27,8 @@ use crate::failure::Failure;
 use crate::git::Git;
 use engine::Engine;
 use place::Place;
+#[cfg(unix)]
+pub(super) use place::Place as WorkTree;
 use record::{Record, Records};
 use steps::{Cleared, Steps, clear, keep};
 

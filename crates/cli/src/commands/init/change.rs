@@ -80,7 +80,7 @@ impl<'a> Change<'a> {
             return "Your answers are kept.".to_owned();
         }
         if self.changes.is_empty() {
-            return "There is nothing to change.".to_owned();
+            return "There is nothing to change in the run settings.".to_owned();
         }
         let path = place.settings.display();
         let price = price_for(in_the_way, COMPARES);

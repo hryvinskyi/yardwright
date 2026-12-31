@@ -48,8 +48,8 @@ pub(super) fn not_decided(why: &ChoiceRefused, offers: &Offers<'_>, place: &Plac
         ChoiceRefused::NameTaken(_) => Failure::config("name_taken", sentence(&why.to_string())),
         ChoiceRefused::NoCheck => Failure::refused(
             "no_check",
-            "Nothing was written: a run needs a check that judges the work, and none is chosen. Take one that \
-             is proposed with --take <id> or --set <id>='<command>', or name your own: --check tests='<command>'.",
+            "There are no run settings to write: a run needs a check that judges the work, and none is chosen. \
+             Take one that is proposed with --take <id> or --set <id>='<command>', or name your own: --check tests='<command>'.",
         ),
         ChoiceRefused::Field { .. } => {
             let why = format!("Nothing was written. {}", sentence(&why.to_string()));

@@ -1,6 +1,9 @@
 //! The arguments of `yw init`.
 
 use clap::Args;
+use yw_client::server_url::ServerUrl;
+use yw_domain::project::ProjectSlug;
+use yw_domain::repo::RepoId;
 
 /// `yw init`.
 #[derive(Debug, Args)]
@@ -8,7 +11,9 @@ pub struct InitArgs {
     /// Say what the project consists of and which commands it proposes, and write nothing.
     #[arg(
         long,
-        conflicts_with_all = ["take", "leave", "set", "check", "yes", "despite_runs"]
+        conflicts_with_all = [
+            "take", "leave", "set", "check", "server", "yes", "despite_runs",
+        ]
     )]
     pub look: bool,
     /// Name also the commands that are in the run settings already, and those you left out before.
@@ -26,6 +31,16 @@ pub struct InitArgs {
     /// Add a check of your own.
     #[arg(long, value_name = "NAME=COMMAND")]
     pub check: Vec<String>,
+    /// Name the server in the file .yw.toml, which leads everybody who works in the repository to its
+    /// project. A file that is there stays as it is.
+    #[arg(long, value_name = "URL", value_parser = ServerUrl::parse, requires = "project")]
+    pub server: Option<ServerUrl>,
+    /// The project on that server.
+    #[arg(long, value_parser = ProjectSlug::parse, requires = "server")]
+    pub project: Option<ProjectSlug>,
+    /// Which of the project's repositories this one is, where it has several.
+    #[arg(long, value_parser = RepoId::parse, requires = "server")]
+    pub repo: Option<RepoId>,
     /// Write without asking.
     #[arg(long)]
     pub yes: bool,
