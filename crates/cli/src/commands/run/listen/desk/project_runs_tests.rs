@@ -85,6 +85,7 @@ impl Machine {
             implementer: "Alpha".to_owned(),
             reviewer: "Beta".to_owned(),
             isolations: BTreeMap::new(),
+            extensions: Vec::new(),
         });
         for (stage, program, model) in stages {
             let mut metric = StageMetric::started(*stage, 0, None);

@@ -47,8 +47,13 @@ const FROM_OTHER_WORK: u64 = 3;
 /// send its person to start another.
 const GOES_NOWHERE: u64 = 4;
 
+/// The contract of a run with a check that a program plugged in makes, whatever else it is, also once it is
+/// over: the check stays in its settings. A yw that knows checks by a command only finds none in this one, and
+/// would say that the journal is damaged.
+const JUDGED_BY_EXTENSION: u64 = 5;
+
 /// The highest contract this yw knows. It reads the records of all up to it.
-pub(in crate::commands::run) const CONTRACT: u64 = GOES_NOWHERE;
+pub(in crate::commands::run) const CONTRACT: u64 = JUDGED_BY_EXTENSION;
 
 /// The stable code of a run that this yw cannot do anything with.
 pub(in crate::commands::run) const NEWER_YW_NEEDED: &str = "newer_yw_needed";
@@ -86,8 +91,14 @@ impl<'a> Written<'a> {
             || !run.turns().returns().is_empty()
             || sessions.is_some_and(|sessions| sessions.all().len() > 1)
             || policy.is_some_and(|policy| policy.settings.chosen.is_some());
+        let is_judged_by_extension = policy.is_some_and(|policy| {
+            let mut checks = policy.settings.checks.iter();
+            checks.any(|check| check.extension().is_some())
+        });
         let goes_nowhere = record.destination.is_none() && !pipeline.has_work();
-        let contract = if goes_nowhere && !record.known_state().is_over() {
+        let contract = if is_judged_by_extension {
+            JUDGED_BY_EXTENSION
+        } else if goes_nowhere && !record.known_state().is_over() {
             GOES_NOWHERE
         } else if began_as_chosen(record) {
             FROM_OTHER_WORK

@@ -33,6 +33,8 @@ mod patience;
 #[cfg(unix)]
 mod pipelines;
 #[cfg(unix)]
+mod plugged_in;
+#[cfg(unix)]
 mod reconcile;
 #[cfg(unix)]
 mod report;

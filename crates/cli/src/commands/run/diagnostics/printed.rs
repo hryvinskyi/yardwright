@@ -102,6 +102,7 @@ impl Report {
             self.checks.views,
             self.checks.clean_up
         );
+        write_why(&mut out, "  ", &self.checks.finding);
         for (stage, names) in &self.checks.stages {
             if !names.is_empty() {
                 let shown = names.join(", ");

@@ -19,6 +19,7 @@ fn checked(name: &str, passed: bool) -> Step {
         passed,
         output: String::new(),
         whole: None,
+        by: None,
     };
     Step::Checked(Checks::new(vec![check]).unwrap())
 }

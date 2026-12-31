@@ -2,26 +2,42 @@
 
 use std::collections::HashMap;
 use std::fs;
+use std::path::PathBuf;
+use std::process::Command;
+
+use tempfile::TempDir;
 
 use super::*;
 use crate::commands::run::diagnostics::inspect;
 
-#[test]
-fn a_missing_gh_stops_no_run_where_all_only_answer_but_stops_those_from_the_browser() {
+/// Settings that lead every run to a pipeline that only answers.
+const LED: &str = "[run]\npipeline = 'research'\n";
+
+/// A checkout with that pipeline, and the folder of its run settings.
+fn checkout() -> (TempDir, PathBuf) {
     let place = tempfile::tempdir().unwrap();
+    let made = Command::new("git")
+        .args(["init", "-q"])
+        .arg(place.path())
+        .status();
+    assert!(made.unwrap().success());
     let settings = place.path().join(".git/yw");
     fs::create_dir_all(settings.join("pipelines")).unwrap();
-    fs::write(place.path().join(".git/HEAD"), "ref: refs/heads/main\n").unwrap();
     let research = "contract = 1\ntitle = 'An answer'\n\
         [[steps]]\nname = 'research'\ndoes = 'answer'\ninstructions = 'Answer.'\n";
     fs::write(settings.join("pipelines/research.toml"), research).unwrap();
+    (place, settings)
+}
+
+#[test]
+fn a_missing_gh_stops_no_run_where_all_only_answer_but_stops_those_from_the_browser() {
+    let (place, settings) = checkout();
     let programs = place.path().display().to_string();
     let env = HashMap::from([("PATH".to_owned(), programs)]);
     let checks = "[[run.checks]]\nname = 'tests'\ncommand = 'true'\n";
-    let led = "[run]\npipeline = 'research'\n";
     for (settings_say, standing) in [
         (checks.to_owned(), "blocked"),
-        (format!("{led}{checks}"), "live only"),
+        (format!("{LED}{checks}"), "live only"),
     ] {
         fs::write(settings.join("run.toml"), &settings_say).unwrap();
         let report = inspect(place.path(), &env);
@@ -33,5 +49,33 @@ fn a_missing_gh_stops_no_run_where_all_only_answer_but_stops_those_from_the_brow
         };
         let told = CheckedPart::of(gh, PartStanding::Amiss);
         assert!(report.parts().contains(&told), "{settings_say}");
+    }
+}
+
+#[test]
+fn a_program_that_cannot_judge_the_work_stops_every_run_but_those_that_only_answer() {
+    let (place, settings) = checkout();
+    let env = HashMap::from([("PATH".to_owned(), "/bin".to_owned())]);
+    let missing = place.path().join("none/extension.toml");
+    let missing = missing.display().to_string();
+    let checks = format!(
+        "[[run.extensions]]\nmanifest = '{missing}'\n\
+         [[run.checks]]\nname = 'licences'\nextension = 'example.licences'\n"
+    );
+    for (settings_say, standing, told) in [
+        (checks.clone(), "blocked", PartStanding::Amiss),
+        (format!("{LED}{checks}"), "live only", PartStanding::Unseen),
+    ] {
+        fs::write(settings.join("run.toml"), &settings_say).unwrap();
+        let report = inspect(place.path(), &env);
+        let printed = report.text();
+        let line = format!("  Checks {standing} (1 required, ");
+        assert!(printed.contains(&line), "{printed}");
+        assert!(printed.contains(&missing), "{printed}");
+        let parts = report.parts();
+        let is_checks = |part: &&CheckedPart| part.part == MachinePart::Checks { count: 1 };
+        let checks = parts.iter().find(is_checks).unwrap();
+        assert_eq!(checks.standing, told, "{settings_say}");
+        assert!(checks.why.as_ref().unwrap().contains(&missing));
     }
 }

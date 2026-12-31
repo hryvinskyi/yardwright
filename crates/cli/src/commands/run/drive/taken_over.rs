@@ -129,7 +129,7 @@ impl WaitsFor {
 }
 
 /// The agents that the run of `record` `waits_for`, with the run handed over to them. The one that reviews it
-/// is the one it had, with the variables it had.
+/// is the one it had, with the variables it had, and so are the programs that judge the work.
 ///
 /// # Errors
 /// [`Refused`] when they cannot have it, which leaves the record as it was.
@@ -145,7 +145,8 @@ fn handed_over(
         programs,
         mut environments,
     } = takeovers.next(waits_for.heir())?;
-    let next = policy(&settings, &programs, pinned.base_chosen);
+    let extensions = crew.extensions.clone();
+    let next = policy(&settings, &programs, &extensions, pinned.base_chosen);
     if !keeps_what_was_proven(pinned, &next, takeovers.reviewed) {
         return Err(Refused::not_ready(changed_policy(record)));
     }
@@ -171,6 +172,7 @@ fn handed_over(
         crew: Crew {
             programs,
             environments,
+            extensions,
         },
     })
 }

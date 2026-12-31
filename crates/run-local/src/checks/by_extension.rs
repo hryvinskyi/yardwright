@@ -70,7 +70,8 @@ impl Judge for ByExtension<'_> {
             Ok(ready) => ready,
             Err(why) => {
                 return Ok(Said::Nothing(format!(
-                    "The check '{name}' was not made: {why}"
+                    "The check '{name}' was not made: {}",
+                    why.diagnostic()
                 )));
             }
         };

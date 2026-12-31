@@ -492,6 +492,7 @@ mod tests {
             implementer: implementer.to_owned(),
             reviewer: "Second Reader".to_owned(),
             isolations: BTreeMap::new(),
+            extensions: Vec::new(),
         }
     }
 

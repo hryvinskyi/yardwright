@@ -8,17 +8,16 @@ use yw_run::sessions::RunSessions;
 use yw_run_local::{RunSettings, Trees, in_the_way};
 
 use super::super::agent_copies;
-use super::super::agents::programs;
 use super::super::closed::with_what_stays;
 use super::super::journal::Journal;
 use super::super::journal::record::Record;
 use super::super::takeover::{Takeovers, left_waiting};
 use super::super::words::SaidOnServer;
 use super::caller::Caller;
-use super::crew::{Crew, Team};
+use super::crew::{Crew, RunPrograms, Team};
 use super::destination::checked_work_forge;
 use super::layout::run_trees;
-use super::policy::{is_reviewed, pin_policy};
+use super::policy::pin_policy;
 use super::questions::{said_beside, what_is_asked};
 use super::saved::checkpoint;
 use super::telling::line;
@@ -75,10 +74,15 @@ pub(super) async fn drive(
                     team.settings.base.clone_from(&policy.settings.base);
                 }
                 let settings = &team.settings;
-                let programs = programs(settings, is_reviewed(&record), ctx)?;
+                let pipeline = record.progress.run.pipeline();
+                let programs = RunPrograms::of(pipeline, settings, &record.checkout, ctx)?;
                 pin_policy(journal, &mut record, settings, Some(&programs))?;
                 team.crew = Some(match team.crew {
-                    Some(before) => Crew { programs, ..before },
+                    Some(before) => Crew {
+                        programs: programs.agents,
+                        extensions: programs.extensions,
+                        ..before
+                    },
                     None => Crew::now(programs, &record, settings, ctx)?,
                 });
             }

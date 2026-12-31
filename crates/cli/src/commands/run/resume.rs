@@ -5,21 +5,19 @@ use yw_domain::radar::BranchName;
 use yw_run::{AsItIs, RunKey, State};
 
 use super::super::agent_copies;
-use super::super::agents::programs;
 use super::super::journal::Journal;
 use super::super::order::Carrying;
 use super::super::settings::usable_file;
 use super::caller::Caller;
 use super::claims::claim_held_up;
-use super::crew::{Crew, Team};
+use super::crew::{Crew, RunPrograms, Team};
 use super::drive::drive;
 use super::layout::checkout_of;
 use super::left_standing::ended_on_standing;
 use super::looked_over::gone_on_with;
 use super::open_pull::Taking;
 use super::policy::{
-    check_recorded_worktree, is_reviewed, pin_policy, require_recorded_worktree, saved_settings,
-    wait_as_now,
+    check_recorded_worktree, pin_policy, require_recorded_worktree, saved_settings, wait_as_now,
 };
 use super::questions::what_is_asked;
 use super::reviewed::reconcile_review;
@@ -224,7 +222,10 @@ pub async fn resume(
     let dirs = checkout_of(&record)?;
     let settings = saved_settings(&mut record, &dirs)?;
     let programs = (state.is_open() && record.progress.run.limit_before_work().is_none())
-        .then(|| programs(&settings, is_reviewed(&record), ctx))
+        .then(|| {
+            let pipeline = record.progress.run.pipeline();
+            RunPrograms::of(pipeline, &settings, &record.checkout, ctx)
+        })
         .transpose()?;
     pin_policy(&journal, &mut record, &settings, programs.as_ref())?;
     if matches!(record.progress.run.state(), State::WaitingForAnswer(_)) && record.told {

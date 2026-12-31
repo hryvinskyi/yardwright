@@ -14,13 +14,15 @@ use yw_domain::run::pipeline::PipelineName;
 use yw_domain::run::start_point::OpensAs;
 use yw_run::Pipeline;
 use yw_run_local::{
-    GhForge, NotBeside, PipelineChoice, Pipelines, Programs, RunFile, RunSettings, TreeError, Trees,
+    GhForge, NotBeside, PipelineChoice, Pipelines, RunFile, RunSettings, TreeError, Trees,
 };
 
-use super::super::agents::{Proofs, Unusable, begins_by, programs};
+use super::super::agents::{Proofs, Unusable, begins_by};
 use super::super::pipelines::{Descriptions, Offer, Rows};
+use super::super::plugged_in::plugged_in;
 use super::super::reconcile::named_issue;
 use super::super::settings::{chosen, own_template, pipelines, require_pool, usable_file};
+use super::crew::RunPrograms;
 use super::destination::{GH, Goes, destination};
 use super::layout::runs_root;
 use crate::context::Context;
@@ -53,7 +55,7 @@ pub(super) struct Means {
 /// The pipeline of a run, and the programs that its steps need.
 pub(super) struct Followed {
     pub(super) pipeline: Pipeline,
-    pub(super) programs: Programs<'static>,
+    pub(super) programs: RunPrograms<'static>,
 }
 
 /// Which pipeline a run follows, as far as that is known without its item.
@@ -90,7 +92,7 @@ impl Means {
         let descriptions = Descriptions::of(&dirs);
         let follows = match pipelines.choice(pipeline) {
             PipelineChoice::Known(name) => {
-                let followed = Followed::by(&name, &descriptions, &settings, ctx)?;
+                let followed = Followed::by(&name, &descriptions, &settings, &checkout, ctx)?;
                 Follows::Known(Box::new(followed))
             }
             PipelineChoice::ByLabels => Follows::ByLabels {
@@ -216,15 +218,16 @@ pub(super) fn not_beside(error: TreeError) -> Failure {
 }
 
 impl Followed {
-    /// The pipeline `name` and the programs for it by `settings`.
+    /// The pipeline `name` and the programs for it by `settings` in this `checkout`.
     fn by(
         name: &PipelineName,
         descriptions: &Descriptions,
         settings: &RunSettings,
+        checkout: &Path,
         ctx: &Context,
     ) -> Result<Self, Failure> {
         let pipeline = descriptions.named(name)?;
-        let programs = programs(settings, pipeline.has_review(), ctx)?;
+        let programs = RunPrograms::of(&pipeline, settings, checkout, ctx)?;
         Ok(Self { pipeline, programs })
     }
 }
@@ -256,7 +259,7 @@ impl Follows {
                     labels.extend(labels_of_issue(&detail.item, checkout).await?);
                     pipelines.by_labels(&labels)
                 };
-                Followed::by(&name, &descriptions, settings, ctx)
+                Followed::by(&name, &descriptions, settings, checkout, ctx)
             }
         }
     }
@@ -339,6 +342,15 @@ pub(in crate::commands::run) fn ready(ctx: &Context) -> Result<Ready, Failure> {
     }) {
         let why = Failure::from(why).message;
         amiss.push(format!("No run with a review can start here. {why}"));
+    }
+    if let Err(why) = plugged_in(&file.settings, &checkout, &|name| ctx.var(name)) {
+        if !offer.has_answering {
+            return Err(why);
+        }
+        amiss.push(format!(
+            "No run that changes the code can start here. {}",
+            why.message
+        ));
     }
     Ok(Ready { checkout, amiss })
 }

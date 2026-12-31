@@ -6,8 +6,8 @@ use std::sync::atomic::Ordering;
 
 use yw_run::{ItemBrief, Spent, State, Step};
 use yw_run_local::{
-    Agent, Agents, Checker, Environment, Extensions, GhForge, Publisher, PullSaid, Rounds, Stage,
-    StageEvent, StageResult, WordPictureFiles,
+    Agent, Agents, Checker, Environment, GhForge, Publisher, PullSaid, Rounds, Stage, StageEvent,
+    StageResult, WordPictureFiles,
 };
 
 use super::super::super::agents::run_variable;
@@ -18,7 +18,7 @@ use super::super::super::word_pictures;
 use super::super::super::words::SaidOnServer;
 use super::super::crew::Crew;
 use super::super::policy::{
-    check_selected_isolations, is_base_chosen, is_reviewed, policy, verify_active_policy,
+    check_selected_isolations, is_base_chosen, policy, verify_active_policy,
 };
 use super::super::prepare::prepare;
 use super::super::refusals::unwritable;
@@ -28,7 +28,7 @@ use super::super::telling::{describe, stands_elsewhere};
 use super::super::tree::{confirm_slot, owned_tree};
 use super::super::{account, claims, publication};
 use super::Stretch;
-use crate::failure::{Failure, sentence};
+use crate::failure::Failure;
 
 /// The agents of a run at their work, and what they have for it.
 pub(super) struct AtWork<'a> {
@@ -174,6 +174,7 @@ impl AtWork<'_> {
         let Crew {
             programs,
             environments,
+            extensions,
         } = self.crew;
         let key = record.progress.run.key().clone();
         let locations = ctx.locations().ok();
@@ -190,17 +191,10 @@ impl AtWork<'_> {
             Agents::GRACE,
             Arc::clone(stop),
         );
-        let extensions = if record.progress.run.pipeline().has_work() {
-            Extensions::find(settings, trees, &own).map_err(|error| {
-                Failure::config("extension_unusable", sentence(&error.to_string()))
-            })?
-        } else {
-            Extensions::default()
-        };
         let checkout = record.checkout.clone();
-        let pinned = policy(settings, programs, is_base_chosen(record));
-        let reviewed = is_reviewed(record);
-        let policy_check = || verify_active_policy(&checkout, &pinned, reviewed, ctx);
+        let pinned = policy(settings, programs, extensions, is_base_chosen(record));
+        let pipeline = record.progress.run.pipeline().clone();
+        let policy_check = || verify_active_policy(&checkout, &pinned, &pipeline, ctx);
         let publisher = self.forge.as_ref().map(|forge| {
             let publisher = Publisher::new(trees, forge).with_policy_check(&policy_check);
             (forge, publisher)
@@ -227,7 +221,7 @@ impl AtWork<'_> {
                 environment: &environments.reviewer,
             },
             settings,
-            extensions: &extensions,
+            extensions,
             project: connection.key.project.as_str(),
             records: &records,
             stop,

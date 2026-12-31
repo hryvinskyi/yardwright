@@ -179,6 +179,7 @@ fn a_run_that_passes_from_checks_to_other_checks_stands_elsewhere() {
             passed: true,
             output: String::new(),
             whole: None,
+            by: None,
         };
         Step::Checked(Checks::new(vec![check]).unwrap())
     };

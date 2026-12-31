@@ -183,6 +183,7 @@ pub(super) fn with_settings(mut record: Record, file: &str) -> Record {
         implementer: "Some Agent".to_owned(),
         reviewer: "Some Agent".to_owned(),
         isolations: BTreeMap::new(),
+        extensions: Vec::new(),
     });
     record
 }

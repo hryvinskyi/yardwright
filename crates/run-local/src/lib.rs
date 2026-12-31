@@ -92,3 +92,4 @@ pub use views::{Pictures, Side, ViewFiles};
 pub use way_back::{NoWayBack, going_back, going_on_back, in_the_way, way_back, way_back_at};
 pub use word_pictures::WordPictureFiles;
 pub use words::{Heard, Words};
+pub use yw_extension_host::Pin as ExtensionPin;

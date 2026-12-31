@@ -1,6 +1,7 @@
 //! The programs that are plugged in to judge the work of a run: whether they can do that on this machine,
 //! and whether they are still the ones that were found.
 
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::io;
@@ -110,6 +111,24 @@ pub enum ExtensionRefused {
         /// The version that the run works with.
         version: String,
     },
+}
+
+impl ExtensionRefused {
+    /// The reason as it may leave this machine: without paths, the names of variables, and what a file says.
+    pub fn diagnostic(&self) -> Cow<'static, str> {
+        match self {
+            Self::Folders(_) => "the folders of the work could not be looked at".into(),
+            Self::Unfit { .. } => "an extension that run.extensions names cannot be used".into(),
+            Self::NotGiven { id, .. } | Self::NotExported { id, .. } => {
+                format!("the extension '{id}' lacks a variable that it asks for").into()
+            }
+            Self::Trees(_)
+            | Self::Twice(_)
+            | Self::Unknown { .. }
+            | Self::Settings { .. }
+            | Self::Changed { .. } => self.to_string().into(),
+        }
+    }
 }
 
 impl Extensions {

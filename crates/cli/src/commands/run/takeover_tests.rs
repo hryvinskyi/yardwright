@@ -76,6 +76,7 @@ impl Machine {
             implementer: name.clone(),
             reviewer: name,
             isolations: BTreeMap::new(),
+            extensions: Vec::new(),
         };
         Takeovers {
             ctx: &self.ctx,

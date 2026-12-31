@@ -87,6 +87,11 @@ fn a_program_that_cannot_judge_the_work_is_refused_and_the_refusal_says_what_is_
         };
         let refused = Extensions::find(&settings, &bench.trees, &terminal).unwrap_err();
         assert!(refused.to_string().contains(why), "{refused}");
+        let leaves = refused.diagnostic();
+        let place = bench.dir.path().display().to_string();
+        for kept in [&*place, "LICENCES_TOKEN"] {
+            assert!(!leaves.contains(kept), "{leaves}");
+        }
     }
 }
 

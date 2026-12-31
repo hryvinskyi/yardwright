@@ -23,6 +23,8 @@ use yw_domain::session::CheckoutToken;
 use yw_test_server::Browser;
 
 use super::checks::append;
+use super::extension_checks::lacks_its_judge;
+use super::pipelines::answered::researching;
 use super::*;
 
 #[path = "asked_to_end.rs"]
@@ -746,7 +748,6 @@ fn a_run_nobody_drives_is_said_to_rest_and_goes_on_where_it_stopped_when_asked()
 
 #[test]
 fn a_run_that_has_yet_to_hand_its_item_over_goes_on_from_the_browser_and_only_then_is_over() {
-    use super::pipelines::answered::researching;
     let lab = researching();
     let _ends = Ends(&lab);
     let (item, id) = new_item(&lab, 208);
@@ -899,7 +900,7 @@ fn an_item_whose_run_a_newer_yw_wrote_down_here_gets_no_second_run() {
     let state = StateDir::new(&lab.root.path().join("alice/state"), &project);
     let run = "r-0123456789ab";
     let newer = json!({
-        "contract": 5, "run": run, "item": item, "state": "stopped", "pipeline": "bug",
+        "contract": 6, "run": run, "item": item, "state": "stopped", "pipeline": "bug",
     });
     let journal = state.runs().join(run).join("run.json");
     private_file::write(
@@ -1203,6 +1204,28 @@ fn a_checkout_whose_run_settings_cannot_be_used_says_so_and_not_where_it_is_or_w
         assert!(line.contains(here), "{line}");
         assert_eq!(refusal(&browser, item)["why"], why);
     }
+    assert!(runs(&lab).is_empty());
+}
+
+#[test]
+fn a_machine_without_the_program_that_judges_work_listens_for_answers_and_tells_no_place_of_its_own()
+ {
+    let lab = researching();
+    let _ends = Ends(&lab);
+    let manifest = lacks_its_judge(&lab);
+    let manifest = manifest.to_str().unwrap();
+    let mut listener = Listener::start(&lab, &[]);
+    let line = listener.says("No run that changes the code can start here. ");
+    assert!(line.contains(manifest), "{line}");
+    let (_, item) = new_item(&lab, 222);
+    let browser = browser(&lab);
+    ask_to_start(&browser, item, &[]);
+    let line = listener.says(&format!("#{item}: not started: "));
+    assert!(line.contains(manifest), "{line}");
+    assert_eq!(
+        refusal(&browser, item)["why"],
+        "An extension that run.extensions names cannot be used. The terminal of yw run listen on that machine says why."
+    );
     assert!(runs(&lab).is_empty());
 }
 

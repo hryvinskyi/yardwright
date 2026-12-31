@@ -223,7 +223,12 @@ pub async fn start(start: Start, order: Option<&Carrying>, ctx: &Context) -> Res
         checkout,
         areas: declared.into_iter().collect(),
         run: Run::new(key.clone(), item, settings.limits).following(pipeline),
-        policy: policy(&settings, &programs, base.is_some() || beginning.is_some()),
+        policy: policy(
+            &settings,
+            &programs.agents,
+            &programs.extensions,
+            base.is_some() || beginning.is_some(),
+        ),
         related,
         goes,
         beginning,
@@ -260,8 +265,9 @@ pub async fn start(start: Start, order: Option<&Carrying>, ctx: &Context) -> Res
         order,
     };
     let crew = Crew {
-        programs,
+        programs: programs.agents,
         environments,
+        extensions: programs.extensions,
     };
     let driven = drive(
         &connection,

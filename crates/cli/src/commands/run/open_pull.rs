@@ -11,16 +11,15 @@ use yw_domain::radar::BranchName;
 use yw_run::PublicationTarget;
 use yw_run_local::{CheckedPrStatus, GhForge, RunSettings, TreeError, Trees, branch_at};
 
-use super::super::agents::programs;
 use super::super::journal::Journal;
 use super::super::journal::record::{KeptWork, Record, SeenApart};
-use super::crew::{Crew, Team};
+use super::crew::{Crew, RunPrograms, Team};
 use super::destination::GH;
 use super::forges_merge::is_the_forges_merge;
 use super::gone_back::apart;
 use super::kept_back::KeptBack;
 use super::layout::{checkout_of, run_trees};
-use super::policy::{is_reviewed, pin_policy, saved_settings};
+use super::policy::{pin_policy, saved_settings};
 use super::resume::Aim;
 use super::reviewed::reconcile_review;
 use super::saved::checkpoint;
@@ -97,7 +96,8 @@ impl Taking<'_> {
     /// Who works for the run, by the settings it began with.
     pub fn team(&self, record: &mut Record) -> Result<Team, Failure> {
         let settings = saved_settings(record, &checkout_of(record)?)?;
-        let programs = programs(&settings, is_reviewed(record), self.ctx)?;
+        let pipeline = record.progress.run.pipeline();
+        let programs = RunPrograms::of(pipeline, &settings, &record.checkout, self.ctx)?;
         pin_policy(self.journal, record, &settings, Some(&programs))?;
         let crew = Crew::now(programs, record, &settings, self.ctx)?;
         Ok(Team::new(settings, Some(crew)))

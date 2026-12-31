@@ -64,9 +64,9 @@ impl Report {
         }
         parts.push(self.pool.use_for_run.of(MachinePart::Pool));
         let count = self.checks.required;
-        for part in [MachinePart::Checks { count }, MachinePart::AgentsAtWork] {
-            parts.push(CheckedPart::of(part, PartStanding::Unseen));
-        }
+        parts.push(self.checks.finding.of(MachinePart::Checks { count }));
+        let at_work = CheckedPart::of(MachinePart::AgentsAtWork, PartStanding::Unseen);
+        parts.push(at_work);
         parts
     }
 }

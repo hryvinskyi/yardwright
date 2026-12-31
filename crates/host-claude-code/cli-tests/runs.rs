@@ -28,6 +28,8 @@ mod copied_files;
 mod diagnostics;
 #[path = "environments.rs"]
 mod environments;
+#[path = "extension_checks.rs"]
+mod extension_checks;
 #[path = "listen.rs"]
 mod listen;
 #[path = "managed_guest.rs"]

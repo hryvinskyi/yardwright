@@ -17,7 +17,7 @@ use yw_domain::run::agents::ProfileName;
 use yw_domain::run::start_point::NewBranchName;
 use yw_domain::run::story::PublishedStory;
 use yw_run::{PublicationAttempt, PublicationTarget, State, StepAnswer, Workplace};
-use yw_run_local::{Progress, RunSettings, StageEvent, StageMetric, StageResult};
+use yw_run_local::{ExtensionPin, Progress, RunSettings, StageEvent, StageMetric, StageResult};
 
 use crate::commands::run::lease::Lease;
 
@@ -440,6 +440,9 @@ pub struct Policy {
     /// Opaque identities of the isolated profiles used by the selected programs.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub isolations: BTreeMap<String, String>,
+    /// The programs plugged in that judge the work.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub extensions: Vec<ExtensionPin>,
 }
 
 #[cfg(test)]

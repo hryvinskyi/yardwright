@@ -123,6 +123,7 @@ pub(in crate::commands::run::work) mod initial_journal {
                 implementer: "worker".into(),
                 reviewer: "reviewer".into(),
                 isolations: Default::default(),
+                extensions: Vec::new(),
             },
             related: Vec::new(),
             goes: Goes::To(Destination::new("acme/api", "release")),

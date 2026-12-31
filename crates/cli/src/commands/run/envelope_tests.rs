@@ -19,7 +19,7 @@ use super::*;
 use crate::commands::run::journal::record::{CiOutcome, Destination, Policy};
 use crate::commands::run::sample::{
     after_turns, answered, asked_to_look, followed, in_session, published, record, to_go_back,
-    went_back,
+    went_back, with_settings,
 };
 
 #[path = "envelope_begun_tests.rs"]
@@ -101,6 +101,7 @@ fn led_by_another(mut record: Record) -> Record {
         implementer: "Some Agent".to_owned(),
         reviewer: "Some Agent".to_owned(),
         isolations: BTreeMap::new(),
+        extensions: Vec::new(),
     });
     record
 }
@@ -196,11 +197,33 @@ fn a_run_with_no_change_and_no_place_for_one_is_left_alone_by_a_yw_that_has_ever
     }
 }
 
+/// A yw that knows checks by a command only reads no such settings.
+#[test]
+fn a_run_with_a_check_by_a_program_plugged_in_is_left_alone_by_a_yw_that_knows_none_whatever_else_it_is()
+ {
+    let by_extension = "[[run.extensions]]\nmanifest = '/opt/licences/extension.toml'\n\
+        [[run.checks]]\nname = 'licences'\nextension = 'example.licences'\n";
+    for other in [
+        record(vec![], true),
+        in_its_first(answered(false)),
+        published(CiOutcome::Accepted, false),
+    ] {
+        let dir = TempDir::new().unwrap();
+        let journal = journal(&dir, None);
+        let record = with_settings(other, by_extension);
+        journal.write(&record).unwrap();
+        let text = fs::read_to_string(journal.dir.join(RUN)).unwrap();
+        let written: Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(written["contract"], 5, "{text}");
+        assert_eq!(journal.read().unwrap(), record);
+    }
+}
+
 #[test]
 fn of_a_contract_this_yw_does_not_know_the_head_is_read_and_nothing_in_it_steers_a_terminal() {
     let dir = TempDir::new().unwrap();
     let mut head = json!({
-        "contract": 5, "run": "r-0123456789ab", "item": 42, "also": ["new"],
+        "contract": 6, "run": "r-0123456789ab", "item": 42, "also": ["new"],
         "pull": "acme/widgets#7", "state": "waits\u{1b}[2J for\n\u{202e}approval", "pipeline": "plan\u{7}-first",
         "record": {"title": "Of another form"},
     });
@@ -213,7 +236,7 @@ fn of_a_contract_this_yw_does_not_know_the_head_is_read_and_nothing_in_it_steers
     };
     let newer = newer_in(&head);
     let read = (newer.contract, newer.run.as_str(), newer.item.get());
-    assert_eq!(read, (5, "r-0123456789ab", 42));
+    assert_eq!(read, (6, "r-0123456789ab", 42));
     assert_eq!(newer.state, "waits[2J for approval");
     assert_eq!(newer.pipeline, "plan-first");
     assert_eq!(newer.pull, Some("acme/widgets#7".parse().unwrap()));

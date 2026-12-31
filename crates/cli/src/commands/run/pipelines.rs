@@ -275,6 +275,8 @@ pub(super) struct Offer {
     /// Whether a run can follow one of those named without a review. One with a review it always can:
     /// the usual one has it.
     pub(super) has_unreviewed: bool,
+    /// Whether a run can follow one of those named that makes no change, so that nothing is judged.
+    pub(super) has_answering: bool,
 }
 
 impl Offer {
@@ -293,11 +295,12 @@ impl Offer {
         order.extend(built_in.chain(led).filter(|name| others.remove(name)));
         order.extend(others);
         let left_out = order.split_off(order.len().min(MachinePipelines::MAX));
-        let mut has_unreviewed = false;
+        let (mut has_unreviewed, mut has_answering) = (false, false);
         let named = order.into_iter().map(|name| {
             let fit = descriptions.pipeline(&name);
             let choice = fit.map_or(PipelineChoice::Unfit, |pipeline| {
                 has_unreviewed |= !pipeline.has_review();
+                has_answering |= !pipeline.has_work();
                 PipelineChoice::Fit(PipelineTitle::shown(&name, pipeline.title()))
             });
             (name, choice)
@@ -306,6 +309,7 @@ impl Offer {
             named: named.collect(),
             left_out,
             has_unreviewed,
+            has_answering,
         }
     }
 }

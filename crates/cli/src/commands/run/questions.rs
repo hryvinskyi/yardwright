@@ -6,18 +6,17 @@ use yw_client::api::{HoldRecorded, ReasonRequest, RunNoteKind};
 use yw_domain::item::NoteText;
 use yw_run::{Questions, Run, RunKey, Spent, State, Step};
 
-use super::super::agents::programs;
 use super::super::journal::Journal;
 use super::super::journal::record::Record;
 use super::answer_note::put_answer;
 use super::caller::Caller;
 use super::claims::{begin_claim, claim, remember_claim};
-use super::crew::{Crew, Team};
+use super::crew::{Crew, RunPrograms, Team};
 use super::destination::checked_work_forge;
 use super::drive::drive;
 use super::layout::{checkout_of, run_trees};
 use super::policy::{
-    check_recorded_worktree, is_reviewed, pin_policy, require_recorded_worktree, saved_settings,
+    check_recorded_worktree, pin_policy, require_recorded_worktree, saved_settings,
 };
 use super::refusals::unwritable;
 use super::saved::{checkpoint, lock_run, principal, read};
@@ -109,7 +108,10 @@ pub(super) async fn answer_record(
         record.progress.run.limit_before_agent()
     };
     let programs = (!ends && reached.is_none())
-        .then(|| programs(&settings, is_reviewed(&record), ctx))
+        .then(|| {
+            let pipeline = record.progress.run.pipeline();
+            RunPrograms::of(pipeline, &settings, &record.checkout, ctx)
+        })
         .transpose()?;
     pin_policy(journal, &mut record, &settings, programs.as_ref())?;
     let crew = programs

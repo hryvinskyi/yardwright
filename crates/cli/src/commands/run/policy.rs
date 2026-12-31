@@ -3,15 +3,18 @@
 use std::path::Path;
 
 use yw_client::git_dirs::GitDirs;
-use yw_run::{RunKey, State, Step};
-use yw_run_local::{AgentEnvironments, Programs, RunFile, RunSettings, WorktreeMode};
+use yw_run::{Pipeline, RunKey, State, Step};
+use yw_run_local::{
+    AgentEnvironments, ExtensionPin, Extensions, Programs, RunFile, RunSettings, WorktreeMode,
+};
 
-use super::super::agents::{environments, programs};
+use super::super::agents::environments;
 use super::super::journal::Journal;
 use super::super::journal::envelope::Unread;
 use super::super::journal::record::{Policy, Record};
 use super::super::settings::{require_pool, run_file, usable_file};
 use super::super::wording::{a_run_from_its_work, by_hand, released_for_a_run_beside};
+use super::crew::RunPrograms;
 use super::refusals::unwritable;
 use super::saved::principal;
 use super::stepping::settle;
@@ -19,7 +22,12 @@ use super::tree::pooled;
 use crate::context::Context;
 use crate::failure::{Failure, sentence};
 
-pub(super) fn policy(settings: &RunSettings, programs: &Programs<'_>, base_chosen: bool) -> Policy {
+pub(super) fn policy(
+    settings: &RunSettings,
+    programs: &Programs<'_>,
+    extensions: &Extensions,
+    base_chosen: bool,
+) -> Policy {
     Policy {
         settings: settings.clone(),
         base_chosen,
@@ -30,6 +38,7 @@ pub(super) fn policy(settings: &RunSettings, programs: &Programs<'_>, base_chose
             .iter()
             .map(|(command, profile)| ((*command).to_owned(), profile.identity.clone()))
             .collect(),
+        extensions: extensions.pins(),
     }
 }
 
@@ -48,14 +57,17 @@ pub(super) fn pin_policy(
     journal: &Journal,
     record: &mut Record,
     settings: &RunSettings,
-    programs: Option<&Programs<'_>>,
+    programs: Option<&RunPrograms<'_>>,
 ) -> Result<(), Failure> {
-    let Some(programs) = programs else {
+    let Some(RunPrograms { agents, extensions }) = programs else {
         return Ok(());
     };
-    check_selected_isolations(programs)?;
-    let selected = policy(settings, programs, is_base_chosen(record));
+    check_selected_isolations(agents)?;
+    let selected = policy(settings, agents, extensions, is_base_chosen(record));
     if let Some(saved) = &record.policy {
+        if let Some(extension) = changed_extension(saved, &selected) {
+            return Err(extension_changed(record, extension));
+        }
         if *saved != selected {
             return Err(changed_policy(record));
         }
@@ -79,6 +91,12 @@ pub(super) fn keeps_what_was_proven(pinned: &Policy, next: &Policy, reviewed: bo
         })
 }
 
+/// The first program plugged in that a run is `pinned` to and that is another one `now`.
+fn changed_extension<'p>(pinned: &'p Policy, now: &Policy) -> Option<&'p ExtensionPin> {
+    let mut pins = pinned.extensions.iter();
+    pins.find(|pin| !now.extensions.contains(pin))
+}
+
 pub(super) fn check_selected_isolations(programs: &Programs<'_>) -> Result<(), Failure> {
     for profile in programs.isolations.values() {
         (profile.unchanged)()
@@ -87,14 +105,14 @@ pub(super) fn check_selected_isolations(programs: &Programs<'_>) -> Result<(), F
     Ok(())
 }
 
-/// Whether the run settings and the programs of a run, `reviewed` or not, are those `pinned`.
+/// Whether the run settings and the programs of a run by this `pipeline` are those `pinned`.
 ///
 /// # Errors
 /// That they are not, in words for its person.
 pub(super) fn verify_active_policy(
     checkout: &Path,
     pinned: &Policy,
-    reviewed: bool,
+    pipeline: &Pipeline,
     ctx: &Context,
 ) -> Result<(), String> {
     let changed = || {
@@ -105,8 +123,16 @@ pub(super) fn verify_active_policy(
     if current != pinned.settings {
         return Err(changed());
     }
-    let selected = programs(&current, reviewed, ctx).map_err(|_| changed())?;
-    if policy(&current, &selected, pinned.base_chosen) != *pinned {
+    let programs = RunPrograms::of(pipeline, &current, checkout, ctx).map_err(|_| changed())?;
+    let RunPrograms { agents, extensions } = &programs;
+    let selected = policy(&current, agents, extensions, pinned.base_chosen);
+    if let Some(extension) = changed_extension(pinned, &selected) {
+        return Err(format!(
+            "the extension '{}' changed after it judged the work; start a new run with the intended one",
+            extension.id
+        ));
+    }
+    if selected != *pinned {
         return Err(changed());
     }
     Ok(())
@@ -246,9 +272,35 @@ pub(super) fn require_recorded_worktree(record: &Record) -> Result<(), Failure> 
 /// its work goes on without those. A stop ends no run whose pull request is open, and is refused for one that
 /// may have pushed.
 pub(super) fn changed_policy(record: &Record) -> Failure {
+    let key = record.progress.run.key();
+    let instead = without_what_it_began_with(record);
+    Failure::refused(
+        "run_policy_changed",
+        format!(
+            "Run {key}'s policy changed. Restore its original run settings and hosts to continue{instead}"
+        ),
+    )
+}
+
+/// The same where this `extension`, which the run began with, is another program now.
+fn extension_changed(record: &Record, extension: &ExtensionPin) -> Failure {
+    let ExtensionPin { id, version, .. } = extension;
+    let key = record.progress.run.key();
+    let instead = without_what_it_began_with(record);
+    Failure::refused(
+        "run_policy_changed",
+        format!(
+            "The extension '{id}' is not the one any more that run {key} works with. Put its version {version} back as it was to continue{instead}"
+        ),
+    )
+}
+
+/// How the work of the run in `record` goes on without the settings and programs that it began with, to follow
+/// how it does with them.
+fn without_what_it_began_with(record: &Record) -> String {
     let run = &record.progress.run;
     let key = run.key();
-    let instead = if run.state().plain().is_over() {
+    if run.state().plain().is_over() {
         ".".to_owned()
     } else if let Some(pull) = record.shown_in() {
         format!(", or {}.", released_for_a_run_beside(record, pull))
@@ -259,13 +311,7 @@ pub(super) fn changed_policy(record: &Record) -> Failure {
             ", or end it by yw run stop {key} and begin {}.",
             a_run_from_its_work(record)
         )
-    };
-    Failure::refused(
-        "run_policy_changed",
-        format!(
-            "Run {key}'s policy changed. Restore its original run settings and hosts to continue{instead}"
-        ),
-    )
+    }
 }
 
 #[cfg(test)]

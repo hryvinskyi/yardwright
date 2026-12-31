@@ -13,7 +13,7 @@ use super::super::super::journal::record::{
     Destination, PendingCode, PendingNotice, PublicationPending, Record,
 };
 use super::super::destination::{GH, changed_destination};
-use super::super::policy::{is_reviewed, verify_active_policy};
+use super::super::policy::verify_active_policy;
 use super::super::saved::checkpoint;
 use super::super::tree::confirm_slot;
 use super::super::{handoff, publication};
@@ -52,12 +52,12 @@ pub(super) async fn publish(stretch: &Stretch<'_>, record: &mut Record) -> Resul
             .with_budget(deadline, Arc::clone(stop));
         let checkout = record.checkout.clone();
         let pinned = record.policy.clone();
-        let reviewed = is_reviewed(record);
+        let pipeline = record.progress.run.pipeline().clone();
         let policy_check = || {
             let pinned = pinned
                 .as_ref()
                 .ok_or_else(|| "the recorded publication policy is missing".to_owned())?;
-            verify_active_policy(&checkout, pinned, reviewed, ctx)
+            verify_active_policy(&checkout, pinned, &pipeline, ctx)
         };
         let publisher = Publisher::new(trees, &forge).with_policy_check(&policy_check);
         let locations = ctx.locations().ok();

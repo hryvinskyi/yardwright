@@ -1,7 +1,7 @@
 //! What a run needs of this machine and whether it is there, told without starting anything.
 
 use std::collections::{BTreeMap, HashMap};
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::path::Path;
 
 use serde::Serialize;
@@ -20,6 +20,7 @@ use yw_run_local::{
 use super::agents::{Unusable, executable, select};
 use super::journal::Journal;
 use super::pipelines::Rows;
+use super::plugged_in::plugged_in;
 use super::settings::{own_template, pipelines, require_pool, usable_file};
 use super::work::GH;
 use crate::context::Context;
@@ -214,6 +215,22 @@ fn roles(file: &RunFile, settings: &RunSettings, lookup: &dyn Fn(&str) -> Option
     ])
 }
 
+/// What can be told of the checks before a run makes them, with the programs of `path`. A program plugged in
+/// that is `unusable` stops no run where the settings lead only to runs that `only_answer`.
+fn checks(path: Option<&OsStr>, unusable: Option<&Failure>, only_answer: bool) -> Finding {
+    if !executable(path, "sh") {
+        return Finding::new(Status::Blocked, "shell_unavailable");
+    }
+    let Some(failure) = unusable else {
+        return Finding::new(Status::LiveOnly, "requires_execution");
+    };
+    let mut finding = Finding::stopped("extension_unusable", failure);
+    if only_answer {
+        finding.status = Status::LiveOnly;
+    }
+    finding
+}
+
 /// What can be established without starting programs or contacting the server.
 #[derive(Serialize)]
 pub(in crate::commands) struct Report {
@@ -236,12 +253,19 @@ pub(in crate::commands) fn inspect(cwd: &Path, env: &HashMap<String, String>) ->
             let file = usable_file(dirs)?;
             let may_publish = Rows::of(dirs, pipelines(dirs, &file)?).may_publish();
             own_template(dirs, &file)?;
-            Ok((file, may_publish))
+            let checkout = dirs
+                .main_work_tree()
+                .unwrap_or_else(|| dirs.work_tree().to_path_buf());
+            let unusable = plugged_in(&file.settings, &checkout, &lookup).err();
+            Ok((file, may_publish, unusable))
         },
     );
-    let only_answers = matches!(read, Ok((_, false)));
-    let file = read.map(|(file, _)| file);
-    let path = env.get("PATH").map(std::ffi::OsStr::new);
+    let only_answers = matches!(read, Ok((_, false, _)));
+    let (file, unusable) = match read {
+        Ok((file, _, unusable)) => (Ok(file), unusable),
+        Err(failure) => (Err(failure), None),
+    };
+    let path = env.get("PATH").map(OsStr::new);
     let mut dependencies: BTreeMap<_, _> = ["git", GH, "sh"]
         .into_iter()
         .map(|name| {
@@ -300,11 +324,7 @@ pub(in crate::commands) fn inspect(cwd: &Path, env: &HashMap<String, String>) ->
     let (checks, mode, limits) = match file.map(|file| file.settings) {
         Ok(settings) => (
             Checks {
-                finding: if executable(path, "sh") {
-                    Finding::new(Status::LiveOnly, "requires_execution")
-                } else {
-                    Finding::new(Status::Blocked, "shell_unavailable")
-                },
+                finding: checks(path, unusable.as_ref(), only_answers),
                 preparation: settings.prepare.len(),
                 required: settings.checks.len(),
                 before_push: settings.before_push.len(),
