@@ -106,6 +106,16 @@ fn the_names_leave_open_how_a_word_that_is_not_known_or_another_one_stands_to_th
     assert_eq!(told("2.0-p1", "2.0-2"), None);
     assert_eq!(told("2.0a", "2.0-p1"), None);
     assert_eq!(told("2.0a", "2.0-2"), None);
+    // A number behind a word counts it, and another word there says nothing beside that.
+    for (numbered, named) in [
+        ("2.0-hotfix-3", "2.0-hotfix-login"),
+        ("2.0-hotfix3", "2.0-hotfix-login"),
+        ("2.0-rc-1", "2.0-rc-final"),
+        ("2.0-rc-1", "2.0-rc-a"),
+        ("k8s-app-1.9", "k8s-app-v2.0"),
+    ] {
+        assert_eq!(told(numbered, named), None, "{numbered} {named}");
+    }
 }
 
 #[test]

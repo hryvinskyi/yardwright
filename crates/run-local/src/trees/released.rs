@@ -191,22 +191,38 @@ fn highest<'a>(tags: impl Iterator<Item = &'a String>) -> Vec<&'a String> {
 /// Orders versions: `v1.10` comes after `v1.9`, `v2.0-rc.1` before `v2.0`, and `v2.0-p1` after it and before
 /// `v2.0.1`. `None` when their names leave it open.
 fn in_order(one: &[Part], other: &[Part]) -> Option<Ordering> {
-    let differing = one.iter().zip(other).find(|(one, other)| one != other);
-    let Some((one, other)) = differing else {
+    let mut pairs = one.iter().zip(other);
+    let Some(place) = pairs.position(|(one, other)| one != other) else {
         return Some(Ordering::Equal);
     };
-    let is_number = |part: &Part| matches!(part, Part::Number(..));
+    let before = place.checked_sub(1).and_then(|before| one.get(before));
+    let (Some(one), Some(other)) = (one.get(place), other.get(place)) else {
+        return Some(Ordering::Equal);
+    };
+    // The number of `2.0-rc.1` counts the word before it, and makes no version with one more number.
+    let is_counted = matches!(
+        before,
+        Some(Part::Trial(_) | Part::Later(_) | Part::Unknown(_))
+    );
     let says_nothing = |part: &Part, beside: &Part| match part {
-        Part::Unknown(_) => !is_number(beside),
+        Part::Unknown(_) => is_counted || !matches!(beside, Part::Number(..)),
         // `2.0-p` is the first of `2.0-p1` and `2.0-p2`.
         Part::Later(word) => match beside {
             Part::Letter(letter) => letter != word,
             Part::Later(_) | Part::Added => true,
-            Part::Trial(_) | Part::End | Part::Word(_) | Part::Unknown(_) | Part::Number(..) => {
-                false
-            }
+            Part::Number(..) => is_counted,
+            Part::Trial(_) | Part::End | Part::Word(_) | Part::Unknown(_) => false,
         },
-        Part::Letter(_) => matches!(beside, Part::Added),
+        Part::Letter(_) => match beside {
+            Part::Added => true,
+            Part::Number(..) => is_counted,
+            Part::Trial(_)
+            | Part::End
+            | Part::Word(_)
+            | Part::Letter(_)
+            | Part::Later(_)
+            | Part::Unknown(_) => false,
+        },
         Part::Trial(_) | Part::End | Part::Added | Part::Word(_) | Part::Number(..) => false,
     };
     let is_open = says_nothing(one, other) || says_nothing(other, one);
