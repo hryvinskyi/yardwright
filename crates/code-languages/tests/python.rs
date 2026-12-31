@@ -900,8 +900,11 @@ fn a_patched_module_leaves_a_gap_and_its_name_leads_nowhere() {
     assert_eq!(gaps(&facts, text), ["DynamicRegistration db.connect"]);
     let called = references_at(&facts, text, "connect@2");
     assert_eq!(target(&called[0].target), "?DynamicRegistration . connect");
-    let class = "from a import C\nC.go = fake\nc = C()\ndef f():\n    x = C()\n    x.go()\n";
-    assert_eq!(leads_from(FILE, class, "go@2"), "?DynamicRegistration . go");
+    for read in ["x.go", "getattr(x, 'go')"] {
+        let class = format!("from a import C\nC.go = fake\ndef f():\n    x = C()\n    {read}()\n");
+        let to = leads_from(FILE, &class, "go@2");
+        assert_eq!(to, "?DynamicRegistration . go", "{read}");
+    }
     // A search for what the class is given still finds this file.
     let given = facts_of(FILE, b"from a import C\nC.go = fake\n");
     assert_eq!(given.words, ["go"]);

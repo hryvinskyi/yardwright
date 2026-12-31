@@ -123,11 +123,9 @@ impl<'t> Reader<'t, '_> {
         };
         let name = self.source.text(attribute);
         let at = self.source.span(attribute);
-        if self.is_patched(&owner.term, name) {
-            let receiver = Term::unknown(GapReason::DynamicRegistration, Some(at));
-            return self.member_of(receiver, name, at, role);
-        }
-        if let Some(module) = &owner.module {
+        if let Some(module) = &owner.module
+            && !self.is_patched(&owner.term, name)
+        {
             return self.module_member(node, module, name, at, role);
         }
         let mut value = self.member_of(owner.term, name, at, role);
@@ -137,7 +135,13 @@ impl<'t> Reader<'t, '_> {
         value
     }
 
-    fn member_of(&mut self, receiver: Term, name: &str, at: Span, role: ReferenceRole) -> Value {
+    /// A member by its name. What this file gives another value leads nowhere.
+    fn member_of(&mut self, owner: Term, name: &str, at: Span, role: ReferenceRole) -> Value {
+        let receiver = if self.is_patched(&owner, name) {
+            Term::unknown(GapReason::DynamicRegistration, Some(at))
+        } else {
+            owner
+        };
         let target = Target::Member {
             receiver: receiver.clone(),
             name: name.to_owned(),
