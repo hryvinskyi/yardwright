@@ -14,7 +14,7 @@ use yw_code_model::terms::Origin;
 
 use crate::error::EngineError;
 use crate::evaluation::{Evaluation, Spot};
-use crate::modules::Followed;
+use crate::modules::{Followed, offers_by_code};
 use crate::packages::name_of;
 use crate::trail::{Lead, Leads, Missing, Trail};
 use crate::using::Taken;
@@ -69,6 +69,14 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
     /// name stands for at that moment; whoever only names a declaration means the declaration.
     pub fn leads_of(&self, row: &ReferenceRow) -> Result<Leads, EngineError> {
         let mut leads = self.leads_by_name(row)?;
+        if names_a_type(row.reference.role) {
+            // What a type may hold beside its members is not all known, and a type can be there too.
+            for missing in &mut leads.missing {
+                if missing.gap.reason == GapReason::MemberNotHere {
+                    missing.gap.reason = GapReason::UnresolvedName;
+                }
+            }
+        }
         match row.reference.role {
             ReferenceRole::Call | ReferenceRole::Supertype => {
                 for lead in &mut leads.found {
@@ -99,6 +107,12 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
         match &row.reference.target {
             Target::Path(path) => self.lead(path, &at, wanted),
             Target::Member { receiver, name } => {
+                if names_a_type(row.reference.role)
+                    && offers_by_code(&row.file.language)
+                    && let Some(leads) = self.type_behind(receiver, (name, wanted), &at)?
+                {
+                    return Ok(leads);
+                }
                 let setting = Setting {
                     at: at.clone(),
                     inside: row.source(),
@@ -220,6 +234,18 @@ impl Word {
         known.versions.extend(target.versions);
         known.versions.sort();
         known.versions.dedup();
+    }
+}
+
+/// Whether a reference stands where only a type can.
+const fn names_a_type(role: ReferenceRole) -> bool {
+    match role {
+        ReferenceRole::Type | ReferenceRole::Supertype => true,
+        ReferenceRole::Call
+        | ReferenceRole::Value
+        | ReferenceRole::Field
+        | ReferenceRole::Import
+        | ReferenceRole::Macro => false,
     }
 }
 

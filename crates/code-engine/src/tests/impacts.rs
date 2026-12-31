@@ -7,10 +7,11 @@ use yw_code_model::answer::{
 };
 use yw_code_model::digest::Digest;
 use yw_code_model::evidence::TestResult;
-use yw_code_model::facts::{DeclarationKind, ReferenceRole, Target, Visibility};
+use yw_code_model::facts::{DeclarationKind, FileModule, ReferenceRole, Target, Visibility};
+use yw_code_model::fakes::FactsBuilder;
 use yw_code_model::gaps::{Gap, GapReason, StopReason};
 use yw_code_model::interfaces::Side;
-use yw_code_model::names::RelativePath;
+use yw_code_model::names::{Language, RelativePath};
 use yw_code_model::reader::{Budget, Observation};
 use yw_code_model::snapshot::Revision;
 
@@ -24,6 +25,14 @@ use crate::{Delta, Engine, Limits, impact};
 fn reached(before: &Graph, after: &Graph, limits: Limits) -> Answer<Impact> {
     let delta = Delta::between(&before.reader, &after.reader).unwrap();
     impact(&before.engine(), &after.engine(), &delta, &limits, None).unwrap()
+}
+
+/// The same as whoever asks it has compared the texts of the files that neither state read, and found
+/// none that is another one.
+fn reached_with_texts_compared(before: &Graph, after: &Graph) -> Answer<Impact> {
+    let mut delta = Delta::between(&before.reader, &after.reader).unwrap();
+    delta.unread.clear();
+    impact(&before.engine(), &after.engine(), &delta, &wide(), None).unwrap()
 }
 
 /// Enough tokens to know a body by.
@@ -485,17 +494,186 @@ fn a_use_is_not_broken_where_a_macro_may_declare_what_it_names() {
     assert_eq!(told, expected);
 }
 
+/// The graph of a state that does not hold a file, because it is too large to be read.
+fn without(graph: Graph, unread: &str) -> Graph {
+    let gap = Gap {
+        path: Some(path(unread)),
+        ..Gap::new(GapReason::FileTooLarge)
+    };
+    with_reader(graph, |reader| reader.with_gaps(vec![gap]))
+}
+
+#[test]
+fn a_use_is_broken_only_when_no_file_that_changed_may_hold_what_it_names_unread() {
+    /// What else a state has beside the use and the file that it led to.
+    type Beside = fn(Repository) -> Graph;
+
+    // The text is not read to its end, and of what stands there only a word is known.
+    fn partly(all: Repository, at: &str, word: &str) -> Repository {
+        all.file(at, "src::other", "???", |file| {
+            file.gap(GapReason::GrammarError, "???");
+            file.word(word);
+        })
+    }
+    // Nothing reads the language of the file.
+    fn text(all: Repository, at: &str, state: fn(&mut FactsBuilder)) -> Repository {
+        let module = FileModule::Tree(vec!["other".to_owned()]);
+        let mut file = FactsBuilder::new(Language::text(), module, "text");
+        state(&mut file);
+        all.facts(at, "text", file.build().unwrap())
+    }
+    fn known(all: Repository, at: &str) -> Repository {
+        all.file(at, "src::known", "", |_| {})
+    }
+
+    let nothing: Beside = Repository::graph;
+    let unread: Beside = |all| without(all.graph(), "src/other.rs");
+    let rows: [(&str, Beside, Beside, bool); 13] = [
+        ("nothing", nothing, nothing, true),
+        ("a new file that is not read", nothing, unread, false),
+        ("one that neither state read", unread, unread, false),
+        (
+            "a file with another text",
+            |all| all.file("src/other.rs", "src::other", "", |_| {}).graph(),
+            |all| partly(all, "src/other.rs", "start").graph(),
+            false,
+        ),
+        (
+            "one with the same text",
+            |all| partly(all, "src/other.rs", "start").graph(),
+            |all| partly(all, "src/other.rs", "start").graph(),
+            true,
+        ),
+        (
+            "one of a language that cannot hold it",
+            nothing,
+            |all| partly(all, "src/other.php", "start").graph(),
+            true,
+        ),
+        (
+            "one of no language, with the name",
+            nothing,
+            |all| text(all, "tasks", |file| file.word("start")).graph(),
+            false,
+        ),
+        (
+            "one of no language, without the name",
+            nothing,
+            |all| text(all, "tasks", |file| file.word("stop")).graph(),
+            true,
+        ),
+        (
+            "one of no language, of which the words are not known",
+            nothing,
+            |all| text(all, "tasks", FactsBuilder::without_words).graph(),
+            false,
+        ),
+        (
+            "one of a format without code, with the name",
+            nothing,
+            |all| text(all, "CHANGELOG.md", |file| file.word("start")).graph(),
+            true,
+        ),
+        (
+            "one of such a format that neither state read",
+            |all| without(all.graph(), "data/rows.sql"),
+            |all| without(all.graph(), "data/rows.sql"),
+            true,
+        ),
+        (
+            "one that is called like those of another language",
+            |all| without(known(all, "src/known.php").graph(), "src/other.php"),
+            |all| without(known(all, "src/known.php").graph(), "src/other.php"),
+            true,
+        ),
+        (
+            "one that is called like those of no language",
+            |all| without(text(all, "known.tpl", |_| {}).graph(), "other.tpl"),
+            |all| without(text(all, "known.tpl", |_| {}).graph(), "other.tpl"),
+            false,
+        ),
+    ];
+    let relay = ("relay", "fn relay { queue::start }");
+    let told = rows.map(|(what, before, after, _)| {
+        let before = before(repository(&[relay, ("queue", "fn start")]));
+        let after = after(repository(&[relay, ("queue", "")]));
+        let answer = reached(&before, &after, wide());
+        (what, consumers(&answer.result))
+    });
+    let expected = rows.map(|(what, _, _, is_broken)| {
+        let broken = if is_broken { "broken " } else { "" };
+        let used = format!("{broken}before 1 relay#relay calls queue#start");
+        (what, vec![used])
+    });
+    assert_eq!(told, expected);
+}
+
+#[test]
+fn a_use_is_not_broken_where_a_macro_elsewhere_is_given_the_name_of_its_target_or_of_the_type() {
+    let relay = ("relay", "fn relay { queue::Queue.run }");
+    let before = |more: fn(Repository) -> Repository| {
+        let queue = "type Queue\n  fn run\nend";
+        more(repository(&[relay, ("queue", queue)])).graph()
+    };
+    let after = |more: fn(Repository) -> Repository| {
+        let queue = "type Queue\nend";
+        more(repository(&[relay, ("queue", queue)])).graph()
+    };
+    // What a macro is given stands in the file as words that no reference covers.
+    fn calling(all: Repository, given: &str) -> Repository {
+        let text = format!("make!({given})");
+        all.file("src/ways.rs", "src::ways", &text, |file| {
+            let make = Target::Path(imported(tree("src::macros"), "make"));
+            file.refer(ReferenceRole::Macro, &text, "make", make);
+            file.word(given);
+        })
+    }
+    fn calling_inside(all: Repository) -> Repository {
+        let text = "fn all() { make!(Queue) }";
+        all.file("src/ways.rs", "src::ways", text, |file| {
+            let make = Target::Path(imported(tree("src::macros"), "make"));
+            file.declare(DeclarationKind::Function, text, "all");
+            file.refer(ReferenceRole::Macro, text, "make", make);
+            file.word("Queue");
+        })
+    }
+    let told = [
+        (before(|all| all), after(|all| calling(all, "Queue"))),
+        (before(|all| all), after(|all| calling(all, "run"))),
+        (before(|all| all), after(|all| calling(all, "Other"))),
+        // Inside a function it stands for what that function does.
+        (before(|all| all), after(calling_inside)),
+        // It is as it was, and so is what it declares.
+        (
+            before(|all| calling(all, "Queue")),
+            after(|all| calling(all, "Queue")),
+        ),
+    ]
+    .map(|(before, after)| {
+        let answer = reached(&before, &after, wide());
+        let the_macro = (GapReason::MacroCall, Some(path("src/ways.rs")));
+        let is_said = doubts(&answer).contains(&the_macro);
+        let mut used = consumers(&answer.result);
+        used.retain(|one| one.ends_with("Queue::run"));
+        (used, is_said)
+    });
+    let used = "before 1 relay#relay calls queue#Queue::run".to_owned();
+    let open = (vec![used.clone()], true);
+    let broken = (vec![format!("broken {used}")], false);
+    assert_eq!(
+        told,
+        [open.clone(), open, broken.clone(), broken.clone(), broken]
+    );
+}
+
 #[test]
 fn a_use_is_broken_unless_the_file_that_it_is_led_to_now_was_not_read() {
     let relay = ("relay", "fn relay { queue::start }");
-    let before = program(&[relay, ("queue", "fn start")]);
     let told = |files: &[(&str, &str)], unread: &str| {
-        let gap = Gap {
-            path: Some(path(unread)),
-            ..Gap::new(GapReason::FileTooLarge)
-        };
-        let after = with_reader(program(files), |reader| reader.with_gaps(vec![gap]));
-        let answer = reached(&before, &after, wide());
+        // It has the text that it had, so that only the way of the name leads to it.
+        let before = without(program(&[relay, ("queue", "fn start")]), unread);
+        let after = without(program(files), unread);
+        let answer = reached_with_texts_compared(&before, &after);
         let is_said = doubts(&answer).contains(&(GapReason::FileTooLarge, Some(path(unread))));
         let mut used = consumers(&answer.result);
         used.retain(|one| one.ends_with("relay#relay calls queue#start"));
@@ -512,7 +690,7 @@ fn a_use_is_broken_unless_the_file_that_it_is_led_to_now_was_not_read() {
                 "src/deep.rs"
             ),
             told(&[relay, ("queue", "pass * = deep")], "src/deep.rs"),
-            // Nothing leads to this one.
+            // Nothing leads to this one, and it is as it was.
             told(&to_deep, "src/other.rs"),
         ],
         [

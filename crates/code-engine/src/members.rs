@@ -11,7 +11,7 @@ use yw_code_model::facts::{Declaration, FileModule, SupertypeRole};
 use yw_code_model::gaps::{Gap, GapReason};
 use yw_code_model::names::Language;
 use yw_code_model::reader::{DeclarationRow, GraphReader, SymbolId};
-use yw_code_model::terms::{Origin, Term};
+use yw_code_model::terms::{Origin, Term, TermKind};
 
 use crate::error::EngineError;
 use crate::evaluation::{Evaluation, Spot};
@@ -128,7 +128,14 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
                 found: vec![declared_here(Arc::clone(&of.row))],
                 ..Leads::default()
             }),
-            ValueKind::Itself(of) => self.nearest_of(of, of_side(Side::Class), at),
+            ValueKind::Itself(of) => {
+                let sought = of_side(Side::Class);
+                let mut leads = self.nearest_of(of, sought, at)?;
+                if is_the_called_class(taken.receiver) {
+                    self.beside_a_private_one(&mut leads, &of.row, sought, at)?;
+                }
+                Ok(leads)
+            }
             ValueKind::Module(module) => {
                 let room = self.offered(module, name, wanted, at)?;
                 Ok(if room.leads.is_silent() {
@@ -359,7 +366,7 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
             let above = self
                 .above(&branch.row, &[SupertypeRole::Extends])?
                 .behind(&branch.trail);
-            held.leads.missing.extend(above.missing);
+            held.leads.missing.extend(elsewhere(above.missing, sought));
             branches.extend(above.found);
             held.passed.push(branch);
         }
@@ -396,7 +403,7 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
             .above(&into.row, &[SupertypeRole::Mixes])?
             .behind(&into.trail);
         let mut leads = Leads {
-            missing: first.missing,
+            missing: elsewhere(first.missing, sought).collect(),
             ..Leads::default()
         };
         let mut modules = first.modules;
@@ -420,7 +427,7 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
                 continue;
             }
             let above = self.above(&mixin.row, &ROLES)?.behind(&mixin.trail);
-            leads.missing.extend(above.missing);
+            leads.missing.extend(elsewhere(above.missing, sought));
             modules.extend(above.modules);
             waiting.extend(above.found);
             if !is_settled {
@@ -510,7 +517,7 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
         at: &Spot,
     ) -> Result<Leads, EngineError> {
         let mut leads = Leads {
-            missing: contracts.missing,
+            missing: elsewhere(contracts.missing, sought).collect(),
             ..Leads::default()
         };
         let mut seen = BTreeSet::new();
@@ -540,7 +547,7 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
                     &[SupertypeRole::Extends, SupertypeRole::Implements],
                 )?
                 .behind(&contract.trail);
-            leads.missing.extend(above.missing);
+            leads.missing.extend(elsewhere(above.missing, sought));
             waiting.extend(above.found);
         }
         Ok(leads)
@@ -738,7 +745,7 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
                 file: Arc::clone(&row.file),
                 site: supertype.site,
             };
-            let mut leads = self.lead(&supertype.path, &at, Wanted::Type)?;
+            let mut leads = self.type_named(&supertype.path, &at, Wanted::Type)?;
             // An object may take in what a module offers. What a type has that stands under a whole
             // module is not known.
             if supertype.role != SupertypeRole::Mixes
@@ -777,6 +784,19 @@ pub(crate) fn start(row: &Arc<DeclarationRow>) -> Lead {
         row: Arc::clone(row),
         trail: Trail::default(),
     }
+}
+
+/// The member that is looked for of each type above that is not here: it is known by the name that it
+/// has there.
+fn elsewhere(missing: Vec<Missing>, sought: Member<'_>) -> impl Iterator<Item = Missing> + use<'_> {
+    let missing = missing.into_iter();
+    missing.map(move |one| one.with_member(sought.name))
+}
+
+/// Whether a member is taken of the class that was called or whose object runs, which may be one below
+/// the class of the text.
+fn is_the_called_class(receiver: &Term) -> bool {
+    matches!(&receiver.kind, TermKind::Class(of) if of.kind == TermKind::This)
 }
 
 /// The same finds at the end of a way.

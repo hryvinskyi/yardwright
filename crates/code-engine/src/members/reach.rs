@@ -4,15 +4,17 @@ use std::collections::{BTreeSet, VecDeque};
 use std::sync::Arc;
 
 use yw_code_model::facts::{Declaration, DeclarationKind, FileModule, SupertypeRole, Visibility};
+use yw_code_model::gaps::GapReason;
 use yw_code_model::names::Language;
 use yw_code_model::reader::{DeclarationRow, GraphReader, SymbolId};
 
 use crate::error::EngineError;
 use crate::evaluation::{Evaluation, Spot};
+use crate::members::too_large;
 use crate::modules::{declared_here, segments};
 use crate::packages::joined;
 use crate::shadows::Member;
-use crate::trail::Lead;
+use crate::trail::{Lead, Leads, Missing};
 use crate::wanted::{Wanted, is_contract, is_type};
 
 /// The method that PHP runs for a new object.
@@ -149,6 +151,47 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
             return Ok(None);
         }
         Ok(Some(own.into_iter().map(declared_here).collect()))
+    }
+
+    /// Puts beside a private member that is taken of the called class of PHP those that the classes
+    /// below have under its name. The program looks in the class that was called, and finds the private
+    /// one only where none of them has another.
+    pub(super) fn beside_a_private_one(
+        &self,
+        leads: &mut Leads,
+        row: &Arc<DeclarationRow>,
+        sought: Member<'_>,
+        at: &Spot,
+    ) -> Result<(), EngineError> {
+        if row.file.language != Language::php() {
+            return Ok(());
+        }
+        let private = leads.found.iter().find(|lead| is_private(&lead.row));
+        let Some(kind) = private.map(|lead| lead.row.declaration.kind) else {
+            return Ok(());
+        };
+        let is_one = |one: &Declaration| one.name == sought.name && one.kind == kind;
+        let mut seen = BTreeSet::from([row.id()]);
+        let mut waiting = VecDeque::from([Arc::clone(row)]);
+        while let Some(above) = waiting.pop_front() {
+            if !self.takes_a_step() {
+                leads.missing.push(too_large(at));
+                break;
+            }
+            for below in self.directly_below(&above)? {
+                let Some(below) = below.row else {
+                    let gap = at.gap(GapReason::UnresolvedName, Some(sought.name.to_owned()));
+                    leads.missing.push(Missing::of(gap));
+                    continue;
+                };
+                if seen.insert(below.id()) {
+                    let own = self.with_its_mixins(&below, is_one)?;
+                    leads.found.extend(own.into_iter().map(declared_here));
+                    waiting.push_back(below);
+                }
+            }
+        }
+        Ok(())
     }
 
     /// The members of one sort that a class declares itself, or else those that it takes in, whoever

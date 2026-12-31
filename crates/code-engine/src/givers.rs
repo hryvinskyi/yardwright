@@ -222,7 +222,7 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
         let is_silent = leads.found.is_empty() && leads.missing.is_empty();
         let is_told = of.missing.as_ref().is_some_and(|one| one.outside.is_some());
         let hands_on = is_silent && self.may_hand_on(of, taken, at)?;
-        let is_closed = is_silent && is_certain && !hands_on;
+        let is_closed = is_silent && is_certain && !hands_on && !is_for_a_type(wanted);
         if is_closed && !is_told && !self.may_be_ours(of, sought)? {
             let detail = Some(format!("{}::{name}", of.written));
             let gap = at.gap(GapReason::MemberNotHere, detail);
@@ -348,7 +348,8 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
     }
 
     /// Why a type that is declared here is not found to have a member. `passed` are the types that
-    /// were looked at for it, the type itself among them.
+    /// were looked at for it, the type itself among them. A type may stand below another one in more
+    /// ways than as its member, so that of a type it is never known that there is none.
     pub fn why_it_lacks(
         &self,
         row: &Arc<DeclarationRow>,
@@ -362,6 +363,9 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
             if let Some(gap) = self.lookups.hides(&lead.row.file, module)? {
                 return Ok(Missing::of(Gap { detail, ..gap }));
             }
+        }
+        if is_for_a_type(sought.wanted) {
+            return Ok(Missing::of(at.gap(GapReason::UnresolvedName, detail)));
         }
         let holders = self.holders_of(sought)?;
         let is_of_a_variant = |holder: &DeclarationRow| {
@@ -438,6 +442,19 @@ impl Holders {
     fn may_be_promised(&self) -> bool {
         let mut holders = self.rows.iter().map(|(_, holder)| holder);
         self.is_cut || holders.any(|holder| is_contract(holder.declaration.kind))
+    }
+}
+
+/// Whether a member is looked for where only a type can stand.
+const fn is_for_a_type(wanted: Wanted) -> bool {
+    match wanted {
+        Wanted::Type | Wanted::Holder => true,
+        Wanted::Called
+        | Wanted::CalledMember
+        | Wanted::Field
+        | Wanted::Value
+        | Wanted::Macro
+        | Wanted::Anything => false,
     }
 }
 

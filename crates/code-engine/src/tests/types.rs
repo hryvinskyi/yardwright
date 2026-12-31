@@ -9,11 +9,13 @@ use yw_code_model::fakes::{FactsBuilder, leads_to};
 use yw_code_model::gaps::GapReason;
 use yw_code_model::names::Ecosystem;
 use yw_code_model::place::Span;
+use yw_code_model::reader::GraphReader;
 use yw_code_model::terms::{Origin, Term, TermKind};
 
 use super::support::{
     Graph, Repository, Told, a_dependency, a_package, calling, declared, imported, member, named,
-    namespace, null, package_module, path, result_of, stands_under, told, union, with_origin, word,
+    namespace, null, package_module, path, result_of, stands_under, told, tree, union, with_origin,
+    word,
 };
 
 fn own(name: &str) -> NamePath {
@@ -413,12 +415,28 @@ fn what_a_collection_or_a_promise_holds_is_its_argument_and_is_proven_only_of_th
             awaited(generic(of_the_language("Promise"), vec![of("Store")])),
             told(&["proven Store"], &[]),
         ),
+        // Of several arguments the first is what is held only where the type is known for it.
         (
             element(generic(
                 of_the_language("Map"),
                 vec![of("Store"), of("Shop")],
             )),
+            told(&[], gap),
+        ),
+        (
+            element(generic(
+                of_the_language("Generator"),
+                vec![of("Store"), of("Shop"), of("Shop")],
+            )),
             told(&["possible Store"], &[GapReason::NotStated]),
+        ),
+        // What stands in a map at a number may be the value and not the key.
+        (
+            place(
+                generic(of_the_language("dict"), vec![of("Store"), of("Shop")]),
+                0,
+            ),
+            told(&[], gap),
         ),
         (
             element(generic(far(), vec![of("Store")])),
@@ -574,4 +592,149 @@ fn a_place_without_a_name_has_no_type_and_says_that_nothing_stands_there() {
     assert!(answer.gaps()[0].detail.is_some());
     let start = graph.offset("ask.php", "{ x", "{");
     assert_eq!(answer.result.at.site.span, Span { start, end: start });
+}
+
+const HELD: &str = "\
+class Store { def save() }
+class Holder { Kind = Store }
+Late = Store
+class Kid(Holder.Kind) { }
+";
+
+#[test]
+fn a_type_of_python_that_a_field_or_a_variable_holds_is_a_type_and_a_base_like_any_other() {
+    use DeclarationKind::{Constant, Field, Method, Type};
+    let local = |name: &str| leads_to(tree("names"), name, NameGround::SameFile);
+    let kind = || imported(tree("names::Holder"), "Kind");
+    let store = || with_origin(Origin::Inferred, TermKind::ValueOf(local("Store")));
+    let ask = "def ask(it): it.save()";
+    let told_of = [
+        ("a field", kind()),
+        ("a variable", imported(tree("names"), "Late")),
+        ("a class below it", imported(tree("names"), "Kid")),
+    ]
+    .map(|(what, path)| {
+        let graph = Repository::default()
+            .file("names.py", "names", HELD, |file| {
+                let line = |start: &str| HELD.lines().find(|line| line.starts_with(start)).unwrap();
+                file.declare(Type, line("class Store"), "Store");
+                file.declare(Method, "def save()", "save");
+                file.declare(Type, line("class Holder"), "Holder");
+                file.declare(Field, "Kind = Store", "Kind").result = store();
+                file.declare(Constant, line("Late"), "Late").result = store();
+                let kid = file.declare(Type, line("class Kid"), "Kid");
+                stands_under(kid, SupertypeRole::Extends, kind());
+            })
+            .file("ask.py", "ask", ask, |file| {
+                file.declare(DeclarationKind::Function, ask, "ask");
+                let save = member(named(path), "save");
+                file.refer(ReferenceRole::Call, "it.save()", "save", save);
+            })
+            .graph();
+        (what, graph.told("ask.py", "it.save()", "save"))
+    });
+    // The text gives the name a value, and does not state its type.
+    let store = || {
+        told(
+            &["possible names.py#Store::save()"],
+            &[GapReason::NotStated],
+        )
+    };
+    assert_eq!(
+        told_of,
+        [
+            ("a field", store()),
+            ("a variable", store()),
+            ("a class below it", store()),
+        ]
+    );
+}
+
+#[test]
+fn a_type_taken_of_a_name_is_that_of_the_namespace_before_that_of_the_declaration() {
+    use DeclarationKind::{Enum, Module, Type, Variant};
+    let text = "enum Tone { Low, High } namespace Tone { type Low; }";
+    let graph = Repository::default()
+        .file("tone.ts", "tone", text, |file| {
+            file.declare(Enum, "enum Tone { Low, High }", "Tone");
+            for name in ["Low", "High"] {
+                file.declare(Variant, name, name).on_type = true;
+            }
+            file.declare(Module, "namespace Tone { type Low; }", "Tone");
+            file.declare(Type, "type Low;", "Low").module = vec!["Tone".to_owned()];
+        })
+        .file("ask.ts", "ask", "Low High", |file| {
+            for name in ["Low", "High"] {
+                let tone = declared(TermKind::ValueOf(imported(tree("tone"), "Tone")));
+                file.refer(ReferenceRole::Type, name, name, member(tone, name));
+            }
+        })
+        .graph();
+    let led_to = ["Low", "High"].map(|name| {
+        let targets = graph.resolution("ask.ts", name, name).targets;
+        let kind = |id| {
+            let row = graph.reader.declaration(id).unwrap().unwrap();
+            row.declaration.kind
+        };
+        let told = targets.iter();
+        told.map(|target| (word(target.confidence), kind(target.symbol)))
+            .collect::<Vec<_>>()
+    });
+    assert_eq!(led_to, [[("proven", Type)], [("proven", Variant)]]);
+}
+
+#[test]
+fn a_type_that_a_class_is_not_found_to_have_leaves_the_place_open() {
+    let panel = "class Panel { }";
+    let told_of = |extension: &str, role: ReferenceRole, name: &str, target: Target| {
+        let at = format!("ask.{extension}");
+        Repository::default()
+            .file(&format!("shop.{extension}"), "shop", panel, |file| {
+                file.declare(DeclarationKind::Type, panel, "Panel");
+            })
+            .file(&at, "ask", name, |file| {
+                file.refer(role, name, name, target);
+            })
+            .graph()
+            .told(&at, name, name)
+    };
+    let options = || imported(tree("shop::Panel"), "Options");
+    let class = declared(TermKind::ValueOf(imported(tree("shop"), "Panel")));
+    let of_class = member(class, "Options");
+    let told_of = [
+        (
+            "the name of the type, taken of the class as a value",
+            told_of("ts", ReferenceRole::Type, "Options", of_class),
+        ),
+        (
+            "the name of the type, behind the path of the class",
+            told_of(
+                "py",
+                ReferenceRole::Type,
+                "Options",
+                Target::Path(options()),
+            ),
+        ),
+        (
+            "a member of a value of the type",
+            told_of(
+                "py",
+                ReferenceRole::Call,
+                "save",
+                member(named(options()), "save"),
+            ),
+        ),
+    ];
+    let open = || told(&[], &[GapReason::UnresolvedName]);
+    assert_eq!(
+        told_of,
+        [
+            (
+                "the name of the type, taken of the class as a value",
+                open()
+            ),
+            ("the name of the type, behind the path of the class", open()),
+            ("a member of a value of the type", open()),
+        ]
+    );
 }

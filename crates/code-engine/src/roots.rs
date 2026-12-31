@@ -13,7 +13,7 @@ use yw_code_model::reader::{DeclarationRow, GraphReader, SourceFile, SymbolId};
 
 use crate::error::EngineError;
 use crate::evaluation::{Evaluation, Spot};
-use crate::hidden::{is_unread, uncovered, unread};
+use crate::hidden::{is_unread, uncovered, unknown_words, unread};
 use crate::modules::segments;
 use crate::packages::own_packages;
 use crate::places::{leads_out, nothing_stands};
@@ -100,13 +100,18 @@ struct Finds {
 
 /// How well what stands before a name fits a definition; the greatest fits best.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-struct Fit {
-    /// How many segments right before the name are those around the definition.
-    segments: usize,
-    /// Whether the segments before those are none, or name the package or the repository.
-    is_whole: bool,
-    /// Whether nothing stands between the package or the repository and what the name says next.
-    is_direct: bool,
+enum Fit {
+    /// Something is left open, so that a longer part that fits is better.
+    InPart {
+        /// How many segments right before the name are those around the definition.
+        segments: usize,
+        /// Whether those before them name the package or the repository, and only what stands between
+        /// the two is not said.
+        is_whole: bool,
+    },
+    /// Every segment fits, and nothing stands between them. It does not matter whether a module has the
+    /// name or the package: the name may mean either.
+    Exact,
 }
 
 impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
@@ -271,8 +276,8 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
     }
 
     /// The definitions of a name. What stands before the name is held to the containers and the
-    /// modules of each, and the ones that fit the longest part of it are meant. Which part fits
-    /// nothing is told.
+    /// modules of each. Those that fit it exactly are meant, all of them. When there is none, those that
+    /// fit the longest part of it are, and which part fits nothing is told.
     fn with_name(&self, name: &Name) -> Result<Finds, EngineError> {
         let named = self
             .lookups
@@ -290,13 +295,7 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
                 }
             }
             let best = fits.iter().map(|(fit, _)| *fit).max();
-            if let Some(best) = best {
-                if !best.is_whole {
-                    gaps.push(unfitting(before(&name.qualifier, best.segments)));
-                } else if !best.is_direct {
-                    gaps.push(indirect(name));
-                }
-            }
+            gaps.extend(best.and_then(|best| best.doubt(name)));
             rows = fits
                 .into_iter()
                 .filter(|(fit, _)| Some(*fit) == best)
@@ -352,11 +351,7 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
             .count();
         let rest = before(qualifier, segments);
         if rest.is_empty() {
-            return Ok(Some(Fit {
-                segments,
-                is_whole: true,
-                is_direct: true,
-            }));
+            return Ok(Some(Fit::Exact));
         }
         let packages = self.lookups.packages()?;
         let own = own_packages(&packages, &row.file.path);
@@ -371,17 +366,16 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
             .map(|inside| before(&modules, inside));
         let is_direct = is_direct_by_prefix
             || (is_whole && between.is_some_and(|between| is_a_root(between, &row.file, &own)));
+        if is_direct {
+            return Ok(Some(Fit::Exact));
+        }
         // A module may pass on what stands in one below it, and the variants of an enum. A namespace
         // has only what is declared in it.
         let is_closed = is_prefix && matches!(row.file.module, FileModule::Named(_));
         let is_passed_on = is_whole
             && !is_closed
             && (containers == 0 || row.declaration.kind == DeclarationKind::Variant);
-        Ok((segments > 0 || is_direct || is_passed_on).then_some(Fit {
-            segments,
-            is_whole,
-            is_direct,
-        }))
+        Ok((segments > 0 || is_passed_on).then_some(Fit::InPart { segments, is_whole }))
     }
 
     /// Whether this is a name of a package that a file is of, or of the repository. Code writes a
@@ -501,6 +495,7 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
                 });
             }
         }
+        gaps.extend(unknown_words(&self.lookups)?);
         let left = names.len().saturating_sub(MOST_NAMES);
         gaps.extend(left_out(
             left,
@@ -512,6 +507,17 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
         gaps.extend(hiding.into_iter().take(MOST_HIDING));
         gaps.extend(left_out(rest, "place was not read", "places were not read"));
         Ok(gaps)
+    }
+}
+
+impl Fit {
+    /// What is not known when nothing fits a name better.
+    fn doubt(self, name: &Name) -> Option<Gap> {
+        match self {
+            Self::InPart { is_whole: true, .. } => Some(indirect(name)),
+            Self::InPart { segments, .. } => Some(unfitting(before(&name.qualifier, segments))),
+            Self::Exact => None,
+        }
     }
 }
 

@@ -4,17 +4,20 @@ use std::collections::BTreeMap;
 
 use yw_code_model::answer::{Found, FoundBy};
 use yw_code_model::facts::DeclarationKind;
+use yw_code_model::fakes::FactsBuilder;
 use yw_code_model::gaps::{Gap, GapReason, StopReason};
 use yw_code_model::interfaces::Side;
-use yw_code_model::names::Ecosystem;
+use yw_code_model::names::{Ecosystem, RepositoryId};
 use yw_code_model::packages::SourceRoot;
 
 use super::programs::{
     an_operation, describing, explored, limits, links, place, program, repository, roots, wide,
     with_reader,
 };
-use super::support::{Graph, Repository, a_package, a_root, build_outside, far_send};
-use crate::{EngineError, Likely, Question};
+use super::support::{
+    Endless, Graph, Repository, a_package, a_root, build_outside, directory, far_send,
+};
+use crate::{Engine, EngineError, Likely, Question, Scope, Visible};
 
 const MAIL: &str = "
 trait Transport
@@ -415,6 +418,46 @@ fn a_definition_at_the_root_of_a_package_has_the_name_of_the_package_before_its_
 }
 
 #[test]
+fn a_module_called_like_a_package_takes_nothing_from_the_root_of_that_package() {
+    let text = "fn open() {} type Db { fn read() {} }";
+    let both = [
+        ("store/src/lib.rs", "store::src"),
+        ("server/src/store.rs", "server::src::store"),
+    ];
+    let files = both
+        .into_iter()
+        .fold(Repository::default(), |all, (at, module)| {
+            all.file(at, module, text, |file| {
+                file.declare(DeclarationKind::Function, "fn open() {}", "open");
+                file.declare(DeclarationKind::Type, "type Db { fn read() {} }", "Db");
+                file.declare(DeclarationKind::Method, "fn read() {}", "read");
+            })
+        });
+    let package = |name: &str| {
+        let mut package = a_package(name, Ecosystem::cargo(), name);
+        package.roots = vec![a_root(&format!("{name}/src"), name)];
+        package
+    };
+    let files = files.package(package("store"));
+    let graph = files.package(package("server")).graph();
+    let rows = [
+        (
+            "store::open",
+            ["server/src/store#open", "store/src/lib#open"],
+        ),
+        (
+            "store::Db::read",
+            ["server/src/store#Db::read", "store/src/lib#Db::read"],
+        ),
+    ];
+    for (question, expected) in rows {
+        let answer = explored(&graph, question, wide()).unwrap();
+        assert_eq!(roots(&answer.result), expected, "{question}");
+        assert_eq!(answer.found(), Found::Ambiguous, "{question}");
+    }
+}
+
+#[test]
 fn the_name_of_a_package_in_front_chooses_among_definitions_of_several_packages() {
     let text = "type Queue\n  fn run\nend";
     let graph = repository(&[("mail/queue", text), ("chat/queue", text)])
@@ -685,6 +728,36 @@ fn a_name_that_is_not_found_is_none_only_where_all_was_read() {
     };
     assert_eq!(gap.reason, GapReason::UnresolvedName);
     assert!(gap.detail.as_ref().unwrap().contains("Store::missing"));
+}
+
+#[test]
+fn a_question_says_once_of_how_many_files_the_words_are_not_known() {
+    let files = ["src/open/one.yaml", "src/closed/two.yaml"];
+    let files = files
+        .into_iter()
+        .fold(repository(&[("open/a", "fn send")]), |all, at| {
+            all.file(at, "plain", "text", FactsBuilder::without_words)
+        });
+    let graph = files.graph();
+    let widgets = RepositoryId::parse("widgets").unwrap();
+    let all = Scope::default().open(widgets.clone()).whole_project();
+    let a_part = Scope::default().open_below(widgets, directory("src/open"));
+    // Of a file that is closed not even its number is told.
+    for (scope, files) in [(all, "2 files"), (a_part, "1 file")] {
+        let visible = Visible::of(Some(&graph.reader), &scope).unwrap();
+        let engine = Engine::new(&visible, &Endless).within(&scope);
+        let question = Question::parse("`missing` or Store::absent").unwrap();
+        let answer = engine
+            .explore(&question, Likely::Own, &wide(), None)
+            .unwrap();
+        assert_eq!(answer.found(), Found::Incomplete, "{files}");
+        let [gap] = answer.gaps() else {
+            panic!("one gap and not {:?}", answer.gaps());
+        };
+        assert_eq!(gap.reason, GapReason::TextUnavailable);
+        let detail = gap.detail.clone().unwrap_or_default();
+        assert!(detail.contains(&format!(" {files} but ")), "{detail}");
+    }
 }
 
 #[test]

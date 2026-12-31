@@ -549,6 +549,13 @@ impl<'a, R: GraphReader + ?Sized> Lookups<'a, R> {
         Ok(self.ask([used])?.mentions(name, most)?)
     }
 
+    /// How many files may hold any name, since their words are not known here.
+    pub fn wordless(&self) -> Result<usize, EngineError> {
+        self.remembered([], &self.memory.wordless, (), |reader| {
+            Ok(reader.wordless()?.len())
+        })
+    }
+
     /// What builds say of one reference.
     pub fn bindings(&self, row: &ReferenceRow) -> Result<Vec<Binding>, EngineError> {
         let used = Used::Bindings(row.file.path.clone());

@@ -565,6 +565,14 @@ impl<R: GraphReader + ?Sized> GraphReader for Visible<'_, R> {
         )
     }
 
+    fn wordless(&self) -> Result<Vec<RelativePath>, ReadError> {
+        let mut paths = self.reader.wordless()?;
+        if let Some(part) = &self.part {
+            paths.retain(|path| part.holds(path));
+        }
+        Ok(paths)
+    }
+
     fn search(
         &self,
         words: &[String],

@@ -115,7 +115,7 @@ pub(crate) fn impact_beside<R: GraphReader + ?Sized>(
             ViewSide::After,
         )?,
     );
-    let fates = Fates::new((&views.0, &views.1), &comparison);
+    let fates = Fates::new((&views.0, &views.1), (&comparison, delta));
     let fate_of = |side, target: &DeclarationRow, joint: &Joint| fates.of(side, target, joint);
     let size = bound.length_around(answer(found, nothing.clone()))?;
     let mut telling = Telling::new(*limits, MOST_VISITED, from, size, &has_begun);

@@ -2,12 +2,12 @@
 
 use yw_code_model::answer::ViewSide;
 use yw_code_model::facts::{
-    DeclarationKind, NameGround, NamePath, ReferenceRole, Target, Visibility,
+    Candidate, DeclarationKind, NameGround, NamePath, ReferenceRole, Target, Visibility,
 };
 use yw_code_model::fakes::{FactsBuilder, leads_to};
 use yw_code_model::gaps::GapReason;
 use yw_code_model::names::{Ecosystem, Language};
-use yw_code_model::packages::Dependency;
+use yw_code_model::packages::{Dependency, Reach, ReachedNames, SourceRoot};
 
 use super::support::{
     Endless, Repository, Told, a_dependency, a_package, a_root, absolute, caller, directory,
@@ -387,6 +387,178 @@ fn a_program_and_a_library_of_one_directory_are_two_roots_each_with_its_own_modu
         let told = graph.told(asker, IT, "it");
         assert_eq!(told, expected, "{asked:?} in {asker} of {holders:?}");
     }
+}
+
+/// What is told of a call that one of the files makes in a package of several programs. A manifest
+/// names `src/tool.rs` beside the library, and each file directly in `tests` is a program too.
+///
+/// Every program has a private `half`, and the library a public one. `holders` says which file
+/// declares which module.
+fn among_programs(holders: &[(&str, &str)], asker: &str, asked: &NamePath) -> Told {
+    let mut own = a_package("own", Ecosystem::cargo(), "");
+    own.roots = vec![
+        a_root("src", "own"),
+        SourceRoot {
+            each_file_alone: true,
+            reach: Reach {
+                names: ReachedNames::Itself,
+                own_only: false,
+            },
+            ..a_root("src/tool", "")
+        },
+        SourceRoot {
+            each_file_alone: true,
+            test: true,
+            ..a_root("tests", "")
+        },
+    ];
+    let half = "fn half() {}";
+    let inner = "mod inner { fn cut() {} }";
+    let files = [
+        ("src/lib.rs", "src", "fn half() {} fn only() {}"),
+        (
+            "src/tool.rs",
+            "src::tool",
+            "fn half() {} mod inner { fn cut() {} }",
+        ),
+        ("src/cfg.rs", "src::cfg", ""),
+        ("src/cfg/deep.rs", "src::cfg::deep", ""),
+        ("src/far.rs", "src::far", "fn third() {}"),
+        ("tests/a.rs", "tests::a", half),
+        ("tests/b.rs", "tests::b", half),
+        ("tests/flat.rs", "tests::flat", "fn third() {}"),
+        ("tests/common/mod.rs", "tests::common", ""),
+        ("tests/common/deep.rs", "tests::common::deep", ""),
+    ];
+    let mut all = Repository::default().package(own);
+    for (at, module, holds) in files {
+        let text = format!("{holds} {IT}");
+        all = all.file(at, module, &text, |file| {
+            if holds.contains(half) {
+                let is_library = at == "src/lib.rs";
+                file.declare(DeclarationKind::Function, half, "half")
+                    .visibility = if is_library {
+                    Visibility::Public
+                } else {
+                    Visibility::Private
+                };
+            }
+            for (piece, name) in [("fn only() {}", "only"), ("fn third() {}", "third")] {
+                if holds.contains(piece) {
+                    file.declare(DeclarationKind::Function, piece, name);
+                }
+            }
+            if holds.contains(inner) {
+                file.declare(DeclarationKind::Module, inner, "inner");
+                file.declare(DeclarationKind::Function, "fn cut() {}", "cut")
+                    .module = vec!["inner".to_owned()];
+            }
+            for (_, child) in holders.iter().filter(|(holder, _)| *holder == at) {
+                file.child(tree(child), Vec::new());
+            }
+            if at == asker {
+                caller(file, IT, "ask", "it", Target::Path(asked.clone()));
+            }
+        });
+    }
+    all.graph().told(asker, IT, "it")
+}
+
+#[test]
+fn a_path_to_the_root_or_to_the_module_above_leads_to_each_program_that_takes_the_file_in() {
+    const CFG: &str = "src/cfg.rs";
+    const COMMON: &str = "tests/common/mod.rs";
+    // By its path alone the file of the tool is no program, and its modules are told below it.
+    const TOOL: (&str, &str) = ("src/tool.rs", "src::tool::cfg");
+    const LIBRARY: (&str, &str) = ("src/lib.rs", "src::cfg");
+    const A: (&str, &str) = ("tests/a.rs", "tests::common");
+    const B: (&str, &str) = ("tests/b.rs", "tests::common");
+    let proven = |label: &str| told(&[&format!("proven {label}")], &[]);
+    let either = |one: &str, other: &str| {
+        told(
+            &[&format!("possible {one}"), &format!("possible {other}")],
+            &[GapReason::SeveralTargets],
+        )
+    };
+    let above = |module: &str, name: &str| imported(tree(module), name);
+    let from_root = |module: &str, name: &str| imported(root(module), name);
+    let of_tool = || proven("src/tool.rs#half()");
+    let of_a = || proven("tests/a.rs#half()");
+    let mut wrong = Vec::new();
+    for (holders, asker, asked, expected) in [
+        (&[TOOL][..], CFG, above("src", "half"), of_tool()),
+        (
+            &[TOOL],
+            CFG,
+            leads_to(tree("src"), "half", NameGround::Glob),
+            of_tool(),
+        ),
+        (&[TOOL], "src/cfg/deep.rs", above("src", "half"), of_tool()),
+        // What the program lacks is not that of the library beside it.
+        (
+            &[TOOL],
+            CFG,
+            above("src", "only"),
+            nothing(GapReason::UnresolvedName),
+        ),
+        // A module of the program stands inside its file or beside it.
+        (
+            &[TOOL],
+            CFG,
+            above("src::inner", "cut"),
+            proven("src/tool.rs#inner::cut()"),
+        ),
+        (
+            &[TOOL, ("src/tool.rs", "src::tool::far")],
+            CFG,
+            above("src::far", "third"),
+            proven("src/far.rs#third()"),
+        ),
+        // To the program itself too, although its place makes it look like a module.
+        (
+            &[("src/tool.rs", "src::tool::far")],
+            "src/tool.rs",
+            above("src::tool::far", "third"),
+            proven("src/far.rs#third()"),
+        ),
+        (
+            &[LIBRARY],
+            CFG,
+            above("src", "half"),
+            proven("src/lib.rs#half()"),
+        ),
+        (
+            &[LIBRARY, TOOL],
+            CFG,
+            above("src", "half"),
+            either("src/lib.rs#half()", "src/tool.rs#half()"),
+        ),
+        // A file in a directory below the programs is no program itself.
+        (&[A], COMMON, from_root("", "half"), of_a()),
+        (&[A], COMMON, above("tests", "half"), of_a()),
+        (&[A], "tests/common/deep.rs", from_root("", "half"), of_a()),
+        (
+            &[A, ("tests/a.rs", "tests::flat")],
+            COMMON,
+            from_root("flat", "third"),
+            proven("tests/flat.rs#third()"),
+        ),
+        (
+            &[A, B],
+            COMMON,
+            from_root("", "half"),
+            either("tests/a.rs#half()", "tests/b.rs#half()"),
+        ),
+    ] {
+        let told = among_programs(holders, asker, &asked);
+        if told != expected {
+            let Candidate { module, name, .. } = &asked.candidates[0];
+            wrong.push(format!(
+                "{name} of {module:?} in {asker} leads to {told:?}, not {expected:?}: {holders:?}"
+            ));
+        }
+    }
+    assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
 }
 
 #[test]

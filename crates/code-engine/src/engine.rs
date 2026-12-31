@@ -94,6 +94,8 @@ pub struct Hidden {
     pub unread: Vec<RelativePath>,
     /// Whether there are more.
     pub more: bool,
+    /// That the words of some files are not known here, so that these may hold it too.
+    pub unknown: Option<Gap>,
 }
 
 impl<'a, R: GraphReader + ?Sized> Engine<'a, R> {

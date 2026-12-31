@@ -1,7 +1,9 @@
 //! What became of the uses of a definition when the code changed.
 
+mod changed;
 mod unread;
 
+pub(crate) use changed::Lost;
 pub(crate) use unread::{Names, Unread, needed_by, segments};
 
 use std::cell::RefCell;
@@ -9,17 +11,23 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use yw_code_model::answer::ViewSide;
-use yw_code_model::evidence::{Evidence, Step};
+use yw_code_model::evidence::Evidence;
 use yw_code_model::facts::{FileFacts, LocalId, ReferenceRole};
 use yw_code_model::gaps::{Gap, GapReason};
 use yw_code_model::names::RelativePath;
 use yw_code_model::packages::Dependency;
-use yw_code_model::reader::{DeclarationRow, GraphReader, ReferenceRow, SourceFile, SymbolId};
+use yw_code_model::reader::{
+    DeclarationRow, GraphReader, OutsideTarget, ReferenceRow, Resolution, SourceFile, SymbolId,
+};
 
 use crate::changes::Comparison;
+use crate::delta::Delta;
 use crate::error::EngineError;
+use crate::evaluation::Spot;
 use crate::packages::own_packages;
 use crate::passages::Passed;
+use crate::proof::each_once;
+use crate::types::container_of;
 use crate::view::{Joint, View, place_unknown};
 use crate::views::{HOME, Views};
 
@@ -87,14 +95,14 @@ impl Counted {
 impl<'f, 'v, R: GraphReader + ?Sized> Fates<'f, 'v, R> {
     pub const fn new(
         (before, after): (&'f Views<'v, R>, &'f Views<'v, R>),
-        comparison: &'f Comparison,
+        (comparison, delta): (&'f Comparison, &'f Delta),
     ) -> Self {
         Self {
             before: before.home(),
             after: after.home(),
             all: after,
             comparison,
-            unread: Unread::between(before.home(), after.home()),
+            unread: Unread::between((before.home(), after.home()), delta),
             counted: RefCell::new(BTreeMap::new()),
         }
     }
@@ -151,14 +159,13 @@ impl<'f, 'v, R: GraphReader + ?Sized> Fates<'f, 'v, R> {
         }
         let mut open = resolution.gaps;
         open.retain(|gap| may_hide_a_target(gap.reason));
-        if open.is_empty() {
-            open = self.hidden_on_the_way(target, joint, user)?;
-        }
         let open = match place_unknown(&now, &open) {
             Some(gap) => vec![gap],
             None => {
                 let names = (Names::of_reference(reference), Names::of_reference(&now));
-                self.unread.on_the_way(&names.0, &names.1)?
+                let mut open = self.unread.on_the_way(&names.0, &names.1)?;
+                open.extend(self.unread.changed.may_hold(&self.lost(target)?)?);
+                each_once(open)
             }
         };
         Ok(changed(if open.is_empty() {
@@ -168,30 +175,17 @@ impl<'f, 'v, R: GraphReader + ?Sized> Fates<'f, 'v, R> {
         }))
     }
 
-    /// Why the files that changed and through which a use came to a definition may hold more than is
-    /// known of them. What the file of the use itself lacks says nothing of where its names lead.
-    fn hidden_on_the_way(
-        &self,
-        target: &DeclarationRow,
-        joint: &Joint,
-        user: &RelativePath,
-    ) -> Result<Vec<Gap>, EngineError> {
-        let mut paths: BTreeSet<&RelativePath> = steps_of(joint)
-            .flat_map(|step| {
-                let led = step.address.as_ref().map(|address| &address.path);
-                [&step.path].into_iter().chain(led)
-            })
-            .filter(|path| *path != user)
-            .collect();
-        paths.insert(&target.file.path);
-        let lookups = &self.after.engine.question().lookups;
-        let mut gaps = Vec::new();
-        for path in paths {
-            if let Some(now) = self.comparison.changed.get(path) {
-                gaps.extend(lookups.hiding_gaps(Some(now.as_ref().unwrap_or(path)))?);
-            }
+    /// What a use loses that led to a definition of the old state.
+    fn lost(&self, target: &DeclarationRow) -> Result<Lost, EngineError> {
+        let mut holders = Vec::new();
+        if let Some(id) = container_of(target) {
+            let holder = self.before.engine.question().lookups.declaration(id)?;
+            holders.extend(holder.map(|holder| holder.declaration.name.clone()));
+            // What gives the type its members now may call it by its new name.
+            let renamed = self.comparison.pairing.pairs.get(&id);
+            holders.extend(renamed.map(|(_, new)| new.declaration.name.clone()));
         }
-        Ok(gaps)
+        Ok(Lost::of(target, holders))
     }
 
     /// What became of a use by another repository, whose own code is the same before and after.
@@ -215,8 +209,9 @@ impl<'f, 'v, R: GraphReader + ?Sized> Fates<'f, 'v, R> {
         } else {
             abroad.lacking.retain(|gap| may_hide_a_target(gap.reason));
             if abroad.lacking.is_empty() {
-                let unread = self.unread_for_another(user, joint, reference)?;
-                abroad.lacking = self.after.all_signed(unread);
+                let mut unread = self.unread_for_another(user, joint, reference, &resolution)?;
+                unread.extend(self.unread.changed.may_hold(&self.lost(target)?)?);
+                abroad.lacking = self.after.all_signed(each_once(unread));
             }
             if abroad.lacking.is_empty() {
                 Fate::Broken
@@ -226,16 +221,21 @@ impl<'f, 'v, R: GraphReader + ?Sized> Fates<'f, 'v, R> {
         })
     }
 
-    /// What was not read between a use by another repository and the packages of this one that it
-    /// names.
+    /// What was not read between a use by another repository and the packages of this one that it leads
+    /// into. The use may not name the package itself, so that the way begins at what it is known to mean
+    /// there.
     fn unread_for_another(
         &self,
         user: &View<'_, R>,
         joint: &Joint,
         reference: &ReferenceRow,
+        resolution: &Resolution,
     ) -> Result<Vec<Gap>, EngineError> {
         let own = own_packages(&user.packages, &reference.file.path);
-        let names = Names::of_reference(reference);
+        let leads = user.engine.question().leads_of(reference)?;
+        let stated = leads.missing.iter().filter_map(|one| one.outside.as_ref());
+        let meant: BTreeSet<&OutsideTarget> = stated.chain(&resolution.outside).collect();
+        let at = Spot::of_reference(reference);
         let mut gaps = Vec::new();
         for one in &joint.evidence {
             let Evidence::Manifest { package, .. } = one else {
@@ -249,7 +249,7 @@ impl<'f, 'v, R: GraphReader + ?Sized> Fates<'f, 'v, R> {
             let needed = own.iter().filter(|by| by.ecosystem == old.ecosystem);
             let needed = needed.flat_map(|by| &by.dependencies);
             let needed: Vec<&Dependency> = needed.filter(|one| one.name == old.name).collect();
-            gaps.extend(self.unread.in_package(old, &needed, &names)?);
+            gaps.extend(self.unread.in_package(old, &needed, (&at, &meant))?);
         }
         Ok(gaps)
     }
@@ -361,18 +361,4 @@ pub(crate) const fn may_hide_a_target(reason: GapReason) -> bool {
         | GapReason::NamesUnread
         | GapReason::Other => true,
     }
-}
-
-fn steps_of(joint: &Joint) -> impl Iterator<Item = &Step> {
-    let steps = joint.evidence.iter().filter_map(|one| match one {
-        Evidence::Declared { steps } => Some(steps),
-        Evidence::Build { .. }
-        | Evidence::Adapter { .. }
-        | Evidence::Manifest { .. }
-        | Evidence::Interface { .. }
-        | Evidence::Coverage { .. }
-        | Evidence::Name
-        | Evidence::Other => None,
-    });
-    steps.flatten()
 }

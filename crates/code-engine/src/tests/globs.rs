@@ -117,9 +117,13 @@ fn what_a_module_has_itself_stands_before_what_it_offers_with_everything_of_anot
     }
 }
 
+/// The beginning of a function whose line binds a name of the module.
+const SWAP: &str = "def swap(): ";
+
 /// What is told of `send` of a Python module of these lines, asked for by its name or with
 /// everything of the module. `a` and `b` have the name, `lacks` does not, and `gone` is not here. A
-/// line may stand under an `if`, and `send = other` gives the name of the definition another value.
+/// line may stand under an `if` or in a function that gives the module its name, and `send = other`
+/// gives the name of the definition another value.
 fn of_python(lines: &[&str], ground: NameGround) -> Told {
     let ask = "fn ask() { send() }";
     let is_listed = lines.iter().any(|line| line.starts_with("__all__"));
@@ -133,6 +137,12 @@ fn of_python(lines: &[&str], ground: NameGround) -> Told {
                 let under = line.strip_prefix("if ");
                 let under = under.and_then(|line| line.split_once(": "));
                 let (condition, line) = under.map_or((None, *line), |(on, line)| (Some(on), line));
+                let (condition, line) = if let Some(held) = line.strip_prefix(SWAP) {
+                    file.declare(DeclarationKind::Function, line, "swap");
+                    (Some("def swap"), held)
+                } else {
+                    (condition, line)
+                };
                 let import = line.strip_prefix("from ");
                 match import.and_then(|line| line.split_once(" import ")) {
                     Some((of, "*")) => {
@@ -211,11 +221,66 @@ fn everything_that_a_python_module_takes_in_replaces_the_names_it_had_before() {
         ),
         (&[ALL, ALL_OF_A, FALLBACK], Glob, a_or("late.py")),
         (&[ALL_OF_A, FALLBACK, "from b import *"], Import, b),
+        // A function may run behind everything that the module takes in.
+        (
+            &["def swap(): from b import send", ALL_OF_A],
+            Import,
+            a_or("b.py"),
+        ),
         // Where the value is given is not stated, and it may be behind what is taken in.
         (&[DEF, ALL_OF_A, "send = other"], Import, anew),
     ] {
         assert_eq!(of_python(lines, ground), expected, "{lines:?} {ground:?}");
     }
+}
+
+#[test]
+fn a_star_whose_module_has_a_name_only_sometimes_leaves_what_the_file_bound_before_it() {
+    let late = "from fast import *\ndef setup(): global push; push = other";
+    let own = "def push(): pass";
+    let ask = "def ask(): push()";
+    let asked = |is_bound: bool| {
+        let bound = if is_bound { own } else { "" };
+        let text = format!("{bound}\nfrom late import *\n{ask}");
+        let mut path = vec![candidate(tree("late"), "push", NameGround::Glob, 0)];
+        if is_bound {
+            path.push(candidate(tree("ask"), "push", NameGround::SameFile, 1));
+        }
+        Repository::default()
+            .file("fast.py", "fast", "", |_| {})
+            .file("spare.py", "spare", "def other(): pass", |file| {
+                file.declare(DeclarationKind::Function, "def other(): pass", "other");
+            })
+            .file("late.py", "late", late, |file| {
+                let fast = file.import("from fast import *", None, imported(tree("fast"), "*"));
+                fast.everything = true;
+                fast.exported = true;
+                let other = imported(tree("spare"), "other");
+                let push = file.import("push = other", Some("push"), other);
+                push.exported = true;
+                push.conditions = vec![Condition::of("def setup")];
+            })
+            .file("ask.py", "ask", &text, |file| {
+                if is_bound {
+                    file.declare(DeclarationKind::Function, own, "push");
+                }
+                let all = imported(tree("late"), "*");
+                file.import("from late import *", None, all).everything = true;
+                caller(file, ask, "ask", "push", Target::Path(one_of(path)));
+            })
+            .graph()
+            .told("ask.py", ask, "push")
+    };
+    assert_eq!(
+        [true, false].map(asked),
+        [
+            told(
+                &["possible ask.py#push()", "possible spare.py#other()"],
+                &[GapReason::Conditional, GapReason::SeveralTargets],
+            ),
+            told(&["possible spare.py#other()"], &[GapReason::Conditional]),
+        ]
+    );
 }
 
 #[test]

@@ -14,17 +14,19 @@ use yw_code_model::facts::{
     Declaration, FileFacts, FileModule, LocalId, ModuleRef, NamePath, Target,
 };
 use yw_code_model::gaps::{Gap, GapReason};
-use yw_code_model::names::{Directory, Language, RelativePath};
+use yw_code_model::names::{Directory, RelativePath};
 use yw_code_model::packages::{Dependency, Package, SourceRoot};
-use yw_code_model::reader::{GapScope, GraphReader, ReferenceRow, SourceFile};
+use yw_code_model::reader::{GapScope, GraphReader, OutsideTarget, ReferenceRow, SourceFile};
 use yw_code_model::terms::{Call, Callee, Term, TermKind};
 
+use super::changed::ChangedFiles;
 use super::may_hide_a_target;
+use crate::delta::{Delta, unread_files};
 use crate::entering::whole_module;
 use crate::error::EngineError;
 use crate::evaluation::Spot;
 use crate::lookups::go_on;
-use crate::modules::{ITSELF, offers_by_code, share_modules};
+use crate::modules::{ITSELF, offers_by_code};
 use crate::packages::{joined, longest_beginning, modules_in, own_packages};
 use crate::view::View;
 
@@ -123,14 +125,11 @@ impl<'t> Stated<'t> {
     }
 }
 
-/// Where the file would stand that holds what a name means.
-enum Held {
-    /// It is this module.
-    Module(Vec<String>),
-    /// It stands in the directory of a namespace, whatever its own name is.
-    InDirectory(Vec<String>),
-    /// Nothing says in which file a namespace is declared.
-    Anywhere,
+/// A module that a name of the way means, and that a file may hold which was not read.
+struct Held {
+    path: Vec<String>,
+    /// Whether it is a namespace, which any file of its directory may declare.
+    is_namespace: bool,
 }
 
 /// A name that is looked for in a module from a place.
@@ -146,8 +145,7 @@ struct Way<'w, 'v, R: GraphReader + ?Sized> {
     seen: BTreeSet<(RelativePath, ModuleRef, String)>,
     /// The names that were looked for in each file.
     taken: BTreeSet<(RelativePath, String)>,
-    /// Where files would stand that were looked for, and the file that asked for each.
-    held: Vec<(Arc<SourceFile>, Held)>,
+    held: Vec<Held>,
 }
 
 impl<'w, 'v, R: GraphReader + ?Sized> Way<'w, 'v, R> {
@@ -205,9 +203,6 @@ impl<'w, 'v, R: GraphReader + ?Sized> Way<'w, 'v, R> {
             match &module {
                 ModuleRef::Named(path) => {
                     modules.extend(question.under_roots(&at.file, path)?);
-                    if !is_placed(&self.view.packages, &at.file.path, path) {
-                        self.held.push((Arc::clone(&at.file), Held::Anywhere));
-                    }
                 }
                 // The name is that of a whole package.
                 ModuleRef::Absolute(path) if path.is_empty() && name != ITSELF => {
@@ -243,16 +238,16 @@ impl<'w, 'v, R: GraphReader + ?Sized> Way<'w, 'v, R> {
             if name != ITSELF
                 && let FileModule::Tree(inner) = joined(module, &[name.to_owned()])
             {
-                self.held.push((Arc::clone(&at.file), Held::Module(inner)));
+                self.held.push(Held {
+                    path: inner,
+                    is_namespace: false,
+                });
             }
             if let FileModule::Tree(path) = module {
-                let path = path.clone();
-                let held = if is_namespace {
-                    Held::InDirectory(path)
-                } else {
-                    Held::Module(path)
-                };
-                self.held.push((Arc::clone(&at.file), held));
+                self.held.push(Held {
+                    path: path.clone(),
+                    is_namespace,
+                });
             }
         }
         Ok(())
@@ -314,18 +309,21 @@ pub(crate) struct Unread<'u, 'v, R: GraphReader + ?Sized> {
     before: &'u View<'v, R>,
     after: &'u View<'v, R>,
     /// The gaps of the files that the new state knows of and did not read.
-    files: OnceCell<Vec<(RelativePath, Gap)>>,
-    /// The languages of the files that were read, by the ending of their names.
-    languages: OnceCell<BTreeMap<String, BTreeSet<Language>>>,
+    files: OnceCell<BTreeMap<RelativePath, Gap>>,
+    /// The files that count wherever they stand.
+    pub changed: ChangedFiles<'u, 'v, R>,
 }
 
 impl<'u, 'v, R: GraphReader + ?Sized> Unread<'u, 'v, R> {
-    pub const fn between(before: &'u View<'v, R>, after: &'u View<'v, R>) -> Self {
+    pub const fn between(
+        (before, after): (&'u View<'v, R>, &'u View<'v, R>),
+        delta: &'u Delta,
+    ) -> Self {
         Self {
             before,
             after,
             files: OnceCell::new(),
-            languages: OnceCell::new(),
+            changed: ChangedFiles::between((before, after), delta),
         }
     }
 
@@ -340,29 +338,36 @@ impl<'u, 'v, R: GraphReader + ?Sized> Unread<'u, 'v, R> {
         Ok(gaps.into_iter().collect())
     }
 
-    /// The same for a use by another repository of a package that the old state has. The entries are
-    /// those by which the other one is built from it.
+    /// What was not read on the way of a use by another repository into a package that the old state has.
+    /// The entries are those by which the other one is built from it, and `meant` is what the use is known
+    /// to mean outside of its own repository.
     pub fn in_package(
         &self,
         old: &Package,
         entries: &[&Dependency],
-        names: &Names,
+        (at, meant): (&Spot, &BTreeSet<&OutsideTarget>),
     ) -> Result<Vec<Gap>, EngineError> {
         let mut gaps = BTreeSet::new();
         self.of_package(old, &mut gaps)?;
         let now = self.same(old).next().unwrap_or(old);
-        let mut way = Way::new(self.after, &names.members);
-        for candidate in names.paths.iter().flat_map(|path| &path.candidates) {
-            let (path, is_namespace) = match &candidate.module {
-                ModuleRef::Absolute(path) => (path.clone(), false),
-                ModuleRef::Named(path) => (path.clone(), true),
-                ModuleRef::Package { name, path } => {
+        let mut way = Way::new(self.after, &BTreeSet::new());
+        let is_of_it =
+            |one: &&&OutsideTarget| one.package == old.name && one.ecosystem == old.ecosystem;
+        for outside in meant.iter().filter(is_of_it) {
+            let (path, is_namespace) = match &outside.module {
+                Some(ModuleRef::Absolute(path)) => (path.clone(), false),
+                Some(ModuleRef::Named(path)) => (path.clone(), true),
+                Some(ModuleRef::Package { name, path }) => {
                     (std::iter::once(name).chain(path).cloned().collect(), false)
                 }
-                // These stay in the other repository.
-                ModuleRef::Tree(_) | ModuleRef::Root(_) => continue,
+                // Nothing says where in the package it stands.
+                Some(ModuleRef::Tree(_) | ModuleRef::Root(_)) | None => continue,
             };
-            let whole = [candidate.name.clone()];
+            // Behind the name that the module has stand those of the members that are taken of it.
+            let mut names = outside.name.split("::").map(str::to_owned);
+            let name = names.next().unwrap_or_default();
+            way.members.extend(names);
+            let whole = [name.clone()];
             let begins = if path.is_empty() { &whole } else { &*path };
             let lengths = entries
                 .iter()
@@ -371,8 +376,11 @@ impl<'u, 'v, R: GraphReader + ?Sized> Unread<'u, 'v, R> {
                 continue;
             };
             let rest = path.get(length..).unwrap_or_default();
-            let modules = modules_in(now, &path, rest);
-            way.enter(&names.at, (&modules, is_namespace), &candidate.name)?;
+            let mut modules = modules_in(now, &path, rest);
+            if is_namespace {
+                modules.push(FileModule::Named(path));
+            }
+            way.enter(at, (&modules, is_namespace), &name)?;
         }
         way.go()?;
         self.of_manifests(self.after, &way, &mut gaps)?;
@@ -504,62 +512,22 @@ impl<'u, 'v, R: GraphReader + ?Sized> Unread<'u, 'v, R> {
         Ok(())
     }
 
-    /// The files that were not read and may be what a way looks for.
+    /// The files that were not read and stand where a way looks for a module.
     fn of_files(&self, way: &Way<'_, '_, R>, gaps: &mut BTreeSet<Gap>) -> Result<(), EngineError> {
-        for (path, gap) in self.unread_files()? {
-            for (by, held) in &way.held {
-                if may_be(path, held, by) && !self.is_foreign(path, by)? {
-                    gaps.insert(gap.clone());
-                    break;
-                }
+        for (path, gap) in self.files()? {
+            if way.held.iter().any(|held| stands_at(path, held)) {
+                gaps.insert(gap.clone());
             }
         }
         Ok(())
     }
 
-    fn unread_files(&self) -> Result<&[(RelativePath, Gap)], EngineError> {
+    fn files(&self) -> Result<&BTreeMap<RelativePath, Gap>, EngineError> {
         if let Some(known) = self.files.get() {
             return Ok(known);
         }
-        let lookups = &self.after.engine.question().lookups;
-        let mut unread = Vec::new();
-        for gap in self
-            .after
-            .engine
-            .reader()
-            .gaps(GapScope::Listed, usize::MAX)?
-        {
-            if let Some(path) = gap.path.clone().filter(|_| hides_a_file(gap.reason))
-                && lookups.file(&path)?.is_none()
-            {
-                unread.push((path, gap));
-            }
-        }
+        let unread = unread_files(self.after.engine.reader())?;
         Ok(self.files.get_or_init(|| unread))
-    }
-
-    /// Whether the files with such an ending are of a language whose modules the file cannot name.
-    fn is_foreign(&self, path: &RelativePath, by: &SourceFile) -> Result<bool, EngineError> {
-        let languages = self.languages()?;
-        let known = ending(path).and_then(|own| languages.get(own));
-        Ok(known.is_some_and(|known| {
-            let mut known = known.iter();
-            known.all(|one| !share_modules(one, &by.language))
-        }))
-    }
-
-    fn languages(&self) -> Result<&BTreeMap<String, BTreeSet<Language>>, EngineError> {
-        if let Some(known) = self.languages.get() {
-            return Ok(known);
-        }
-        let mut languages: BTreeMap<String, BTreeSet<Language>> = BTreeMap::new();
-        for row in self.after.engine.question().lookups.files()? {
-            if let Some(own) = ending(&row.file.path) {
-                let known = languages.entry(own.to_owned()).or_default();
-                known.insert(row.file.language.clone());
-            }
-        }
-        Ok(self.languages.get_or_init(|| languages))
     }
 }
 
@@ -605,38 +573,19 @@ fn in_directory(directory: &Directory, file_name: &str) -> Option<RelativePath> 
     RelativePath::parse(&path).ok()
 }
 
-/// Whether a manifest says in which directory the files of a namespace stand.
-fn is_placed(packages: &[Package], file: &RelativePath, namespace: &[String]) -> bool {
-    let own = own_packages(packages, file);
-    let begins = |root: &SourceRoot| !root.prefix.is_empty() && namespace.starts_with(&root.prefix);
-    own.iter().any(|package| package.roots.iter().any(begins))
-        || needed_by(&own, namespace).is_some()
-}
-
 fn gives_aliases(path: &RelativePath) -> bool {
     let name = path.file_name();
     ending(path) == Some("json") && GIVES_ALIASES.iter().any(|own| name.starts_with(own))
 }
 
-/// Whether a gap says that a file was not read at all.
-const fn hides_a_file(reason: GapReason) -> bool {
-    matches!(
-        reason,
-        GapReason::GrammarError
-            | GapReason::FileTooLarge
-            | GapReason::UnknownLanguage
-            | GapReason::TooManyFacts
-            | GapReason::TextUnavailable
-            | GapReason::Restricted
-    )
+/// The ending of a file's name. One that begins with its only dot has none.
+pub(super) fn ending(path: &RelativePath) -> Option<&str> {
+    let (stem, ending) = path.file_name().rsplit_once('.')?;
+    (!stem.is_empty()).then_some(ending)
 }
 
-fn ending(path: &RelativePath) -> Option<&str> {
-    path.file_name().rsplit_once('.').map(|(_, ending)| ending)
-}
-
-/// Whether what was not read at a path may hold what a file looks for.
-fn may_be(path: &RelativePath, held: &Held, by: &SourceFile) -> bool {
+/// Whether what was not read at a path stands where the file of a module would.
+fn stands_at(path: &RelativePath, held: &Held) -> bool {
     let is_stem = |stem: &str| {
         let rest = path.file_name().strip_prefix(stem);
         // A declaration file has a second ending.
@@ -649,23 +598,12 @@ fn may_be(path: &RelativePath, held: &Held, by: &SourceFile) -> bool {
         parts.eq(module.iter().map(String::as_str))
     };
     // A directory that may not be opened stands for all that is below it.
-    let is_above = |module: &[String]| {
-        let mut module = module.iter().map(String::as_str);
-        path.parts().all(|part| module.next() == Some(part))
-    };
-    match held {
-        Held::Module(module) => {
-            let is_it = module
-                .split_last()
-                .is_some_and(|(last, above)| is_stem(last) && stands_in(above));
-            is_it || (stands_in(module) && ENTRIES.into_iter().any(is_stem)) || is_above(module)
-        }
-        // A file that is called like a type holds that type, by the rule that loads it.
-        Held::InDirectory(module) => {
-            let mut letters = path.file_name().chars();
-            let is_of_a_type = letters.next().is_some_and(char::is_uppercase);
-            (stands_in(module) && !is_of_a_type) || is_above(module)
-        }
-        Held::Anywhere => ending(path) == ending(&by.path),
-    }
+    let mut module = held.path.iter().map(String::as_str);
+    let is_above = path.parts().all(|part| module.next() == Some(part));
+    let is_it = held
+        .path
+        .split_last()
+        .is_some_and(|(last, above)| is_stem(last) && stands_in(above));
+    let is_inside = held.is_namespace || ENTRIES.into_iter().any(is_stem);
+    is_it || is_above || (is_inside && stands_in(&held.path))
 }

@@ -13,6 +13,31 @@ use crate::values::{Foreign, Given, Value, ValueKind};
 /// What stands behind the first type of a row when it has any number of values of that type.
 const ANY_NUMBER: &str = "...";
 
+/// The type of Python whose values stand under keys. Going through it gives its keys, which are its
+/// first argument.
+const MAP: &str = "dict";
+
+/// The types with several arguments that are known to hold the first one, by the names that the
+/// languages give them.
+const HOLDING_THE_FIRST: [&str; 16] = [
+    "AsyncGenerator",
+    "AsyncIterable",
+    "AsyncIterableIterator",
+    "AsyncIterator",
+    "BTreeSet",
+    "BinaryHeap",
+    "Generator",
+    "HashSet",
+    "Iterable",
+    "IterableIterator",
+    "Iterator",
+    "LinkedList",
+    "Result",
+    "Vec",
+    "VecDeque",
+    MAP,
+];
+
 /// The types at the places of a row.
 enum Row<'v> {
     /// Each place has its own.
@@ -22,9 +47,10 @@ enum Row<'v> {
 }
 
 impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
-    /// What a collection holds: what it is given as its argument. Which argument that is, and that
-    /// the type is a collection at all, is certain only of a type of the language with one. Of a row
-    /// with a type for each place it may be any of them.
+    /// What a collection holds: what it is given as its argument. That the type is a collection at all
+    /// is certain only of a type of the language. Of several arguments it is the first one where the
+    /// type is known for that, and otherwise it is not known which. Of a row with a type for each place
+    /// it may be any of them.
     pub fn element(
         &self,
         value: Value,
@@ -44,12 +70,16 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
         }
         match &value.kind {
             ValueKind::Null => Ok(Vec::new()),
-            ValueKind::Foreign(Foreign {
-                given: Some(given),
-                missing,
-                ..
-            }) => {
-                let of_language = missing.is_none();
+            ValueKind::Foreign(
+                of @ Foreign {
+                    given: Some(given), ..
+                },
+            ) => {
+                let is_first = HOLDING_THE_FIRST.contains(&of.written.as_str());
+                if given.arguments.len() > 1 && !is_first {
+                    return Ok(vec![nothing_known(&value, at)]);
+                }
+                let of_language = of.missing.is_none();
                 let way = &value.trail;
                 self.argument(given, of_language, way, StepKind::Element, origin, at)
             }
@@ -65,7 +95,8 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
     }
 
     /// What stands at one place of the values that a value gives one after the other, counted from 0.
-    /// A collection that is no row holds the same at each of them.
+    /// A collection that is no row holds the same at each of them. What stands in a map at a number may
+    /// be a key as well as the value under it.
     pub fn place(
         &self,
         value: Value,
@@ -82,6 +113,9 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
             };
             let held = std::slice::from_ref(held);
             return self.held_in_row(held, given, &value.trail, origin, at);
+        }
+        if matches!(&value.kind, ValueKind::Foreign(of) if of.written == MAP) {
+            return Ok(vec![nothing_known(&value, at)]);
         }
         self.element(value, origin, at)
     }
@@ -106,7 +140,7 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
     }
 
     /// What waiting for a value gives. A value that is no promise as far as is known may still be
-    /// one of a type that says so elsewhere.
+    /// one of a type that says so elsewhere. Which of several arguments a promise gives is not known.
     pub fn awaited(
         &self,
         value: Value,
@@ -119,6 +153,9 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
                 missing,
                 ..
             }) => {
+                if given.arguments.len() > 1 {
+                    return Ok(vec![nothing_known(&value, at)]);
+                }
                 let of_language = missing.is_none();
                 let way = &value.trail;
                 self.argument(given, of_language, way, StepKind::Awaited, origin, at)

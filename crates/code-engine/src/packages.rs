@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use yw_code_model::facts::{ChildModule, FileModule, ModuleRef};
 use yw_code_model::gaps::GapReason;
-use yw_code_model::names::{Directory, RelativePath};
+use yw_code_model::names::{Directory, Ecosystem, Language, RelativePath};
 use yw_code_model::packages::{Dependency, Package, ReachedNames, SourceRoot};
 use yw_code_model::reader::{GraphReader, OutsideTarget, SourceFile};
 
@@ -19,6 +19,14 @@ const ENDINGS: [&str; 8] = ["ts", "tsx", "mts", "cts", "js", "jsx", "mjs", "cjs"
 /// The file by which they mean its directory.
 const ENTRY: &str = "index";
 
+/// The crates that take a file in, where it may be of several.
+struct Crates {
+    /// The files of the programs that stand alone, among them the file itself when it is one.
+    programs: Vec<Arc<SourceFile>>,
+    /// The directory of the source root around the file; none when the file is not of that crate.
+    root: Option<Directory>,
+}
+
 /// Where a dependency leads.
 pub(crate) enum Led {
     /// To one of these modules of the repository, the likeliest first.
@@ -30,39 +38,93 @@ pub(crate) enum Led {
 }
 
 impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
-    /// The modules that a path means when it is counted from the root of the crate of a file. That is
-    /// the source root around it, or a program that stands alone: the file itself, or one that
-    /// declares it as a module. When it may be of several, the path means a module of each.
-    pub fn under_own_root(
-        &self,
-        file: &SourceFile,
-        inside: &[String],
-    ) -> Result<Vec<FileModule>, EngineError> {
+    /// The crates that take a file in. A program of which a manifest names the file, and one that stands
+    /// in a directory where each file is a program, take in what they declare, and so does a source root
+    /// with its first file. A file that no program declares is of the source root around it, whether the
+    /// root declares it or not.
+    fn crates_of(&self, file: &Arc<SourceFile>) -> Result<Crates, EngineError> {
         let packages = self.lookups.packages()?;
         let roots = own_packages(&packages, &file.path).into_iter();
-        let (programs, directories): (Vec<_>, Vec<_>) = roots
+        let (named, directories): (Vec<_>, Vec<_>) = roots
             .flat_map(|package| &package.roots)
             .partition(|root| is_one_program(root));
         let around = directories
             .into_iter()
             .filter(|root| root.directory.holds(&file.path))
             .max_by_key(|root| depth(&root.directory));
-        let mut modules = Vec::new();
-        if programs.iter().any(|root| is_first_of(file, root)) {
-            modules = self.in_program(file, inside)?;
+        let mut programs = Vec::new();
+        if named.iter().any(|root| is_first_of(file, root)) {
+            programs.push(Arc::clone(file));
         }
-        for program in self.programs_beside(&programs, around, file)? {
-            add(&mut modules, self.in_program(&program, inside)?);
-        }
-        let Some(around) = around else {
-            return Ok(modules);
-        };
-        if around.each_file_alone {
-            if file.path.directory() == around.directory {
-                add(&mut modules, self.among_programs(file, inside)?);
+        programs.extend(self.programs_beside(&named, around, file)?);
+        let mut root = None;
+        if let Some(around) = around {
+            if around.each_file_alone {
+                for program in self.programs_in(&around.directory, file)? {
+                    if programs.iter().all(|known| known.id != program.id) {
+                        programs.push(program);
+                    }
+                }
+            } else if programs.is_empty() || self.is_of_root(around, file)? {
+                root = Some(around.directory.clone());
             }
-        } else if modules.is_empty() || self.is_of_root(around, file)? {
-            add(&mut modules, vec![below(&around.directory, inside)]);
+        }
+        Ok(Crates { programs, root })
+    }
+
+    /// The modules that a path means when it is counted from the root of the crate of a file. When the
+    /// file may be of several crates, the path means a module of each.
+    pub fn under_own_root(
+        &self,
+        file: &Arc<SourceFile>,
+        inside: &[String],
+    ) -> Result<Vec<FileModule>, EngineError> {
+        let crates = self.crates_of(file)?;
+        let mut modules = Vec::new();
+        for program in &crates.programs {
+            add(&mut modules, self.in_program(program, inside)?);
+        }
+        if let Some(directory) = &crates.root {
+            add(&mut modules, vec![below(directory, inside)]);
+        }
+        Ok(modules)
+    }
+
+    /// The modules that a path means which a file states by its own place, as Rust does for the modules
+    /// above it and below it. By its place a module of a program that stands alone is one of the
+    /// directory of the program, and what is above it is the file of the program.
+    pub fn by_own_place(
+        &self,
+        file: &Arc<SourceFile>,
+        path: &[String],
+    ) -> Result<Vec<FileModule>, EngineError> {
+        let stated = || vec![FileModule::Tree(path.to_vec())];
+        if file.language != Language::rust() {
+            return Ok(stated());
+        }
+        let crates = self.crates_of(file)?;
+        let own = crates.programs.iter().find(|one| one.id == file.id);
+        if let Some(inside) = path.strip_prefix(segments(&file.module)) {
+            return match own {
+                Some(program) => self.in_program(program, inside),
+                None => Ok(stated()),
+            };
+        }
+        let mut modules = Vec::new();
+        for program in &crates.programs {
+            let directory = below(&program.path.directory(), &[]);
+            let Some(inside) = path.strip_prefix(segments(&directory)) else {
+                continue;
+            };
+            if program.id != file.id {
+                add(&mut modules, self.in_program(program, inside)?);
+            } else if self.declares(program, inside)? {
+                // It is a module of the file itself, whatever takes the file in.
+                return Ok(stated());
+            }
+        }
+        if modules.is_empty() || crates.root.is_some() {
+            add(&mut modules, stated());
         }
         Ok(modules)
     }
@@ -111,33 +173,44 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
         Ok(false)
     }
 
-    /// The modules that a path means in a file of a directory where each is a program, and in those
-    /// beside it that declare the file as their module.
-    fn among_programs(
+    /// The programs of a directory where each file is one that take a file in: the file itself when it
+    /// stands there, and those that declare it or a module above it.
+    fn programs_in(
         &self,
-        file: &SourceFile,
-        inside: &[String],
-    ) -> Result<Vec<FileModule>, EngineError> {
-        let mut modules = self.in_program(file, inside)?;
-        // The answer is another one as soon as another file declares this one, which touches the
-        // module of it.
-        self.lookups.files_of(&file.module)?;
-        for beside in self.lookups.files_in(&file.path.directory())?.iter() {
+        directory: &Directory,
+        file: &Arc<SourceFile>,
+    ) -> Result<Vec<Arc<SourceFile>>, EngineError> {
+        let mut programs = Vec::new();
+        if file.path.directory() == *directory {
+            programs.push(Arc::clone(file));
+        }
+        let Some(way) = way_below(directory, file) else {
+            return Ok(programs);
+        };
+        let ways = (1..=way.len()).filter_map(|many| way.get(..many));
+        let on_it: Vec<_> = ways.map(|way| below(directory, way)).collect();
+        // The answer is another one as soon as another file declares one of these, which touches the
+        // module.
+        for module in &on_it {
+            self.lookups.files_of(module)?;
+        }
+        for beside in self.lookups.files_in(directory)?.iter() {
             let program = &beside.file;
             if program.id == file.id || program.language != file.language {
                 continue;
             }
-            let Some(children) = &beside.children else {
+            let takes_it_in = if let Some(children) = &beside.children {
+                on_it.iter().any(|module| children.contains(module))
+            } else {
                 // It may declare the file as soon as something is known of it.
                 self.lookups.skeleton(program)?;
-                add(&mut modules, self.in_program(program, inside)?);
-                continue;
+                true
             };
-            if children.contains(&file.module) {
-                add(&mut modules, self.in_program(program, inside)?);
+            if takes_it_in {
+                programs.push(Arc::clone(program));
             }
         }
-        Ok(modules)
+        Ok(programs)
     }
 
     /// The modules that a path means in a program that stands alone: one inside its file, and one
@@ -159,39 +232,15 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
     pub fn is_program_above(
         &self,
         module: &FileModule,
-        file: &SourceFile,
+        file: &Arc<SourceFile>,
     ) -> Result<bool, EngineError> {
         let above = segments(module).split_last().map(|(_, above)| above);
         if !above.is_some_and(|above| segments(&file.module).starts_with(above)) {
             return Ok(false);
         }
-        let packages = self.lookups.packages()?;
-        let own = own_packages(&packages, &file.path);
-        let roots = own.into_iter().flat_map(|package| &package.roots);
-        let alone: Vec<_> = roots.filter(|root| root.each_file_alone).collect();
-        if alone.is_empty() {
-            return Ok(false);
-        }
-        for row in self.lookups.files_of(module)?.iter() {
-            let program = &row.file;
-            let directory = program.path.directory();
-            let stands_alone = alone.iter().any(|root| {
-                if is_one_program(root) {
-                    is_first_of(program, root)
-                } else {
-                    root.directory == directory
-                }
-            });
-            if program.id != file.id
-                && program.language == file.language
-                && stands_alone
-                && let Some(way) = way_below(&directory, file)
-                && self.declares(program, way)?
-            {
-                return Ok(true);
-            }
-        }
-        Ok(false)
+        let programs = self.crates_of(file)?.programs;
+        let mut others = programs.iter().filter(|program| program.id != file.id);
+        Ok(others.any(|program| program.module == *module))
     }
 
     /// Whether a file declares a module on this way, which is counted from the directory of the file.
@@ -235,8 +284,9 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
             // not.
             let spoken = nearest(&own, path);
             modules.extend(spoken.unwrap_or_else(|| without_prefix(&own, path).collect()));
-            modules.extend(nearest(&offered, path).unwrap_or_default());
-            modules.extend(without_prefix(&offered, path));
+            let mut others = nearest(&offered, path).unwrap_or_default();
+            others.extend(without_prefix(&offered, path));
+            modules.extend(with_directories(package, others));
         }
         Ok(modules)
     }
@@ -395,12 +445,31 @@ pub(crate) fn modules_in(package: &Package, path: &[String], rest: &[String]) ->
         .unwrap_or_else(|| under_any_name(&roots, rest));
     modules.extend(without_prefix(&roots, path));
     modules.extend(without_prefix(&roots, rest));
-    modules
+    with_directories(package, modules)
 }
 
 /// The modules that a path means by the roots with the longest prefix that speak of it; none when no
-/// root does. Of roots with one prefix, that of the name alone says the most.
+/// root does. A root that only the package itself uses may speak of a file under the name without its
+/// ending: where it says that nothing is there, nothing is, and where it leads somewhere, that stands
+/// beside what the path as it is written means.
 fn nearest(roots: &[&SourceRoot], path: &[String]) -> Option<Vec<FileModule>> {
+    let written = spoken_of(roots, path);
+    let own = roots.iter().copied();
+    let own: Vec<_> = own.filter(|root| root.reach.own_only).collect();
+    let others = without_ending(path).and_then(|bare| spoken_of(&own, &bare));
+    match (written, others) {
+        (_, Some(others)) if others.is_empty() => Some(others),
+        (Some(mut modules), Some(others)) if !modules.is_empty() => {
+            add(&mut modules, others);
+            Some(modules)
+        }
+        (written, _) => written,
+    }
+}
+
+/// The same for the path just as it is given. Of roots with one prefix, that of the name alone says the
+/// most.
+fn spoken_of(roots: &[&SourceRoot], path: &[String]) -> Option<Vec<FileModule>> {
     let told = |root: &SourceRoot| {
         let inside = path.strip_prefix(root.prefix.as_slice())?;
         let weight = match (root.reach.names, inside.is_empty()) {
@@ -426,19 +495,43 @@ fn nearest(roots: &[&SourceRoot], path: &[String]) -> Option<Vec<FileModule>> {
 /// its directory. The name of a package may end just so, which is why the path still has both.
 fn meant(root: &SourceRoot, inside: &[String]) -> Vec<FileModule> {
     let mut modules = vec![below(&root.directory, inside)];
-    let Some((last, above)) = inside.split_last().filter(|_| root.reach.own_only) else {
+    if !root.reach.own_only {
         return modules;
-    };
-    let ending = last.rsplit_once('.');
-    let stem = ending.filter(|(stem, ending)| !stem.is_empty() && ENDINGS.contains(ending));
-    let own = stem.map_or(last.as_str(), |(stem, _)| stem);
-    if own == ENTRY {
-        modules.push(below(&root.directory, above));
-    } else if own != last {
-        let inside: Vec<_> = above.iter().cloned().chain([own.to_owned()]).collect();
-        modules.push(below(&root.directory, &inside));
+    }
+    let bare = without_ending(inside);
+    match bare.as_deref().unwrap_or(inside).split_last() {
+        Some((last, above)) if last == ENTRY => modules.push(below(&root.directory, above)),
+        Some(_) | None => modules.extend(bare.map(|bare| below(&root.directory, &bare))),
     }
     modules
+}
+
+/// The path of a file without the ending by which JavaScript and TypeScript may name it; none when it
+/// has none.
+fn without_ending(path: &[String]) -> Option<Vec<String>> {
+    let (last, above) = path.split_last()?;
+    let (stem, ending) = last.rsplit_once('.')?;
+    let has_one = !stem.is_empty() && ENDINGS.contains(&ending);
+    has_one.then(|| above.iter().cloned().chain([stem.to_owned()]).collect())
+}
+
+/// The modules of a package together with the directories that some of them name by their entry: in
+/// JavaScript and TypeScript the file `index` of a directory is the module of the directory.
+fn with_directories(package: &Package, modules: Vec<FileModule>) -> Vec<FileModule> {
+    if package.ecosystem != Ecosystem::npm() {
+        return modules;
+    }
+    let mut all = Vec::new();
+    for module in modules {
+        let directory = match &module {
+            FileModule::Tree(path) => path.split_last().filter(|(last, _)| *last == ENTRY),
+            FileModule::Named(_) => None,
+        };
+        let directory = directory.map(|(_, above)| FileModule::Tree(above.to_vec()));
+        add(&mut all, vec![module]);
+        add(&mut all, directory.into_iter().collect());
+    }
+    all
 }
 
 /// The modules that a path means below the roots without a prefix, beside whatever others say.

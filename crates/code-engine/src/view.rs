@@ -329,6 +329,7 @@ impl<'v, R: GraphReader + ?Sized> View<'v, R> {
                 ..Gap::new(GapReason::UnresolvedName)
             });
         }
+        gaps.extend(hidden.unknown);
         Ok(gaps)
     }
 

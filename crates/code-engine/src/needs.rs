@@ -8,7 +8,7 @@ use yw_code_model::answer::{Address, Consumer, Link, LinkParts, Node};
 use yw_code_model::digest::Digest;
 use yw_code_model::evidence::{Confidence, Evidence, Relation};
 use yw_code_model::facts::{
-    Condition, DeclarationKind, FileFacts, FileModule, Import, ModuleRef, NamePath,
+    Candidate, Condition, DeclarationKind, FileFacts, FileModule, Import, ModuleRef, NamePath,
 };
 use yw_code_model::gaps::{Gap, GapReason};
 use yw_code_model::names::RelativePath;
@@ -20,7 +20,7 @@ use crate::delta::Delta;
 use crate::entering::whole_module;
 use crate::error::EngineError;
 use crate::evaluation::Spot;
-use crate::fates::{Names, Unread, may_hide_a_target, needed_by, segments};
+use crate::fates::{Lost, Names, Unread, may_hide_a_target, needed_by, segments};
 use crate::lookups::go_on;
 use crate::modules::Followed;
 use crate::moved::path_of;
@@ -37,6 +37,7 @@ pub(crate) fn tell<R: GraphReader + ?Sized>(
     delta: &Delta,
     telling: &mut Telling<'_>,
 ) -> Result<(), EngineError> {
+    let unread = Unread::between((before, after), delta);
     for (manifest, change) in &delta.dependencies {
         let (view, other) = if change.before.is_some() {
             (before, after)
@@ -51,22 +52,31 @@ pub(crate) fn tell<R: GraphReader + ?Sized>(
             let is_gone = change.after.is_none();
             for (beginning, needed) in by_beginning(needed) {
                 let needed = (beginning.as_str(), needed.as_slice());
-                importers((view, other), (package, needed), is_gone, telling)?;
+                importers((view, other, &unread), (package, needed), is_gone, telling)?;
             }
+        }
+    }
+    let mut restated = Vec::new();
+    for old in before.packages.iter() {
+        if !delta.configuration.contains(&old.manifest) {
+            continue;
+        }
+        let is_it = |new: &&Package| is_at_one_place(new, old);
+        let new = after.packages.iter().find(is_it);
+        let manifest = new.map_or(&old.manifest, |new| &new.manifest);
+        let lookups = &after.engine.question().lookups;
+        let hidden = lookups.hiding_gaps(Some(manifest))?;
+        // Without a manifest there is no package, and who needed it says so in its own.
+        if new.is_some() || !hidden.is_empty() {
+            restated.push(Restated { old, new, hidden });
         }
     }
     let mut told = BTreeSet::new();
     // What the own manifest of a file says of a name stands before what that of another package does.
     for by in [Named::Itself, Named::ByOthers] {
-        for manifest in &delta.configuration {
-            let packages = before.packages.iter();
-            for old in packages.filter(|package| package.manifest == *manifest) {
-                let is_it = |new: &&Package| {
-                    new.ecosystem == old.ecosystem && new.directory == old.directory
-                };
-                let new = after.packages.iter().find(is_it);
-                renamed((before, after), (old, new, by), &mut told, telling)?;
-            }
+        for one in &restated {
+            let packages = (one, by, restated.as_slice());
+            renamed((before, after, &unread), packages, &mut told, telling)?;
         }
     }
     telling.finish();
@@ -118,7 +128,7 @@ fn joined(needed: &[&Dependency]) -> Option<Dependency> {
 /// Tells each import in a package that leads to another one that it is built from: those that begin
 /// with a name that entries of its manifest give to the other one.
 fn importers<R: GraphReader + ?Sized>(
-    (view, other): (&View<'_, R>, &View<'_, R>),
+    (view, other, unread): (&View<'_, R>, &View<'_, R>, &Unread<'_, '_, R>),
     (package, (beginning, entries)): (&Package, (&str, &[&Dependency])),
     is_gone: bool,
     telling: &mut Telling<'_>,
@@ -133,7 +143,6 @@ fn importers<R: GraphReader + ?Sized>(
     // A manifest that was not read whole may name the package all the same.
     let lookups = &other.engine.question().lookups;
     let hidden = lookups.hiding_gaps(Some(&needed.manifest))?;
-    let unread = Unread::between(view, other);
     go_on(view.engine.budget())?;
     let page = view.engine.reader().imports_from(beginning, usize::MAX)?;
     let named_at = |row: &ImportRow| (row.file.id, row.import.site, row.import.name.clone());
@@ -185,7 +194,7 @@ fn importers<R: GraphReader + ?Sized>(
                         site: at.site,
                     };
                     let spots = (at.clone(), new);
-                    unless_unread(end, (&unread, &hidden), &row.import.path, spots)?
+                    unless_unread(end, (view, unread, &hidden), named, spots)?
                 }
                 None => End::Somewhere,
             }
@@ -214,6 +223,29 @@ fn importers<R: GraphReader + ?Sized>(
     Ok(())
 }
 
+/// A package whose manifest changed.
+struct Restated<'p> {
+    old: &'p Package,
+    /// The same one in the new state; none when its manifest cannot be read there.
+    new: Option<&'p Package>,
+    /// Why the new manifest may say more than is known of it.
+    hidden: Vec<Gap>,
+}
+
+impl Restated<'_> {
+    /// Whether it is this package that gives a name in a file of another one, whose manifest changed too,
+    /// its new meaning. The other one has then the same entry for it, or one that only follows the new
+    /// name of this package.
+    fn leads_elsewhere(&self, path: &NamePath, (was, is): (&[&Package], &[&Package])) -> bool {
+        let has_another_name = self.new.is_some_and(|new| new.name != self.old.name);
+        // Where a package itself says what a name means, its entries for others say nothing of it.
+        let is_own = has_a_root_for(was, path) || has_a_root_for(is, path);
+        !is_own
+            && leads_into(was, path, self.old)
+            && (has_another_name || leads_into(is, path, self.old))
+    }
+}
+
 /// Whose files are looked through for names to which a manifest gives a meaning.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Named {
@@ -227,18 +259,13 @@ enum Named {
 /// of the package in which something stands under a part that is switched on otherwise. `told` are the
 /// places that were told already.
 fn renamed<R: GraphReader + ?Sized>(
-    (before, after): (&View<'_, R>, &View<'_, R>),
-    (old, new, by): (&Package, Option<&Package>, Named),
+    (before, after, unread): (&View<'_, R>, &View<'_, R>, &Unread<'_, '_, R>),
+    (package, by, restated): (&Restated<'_>, Named, &[Restated<'_>]),
     told: &mut BTreeSet<(RelativePath, Site)>,
     telling: &mut Telling<'_>,
 ) -> Result<(), EngineError> {
+    let Restated { old, new, hidden } = package;
     let lookups = &after.engine.question().lookups;
-    let manifest = new.map_or(&old.manifest, |new| &new.manifest);
-    let hidden = lookups.hiding_gaps(Some(manifest))?;
-    // Without a manifest there is no package, and who needed it says so in its own.
-    if new.is_none() && hidden.is_empty() {
-        return Ok(());
-    }
     let is_user = |one: &Package| leads_from(one, old);
     if by == Named::ByOthers && !before.packages.iter().any(is_user) {
         return Ok(());
@@ -248,10 +275,9 @@ fn renamed<R: GraphReader + ?Sized>(
         (None, _) | (_, Named::ByOthers) => BTreeSet::new(),
     };
     let to = node_of_itself(before, old);
-    let unread = Unread::between(before, after);
     for row in before.engine.question().lookups.files()? {
         let own = own_packages(&before.packages, &row.file.path);
-        let is_own = own.contains(&old);
+        let is_own = own.contains(old);
         let is_looked_at = match by {
             Named::Itself => is_own,
             Named::ByOthers => !is_own && own.iter().any(|one| is_user(one)),
@@ -266,6 +292,7 @@ fn renamed<R: GraphReader + ?Sized>(
         let Some(facts) = before.engine.question().lookups.facts(&row.file)? else {
             continue;
         };
+        let own_now = own_packages(&after.packages, &row.file.path);
         let mut reached =
             switched_in(&row.file, &facts, &features).map(|site| (site, End::Somewhere));
         let named_at = |one: &Import| (one.site, one.name.clone());
@@ -278,7 +305,14 @@ fn renamed<R: GraphReader + ?Sized>(
         let used = facts.references.iter();
         let used = used.filter_map(|one| Some((path_of(one)?, one.site, false)));
         for (path, site, is_whole) in imports.chain(used) {
-            if by == Named::ByOthers && !leads_into(&own, path, old) {
+            let is_of_it = match by {
+                Named::Itself => !restated.iter().any(|other| {
+                    !is_at_one_place(other.old, old)
+                        && other.leads_elsewhere(path, (&own, &own_now))
+                }),
+                Named::ByOthers => leads_into(&own, path, old),
+            };
+            if !is_of_it {
                 continue;
             }
             let spot = |file: &Arc<SourceFile>| Spot {
@@ -291,7 +325,8 @@ fn renamed<R: GraphReader + ?Sized>(
                 continue;
             }
             let end = end_after((before, after), (&row.file, (path, is_whole), site))?;
-            let end = unless_unread(end, (&unread, &hidden), path, (at, at_now))?;
+            let named = (path, is_whole);
+            let end = unless_unread(end, (before, unread, hidden), named, (at, at_now))?;
             // One place is told of a file, and one that leads nowhere says the most.
             if reached
                 .as_ref()
@@ -335,11 +370,28 @@ fn renamed<R: GraphReader + ?Sized>(
     Ok(())
 }
 
+/// Whether two packages of one ecosystem have the same directory, as one does in both states.
+fn is_at_one_place(one: &Package, other: &Package) -> bool {
+    one.ecosystem == other.ecosystem && one.directory == other.directory
+}
+
 /// Whether a package takes another one from its directory in the repository.
 fn leads_from(user: &Package, package: &Package) -> bool {
     let mut needed = user.dependencies.iter();
     user.ecosystem == package.ecosystem
         && needed.any(|one| one.local.as_ref() == Some(&package.directory))
+}
+
+/// Whether a manifest of some packages says itself in which directory a name of their files is looked for.
+fn has_a_root_for(own: &[&Package], path: &NamePath) -> bool {
+    let mut roots = own.iter().flat_map(|package| &package.roots);
+    roots.any(|root| {
+        let mut candidates = path.candidates.iter();
+        let begins = |candidate: &Candidate| {
+            segments(&candidate.module, &candidate.name).starts_with(&root.prefix)
+        };
+        !root.prefix.is_empty() && candidates.any(begins)
+    })
 }
 
 /// Whether a name in a file of some packages begins with the one by which they take another one.
@@ -401,19 +453,23 @@ fn end_after<R: GraphReader + ?Sized>(
     })
 }
 
-/// An end where a name leads nowhere, unless something was not read that stands on its way. `hidden` is
-/// why the manifest that changed was not read whole.
+/// An end where a name leads nowhere, unless something was not read that stands on its way, or that may
+/// hold now what it led to in the repository. `hidden` is why the manifest that changed was not read
+/// whole.
 fn unless_unread<R: GraphReader + ?Sized>(
     end: End,
-    (unread, hidden): (&Unread<'_, '_, R>, &[Gap]),
-    path: &NamePath,
+    (before, unread, hidden): (&View<'_, R>, &Unread<'_, '_, R>, &[Gap]),
+    (path, is_whole): (&NamePath, bool),
     (old, new): (Spot, Spot),
 ) -> Result<End, EngineError> {
     if !end.is_nowhere() {
         return Ok(end);
     }
-    let names = (Names::of_path(old, path), Names::of_path(new, path));
     let mut gaps = hidden.to_vec();
+    if !files_meant(before, (path, is_whole), &old)?.is_empty() {
+        gaps.extend(unread.changed.may_hold(&Lost::by_path(path, &old.file))?);
+    }
+    let names = (Names::of_path(old, path), Names::of_path(new, path));
     gaps.extend(unread.on_the_way(&names.0, &names.1)?);
     Ok(End::nowhere_unless(each_once(gaps)))
 }

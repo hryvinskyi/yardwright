@@ -13,7 +13,7 @@ use yw_code_model::reader::{
 use crate::engine::{Engine, Hidden, Unresolved, Use, Uses};
 use crate::error::EngineError;
 use crate::evaluation::Spot;
-use crate::hidden::is_unread;
+use crate::hidden::{is_unread, unknown_words};
 use crate::modules::share_modules;
 use crate::places::relation;
 use crate::wanted::Wanted;
@@ -229,6 +229,7 @@ impl<R: GraphReader + ?Sized> Engine<'_, R> {
             files: Vec::new(),
             unread: Vec::new(),
             more: page.more,
+            unknown: unknown_words(&question.lookups)?,
         };
         for path in page.rows {
             let file = question.lookups.file(&path)?;

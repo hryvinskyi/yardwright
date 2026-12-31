@@ -6,10 +6,11 @@ use std::rc::Rc;
 use serde::Serialize;
 use yw_code_model::answer::DependencyChange;
 use yw_code_model::digest::Digest;
+use yw_code_model::gaps::{Gap, GapReason};
 use yw_code_model::interfaces::InterfaceFact;
 use yw_code_model::names::{Ecosystem, RelativePath};
 use yw_code_model::packages::{Dependency, Package};
-use yw_code_model::reader::GraphReader;
+use yw_code_model::reader::{GapScope, GraphReader};
 
 use crate::error::EngineError;
 use crate::explore::Unlimited;
@@ -32,6 +33,13 @@ pub struct Delta {
     /// The files of which something else is known although they did not change. Two states do not
     /// tell it: whoever took in the evidence adds them.
     pub evidence: Vec<RelativePath>,
+    /// The files that neither state read and that may have another text all the same, in the order of
+    /// their paths. Two states tell it of every such file: whoever can compare the texts takes out
+    /// those that are the same.
+    pub unread: Vec<RelativePath>,
+    /// The directories of the new state that may not be opened, so that any file may stand in them. A
+    /// state does not tell them from files: whoever listed its files adds them.
+    pub closed: Vec<RelativePath>,
 }
 
 /// A file that is not the same in both states.
@@ -77,6 +85,9 @@ impl Delta {
         B: GraphReader + ?Sized,
         A: GraphReader + ?Sized,
     {
+        let unread_before = unread_files(before)?;
+        let mut unread_in_both = unread_files(after)?;
+        unread_in_both.retain(|path, _| unread_before.contains_key(path));
         let (before, after) = (
             Lookups::new(before, &Unlimited, Rc::default()),
             Lookups::new(after, &Unlimited, Rc::default()),
@@ -92,6 +103,8 @@ impl Delta {
             documents: changed_documents(&documents.0, &documents.1, &interfaces),
             interfaces,
             evidence: Vec::new(),
+            unread: unread_in_both.into_keys().collect(),
+            closed: Vec::new(),
         })
     }
 
@@ -122,6 +135,38 @@ impl FileChange {
     fn path(&self) -> Option<&RelativePath> {
         self.before.as_ref().or(self.after.as_ref())
     }
+}
+
+/// The files and the closed directories that a state knows of and did not read, each with the reason. A
+/// manifest that declares a package holds no code, however little of it is understood.
+pub(crate) fn unread_files<R: GraphReader + ?Sized>(
+    reader: &R,
+) -> Result<BTreeMap<RelativePath, Gap>, EngineError> {
+    let packages = reader.packages()?;
+    let mut unread = BTreeMap::new();
+    for gap in reader.gaps(GapScope::Listed, usize::MAX)? {
+        if let Some(path) = gap.path.clone().filter(|_| hides_a_file(gap.reason))
+            && !unread.contains_key(&path)
+            && packages.iter().all(|package| package.manifest != path)
+            && reader.file(&path)?.is_none()
+        {
+            unread.insert(path, gap);
+        }
+    }
+    Ok(unread)
+}
+
+/// Whether a gap says that a file was not read at all.
+const fn hides_a_file(reason: GapReason) -> bool {
+    matches!(
+        reason,
+        GapReason::GrammarError
+            | GapReason::FileTooLarge
+            | GapReason::UnknownLanguage
+            | GapReason::TooManyFacts
+            | GapReason::TextUnavailable
+            | GapReason::Restricted
+    )
 }
 
 fn contents<R: GraphReader + ?Sized>(

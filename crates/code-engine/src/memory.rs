@@ -39,6 +39,8 @@ pub(crate) struct Memory {
     pub aliases: Recent<String, Arc<[ImportRow]>>,
     /// The directories of the packages that a package is built from.
     pub reached: Recent<(Ecosystem, Directory), Arc<BTreeSet<Directory>>>,
+    /// The number of the files whose words are not known here.
+    pub wordless: Recent<(), usize>,
 }
 
 /// A file of a directory, and the modules that it declares and other files hold; none when that is
@@ -95,6 +97,7 @@ impl Default for Memory {
             subtypes: Recent::new(MOST_ROWS, |all| rows(all)),
             aliases: Recent::new(MOST_ROWS, |all| rows(all)),
             reached: Recent::new(MOST_ROWS, |all| all.len().saturating_add(1)),
+            wordless: Recent::new(MOST_ROWS, |_| 1),
         }
     }
 }

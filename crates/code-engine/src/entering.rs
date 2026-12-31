@@ -25,8 +25,14 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
         let mut room = Room::default();
         let path = match module {
             ModuleRef::Tree(path) => {
-                let module = FileModule::Tree(path.clone());
-                return self.look_in_own_crate(&module, at, sought, followed);
+                let mut is_nowhere = true;
+                for module in self.by_own_place(&at.file, path)? {
+                    let found = self.look_in_own_crate(&module, at, sought, followed)?;
+                    is_nowhere &= found.is_nowhere;
+                    room.join(found);
+                }
+                room.is_nowhere = is_nowhere;
+                return Ok(room);
             }
             ModuleRef::Root(path) => {
                 for module in self.under_own_root(&at.file, path)? {
@@ -154,7 +160,7 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
         at: &Spot,
     ) -> Result<Vec<FileModule>, EngineError> {
         let (mut modules, path) = match module {
-            ModuleRef::Tree(path) => return Ok(vec![FileModule::Tree(path.clone())]),
+            ModuleRef::Tree(path) => return self.by_own_place(&at.file, path),
             ModuleRef::Root(path) => return self.under_own_root(&at.file, path),
             ModuleRef::Named(path) => (vec![FileModule::Named(path.clone())], path.clone()),
             ModuleRef::Absolute(path) => (self.under_roots(&at.file, path)?, path.clone()),

@@ -34,7 +34,9 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
     /// Where a name leads that other modules may have passed on.
     ///
     /// The lowest rank wins at which there is anything, or at which an import says that there has to
-    /// be. What a lower rank may hide stays beside what a higher one shows.
+    /// be. What a lower rank may hide stays beside what a higher one shows. A module of which
+    /// everything is taken in may have the name under a condition only, and leaves it otherwise to
+    /// whatever has it behind: both are told then.
     pub fn lead_on(
         &self,
         path: &NamePath,
@@ -48,24 +50,31 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
         let ranks: BTreeSet<u8> = path.candidates.iter().map(|one| one.rank).collect();
         let mut hidden = Vec::new();
         let mut doubts = Vec::new();
+        let mut found = Leads::default();
         for rank in ranks {
             let mut leads = Leads::default();
             let mut ends = false;
+            let mut is_by_glob = true;
             for candidate in path.candidates.iter().filter(|one| one.rank == rank) {
+                is_by_glob &= candidate.ground == NameGround::Glob;
                 let outcome = self.try_candidate(candidate, at, wanted, followed)?;
                 leads.join(outcome.leads);
                 ends |= outcome.ends;
                 doubts.extend(outcome.doubt);
             }
             hidden.append(&mut leads.missing);
-            if ends || !leads.leads_nowhere() {
-                if !leads.leads_nowhere() {
-                    hidden.append(&mut doubts);
-                }
-                leads.missing = hidden;
-                leads.merge();
-                return Ok(leads);
+            let leads_somewhere = !leads.leads_nowhere();
+            let is_open = is_by_glob && is_there_sometimes(&leads, at);
+            found.join(leads);
+            if ends || (leads_somewhere && !is_open) {
+                break;
             }
+        }
+        if !found.leads_nowhere() {
+            hidden.append(&mut doubts);
+            found.missing = hidden;
+            found.merge();
+            return Ok(found);
         }
         if hidden.is_empty() {
             let gap = at.gap(GapReason::UnresolvedName, Some(path.written.clone()));
@@ -245,6 +254,18 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
         }
         Ok(leads)
     }
+}
+
+/// Whether everything that a name leads to is there under a condition only which the file of the name
+/// does not stand under itself.
+fn is_there_sometimes(leads: &Leads, at: &Spot) -> bool {
+    let is_sometimes = |trail: &Trail| {
+        let mut conditions = trail.conditions.iter();
+        conditions.any(|one| !at.file.conditions.contains(one))
+    };
+    let mut found = leads.found.iter().map(|lead| &lead.trail);
+    let mut modules = leads.modules.iter().map(|lead| &lead.trail);
+    found.all(is_sometimes) && modules.all(is_sometimes)
 }
 
 /// Whether a declaration of the file stands in the module that its own text means. Where no manifest

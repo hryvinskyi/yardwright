@@ -9,7 +9,7 @@ use yw_code_model::facts::{
     DeclarationKind, ModuleRef, NameGround, NamePath, ReferenceRole, SupertypeRole, Target,
     Visibility,
 };
-use yw_code_model::fakes::{MemoryGraph, leads_to};
+use yw_code_model::fakes::{FactsBuilder, MemoryGraph, leads_to};
 use yw_code_model::gaps::{Gap, GapReason};
 use yw_code_model::interfaces::{InterfaceFact, Protocol, Side};
 use yw_code_model::names::{Ecosystem, RepositoryId};
@@ -24,7 +24,8 @@ use super::programs::{
 };
 use super::support::{
     Graph, Repository, a_dependency, a_package, a_root, absolute, build_outside, caller, candidate,
-    far_send, imported, member, named, one_of, path, stands_under, tree, under, with_origin,
+    declared, far_send, imported, member, named, one_of, path, result_of, stands_under, tree,
+    under, with_origin,
 };
 use crate::{Delta, Engine, EngineError, Federation, Likely, Limits, Question};
 
@@ -1052,6 +1053,14 @@ fn a_use_elsewhere_is_not_broken_when_what_changed_was_not_read_whole() {
     );
     assert_eq!(told(after, grammar), (open.clone(), true));
 
+    // A new file that was not read may hold the name, wherever it stands.
+    let unread = Gap {
+        path: Some(path("src/other.rs")),
+        ..Gap::new(GapReason::FileTooLarge)
+    };
+    let after = library("fn own", vec![unread]);
+    assert_eq!(told(after, GapReason::FileTooLarge), (open.clone(), true));
+
     // Another file of the module calls a macro, which may declare the name.
     let after = repository(&[("lib", "fn own")])
         .file("src/lib/made.rs", "src::lib", "make!()", |file| {
@@ -1061,6 +1070,77 @@ fn a_use_elsewhere_is_not_broken_when_what_changed_was_not_read_whole() {
         .package(far(Some("1.2.0")));
     let after = of("library", after.graph());
     assert_eq!(told(after, GapReason::MacroCall), (open, true));
+}
+
+#[test]
+fn a_member_elsewhere_is_not_broken_while_its_type_may_stand_in_a_file_that_was_not_read() {
+    let library = |text: &str, unread: &str| {
+        let gap = Gap {
+            path: Some(path(unread)),
+            ..Gap::new(GapReason::FileTooLarge)
+        };
+        let graph = repository(&[("lib", text)]).package(far(Some("1.2.0")));
+        let graph = with_reader(graph.graph(), |reader| reader.with_gaps(vec![gap]));
+        of("library", graph)
+    };
+    let user = |text: &str, state: fn(&mut FactsBuilder)| {
+        let all = Repository::default().package(needing_far(&["1.2.0"]));
+        of(
+            "shop",
+            all.file("src/app.rs", "src::app", text, state).graph(),
+        )
+    };
+    // Neither of them writes the name of the package where it takes the member.
+    let of_a_result = user("fn make() {} fn ask() { run() }", |file| {
+        let make = file.declare(DeclarationKind::Function, "fn make() {}", "make");
+        make.result = named(far_name("Base"));
+        let made = result_of(leads_to(tree("src::app"), "make", NameGround::SameFile));
+        let ask = "fn ask() { run() }";
+        caller(file, ask, "ask", "run", member(made, "run"));
+    });
+    let of_itself = user("type Sub { fn ask() { run() } }", |file| {
+        let sub = file.declare(
+            DeclarationKind::Type,
+            "type Sub { fn ask() { run() } }",
+            "Sub",
+        );
+        stands_under(sub, SupertypeRole::Extends, far_name("Base"));
+        let ask = "fn ask() { run() }";
+        file.declare(DeclarationKind::Method, ask, "ask");
+        let own = member(declared(TermKind::This), "run");
+        file.refer(ReferenceRole::Call, ask, "run", own);
+    });
+    // The file has the text that it had, so that only the way of the name leads to it.
+    let told = [
+        (&of_a_result, "src/root.rs"),
+        (&of_itself, "src/root.rs"),
+        // Nothing passes on what stands in this one.
+        (&of_a_result, "src/other.rs"),
+    ]
+    .map(|(user, unread)| {
+        let before = library("type Base\n  fn run\nend", unread);
+        let after = library("pass * = root", unread);
+        let mut delta = Delta::between(&before.reader, &after.reader).unwrap();
+        delta.unread.clear();
+        let answer = across(&after, &[user]).impact(&before.engine(), &delta, &wide(), None);
+        let answer = answer.unwrap();
+        let mut used = consumers(&answer.result);
+        used.retain(|one| one.ends_with("Base::run"));
+        let mut gaps = answer.gaps().iter();
+        (used, gaps.any(|gap| gap.path == Some(path(unread))))
+    });
+    let by_a_result = "before 1 app#ask may call lib#Base::run";
+    assert_eq!(
+        told,
+        [
+            (vec![by_a_result.to_owned()], true),
+            (
+                vec!["before 1 app#Sub::ask may call lib#Base::run".to_owned()],
+                true
+            ),
+            (vec![format!("broken {by_a_result}")], false),
+        ]
+    );
 }
 
 /// A repository with types that fulfil the contract `Transport` of the package `far`, and with one

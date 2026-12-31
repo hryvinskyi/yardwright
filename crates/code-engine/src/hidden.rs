@@ -53,6 +53,25 @@ pub(crate) fn unread<R: GraphReader + ?Sized>(
     })
 }
 
+/// That files may hold any name, because their words are not known here; none when all are known.
+pub(crate) fn unknown_words<R: GraphReader + ?Sized>(
+    lookups: &Lookups<'_, R>,
+) -> Result<Option<Gap>, EngineError> {
+    let detail = match lookups.wordless()? {
+        0 => return Ok(None),
+        1 => "nothing was read of 1 file but its words, and they are known only where it was read"
+            .to_owned(),
+        files => format!(
+            "nothing was read of {files} files but their words, and they are known only where the files \
+             were read"
+        ),
+    };
+    Ok(Some(Gap {
+        detail: Some(detail),
+        ..Gap::new(GapReason::TextUnavailable)
+    }))
+}
+
 /// A file whose language nothing reads, whatever stands in it.
 pub(crate) fn unread_file<R: GraphReader + ?Sized>(
     lookups: &Lookups<'_, R>,

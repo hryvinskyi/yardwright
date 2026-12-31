@@ -176,31 +176,83 @@ fn a_manifest_that_counts_modules_from_elsewhere_reaches_the_files_whose_names_i
     );
 }
 
+/// The package `stock`, which takes packages from their directories in the repository, each under a
+/// name that its manifest gives.
+fn stock_with(local: &[(&str, &str)]) -> Package {
+    let mut stock = a_package("stock", Ecosystem::cargo(), "stock");
+    let needed = local.iter().map(|(at, name)| {
+        let mut needed = a_dependency(at, &[name]);
+        needed.manifest = stock.manifest.clone();
+        needed.local = Some(directory(at));
+        needed
+    });
+    stock.dependencies = needed.collect();
+    stock
+}
+
+/// The package `shop`, whose code begins at this directory.
+fn shop_at(root: &str) -> Package {
+    let mut shop = a_package("shop", Ecosystem::cargo(), "shop");
+    shop.roots = vec![a_root(root, "shop")];
+    shop
+}
+
+/// `stock` with a file that imports `shop::mail::Letter`, and two directories with a module `mail`
+/// for `shop`, which has no manifest when it is none.
+fn built_from_shop(stock: Package, shop: Option<Package>) -> Graph {
+    let all = ["old", "new"]
+        .into_iter()
+        .fold(Repository::default(), |all, own| {
+            let at = format!("shop/{own}/mail.rs");
+            all.file(&at, &format!("shop::{own}::mail"), "", |_| {})
+        })
+        .file("stock/src/b.rs", "stock::src::b", "use", |file| {
+            file.import("use", None, imported(absolute("shop::mail"), "Letter"));
+        })
+        .package(stock);
+    shop.into_iter().fold(all, Repository::package).graph()
+}
+
+#[test]
+fn of_two_manifests_that_changed_the_one_is_told_that_leads_a_name_elsewhere() {
+    let used = |stock: [Package; 2], shop: Package| {
+        let [before, after] = stock;
+        let before = built_from_shop(before, Some(shop_at("shop/old")));
+        told(&before.reader, &built_from_shop(after, Some(shop)).reader).1
+    };
+    let mut with_a_feature = shop_at("shop/old");
+    with_a_feature.features = [("fast".to_owned(), Vec::new())].into();
+    let stock = || stock_with(&[("shop", "shop")]);
+    // By its own manifest the name means another directory, whatever package is called so.
+    let mut with_a_root = stock();
+    let mut root = a_root("shop/new", "shop");
+    root.reach.own_only = true;
+    with_a_root.roots = vec![root];
+    let link = "before 1 stock/src/b#<file> depends on";
+    assert_eq!(
+        [
+            used(
+                [stock(), stock_with(&[("shop", "shop"), ("pen", "pen")])],
+                shop_at("shop/gone")
+            ),
+            used(
+                [stock(), stock_with(&[("shop", "store")])],
+                with_a_feature.clone()
+            ),
+            used([with_a_root, stock()], with_a_feature),
+        ],
+        [
+            [format!("broken {link} shop/manifest#shop")],
+            [format!("broken {link} stock/manifest#stock")],
+            [format!("{link} stock/manifest#stock")],
+        ]
+    );
+}
+
 #[test]
 fn a_manifest_that_counts_modules_from_elsewhere_reaches_the_packages_that_are_built_from_it() {
-    let world = |shop: Option<Package>| {
-        let mut stock = a_package("stock", Ecosystem::cargo(), "stock");
-        let mut needed = a_dependency("shop", &["shop"]);
-        needed.manifest = stock.manifest.clone();
-        needed.local = Some(directory("shop"));
-        stock.dependencies = vec![needed];
-        let all = ["old", "new"]
-            .into_iter()
-            .fold(Repository::default(), |all, own| {
-                let at = format!("shop/{own}/mail.rs");
-                all.file(&at, &format!("shop::{own}::mail"), "", |_| {})
-            })
-            .file("stock/src/b.rs", "stock::src::b", "use", |file| {
-                file.import("use", None, imported(absolute("shop::mail"), "Letter"));
-            })
-            .package(stock);
-        shop.into_iter().fold(all, Repository::package).graph()
-    };
-    let rooted = |root: &str| {
-        let mut shop = a_package("shop", Ecosystem::cargo(), "shop");
-        shop.roots = vec![a_root(root, "shop")];
-        world(Some(shop))
-    };
+    let world = |shop| built_from_shop(stock_with(&[("shop", "shop")]), shop);
+    let rooted = |root| world(Some(shop_at(root)));
     let before = rooted("shop/old");
     let told = |after: Graph| {
         let delta = Delta::between(&before.reader, &after.reader).unwrap();
@@ -215,6 +267,14 @@ fn a_manifest_that_counts_modules_from_elsewhere_reaches_the_packages_that_are_b
     let not_understood = with_reader(rooted("shop/gone"), |reader| {
         reader.with_gaps(vec![unread.clone()])
     });
+    // A new file that was not read may hold the module, wherever it stands.
+    let large = Gap {
+        path: Some(path("shop/other.rs")),
+        ..Gap::new(GapReason::FileTooLarge)
+    };
+    let beside_a_large_one = with_reader(rooted("shop/gone"), |reader| {
+        reader.with_gaps(vec![large.clone()])
+    });
     // One that cannot be parsed declares no package at all.
     let broken = Gap {
         reason: GapReason::GrammarError,
@@ -227,6 +287,7 @@ fn a_manifest_that_counts_modules_from_elsewhere_reaches_the_packages_that_are_b
             rooted("shop/new"),
             rooted("shop/gone"),
             not_understood,
+            beside_a_large_one,
             not_parsed,
         ]
         .map(told),
@@ -234,6 +295,7 @@ fn a_manifest_that_counts_modules_from_elsewhere_reaches_the_packages_that_are_b
             (vec![used.clone()], Vec::new()),
             (vec![format!("broken {used}")], Vec::new()),
             (vec![used.clone()], vec![unread]),
+            (vec![used.clone()], vec![large]),
             (vec![used], vec![broken]),
         ]
     );

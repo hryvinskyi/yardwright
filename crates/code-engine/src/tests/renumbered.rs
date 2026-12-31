@@ -254,6 +254,10 @@ impl GraphReader for Renumbered {
         self.0.mentions(name, most)
     }
 
+    fn wordless(&self) -> Result<Vec<RelativePath>, ReadError> {
+        self.0.wordless()
+    }
+
     fn search(
         &self,
         words: &[String],

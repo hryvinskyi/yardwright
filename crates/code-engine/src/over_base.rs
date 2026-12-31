@@ -488,6 +488,10 @@ impl<R: GraphReader + ?Sized> GraphReader for OverBase<'_, R> {
         self.reader.mentions(name, most)
     }
 
+    fn wordless(&self) -> Result<Vec<RelativePath>, ReadError> {
+        self.reader.wordless()
+    }
+
     fn search(
         &self,
         words: &[String],

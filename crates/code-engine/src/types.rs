@@ -5,13 +5,14 @@ use std::sync::Arc;
 use yw_code_model::evidence::StepKind;
 use yw_code_model::facts::{DeclarationKind, NamePath, SupertypeRole};
 use yw_code_model::gaps::GapReason;
+use yw_code_model::names::Language;
 use yw_code_model::reader::{DeclarationRow, GraphReader, SymbolId};
 use yw_code_model::terms::{Call, Callee, Origin, Term, TermKind};
 
 use crate::blocks::arguments_of_block;
 use crate::error::EngineError;
 use crate::evaluation::{Evaluation, Spot};
-use crate::trail::Trail;
+use crate::trail::{Lead, Leads, Missing, ModuleLead, Trail};
 use crate::using::{Taken, Using};
 use crate::values::{DeclaredType, Foreign, Given, Key, Setting, Value, ValueKind, merge};
 use crate::wanted::{Wanted, is_type};
@@ -241,7 +242,7 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
         if path.candidates.is_empty() {
             return Ok(vec![foreign(None)]);
         }
-        let leads = self.lead(path, at, Wanted::Holder)?.in_doubt(at);
+        let leads = self.type_named(path, at, Wanted::Holder)?.in_doubt(at);
         let mut values = Vec::new();
         for lead in leads.modules {
             let way = Trail::of(self.step(at, StepKind::Type, None, origin)).then(lead.trail);
@@ -267,6 +268,66 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
         Ok(values)
     }
 
+    /// Where a name leads that stands for a type. In Python a type is a value like any other: a
+    /// variable or a field may hold it, and its name stands then for the type that it holds.
+    pub fn type_named(
+        &self,
+        path: &NamePath,
+        at: &Spot,
+        wanted: Wanted,
+    ) -> Result<Leads, EngineError> {
+        use DeclarationKind::{
+            Alias, Constant, Enum, Field, Function, Implementation, Interface, Method, Module,
+            Other, Trait, Type, Variant,
+        };
+        if at.file.language != Language::python() {
+            return self.lead(path, at, wanted);
+        }
+        let named = self.lead(path, at, Wanted::Anything)?;
+        let mut leads = Leads {
+            missing: named.missing,
+            modules: named.modules,
+            found: Vec::new(),
+        };
+        let no_type = || Missing::of(at.gap(GapReason::UnresolvedName, Some(path.written.clone())));
+        for lead in named.found {
+            match lead.row.declaration.kind {
+                Field | Constant => {
+                    for value in self.used(lead, Using::Reading, None, at, Origin::Declared)? {
+                        match value.kind {
+                            ValueKind::Itself(of) => leads.found.push(Lead {
+                                row: of.row,
+                                trail: value.trail,
+                            }),
+                            ValueKind::Module(module) => leads.modules.push(ModuleLead {
+                                module,
+                                trail: value.trail,
+                            }),
+                            ValueKind::Unknown(gap) => leads.missing.push(Missing::of(gap)),
+                            ValueKind::Null
+                            | ValueKind::Builtin(_)
+                            | ValueKind::Instance(_)
+                            | ValueKind::Function { .. }
+                            | ValueKind::All(_)
+                            | ValueKind::Foreign(_) => leads.missing.push(no_type()),
+                        }
+                    }
+                }
+                Function | Method => leads.missing.push(no_type()),
+                Type | Interface | Trait | Enum | Variant | Alias | Other | Module
+                | Implementation => leads.found.push(lead),
+            }
+        }
+        // That a class surely has no such member says nothing of the type that is meant.
+        for missing in &mut leads.missing {
+            if missing.gap.reason == GapReason::MemberNotHere {
+                missing.gap.reason = GapReason::UnresolvedName;
+            }
+        }
+        leads.merge();
+        Ok(leads)
+    }
+
     /// A parameter of a generic declaration stands for the argument that is given for it. Where none
     /// is known, it has the members of each of its bounds, and only inside the declaration is that
     /// all there is to know of it.
@@ -289,7 +350,7 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
         let origin = if setting.own { origin } else { Origin::Assumed };
         let mut parts = Vec::new();
         for bound in bounds {
-            let leads = self.lead(bound, at, Wanted::Type)?.in_doubt(at);
+            let leads = self.type_named(bound, at, Wanted::Type)?.in_doubt(at);
             for lead in leads.found {
                 let step = self.step(at, StepKind::Bound, Some(&lead.row), origin);
                 let way = Trail::of(step).then(lead.trail);
@@ -426,12 +487,23 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
                     .map(|lead| (DeclaredType::bare(lead.row), lead.trail))
                     .map(|(of, trail)| Value::new(ValueKind::Instance(of), trail)),
             );
-            values.extend(
-                above
-                    .missing
-                    .into_iter()
-                    .map(|missing| Value::unknown(missing.gap)),
-            );
+            for missing in above.missing {
+                // Of a type in a package it is known which one it is, and its members are named by it.
+                let written = missing.outside.as_ref().map(|outside| outside.name.clone());
+                values.push(match written {
+                    Some(written) => {
+                        let step = self.step(at, StepKind::Type, None, Origin::Declared);
+                        let foreign = Foreign {
+                            written,
+                            missing: Some(missing),
+                            given: None,
+                            contract: None,
+                        };
+                        Value::new(ValueKind::Foreign(foreign), Trail::of(step))
+                    }
+                    None => Value::unknown(missing.gap),
+                });
+            }
         }
         if values.is_empty() {
             values.push(Value::unknown(at.gap(GapReason::UnknownReceiver, None)));

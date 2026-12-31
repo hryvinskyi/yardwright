@@ -4,23 +4,27 @@ use std::cmp::Reverse;
 use std::sync::Arc;
 
 use yw_code_model::evidence::StepKind;
-use yw_code_model::facts::{Candidate, DeclarationKind, FileModule, Import, ModuleRef};
+use yw_code_model::facts::{
+    Candidate, DeclarationKind, FileModule, Import, LocalId, ModuleRef, NamePath, Skeleton,
+    Visibility,
+};
 use yw_code_model::gaps::{Gap, GapReason};
 use yw_code_model::names::Language;
+use yw_code_model::place::Span;
 use yw_code_model::reader::{DeclarationRow, GraphReader};
-use yw_code_model::terms::Origin;
+use yw_code_model::terms::{Origin, Term, TermKind};
 
 use crate::entering::whole_module;
 use crate::error::EngineError;
 use crate::evaluation::{Evaluation, Spot};
-use crate::inside::{innermost, innermost_module};
+use crate::inside::{innermost, innermost_module, with_own_name};
 use crate::modules::{
     Followed, ITSELF, LeftOut, Passage, Room, Sees, Sought, declared_here, offers_by_code,
 };
 use crate::shadows::{Member, Side};
 use crate::trail::{Lead, Leads, Missing, Trail};
 use crate::values::DeclaredType;
-use crate::wanted::Wanted;
+use crate::wanted::{Wanted, is_type};
 
 /// How many modules may pass a name on, each to the next one.
 const MOST_PASSED_ON: u32 = 32;
@@ -49,15 +53,19 @@ struct Passing<'p> {
 struct Bound {
     /// Where in the file.
     start: u32,
+    /// Whether a function of the file binds it, which may run at any time or never, and so also
+    /// behind everything that stands further down.
+    is_by_function: bool,
     is_conditional: bool,
     leads: Leads,
 }
 
 impl Bound {
-    fn by_declaration(row: &Arc<DeclarationRow>) -> Self {
+    fn by_declaration(row: &Arc<DeclarationRow>, is_by_function: bool) -> Self {
         Self {
             start: row.declaration.site.span.start,
-            is_conditional: !row.declaration.conditions.is_empty(),
+            is_by_function,
+            is_conditional: is_by_function || !row.declaration.conditions.is_empty(),
             leads: Leads {
                 found: vec![declared_here(Arc::clone(row))],
                 ..Leads::default()
@@ -186,14 +194,26 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
         let mut tables = Vec::new();
         for passage in holder.passages {
             let here = declared.iter().filter(|row| row.file.id == passage.file.id);
-            let mut own: Vec<Bound> = here.map(Bound::by_declaration).collect();
+            let skeleton = self.lookups.skeleton(&passage.file)?;
+            let is_by_function = |span: Span, own: Option<LocalId>| {
+                let skeleton = skeleton.as_deref();
+                skeleton.is_some_and(|skeleton| is_in_function(skeleton, span, own))
+            };
+            let mut own: Vec<Bound> = here
+                .map(|row| {
+                    let (span, own) = (row.declaration.site.span, row.declaration.id);
+                    Bound::by_declaration(row, is_by_function(span, Some(own)))
+                })
+                .collect();
             let imports = self.imports_of(passage)?;
             let is_seen = |import: &Import| import.exported || sees_kept;
             for import in imports.iter().filter(|import| is_seen(import)) {
                 if import.name.as_deref() == Some(sought.name) {
+                    let is_by_function = is_by_function(import.site.span, None);
                     own.push(Bound {
                         start: import.site.span.start,
-                        is_conditional: !import.conditions.is_empty(),
+                        is_by_function,
+                        is_conditional: is_by_function || !import.conditions.is_empty(),
                         leads: self.through(passage, import, sought, followed)?,
                     });
                 }
@@ -259,7 +279,9 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
         {
             leads.missing.push(Missing::of(gap.clone()));
         }
-        let is_replaced = |bound: &Bound| settled.is_some_and(|settled| bound.start < settled);
+        let is_replaced = |bound: &Bound| {
+            !bound.is_by_function && settled.is_some_and(|settled| bound.start < settled)
+        };
         // Where a declaration of the file gets another value is not stated, and it may be behind the
         // import that replaces it.
         let replaced = own.iter().filter(|bound| is_replaced(bound));
@@ -349,10 +371,7 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
             let leads = match sought.sees {
                 Sees::ByGlob | Sees::Offered => self.values_of(&lead.row, sought)?,
                 Sees::Everything | Sees::OfferedFirst | Sees::OfferedOnly => {
-                    let of = DeclaredType::bare(Arc::clone(&lead.row));
-                    let nearest =
-                        self.deeper(|| self.nearest_of(&of, member_of(sought, Side::Class), at));
-                    nearest.unwrap_or_else(|| Ok(too_far(at, sought.name)))?
+                    self.taken_of(&lead.row, sought, at)?
                 }
             };
             room.leads.join(leads.behind(&lead.trail));
@@ -361,6 +380,103 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
         let missing = missing.map(|one| one.with_member(sought.name));
         room.leads.missing.extend(missing);
         Ok(room)
+    }
+
+    /// Where a name leads that is taken of a declaration. In TypeScript a namespace of the same file
+    /// may have the name of the declaration, and of the two it is the namespace that holds types.
+    fn taken_of(
+        &self,
+        row: &Arc<DeclarationRow>,
+        sought: Sought<'_>,
+        at: &Spot,
+    ) -> Result<Leads, EngineError> {
+        if offers_by_code(&row.file.language) && may_be_a_type(sought.wanted) {
+            let beside = self.in_namesake(row, sought, at)?;
+            if !beside.is_silent() {
+                return Ok(beside);
+            }
+        }
+        let of = DeclaredType::bare(Arc::clone(row));
+        let nearest = self.deeper(|| self.nearest_of(&of, member_of(sought, Side::Class), at));
+        nearest.unwrap_or_else(|| Ok(too_far(at, sought.name)))
+    }
+
+    /// What the namespaces that stand beside a declaration under its own name offer.
+    fn in_namesake(
+        &self,
+        row: &DeclarationRow,
+        sought: Sought<'_>,
+        at: &Spot,
+    ) -> Result<Leads, EngineError> {
+        let inside = with_own_name(&row.declaration.module, &row.declaration.name);
+        let named = self.lookups.named(sought.name, |one| {
+            one.file.id == row.file.id
+                && one.declaration.container.is_none()
+                && one.declaration.module == inside
+                && one.declaration.visibility != Visibility::Private
+                && sought.wanted.admits(one.declaration.kind)
+        })?;
+        let gap = || at.gap(GapReason::SeveralTargets, Some(sought.name.to_owned()));
+        Ok(Leads {
+            found: named.rows.into_iter().map(declared_here).collect(),
+            missing: named.cut.then(gap).map(Missing::of).into_iter().collect(),
+            ..Leads::default()
+        })
+    }
+
+    /// Where a type leads that TypeScript takes of a name, or of a member of one. That name means the
+    /// declaration itself, whatever value it has. None where something else stands before the type.
+    pub fn type_behind(
+        &self,
+        receiver: &Term,
+        (name, wanted): (&str, Wanted),
+        at: &Spot,
+    ) -> Result<Option<Leads>, EngineError> {
+        let Some(holders) = self.holders_named(receiver, at)? else {
+            return Ok(None);
+        };
+        let mut leads = self.behind_names(holders, (name, wanted), at)?;
+        for lead in &mut leads.found {
+            let step = self.step(at, StepKind::Member, Some(&lead.row), Origin::Declared);
+            lead.trail.steps.push(step);
+        }
+        leads.merge();
+        Ok(Some(leads))
+    }
+
+    /// The declarations and the modules that an expression names; none for any other expression.
+    fn holders_named(&self, named: &Term, at: &Spot) -> Result<Option<Leads>, EngineError> {
+        let mut leads = if let Some(path) = named_by(named) {
+            self.lead(path, at, Wanted::Anything)?
+        } else if let TermKind::Member { receiver, name } = &named.kind
+            && let Some(holders) = self.holders_named(receiver, at)?
+        {
+            self.behind_names(holders, (name, Wanted::Anything), at)?
+        } else {
+            return Ok(None);
+        };
+        leads.found = one_of_each_name(leads.found);
+        Ok(Some(leads))
+    }
+
+    fn behind_names(
+        &self,
+        holders: Leads,
+        (name, wanted): (&str, Wanted),
+        at: &Spot,
+    ) -> Result<Leads, EngineError> {
+        let sought = Sought {
+            name,
+            wanted,
+            across_languages: true,
+            sees: Sees::OfferedFirst,
+        };
+        let room = self.behind(holders, at, sought, &mut Followed::default())?;
+        Ok(if room.leads.is_silent() {
+            Leads::lacking(room.lacking(at, name))
+        } else {
+            room.leads
+        })
     }
 
     /// What a glob brings in of a type: the values of an enumeration.
@@ -623,6 +739,58 @@ impl Passage {
             site: import.site,
         }
     }
+}
+
+/// Whether a place runs only when a function of the file is called; `own` is what stands there, which
+/// may be a function itself.
+fn is_in_function(skeleton: &Skeleton, span: Span, own: Option<LocalId>) -> bool {
+    let mut declarations = skeleton.declarations.iter();
+    declarations.any(|one| one.kind.is_function() && Some(one.id) != own && one.extent.holds(span))
+}
+
+/// Whether what is looked for can be a type, or something that holds one.
+const fn may_be_a_type(wanted: Wanted) -> bool {
+    match wanted {
+        Wanted::Type | Wanted::Holder | Wanted::Anything => true,
+        Wanted::Called | Wanted::CalledMember | Wanted::Field | Wanted::Value | Wanted::Macro => {
+            false
+        }
+    }
+}
+
+/// The name by which an expression stands for a declaration; none for any other expression.
+fn named_by(term: &Term) -> Option<&NamePath> {
+    if let TermKind::ValueOf(path) = &term.kind {
+        Some(path)
+    } else if let TermKind::Class(of) = &term.kind
+        && let TermKind::Named { path, .. } = &of.kind
+    {
+        Some(path)
+    } else {
+        None
+    }
+}
+
+/// The declarations of which each stands for all that have its name at one place, as a class does for
+/// the namespaces beside it. One that has members of its own comes first.
+fn one_of_each_name(found: Vec<Lead>) -> Vec<Lead> {
+    let mut kept: Vec<Lead> = Vec::new();
+    for lead in found {
+        let own = &lead.row.declaration;
+        let is_beside = |one: &&mut Lead| {
+            let other = &one.row.declaration;
+            one.row.file.id == lead.row.file.id
+                && other.container == own.container
+                && other.module == own.module
+                && other.name == own.name
+        };
+        match kept.iter_mut().find(is_beside) {
+            Some(one) if is_type(own.kind) && !is_type(one.row.declaration.kind) => *one = lead,
+            Some(_) => {}
+            None => kept.push(lead),
+        }
+    }
+    kept
 }
 
 /// Whether an import takes in every name of a module as its own.

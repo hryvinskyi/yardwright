@@ -6,11 +6,12 @@ use yw_code_model::facts::{
 };
 use yw_code_model::fakes::{FactsBuilder, leads_to};
 use yw_code_model::gaps::GapReason;
+use yw_code_model::names::Ecosystem;
 use yw_code_model::terms::{Origin, Term, TermKind};
 
 use super::support::{
-    Graph, Repository, Told, calling, declared, imported, member, named, namespace, null,
-    result_of, stands_under, told, tree, union, with_origin,
+    Graph, Repository, Told, a_dependency, a_package, calling, declared, imported, member, named,
+    namespace, null, result_of, stands_under, told, tree, union, with_origin,
 };
 
 const ZOO: &str = "\
@@ -711,6 +712,115 @@ fn a_protected_member_is_that_of_the_nearest_class_wherever_it_was_declared_firs
             ("Kin.hide()", proven("Near::hide()")),
             // A class that has the method itself takes no private one of that name in.
             ("den.dig()", proven("Burrow::dig()")),
+        ]
+    );
+}
+
+const CALLED_CLASS: &str = "\
+class Kin { fn mk() { 1 } LIM: one; fn alone() { 2 } \
+fn ask() { static.mk() static.LIM static.alone() self.mk() } }
+class Mid extends Kin { }
+class Near extends Mid { fn mk() { 3 } LIM: two; }
+";
+
+#[test]
+fn a_private_member_of_the_called_class_may_be_the_one_that_a_class_below_has() {
+    use DeclarationKind::{Constant, Method, Type};
+    use ReferenceRole::{Call, Value};
+    let class = |of: Term| declared(TermKind::Class(Box::new(of)));
+    let called = || class(declared(TermKind::This));
+    let asked = [
+        (Call, "static.mk()", "mk", called()),
+        (Value, "static.LIM", "LIM", called()),
+        (Call, "static.alone()", "alone", called()),
+        (Call, "self.mk()", "mk", class(of("Kin"))),
+    ];
+    let graph = Repository::default()
+        .file("kin.php", "Zoo", CALLED_CLASS, |file| {
+            let line = |start: &str| {
+                let mut lines = CALLED_CLASS.lines();
+                lines.find(|line| line.starts_with(start)).unwrap()
+            };
+            file.declare(Type, line("class Kin"), "Kin");
+            for (kind, piece, name) in [
+                (Method, "fn mk() { 1 }", "mk"),
+                (Constant, "LIM: one;", "LIM"),
+                (Method, "fn alone() { 2 }", "alone"),
+            ] {
+                file.declare(kind, piece, name).visibility = Visibility::Private;
+            }
+            let ask = "fn ask() { static.mk() static.LIM static.alone() self.mk() }";
+            file.declare(Method, ask, "ask");
+            let mid = file.declare(Type, line("class Mid"), "Mid");
+            stands_under(mid, SupertypeRole::Extends, zoo("Kin"));
+            let near = file.declare(Type, line("class Near"), "Near");
+            stands_under(near, SupertypeRole::Extends, zoo("Mid"));
+            file.declare(Method, "fn mk() { 3 }", "mk");
+            file.declare(Constant, "LIM: two;", "LIM");
+            for (role, piece, name, receiver) in &asked {
+                file.refer(*role, piece, name, member(receiver.clone(), name));
+            }
+        })
+        .graph();
+    let told_of = asked
+        .each_ref()
+        .map(|(_, piece, name, _)| (*piece, graph.told("kin.php", piece, name)));
+    let proven = |target: &str| told(&[&format!("proven kin.php#{target}")], &[]);
+    let either = |one: &str, other: &str| {
+        let both = [one, other].map(|target| format!("possible kin.php#{target}"));
+        told(
+            &both.each_ref().map(String::as_str),
+            &[GapReason::SeveralTargets],
+        )
+    };
+    assert_eq!(
+        told_of,
+        [
+            ("static.mk()", either("Kin::mk()", "Near::mk()")),
+            ("static.LIM", either("Kin::LIM", "Near::LIM")),
+            // No class below has another one.
+            ("static.alone()", proven("Kin::alone()")),
+            // The class of the text is meant, whichever one was called.
+            ("self.mk()", proven("Kin::mk()")),
+        ]
+    );
+}
+
+#[test]
+fn a_member_of_a_type_above_that_stands_in_a_package_is_told_by_its_name_there() {
+    use SupertypeRole::{Extends, Implements, Mixes};
+    let text = "class Sub { fn ask() { run() } }";
+    let told_of = [
+        ("a base", Extends, TermKind::This),
+        ("a base that is named as such", Extends, TermKind::Parent),
+        ("what is taken in", Mixes, TermKind::This),
+        ("a contract", Implements, TermKind::This),
+    ]
+    .map(|(what, role, receiver)| {
+        let mut own = a_package("own", Ecosystem::composer(), "");
+        own.dependencies = vec![a_dependency("far", &["Far"])];
+        let graph = Repository::default()
+            .package(own)
+            .file("sub.php", "Own", text, |file| {
+                let sub = file.declare(DeclarationKind::Type, text, "Sub");
+                stands_under(sub, role, imported(namespace("Far"), "Base"));
+                file.declare(DeclarationKind::Method, "fn ask() { run() }", "ask");
+                let run = member(declared(receiver), "run");
+                file.refer(ReferenceRole::Call, "run()", "run", run);
+            })
+            .graph();
+        let outside = graph.resolution("sub.php", "run()", "run").outside;
+        let names: Vec<String> = outside.into_iter().map(|one| one.name).collect();
+        (what, names)
+    });
+    let of_base = || vec!["Base::run".to_owned()];
+    assert_eq!(
+        told_of,
+        [
+            ("a base", of_base()),
+            ("a base that is named as such", of_base()),
+            ("what is taken in", of_base()),
+            ("a contract", of_base()),
         ]
     );
 }
