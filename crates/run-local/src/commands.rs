@@ -160,7 +160,7 @@ impl<'a> Commands<'a> {
             .arg(ordered.command)
             .current_dir(cwd)
             .env_clear()
-            .envs(self.environment.of_command(place.run))
+            .envs(self.environment.of_command(place.owner))
             .env_remove(CHECKED)
             .envs(ordered.variables.iter().copied())
             .stdin(Stdio::null())

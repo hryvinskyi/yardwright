@@ -161,7 +161,7 @@ impl ByExtension<'_> {
             &number.get().to_string(),
             &asked,
             Call {
-                environment: &environment.of_extension(place.run, ready.variables),
+                environment: &environment.of_extension(place.owner, ready.variables),
                 barred: &ready.barred,
                 request: &request,
                 answer: answer.path(),

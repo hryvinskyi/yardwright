@@ -18,7 +18,8 @@ use yw_run::{
     StepSink, ToldStep, Work,
 };
 use yw_run_local::{
-    Agent, AgentEnvironment, Agents, Environment, Launched, Outcome, Outputs, Place, StageRecords,
+    Agent, AgentEnvironment, Agents, Environment, Launched, Outcome, Outputs, Owner, Place,
+    StageRecords,
 };
 
 #[path = "profile_timeout.rs"]
@@ -117,7 +118,7 @@ impl Bench {
                 readable: &[],
             },
             Place {
-                run: &run,
+                owner: Owner::run(&run),
                 tree: self.tree.path(),
                 records: &self.kept(),
             },
@@ -380,7 +381,7 @@ impl Installed {
         let run = RunKey::parse("r-1").unwrap();
         let records = bench.kept();
         let place = Place {
-            run: &run,
+            owner: Owner::run(&run),
             tree: bench.tree.path(),
             records: &records,
         };

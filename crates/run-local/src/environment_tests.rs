@@ -18,7 +18,7 @@ fn what_an_agent_is_given_wins_over_the_terminal_and_what_yw_sets_over_both() {
     let also = ["LOG_LEVEL", "REGION", "GIT_TERMINAL_PROMPT"].map(str::to_owned);
     let run = RunKey::parse("r-1").unwrap();
     // The program itself needs one of them.
-    let whole = Environment::new(&own, &also).of_agent(&run, &["PROVIDER_URL"], given);
+    let whole = Environment::new(&own, &also).of_agent(Owner::run(&run), &["PROVIDER_URL"], given);
     // The last of two that have one name is the one a command gets.
     let whole: BTreeMap<String, OsString> = whole.into_iter().collect();
     for (name, value) in [

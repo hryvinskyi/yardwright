@@ -16,6 +16,28 @@ const OF_HOOKS: [&str; 2] = ["YW_CONFIG_DIR", "YW_STATE_DIR"];
 /// The variable that names the run to every command of it, the hooks of its agents included.
 pub const RUN_VAR: &str = "YW_RUN";
 
+/// Whose work a command does, by the variable that says so to it.
+#[derive(Debug, Clone, Copy)]
+pub struct Owner<'a> {
+    variable: &'static str,
+    name: &'a str,
+}
+
+impl<'a> Owner<'a> {
+    /// The run of this key.
+    pub fn run(key: &'a RunKey) -> Self {
+        Self {
+            variable: RUN_VAR,
+            name: key.as_str(),
+        }
+    }
+
+    /// The variable and what it holds.
+    pub(crate) const fn variable(self) -> (&'static str, &'a str) {
+        (self.variable, self.name)
+    }
+}
+
 /// What leaves git no way to sign in to a remote: no stored credential, no key, no question to a
 /// person. Git's own commands on the tree work as ever.
 const NO_REMOTE: [(&str, &str); 5] = [
@@ -54,17 +76,17 @@ impl<'a> Environment<'a> {
         self.names(name).then(|| (self.own)(name)).flatten()
     }
 
-    /// The whole environment of a command of `run` that is no agent.
-    pub(crate) fn of_command(&self, run: &RunKey) -> Vec<(String, OsString)> {
-        self.of_agent(run, &[], &AgentEnvironment::default())
+    /// The whole environment of a command of `owner` that is no agent.
+    pub(crate) fn of_command(&self, owner: Owner<'_>) -> Vec<(String, OsString)> {
+        self.of_agent(owner, &[], &AgentEnvironment::default())
     }
 
-    /// The whole environment of an agent of `run` whose program itself needs the variables `needs`, and
+    /// The whole environment of an agent of `owner` whose program itself needs the variables `needs`, and
     /// which is `given` others. A later one of the same name counts: what the agent is given wins over the
     /// terminal, and what yw sets over both.
     pub(crate) fn of_agent(
         &self,
-        run: &RunKey,
+        owner: Owner<'_>,
         needs: &[&str],
         given: &AgentEnvironment,
     ) -> Vec<(String, OsString)> {
@@ -77,26 +99,30 @@ impl<'a> Environment<'a> {
         let given = given
             .iter()
             .map(|(name, value)| (name.to_string(), OsString::from(value.as_str())));
-        passed.chain(given).chain(set_by_yw(run)).collect()
+        passed.chain(given).chain(set_by_yw(owner)).collect()
     }
 
-    /// The whole environment of a program that is plugged in and does something for `run`: what every
+    /// The whole environment of a program that is plugged in and does something for `owner`: what every
     /// command gets of the terminal, the variables that are `given` to it, and what yw sets. The variables
     /// of the person's configuration and the settings of yw's hooks are not among them.
-    pub(crate) fn of_extension(&self, run: &RunKey, given: &[String]) -> Vec<(String, OsString)> {
+    pub(crate) fn of_extension(
+        &self,
+        owner: Owner<'_>,
+        given: &[String],
+    ) -> Vec<(String, OsString)> {
         let passed = PASSED_ON
             .into_iter()
             .chain(given.iter().map(String::as_str))
             .filter_map(|name| Some((name.to_owned(), (self.own)(name)?)));
-        passed.chain(set_by_yw(run)).collect()
+        passed.chain(set_by_yw(owner)).collect()
     }
 }
 
-/// What yw sets for every command of `run`.
-fn set_by_yw(run: &RunKey) -> impl Iterator<Item = (String, OsString)> {
+/// What yw sets for every command of `owner`.
+fn set_by_yw(owner: Owner<'_>) -> impl Iterator<Item = (String, OsString)> {
     NO_REMOTE
         .into_iter()
-        .chain([(RUN_VAR, run.as_str())])
+        .chain([owner.variable()])
         .map(|(name, value)| (name.to_owned(), OsString::from(value)))
 }
 

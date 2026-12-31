@@ -8,7 +8,7 @@ use tempfile::TempDir;
 
 use yw_run::RunKey;
 use yw_run::output::OutputStage;
-use yw_run_local::{CheckCommand, Checker, Environment, Place, StageRecords};
+use yw_run_local::{CheckCommand, Checker, Environment, Owner, Place, StageRecords};
 
 /// What is told of the commands that did not clean up after `tree` within `time`.
 fn told(tree: &Path, time: Duration, commands: [(&str, &str); 2]) -> Vec<String> {
@@ -17,8 +17,9 @@ fn told(tree: &Path, time: Duration, commands: [(&str, &str); 2]) -> Vec<String>
     let kept = StageRecords::make(records.path(), kept, OutputStage::Preparing, 1).unwrap();
     let own = |name: &str| std::env::var_os(name);
     let environment = Environment::new(&own, &[]);
+    let run = RunKey::parse("r-1").unwrap();
     let place = Place {
-        run: &RunKey::parse("r-1").unwrap(),
+        owner: Owner::run(&run),
         tree,
         records: &kept,
     };

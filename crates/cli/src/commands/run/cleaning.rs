@@ -8,8 +8,8 @@ use std::time::Duration;
 
 use yw_run::RunKey;
 use yw_run_local::{
-    Agents, Checker, Environment, NotCleaned, Place, RunSettings, Saved, StageRecords, Trees,
-    WhyNotCleaned, cleaning_records,
+    Agents, Checker, Environment, NotCleaned, Owner, Place, RunSettings, Saved, StageRecords,
+    Trees, WhyNotCleaned, cleaning_records,
 };
 
 use super::super::agents::run_variable;
@@ -180,7 +180,7 @@ pub(super) fn run_commands_after(
     let own = |name: &str| run_variable(ctx, locations.as_ref(), name);
     let environment = Environment::new(&own, &settings.variables);
     let place = Place {
-        run,
+        owner: Owner::run(run),
         tree,
         records: &records,
     };

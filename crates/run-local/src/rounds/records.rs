@@ -7,6 +7,7 @@ use std::path::Path;
 use yw_run::output::OutputStage;
 use yw_run::{Run, Workplace};
 
+use crate::environment::Owner;
 use crate::launch::Place;
 use crate::outputs::StageRecords;
 
@@ -64,7 +65,7 @@ pub(super) fn step_place<'p>(
     records: &'p StageRecords,
 ) -> Place<'p> {
     Place {
-        run: run.key(),
+        owner: Owner::run(run.key()),
         tree: &place.tree,
         records,
     }

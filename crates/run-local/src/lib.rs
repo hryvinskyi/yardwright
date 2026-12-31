@@ -57,7 +57,7 @@ pub use changes::changes;
 pub use checks::{Checked, CheckedOutcome, Checker};
 pub use cleaning::{NotCleaned, WhyNotCleaned};
 pub use commands_file::CommandsFile;
-pub use environment::{Environment, RUN_VAR};
+pub use environment::{Environment, Owner, RUN_VAR};
 pub use extensions::{ExtensionRefused, Extensions};
 pub use gh::{CheckedPrStatus, CiJob, GhForge, ObservedPull};
 pub use given::{AgentEnvironments, NoValue, NotGiven};
