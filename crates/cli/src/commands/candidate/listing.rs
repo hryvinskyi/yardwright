@@ -131,7 +131,8 @@ impl Known {
     }
 }
 
-fn in_short(verdict: Option<&Verdict>) -> String {
+/// What came of a check, in a few words.
+pub(super) fn in_short(verdict: Option<&Verdict>) -> String {
     match verdict {
         None => "not finished".to_owned(),
         Some(Verdict::Passed) => "passed".to_owned(),

@@ -8,7 +8,7 @@ use std::time::Instant;
 
 use time::OffsetDateTime;
 
-use yw_candidate::{Examined, Revision, Trial, Verdict, examine};
+use yw_candidate::{CandidateId, Examined, Revision, Trial, Verdict, examine};
 use yw_client::git_dirs::GitDirs;
 use yw_domain::commit::CommitSha;
 use yw_run_local::{
@@ -52,7 +52,7 @@ pub(super) async fn check(args: CheckCandidateArgs, ctx: &Context) -> Result<(),
     let kept = journal.read().transpose();
     let kept = kept.map_err(|unread| journal.unread(&unread))?;
 
-    let tree = runs_root(dirs.work_tree()).join(format!("candidate-{}", composed.id.short()));
+    let tree = tree_of(&composed.id, dirs.work_tree());
     let steps = composed.candidate.scenario();
     let is_first = |record: &Record| record.outputs == OUTPUTS[0];
     let outputs = OUTPUTS[usize::from(kept.as_ref().is_some_and(is_first))];
@@ -227,9 +227,19 @@ fn clear_broken_off(journals: &Journals, dirs: &GitDirs, ctx: &Context) {
     }
 }
 
+/// Where a check that is made from `checkout` has the tree of the candidate called `id`.
+pub(super) fn tree_of(id: &CandidateId, checkout: &Path) -> PathBuf {
+    runs_root(checkout).join(format!("candidate-{}", id.short()))
+}
+
+/// What the refs that hold the commits of the candidate called `id` are under.
+pub(super) fn refs_of(id: &CandidateId) -> String {
+    format!("refs/yw/candidates/{id}/")
+}
+
 /// Keeps the commits that `record` tells of, so that git does not clear them away.
 fn hold(trees: &Trees, record: &Record) -> Result<(), TreeError> {
-    let folder = format!("refs/yw/candidates/{}/", record.candidate.id);
+    let folder = refs_of(&record.candidate.id);
     trees.let_go_under(&folder)?;
     let keep = |name: &str, commit: Option<&Revision>| match commit {
         Some(commit) => trees.hold(

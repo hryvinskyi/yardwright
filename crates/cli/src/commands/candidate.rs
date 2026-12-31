@@ -14,11 +14,17 @@ mod journal;
 #[cfg(unix)]
 mod listing;
 #[cfg(unix)]
+mod notes;
+#[cfg(unix)]
 mod record;
+#[cfg(unix)]
+mod removing;
 #[cfg(unix)]
 mod report;
 #[cfg(unix)]
 mod shown;
+#[cfg(unix)]
+mod telling;
 #[cfg(unix)]
 mod words;
 
@@ -49,11 +55,21 @@ pub async fn run(command: CandidateCommand, ctx: &Context) -> Result<(), Failure
             Ok(())
         }
         CandidateCommand::Report(args) => {
-            let (journal, record) = journals(ctx)?.beginning_with(&args.id)?;
-            let report = report::Report::of(&record, &journal);
-            ctx.printer.show(&report, || report.text());
+            let journal = journals(ctx)?.beginning_with(&args.candidate.id)?;
+            let record = journal.record()?;
+            if args.notes {
+                notes::print(&record, ctx);
+            } else {
+                let report = report::Report::of(&record, &journal);
+                ctx.printer.show(&report, || report.text());
+            }
             Ok(())
         }
+        CandidateCommand::Tell(args) => {
+            let journal = journals(ctx)?.beginning_with(&args.id)?;
+            telling::tell(&journal.record()?, ctx).await
+        }
+        CandidateCommand::Remove(args) => removing::remove(&args.id, ctx),
     }
 }
 

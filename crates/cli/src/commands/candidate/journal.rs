@@ -144,11 +144,11 @@ impl Journals {
             .collect()
     }
 
-    /// The one whose name begins with `start`, with what is written down of it.
+    /// The one whose name begins with `start`.
     ///
     /// # Errors
-    /// A [`Failure`] when there is none, more than one, or one that cannot be read.
-    pub(super) fn beginning_with(&self, start: &str) -> Result<(Journal, Record), Failure> {
+    /// A [`Failure`] when there is none, or more than one.
+    pub(super) fn beginning_with(&self, start: &str) -> Result<Journal, Failure> {
         let mut fitting = self.all();
         fitting.retain(|journal| journal.id.as_str().starts_with(start));
         if fitting.len() > 1 {
@@ -161,18 +161,7 @@ impl Journals {
                 ),
             ));
         }
-        let journal = fitting.pop();
-        let read = journal.and_then(|journal| journal.read().map(|read| (journal, read)));
-        match read {
-            Some((journal, Ok(record))) => Ok((journal, record)),
-            Some((journal, Err(unread))) => Err(journal.unread(&unread)),
-            None => Err(Failure::config(
-                "no_candidate_record",
-                format!(
-                    "No candidate that was checked here begins with {start}. yw candidate list names them."
-                ),
-            )),
-        }
+        fitting.pop().ok_or_else(|| none_kept(start))
     }
 }
 
@@ -215,6 +204,36 @@ impl Journal {
         })
     }
 
+    /// What is written down.
+    ///
+    /// # Errors
+    /// A [`Failure`] when nothing is, or it cannot be read.
+    pub(super) fn record(&self) -> Result<Record, Failure> {
+        let read = self.read().ok_or_else(|| none_kept(self.id.short()))?;
+        read.map_err(|unread| self.unread(&unread))
+    }
+
+    /// Deletes all that is kept of the candidate, the record last: as long as that is there, the rest can be
+    /// named and deleted.
+    ///
+    /// # Errors
+    /// Something cannot be deleted.
+    pub(super) fn remove(&self) -> io::Result<()> {
+        let record = self.record_file();
+        for entry in fs::read_dir(&self.dir)? {
+            let entry = entry?;
+            if entry.path() == record {
+                continue;
+            }
+            if entry.file_type()?.is_dir() {
+                fs::remove_dir_all(entry.path())?;
+            } else {
+                fs::remove_file(entry.path())?;
+            }
+        }
+        fs::remove_dir_all(&self.dir)
+    }
+
     /// Writes `record` down.
     ///
     /// # Errors
@@ -237,12 +256,20 @@ impl Journal {
             Unread::Broken { .. } => Failure::config(
                 "candidate_record_unreadable",
                 format!(
-                    "What is kept of candidate {id} is lost: {unread}. Delete {} to check it again.",
-                    self.dir.display()
+                    "What is kept of candidate {id} is lost: {unread}. yw candidate remove {id} deletes it, and then the candidate can be checked again."
                 ),
             ),
         }
     }
+}
+
+fn none_kept(start: &str) -> Failure {
+    Failure::config(
+        "no_candidate_record",
+        format!(
+            "No candidate that was checked here begins with {start}. yw candidate list names them."
+        ),
+    )
 }
 
 /// That the results of trials would be lost.

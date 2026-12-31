@@ -56,6 +56,8 @@ struct Next {
     again: Option<String>,
     /// Each checks what is left without one of the changes that were found.
     without: Vec<String>,
+    /// Writes on their work items what the changes that were found do.
+    tell: Option<String>,
 }
 
 impl<'a> Report<'a> {
@@ -122,6 +124,9 @@ impl<'a> Report<'a> {
         }
         if let Some(line) = &self.next.again {
             let _ = write!(text, "\nTo try everything once more:\n  {line}");
+        }
+        if let Some(line) = &self.next.tell {
+            let _ = write!(text, "\nTo write this on their work items:\n  {line}");
         }
         text
     }
@@ -340,7 +345,7 @@ fn alone(failure: &Failure) -> String {
 }
 
 /// What `count` changes do that cause `failure`.
-fn together(failure: &Failure, count: usize) -> String {
+pub(super) fn together(failure: &Failure, count: usize) -> String {
     match failure {
         Failure::Step { step, has_started } => {
             let (does, how) = if count == 1 {
@@ -373,7 +378,7 @@ fn last_lines(file: &Path) -> io::Result<Vec<String>> {
 }
 
 /// The commands that show a person the failure which `record` tells of.
-fn reproduced(record: &Record) -> Vec<String> {
+pub(super) fn reproduced(record: &Record) -> Vec<String> {
     let (failure, changes): (_, &[ChangeName]) = match &record.verdict {
         Some(Verdict::Broken { failure, found, .. }) => (failure, &found.changes),
         Some(Verdict::Unsteady { failure, changes }) => (failure, changes),
@@ -424,6 +429,13 @@ fn next(record: &Record) -> Next {
                 is_wanted.then(|| command(record, &with, false))
             });
             next.without = left_out.collect();
+            let has_item = record
+                .candidate
+                .changes
+                .iter()
+                .any(|change| change.item.is_some() && found.changes.contains(&change.name));
+            let id = record.candidate.id.short();
+            next.tell = has_item.then(|| format!("yw candidate tell {id}"));
         }
     }
     next

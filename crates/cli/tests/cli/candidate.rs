@@ -354,6 +354,12 @@ fn a_check_names_the_changes_that_fail_only_together_and_how_to_see_it_and_go_on
         told.contains("totals, taxes make 'tests' fail together. None of them can be left out")
     );
     assert!(told.contains("   | totals differ\n"), "{told}");
+    let notes = bench.yw(&["candidate", "report", &short, "--notes"]);
+    let warned = text(&notes.stderr);
+    assert!(
+        warned.contains("did not pass: broken by totals, taxes"),
+        "{warned}"
+    );
 
     let by_hand = report["reproduce"].as_array().unwrap().iter();
     let by_hand: Vec<&str> = by_hand.map(|line| line.as_str().unwrap()).collect();
@@ -464,7 +470,11 @@ fn what_a_newer_yw_wrote_of_a_candidate_is_left_as_it_is() {
     let record = repository.path().join(id).join("candidate.json");
     let newer = r#"{"version": 2, "tree": {}}"#;
     fs::write(&record, newer).unwrap();
-    for args in [&check[..3], &["candidate", "report", id]] {
+    for args in [
+        &check[..3],
+        &["candidate", "report", id],
+        &["candidate", "remove", id],
+    ] {
         let refused = bench.yw(args);
         assert_eq!(status(&refused), 2, "{args:?}");
         assert!(text(&refused.stderr).contains("checked by a newer yw"));
@@ -475,4 +485,147 @@ fn what_a_newer_yw_wrote_of_a_candidate_is_left_as_it_is() {
         "it was checked by a newer yw"
     );
     assert_eq!(fs::read_to_string(&record).unwrap(), newer);
+}
+
+#[test]
+fn the_items_of_the_changes_that_break_a_candidate_are_told_once_and_not_what_was_printed() {
+    let setup = Setup::new();
+    let dir = setup.checkout("api", Some("api"), API_REMOTE);
+    let printing =
+        "test -e totals.txt && test -e taxes.txt || exit 0; printf 'in %s' private; exit 1";
+    check_by(&dir, printing);
+    let bob = |args: &[&str]| setup.yw(&setup.bob, &dir).args(args).output().unwrap();
+    let items = ["gh:acme/api#1", "gh:acme/api#2", "gh:acme/api#3"];
+    for item in items {
+        assert_eq!(
+            status(&bob(&["new", item, "--title", "Prices of a cart"])),
+            0
+        );
+    }
+    let revisions = ["totals", "taxes", "rates"].map(|name| change(&dir, name, "main"));
+    let [totals, taxes, rates] = &revisions;
+    let of_totals = json!({"id": "totals", "revision": totals, "item": items[0]});
+    let of_rates = json!({"id": "rates", "revision": rates, "item": items[2]});
+    let tell = |of_taxes: Value| {
+        list(&dir, &json!([of_totals, of_taxes, of_rates]));
+        let checked = answer(&bob(&["candidate", "check", "test", "--json"]));
+        assert_eq!(checked["is_minimal"], true);
+        let line = checked["next"]["tell"].as_str().unwrap();
+        let args: Vec<&str> = line.split(' ').skip(1).chain(["--json"]).collect();
+        let told = bob(&args);
+        assert_eq!(status(&told), 0, "{}", text(&told.stderr));
+        let told = answer(&told);
+        let notes = told["notes"].as_array().unwrap().iter();
+        let notes = notes.map(|note| json!([note["changes"], note["existing"]]));
+        (notes.collect::<Vec<Value>>(), told["nowhere"].clone())
+    };
+    let (notes, nowhere) = tell(json!({"id": "taxes", "revision": taxes}));
+    assert_eq!(notes, [json!([["totals"], false])]);
+    assert_eq!(nowhere, json!(["taxes"]));
+    let (notes, nowhere) = tell(json!({"id": "taxes", "revision": taxes, "item": items[1]}));
+    assert_eq!(
+        notes,
+        [json!([["totals"], true]), json!([["taxes"], false])]
+    );
+    assert_eq!(nowhere, json!([]));
+
+    let notes_on = |item: &str| {
+        let shown = answer(&bob(&["item", item, "--json"]));
+        shown["context"]["notes"].as_array().unwrap().clone()
+    };
+    for item in &items[..2] {
+        let notes = notes_on(item);
+        assert_eq!(notes.len(), 1, "{notes:?}");
+        let said = notes[0]["text"].as_str().unwrap();
+        assert!(said.starts_with("These 2 changes make 'tests' fail together:\n- totals at "));
+        assert!(
+            said.contains(&format!("git merge --no-edit {taxes}\n")),
+            "{said}"
+        );
+        assert!(
+            said.contains(printing) && !said.contains("in private"),
+            "{said}"
+        );
+    }
+    assert_eq!(notes_on(items[2]), Vec::<Value>::new());
+}
+
+#[test]
+fn nothing_is_told_where_no_change_is_to_blame_or_none_names_its_item() {
+    let bench = Bench::new();
+    let dir = &bench.checkout;
+    three_changes(dir);
+    for (tests, why) in [
+        ("true", "No changes were found that break this candidate"),
+        (
+            NOT_BOTH,
+            "None of the changes that break this candidate names its work item",
+        ),
+    ] {
+        check_by(dir, tests);
+        let report = answer(&bench.yw(&["candidate", "check", "test", "--json"]));
+        assert_eq!(report["next"]["tell"], Value::Null);
+        let id = report["candidate"]["id"].as_str().unwrap();
+        let refused = bench.yw(&["candidate", "tell", id]);
+        assert_eq!(status(&refused), 1);
+        let said = text(&refused.stderr);
+        assert!(said.contains(why), "{said}");
+    }
+}
+
+#[test]
+fn a_candidate_is_removed_with_all_that_was_kept_of_it_and_nothing_of_the_persons() {
+    let bench = Bench::new();
+    let dir = &bench.checkout;
+    three_changes(dir);
+    check_by(dir, "true");
+    let other = answer(&bench.yw(&["candidate", "check", "test", "--json"]));
+    let kept = git(dir, &["for-each-ref"]);
+    check_by(dir, NOT_BOTH);
+    let check = ["candidate", "check", "test", "--json"];
+    let report = answer(&bench.yw(&check));
+    let id = report["candidate"]["id"].as_str().unwrap();
+    let place = Path::new(report["outputs"].as_str().unwrap())
+        .parent()
+        .unwrap();
+    let remove = ["candidate", "remove", id];
+    assert_eq!(status(&bench.yw(&remove)), 0);
+    assert!(!place.exists());
+    assert_eq!(git(dir, &["for-each-ref"]), kept);
+    let listed = answer(&bench.yw(&["candidate", "list", "--json"]));
+    let left = listed["candidates"].as_array().unwrap();
+    assert_eq!(left.len(), 1);
+    assert_eq!(left[0]["id"], other["candidate"]["id"]);
+    assert_eq!(status(&bench.yw(&remove)), 2);
+
+    bench.yw(&check);
+    fs::write(place.join("candidate.json"), "{").unwrap();
+    let refused = bench.yw(&check);
+    assert_eq!(status(&refused), 2);
+    let said = text(&refused.stderr);
+    let way_on = said.split("yw candidate remove ").nth(1).unwrap();
+    let short = way_on.split(' ').next().unwrap();
+    assert_eq!(status(&bench.yw(&["candidate", "remove", short])), 0);
+    assert_eq!(status(&bench.yw(&check)), 1);
+}
+
+#[test]
+fn the_changes_of_a_candidate_are_listed_for_a_release_as_they_are_called() {
+    let setup = Setup::new();
+    let dir = setup.checkout("api", Some("api"), API_REMOTE);
+    check_by(&dir, "true");
+    let bob = |args: &[&str]| setup.yw(&setup.bob, &dir).args(args).output().unwrap();
+    let new = ["new", "gh:acme/api#1", "--title", "Totals of a cart"];
+    assert_eq!(status(&bob(&new)), 0);
+    let totals = change(&dir, "totals", "main");
+    let taxes = change(&dir, "taxes", "main");
+    let title = "- Sums of <b> and snake_case";
+    let of_totals = json!({"id": "#12", "revision": totals, "item": new[1], "title": title});
+    list(&dir, &json!([of_totals, {"id": "#13", "revision": taxes}]));
+    let checked = answer(&bob(&["candidate", "check", "test", "--json"]));
+    let id = checked["candidate"]["id"].as_str().unwrap();
+    let notes = bob(&["candidate", "report", id, "--notes"]);
+    let expected = "- \\- Sums of \\<b\\> and snake\\_case (gh:acme/api#1)\n- Bring taxes\n";
+    assert_eq!(text(&notes.stdout), expected);
+    assert_eq!(text(&notes.stderr), "");
 }

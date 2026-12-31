@@ -33,7 +33,7 @@ pub(super) struct ShownCandidate {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(super) struct ShownBase {
-    name: String,
+    pub(super) name: String,
     pub(super) revision: Revision,
 }
 
@@ -41,8 +41,8 @@ pub(super) struct ShownBase {
 pub(super) struct ShownChange {
     pub(super) name: ChangeName,
     pub(super) revision: Revision,
-    title: String,
-    item: Option<String>,
+    pub(super) title: String,
+    pub(super) item: Option<String>,
     needs: Vec<ShownNeed>,
 }
 
@@ -156,7 +156,8 @@ impl ShownChange {
         }
     }
 
-    fn line(&self) -> String {
+    /// The change in one line.
+    pub(super) fn line(&self) -> String {
         let mut line = format!("{} at {}", self.name, short(&self.revision));
         if !self.title.is_empty() {
             let _ = write!(line, ": {}", self.title);

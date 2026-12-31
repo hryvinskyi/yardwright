@@ -18,6 +18,20 @@ pub enum CandidateCommand {
     List,
     /// Show once more what came of checking a candidate.
     Report(CandidateReportArgs),
+    /// Tell the work items of the changes that break a candidate about it, with one note on each. The note
+    /// holds the commits, whether each change is needed for the failure, and the commands of
+    /// `.git/yw/release.toml` that show it, but nothing of what they printed.
+    Tell(OneCandidateArgs),
+    /// Delete what is kept here of a candidate: its record, what the commands printed, and the refs that
+    /// hold its commits. The branches of the changes stay as they are.
+    Remove(OneCandidateArgs),
+}
+
+/// A candidate that was checked on this machine.
+#[derive(Debug, Args)]
+pub struct OneCandidateArgs {
+    /// The beginning of its name, as `yw candidate list` shows it.
+    pub id: String,
 }
 
 /// `yw candidate check`.
@@ -35,8 +49,13 @@ pub struct CheckCandidateArgs {
 /// `yw candidate report`.
 #[derive(Debug, Args)]
 pub struct CandidateReportArgs {
-    /// The beginning of the candidate's name, as `yw candidate list` shows it.
-    pub id: String,
+    /// Which candidate it was.
+    #[command(flatten)]
+    pub candidate: OneCandidateArgs,
+    /// Print its changes alone, as a list in Markdown for the description of a release: the title and the
+    /// work item of each.
+    #[arg(long)]
+    pub notes: bool,
 }
 
 /// Which changes make a candidate.
