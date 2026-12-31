@@ -1,0 +1,19 @@
+[package]
+name = "yw-notes"
+description = "What a Markdown document consists of, where each piece of it stands, and how two changes of it go together"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+pulldown-cmark = { version = "0.13.6", default-features = false }
+saphyr-parser = "0.5.0"
+sha2 = "0.11.3"
+similar = { version = "3.3.0", default-features = false, features = ["std"] }
+thiserror = "2.0.27"
