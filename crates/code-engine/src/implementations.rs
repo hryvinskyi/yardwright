@@ -7,7 +7,7 @@ use yw_code_model::evidence::{Evidence, StepKind};
 use yw_code_model::facts::{
     Condition, DeclarationKind, NamePath, ReferenceRole, Target, Visibility,
 };
-use yw_code_model::gaps::Gap;
+use yw_code_model::gaps::{Gap, GapReason};
 use yw_code_model::names::Language;
 use yw_code_model::place::Site;
 use yw_code_model::reader::{DeclarationRow, GraphReader, ReferenceRow, SourceFile, SymbolId};
@@ -249,16 +249,19 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
         Ok(all)
     }
 
-    /// Whether a name leads to something that holds a type.
+    /// Whether a name leads to something that holds a type, or may do so because nobody knows where it
+    /// leads, as with an attribute that is taken of an object.
     fn is_one_of(
         &self,
         holding: &Holding,
         path: &NamePath,
         at: &Spot,
     ) -> Result<bool, EngineError> {
-        let named = self.lead(path, at, Wanted::Anything)?.found;
-        let mut named = named.iter().map(|lead| lead.row.id());
-        Ok(named.any(|id| holding.holders.contains(&id)))
+        let leads = self.lead(path, at, Wanted::Anything)?;
+        let mut missing = leads.missing.iter();
+        let is_outside = missing.any(|one| one.gap.reason == GapReason::ExternalPackage);
+        let mut named = leads.found.iter().map(|lead| lead.row.id());
+        Ok((leads.leads_nowhere() && !is_outside) || named.any(|id| holding.holders.contains(&id)))
     }
 
     /// What gives a type of Python as a value. Whatever holds what one of these gives is among them,
@@ -274,8 +277,9 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
             let mut followed = all.names_of(of)?;
             let mut waiting: Vec<String> = followed.iter().cloned().collect();
             let mut seen = BTreeSet::new();
+            let is_of_python = |row: &ReferenceRow| row.file.language == Language::python();
             while let Some(name) = waiting.pop() {
-                for holder in all.whose_value_names(&name)? {
+                for holder in all.naming(&name, is_of_python)? {
                     if !seen.insert(holder.id()) {
                         continue;
                     }
@@ -299,8 +303,12 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
         })
     }
 
-    /// The variables, the fields and the functions whose own text names something so.
-    fn whose_value_names(&self, name: &str) -> Result<Vec<Arc<DeclarationRow>>, EngineError> {
+    /// The definitions whose own text names something so, by those of its references that count.
+    pub fn naming(
+        &self,
+        name: &str,
+        counts: impl Fn(&ReferenceRow) -> bool,
+    ) -> Result<Vec<Arc<DeclarationRow>>, EngineError> {
         let mut sources = BTreeSet::new();
         let mut after = None;
         loop {
@@ -308,9 +316,8 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
                 .lookups
                 .references_named(name, after, REFERENCES_AT_ONCE)?;
             after = page.rows.last().map(ReferenceRow::id);
-            let of_python = page.rows.iter();
-            let of_python = of_python.filter(|row| row.file.language == Language::python());
-            sources.extend(of_python.filter_map(|row| {
+            let counting = page.rows.iter().filter(|row| counts(row));
+            sources.extend(counting.filter_map(|row| {
                 let source = row.reference.source?;
                 Some(SymbolId {
                     file: row.file.id,
@@ -321,11 +328,11 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
                 break;
             }
         }
-        let mut holders = Vec::new();
+        let mut naming = Vec::new();
         for source in sources {
-            holders.extend(self.lookups.declaration(source)?);
+            naming.extend(self.lookups.declaration(source)?);
         }
-        Ok(holders)
+        Ok(naming)
     }
 
     /// Whether a declaration gives this type as its value; none when it surely gives something else.

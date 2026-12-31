@@ -4,7 +4,7 @@
 //! then. Only what is certain counts: the same definitions or whole modules on both sides under the same
 //! conditions and with the same doubts, or the same name in the same module of a package that is not here
 //! or of the library of the language. A name that leads nowhere on both sides is the same while the file
-//! imports it from where it did.
+//! has it from where it did, or from what lies the same way beside it when the file moved.
 
 use std::borrow::Cow;
 use std::cell::RefCell;
@@ -23,6 +23,7 @@ use crate::entering::whole_module;
 use crate::error::EngineError;
 use crate::evaluation::Spot;
 use crate::lookups::go_on;
+use crate::modules::{Followed, Sees, Sought};
 use crate::pairing::Pairing;
 use crate::trail::{Leads, Trail};
 use crate::wanted::Wanted;
@@ -81,6 +82,44 @@ type Doubt = (GapReason, Option<String>);
 enum Side {
     Before,
     After,
+}
+
+/// Where a path of one state is written.
+type Written<'n, 'c> = ((&'n Names<'c>, &'n Named<'c>), &'c NamePath);
+
+/// From where a file has a name.
+struct Source<'p> {
+    module: &'p ModuleRef,
+    name: &'p str,
+    conditions: &'p [Condition],
+    /// How far the way goes up from the module of the file, and where it goes from there.
+    way: Option<(usize, Vec<&'p String>)>,
+}
+
+impl<'p> Source<'p> {
+    fn of(candidate: &'p Candidate, own: &FileModule) -> Self {
+        let way = match (own, &candidate.module) {
+            (FileModule::Tree(own), ModuleRef::Tree(path)) => {
+                let shared = own.iter().zip(path).take_while(|(own, one)| own == one);
+                let shared = shared.count();
+                Some((own.len() - shared, path.iter().skip(shared).collect()))
+            }
+            (
+                FileModule::Tree(_) | FileModule::Named(_),
+                ModuleRef::Tree(_)
+                | ModuleRef::Root(_)
+                | ModuleRef::Absolute(_)
+                | ModuleRef::Named(_)
+                | ModuleRef::Package { .. },
+            ) => None,
+        };
+        Self {
+            module: &candidate.module,
+            name: &candidate.name,
+            conditions: &candidate.conditions,
+            way,
+        }
+    }
 }
 
 impl End {
@@ -169,9 +208,9 @@ impl<'c, 'r, R: GraphReader + ?Sized> Ends<'c, 'r, R> {
         let is_one = match self.end(Side::Before, old, path.path, wishes.0)? {
             Some(one) => {
                 let other = self.end(Side::After, new, new_path.path, wishes.1)?;
-                let is_imported_alike = || imported(path.path) == imported(new_path.path);
                 other.is_some_and(|other| other == one)
-                    && (!one.is_nowhere() || is_imported_alike())
+                    && (!one.is_nowhere()
+                        || self.is_had_alike((old, path.path), (new, new_path.path), wishes.0)?)
             }
             None => false,
         };
@@ -179,6 +218,51 @@ impl<'c, 'r, R: GraphReader + ?Sized> Ends<'c, 'r, R> {
             self.known.borrow_mut().insert(asked, is_one);
         }
         Ok(is_one)
+    }
+
+    /// Whether both states have a name from the same places, of which none is known to hold it.
+    fn is_had_alike(
+        &self,
+        old: Written<'_, 'c>,
+        new: Written<'_, 'c>,
+        wish: Wish,
+    ) -> Result<bool, EngineError> {
+        let before = sources(self.before, old, wish)?;
+        let after = sources(self.after, new, wish)?;
+        if before.len() != after.len() {
+            return Ok(false);
+        }
+        for one in &before {
+            let mut is_there = false;
+            for other in &after {
+                is_there |= self.is_one_source(one, other)?;
+            }
+            if !is_there {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
+    /// Whether two sources are one, also when it moved together with the file. What is known to stand
+    /// where it was did not move.
+    fn is_one_source(&self, one: &Source<'_>, other: &Source<'_>) -> Result<bool, EngineError> {
+        if (one.name, one.conditions) != (other.name, other.conditions) {
+            return Ok(false);
+        }
+        if one.module == other.module {
+            return Ok(true);
+        }
+        let (ModuleRef::Tree(path), Some(way)) = (one.module, &one.way) else {
+            return Ok(false);
+        };
+        if other.way.as_ref() != Some(way) {
+            return Ok(false);
+        }
+        let Ok(path) = RelativePath::parse(&path.join("/")) else {
+            return Ok(false);
+        };
+        Ok(self.after.question().lookups.file(&path)?.is_none())
     }
 
     /// Where a path of one state leads; none when that is something that the new state does not surely have,
@@ -413,14 +497,53 @@ fn in_library<'p>(path: &'p NamePath, gap: &Gap) -> Option<(&'p String, &'p Cand
     stated.all(is_it).then_some(first)
 }
 
-/// From where a file imports a name. Every other candidate says only where the file itself stands, and
-/// what it takes in as a whole.
-fn imported(path: &NamePath) -> BTreeSet<(&ModuleRef, &str, &[Condition])> {
-    let imports = path.candidates.iter();
-    let imports = imports.filter(|one| one.ground == NameGround::Import);
-    imports
-        .map(|one| (&one.module, one.name.as_str(), one.conditions.as_slice()))
-        .collect()
+/// From where a file has a name that leads nowhere: what it imports the name from, and each module that it
+/// takes in as a whole and that may have the name unseen. Every other candidate says only where the file
+/// itself stands.
+fn sources<'c, R: GraphReader + ?Sized>(
+    engine: &Engine<'_, R>,
+    ((names, named), path): Written<'_, 'c>,
+    wish: Wish,
+) -> Result<Vec<Source<'c>>, EngineError> {
+    let at = Spot {
+        file: Arc::clone(names.file),
+        site: named.site,
+    };
+    let is_stated = |one: &Candidate| one.ground == NameGround::Import;
+    let mut sources = Vec::new();
+    for candidate in &path.candidates {
+        let may_give_it = is_stated(candidate)
+            || (candidate.ground == NameGround::Glob
+                && !path.candidates.iter().any(is_stated)
+                && may_hold(engine, candidate, &at, wish)?);
+        if may_give_it {
+            sources.push(Source::of(candidate, &names.file.module));
+        }
+    }
+    Ok(sources)
+}
+
+/// Whether a module that is taken in as a whole may have a name that was not found in it.
+fn may_hold<R: GraphReader + ?Sized>(
+    engine: &Engine<'_, R>,
+    candidate: &Candidate,
+    at: &Spot,
+    wish: Wish,
+) -> Result<bool, EngineError> {
+    let sought = Sought {
+        name: &candidate.name,
+        wanted: match wish {
+            Wish::Type => Wanted::Type,
+            Wish::Other(wanted) => wanted,
+        },
+        across_languages: true,
+        sees: Sees::ByGlob,
+    };
+    let followed = &mut Followed::default();
+    let room = engine
+        .question()
+        .enter(&candidate.module, at, sought, followed)?;
+    Ok(!room.surely_lacks_it() && !room.is_nowhere)
 }
 
 fn hangs_on(way: &Trail) -> HangsOn {

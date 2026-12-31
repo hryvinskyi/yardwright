@@ -21,6 +21,7 @@ use crate::inside::{innermost, innermost_module, with_own_name};
 use crate::modules::{
     Followed, ITSELF, LeftOut, Passage, Room, Sees, Sought, declared_here, offers_by_code,
 };
+use crate::packages::joined;
 use crate::shadows::{Member, Side};
 use crate::trail::{Lead, Leads, Missing, Trail};
 use crate::values::DeclaredType;
@@ -176,8 +177,9 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
     /// What a module of Python has under a name. It is one table of names, in which everything that
     /// is taken in replaces what stood there before; so the last of those imports that has the name
     /// gives it, and what the module binds itself counts where none behind it does. What it binds
-    /// under a condition only may leave the name to an import before it. A module inside this one has
-    /// the name where nothing surely gives it to something else.
+    /// under a condition only may leave the name to an import before it. A module inside this one takes
+    /// the name whenever it is loaded, so that it may have it beside what is taken in. Only what comes
+    /// out of that very module is taken after it was loaded.
     pub fn bound_last(
         &self,
         holder: Holder<'_>,
@@ -240,7 +242,14 @@ impl<R: GraphReader + ?Sized> Evaluation<'_, R> {
         for (passage, own, all) in tables {
             leads.join(self.taken_in_beside(passage, own, &all, holder, sought, followed)?);
         }
-        if is_unbound && !is_sure(&leads) {
+        let inside = joined(holder.module, &[sought.name.to_owned()]);
+        let is_out_of_it = is_sure(&leads)
+            && leads.modules.is_empty()
+            && leads
+                .found
+                .iter()
+                .all(|lead| lead.row.file.module == inside);
+        if is_unbound && !is_out_of_it {
             let modules =
                 self.module_inside(holder.module, holder.at, sought, &[holder.left_out])?;
             if leads.found.is_empty() && !modules.is_empty() {

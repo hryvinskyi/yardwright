@@ -271,6 +271,7 @@ fn a_class_whose_base_a_variable_or_a_field_holds_may_run_in_the_place_of_the_ba
     let far = "class Far(Late) { def save() { 10 } }";
     let foreign = "class Foreign(Open) { def save() { 11 } }";
     let namesake = "Open = pick(Other); class Namesake(Open) { def save() { 12 } }";
+    let through = "class Through(shelf.Kind) { def save() { 13 } }";
     let graph = Repository::default()
         .file("shapes.py", "shapes", HELD, |file| {
             let line = |start: &str| HELD.lines().find(|line| line.starts_with(start)).unwrap();
@@ -369,6 +370,13 @@ fn a_class_whose_base_a_variable_or_a_field_holds_may_run_in_the_place_of_the_ba
             stands_under(class, SupertypeRole::Extends, open);
             file.declare(Method, "def save() { 12 }", "save");
         })
+        // The attribute is taken of an object, through which no name leads.
+        .file("through.py", "through", through, |file| {
+            let class = file.declare(Type, through, "Through");
+            let kind = imported(tree("shapes::shelf"), "Kind");
+            stands_under(class, SupertypeRole::Extends, kind);
+            file.declare(Method, "def save() { 13 }", "save");
+        })
         .graph();
     assert_eq!(
         listed(&graph, "shapes.py#Store::save()"),
@@ -383,6 +391,7 @@ fn a_class_whose_base_a_variable_or_a_field_holds_may_run_in_the_place_of_the_ba
             "perhaps shapes.py#ByOpen::save()",
             // Another name of the type is the type.
             "shapes.py#ByNamed::save()",
+            "perhaps through.py#Through::save()",
         ]
     );
 }

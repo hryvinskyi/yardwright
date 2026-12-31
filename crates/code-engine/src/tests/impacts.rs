@@ -672,6 +672,30 @@ fn another_module_that_is_taken_in_as_a_whole_changes_a_name_only_when_it_may_ha
     );
 }
 
+#[test]
+fn a_name_that_leads_nowhere_changes_with_the_module_that_may_have_it() {
+    let text = "def f(): sqrt()";
+    let taking_in = |star: ModuleRef| {
+        let sqrt = candidate(star, "sqrt", NameGround::Glob, 0);
+        Repository::default()
+            .file("calc.py", "calc", text, |file| {
+                caller(file, text, "f", "sqrt", Target::Path(one_of(vec![sqrt])));
+            })
+            .file("lacks.py", "lacks", "", |_| {})
+            .file("empty.py", "empty", "", |_| {})
+            .graph()
+    };
+    let told = [
+        (absolute("math"), absolute("cmath")),
+        (absolute("math"), absolute("math")),
+        (tree("lacks"), tree("empty")),
+    ]
+    .map(|(star, now)| changes(&reached(&taking_in(star), &taking_in(now), wide()).result));
+    let changed = "body changed calc.py#f -> calc.py#f; sqrt leads elsewhere now";
+    let changed = vec![changed.to_owned()];
+    assert_eq!(told, [changed, Vec::new(), Vec::new()]);
+}
+
 /// What became of the definitions of one file that Git knows as renamed, with others that are too.
 fn told_of_moved(
     (before, after): (&Graph, &Graph),
@@ -711,6 +735,7 @@ fn a_file_that_moved_names_what_moved_with_it_as_it_did_before_and_nothing_that_
     let (old, new) = (("src/old", "struct At;"), ("src/new", "struct At;"));
     let another = ("src/new", "struct At { on }");
     let before = state("src/old", "src::a", &[old]);
+    let unknown = state("src/old", "src::a", &[]);
     let after = |go: &str, near: &[(&str, &str)]| state("src/new", go, near);
     let moved = |name: &str| (name.to_owned(), ChangeKind::Moved, None);
     let changed = |kind, name: &str| {
@@ -735,6 +760,10 @@ fn a_file_that_moved_names_what_moved_with_it_as_it_did_before_and_nothing_that_
                 "it stayed, and another one is there",
                 told_of_moved((&before, &after("src::a", &[old, another])), &[own]),
             ),
+            (
+                "nobody knew it, and nobody does",
+                told_of_moved((&unknown, &after("src::a", &[])), &[own]),
+            ),
         ],
         [
             ("it moved along", vec![moved("f"), moved("g")]),
@@ -746,6 +775,10 @@ fn a_file_that_moved_names_what_moved_with_it_as_it_did_before_and_nothing_that_
             (
                 "it stayed, and another one is there",
                 changed(ChangeKind::Signature, "At")
+            ),
+            (
+                "nobody knew it, and nobody does",
+                vec![moved("f"), moved("g")]
             ),
         ]
     );
@@ -1223,13 +1256,25 @@ fn a_use_is_not_broken_where_a_macro_elsewhere_is_given_the_name_of_its_target_o
         })
     }
     fn calling_by_a_type_alias(all: Repository, of: &str) -> Repository {
-        let text = "type Q = Queue; make!(Q)";
-        all.file("src/ways.rs", "src::ways", text, |file| {
-            let own = file.declare(DeclarationKind::Alias, "type Q = Queue;", "Q");
+        let text = format!("type Q = {of}; make!(Q)");
+        all.file("src/ways.rs", "src::ways", &text, |file| {
+            let own = file.declare(DeclarationKind::Alias, &format!("type Q = {of};"), "Q");
             own.result = named(imported(tree("src::queue"), of));
+            let of_it = Target::Path(imported(tree("src::queue"), of));
+            file.refer(ReferenceRole::Type, &format!("= {of};"), of, of_it);
             let make = Target::Path(imported(tree("src::macros"), "make"));
             file.refer(ReferenceRole::Macro, "make!(Q)", "make", make);
             file.word("Q");
+        })
+    }
+    // It has the name from a file that is as it was.
+    fn with_names(all: Repository) -> Repository {
+        let text = "type Q = Queue;";
+        all.file("src/names.rs", "src::names", text, |file| {
+            let own = file.declare(DeclarationKind::Alias, text, "Q");
+            own.result = named(imported(tree("src::queue"), "Queue"));
+            let queue = Target::Path(imported(tree("src::queue"), "Queue"));
+            file.refer(ReferenceRole::Type, "= Queue;", "Queue", queue);
         })
     }
     let told = [
@@ -1250,6 +1295,10 @@ fn a_use_is_not_broken_where_a_macro_elsewhere_is_given_the_name_of_its_target_o
         (
             before(|all| all),
             after(|all| calling_by_a_type_alias(all, "Other")),
+        ),
+        (
+            before(with_names),
+            after(|all| calling(with_names(all), "Q")),
         ),
         (before(|all| all), after(|all| calling(all, "Other"))),
         // Inside a function it stands for what that function does.
@@ -1278,8 +1327,9 @@ fn a_use_is_not_broken_where_a_macro_elsewhere_is_given_the_name_of_its_target_o
             open.clone(),
             open.clone(),
             broken.clone(),
-            open,
+            open.clone(),
             broken.clone(),
+            open,
             broken.clone(),
             broken.clone(),
             broken

@@ -338,6 +338,57 @@ fn a_type_that_a_package_takes_out_of_a_module_of_the_same_name_is_found_behind_
 }
 
 #[test]
+fn a_name_that_a_package_takes_out_of_another_module_may_be_the_module_inside_it_too() {
+    // Which of the two the package has depends on what was loaded last.
+    let init = "from .core import *";
+    let text = "import run; run(); run.helper()";
+    let graph = Repository::default()
+        .file("acme/__init__.py", "acme", init, |file| {
+            let import = file.import(init, None, imported(tree("acme"), "core"));
+            import.everything = true;
+            import.exported = true;
+        })
+        .file("acme/core.py", "acme::core", "def run(): pass", |file| {
+            file.declare(DeclarationKind::Function, "def run(): pass", "run");
+        })
+        .file("acme/run.py", "acme::run", "def helper(): pass", |file| {
+            file.declare(DeclarationKind::Function, "def helper(): pass", "helper");
+        })
+        .file("ask.py", "ask", text, |file| {
+            let run = || imported(tree("acme"), "run");
+            for (role, piece) in [
+                (ReferenceRole::Import, "import run"),
+                (ReferenceRole::Call, "run()"),
+            ] {
+                file.refer(role, piece, "run", Target::Path(run()));
+            }
+            let helper = member(value_of(run()), "helper");
+            file.refer(ReferenceRole::Call, "run.helper()", "helper", helper);
+        })
+        .graph();
+    let told_of = [
+        ("import run", "run"),
+        ("run()", "run"),
+        ("run.helper()", "helper"),
+    ];
+    assert_eq!(
+        told_of.map(|(piece, name)| graph.told("ask.py", piece, name)),
+        [
+            told(
+                &["possible acme/core.py#run()"],
+                &[GapReason::SeveralTargets]
+            ),
+            // No module can be called.
+            told(&["proven acme/core.py#run()"], &[]),
+            told(
+                &["possible acme/run.py#helper()"],
+                &[GapReason::UnresolvedName, GapReason::SeveralTargets],
+            ),
+        ]
+    );
+}
+
+#[test]
 fn an_import_of_a_whole_module_leads_to_it_and_not_to_what_has_its_name() {
     let api = "class Client { send() {} } const api = new Client();";
     let index = "export * as shared from './api'; export { api } from './api';";

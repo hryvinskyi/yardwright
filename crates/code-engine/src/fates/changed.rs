@@ -15,7 +15,7 @@ use yw_code_model::facts::{
 };
 use yw_code_model::gaps::{Gap, GapReason};
 use yw_code_model::names::{Language, RelativePath};
-use yw_code_model::reader::{DeclarationRow, GraphReader, SourceFile, SymbolId};
+use yw_code_model::reader::{DeclarationRow, GraphReader, ReferenceRow, SourceFile, SymbolId};
 use yw_code_model::terms::{Term, TermKind};
 
 use super::segments;
@@ -110,6 +110,8 @@ pub(crate) struct ChangedFiles<'u, 'v, R: GraphReader + ?Sized> {
     languages: OnceCell<BTreeMap<String, BTreeSet<Language>>>,
     /// What was found for each thing that was asked for.
     known: RefCell<BTreeMap<Lost, Vec<Gap>>>,
+    /// The type aliases of the new state, by the name of what they may stand for.
+    aliases: RefCell<BTreeMap<String, Vec<String>>>,
 }
 
 impl<'u, 'v, R: GraphReader + ?Sized> ChangedFiles<'u, 'v, R> {
@@ -124,6 +126,7 @@ impl<'u, 'v, R: GraphReader + ?Sized> ChangedFiles<'u, 'v, R> {
             all: OnceCell::new(),
             languages: OnceCell::new(),
             known: RefCell::new(BTreeMap::new()),
+            aliases: RefCell::new(BTreeMap::new()),
         }
     }
 
@@ -191,22 +194,14 @@ impl<'u, 'v, R: GraphReader + ?Sized> ChangedFiles<'u, 'v, R> {
     }
 
     /// The names by which a file that counts here may call a type: its own, those that an import gives it
-    /// there or passes on, and those of the type aliases that such a file declares.
+    /// there or passes on, and those of its type aliases, wherever these are declared.
     pub fn names_of(&self, holder: &Holder) -> Result<BTreeSet<String>, EngineError> {
         let lookups = &self.after.engine.question().lookups;
-        let mut counting = BTreeSet::new();
-        let mut declared = Vec::new();
-        for one in self.all()? {
-            match one {
-                Changed::Read { file, .. } | Changed::Expanding(file, _) => {
-                    counting.insert(&file.path);
-                    declared.extend(lookups.facts(file)?);
-                }
-                Changed::Unread(..) => {}
-            }
-        }
-        let declared = declared.iter().flat_map(|facts| &facts.declarations);
-        let declared: Vec<(&NamePath, &String)> = declared.filter_map(alias_of).collect();
+        let counting = self.all()?.iter().filter_map(|one| match one {
+            Changed::Read { file, .. } | Changed::Expanding(file, _) => Some(&file.path),
+            Changed::Unread(..) => None,
+        });
+        let counting: BTreeSet<&RelativePath> = counting.collect();
         let mut names = BTreeSet::new();
         let mut waiting: Vec<String> = holder.names.iter().cloned().collect();
         while let Some(name) = waiting.pop() {
@@ -218,12 +213,26 @@ impl<'u, 'v, R: GraphReader + ?Sized> ChangedFiles<'u, 'v, R> {
                     waiting.extend(alias.cloned());
                 }
             }
-            let aliases = declared.iter().filter(|(of, _)| of.may_lead_to(&name));
-            let aliases = aliases.map(|(_, alias)| (*alias).clone());
+            let aliases = self.aliases_of(&name)?.into_iter();
             waiting.extend(aliases.filter(|alias| !names.contains(alias)));
             names.insert(name);
         }
         Ok(names)
+    }
+
+    /// The names of the type aliases that may stand for what has this name.
+    fn aliases_of(&self, name: &str) -> Result<Vec<String>, EngineError> {
+        if let Some(known) = self.aliases.borrow().get(name) {
+            return Ok(known.clone());
+        }
+        let is_of_a_type = |row: &ReferenceRow| row.reference.role == ReferenceRole::Type;
+        let naming = self.after.engine.question().naming(name, is_of_a_type)?;
+        let aliases = naming.iter().filter_map(|row| alias_of(&row.declaration));
+        let aliases = aliases.filter(|(of, _)| of.may_lead_to(name));
+        let aliases: Vec<String> = aliases.map(|(_, alias)| alias.clone()).collect();
+        let mut known = self.aliases.borrow_mut();
+        known.insert(name.to_owned(), aliases.clone());
+        Ok(aliases)
     }
 
     /// Why a file that was read may give a type the member from outside. In some languages any code can do
