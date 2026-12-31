@@ -43,7 +43,13 @@ impl Proposals {
             return Ok(DecidedProposal { shown, decided });
         }
         let in_use = work.recipients_in_use(actor.project).await?;
-        people.is_written_as_before(&proposed.recipient, &in_use)?;
+        if let Some(known) = proposed.recipient.written_otherwise(&in_use) {
+            let refused = CandidateRefused::WrittenOtherwise {
+                name: proposed.recipient.clone(),
+                known: known.clone(),
+            };
+            return Err(refused.into());
+        }
         let id = ProposalId(self.ids.next());
         let mut proposal =
             Proposal::new(id, proposed, actor.member, now).map_err(CandidateRefused::from)?;

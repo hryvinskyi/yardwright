@@ -183,12 +183,14 @@ title, item: (.closingIssuesReferences[0] | if . then "gh:\(.repository.owner.lo
 
 - `base = "origin/main"` joins them to a branch: a shared test build, or a release from what is merged and what is not.
 - `base_tag = "v*"` joins them to the last release: the tag of that kind with the highest version. `v1.10` is higher
-  than `v1.9`. A version that is tried out before its release, like `v2.0-rc.1` or `v2.0b1`, is lower than `v2.0`; one
-  with anything else added to it, like `v2.0-p1`, is higher. yw asks the remote `origin` for its tags, or the only
-  remote when it has another name, and counts those that only your checkout has too: when a tag was deleted at the
-  remote, delete it here with `git tag -d`. `yw candidate show` names the tag. For an older line of versions, write its
-  own pattern, like `v1.*`. What was merged after the tag and before a branch began comes in with that branch, and
-  counts among what it adds. A change that is merged already may be named too, by its commit.
+  than `v1.9`. A version with a word added to it is one that is tried out before its release, and lower: `v2.0-rc.1`,
+  `v2.0b1` and `v2.0-next.3` are lower than `v2.0`. Higher is one with a word for what comes after a release, like
+  `v2.0-p1`, `v2.0-hotfix1` or `v2.0-sp2`, with a number, like `v2.0-1`, or with anything behind a `+`. yw asks the
+  remote `origin` for its tags, or the only remote when it has another name, and counts those that only your checkout
+  has too: when a tag was deleted at the remote, delete it here with `git tag -d`. `yw candidate show` names the tag:
+  look at it when your tags have words of their own. For an older line of versions, write its own pattern, like
+  `v1.*`. What was merged after the tag and before a branch began comes in with that branch, and counts among what it
+  adds. A change that is merged already may be named too, by its commit.
 
 A change that the base holds already is listed as such and not joined.
 
@@ -308,7 +310,7 @@ the directory of their `outputs`, the commands that `reproduce` the failure, and
 | `#42 is listed for the item gh:acme/widgets#12, which the project does not have.` | Have the list leave `item` out for such a change, or bring the issue into the project with `yw new gh:acme/widgets#12`. |
 | `no tag is like v*; correct base_tag, or name a base` | Nothing was released under such a tag yet. Write the pattern of your tags, or `base` with a branch or a commit. |
 | `the tags like v* could not be read: none of the remotes … is called origin` | yw does not guess which of several remotes has your releases. Rename that one: `git remote rename <its name> origin`. |
-| `the tags like v* could not be read: …` | Check your network and your sign-in with `git ls-remote --tags origin`. When it asks for a password, store the sign-in: yw never asks for one. |
+| `the tags like v* could not be read: …` | Check your network and your sign-in with `git ls-remote --tags origin`, or with the name of your only remote in place of `origin`. When it asks for a password, store the sign-in: yw never asks for one. |
 | `… have no commit in common here; a shallow clone may not show the one they have` | Run `git fetch --unshallow`. |
 | `Another candidate of this repository is being checked. Wait for it, or stop it.` | Wait, or press Ctrl+C where it runs. |
 | `Joining changes without the settings of this machine takes Git 2.41 or newer, and this is …` | Update Git. |

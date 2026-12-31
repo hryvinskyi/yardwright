@@ -2,7 +2,8 @@
 
 use std::collections::BTreeMap;
 
-use serde::{Deserialize, Serialize};
+use serde::de::Error as _;
+use serde::{Deserialize, Deserializer, Serialize};
 use thiserror::Error;
 use time::OffsetDateTime;
 
@@ -13,6 +14,7 @@ use crate::paths::RelPath;
 use crate::recipient::RecipientName;
 use crate::run::foreign_line::ForeignLine;
 use crate::session::HostName;
+use crate::text::hides_or_breaks;
 
 /// All that somebody approves.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -61,6 +63,7 @@ pub struct ProposedChange {
     /// What it is about. It may be empty.
     pub title: ForeignLine,
     /// The work item it was made for, when it has a name outside this server.
+    #[serde(default, deserialize_with = "read_item")]
     pub item: Option<ExternalRef>,
     /// How many commits it adds.
     pub adds: u32,
@@ -75,7 +78,26 @@ pub struct ProposedCheck {
     #[serde(with = "time::serde::rfc3339")]
     pub at: OffsetDateTime,
     /// On which machine.
+    #[serde(deserialize_with = "read_host")]
     pub host: HostName,
+}
+
+/// Reads the reference of a work item that whoever decides sees whole.
+fn read_item<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<ExternalRef>, D::Error> {
+    let item = Option::<ExternalRef>::deserialize(deserializer)?;
+    let is_hidden = |item: &ExternalRef| item.value().contains(hides_or_breaks);
+    if item.as_ref().is_some_and(is_hidden) {
+        return Err(D::Error::custom(
+            "the reference of an item in a proposal holds no hidden character",
+        ));
+    }
+    Ok(item)
+}
+
+/// Reads the name of a machine that whoever decides sees whole.
+fn read_host<'de, D: Deserializer<'de>>(deserializer: D) -> Result<HostName, D::Error> {
+    let name = String::deserialize(deserializer)?;
+    HostName::parse_seen(&name).map_err(D::Error::custom)
 }
 
 /// The program that publishes a candidate.

@@ -287,7 +287,7 @@ async fn the_settings_say_who_decides_and_a_refusal_tells_who_that_is() {
 }
 
 #[tokio::test]
-async fn a_recipient_is_written_as_it_was_before_until_the_settings_name_it() {
+async fn a_recipient_is_written_as_it_was_before_whatever_the_settings_name() {
     let env = Env::new().await;
     let bob = &env.bob.actor;
     let proposals = Proposals::new(&env.deps);
@@ -304,7 +304,8 @@ async fn a_recipient_is_written_as_it_was_before_until_the_settings_name_it() {
 
     let named = r#"{"recipients": [{"name": "Production", "approvers": ["alice"]}]}"#;
     applies(&env, named).await;
-    proposed(&env, bob, to('3', "Production")).await;
+    let (code, _) = refused(proposals.propose(bob, to('3', "Production")).await);
+    assert_eq!(code, "recipient_written_otherwise");
 }
 
 #[tokio::test]

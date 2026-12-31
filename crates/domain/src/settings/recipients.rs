@@ -88,19 +88,6 @@ impl Recipients {
         })
     }
 
-    /// The one of the recipients `in_use` that `name` is only written otherwise for. While the project names
-    /// none, nothing else tells such a name from a new recipient, and what goes to the two would be kept apart.
-    pub fn written_otherwise<'a>(
-        &self,
-        name: &RecipientName,
-        in_use: &'a [RecipientName],
-    ) -> Option<&'a RecipientName> {
-        if !self.listed.is_empty() || in_use.contains(name) {
-            return None;
-        }
-        in_use.iter().find(|one| one.reads_like(name))
-    }
-
     /// The recipients written back as they are written.
     pub(super) fn to_documents(&self) -> Vec<RecipientDocument> {
         let handles = |named: &BTreeSet<Handle>| named.iter().map(ToString::to_string).collect();

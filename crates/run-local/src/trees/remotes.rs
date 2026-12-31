@@ -106,6 +106,21 @@ impl Remotes {
         Self(names.into_iter().collect())
     }
 
+    /// Their names.
+    pub(super) fn names(&self) -> Vec<String> {
+        self.0.iter().cloned().collect()
+    }
+
+    /// The remote to ask for what no name leads to: the one that work goes to when nothing names another, or
+    /// else the only one. `None` when there is none, or nothing says which of several it is.
+    pub(super) fn usual(&self) -> Option<String> {
+        let usual = published_to(None);
+        if self.0.contains(&usual) {
+            return Some(usual);
+        }
+        self.0.first().filter(|_| self.0.len() == 1).cloned()
+    }
+
     /// The remote `base` is a branch of, if it is one, and the branch's name there.
     pub fn split<'b>(&self, base: &'b str) -> (Option<String>, &'b str) {
         match base.split_once('/') {

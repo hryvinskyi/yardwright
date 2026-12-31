@@ -25,10 +25,10 @@ pub enum CandidateRefused {
     /// The project's settings do not name its recipient.
     #[error(transparent)]
     UnknownRecipient(#[from] UnknownRecipient),
-    /// The project's settings name no recipient, and this one is another spelling of one that is in use.
+    /// It is for a recipient that is in use, written in another way.
     #[error(
         "candidates of this project go to '{known}', and '{name}' is only another way to write that: write it \
-         as '{known}', or name the recipient in the project's settings, under [[recipients]]"
+         as '{known}', in the project's settings too"
     )]
     WrittenOtherwise {
         /// As it is written here.

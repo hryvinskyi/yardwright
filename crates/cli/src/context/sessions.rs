@@ -4,6 +4,7 @@ use yw_client::api::{RegisterSession, Session};
 use yw_domain::ids::SessionId;
 use yw_domain::message::SessionLabel;
 use yw_domain::run::listener::RunMachine;
+use yw_domain::run::story::seen_text;
 use yw_domain::session::{AgentLabel, HostName};
 
 use super::Connection;
@@ -93,9 +94,9 @@ impl Connection {
 /// A [`Failure`] when not even that can be made into a host name.
 pub fn host_name() -> Result<HostName, Failure> {
     let name = gethostname::gethostname().to_string_lossy().into_owned();
-    let cleaned: String = name
+    let cleaned: String = seen_text(&name)
         .chars()
-        .filter(|c| !c.is_whitespace() && !c.is_control())
+        .filter(|c| !c.is_whitespace())
         .take(255)
         .collect();
     HostName::parse(&cleaned)

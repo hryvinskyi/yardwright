@@ -42,25 +42,6 @@ impl People {
         rule.map_err(|unknown| CandidateRefused::from(unknown).into())
     }
 
-    /// That `recipient` is no other spelling of one `in_use`, where nothing but the name tells the two apart.
-    pub(super) fn is_written_as_before(
-        &self,
-        recipient: &RecipientName,
-        in_use: &[RecipientName],
-    ) -> Result<(), AppError> {
-        let known = self
-            .settings
-            .recipients()
-            .written_otherwise(recipient, in_use);
-        known.map_or(Ok(()), |known| {
-            let refused = CandidateRefused::WrittenOtherwise {
-                name: recipient.clone(),
-                known: known.clone(),
-            };
-            Err(refused.into())
-        })
-    }
-
     /// The rule by which a proposal is closed. When the settings do not name its recipient any more, the
     /// admins do that: nothing goes there, and the proposal would stay open for good.
     pub(super) fn closing_rule_for(&self, recipient: &RecipientName) -> &RecipientRule {

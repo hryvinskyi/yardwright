@@ -122,14 +122,18 @@ fn a_change_that_began_before_the_last_release_goes_onto_that_release() {
 #[test]
 fn the_last_release_is_asked_of_the_only_remote_whatever_it_is_called() {
     let bench = bench();
-    let one = change(&bench, "one", "main", "one.txt", "one\n");
-    let list = [listed("#1", one.as_str(), &[])];
+    let far = &bench.remote;
     git(&bench.checkout, &["remote", "rename", "origin", "upstream"]);
     git(
         &bench.checkout,
         &["update-ref", "refs/tags/v9", "upstream/main~1"],
     );
-    git(&bench.remote, &["update-ref", "refs/tags/v10", "main"]);
+    for (name, on) in [("one", "main"), ("release", "main")] {
+        git(far, &["checkout", "-q", "-b", name, on]);
+        git(far, &["commit", "-q", "--allow-empty", "-m", name]);
+    }
+    git(far, &["update-ref", "refs/tags/v10", "release"]);
+    let list = [listed("#1", commit(far, "one").as_str(), &[])];
     let placed = place(&bench, "tag v*", &list).unwrap();
     assert_eq!(placed.base.name, "v10");
 

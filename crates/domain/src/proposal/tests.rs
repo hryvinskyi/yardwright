@@ -384,6 +384,19 @@ fn what_is_proposed_is_read_as_it_was_told_and_its_commits_only_in_full() {
 }
 
 #[test]
+fn no_machine_and_no_item_of_a_proposal_is_named_with_what_nobody_sees() {
+    let told = on_the_wire(&candidate());
+    for (place, text) in [
+        ("/check/host", "alice\u{202e}-mac"),
+        ("/changes/0/item", "desk:7\u{200b}"),
+    ] {
+        let mut hidden = told.clone();
+        *hidden.pointer_mut(place).unwrap() = text.into();
+        assert!(serde_json::from_value::<ProposedCandidate>(hidden).is_err());
+    }
+}
+
+#[test]
 fn a_publication_goes_by_the_beginning_of_its_candidate_and_the_number_of_its_proposal() {
     assert_eq!(proposed().key(), "0a1b2c3d4e5f-7");
 }

@@ -3574,9 +3574,9 @@ again for every decision and every step.
   Every member who reads the proposal sees the settings. `way_back` and `by_hand` say how the version before it is
   brought back, and what a person has to do for files that it does not bring back; `more` counts the files that are not
   named. A proposal holds at most 500 changes, 100 checks, 100 settings and variables together, 20 things to do by hand
-  and 100 files for them. No name in it holds a character that a reader would not see. While the settings of the project
-  name no recipient, one that is only another spelling of a recipient that is in use is refused with
-  `recipient_written_otherwise`.
+  and 100 files for them. No name in it holds a character that a reader would not see, the machine's and the item's
+  included. A recipient that is only another spelling of one that is in use is refused with
+  `recipient_written_otherwise`, whatever the settings of the project name.
 - **`state`** is `waiting`, `approved`, `publishing` (something may have been done outside) or `closed`. `approved` and
   `closed` name who did it and when. `end` is how it closed: `{ "kind": "declined", "why": "…" }`, `withdrawn` (`why`,
   or `null`), `published` (`version`, and `names_commit`, whether the program told that this version is made of the

@@ -269,6 +269,8 @@ async fn an_integration_has_no_say_and_a_request_that_makes_no_sense_names_its_f
 
     let mut short = candidate('2', 1);
     short["commit"] = json!("c0ffee");
+    let mut hidden = leads("one");
+    hidden["host"] = json!("bob\u{202e}-mac");
     let field = |answer: &Answer| answer.body["error"]["details"]["field"].clone();
     for (answer, name) in [
         (proposes(&world, &bob, short).await, "proposed"),
@@ -283,6 +285,10 @@ async fn an_integration_has_no_say_and_a_request_that_makes_no_sense_names_its_f
             )
             .await,
             "way",
+        ),
+        (
+            says(&world, &bob, id, "publication/begin", hidden).await,
+            "host",
         ),
         (
             says(

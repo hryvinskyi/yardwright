@@ -22,7 +22,7 @@ pub fn not_done(refused: &CandidateRefused) -> String {
             )
         }
         CandidateRefused::WrittenOtherwise { name, known } => format!(
-            "кандидати цього проєкту йдуть одержувачу «{known}», а «{name}» — це лише інше написання; напишіть «{known}» або назвіть одержувача в налаштуваннях проєкту, у [[recipients]]"
+            "кандидати цього проєкту йдуть одержувачу «{known}», а «{name}» — це лише інше написання; напишіть «{known}», у налаштуваннях проєкту теж"
         ),
         CandidateRefused::Ambiguous { start, candidates } => {
             let short: Vec<&str> = candidates.iter().map(CandidateDigest::short).collect();

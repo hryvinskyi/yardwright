@@ -56,9 +56,9 @@ publishes also needs the checkout in which the candidate was checked.
    `name` is the `recipient` of `release.toml`, in the same letters. `publishers` can be left out: any person of the
    project publishes then. With `second_person`, nobody approves what they proposed.
 
-   Without any `[[recipients]]`, every admin approves and every person publishes, and yw knows a recipient by what was
-   proposed for it before: the same name in other letters is refused. Once there is one, a candidate for a recipient
-   that is not named cannot be proposed, so name them all.
+   Without any `[[recipients]]`, every admin approves and every person publishes. Once there is one, a candidate for a
+   recipient that is not named cannot be proposed, so name them all. In both cases the name of a recipient stays as it
+   was first proposed: the same name in other letters is refused.
 
 ## Publish a candidate
 
@@ -242,7 +242,7 @@ when the server cannot be reached. With `--json` each prints its answer as JSON,
 | `Candidate … is not what the project would let out now, …` | A line for each thing that moved stands below. Check the changes again, and propose what they make. |
 | `The program, its settings or the names of its variables are not those that were approved: …` | Put them back. When the new ones are right, have the proposal withdrawn and propose the candidate again. |
 | `… approved it and may not do that any more: somebody else has to approve it; who may: …` | Ask one of those it names. |
-| `Candidates of this project go to 'production', and 'Production' is only another way to write that: …` | Write `recipient` in `release.toml` as it is written there and check the candidate again. When the other name is the right one, an admin names it under `[[recipients]]`. |
+| `Candidates of this project go to 'production', and 'Production' is only another way to write that: …` | Write `recipient` in `release.toml` as it is written there and check the candidate again. When `[[recipients]]` has the other name, an admin writes it there in the same way. |
 | `Another candidate was published to this recipient, or failed there, after this one was proposed: …` | Have the proposal withdrawn and propose the candidate again, so that whoever approves sees the way back as it is. |
 | `Candidate … was not checked on this machine, …` | Publish from the machine that checked it, or [check it here](#set-up-releases-that-stay-approved). |
 | `The publication of candidate … is under way, …` | `yw candidate remove` leaves alone what a publication needs. Publish the candidate to its end first, or [give it up](#give-a-publication-up). |

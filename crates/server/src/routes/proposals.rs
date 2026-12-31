@@ -222,7 +222,7 @@ pub async fn begin(
     let id = proposal_of(path)?;
     let Json(body) = body?;
     let leads = leads(body.hand.as_deref(), body.way.as_deref())?;
-    let host = parse_required("host", body.host.as_deref(), HostName::parse)?;
+    let host = parse_required("host", body.host.as_deref(), HostName::parse_seen)?;
     let proposals = &state.app.proposals;
     let standing = proposals.begin(&actor, id, &leads, host).await?;
     Ok(reply(StatusCode::OK, &standing))

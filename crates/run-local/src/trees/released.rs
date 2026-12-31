@@ -9,7 +9,6 @@ use thiserror::Error;
 use yw_domain::commit::CommitSha;
 
 use super::git::git;
-use super::remotes::published_to;
 use super::{TreeError, Trees};
 
 /// What a tag that git shows by the commit behind it ends with.
@@ -57,19 +56,15 @@ impl Trees {
         }))
     }
 
-    /// The remote that has the tags of the project: the one that work goes to when nothing names another,
-    /// or else the only one. `None` where the checkout has none.
+    /// The remote that has the tags of the project. `None` where the checkout has no remote.
     fn remote_of_tags(&self) -> Result<Option<String>, ReleaseNotKnown> {
-        let listed = git(self.checkout(), ["remote"])?;
-        let mut remotes: Vec<String> = listed.lines().map(str::to_owned).collect();
-        let usual = published_to(None);
-        if remotes.contains(&usual) {
-            Ok(Some(usual))
-        } else if remotes.len() > 1 {
-            Err(ReleaseNotKnown::NoRemote(remotes))
-        } else {
-            Ok(remotes.pop())
+        let remotes = self.remotes()?;
+        let usual = remotes.usual();
+        let names = remotes.names();
+        if usual.is_none() && !names.is_empty() {
+            return Err(ReleaseNotKnown::NoRemote(names));
         }
+        Ok(usual)
     }
 
     /// The tags like `pattern` that the checkout has, each with what it stands for.
@@ -109,8 +104,8 @@ fn tags_of(listed: &str) -> BTreeMap<String, String> {
         .collect()
 }
 
-/// Orders tags by the version they tell: `v1.10` comes after `v1.9`, `v2.0-rc.1` and `v2.0rc1` before `v2.0`,
-/// and `v2.0-p1` after it and before `v2.0.1`.
+/// Orders tags by the version they tell: `v1.10` comes after `v1.9`, `v2.0-rc.1` and `v2.0-next.3` before
+/// `v2.0`, and `v2.0-p1` after it and before `v2.0.1`.
 fn by_version(one: &str, other: &str) -> Ordering {
     parts(one).cmp(&parts(other))
 }
@@ -138,20 +133,25 @@ enum Stage {
     Beta,
     Preview,
     Release,
+    /// It has a name that only the project knows.
+    Named,
 }
 
-/// The stage that `word` means. A single letter means one only with a number behind it: `1.1a` can be what
-/// comes after `1.1`.
+/// The stage that `word` means behind the number of a version, or `None` when it tells what comes after the
+/// version. A single letter means a stage only with a number behind it: `1.1a` can be what comes after `1.1`.
 fn stage_of(word: &str, is_numbered: bool) -> Option<Stage> {
+    if !is_numbered && word.chars().nth(1).is_none() {
+        return None;
+    }
     match word {
-        "dev" | "nightly" | "snapshot" | "canary" => Some(Stage::Development),
-        "alpha" => Some(Stage::Alpha),
-        "a" if is_numbered => Some(Stage::Alpha),
-        "beta" => Some(Stage::Beta),
-        "b" if is_numbered => Some(Stage::Beta),
-        "pre" | "preview" => Some(Stage::Preview),
-        "rc" => Some(Stage::Release),
-        _ => None,
+        "p" | "pl" | "patch" | "hotfix" | "fix" | "bugfix" | "post" | "r" | "rev" | "sp" | "u"
+        | "update" | "build" | "final" | "ga" | "release" | "stable" | "lts" => None,
+        "dev" | "nightly" | "snapshot" | "canary" | "next" => Some(Stage::Development),
+        "a" | "alpha" => Some(Stage::Alpha),
+        "b" | "beta" => Some(Stage::Beta),
+        "m" | "milestone" | "ea" | "pre" | "preview" => Some(Stage::Preview),
+        "c" | "cr" | "rc" => Some(Stage::Release),
+        _ => Some(Stage::Named),
     }
 }
 
@@ -183,19 +183,27 @@ fn parts(tag: &str) -> Vec<Part> {
         .map(|(sign, run)| (sign, run.iter().collect()))
         .collect();
     let mut parts = Vec::with_capacity(runs.len() + 1);
+    // Words in front of the version, and those that only tell how it was built, are no stage of it.
+    let mut is_version = false;
+    let mut is_built = false;
     let next = runs.iter().skip(1).map(Some).chain(iter::once(None));
     for ((sign, run), next) in runs.iter().zip(next) {
         match sign {
             Sign::Point => {}
-            Sign::Plus => parts.push(Part::Added),
+            Sign::Plus => {
+                is_built |= run.contains('+');
+                parts.push(Part::Added);
+            }
             Sign::Digit => {
+                is_version = true;
                 let digits = run.trim_start_matches('0');
                 parts.push(Part::Number(digits.len(), digits.to_owned()));
             }
             Sign::Letter => {
                 let word = run.to_lowercase();
                 let is_numbered = next.is_some_and(|(sign, _)| *sign == Sign::Digit);
-                let Some(stage) = stage_of(&word, is_numbered) else {
+                let stage = stage_of(&word, is_numbered).filter(|_| is_version && !is_built);
+                let Some(stage) = stage else {
                     parts.push(Part::Word(word));
                     continue;
                 };

@@ -108,7 +108,7 @@ pub(super) fn publishable(
         check: ProposedCheck {
             by: checks.collect::<Result<_, _>>()?,
             at: record.tried_at.unwrap_or(record.began_at),
-            host: said(&record.machine.name, HostName::parse)?,
+            host: said(&record.machine.name, HostName::parse_seen)?,
         },
         way: program.way().clone(),
         way_back: publication.way_back,

@@ -23,7 +23,7 @@ fn the_last_release_is_the_one_with_the_highest_version() {
 }
 
 #[test]
-fn only_a_word_for_a_version_that_is_tried_out_puts_a_tag_before_the_version() {
+fn a_word_puts_a_tag_before_the_version_unless_it_is_one_for_what_comes_after() {
     for before in [
         "2.0-dev",
         "2.0-nightly.7",
@@ -37,11 +37,26 @@ fn only_a_word_for_a_version_that_is_tried_out_puts_a_tag_before_the_version() {
         "2.0.preview1",
         "2.0rc1",
         "2.0-RC1",
+        "2.0.CR1",
+        "2.0-M1",
+        "2.0-milestone2",
+        "2.0-ea",
+        "2.0-next.3",
+        "2.0-tryout",
     ] {
         assert!(by_version(before, "2.0").is_lt(), "{before}");
         assert!(by_version("1.9-p3", before).is_lt(), "{before}");
     }
-    for after in ["2.0-p1", "2.0-1", "2.0a", "2.0b", "2.0_fix", "2.0+build5"] {
+    for after in [
+        "2.0-p1",
+        "2.0-patch2",
+        "2.0-1",
+        "2.0a",
+        "2.0b",
+        "2.0_fix",
+        "2.0.Final",
+        "2.0+tryout.5",
+    ] {
         assert!(by_version(after, "2.0").is_gt(), "{after}");
         assert!(by_version(after, "2.0.1").is_lt(), "{after}");
     }
@@ -51,7 +66,8 @@ fn only_a_word_for_a_version_that_is_tried_out_puts_a_tag_before_the_version() {
         "2.0-beta1",
         "2.0-pre1",
         "2.0-rc1",
-        "2.0rc2",
+        "2.0-rc2-ee",
+        "2.0-ee",
     ];
     for pair in stages.windows(2) {
         assert!(by_version(pair[0], pair[1]).is_lt(), "{pair:?}");

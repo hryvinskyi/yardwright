@@ -73,8 +73,8 @@ impl Trees {
         Ok(Some(CommitSha::parse(found.trim_end())?))
     }
 
-    /// Whether the checkout has `commit`, once it was asked for at the remote where work against `base`
-    /// goes. No ref changes for that.
+    /// Whether the checkout has `commit`, once it was asked for at the remote that `base` is a branch of, or
+    /// else at the usual one. No ref changes for that.
     ///
     /// # Errors
     /// [`TreeError`] when git could not be run, or the time was up.
@@ -82,7 +82,11 @@ impl Trees {
         if has_commit(self.checkout(), commit)? {
             return Ok(true);
         }
-        match self.fetch(self.checkout(), &self.remote_of(base)?, commit.as_str()) {
+        let remotes = self.remotes()?;
+        let Some(remote) = remotes.split(base).0.or_else(|| remotes.usual()) else {
+            return Ok(false);
+        };
+        match self.fetch(self.checkout(), &remote, commit.as_str()) {
             Ok(()) => Ok(has_commit(self.checkout(), commit)?),
             Err(TreeError::Refused { .. }) => Ok(false),
             Err(error) => Err(error),
