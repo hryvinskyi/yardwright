@@ -130,7 +130,7 @@ pub(super) use destination::GH;
 use handover::hand_over;
 use layout::run_trees;
 pub(super) use layout::runs_root;
-pub(super) use means::checkout_here;
+pub(super) use means::{awaits_its_base, checkout_here, lacks_its_base};
 pub(super) use ordered::{go_on_as_ordered, stop_as_ordered};
 use passing::give_back_or_owe;
 pub(super) use passing::{give_back_later, owes_it_back};

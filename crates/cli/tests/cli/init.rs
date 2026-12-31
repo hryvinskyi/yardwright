@@ -1,8 +1,8 @@
 //! `yw init` in a project of a machine without a server.
 
 use std::collections::BTreeMap;
-use std::fs;
-use std::os::unix::fs::PermissionsExt as _;
+use std::fs::{self, Permissions};
+use std::os::unix::fs::{PermissionsExt as _, symlink};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::time::SystemTime;
@@ -271,9 +271,11 @@ fn no_name_in_a_project_reaches_the_terminal_with_what_a_terminal_obeys() {
     let said = desk.said(&[]);
     assert!(said.contains("another repository"));
     assert!(!said.contains(['\u{1b}', '\u{202e}']));
+    let answer = text(&desk.init(&["--look", "--json"]).stdout);
+    assert!(answer.contains("\\u202e"), "{answer}");
+    assert!(!answer.contains('\u{202e}'));
 }
 
-/// A file that only the user who has it can read or change.
 /// The script of an extension that answers with this `result`.
 fn answers(result: &Value) -> String {
     let answer = json!({ "jsonrpc": "2.0", "id": "1", "result": result });
@@ -371,6 +373,7 @@ fn an_extension_that_fails_takes_nothing_from_the_look_and_one_that_cannot_be_us
     }
 }
 
+/// Whether only the user who has the file can read or change it.
 fn is_private(path: &Path) -> bool {
     fs::metadata(path).unwrap().permissions().mode() & 0o077 == 0
 }
@@ -459,6 +462,12 @@ fn a_command_that_the_project_leaves_open_is_written_as_the_person_says_it() {
         ("a=b/yarn.lock", ""),
     ]);
     let settings = desk.project().join(".git/yw/run.toml");
+    let unasked = text(&desk.init(&["--check", "lines=wc -l README.md"]).stderr);
+    assert!(unasked.contains("No run can begin until"), "{unasked}");
+    let origin = "https://git.example.com/widgets.git";
+    git(&desk.project(), &["remote", "add", "origin", origin]);
+    let unasked = text(&desk.init(&["--check", "lines=wc -l README.md"]).stderr);
+    assert!(unasked.contains("Runs begin from origin/main"), "{unasked}");
     let unsaid = desk.init(&["--yes", "--json"]);
     assert_eq!(status(&unsaid), 1);
     assert_eq!(json(&unsaid)["error"]["code"], "no_check");
@@ -540,6 +549,9 @@ fn the_file_that_leads_everybody_to_the_project_is_written_once_and_without_a_ch
     let is_new = |answer: &Value| answer["project_file"]["is_new"].clone();
     assert_eq!(is_new(&made), true);
     let written = fs::read_to_string(&file).unwrap();
+    let again = of("acme");
+    assert_eq!(status(&again), 0, "{}", text(&again.stderr));
+    assert_eq!(is_new(&json(&again)), false);
     assert!(!desk.project().join(".git/yw").exists());
 
     // Checks come later, and the file that is there stays.
@@ -555,6 +567,91 @@ fn the_file_that_leads_everybody_to_the_project_is_written_once_and_without_a_ch
     fs::rename(&file, &older).unwrap();
     assert_eq!(is_new(&json(&of("globex"))), false);
     assert!(!file.exists());
+}
+
+#[test]
+fn a_file_that_cannot_lead_to_the_project_is_told_with_what_was_written_all_the_same() {
+    let desk = Desk::repository(&[RUST]);
+    let named = ["--server", "https://yw.example.com", "--project", "acme"];
+    let made = || desk.init(&[&named[..], &["--yes", "--json"]].concat());
+    let link = desk.project().join(".yw.toml");
+    symlink("nowhere", &link).unwrap();
+    let refused = made();
+    assert_eq!(status(&refused), 2);
+    let code = json(&refused)["error"]["code"].clone();
+    assert_eq!(code, "project_file_in_the_way");
+    let settings = desk.project().join(".git/yw/run.toml");
+    assert!(!settings.exists());
+
+    fs::remove_file(&link).unwrap();
+    let may = |mode| fs::set_permissions(desk.project(), Permissions::from_mode(mode)).unwrap();
+    may(0o500);
+    let halfway = made();
+    may(0o700);
+    assert_eq!(status(&halfway), 2);
+    let why = json(&halfway)["error"]["message"].clone();
+    let why = why.as_str().unwrap();
+    assert!(why.contains("is written all the same"), "{why}");
+    assert!(settings.exists());
+}
+
+#[test]
+fn a_work_tree_of_a_bare_repository_takes_the_file_for_everybody_and_no_run_settings() {
+    let desk = Desk::new(&[]);
+    let (bare, tree) = (desk.at("home/widgets.git"), desk.project());
+    fs::create_dir(&bare).unwrap();
+    git(&bare, &["init", "--quiet", "--bare"]);
+    let person = [
+        "-c",
+        "user.name=Alice",
+        "-c",
+        "user.email=alice@example.com",
+    ];
+    let empty = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
+    git(&bare, &["hash-object", "-w", "-t", "tree", "/dev/null"]);
+    let begin = ["commit-tree", empty, "-m", "Begin"];
+    let commit = git(&bare, &[&person[..], &begin].concat());
+    let tree_named = tree.to_str().unwrap();
+    git(
+        &bare,
+        &[
+            "worktree",
+            "add",
+            "--quiet",
+            "--detach",
+            tree_named,
+            commit.trim(),
+        ],
+    );
+    write(&tree, RUST.0, RUST.1);
+
+    let refused = desk.init(&["--yes", "--json"]);
+    assert_eq!(status(&refused), 1);
+    assert_eq!(json(&refused)["error"]["code"], "no_main_work_tree");
+    let named = ["--server", "https://yw.example.com", "--project", "acme"];
+    let made = desk.init(&[&named[..], &["--yes", "--json"]].concat());
+    assert_eq!(status(&made), 0, "{}", text(&made.stderr));
+    assert!(text(&made.stderr).contains("this one has none"));
+    assert_eq!(json(&made)["is_written"], false);
+    assert!(tree.join(".yw.toml").exists());
+    assert!(!bare.join("yw").exists());
+}
+
+#[test]
+fn the_checks_have_the_time_of_one_run_together() {
+    let desk = Desk::repository(&[]);
+    let settings = "[run]\ntime = \"1s\"\n\
+        [[run.checks]]\nname = \"slow\"\ncommand = \"sleep 60\"\n\
+        [[run.checks]]\nname = \"next\"\ncommand = \"touch next\"\n";
+    write(&desk.project(), ".git/yw/run.toml", settings);
+    let run = desk.init(&["--run-checks", "--yes", "--json"]);
+    assert_eq!(status(&run), 1);
+    assert_eq!(
+        each(&json(&run)["checks"], "came"),
+        ["out_of_time", "not_begun"]
+    );
+    assert!(!text(&run.stderr).contains("next runs"));
+    assert!(!desk.project().join("next").exists());
 }
 
 #[test]

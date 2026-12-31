@@ -56,6 +56,51 @@ fn a_missing_gh_is_told_as_a_stop_even_where_the_settings_lead_every_run_to_an_a
 }
 
 #[test]
+fn a_base_that_is_no_branch_is_told_as_a_fault_of_the_settings_and_one_not_fetched_is_left_to_a_run()
+ {
+    let (place, settings) = checkout();
+    let origin = [
+        "remote",
+        "add",
+        "origin",
+        "https://git.example.com/widgets.git",
+    ];
+    let added = Command::new("git")
+        .arg("-C")
+        .arg(place.path())
+        .args(origin)
+        .status();
+    assert!(added.unwrap().success());
+    for (base, printed_as, standing) in [
+        (
+            "main~0",
+            "Base blocked (base_is_no_branch)",
+            PartStanding::Amiss,
+        ),
+        (
+            "origin/main",
+            "Base live only (base_not_fetched)",
+            PartStanding::Fit,
+        ),
+    ] {
+        let checks = "[[run.checks]]\nname = 'tests'\ncommand = 'true'\n";
+        let settings_say = format!("[run]\nbase = '{base}'\n{checks}");
+        fs::write(settings.join("run.toml"), settings_say).unwrap();
+        let env = HashMap::from([("PATH".to_owned(), "/bin".to_owned())]);
+        let report = inspect(place.path(), &env);
+        let printed = report.text();
+        assert!(printed.contains(printed_as), "{printed}");
+        let told = report.parts(&Proven::new()).swap_remove(0);
+        assert_eq!(
+            (told.part, told.standing),
+            (MachinePart::Settings, standing)
+        );
+        let names_it = told.why.is_some_and(|why| why.contains(base));
+        assert_eq!(names_it, standing == PartStanding::Amiss, "{base}");
+    }
+}
+
+#[test]
 fn a_program_that_cannot_judge_the_work_stops_every_run_but_those_that_only_answer() {
     let (place, settings) = checkout();
     let env = HashMap::from([("PATH".to_owned(), "/bin".to_owned())]);

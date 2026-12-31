@@ -25,6 +25,18 @@ impl Signals {
             _ => None,
         }
     }
+
+    /// Hears them no more, and lets the next Ctrl-C or SIGTERM end this process, also one that was begun to
+    /// ignore them. Without this it would be passed over. SIGHUP stays passed over: whoever reads from a
+    /// terminal that was closed gets the end of the input, and `nohup` goes on.
+    pub(super) fn give_back(self) {
+        for signal in [SIGTERM, SIGINT] {
+            let always = Arc::new(AtomicBool::new(true));
+            if let Err(error) = flag::register_conditional_default(signal, always) {
+                tracing::debug!(%error, "a signal could not be given back");
+            }
+        }
+    }
 }
 
 impl Drop for Signals {

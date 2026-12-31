@@ -3,6 +3,7 @@
 use std::collections::BTreeSet;
 use std::ffi::OsString;
 use std::path::PathBuf;
+use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use yw_discovery::Told;
@@ -59,7 +60,7 @@ pub(super) fn ask(
         installed.push(one);
     }
     let terminal = |name: &str| ctx.var(name).map(OsString::from);
-    let (stop, _heard) = signals();
+    let (stop, heard) = signals();
     let by = LookByHand {
         time: TIME,
         terminal: &terminal,
@@ -88,6 +89,10 @@ pub(super) fn ask(
             said,
             errors: looked.errors,
         });
+    }
+    heard.give_back();
+    if stop.load(Ordering::SeqCst) {
+        return Err(stopped());
     }
     Ok((told, readers))
 }

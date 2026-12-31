@@ -78,7 +78,7 @@ pub use started::{StartBranch, TreeStart};
 pub use taken_along::Leaves;
 pub use taken_back::Saved;
 pub use turned::{NewFiles, Parts};
-pub use usual_base::usual_base;
+pub use usual_base::{UsualBase, usual_base};
 
 /// The trees of one checkout's runs.
 #[derive(Debug, Clone)]

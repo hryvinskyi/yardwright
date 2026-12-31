@@ -1373,7 +1373,11 @@ Linux. While it looks, it changes nothing and starts no program but `git` and th
    yw init
    ```
 
-   It shows the rows that it adds, asks, and ends with *Written to … run.toml*. In a script, `--yes` agrees.
+   It shows the rows that it adds, asks, and ends with *Written to … run.toml*. In a script, `--yes` agrees. New
+   settings also get the branch that work begins from, `base`, when your clone says which branch of `origin` is the
+   first one. When it does not, yw says so: runs begin from `origin/main` then. For another branch, write
+   `base = "origin/<branch>"` under `[run]`. In a repository without `origin`, write a branch that it has, such as
+   `base = "main"`: no run can begin before that.
 
 3. See whether the checks work in your folder:
 
@@ -1382,8 +1386,10 @@ Linux. While it looks, it changes nothing and starts no program but `git` and th
    ```
 
    It asks, runs the checks one after another as a run would, and says of each whether it passed. A failed one shows its
-   last lines and names the file with the rest. The status is 1 when one of them did not pass. It does not run the
-   commands that make a tree ready, so install what the checks need first. Checks that an extension makes are left out.
+   last lines and names the file with the rest. The status is 1 when one of them did not pass. All of them together
+   have the time that one run has for all of its work: `time` under `[run]`, an hour without it. A check for
+   which none is left is not run. The commands that make a tree ready are not run either, so install what the checks
+   need first. Checks that an extension makes are left out.
 
 4. `yw run preflight` says whether a run can start here now.
 
@@ -1421,6 +1427,8 @@ checkout, which leads everybody who works in the repository to its project. Comm
 | *Nothing was written, for runs that are not over began with other commands: …* | Let these runs end first. With `--despite-runs` the change is made all the same, and such a run publishes nothing until the settings are again what it began with. |
 | *… was not changed: … These rows can be added there by hand: …* | `run.toml` is written in a way that yw does not change. Copy the rows into it. |
 | *Nothing was written: run.toml or init.toml in … is a link, and yw writes through none.* | Put the file itself there. |
+| *Runs work beside the main work tree of a repository, and this one has none: …* | You are in a work tree of a bare repository, for example. Clone the repository without `--bare`, and run `yw init` there. |
+| *… .yw.toml is there and holds nothing that yw can read, …* | Something that is no file has this name, such as a link that leads nowhere. Remove it, and give the command again. |
 | *What you answered to yw init before is not known: …* | `init.toml` cannot be read. Put it right. Without the file, yw goes by the run settings alone. |
 
 ### Runs asked for in the browser
@@ -2445,8 +2453,9 @@ unfinished run](#follow-the-checks-on-the-pull-request) from publishing or going
 
 #### When an agent does not get them
 
-`yw run preflight` and `yw doctor` say what is wrong and start nothing: the reason stands under the line it is about, in
-the words that `yw run <item>` and `yw run listen` would use. With `--json` it is in `why`, beside `status` and `code`.
+`yw run preflight` and `yw doctor` say what is wrong and start nothing but `git`: the reason stands under the line it is
+about, in the words that `yw run <item>` and `yw run listen` would use. With `--json` it is in `why`, beside `status`
+and `code`.
 One fault of an agent is told at a time, and the options that its program does not take come first: put it right, then
 run the preflight again.
 

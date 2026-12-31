@@ -10,7 +10,7 @@ use yw_domain::run::commands::{
 use yw_settings_text::value_of;
 
 use super::kept::{Answer, Answers, Taken};
-use super::{Offer, Offers, Stands};
+use super::{Offer, Offers, Stands, says};
 use crate::commands_file::CommandsFile;
 use crate::run_text::ChangeRefused;
 use crate::settings::SettingsError;
@@ -139,7 +139,10 @@ impl Offer {
         let stands = self.stands_with().map(String::as_str);
         match (choice, &self.stands) {
             (Some(Choice::Set(command)), _) => Ok(Some((command, true))),
-            (Some(Choice::Take), Stands::There { command }) => Ok(Some((command, self.is_own))),
+            (Some(Choice::Take), Stands::There { command }) => Ok(Some((
+                command,
+                self.is_own && !says(&self.proposal, command),
+            ))),
             (Some(Choice::Leave), Stands::There { .. }) => Err(ChoiceRefused::IsThere {
                 id: self.proposal.id.clone(),
                 row: self.row.clone(),

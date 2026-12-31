@@ -6,7 +6,6 @@ use std::time::Duration;
 
 use serde::Serialize;
 use yw_client::private_file::Principal;
-use yw_domain::run::story::plain_line;
 use yw_run::RunKey;
 use yw_run_local::{ChoiceRefused, Decided, Offers, usual_base};
 
@@ -25,7 +24,7 @@ mod run_checks;
 mod shown;
 mod told;
 
-use change::Change;
+use change::{Change, NewBase};
 use chosen::chosen;
 use project_file::{ProjectFile, ShownFile};
 use refused::{not_decided, not_put};
@@ -77,7 +76,7 @@ pub fn init(args: &InitArgs, ctx: &Context) -> Result<(), Failure> {
             ctx.printer.warn(&why);
         }
         let text = || format!("{}\n\nNothing was written.", shown.text(args.all));
-        ctx.printer.show(&shown, text);
+        ctx.printer.show_foreign(&shown, text);
         return Ok(());
     }
     ctx.printer.tell(&shown.text(args.all));
@@ -103,7 +102,7 @@ pub fn init(args: &InitArgs, ctx: &Context) -> Result<(), Failure> {
         in_the_way: in_the_way.iter().map(RunKey::as_str).collect(),
         project_file: wanted.project_file.as_ref().map(ProjectFile::shown),
     };
-    ctx.printer.show(&made, || wanted.done(&in_the_way));
+    ctx.printer.show_foreign(&made, || wanted.done(&in_the_way));
     Ok(())
 }
 
@@ -112,8 +111,8 @@ struct Wanted<'a> {
     place: &'a Place,
     /// `None` where no run settings can be made.
     decided: Option<Decided>,
-    /// The branch that new settings begin with.
-    base: Option<String>,
+    /// Of settings that are new.
+    base: Option<NewBase>,
     project_file: Option<ProjectFile>,
 }
 
@@ -127,20 +126,26 @@ impl<'a> Wanted<'a> {
     ) -> Result<Self, Failure> {
         let project_file = ProjectFile::asked(args, ctx)?;
         let base = if surveyed.file.is_none() {
-            base_of(surveyed)?
+            Some(base_of(surveyed)?)
         } else {
             None
         };
-        let decided = match offers.decide(&chosen(args, offers)?, base.as_deref()) {
+        let decided = offers.decide(
+            &chosen(args, offers)?,
+            base.as_ref().and_then(NewBase::named),
+        );
+        let has_check = !matches!(decided, Err(ChoiceRefused::NoCheck));
+        let decided = decided.map_err(|why| not_decided(&why, offers, place));
+        let takes_runs = place.takes_runs();
+        // What is for everybody does not wait for what this machine runs.
+        let can_wait = project_file.is_some() && (!has_check || takes_runs.is_err());
+        let decided = match takes_runs.and(decided) {
             Ok(decided) => Some(decided),
-            // What is for everybody does not wait for what this machine runs.
-            Err(why @ ChoiceRefused::NoCheck)
-                if project_file.as_ref().is_some_and(ProjectFile::is_new) =>
-            {
-                ctx.printer.warn(&not_decided(&why, offers, place).message);
+            Err(why) if can_wait => {
+                ctx.printer.warn(&why.message);
                 None
             }
-            Err(why) => return Err(not_decided(&why, offers, place)),
+            Err(why) => return Err(why),
         };
         Ok(Self {
             place,
@@ -152,7 +157,7 @@ impl<'a> Wanted<'a> {
 
     fn change(&self) -> Option<Change<'_>> {
         let decided = self.decided.as_ref()?;
-        Some(Change::of(decided, self.base.as_deref()))
+        Some(Change::of(decided, self.base.as_ref()))
     }
 
     /// What was decided, when it makes a file other than it is.
@@ -186,7 +191,12 @@ impl<'a> Wanted<'a> {
                 .map_err(|why| not_put(&why, self.place))?;
         }
         if let Some(file) = &self.project_file {
-            file.write()?;
+            file.write().map_err(|why| {
+                if self.settings().is_none() {
+                    return why;
+                }
+                why.followed_by("What you agreed to for the runs here is written all the same.")
+            })?;
         }
         Ok(in_the_way)
     }
@@ -201,12 +211,11 @@ impl<'a> Wanted<'a> {
     }
 }
 
-/// The branch that new settings begin with.
-fn base_of(surveyed: &Surveyed) -> Result<Option<String>, Failure> {
+/// What new settings say of the branch that work begins from.
+fn base_of(surveyed: &Surveyed) -> Result<NewBase, Failure> {
     let base = usual_base(&surveyed.top).map_err(|error| {
         let why = format!("The branch that work begins from is not known: {error}");
         Failure::config("no_base", sentence(&why))
     })?;
-    // One that a person would not see as it is written is theirs to write down.
-    Ok(base.filter(|base| plain_line(base) == *base))
+    Ok(NewBase::of(base))
 }

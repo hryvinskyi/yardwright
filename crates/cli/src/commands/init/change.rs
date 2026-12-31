@@ -6,9 +6,48 @@ use serde::Serialize;
 use yw_domain::run::commands::CommandsPart;
 use yw_domain::run::story::{plain_line, seen_text};
 use yw_run::RunKey;
-use yw_run_local::Decided;
+use yw_run_local::{Decided, RunSettings, UsualBase};
 
 use super::super::run::{COMPARES, Place, Surveyed, price_for};
+
+/// What new settings say of the branch that work begins from.
+pub(super) enum NewBase {
+    Named(String),
+    /// Nothing, for the reason and the advice that this holds.
+    Unsaid(String),
+}
+
+impl NewBase {
+    /// By what the checkout says.
+    pub(super) fn of(usual: UsualBase) -> Self {
+        let begins = RunSettings::BASE;
+        let write = "base = \"origin/<branch>\" under [run]";
+        Self::Unsaid(match usual {
+            UsualBase::Named(base) if plain_line(&base) == base => return Self::Named(base),
+            UsualBase::Named(_) => format!(
+                "the first branch of origin has a name that cannot be shown as it is. Runs begin from {begins} until \
+                 you write another one there: {write}."
+            ),
+            UsualBase::Unknown => format!(
+                "this clone does not say which branch of origin is the first one. Runs begin from {begins} then. If \
+                 work begins from another one, write that one there: {write}."
+            ),
+            UsualBase::NoOrigin => {
+                "this repository has no remote origin. No run can begin until you write there a \
+                 branch that it has: base = \"<branch>\" under [run]."
+                    .to_owned()
+            }
+        })
+    }
+
+    /// The branch that the settings get.
+    pub(super) fn named(&self) -> Option<&str> {
+        match self {
+            Self::Named(base) => Some(base),
+            Self::Unsaid(_) => None,
+        }
+    }
+}
 
 /// The change of the settings.
 #[derive(Serialize)]
@@ -16,6 +55,9 @@ pub(super) struct Change<'a> {
     /// The branch that work begins from, when new settings name it.
     #[serde(skip_serializing_if = "Option::is_none")]
     base: Option<&'a str>,
+    /// What a person reads of the base of new settings.
+    #[serde(skip)]
+    new_base: Option<&'a NewBase>,
     changes: Vec<Row<'a>>,
     /// Whether only the answers are kept.
     #[serde(skip)]
@@ -34,7 +76,8 @@ struct Row<'a> {
 }
 
 impl<'a> Change<'a> {
-    pub(super) fn of(decided: &'a Decided, base: Option<&'a str>) -> Self {
+    /// What was `decided`, with the base of settings that are new.
+    pub(super) fn of(decided: &'a Decided, new_base: Option<&'a NewBase>) -> Self {
         let rows = decided.lines.iter().map(|line| Row {
             part: line.part,
             row: &line.name,
@@ -42,7 +85,8 @@ impl<'a> Change<'a> {
             command: &line.command,
         });
         Self {
-            base,
+            base: new_base.and_then(NewBase::named),
+            new_base,
             changes: rows.collect(),
             is_of_answers: decided.settings.is_none() && decided.answers.is_some(),
         }
@@ -61,9 +105,10 @@ impl<'a> Change<'a> {
         } else {
             format!("This goes into {path}, for you and this machine alone:")
         }];
-        if let Some(base) = self.base {
-            lines.push(format!("  + base: {}", plain_line(base)));
-        }
+        lines.extend(self.new_base.map(|base| match base {
+            NewBase::Named(base) => format!("  + base: {}", plain_line(base)),
+            NewBase::Unsaid(why) => format!("  No base goes into it, for {why}"),
+        }));
         for row in &self.changes {
             let place = format!("{}, {}", row.part.as_str(), plain_line(row.row));
             if let Some(was) = row.was {

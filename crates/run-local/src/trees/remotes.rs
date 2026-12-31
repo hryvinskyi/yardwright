@@ -265,6 +265,16 @@ impl Trees {
         Ok(kept.status.success() && is_found)
     }
 
+    /// Whether the checkout has `base` as a branch that it fetched from a remote.
+    ///
+    /// # Errors
+    /// [`TreeError`] when git could not be run.
+    pub fn has_fetched(&self, base: &str) -> Result<bool, TreeError> {
+        let branch = format!("refs/remotes/{base}");
+        let kept = run(&self.checkout, ["show-ref", "--verify", "--quiet", &branch])?;
+        Ok(kept.status.success())
+    }
+
     /// The remote a branch published against `base` is pushed to: the one `base` is a branch of,
     /// else `origin`.
     ///

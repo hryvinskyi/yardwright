@@ -14,7 +14,7 @@ use yw_run::RunKey;
 use yw_run_local::{Answers, CommandsFile, Decided, Offers, ProjectFiles, ProjectLook};
 
 use super::super::pipelines::is_link;
-use super::super::settings::{commands_file, path_of_settings, text_of};
+use super::super::settings::{commands_file, main_of, path_of_settings, text_of};
 use super::at_work::OpenRuns;
 use super::turn::SettingsTurn;
 use crate::commands::kept::private_dir;
@@ -55,6 +55,14 @@ pub(in crate::commands) enum NotPut {
 }
 
 impl Place {
+    /// Proves that runs of this repository can work here.
+    ///
+    /// # Errors
+    /// A [`Failure`] when it has no main work tree.
+    pub(in crate::commands) fn takes_runs(&self) -> Result<(), Failure> {
+        main_of(&self.dirs).map(drop)
+    }
+
     fn answers(&self) -> PathBuf {
         self.settings.with_file_name(ANSWERS)
     }

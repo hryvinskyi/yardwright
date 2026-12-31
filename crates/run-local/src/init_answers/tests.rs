@@ -264,6 +264,35 @@ fn a_command_that_the_person_gave_outlives_what_the_project_says() {
 }
 
 #[test]
+fn a_row_that_the_person_wrote_is_theirs_though_the_project_says_the_same() {
+    let lint = check("", "lint", &["npm run lint"]);
+    let before = [check("", "test", &["npm run test"]), lint.clone()];
+    let now = [check("", "test", &["pnpm run test"]), lint];
+    let written = "[[run.checks]]\nname = \"test\"\ncommand = \"npm run test\"\n";
+    let take_lint = ("check::npm:lint", Choice::Take);
+    for (said, stands, changes) in [
+        (None, false, &NOTHING[..]),
+        // Whoever takes it by its name follows the project from then on.
+        (
+            Some(Choice::Take),
+            true,
+            &["test: pnpm run test".to_owned()],
+        ),
+    ] {
+        let mut kept = Kept {
+            file: Some(CommandsFile::read(written.to_owned()).unwrap()),
+            ..Kept::default()
+        };
+        let mut all = choices([take_lint.clone()]);
+        all.proposals
+            .extend(said.map(|choice| ("check::npm:test".to_owned(), choice)));
+        assert_eq!(kept.decide(&before, &all), ["lint: npm run lint"]);
+        assert_eq!(kept.stands(&now, 0).1, stands);
+        assert_eq!(kept.decide(&now, &Choices::default()), changes);
+    }
+}
+
+#[test]
 fn an_answer_goes_with_its_command_and_not_with_the_number_of_its_id() {
     let left = check("", "test", &["npm run test -- --all"]);
     let taken = check("", "test", &["npm run test"]);

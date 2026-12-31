@@ -96,7 +96,8 @@ takes its description from here.
 - The page of an item is no longer cut at the edge of a phone.
 - `yw doctor` says that it does not know whether you are signed in when the credential store of the computer does not
   answer in time. It said that you are not.
-- `yw run preflight` says why no worktree of the pool is ready for a run.
+- `yw run preflight` says why no worktree of the pool is ready for a run, and that the base in the run settings is no
+  branch.
 - `yw sync` says so when the credential store of the computer fails or does not answer in time. It said that no token
   is stored.
 - With `bring_in_base` a run goes on after GitHub merged the base also where a merge program of your own is set up in

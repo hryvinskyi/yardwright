@@ -42,11 +42,17 @@ impl Place {
     /// # Errors
     /// When it is there already or cannot be written.
     pub fn write_settings(&self, text: &str) -> io::Result<()> {
+        let path = self.settings_file();
         let mut file = OpenOptions::new()
             .write(true)
             .create_new(true)
-            .open(self.settings_file())?;
-        file.write_all(text.as_bytes())
+            .open(&path)?;
+        file.write_all(text.as_bytes()).inspect_err(|_| {
+            // Half a file would govern the checkout and stand in the way of the next try.
+            if let Err(error) = fs::remove_file(&path) {
+                tracing::debug!(%error, "a file that was not written whole is left");
+            }
+        })
     }
 
     /// Whether the repository's own list of ignored files names the settings file.

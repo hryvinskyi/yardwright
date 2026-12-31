@@ -367,6 +367,9 @@ impl ProfileTable {
 }
 
 impl RunSettings {
+    /// The base where the settings name none.
+    pub const BASE: &'static str = "origin/main";
+
     /// The settings every run gets that names no profile, with the options of its two agents. Without
     /// limits of its own a run gets an hour, two fix rounds and ten dollars.
     fn of(
@@ -378,7 +381,7 @@ impl RunSettings {
             Some(text) => parse_duration(&text).map_err(|_| SettingsError::Time(text))?,
             None => Duration::HOUR,
         };
-        let base = table.base.unwrap_or_else(|| "origin/main".to_owned());
+        let base = table.base.unwrap_or_else(|| Self::BASE.to_owned());
         if base.is_empty() || base.starts_with('-') || base.chars().any(char::is_whitespace) {
             return Err(SettingsError::Base(base));
         }

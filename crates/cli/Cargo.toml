@@ -47,7 +47,7 @@ zeroize = "1.9.2"
 ring = "0.17.14"
 same-file = "1.0.6"
 url = "2.5.8"
-yw-code-graph = { version = "0.9.0", path = "../code-graph" }
+yw-code-graph = { path = "../code-graph" }
 yw-code-model = { path = "../code-model" }
 yw-ratchet = { path = "../ratchet" }
 

@@ -178,7 +178,7 @@ impl Means {
 ///
 /// # Errors
 /// A [`Failure`] when git cannot tell what the checkout has.
-pub(super) fn lacks_its_base(
+pub(in crate::commands::run) fn lacks_its_base(
     trees: &Trees,
     settings: &RunSettings,
 ) -> Result<Option<String>, Failure> {
@@ -194,6 +194,20 @@ pub(super) fn lacks_its_base(
             "the run settings name {base} as the base, and git takes that for no branch of this checkout or of one of its remotes."
         )
     }))
+}
+
+/// Whether the base of these `settings` is a branch of a remote that the checkout has not fetched, so that only a
+/// run shows whether it is there.
+///
+/// # Errors
+/// A [`Failure`] when git cannot tell what the checkout has.
+pub(in crate::commands::run) fn awaits_its_base(
+    trees: &Trees,
+    settings: &RunSettings,
+) -> Result<bool, Failure> {
+    let remotes = trees.remotes().map_err(not_beside)?;
+    let is_of_remote = remotes.split(&settings.base).0.is_some();
+    Ok(is_of_remote && !trees.has_fetched(&settings.base).map_err(not_beside)?)
 }
 
 /// How the settings would name the branch `base` of the remote that they name.

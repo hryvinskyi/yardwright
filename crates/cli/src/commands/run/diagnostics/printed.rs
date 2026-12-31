@@ -70,6 +70,9 @@ impl Report {
             self.settings.code
         );
         write_why(&mut out, "", &self.settings);
+        let base = word(self.base.status);
+        let _ = writeln!(out, "  Base {base} ({})", self.base.code);
+        write_why(&mut out, "  ", &self.base);
         for (name, finding) in &self.dependencies {
             let _ = writeln!(out, "  {name} {} ({})", word(finding.status), finding.code);
         }

@@ -21,16 +21,28 @@ use crate::failure::Failure;
 /// # Errors
 /// A [`Failure`] when they are to work in one and there is none.
 pub(super) fn require_pool(dirs: &GitDirs, mode: WorktreeMode) -> Result<(), Failure> {
-    if mode == WorktreeMode::Pool {
-        let main = dirs.main_work_tree().ok_or_else(missing_pool)?;
-        if read_settings(dirs, &main)
+    if mode == WorktreeMode::Pool
+        && read_settings(dirs, &main_of(dirs)?)
             .map_err(|_| missing_pool())?
             .is_none()
-        {
-            return Err(missing_pool());
-        }
+    {
+        return Err(missing_pool());
     }
     Ok(())
+}
+
+/// The main work tree of the repository, beside which its runs work.
+///
+/// # Errors
+/// A [`Failure`] when it has none.
+pub(super) fn main_of(dirs: &GitDirs) -> Result<PathBuf, Failure> {
+    dirs.main_work_tree().ok_or_else(|| {
+        Failure::refused(
+            "no_main_work_tree",
+            "Runs work beside the main work tree of a repository, and this one has none: it is bare, or its git \
+             directory lies somewhere else. Make an ordinary clone and run yw there.",
+        )
+    })
 }
 
 /// That runs are to work in a pool and there is none to be used.
@@ -139,7 +151,7 @@ pub(in crate::commands) fn run_file(dirs: &GitDirs) -> Result<RunFile, Failure> 
         )
     })?;
     let mut file = RunFile::parse(&text).map_err(|error| invalid(&path, &error))?;
-    if read_settings(dirs, &dirs.main_work_tree().ok_or_else(missing_pool)?)
+    if read_settings(dirs, &main_of(dirs)?)
         .map_err(|_| missing_pool())?
         .is_some()
     {

@@ -225,9 +225,10 @@ impl<'a> Offers<'a> {
                     Stands::LeftOut | Stands::There { .. } | Stands::Yours { .. } => false,
                 },
                 is_own: match &stands {
+                    // What was not taken from the project the person wrote, though it is the same.
                     Stands::There { command } => answer
                         .and_then(|answer| answer.taken.as_ref())
-                        .is_some_and(|taken| taken.is_own && taken.command == *command),
+                        .is_none_or(|taken| taken.is_own || taken.command != *command),
                     Stands::Yours { .. } => true,
                     Stands::New | Stands::LeftOut | Stands::Changed { .. } => false,
                 },
