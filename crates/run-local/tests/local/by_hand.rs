@@ -12,7 +12,9 @@ use yw_run_local::{CallByHand, NotCalled, TreeError, WorkByHand};
 
 use crate::extensions::{finder, plugged_in};
 use crate::programs::write_program;
-use crate::trees::{Bench, git, repository};
+#[cfg(target_os = "macos")]
+use crate::trees::repository;
+use crate::trees::{Bench, git};
 
 /// Writes `text` into the file `name` and commits it.
 fn commit(dir: &Path, name: &str, text: &str) {
