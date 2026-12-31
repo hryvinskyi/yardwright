@@ -49,6 +49,8 @@ pub struct SeenFiles {
     layer: Layer,
     /// The digest of the files with their facts.
     files: Digest,
+    /// The digest of the packages: a program reads the manifests too.
+    packages: Digest,
 }
 
 impl View {
@@ -58,6 +60,7 @@ impl View {
             revision: self.version.revision.clone(),
             layer: self.version.layer,
             files: files_digest(db, self.id)?,
+            packages: rows_digest(packages(db, self.id)?)?,
         })
     }
 

@@ -1,11 +1,14 @@
 //! What builds and reports say, and what becomes of it when the files change.
 
+use std::collections::BTreeMap;
+
 use yw_code_model::adapter::AdapterProgram;
 use yw_code_model::digest::Digest;
 use yw_code_model::evidence::TestResult;
 use yw_code_model::facts::LocalId;
 use yw_code_model::gaps::{Gap, GapReason};
-use yw_code_model::names::{AdapterId, BuildId, Ecosystem, Language};
+use yw_code_model::names::{AdapterId, BuildId, Directory, Ecosystem, Language};
+use yw_code_model::packages::Package;
 use yw_code_model::publication::FactsEnd;
 use yw_code_model::reader::{
     BindingSource, BindingTarget, GraphReader, OutsideTarget, ReferenceId,
@@ -466,6 +469,24 @@ fn what_a_program_says_of_a_few_places_is_joined_and_covers_no_file() {
     assert!(
         matches!(of_other_files, Err(StoreError::Moved)),
         "{of_other_files:?}"
+    );
+    // A program reads the manifests too, and these are no files of the view.
+    let asked = asked_about(&kept);
+    checkout.packages = vec![Package {
+        name: "widgets".into(),
+        version: None,
+        ecosystem: Ecosystem::cargo(),
+        directory: Directory::root(),
+        manifest: path("Cargo.toml"),
+        roots: Vec::new(),
+        dependencies: Vec::new(),
+        features: BTreeMap::new(),
+    }];
+    synchronise(&checkout);
+    let of_other_packages = add(&asked, "2", &second);
+    assert!(
+        matches!(of_other_packages, Err(StoreError::Moved)),
+        "{of_other_packages:?}"
     );
     assert_eq!(pairs(&kept), [1]);
 }

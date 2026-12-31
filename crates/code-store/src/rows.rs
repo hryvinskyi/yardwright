@@ -30,6 +30,8 @@ pub(crate) enum Lead {
     Beginning,
     /// The file itself, by the identifiers that no reference covers.
     Mention,
+    /// The file itself, by the empty name, when it has such identifiers and they are not known here.
+    Wordless,
 }
 
 impl Lead {
@@ -41,6 +43,7 @@ impl Lead {
             Self::Alias => 3,
             Self::Beginning => 4,
             Self::Mention => 5,
+            Self::Wordless => 6,
         }
     }
 }
@@ -136,6 +139,9 @@ impl Rows {
         let words = facts.words.iter();
         rows.leads
             .extend(words.map(|word| (Lead::Mention, word.clone(), 0)));
+        if facts.lacks_words() {
+            rows.leads.push((Lead::Wordless, String::new(), 0));
+        }
         Ok(rows)
     }
 
@@ -165,6 +171,28 @@ impl Rows {
         for (place, row) in (0_u32..).zip(&self.gaps) {
             insert.execute(params![id, place, row.start, row.end, row.json])?;
         }
+        self.write_leads(db, id, shelf)
+    }
+
+    /// Adds the words of a file to facts that came without them. The same facts were made of the same
+    /// text, so the words are theirs too.
+    pub(crate) fn complete(&self, db: &Connection, id: i64, shelf: i64) -> rusqlite::Result<()> {
+        let is_wordless = |(lead, ..): &(Lead, String, u32)| matches!(lead, Lead::Wordless);
+        if self.leads.iter().any(is_wordless) {
+            return Ok(());
+        }
+        let completed = db
+            .prepare_cached(
+                "DELETE FROM leads WHERE shelf = ?1 AND role = ?2 AND name = '' AND facts = ?3",
+            )?
+            .execute(params![shelf, Lead::Wordless.code(), id])?;
+        if completed > 0 {
+            self.write_leads(db, id, shelf)?;
+        }
+        Ok(())
+    }
+
+    fn write_leads(&self, db: &Connection, id: i64, shelf: i64) -> rusqlite::Result<()> {
         // Two candidates of one path may share their names.
         let mut insert =
             db.prepare_cached("INSERT OR IGNORE INTO leads VALUES (?1, ?2, ?3, ?4, ?5)")?;

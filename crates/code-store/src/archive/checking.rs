@@ -6,6 +6,7 @@
 
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde::{Deserialize, Serialize};
+use yw_code_model::names::Language;
 use yw_code_model::publication::{
     Arrived, AskedKind, Checked, Fault, Faults, FileEntry, MOST_PACK_BYTES, Manifest, Pack,
     PackKind, PackRows,
@@ -17,6 +18,7 @@ use super::asked::is_there;
 use super::failure::Outcome;
 use crate::codec::{Hash, Json};
 use crate::evidence::{self, Looked, Writing};
+use crate::facts;
 use crate::packed::unpack;
 use crate::positions::STEP;
 use crate::synchronise::files::{Member, settle_conditions};
@@ -277,17 +279,18 @@ impl Arrival {
                 WHERE x.shelf = ?1 AND x.digest = ?2",
         )?;
         for file in files {
-            if self.manifest.texts && !is_there(db, self.shelf, AskedKind::Texts, file.content)? {
-                faults.add(Fault::Text {
-                    path: file.path.clone(),
-                    content: file.content,
-                });
-            }
             let facts: Option<(i64, String, String)> = read
                 .query_row(params![self.shelf, Hash(file.facts)], |row| {
                     Ok((row.get(0)?, row.get(1)?, row.get(2)?))
                 })
                 .optional()?;
+            let known = facts.as_ref().map(|(id, ..)| *id);
+            if self.manifest.texts && self.lacks_text(db, &file, known)? {
+                faults.add(Fault::Text {
+                    path: file.path.clone(),
+                    content: file.content,
+                });
+            }
             let Some((facts, language, grammar)) = facts else {
                 faults.add(Fault::Facts {
                     path: file.path,
@@ -324,6 +327,25 @@ impl Arrival {
                 }
                 Ok(())
             }),
+        })
+    }
+
+    /// Whether the text of a file is missing that belongs to a snapshot with texts. Of a file of which only
+    /// the words were read it does not: nobody asks for it, or its publisher keeps it back.
+    fn lacks_text(
+        &self,
+        db: &Connection,
+        file: &FileEntry,
+        facts: Option<i64>,
+    ) -> rusqlite::Result<bool> {
+        if file.language == Language::text()
+            || is_there(db, self.shelf, AskedKind::Texts, file.content)?
+        {
+            return Ok(false);
+        }
+        Ok(match facts {
+            Some(id) => facts::get(db, id)?.unread.is_none(),
+            None => true,
         })
     }
 

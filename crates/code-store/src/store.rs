@@ -198,8 +198,8 @@ impl Store {
     /// the view.
     ///
     /// # Errors
-    /// [`StoreError::Moved`] when the view has other files by now, [`StoreError::NoView`] when there is
-    /// no such view, and others when it cannot be written. Nothing is written then.
+    /// [`StoreError::Moved`] when the view has other files or packages by now, [`StoreError::NoView`]
+    /// when there is no such view, and others when it cannot be written. Nothing is written then.
     pub fn add_bindings(
         &self,
         key: &ViewKey,

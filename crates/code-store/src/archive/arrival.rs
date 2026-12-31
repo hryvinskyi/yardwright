@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
 use yw_code_model::digest::Digest;
+use yw_code_model::names::Language;
 use yw_code_model::publication::{
     ArchiveError, AskedKind, MOST_PUBLICATION_BYTES, Manifest, Pack, PackKind, PackRows, Receipt,
     Requirements,
@@ -144,7 +145,8 @@ impl Arrival {
                     name_of(AskedKind::Facts),
                     Hash(file.facts)
                 ])?;
-                if self.manifest.texts {
+                // A file that nothing reads may hold any secret, so its text stays where it is.
+                if self.manifest.texts && file.language != Language::text() {
                     name.execute(params![
                         self.view,
                         name_of(AskedKind::Texts),

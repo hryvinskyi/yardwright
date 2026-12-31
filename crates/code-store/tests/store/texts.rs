@@ -2,11 +2,11 @@
 
 use yw_code_model::digest::Digest;
 use yw_code_model::publication::{
-    ArchiveError, MOST_PART_BYTES, Moment, PackCursor, PackKind, PackRows, SnapshotArchive,
-    SnapshotReads, SnapshotRef, Target, TextPart,
+    ArchiveError, AskedKind, Checked, MOST_PART_BYTES, Moment, Pack, PackCursor, PackKind,
+    PackRows, SnapshotArchive, SnapshotReads, SnapshotRef, Target, TextPart,
 };
 
-use crate::support::{Archive, Checkout, Machine, branch, main_branch, path};
+use crate::support::{Archive, Checkout, Endless, Machine, branch, main_branch, path};
 
 /// Publishes a snapshot with its texts.
 fn publish(archive: &Archive, target: &Target, machine: &Machine) -> SnapshotRef {
@@ -75,4 +75,44 @@ fn a_snapshot_without_texts_has_none_even_where_another_brought_them() {
     };
     let none = text(&absent);
     assert!(matches!(none, Err(ArchiveError::NoSnapshot)), "{none:?}");
+}
+
+#[test]
+fn a_snapshot_with_texts_is_whole_without_those_of_files_that_nothing_read() {
+    let read = ("src/a.rs", "fn send");
+    // Something that reads the language gave out at the last one.
+    let unread = [
+        ("conf/queues.txt", "word hunterTwo\nno words"),
+        ("src/b.rs", "word tallyRoom\nno words"),
+    ];
+    let machine = Machine::at('a', &[read, unread[0], unread[1]]);
+    let mut new = machine.announce(main_branch(), None);
+    new.manifest.texts = true;
+    let archive = Archive::new();
+    let id = archive.begin("alice", &new);
+    let send = |pack: &Pack| archive.store.receive(&id, pack, Moment(0)).unwrap();
+    for pack in machine.promised() {
+        send(&pack);
+    }
+    let facts = archive.missing(&id, AskedKind::Facts);
+    let facts = machine.kept.store.facts_for(&machine.key, &facts).unwrap();
+    for pack in facts {
+        send(&pack);
+    }
+    // A plain text is not even asked for.
+    let asked = archive.missing(&id, AskedKind::Texts);
+    let [is_read, is_plain] =
+        [read, unread[0]].map(|(_, text)| asked.contains(&Digest::of(text.as_bytes())));
+    assert!(is_read && !is_plain, "{asked:?}");
+    send(&Pack {
+        place: 0,
+        rows: PackRows::Texts(TextPart::cut(read.1.as_bytes())),
+    });
+
+    assert_eq!(archive.store.check(&id, &Endless).unwrap(), Checked::Whole);
+    archive.store.publish(&id, Moment(0)).unwrap();
+    let snapshot = archive.named(&main_branch());
+    let text = |file| archive.store.text(&snapshot, &path(file)).unwrap();
+    assert_eq!(text(read.0).unwrap(), read.1.as_bytes());
+    assert_eq!(unread.map(|(file, _)| text(file)), [None, None]);
 }

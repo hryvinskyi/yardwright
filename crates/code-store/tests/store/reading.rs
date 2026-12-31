@@ -21,7 +21,7 @@ use yw_code_store::{BoundPair, ObservedRun, ViewKey};
 
 use crate::support::{Checkout, Kept, Reading, path, revision, working};
 
-const FILES: [(&str, &str); 8] = [
+const FILES: [(&str, &str); 9] = [
     (
         "src/lib.rs",
         "child src::a if unix\nchild src::b\npub use src::a::send as go\nuse src::a::*\ncall go\n",
@@ -61,6 +61,7 @@ const FILES: [(&str, &str); 8] = [
          call send\ncall open\ncall send\nback push\nback send\ncall mail::push\ncall open\ncall send\n\
          back deliver\n",
     ),
+    ("src/zone.rs", "word hidden\nno words\n"),
 ];
 
 /// The names that are asked for: those the files hold, and some that they do not.
@@ -325,6 +326,7 @@ pub fn ask_everything(both: &Both) {
     both.ask("coverage", |graph| graph.coverage().unwrap());
     both.ask("packages", |graph| graph.packages().unwrap());
     both.ask("interfaces", |graph| graph.interfaces().unwrap());
+    both.ask("wordless files", |graph| graph.wordless().unwrap());
     for after in [None, Some(&both.paths[2])] {
         for most in [0, 2, 9] {
             both.ask(&format!("files behind {after:?}, {most}"), |graph| {

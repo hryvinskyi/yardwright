@@ -16,7 +16,8 @@ use yw_code_store::{
 
 use super::{facts_of, path, revision};
 
-/// The files of a view. A file ending in `.py` is Python and every other one Rust.
+/// The files of a view. A file ending in `.py` is Python, one in `.txt` a plain text and every other one
+/// Rust.
 #[derive(Default)]
 pub struct Checkout {
     pub files: BTreeMap<String, String>,
@@ -105,6 +106,8 @@ impl Checkout {
 fn language(file: &str) -> Language {
     if file.ends_with(".py") {
         Language::python()
+    } else if file.ends_with(".txt") {
+        Language::text()
     } else {
         Language::rust()
     }
@@ -190,6 +193,7 @@ impl Extractor for Reading {
             grammars: BTreeMap::from([
                 (Language::rust(), GrammarVersion(self.rust.to_owned())),
                 (Language::python(), GrammarVersion("1".to_owned())),
+                (Language::text(), GrammarVersion("1".to_owned())),
             ]),
         }
     }

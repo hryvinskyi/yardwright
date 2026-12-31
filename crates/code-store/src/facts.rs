@@ -9,7 +9,7 @@ use crate::codec::{Hash, digest, unreadable};
 use crate::error::StoreError;
 use crate::lean;
 use crate::packed::{MOST_TEXT_BYTES, pack, unpack};
-use crate::rows::Rows;
+use crate::rows::{Lead, Rows};
 use crate::source::ExtractError;
 
 /// A file by everything but its content that decides which facts an extractor makes of it.
@@ -124,9 +124,11 @@ impl Encoded {
         Ok(id)
     }
 
-    /// Keeps the facts, once on their shelf, and gives their id.
+    /// Keeps the facts, once on their shelf, and gives their id. Words that only these know are added to
+    /// those that are kept.
     pub(crate) fn put(&self, db: &Connection, shelf: i64) -> rusqlite::Result<i64> {
         if let Some(id) = self.kept(db, shelf)? {
+            self.rows.complete(db, id, shelf)?;
             return Ok(id);
         }
         db.prepare_cached("INSERT INTO facts (shelf, digest, text) VALUES (?1, ?2, ?3)")?
@@ -141,6 +143,20 @@ impl Encoded {
         self.rows.write(db, id, shelf)?;
         put_skeleton(db, id, &self.skeleton)
     }
+}
+
+/// Whether the words of the text are not known here of which the facts of an id were made.
+pub(crate) fn are_wordless(db: &Connection, shelf: i64, id: i64) -> rusqlite::Result<bool> {
+    db.prepare_cached(
+        "SELECT 1 FROM leads WHERE shelf = ?1 AND role = ?2 AND name = '' AND facts = ?3",
+    )?
+    .exists(params![shelf, Lead::Wordless.code(), id])
+}
+
+/// Deletes the facts that an older layout holds of texts of which nothing but the words was read, with
+/// all that rests on them.
+pub(crate) fn forget_plain_texts(db: &Connection) -> Result<(), StoreError> {
+    Ok(db.execute_batch(include_str!("layout/5-texts.sql"))?)
 }
 
 /// The facts of an id. They were checked before they were kept.

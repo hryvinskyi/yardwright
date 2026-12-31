@@ -17,7 +17,8 @@ struct Step {
     layout: u32,
     /// The statements that change the tables.
     tables: &'static str,
-    /// Fills the new tables from what is there. No step takes facts away or asks for a file.
+    /// Fills the new tables from what is there, and deletes what may not be kept as it is. No step asks for
+    /// a file.
     fill: fn(&Connection) -> Result<(), StoreError>,
 }
 
@@ -46,7 +47,7 @@ const STEPS: [Step; 5] = [
     Step {
         layout: 5,
         tables: include_str!("layout/5.sql"),
-        fill: |_| Ok(()),
+        fill: facts::forget_plain_texts,
     },
 ];
 

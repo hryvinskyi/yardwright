@@ -18,7 +18,7 @@ use yw_code_model::snapshot::ResolverVersion;
 use crate::codec::digest;
 use crate::error::StoreError;
 use crate::evidence;
-use crate::facts::Recipe;
+use crate::facts::{self, Recipe};
 use crate::key::{ViewKey, ViewName};
 use crate::report::{Reason, SyncReport};
 use crate::source::{Extractor, ListedFile, Listing, Versions, ViewSource};
@@ -358,7 +358,8 @@ impl<'a> Known<'_, 'a> {
     }
 
     /// The content that the base has at a path with the facts it names for it, if they were made by
-    /// the present rules.
+    /// the present rules. Facts whose words are known elsewhere only are not taken: the file is here, and
+    /// its words are found once it is read.
     fn lent(&self, listed: &ListedFile) -> rusqlite::Result<Option<(Digest, i64)>> {
         let Some(base) = &self.base else {
             return Ok(None);
@@ -367,7 +368,8 @@ impl<'a> Known<'_, 'a> {
         if base.versions.grammars.get(language) != self.task.versions.grammars.get(language) {
             return Ok(None);
         }
-        self.db
+        let lent: Option<(Digest, i64)> = self
+            .db
             .prepare_cached(
                 "SELECT content, facts FROM files WHERE view = ?1 AND path = ?2 AND language = ?3",
             )?
@@ -375,6 +377,10 @@ impl<'a> Known<'_, 'a> {
                 params![base.id, listed.path.as_str(), language.as_str()],
                 |row| Ok((digest(row, 0)?, row.get(1)?)),
             )
-            .optional()
+            .optional()?;
+        Ok(match lent {
+            Some((_, facts)) if facts::are_wordless(self.db, base.shelf, facts)? => None,
+            lent => lent,
+        })
     }
 }

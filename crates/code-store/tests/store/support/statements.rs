@@ -16,6 +16,7 @@
 //! ask subtypes Base            a reference whose text is a question of the test
 //! let store                    a local variable
 //! word hidden                  an identifier that no reference covers
+//! no words                     nothing but the words was read, and they are not known here
 //! macro, broken                a gap
 //! ```
 
@@ -44,6 +45,7 @@ pub fn facts_of(path: &RelativePath, language: &Language, grammar: &str, text: &
         locals: Vec::new(),
         gaps: Vec::new(),
         words: Vec::new(),
+        unread: None,
         lines: lines.starts().clone(),
     };
     let mut start = 0;
@@ -154,6 +156,10 @@ fn state(facts: &mut FileFacts, line: &Written<'_>) {
             term: named("Store"),
         }),
         "word" => facts.words.push(rest.to_owned()),
+        "no" => {
+            facts.words.clear();
+            facts.unread = Some(Digest::of(rest.as_bytes()));
+        }
         _ => {}
     }
 }

@@ -643,6 +643,12 @@ impl GraphReader for Reader {
         self.page(statements::MENTIONS, of, most, |row| text(row, 0))
     }
 
+    fn wordless(&self) -> Answer<Vec<RelativePath>> {
+        let lead = Lead::Wordless.code();
+        let of = params![self.view.id, self.view.shelf, lead, "", i64::MAX];
+        self.all(statements::MENTIONS, of, |row| text(row, 0))
+    }
+
     fn search(&self, words: &[String], most: usize) -> Answer<Vec<(DeclarationRow, f64)>> {
         let found = self.weighed(words, most).map_err(unread)?;
         let mut rows = Vec::with_capacity(found.len());

@@ -12,7 +12,10 @@ use yw_code_model::publication::FactsEnd;
 use yw_code_model::reader::{GraphReader, Resolution};
 use yw_code_store::{ObservedRun, Purpose, Reanalysis, Reason, Store, StoreError, ViewName};
 
-use crate::support::{Checkout, Kept, Reading, only, path, places, revision, view, working};
+use crate::support::{
+    Archive, Checkout, Kept, Machine, Reading, branch, main_branch, only, path, places, revision,
+    view, working,
+};
 
 fn checkout() -> Checkout {
     Checkout::of(&[
@@ -326,6 +329,48 @@ fn tables_of_the_present_number_that_lack_the_last_column_get_it_and_keep_what_t
         .unwrap();
     assert_eq!(found[0].0.file.path, path("src/c.py"));
     assert_eq!(store.forget_revisions(&commit.shelf, 0, &[]).unwrap(), 1);
+}
+
+#[test]
+fn what_an_older_layout_holds_of_plain_texts_goes_and_their_target_can_be_published_again() {
+    // By either of them the facts are those of a file of which only the words were read.
+    for as_plain in [
+        "UPDATE outlines SET language = 'text' WHERE facts IN
+            (SELECT facts FROM leads WHERE name = 'hunterTwo')",
+        "INSERT INTO gaps SELECT facts, 0, NULL, NULL, '{\"reason\":\"adapter_failed\"}'
+            FROM leads WHERE name = 'hunterTwo'",
+    ] {
+        let mut archive = Archive::new();
+        let other = branch("other");
+        archive.publish(&other, &Machine::at('a', &[("src/a.rs", "fn send")]));
+        let files = [("src/a.rs", "fn send"), ("src/b.rs", "word hunterTwo")];
+        let machine = Machine::at('b', &files);
+        archive.publish(&main_branch(), &machine);
+        let changed = archive.database().execute(as_plain, []).unwrap();
+        assert_eq!(changed, 1);
+        archive
+            .database()
+            .execute_batch("DROP TABLE word_places; ALTER TABLE views DROP COLUMN asked;")
+            .unwrap();
+
+        archive.store = archive.again();
+
+        let count = |of: &str| -> u32 {
+            let statement = format!("SELECT count(*) FROM {of}");
+            let database = archive.database();
+            database
+                .query_row(&statement, [], |row| row.get(0))
+                .unwrap()
+        };
+        assert_eq!(count("leads WHERE name = 'hunterTwo'"), 0);
+        assert_eq!(count("facts"), 1);
+        assert_eq!(archive.state(&main_branch()), None);
+        let stays = archive.open(&archive.named(&other)).unwrap();
+        assert_eq!(places(&*stays, "send"), ["src/a.rs#send"]);
+
+        archive.publish(&main_branch(), &machine);
+        assert_eq!(count("leads WHERE name = 'hunterTwo'"), 1);
+    }
 }
 
 #[test]
