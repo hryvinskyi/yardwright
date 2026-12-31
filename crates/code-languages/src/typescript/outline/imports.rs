@@ -7,7 +7,7 @@ use super::{Imported, Kind, What};
 use crate::parts::source::Source;
 use crate::typescript::modules::module_named;
 use crate::typescript::written::{
-    child_of, has_token, literal, member_name, named_children, names_in, plain,
+    child_of, first_child, has_token, literal, member_name, named_children, names_in, plain,
 };
 
 impl<'t> Learning<'t, '_> {
@@ -93,7 +93,7 @@ pub(in crate::typescript) fn imported<'t>(
             }
             "identifier" => found.push((child, child, What::Named("default"))),
             "namespace_import" => {
-                found.extend(child.named_child(0).map(|own| (own, own, What::Whole)));
+                found.extend(first_child(child).map(|own| (own, own, What::Whole)));
             }
             "named_imports" => found.extend(named_children(child).into_iter().filter_map(|own| {
                 let name = own.child_by_field_name("name")?;

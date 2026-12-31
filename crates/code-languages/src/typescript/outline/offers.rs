@@ -13,7 +13,9 @@ use crate::parts::source::Source;
 use crate::typescript::passing::{
     Gift, MARK, Passed, Through, gifts, passed, same_object, says_new, says_nothing, through,
 };
-use crate::typescript::written::{DEFAULT, has_token, inner, member_name, named_children};
+use crate::typescript::written::{
+    DEFAULT, has_token, inner, member_name, module_taken, named_children,
+};
 
 /// Where something stands that a function does: nobody knows when it runs.
 const LATER: usize = usize::MAX;
@@ -107,8 +109,13 @@ impl<'t> Offers<'t> {
     pub(super) fn value(&self, assignment: Node<'t>, source: &Source<'t>) -> Option<Node<'t>> {
         let right = inner(assignment.child_by_field_name("right")?, source);
         let end = self.ends.get(&assignment.id()).copied();
-        // What is written out belongs to the innermost one, which gives it its name.
-        let is_told = |end: &Node<'t>| end.kind() == "identifier" || says_nothing(*end, source);
+        // What is written out belongs to the innermost one, which gives it its name. A module that
+        // is taken in has a name already.
+        let is_told = |end: &Node<'t>| {
+            end.kind() == "identifier"
+                || says_nothing(*end, source)
+                || module_taken(*end, source).is_some()
+        };
         Some(end.filter(is_told).unwrap_or(right))
     }
 

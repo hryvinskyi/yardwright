@@ -6,6 +6,7 @@ use tree_sitter::Node;
 use yw_code_model::digest::{Digest, Digester};
 use yw_code_model::facts::{Declaration, DeclarationKind};
 
+use super::written::{does_nothing, is_text_alone};
 use crate::parts::digests::{Digested, Portion};
 
 /// The nodes that only the reading of the facts knows for what they are.
@@ -17,6 +18,8 @@ pub(super) struct Marks {
     pub(super) names: HashSet<usize>,
     /// What those are given.
     pub(super) bodies: HashSet<usize>,
+    /// The blocks that hold the members of a class.
+    pub(super) members: HashSet<usize>,
 }
 
 /// What a node is, given its field and the node above it.
@@ -31,6 +34,15 @@ pub(super) fn portion(
     match (node.kind(), field) {
         // A comment, and what stands between the parts of a program.
         ("comment" | ";", _) => Portion::Nothing,
+        // The text by which a class or a function is described says as little.
+        ("expression_statement", _) if is_text_alone(node) => Portion::Nothing,
+        // Among the members of a class this only says that no other one comes.
+        ("pass_statement" | "expression_statement", _)
+            if above.is_some_and(|above| marks.members.contains(&above.id()))
+                && does_nothing(node) =>
+        {
+            Portion::Nothing
+        }
         (",", _) => Portion::Separator,
         ("string", _) => Portion::Literal,
         ("identifier", Some("name"))

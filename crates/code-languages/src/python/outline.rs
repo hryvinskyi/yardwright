@@ -5,7 +5,6 @@
 
 mod anew;
 mod captures;
-mod carried;
 mod changes;
 mod classes;
 mod exports;
@@ -15,13 +14,12 @@ mod names;
 mod objects;
 
 use anew::Anew;
-use carried::Carrying;
 pub(super) use classes::{FieldSite, Shape, parameter_name};
 pub(super) use imports::taken;
 pub(super) use names::{Block, Bound, Imported, Kind};
 use names::{Given, What};
+use objects::Run;
 
-use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
@@ -30,7 +28,7 @@ use yw_code_model::facts::ModuleRef;
 use yw_code_model::reader::Budget;
 
 use super::standing::{Standing, Under};
-use super::written::{File, only, parts};
+use super::written::{File, does_nothing, is_text_alone, only, parts};
 use crate::parts::source::Source;
 use crate::parts::walk::{Open, Visitor, Walked, Way, walk};
 
@@ -65,7 +63,7 @@ pub(super) struct Outline<'t> {
     definitions: HashMap<&'t str, u32>,
     /// The type variables, each with what bounds it.
     pub(super) type_variables: HashMap<&'t str, Option<Node<'t>>>,
-    /// Where each statement starts, and in how many blocks it stands.
+    /// Where each statement starts that does something, and in how many blocks it stands.
     pub(super) shape: Vec<(usize, u32)>,
 }
 
@@ -82,18 +80,15 @@ impl<'t> Outline<'t> {
             file,
             outline: Self::default(),
             open: Vec::new(),
-            carrying: Carrying::default(),
             standing: Standing::default(),
             depth: 0,
         };
         if walk(root, &mut reading, budget) == Walked::Stopped {
             return None;
         }
-        reading.settle_handed();
         let mut outline = reading.outline;
         for block in outline.blocks.values_mut() {
             block.changes.sort_by_key(|(at, _)| *at);
-            block.handed.sort_unstable();
         }
         Some(outline)
     }
@@ -107,26 +102,26 @@ impl<'t> Outline<'t> {
     }
 
     /// The names that are given values within a part of a block.
-    pub(super) fn changed_in(&self, block: usize, range: Range<usize>) -> Vec<Cow<'t, str>> {
-        let Some(changes) = self.blocks.get(&block).map(|block| &block.changes) else {
-            return Vec::new();
-        };
+    pub(super) fn changed_in(&self, block: usize, range: Range<usize>) -> HashSet<&'t str> {
+        let changes = self.blocks.get(&block).map(|own| own.changes.as_slice());
+        let changes = changes.unwrap_or_default();
         let start = changes.partition_point(|(at, _)| *at < range.start);
         let inside = changes.iter().skip(start);
         let inside = inside.take_while(|(at, _)| *at < range.end);
-        let mut seen = HashSet::new();
-        inside
-            .filter(|(_, name)| seen.insert(name.as_ref()))
-            .map(|(_, name)| name.clone())
-            .collect()
+        inside.map(|(_, name)| *name).collect()
     }
 
-    /// Whether a part of a block hands the object of the method around it to other code.
-    pub(super) fn is_handed_in(&self, block: usize, range: Range<usize>) -> bool {
-        self.blocks.get(&block).is_some_and(|own| {
-            let start = own.handed.partition_point(|at| *at < range.start);
-            own.handed.get(start).is_some_and(|at| *at < range.end)
-        })
+    /// The places within a part of a block at which other code may run.
+    pub(super) fn runs_in(
+        &self,
+        block: usize,
+        range: Range<usize>,
+    ) -> impl Iterator<Item = &Run<'t>> {
+        let runs = self.blocks.get(&block).map(|own| own.runs.as_slice());
+        let runs = runs.unwrap_or_default();
+        let start = runs.partition_point(|run| run.at < range.start);
+        let inside = runs.iter().skip(start);
+        inside.take_while(move |run| run.at < range.end)
     }
 
     /// The names of the bases of the classes of a name.
@@ -146,8 +141,6 @@ struct Reading<'s, 't> {
     outline: Outline<'t>,
     /// The blocks that the walk is inside of, each by its node.
     open: Vec<usize>,
-    /// What methods hand on that may change their objects.
-    carrying: Carrying<'t>,
     standing: Standing,
     /// How many indented blocks are around the present node.
     depth: u32,
@@ -165,6 +158,11 @@ impl<'t> Reading<'_, 't> {
     fn is_at_module(&self) -> bool {
         self.open.len() == 1
     }
+
+    fn is_in_class(&self) -> bool {
+        self.current()
+            .is_some_and(|block| block.kind == Kind::Class)
+    }
 }
 
 impl<'t> Visitor<'t> for Reading<'_, 't> {
@@ -173,7 +171,7 @@ impl<'t> Visitor<'t> for Reading<'_, 't> {
     fn enter(
         &mut self,
         node: Node<'t>,
-        field: Option<&'t str>,
+        _field: Option<&'t str>,
         above: Option<&Open<'t, ()>>,
     ) -> Way<'t> {
         let above = above.map(|above| above.node);
@@ -181,27 +179,21 @@ impl<'t> Visitor<'t> for Reading<'_, 't> {
         if node.is_named()
             && kind != "comment"
             && above.is_some_and(|above| matches!(above.kind(), "module" | "block"))
+            && !is_text_alone(node)
+            && !(does_nothing(node) && self.is_in_class())
         {
             self.outline.shape.push((node.start_byte(), self.depth));
         }
         if self.is_at_module() {
             self.standing.enter(node, above, self.source);
         }
+        self.runs(node);
         match kind {
             "module" => self.open_block(node, Kind::Module, ""),
             "block" => self.depth = self.depth.saturating_add(1),
             "function_definition" => self.function(node, above),
             "class_definition" => self.class_definition(node),
-            "decorated_definition" => self.handed_to_decorators(node),
             "type_alias_statement" => self.type_alias(node),
-            // What stands behind a dot or before the value of an argument is no name of its own.
-            "identifier"
-                if field != Some("attribute")
-                    && !(field == Some("name")
-                        && above.is_some_and(|above| above.kind() == "keyword_argument")) =>
-            {
-                self.named(node);
-            }
             "lambda" => self.open_block(node, Kind::Lambda, ""),
             "list_comprehension"
             | "set_comprehension"
@@ -227,11 +219,10 @@ impl<'t> Visitor<'t> for Reading<'_, 't> {
             "call" => {
                 let function = node.child_by_field_name("function");
                 let function = function.map_or("", |function| self.text(function));
-                if matches!(function, "setattr" | "delattr") {
+                if function == "setattr" {
                     self.written_by_name(node);
                 }
                 self.checked_by_call(node, function);
-                self.handed(node);
                 if self.is_at_module() && matches!(function, "__all__.append" | "__all__.extend") {
                     let arguments = node.child_by_field_name("arguments");
                     let first = arguments.and_then(only);
@@ -275,9 +266,6 @@ impl<'t> Visitor<'t> for Reading<'_, 't> {
                     if let Some(block) = block.copied() {
                         self.give_at(block, own, name.start_byte(), Given::Anything, node);
                     }
-                    if let Some(value) = node.child_by_field_name("value") {
-                        self.holds(own, value);
-                    }
                 }
             }
             "case_pattern" => {
@@ -302,7 +290,6 @@ impl<'t> Visitor<'t> for Reading<'_, 't> {
         self.standing.leave(left.node);
         if self.open.last() == Some(&left.node.id()) {
             self.open.pop();
-            self.leave_code(left.node.id());
         }
         None
     }

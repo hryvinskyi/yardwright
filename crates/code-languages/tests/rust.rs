@@ -1412,6 +1412,35 @@ fn a_digest_tells_what_users_of_a_declaration_depend_on() {
             false,
             false,
         ),
+        (
+            "a",
+            "fn a() -> (u8,) { (1,) }",
+            "fn a() -> (u8 /* b */,) { (1 /* c */,) }",
+            true,
+            true,
+        ),
+        // What a module takes in for itself is seen by nobody else; what it passes on is.
+        (
+            "a",
+            "mod a { fn b() {} }",
+            "mod a { use c::D; extern crate e; fn b() {} }",
+            true,
+            true,
+        ),
+        (
+            "a::b",
+            "mod a { fn b() {} }",
+            "mod a { #[f] use c::D; fn b() {} }",
+            true,
+            true,
+        ),
+        (
+            "a",
+            "mod a { pub use c::D; }",
+            "mod a { pub use c::E; }",
+            false,
+            true,
+        ),
         ("a", "fn a() { m!(b,) }", "fn a() { m!(b) }", true, false),
         (
             "A",

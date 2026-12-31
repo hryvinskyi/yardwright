@@ -75,6 +75,7 @@ impl FactsBuilder {
                 locals: Vec::new(),
                 gaps: Vec::new(),
                 words: Vec::new(),
+                unread: None,
                 lines,
             },
             missing,
@@ -169,9 +170,18 @@ impl FactsBuilder {
         self.facts.gaps.push_mut(gap)
     }
 
-    /// An identifier that no reference covers.
+    /// An identifier that no reference covers. Of a plain text nothing else is read.
     pub fn word(&mut self, word: &str) {
         self.facts.words.push(word.to_owned());
+        if self.facts.language == Language::text() {
+            self.facts.unread = Some(Digest::of(self.text.as_bytes()));
+        }
+    }
+
+    /// Only the words of the text were read, on another machine, and they are not known here.
+    pub fn without_words(&mut self) {
+        self.facts.words.clear();
+        self.facts.unread = Some(Digest::of(self.text.as_bytes()));
     }
 
     /// A module that this file declares and another one holds.

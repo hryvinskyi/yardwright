@@ -127,6 +127,20 @@ fn an_import_leads_to_the_file_or_the_package_that_it_names() {
             "a",
             "import abs:@acme/post/send#a",
         ),
+        // A name that begins like that of a package may be an alias, which speaks of the entry only
+        // where it stands.
+        (
+            TS,
+            "import { a } from 'post/index';",
+            "a",
+            "import abs:post/index#a",
+        ),
+        (
+            TS,
+            "import { a } from '@acme/post/index.js';",
+            "a",
+            "import abs:@acme/post/index#a",
+        ),
         (TS, "import { a } from 'node:fs';", "a", "import node:fs#a"),
         (TS, "import { a } from 'fs';", "a", "import node:fs#a"),
         (
@@ -254,6 +268,25 @@ fn a_name_that_is_used_leads_through_the_import_to_what_was_imported() {
             "import { A } from './c'; A.b();",
             "b",
             "value src/c#A . b",
+        ),
+        // So may a type behind it, or one of a namespace with its name.
+        (
+            TS,
+            "import { A } from './c'; let x: A.B;",
+            "B",
+            "value src/c#A . B",
+        ),
+        (
+            TS,
+            "import A from './c'; let x: A.B;",
+            "B",
+            "value src/c#default . B",
+        ),
+        (
+            TS,
+            "import * as a from './c'; let x: a.A.B;",
+            "B",
+            "value src/c#A . B",
         ),
         (TS, "function a() {} a();", "a@2", "file src/file#a"),
         (TS, "a(); function a() {}", "a", "file src/file#a"),
@@ -410,7 +443,7 @@ fn imports(file: &str, text: &str) -> Vec<String> {
 
 #[test]
 fn a_file_says_what_others_can_take_from_it_and_where_that_comes_from() {
-    let cases: [(&str, &str, &[&str]); 31] = [
+    let cases: [(&str, &str, &[&str]); 33] = [
         (TS, "import { a as b } from './c';", &["b import src/c#a"]),
         (TS, "import * as a from './c';", &["a* import src#c"]),
         (TS, "import './c';", &[" import src#c"]),
@@ -479,6 +512,27 @@ fn a_file_says_what_others_can_take_from_it_and_where_that_comes_from() {
         (
             JS,
             "module.exports = require('./c');",
+            &[
+                "+* import src#c",
+                "+default import src/c#default",
+                " import src#c",
+            ],
+        ),
+        // Each name of a chain is given what stands at the end of it.
+        (
+            JS,
+            "exports.a = exports.b = require('./c');",
+            &[
+                "+a* import src#c",
+                "+a import src/c#default",
+                "+b* import src#c",
+                "+b import src/c#default",
+                " import src#c",
+            ],
+        ),
+        (
+            JS,
+            "module.exports = exports = require('./c');",
             &[
                 "+* import src#c",
                 "+default import src/c#default",
@@ -1247,6 +1301,13 @@ fn a_name_from_elsewhere_stands_for_whatever_is_declared_there() {
             "import * as all from './api'; declare const own: typeof all.Api;",
             "own",
             "value src/api#Api",
+        ),
+        // Which namespace holds the type is told by no path.
+        (
+            TS,
+            "import { Api } from './api'; declare const own: Api.Options;",
+            "own",
+            "Options",
         ),
         // Nothing that is graphed can declare it.
         (
@@ -2233,6 +2294,102 @@ fn a_digest_changes_with_what_its_part_says_and_with_nothing_else() {
             "function f() { let a: { b(): A }; }",
             "f",
             (false, true),
+        ),
+        // What a type or a class says of its objects without a name for it.
+        (
+            TS,
+            "interface On { (event: string): void }",
+            "interface On { (event: number): void }",
+            "On",
+            (true, false),
+        ),
+        (
+            TS,
+            "interface On { new (event: string): Store }",
+            "interface On { new (event: number): Store }",
+            "On",
+            (true, false),
+        ),
+        (
+            TS,
+            "interface On { [event: string]: number }",
+            "interface On { [event: string]: Date }",
+            "On",
+            (true, false),
+        ),
+        (
+            TS,
+            "type On = { [Event in Events]: string };",
+            "type On = { [Event in Events]: number };",
+            "On",
+            (true, false),
+        ),
+        (
+            TS,
+            "class On { [event: string]: number }",
+            "class On { [event: string]: Date }",
+            "On",
+            (true, false),
+        ),
+        // Only the running program knows the name of this one.
+        (
+            TS,
+            "class On { [event](a: string) {} }",
+            "class On { [event](a: number) {} }",
+            "On",
+            (true, false),
+        ),
+        (
+            TS,
+            "class On { [event] = 1; }",
+            "class On { [event] = 2; }",
+            "On",
+            (false, true),
+        ),
+        // A comment says nothing, wherever it stands.
+        (
+            TS,
+            "interface On { (event: string): void }",
+            "interface On { // one\n (event: /* two */ string): void /** three */ }",
+            "On",
+            (false, false),
+        ),
+        (
+            TSX,
+            "const on = () => <p><b /></p>;",
+            "const on = () => <p>\n  {/* one */}\n  <b />\n</p>;",
+            "on",
+            (false, false),
+        ),
+        (
+            TS,
+            "function f(own: Store) {}",
+            "function f(own: /* one */ Store) {}",
+            "f",
+            (false, false),
+        ),
+        // What a namespace holds is told by itself, and what it runs is its body.
+        (
+            TS,
+            "namespace On { import At = Far.At; export const a = 1; }",
+            "namespace On { export const a = 1; ; export let b = 2; namespace In {} }",
+            "On",
+            (false, false),
+        ),
+        (
+            TS,
+            "namespace On { go(1); }",
+            "namespace On { go(2); }",
+            "On",
+            (false, true),
+        ),
+        // A member with a name is told by itself.
+        (
+            TS,
+            "interface On { size: number }",
+            "interface On { size: string; open(): void }",
+            "On",
+            (false, false),
         ),
         // A decorator stands before what it says something of, and not in it.
         (

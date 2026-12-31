@@ -3,7 +3,7 @@
 use tree_sitter::Node;
 
 use super::written::{
-    DEFAULT, has_token, inner, literal, member_name, module_taken, named_children,
+    DEFAULT, first_child, has_token, inner, literal, member_name, module_taken, named_children,
 };
 use crate::parts::source::Source;
 
@@ -205,7 +205,7 @@ fn returned<'t>(function: Node<'t>, source: &Source<'t>) -> Option<Node<'t>> {
     }
     match named_children(body).as_slice() {
         [only] if only.kind() == "return_statement" => {
-            only.named_child(0).map(|value| inner(value, source))
+            first_child(*only).map(|value| inner(value, source))
         }
         _ => None,
     }

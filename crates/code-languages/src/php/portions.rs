@@ -1,5 +1,7 @@
 //! What each node is for the digests of a declaration.
 
+use std::iter::successors;
+
 use tree_sitter::Node;
 
 use super::written::defined;
@@ -51,9 +53,13 @@ pub(super) fn portion<'t>(
 /// loop, or between the parts of the head of one, each of which may be left out.
 fn says_nothing_is_done(mark: Node<'_>, above: Option<Node<'_>>) -> bool {
     match above.map(|above| above.kind()) {
-        Some("for_statement" | "foreach_statement") => mark
-            .prev_sibling()
-            .is_none_or(|before| !matches!(before.kind(), "endfor" | "endforeach")),
+        Some("for_statement" | "foreach_statement") => {
+            let before = successors(mark.prev_sibling(), Node::prev_sibling);
+            let mut before = before.skip_while(|before| before.kind() == "comment");
+            before
+                .next()
+                .is_none_or(|before| !matches!(before.kind(), "endfor" | "endforeach"))
+        }
         Some("empty_statement") => true,
         _ => false,
     }

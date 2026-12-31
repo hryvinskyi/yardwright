@@ -116,7 +116,7 @@ impl<'t> Reader<'t, '_> {
         match listed {
             Some(listed) if listed.contains(name) => Visibility::Public,
             Some(_) => Visibility::Private,
-            None if name.starts_with('_') && !is_dunder(name) => Visibility::Private,
+            None if name.starts_with('_') && (at_module || !is_dunder(name)) => Visibility::Private,
             None => Visibility::Public,
         }
     }

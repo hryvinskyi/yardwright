@@ -29,7 +29,8 @@ pub enum FactsRefused {
 }
 
 impl FileFacts {
-    /// The text of the facts, with its digest.
+    /// The text of the facts, with its digest. It leaves out the words of a file of which nothing else
+    /// was read.
     ///
     /// # Errors
     /// [`EncodeError`] when the facts cannot be written as JSON.
@@ -40,6 +41,9 @@ impl FileFacts {
         facts.imports.sort_unstable();
         facts.locals.sort_unstable();
         facts.gaps.sort_unstable();
+        if facts.unread.is_some() {
+            facts.words.clear();
+        }
         facts.words.sort_unstable();
         Ok(CanonicalFacts::read(serde_json::to_string(&facts)?))
     }

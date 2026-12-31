@@ -50,6 +50,10 @@ impl<'t> Reader<'t, '_> {
                 conditions,
                 site,
             });
+            // Beside it stands what a function gives the module this way.
+            if let Some(instead) = self.instead.get_mut(&taken.bound_at.start_byte()) {
+                *instead = Some(path.clone());
+            }
             if taken.name.is_some() {
                 let name = taken.imported.name;
                 self.refer(ReferenceRole::Import, name, Target::Path(path), span);
@@ -59,10 +63,11 @@ impl<'t> Reader<'t, '_> {
 }
 
 impl<'t> Reader<'t, '_> {
-    /// Whether a star import elsewhere brings a name of this module.
+    /// Whether a star import elsewhere brings a name of this module. Without a list of its names those
+    /// that begin with an underscore stay here.
     fn is_listed(&self, name: &str) -> bool {
         let listed = self.outline.listed.as_ref();
-        listed.is_none_or(|listed| listed.contains(name))
+        listed.map_or_else(|| !name.starts_with('_'), |listed| listed.contains(name))
     }
 
     /// Learns where the module gives something else to a name that it takes in.
@@ -99,8 +104,7 @@ impl<'t> Reader<'t, '_> {
             let path = self.instead.remove(&one.at).flatten();
             self.facts.import(Import {
                 name: Some(one.name.to_owned()),
-                // What a function gives a name of the module is of the module, listed or not.
-                exported: one.is_called || self.is_listed(one.name),
+                exported: self.is_listed(one.name),
                 path: path.unwrap_or_else(|| nowhere(one.name)),
                 everything: false,
                 conditions: one.conditions.clone(),

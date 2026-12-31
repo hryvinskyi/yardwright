@@ -1,4 +1,4 @@
-The members of an enum belong to the enum itself, and what a namespace of its name adds is known to that file alone.
+The members of an enum belong to the enum itself, and what a namespace of its name adds is known to that file alone, but for the types.
 ==> package.json
 {"name": "acme-tones", "version": "1.0.0"}
 ==> src/kind.ts
@@ -18,6 +18,41 @@ export namespace Tone { export function parse(): Tone { return Tone.Low; } }
 export function low(): Tone.Low { return Tone.Low; }
 ~ Low references src/panel.ts#Tone::Low
 ~ Low@2 references src/panel.ts#Tone::Low
+==> src/shape.ts
+export class Frame { static of(): void {} }
+export namespace Frame { export interface Options { wide: number } export interface of { high: number } }
+export enum Shade { Dark }
+export namespace Shade { export interface Range { from: number } }
+class Button {}
+namespace Button { export interface Props { label: string } }
+export default Button;
+==> src/shown.ts
+import Button, { Frame, Shade } from './shape';
+import * as shapes from './shape';
+export function wide(options: Frame.Options): number { return options.wide; }
+~ Options references src/shape.ts#Frame::Options
+~ wide@2 gap unresolved_name
+export function same(frame: shapes.Frame.Options): void {}
+~ Options references src/shape.ts#Frame::Options
+export class Shown implements Frame.Options { wide = 1; }
+~ Options references src/shape.ts#Frame::Options
+export interface Larger extends Frame.Options {}
+~ Options references src/shape.ts#Frame::Options
+export function made(frame: Frame.of, shade: Shade.Range): void {}
+~ of references src/shape.ts#Frame::of
+~ Range references src/shape.ts#Shade::Range
+export function press(props: Button.Props): void {}
+~ Props references src/shape.ts#Button::Props
+==> src/components/Panel.ts
+export interface Props { file: number }
+export class Panel {}
+export namespace Panel { export interface Props { inside: string } }
+==> src/components/index.ts
+export { Panel } from './Panel';
+==> src/framed.ts
+import { Panel } from './components';
+export function frame(props: Panel.Props): void {}
+~ Props references src/components/Panel.ts#Panel::Props
 ==> src/run.ts
 import { Kind } from './kind';
 import * as kinds from './kind';

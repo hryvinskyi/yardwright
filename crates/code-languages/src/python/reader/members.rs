@@ -25,6 +25,7 @@ impl<'t> Reader<'t, '_> {
         annotation: Option<Term>,
         is_annotated: bool,
     ) {
+        self.forget_checks();
         let Some(owner) = self.owners.remove(&node.id()) else {
             return;
         };

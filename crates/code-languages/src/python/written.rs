@@ -89,6 +89,50 @@ pub(super) fn literal<'n, 's>(node: Node<'n>, source: &Source<'s>) -> Option<(&'
     }
 }
 
+/// Whether a statement is a text and nothing else, which is there to be read: a program does nothing
+/// at it.
+pub(super) fn is_text_alone(statement: Node<'_>) -> bool {
+    let is_text = |node: Node<'_>| {
+        node.kind() == "string"
+            && !parts(node)
+                .into_iter()
+                .any(|part| part.kind() == "interpolation")
+    };
+    statement.kind() == "expression_statement"
+        && single(statement).is_some_and(|value| match value.kind() {
+            "concatenated_string" => parts(value).into_iter().all(is_text),
+            _ => is_text(value),
+        })
+}
+
+/// Whether a statement is `pass` or `...`, which stand where a statement has to be.
+pub(super) fn does_nothing(statement: Node<'_>) -> bool {
+    statement.kind() == "pass_statement"
+        || statement.kind() == "expression_statement"
+            && single(statement).is_some_and(|value| value.kind() == "ellipsis")
+}
+
+/// The functions of the language that only look at what they are given.
+const LOOKING: [&str; 6] = ["isinstance", "len", "id", "type", "hasattr", "callable"];
+
+/// Whether the language has a function of this name that only looks at what it is given.
+pub(super) fn only_looks(function: &str) -> bool {
+    LOOKING.contains(&function)
+}
+
+/// Whether what stands to the left of a value gives it to an attribute or to an item of something.
+pub(super) fn is_part_written(target: Node<'_>) -> bool {
+    let mut waiting = vec![target];
+    while let Some(target) = waiting.pop() {
+        match target.kind() {
+            "attribute" | "subscript" => return true,
+            "identifier" => {}
+            _ => waiting.extend(parts(target)),
+        }
+    }
+    false
+}
+
 /// Whether a name is one that the language gives to what it calls by itself.
 pub(super) fn is_dunder(name: &str) -> bool {
     name.starts_with("__") && name.ends_with("__")

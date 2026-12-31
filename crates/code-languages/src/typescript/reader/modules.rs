@@ -21,8 +21,8 @@ use crate::typescript::modules::module_named;
 use crate::typescript::outline::{Imported, Kind, What, imported, taken_names};
 use crate::typescript::passing::{Gift, MARK, Passed, gifts_to_any, passed, says_new, through};
 use crate::typescript::written::{
-    DEFAULT, Holds, child_of, has_token, holds, inner, literal, member_name, module_taken,
-    named_children, plain, token,
+    DEFAULT, Holds, child_of, first_child, has_token, holds, inner, literal, member_name,
+    module_taken, named_children, plain, token,
 };
 
 /// A name that a file passes on, with its place and its node.
@@ -214,7 +214,7 @@ impl<'t> Reader<'t, '_> {
             return;
         }
         let path = whole_module(module.as_ref(), written);
-        let whole = child_of(node, &["namespace_export"]).and_then(|own| own.named_child(0));
+        let whole = child_of(node, &["namespace_export"]).and_then(first_child);
         let Some(name) = whole else {
             self.import(None, path, (true, true), self.source.span(text));
             return;
@@ -546,7 +546,7 @@ impl<'t> Reader<'t, '_> {
             }
             return;
         }
-        let value = node.named_child(0);
+        let value = first_child(node);
         let Some(value) = value else { return };
         if let Some(text) = module_taken(value, self.source) {
             self.pass_copy(text);

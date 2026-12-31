@@ -1,8 +1,21 @@
 Imports under other names, a default export, a namespace, a file that passes exports on, and an alias of the configuration.
 ==> package.json
-{"name": "acme-web", "version": "2.0.0", "dependencies": {"left-pad": "^1.3.0"}}
+{"name": "acme-web", "version": "2.0.0", "dependencies": {"left-pad": "^1.3.0", "acme-kit": "file:kit"}}
 ==> tsconfig.json
-{"compilerOptions": {"strict": true, "baseUrl": ".", "paths": {"@/*": ["src/*"], "@app/*": ["src/*"]}}}
+{"compilerOptions": {"strict": true, "baseUrl": ".", "paths": {"@/*": ["src/*"], "@app/*": ["src/*"], "app/*": ["src/*"], "@acme/ui/*": ["src/ui/*"]}}}
+==> kit/package.json
+{"name": "acme-kit", "version": "1.0.0"}
+==> kit/parts/index.ts
+export function part(): void {}
+==> src/ui/index.ts
+export function paint(): void {}
+==> src/entries.ts
+import { start } from 'app/index';
+~ start references src/index.ts#start
+import { paint } from '@acme/ui/index.js';
+~ paint references src/ui/index.ts#paint
+import { part } from 'acme-kit/parts/index';
+~ part references kit/parts/index.ts#part
 ==> src/post/send.ts
 export function send(): void {}
 export default function deliver(): void { send(); }

@@ -49,6 +49,18 @@ else:
 def go() -> None:
     load()
 ~ load calls alone.py#load
+==> computed.py
+from fast import send as _send
+~ send references fast.py#send
+
+__all__ = make()
+==> hidden.py
+from computed import *
+
+
+def go() -> None:
+    _send()
+~ _send gap unresolved_name
 ==> users.py
 import alone
 import fallback

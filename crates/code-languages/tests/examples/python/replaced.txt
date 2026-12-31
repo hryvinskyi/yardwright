@@ -107,11 +107,41 @@ from fast import *
 def reset() -> None:
     global push
     push = None
+==> imported.py
+from fast import push
+~ push references fast.py#push
+
+
+def swap() -> None:
+    global push
+    from spare import other as push
+~ other references spare.py#other
+==> imported_over_star.py
+from fast import *
+
+
+def swap() -> None:
+    global push
+    from spare import other as push
+~ other references spare.py#other
+==> defined.py
+from fast import push
+~ push references fast.py#push
+
+
+def swap() -> None:
+    global push
+
+    def push() -> None:
+        pass
 ==> users.py
 import before
 import behind
+import defined
 import emptied
 import every
+import imported
+import imported_over_star
 import looped
 import named
 import optional
@@ -157,5 +187,14 @@ def run() -> None:
 ~ push may_call fast.py#push
 ~ push gap unresolved_name
     reset.push()
+~ push may_call fast.py#push
+~ push gap unresolved_name
+    imported.push()
+~ push may_call fast.py#push
+~ push may_call spare.py#other
+    imported_over_star.push()
+~ push may_call fast.py#push
+~ push may_call spare.py#other
+    defined.push()
 ~ push may_call fast.py#push
 ~ push gap unresolved_name

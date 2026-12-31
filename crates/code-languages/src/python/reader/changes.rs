@@ -1,7 +1,6 @@
 //! What a part of the text may have changed by the time that it was run, and the attributes of the
 //! object of a method while checks speak of them.
 
-use std::borrow::Cow;
 use std::collections::HashSet;
 use std::ops::Range;
 
@@ -10,8 +9,12 @@ use yw_code_model::terms::{Term, TermKind};
 
 use super::super::outline::Kind;
 use super::super::terms;
+use super::super::written::is_part_written;
 use super::Reader;
+use super::flow::Closer;
+use super::names::Meaning;
 use crate::parts::checks::{Check, Checks};
+use crate::parts::scopes::Reach;
 
 /// An attribute of the object of a method that the method checks.
 #[derive(Debug, Clone)]
@@ -27,25 +30,25 @@ pub(super) struct Held<'t> {
 /// What a part of the text gives other values.
 #[derive(Debug, Clone, Default)]
 pub(super) struct Changed<'t> {
-    names: HashSet<Cow<'t, str>>,
-    /// Whether it hands the object of the method to code that may change any attribute of it.
-    is_object: bool,
+    names: HashSet<&'t str>,
+    /// Whether other code may run in it, which may change any attribute of the object of the method.
+    runs_code: bool,
 }
 
 impl<'t> Changed<'t> {
     /// Whether something else may be held there now: by a variable, or by an attribute of the object,
     /// whose name goes with that of the object.
     fn takes(&self, name: &str) -> bool {
-        self.names.contains(name) || self.is_object && name.contains('.')
+        self.names.contains(name) || self.runs_code && name.contains('.')
     }
 
     pub(super) fn is_empty(&self) -> bool {
-        self.names.is_empty() && !self.is_object
+        self.names.is_empty() && !self.runs_code
     }
 
     pub(super) fn add(&mut self, other: Self) {
         self.names.extend(other.names);
-        self.is_object |= other.is_object;
+        self.runs_code |= other.runs_code;
     }
 
     /// Drops the checks that speak of a value which is no longer there.
@@ -72,11 +75,21 @@ impl<'t> Reader<'t, '_> {
         block.copied()
     }
 
-    /// Whether a call hands the object of the method to code that may change it.
-    pub(super) fn is_handed_by(&self, call: Node<'t>) -> bool {
-        let at = call.start_byte();
-        let block = self.changed_block();
-        block.is_some_and(|block| self.outline.is_handed_in(block, at..at.saturating_add(1)))
+    /// Whether other code may run in a part of the present function.
+    fn runs_code_in(&self, range: Range<usize>) -> bool {
+        let mut around = self.blocks.iter().rev();
+        // The body of a class runs where the class stands.
+        let block = around.find(|block| {
+            let own = self.outline.block(**block);
+            own.is_none_or(|own| !matches!(own.kind, Kind::Comprehension | Kind::Class))
+        });
+        block.is_some_and(|block| {
+            let mut runs = self.outline.runs_in(*block, range);
+            runs.any(|run| {
+                let looks = run.looks;
+                !looks.is_some_and(|name| matches!(self.meaning(name, run.at), Meaning::Builtin))
+            })
+        })
     }
 
     /// What a part of the present function changes.
@@ -85,8 +98,8 @@ impl<'t> Reader<'t, '_> {
             return Changed::default();
         };
         Changed {
-            is_object: self.outline.is_handed_in(block, range.clone()),
-            names: self.outline.changed_in(block, range).into_iter().collect(),
+            runs_code: self.runs_code_in(range.clone()),
+            names: self.outline.changed_in(block, range),
         }
     }
 
@@ -102,13 +115,11 @@ impl<'t> Reader<'t, '_> {
         if self.scopes.is_deep() {
             return;
         }
-        if changed.is_object {
-            self.forget_object();
+        if changed.runs_code {
+            self.forget_checks();
         }
         for name in &changed.names {
-            // An attribute that no check has spoken of is what its class says.
-            let is_followed = !name.contains('.') || self.is_checked(name);
-            if is_followed && self.scopes.knows(name) {
+            if self.scopes.knows(name) {
                 self.scopes.widen(name);
             }
         }
@@ -150,6 +161,24 @@ impl<'t> Reader<'t, '_> {
         }
     }
 
+    /// Begins a target that is written to the left of what runs before it: no check that was made
+    /// before still speaks of what is read in it.
+    pub(super) fn read_behind(&mut self, target: Node<'t>) {
+        self.scopes.open(Reach::Block);
+        self.hold_anew();
+        self.closers.push((target.id(), Closer::Target));
+    }
+
+    /// The same for the target of an assignment.
+    pub(super) fn reach_target(&mut self, target: Node<'t>, assignment: Node<'t>) {
+        let value = assignment.child_by_field_name("right");
+        if is_part_written(target)
+            && value.is_some_and(|value| self.runs_code_in(value.byte_range()))
+        {
+            self.read_behind(target);
+        }
+    }
+
     /// Whether an attribute of the object is followed from here on.
     pub(super) fn check_reaches(&mut self, place: &str) -> bool {
         let held = self.frames.last_mut();
@@ -168,9 +197,9 @@ impl<'t> Reader<'t, '_> {
         })
     }
 
-    /// Something that the text does not show may have changed the object: each of its attributes is
-    /// again no more than what its class gives it.
-    pub(super) fn forget_object(&mut self) {
+    /// Other code may have run, which this file need not show: each attribute of the object is again no
+    /// more than what its class gives it.
+    pub(super) fn forget_checks(&mut self) {
         let held = self.frames.last().into_iter().flat_map(|own| &own.held);
         for own in held.filter(|own| own.is_checked) {
             if self.scopes.get(own.place) != Some(&own.term) {

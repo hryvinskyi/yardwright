@@ -10,7 +10,9 @@ use super::names::Within;
 use super::{Left, Reader, terms};
 use crate::parts::checks::Checks;
 use crate::typescript::comments::Comment;
-use crate::typescript::written::{Fixed, fixed, is_const_assertion, member_name, named_children};
+use crate::typescript::written::{
+    Fixed, first_child, fixed, is_const_assertion, member_name, named_children,
+};
 
 /// A member of a variable, by which the variants of its type may be told apart.
 #[derive(Debug, Clone, Copy)]
@@ -175,7 +177,7 @@ impl<'t> Reader<'t, '_> {
                     }
                     types.last().copied()
                 } else {
-                    types.first().and_then(|own| own.named_child(0))
+                    types.first().copied().and_then(first_child)
                 };
                 let term = stated.map(|own| terms::assumed(self.type_at(own)));
                 own.with_type(term.unwrap_or_else(|| terms::unknown(at)), at)

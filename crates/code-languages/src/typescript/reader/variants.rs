@@ -14,7 +14,9 @@ use super::{Reader, terms};
 use crate::parts::checks::{Check, Checks};
 use crate::parts::scopes::Narrowing;
 use crate::typescript::outline::{BindingId, Kind};
-use crate::typescript::written::{Fixed, child_of, fixed, has_token, member_name, named_children};
+use crate::typescript::written::{
+    Fixed, child_of, first_child, fixed, has_token, member_name, named_children,
+};
 
 /// A type with more variants than this is not looked into.
 const MOST_VARIANTS: usize = 64;
@@ -228,11 +230,11 @@ impl<'t> Reader<'t, '_> {
     /// The values that a field may have, when it can have no others.
     fn values_of(&self, member: Node<'t>) -> Option<Vec<Fixed<'t>>> {
         if let Some(own) = member.child_by_field_name("type") {
-            let stated = own.named_child(0)?;
+            let stated = first_child(own)?;
             let parts = self.union_parts(stated, MOST_VARIANTS).into_iter();
             return parts
                 .map(|part| {
-                    let own = (part.kind() == "literal_type").then(|| part.named_child(0));
+                    let own = (part.kind() == "literal_type").then(|| first_child(part));
                     fixed(own.flatten()?, self.source)
                 })
                 .collect();

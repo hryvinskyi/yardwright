@@ -133,6 +133,29 @@ fn a_declaration_inside_a_body_belongs_to_it_and_a_member_does_not() {
     let module = first("mod m { fn b() { c() } }");
     assert_eq!(module, first("mod m { fn b() { d() } fn e() {} }"));
     assert_ne!(module, first("#[f] mod m { fn b() { c() } }"));
+    // What stands among the members and is none is told by nothing else than what holds it.
+    let nameless = first("mod m { go!(a); const E: u8 = { fn b() { c() } 1 }; }");
+    for (text, same) in [
+        (
+            "mod m { fn e() {} go!( a ); // why\n const E: u8 = { fn b() { c() } 1 }; }",
+            true,
+        ),
+        (
+            "mod m { go!(d); const E: u8 = { fn b() { c() } 1 }; }",
+            false,
+        ),
+        (
+            "mod m { #[f] go!(a); const E: u8 = { fn b() { c() } 1 }; }",
+            false,
+        ),
+        // A declaration that stands in it is still told by itself.
+        (
+            "mod m { go!(a); const E: u8 = { fn b() { d() } 1 }; }",
+            true,
+        ),
+    ] {
+        assert_eq!(first(text).signature == nameless.signature, same, "{text}");
+    }
 }
 
 #[test]

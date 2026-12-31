@@ -112,7 +112,9 @@ pub(super) fn roots(
     }
     let script = table.table("package").and_then(|own| own.get("build"));
     let written = script.as_ref().and_then(|entry| entry.text());
-    let path = child(directory, written.unwrap_or(SCRIPT)).filter(|path| files.has_file(path));
+    let has_none = script.as_ref().and_then(|entry| entry.boolean()) == Some(false);
+    let path = child(directory, written.unwrap_or(SCRIPT))
+        .filter(|path| !has_none && files.has_file(path));
     let is_known = path
         .as_ref()
         .is_some_and(|path| matches!(path.file_name(), SCRIPT | "main.rs"));

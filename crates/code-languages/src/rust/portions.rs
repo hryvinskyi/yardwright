@@ -14,6 +14,12 @@ pub(super) fn portion<'t>(node: Node<'t>, field: Option<&str>, above: Option<Nod
     match kind {
         "attribute_item" | "inner_attribute_item" => return Portion::Attribute,
         "," => return comma(around, above),
+        // What a module takes in for itself is seen by nobody else.
+        "use_declaration" | "extern_crate_declaration"
+            if around == "declaration_list" && !is_for_others(node) =>
+        {
+            return Portion::Nothing;
+        }
         _ => {}
     }
     if around == "ordered_field_declaration_list" && field == Some("type") || is_declaration(kind) {
@@ -51,6 +57,20 @@ fn is_declaration(kind: &str) -> bool {
     )
 }
 
+/// Whether a statement says itself who else sees what it takes in.
+fn is_for_others(node: Node<'_>) -> bool {
+    let mut cursor = node.walk();
+    node.named_children(&mut cursor)
+        .any(|own| own.kind() == "visibility_modifier")
+}
+
+/// Whether a node holds a single value, however many comments stand beside it.
+fn holds_one(node: Node<'_>) -> bool {
+    let mut cursor = node.walk();
+    let values = node.named_children(&mut cursor);
+    values.filter(|own| !own.is_extra()).take(2).count() == 1
+}
+
 /// A comma says something in the tokens of a macro, and where it makes a tuple of one value.
 fn comma(around: &str, above: Option<Node<'_>>) -> Portion {
     match around {
@@ -58,9 +78,7 @@ fn comma(around: &str, above: Option<Node<'_>>) -> Portion {
         "token_tree" | "token_tree_pattern" | "token_repetition" | "token_repetition_pattern" => {
             Portion::Tokens
         }
-        "tuple_expression" | "tuple_type" | "tuple_pattern"
-            if above.is_some_and(|above| above.named_child_count() == 1) =>
-        {
+        "tuple_expression" | "tuple_type" | "tuple_pattern" if above.is_some_and(holds_one) => {
             Portion::Tokens
         }
         _ => Portion::Separator,

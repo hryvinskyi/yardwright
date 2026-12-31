@@ -17,7 +17,7 @@ use crate::parts::checks::Checks;
 use crate::parts::limits::is_name;
 use crate::parts::scopes::Reach;
 use crate::typescript::comments::Comment;
-use crate::typescript::written::{has_token, parameter};
+use crate::typescript::written::{first_child, has_token, parameter};
 
 /// What `this` is in a function.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -274,7 +274,7 @@ impl<'t> Reader<'t, '_> {
         let at = self.source.span(whole);
         // `...rest` stands around the name in both languages.
         let pattern = if whole.kind() == "rest_pattern" {
-            whole.named_child(0).unwrap_or(whole)
+            first_child(whole).unwrap_or(whole)
         } else {
             whole
         };

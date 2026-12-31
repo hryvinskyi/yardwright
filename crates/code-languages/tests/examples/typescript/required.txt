@@ -52,12 +52,17 @@ new Store().open(); make(); names.go();
 ==> lib/direct.js
 module.exports = { build: require('./make') };
 module.exports.Shop = require('./store');
+module.exports.first = module.exports.second = require('./make');
 ==> lib/reaching.js
 const { build, Shop } = require('./direct');
 ~ build references lib/make.js#default
 build(); new Shop().open();
 ~ build may_call lib/make.js#default
 ~ open may_call lib/store.js#default::open
+const both = require('./direct');
+both.first(); both.second();
+~ first may_call lib/make.js#default
+~ second may_call lib/make.js#default
 ==> lib/lost.js
 module.exports = require('./gone');
 ==> lib/losing.js

@@ -1,6 +1,5 @@
 //! The names that each block of a file binds, and in what way.
 
-use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
@@ -9,6 +8,7 @@ use yw_code_model::facts::ModuleRef;
 
 use super::super::written::parts;
 use super::Reading;
+use super::objects::Run;
 use crate::parts::limits::MOST_CANDIDATES;
 
 /// What one import binds.
@@ -157,9 +157,11 @@ pub(in crate::python) struct Block<'t> {
     /// The names that functions inside give values.
     pub(in crate::python) shared: HashSet<&'t str>,
     /// Where which name is given a value, in the order of the text.
-    pub(super) changes: Vec<(usize, Cow<'t, str>)>,
-    /// Where the object of the method is handed to other code, in the order of the text.
-    pub(super) handed: Vec<usize>,
+    pub(super) changes: Vec<(usize, &'t str)>,
+    /// Where other code may run, in the order of the text.
+    pub(super) runs: Vec<Run<'t>>,
+    /// Where the body of a function or of a lambda begins.
+    pub(super) body: usize,
     /// The attributes of its object that a method checks, each where it does so first.
     pub(in crate::python) checked: Vec<(&'t str, Node<'t>)>,
     /// The name of a function.
@@ -169,7 +171,7 @@ pub(in crate::python) struct Block<'t> {
 }
 
 impl<'t> Block<'t> {
-    fn new(kind: Kind, name: &'t str) -> Self {
+    fn new(kind: Kind, name: &'t str, body: usize) -> Self {
         Self {
             kind,
             bindings: HashMap::new(),
@@ -177,7 +179,8 @@ impl<'t> Block<'t> {
             nonlocals: HashSet::new(),
             shared: HashSet::new(),
             changes: Vec::new(),
-            handed: Vec::new(),
+            runs: Vec::new(),
+            body,
             checked: Vec::new(),
             name,
             receiver: None,
@@ -222,6 +225,14 @@ impl<'t> Reading<'_, 't> {
         }
     }
 
+    /// Whether the present function gives a name to the module.
+    pub(super) fn is_given_to_module(&self, name: &str) -> bool {
+        !self.is_at_module()
+            && self
+                .current()
+                .is_some_and(|block| block.globals.contains(name))
+    }
+
     pub(super) fn bind_at(&mut self, block: usize, name: &'t str, what: What<'t>, at: usize) {
         // Only a star import can have given a name of the module before something that may not run.
         let is_behind_star = self.is_at_module() && !self.outline.globs.is_empty();
@@ -235,7 +246,7 @@ impl<'t> Reading<'_, 't> {
             return;
         };
         if matches!(what, What::Value(_) | What::Deleted) {
-            block.changes.push((at, Cow::Borrowed(name)));
+            block.changes.push((at, name));
         }
         let own = block.bindings.entry(name).or_default();
         own.take(what, at, only_in);
@@ -251,11 +262,10 @@ impl<'t> Reading<'_, 't> {
     }
 
     pub(super) fn open_block(&mut self, node: Node<'t>, kind: Kind, name: &'t str) {
-        self.enter_code(node.id());
         self.open.push(node.id());
-        self.outline
-            .blocks
-            .insert(node.id(), Block::new(kind, name));
+        let body = node.child_by_field_name("body").unwrap_or(node);
+        let block = Block::new(kind, name, body.start_byte());
+        self.outline.blocks.insert(node.id(), block);
     }
 
     /// The names that a `nonlocal` statement gives to functions around.

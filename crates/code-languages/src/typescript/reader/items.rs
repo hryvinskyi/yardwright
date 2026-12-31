@@ -18,7 +18,7 @@ use crate::parts::limits::is_name;
 use crate::parts::scopes::Reach;
 use crate::typescript::comments::Comment;
 use crate::typescript::outline::Kind;
-use crate::typescript::written::{child_of, literal, member_name, named_children};
+use crate::typescript::written::{child_of, literal, member_name, named_children, token};
 
 /// What makes two parts of the text one declaration.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -314,6 +314,32 @@ impl<'t> Reader<'t, '_> {
         self.later(node, Opened::Held);
     }
 
+    /// Marks the statements of a namespace that are no declarations. Its users see neither what it
+    /// takes in for itself nor by which word a variable is declared. What only runs is its body.
+    fn mark_statements(&mut self, body: Node<'t>) {
+        for statement in named_children(body) {
+            let offered = statement.child_by_field_name("declaration");
+            let own = offered.unwrap_or(statement);
+            match own.kind() {
+                "lexical_declaration" | "variable_declaration" => {
+                    let mut words = ["const", "let", "var"].into_iter();
+                    if let Some(word) = words.find_map(|word| token(own, word)) {
+                        self.mark(word, Portion::Nothing);
+                    }
+                }
+                "import_statement" | "import_alias" | "empty_statement" if offered.is_none() => {
+                    self.mark(own, Portion::Nothing);
+                }
+                // A namespace inside this one stands in a statement.
+                "expression_statement" if child_of(own, &["internal_module"]).is_some() => {}
+                kind if kind.ends_with("_statement") && kind != "export_statement" => {
+                    self.mark(own, Portion::Body);
+                }
+                _ => {}
+            }
+        }
+    }
+
     /// Declares a namespace, and with `A.B` both.
     pub(super) fn enter_namespace(&mut self, node: Node<'t>) {
         let Some(name) = node.child_by_field_name("name") else {
@@ -321,6 +347,7 @@ impl<'t> Reader<'t, '_> {
         };
         if let Some(body) = node.child_by_field_name("body") {
             self.mark(body, Portion::Members);
+            self.mark_statements(body);
         }
         let text = literal(name, self.source);
         let start = text.map_or(name.start_byte(), |own| own.start);

@@ -11,7 +11,9 @@ use crate::parts::source::Source;
 use crate::typescript::comments::{Heard, Meaning, Written};
 use crate::typescript::modules::module_named;
 use crate::typescript::outline::{Kind, What};
-use crate::typescript::written::{DEFAULT, child_of, literal, member_name, named_children};
+use crate::typescript::written::{
+    DEFAULT, child_of, first_child, literal, member_name, named_children,
+};
 
 impl<'t> Reader<'t, '_> {
     /// The type that a node states.
@@ -26,7 +28,7 @@ impl<'t> Reader<'t, '_> {
             return terms::unknown(at);
         };
         let first = || {
-            let own = node.named_child(0);
+            let own = first_child(node);
             own.map_or_else(|| terms::unknown(at), |own| self.type_within(own, depth))
         };
         match node.kind() {
@@ -72,7 +74,7 @@ impl<'t> Reader<'t, '_> {
             "asserts" | "asserts_annotation" => terms::null(at),
             "type_query" => self.type_of_value(node, at),
             "lookup_type" => {
-                let index = node.named_child(1).and_then(|own| own.named_child(0));
+                let index = named_children(node).get(1).copied().and_then(first_child);
                 let index = index.and_then(|own| literal(own, self.source));
                 index.map_or_else(
                     || terms::unknown(at),
@@ -129,7 +131,7 @@ impl<'t> Reader<'t, '_> {
     }
 
     fn literal_type(&self, node: Node<'t>, at: Span) -> Term {
-        let own = node.named_child(0);
+        let own = first_child(node);
         match own.map_or("", |own| own.kind()) {
             "string" => terms::builtin("string", at),
             "number" | "unary_expression" => terms::builtin("number", at),
@@ -200,7 +202,7 @@ impl<'t> Reader<'t, '_> {
     /// parameter itself.
     fn path_of_bound(&self, bound: Node<'t>) -> Option<NamePath> {
         let own = match bound.kind() {
-            "constraint" => bound.named_child(0)?,
+            "constraint" => first_child(bound)?,
             _ => bound,
         };
         let (path, name) = self.path_of_supertype(own)?;
@@ -212,7 +214,7 @@ impl<'t> Reader<'t, '_> {
 
     /// `typeof x` where a type stands.
     fn type_of_value(&self, node: Node<'t>, at: Span) -> Term {
-        let known = node.named_child(0).and_then(|own| match own.kind() {
+        let known = first_child(node).and_then(|own| match own.kind() {
             "identifier" => self.term_of(self.lookup(self.source.text(own), false)?, at),
             "member_expression" => {
                 let path = self.path_of_supertype(own).map(|(path, _)| path);

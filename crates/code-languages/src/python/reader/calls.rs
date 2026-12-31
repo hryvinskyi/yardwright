@@ -7,7 +7,7 @@ use yw_code_model::place::Span;
 use yw_code_model::terms::{Term, TermKind};
 
 use super::super::terms;
-use super::super::written::{literal, only, parts, standard};
+use super::super::written::{literal, only, only_looks, parts, standard};
 use super::Reader;
 use super::annotations::joined;
 use super::names::Meaning;
@@ -192,9 +192,6 @@ impl<'t> Reader<'t, '_> {
     pub(super) fn call(&mut self, left: Open<'t, Value>, above: Option<&Open<'t, Value>>) -> Value {
         let node = left.node;
         let at = self.source.span(node);
-        if self.is_handed_by(node) {
-            self.forget_object();
-        }
         let function = left.gave("function").cloned();
         let function = function.unwrap_or_else(|| Value::unknown(at));
         let given = left
@@ -211,6 +208,9 @@ impl<'t> Reader<'t, '_> {
         let name = self.source.text(named);
         let is_builtin = named.kind() == "identifier"
             && matches!(self.meaning(name, named.start_byte()), Meaning::Builtin);
+        if !(is_builtin && only_looks(name)) {
+            self.forget_checks();
+        }
         if !is_builtin {
             return Value::of(self.call_of_named(node, named, &function, at));
         }
@@ -256,7 +256,7 @@ impl<'t> Reader<'t, '_> {
             .is_some_and(|(module, name)| standard(&module) == "typing" && name == "cast");
         let written = call.child_by_field_name("arguments").map(parts);
         match written.as_deref() {
-            Some([stated, _]) if is_cast => terms::assumed(self.type_as_value(*stated)),
+            Some([stated, _]) if is_cast => terms::assumed_throughout(self.type_as_value(*stated)),
             _ => self.call_of_object(call, named, function, at),
         }
     }

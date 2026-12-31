@@ -42,6 +42,19 @@ impl Said {
             ReachedNames::Everything | ReachedNames::Inside | ReachedNames::Nothing => false,
         }
     }
+
+    /// Whether it says more of a name than a pattern whose own names stand behind `other`: it is of
+    /// that name alone, or it speaks of all names behind a longer beginning.
+    fn is_more_exact(&self, other: &[String], name: &[String]) -> bool {
+        match self.names {
+            ReachedNames::Itself => self.prefix == name,
+            ReachedNames::Everything | ReachedNames::Inside | ReachedNames::Nothing => {
+                self.prefix.len() > other.len()
+                    && self.prefix.len() < name.len()
+                    && name.starts_with(&self.prefix)
+            }
+        }
+    }
 }
 
 impl Unread {
@@ -118,7 +131,7 @@ fn closed_by(modules: &Modules<'_>, pattern: &Unread, said: &[Said]) -> Vec<Said
         .filter(|name| {
             !said
                 .iter()
-                .any(|one| one.is_of_one() && one.prefix == *name)
+                .any(|one| one.is_more_exact(&pattern.prefix, name))
         })
         .map(|prefix| Said {
             prefix,

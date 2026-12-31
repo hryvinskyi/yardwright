@@ -60,6 +60,7 @@ impl<'t> Reader<'t, '_> {
                     let given = has_value.then(|| value.term.clone());
                     self.write_attribute(target, given, annotation, value.is_annotated);
                 }
+                "subscript" => self.forget_checks(),
                 kind if is_pattern(kind) => self.bind_pattern(target, &value, 0),
                 _ => {}
             }
@@ -73,6 +74,7 @@ impl<'t> Reader<'t, '_> {
         match node.kind() {
             "identifier" => self.give(node, value),
             "attribute" => self.write_attribute(node, Some(value.term.clone()), None, false),
+            "subscript" => self.forget_checks(),
             "as_pattern_target" => {
                 for inner in parts(node) {
                     self.bind_pattern(inner, value, depth);
@@ -183,7 +185,11 @@ impl<'t> Reader<'t, '_> {
         };
         match target.kind() {
             "identifier" => self.give(target, &operated(node, &parts, at)),
-            "attribute" => self.augment_member(node, target, parts),
+            "attribute" => {
+                self.forget_checks();
+                self.augment_member(node, target, parts);
+            }
+            "subscript" => self.forget_checks(),
             _ => {}
         }
     }
@@ -199,6 +205,7 @@ impl<'t> Reader<'t, '_> {
 
     /// `del`, behind which a name or an attribute holds nothing that is known.
     pub(super) fn remove(&mut self, statement: Node<'t>) {
+        self.forget_checks();
         for target in removed(statement) {
             match target.kind() {
                 "identifier" => self.unset(target),

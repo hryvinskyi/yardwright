@@ -3,7 +3,7 @@
 use tree_sitter::Node;
 use yw_code_model::facts::ModuleRef;
 
-use super::{Glob, Imported, Reading, What};
+use super::{Given, Glob, Imported, Reading, What};
 use crate::parts::source::Source;
 use crate::python::written::{File, dotted, parts};
 
@@ -14,6 +14,8 @@ pub(in crate::python) struct Taken<'t> {
     pub(in crate::python) name: Option<&'t str>,
     /// Where the name stands that is taken.
     pub(in crate::python) at: Node<'t>,
+    /// Where the name stands that it has in the file.
+    pub(in crate::python) bound_at: Node<'t>,
     pub(in crate::python) imported: Imported<'t>,
 }
 
@@ -43,6 +45,7 @@ pub(in crate::python) fn taken<'t>(
             found.push(Taken {
                 name: None,
                 at: child,
+                bound_at: child,
                 imported,
             });
             continue;
@@ -68,6 +71,7 @@ pub(in crate::python) fn taken<'t>(
             Taken {
                 name: Some(local),
                 at,
+                bound_at: alias.unwrap_or(at),
                 imported: Imported {
                     from: from.clone(),
                     name,
@@ -75,7 +79,7 @@ pub(in crate::python) fn taken<'t>(
                 },
             }
         } else {
-            let taken = whole(&names, alias.map(|alias| source.text(alias)));
+            let taken = whole(&names, alias.map(|alias| (source.text(alias), alias)));
             let Some(taken) = taken else {
                 continue;
             };
@@ -87,16 +91,19 @@ pub(in crate::python) fn taken<'t>(
 }
 
 /// What `import a.b` or `import a.b as x` binds.
-fn whole<'t>(names: &[(&'t str, Node<'t>)], alias: Option<&'t str>) -> Option<Taken<'t>> {
+fn whole<'t>(
+    names: &[(&'t str, Node<'t>)],
+    alias: Option<(&'t str, Node<'t>)>,
+) -> Option<Taken<'t>> {
     let segments = |names: &[(&str, Node<'_>)]| -> Vec<String> {
         names.iter().map(|(name, _)| (*name).to_owned()).collect()
     };
-    let (local, bound) = match alias {
+    let ((local, bound_at), bound) = match alias {
         Some(alias) => (alias, names),
         // Without another name only the first one is bound.
         None => {
             let first = names.get(..1)?;
-            (first.first()?.0, first)
+            (*first.first()?, first)
         }
     };
     let &(name, at) = bound.last()?;
@@ -104,6 +111,7 @@ fn whole<'t>(names: &[(&'t str, Node<'t>)], alias: Option<&'t str>) -> Option<Ta
     Some(Taken {
         name: Some(local),
         at,
+        bound_at,
         imported: Imported {
             from: Some(ModuleRef::Absolute(above)),
             name,
@@ -155,6 +163,12 @@ impl<'t> Reading<'_, 't> {
             match taken.name {
                 Some(name) => {
                     self.bind(name, What::Import(taken.imported), taken.at.start_byte());
+                    if self.is_given_to_module(name)
+                        && let Some(module) = self.open.first().copied()
+                    {
+                        let at = taken.bound_at.start_byte();
+                        self.gives_anew(module, (name, at), Given::Anything, node);
+                    }
                 }
                 None => {
                     if self.is_at_module()

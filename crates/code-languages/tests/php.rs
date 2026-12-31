@@ -1124,6 +1124,7 @@ fn a_digest_changes_with_what_users_depend_on_and_with_what_runs() {
     let constant = "<?php const MAIN = new Shop;";
     let ends = "<?php function run(): mixed {
         for ($i = 0; $i < 3; ) { go($i); } yield; go(1); return; go(2) ?><?php }";
+    let looped = "<?php function run() { for (;;): go(1); endfor; }";
     let page = "<?php function run($a) { ?><?= $a ?><?php }";
     let lines = "<?php function run($s, $a, $f, $z) {
         $x = yield; $s->go(); $x = $a; [$y] = $z; echo $a; ($f)(); }";
@@ -1159,6 +1160,7 @@ fn a_digest_changes_with_what_users_depend_on_and_with_what_runs() {
         (ends, "run", "0; $i < 3; )", "0; ; $i < 3)", true, false),
         (ends, "run", "return; go", "return go", true, false),
         (ends, "run", "yield; go", "yield go", true, false),
+        (looped, "run", "endfor;", "endfor /* why */;", true, true),
         // What follows would go on with the statement.
         (lines, "run", "yield; $s", "yield $s", true, false),
         (lines, "run", "$a; [$y]", "$a [$y]", true, false),

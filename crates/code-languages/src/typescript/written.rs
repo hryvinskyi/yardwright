@@ -60,7 +60,19 @@ pub(super) fn plain<'t>(node: Node<'t>, source: &Source<'t>) -> &'t str {
 pub(super) fn named_children(node: Node<'_>) -> Vec<Node<'_>> {
     let mut cursor = node.walk();
     let all = node.named_children(&mut cursor);
-    all.filter(|child| child.kind() != "comment").collect()
+    all.filter(|child| !is_comment(*child)).collect()
+}
+
+/// The first child that has a name and is no comment.
+pub(super) fn first_child(node: Node<'_>) -> Option<Node<'_>> {
+    let mut cursor = node.walk();
+    node.named_children(&mut cursor)
+        .find(|child| !is_comment(*child))
+}
+
+/// A comment may stand between any two parts of a program, and changes nothing about them.
+fn is_comment(node: Node<'_>) -> bool {
+    matches!(node.kind(), "comment" | "html_comment")
 }
 
 /// The first child of one of these kinds.
@@ -94,7 +106,7 @@ pub(super) fn member_name<'t>(node: Node<'t>, source: &Source<'t>) -> Option<Lit
         }),
         "string" => literal(node, source).filter(|own| !own.text.is_empty()),
         "computed_property_name" => member_name(
-            node.named_child(0).filter(|own| own.kind() == "string")?,
+            first_child(node).filter(|own| own.kind() == "string")?,
             source,
         ),
         _ => None,
@@ -142,7 +154,7 @@ pub(super) fn inner<'t>(node: Node<'t>, source: &Source<'t>) -> Node<'t> {
             "as_expression" => is_const_assertion(node, source),
             _ => false,
         };
-        let Some(own) = is_wrapping.then(|| node.named_child(0)).flatten() else {
+        let Some(own) = is_wrapping.then(|| first_child(node)).flatten() else {
             return node;
         };
         node = own;
@@ -163,9 +175,9 @@ pub(super) fn satisfied<'t>(node: Node<'t>) -> Option<Node<'t>> {
         "parenthesized_expression" | "satisfies_expression"
     ) {
         if node.kind() == "satisfies_expression" {
-            return node.named_child(1);
+            return named_children(node).get(1).copied();
         }
-        node = node.named_child(0)?;
+        node = first_child(node)?;
     }
     None
 }
@@ -183,7 +195,7 @@ pub(super) fn holds(node: Node<'_>) -> Option<Holds> {
 pub(super) fn module_taken<'t>(node: Node<'t>, source: &Source<'t>) -> Option<Node<'t>> {
     let node = match node.kind() {
         "await_expression" => {
-            let call = node.named_child(0)?;
+            let call = first_child(node)?;
             let function = call.child_by_field_name("function")?;
             (function.kind() == "import").then_some(call)?
         }
@@ -193,7 +205,7 @@ pub(super) fn module_taken<'t>(node: Node<'t>, source: &Source<'t>) -> Option<No
         }
         _ => return None,
     };
-    let argument = node.child_by_field_name("arguments")?.named_child(0)?;
+    let argument = first_child(node.child_by_field_name("arguments")?)?;
     literal(argument, source).map(|_| argument)
 }
 
@@ -233,7 +245,8 @@ pub(super) const DEFAULT: &str = "default";
 /// there are few of them.
 pub(super) fn token<'t>(node: Node<'t>, written: &str) -> Option<Node<'t>> {
     let mut cursor = node.walk();
-    let mut first = node.children(&mut cursor).take(16);
+    let own = node.children(&mut cursor);
+    let mut first = own.filter(|child| !is_comment(*child)).take(16);
     first.find(|child| child.kind() == written)
 }
 

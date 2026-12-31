@@ -19,7 +19,7 @@ use crate::parts::scopes::Reach;
 use crate::typescript::comments::Comment;
 use crate::typescript::outline::Kind;
 use crate::typescript::written::{
-    Holds, child_of, has_token, holds, inner, member_name, named_children,
+    Holds, child_of, first_child, has_token, holds, inner, member_name, named_children,
 };
 
 /// What holds members.
@@ -281,6 +281,14 @@ impl<'t> Reader<'t, '_> {
             return;
         };
         self.receive(node, receiver);
+        let value = node.child_by_field_name("value");
+        let function = value
+            .map(|value| inner(value, self.source))
+            .filter(|value| holds(*value) == Some(Holds::Function));
+        // The value of a field is what is run for it, whether or not a name is known.
+        if let Some(value) = value.filter(|_| function.is_none()) {
+            self.mark(value, Portion::Body);
+        }
         let Some((own, (name, at))) = own else {
             return;
         };
@@ -294,10 +302,6 @@ impl<'t> Reader<'t, '_> {
         });
         let said = self.hear(|source, meaning| comment.stated(source, meaning));
         let stated = native.or(said);
-        let value = node.child_by_field_name("value");
-        let function = value
-            .map(|value| inner(value, self.source))
-            .filter(|value| holds(*value) == Some(Holds::Function));
         let result = stated.as_ref().and_then(|term| {
             let TermKind::Function { result } = &term.kind else {
                 return None;
@@ -338,13 +342,8 @@ impl<'t> Reader<'t, '_> {
                 receiver,
             };
             self.given.insert(function.id(), given);
-        } else {
-            if let Some(value) = value {
-                self.mark(value, Portion::Body);
-            }
-            if let (None, Some(id), Some(class)) = (stated, id, self.classes.last_mut()) {
-                class.untyped.insert((written.is_static, name), id);
-            }
+        } else if let (None, Some(id), Some(class)) = (stated, id, self.classes.last_mut()) {
+            class.untyped.insert((written.is_static, name), id);
         }
         if let Some(id) = id {
             self.held.push(id);
@@ -643,7 +642,7 @@ impl<'t> Reader<'t, '_> {
                 self.rebound.note(Some(own), true);
             }
         }
-        let Some(value) = node.named_child(0) else {
+        let Some(value) = first_child(node) else {
             return;
         };
         let value = inner(value, self.source);

@@ -292,10 +292,12 @@ impl<'t> Reader<'t, '_> {
         match node.kind() {
             "import_statement" | "import_from_statement" => {
                 self.import(node);
+                self.forget_checks();
                 return Way::Past;
             }
             "type_alias_statement" => {
                 self.type_alias(node);
+                self.forget_checks();
                 return Way::Past;
             }
             "function_definition" => self.enter_function(node, above),

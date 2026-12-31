@@ -7,7 +7,7 @@ use tree_sitter::Node;
 use super::super::written::{only, parts};
 use super::Reading;
 use super::given::{Asked, given_on_every_way};
-use super::names::{Kind, What};
+use super::names::{Given, Kind, What};
 
 /// Where a class first gives one of its attributes a value or a type.
 #[derive(Debug, Clone, Copy)]
@@ -37,13 +37,6 @@ pub(in crate::python) struct Shape<'t> {
     /// The methods that are read and written as attributes.
     pub(in crate::python) properties: HashSet<&'t str>,
     known: HashSet<&'t str>,
-}
-
-impl Shape<'_> {
-    /// Whether the class gives an attribute a value or a type somewhere.
-    pub(super) fn states(&self, name: &str) -> bool {
-        self.known.contains(name) || self.noted.contains(name)
-    }
 }
 
 impl<'t> Reading<'_, 't> {
@@ -106,7 +99,7 @@ impl<'t> Reading<'_, 't> {
         let what = What::Function {
             is_overload: ends_in("overload"),
         };
-        self.bind(name, what, node.start_byte());
+        self.define(name, what, node);
         *self.outline.definitions.entry(name).or_default() += 1;
         let class = self.open.last().copied().filter(|_| {
             self.current()
@@ -139,20 +132,27 @@ impl<'t> Reading<'_, 't> {
                 shape.by_constructor = given;
             }
         }
-        self.holds_code(name, node.id());
         self.open_block(node, Kind::Function, name);
-        if let Some(class) = class.filter(|_| receiver.is_some()) {
-            self.is_method_of(node.id(), class);
-        }
         if let Some(block) = self.outline.blocks.get_mut(&node.id()) {
             block.receiver = receiver;
+        }
+    }
+
+    /// Binds the name of a function or a class. One that stands in a function and is given to the
+    /// module by `global` is no declaration of the module, which has a value of the name then.
+    fn define(&mut self, name: &'t str, what: What<'t>, node: Node<'t>) {
+        if self.is_given_to_module(name) {
+            let named = node.child_by_field_name("name").unwrap_or(node);
+            self.give(name, named.start_byte(), Given::Anything, node);
+        } else {
+            self.bind(name, what, node.start_byte());
         }
     }
 
     pub(super) fn class_definition(&mut self, node: Node<'t>) {
         let name = node.child_by_field_name("name");
         let name = name.map_or("", |name| self.text(name));
-        self.bind(name, What::Class, node.start_byte());
+        self.define(name, What::Class, node);
         *self.outline.definitions.entry(name).or_default() += 1;
         let bases = node.child_by_field_name("superclasses");
         let bases = bases.map(parts).unwrap_or_default();
@@ -170,7 +170,6 @@ impl<'t> Reading<'_, 't> {
             ..Shape::default()
         };
         self.outline.classes.insert(node.id(), shape);
-        self.holds_code(name, node.id());
         self.open_block(node, Kind::Class, name);
     }
 }

@@ -256,6 +256,13 @@ fn the_roots_of_a_package_are_where_its_programs_and_its_library_stand() {
             root("a/tool", "", false, false)
         ]
     );
+    // Cargo runs the script of a package unless its manifest says that there is none.
+    let files = ["a/src/lib.rs", "a/build.rs"];
+    assert_eq!(roots(plain, &files).len(), 2);
+    assert_eq!(
+        roots(&format!("{plain}build = false\n"), &files),
+        [root("a/src", "acme_mail", false, false)]
+    );
 }
 
 #[test]

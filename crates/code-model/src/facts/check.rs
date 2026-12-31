@@ -9,6 +9,7 @@ use super::{
     Candidate, Condition, Declaration, DeclarationKind, FileFacts, FileModule, Import, LocalId,
     ModuleRef, NamePath, Reference, Target,
 };
+use crate::names::Language;
 use crate::place::{Place, Site, Span};
 use crate::terms::{Call, Callee, Term, TermKind};
 
@@ -67,6 +68,9 @@ pub enum FactsError {
     /// A word is listed twice.
     #[error("the word {0:?} is listed twice")]
     Word(String),
+    /// A plain text has words, and nothing says which text they are of, so they would be told to others.
+    #[error("the words of a plain text stand without the digest of that text")]
+    WordsOfText,
 }
 
 type Checked = Result<(), FactsError>;
@@ -115,6 +119,9 @@ impl FileFacts {
             }
             gap.site.iter().try_for_each(|site| self.site(site))?;
             gap.detail.iter().try_for_each(|detail| text(detail))?;
+        }
+        if self.language == Language::text() && self.unread.is_none() && !self.words.is_empty() {
+            return Err(FactsError::WordsOfText);
         }
         let mut words = BTreeSet::new();
         for word in &self.words {

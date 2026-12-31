@@ -107,14 +107,13 @@ pub(super) fn module_named(directory: &Directory, written: &str) -> Option<Modul
     // `@` alone is no scope of packages. Projects give the name to a directory of their own.
     let is_scope = first.starts_with('@') && first.len() > 1;
     let name = if is_scope { 2 } else { 1 };
-    let may_be_package = is_scope || first.starts_with(|own: char| own.is_ascii_alphanumeric());
-    let parts = match parts.as_slice() {
-        // Behind the name of a directory alone the entry stays: such a name may mean nothing itself.
-        [own, entry] if !may_be_package => vec![*own, stem(entry).unwrap_or(entry)],
-        own if own.len() > name => without_ending(parts),
-        // The name of a package may end like that of a file.
-        _ => parts,
-    };
+    let is_inside = parts.len() > name;
+    let mut parts = parts;
+    // The name of a package may end like that of a file. An entry stays behind every name: one that
+    // an alias speaks of may mean nothing without it.
+    if let Some(last) = parts.last_mut().filter(|_| is_inside) {
+        *last = stem(last).unwrap_or(last);
+    }
     let parts = parts.into_iter().map(str::to_owned);
     Some(ModuleRef::Absolute(parts.collect()))
 }

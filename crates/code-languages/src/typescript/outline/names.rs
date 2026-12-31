@@ -15,8 +15,8 @@ use crate::parts::source::Source;
 use crate::parts::walk::{Open, Visitor, Way};
 use crate::typescript::comments::typedefs;
 use crate::typescript::written::{
-    inner, is_class, is_declared_function, is_function, literal, module_taken, named_children,
-    names_in, parameter,
+    first_child, inner, is_class, is_declared_function, is_function, literal, module_taken,
+    named_children, names_in, parameter,
 };
 
 /// A block that the walk is in.
@@ -252,7 +252,7 @@ impl<'t, 's> Learning<'t, 's> {
         match node.kind() {
             "import_statement" => self.learn_import(node),
             "import_alias" => {
-                if let Some(own) = node.named_child(0) {
+                if let Some(own) = first_child(node) {
                     self.declare(self.source.text(own), Kind::Hidden, node, false);
                 }
             }
@@ -292,7 +292,7 @@ impl<'t, 's> Learning<'t, 's> {
                 }
             }
             "infer_type" => {
-                if let Some(own) = node.named_child(0) {
+                if let Some(own) = first_child(node) {
                     self.declare(self.source.text(own), Kind::Parameter(None), node, false);
                 }
             }

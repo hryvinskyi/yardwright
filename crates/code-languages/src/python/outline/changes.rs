@@ -1,7 +1,5 @@
 //! Where which name is given a value.
 
-use std::borrow::Cow;
-
 use tree_sitter::Node;
 
 use super::super::written::{literal, only, parts, removed};
@@ -84,23 +82,14 @@ impl<'t> Reading<'_, 't> {
             "assignment" => value_of(statement),
             _ => None,
         };
-        // Each round of a loop gives one of what it goes over.
-        let over = match statement.kind() {
-            "for_statement" | "for_in_clause" => statement.child_by_field_name("right"),
-            _ => None,
-        };
-        // Beside the value of each target stands what that value is one of.
-        let mut waiting = vec![(node, value, value.or(over))];
-        while let Some((node, value, of)) = waiting.pop() {
+        let mut waiting = vec![(node, value)];
+        while let Some((node, value)) = waiting.pop() {
             match node.kind() {
                 "identifier" => {
                     let name = self.text(node);
                     let given = self.what_is_given(name, value, statement);
                     self.give(name, node.start_byte(), given, statement);
                     self.field(name, node, statement, None);
-                    if let Some(of) = of {
-                        self.holds(name, of);
-                    }
                 }
                 "attribute" => self.attribute_target(node, statement),
                 "pattern_list" | "tuple_pattern" | "list_pattern" | "tuple" | "list"
@@ -108,11 +97,7 @@ impl<'t> Reading<'_, 't> {
                     let targets = parts(node);
                     let values = value.and_then(|value| one_for_each(value, &targets));
                     let mut values = values.unwrap_or_default().into_iter();
-                    // Where the parts are not told apart, any of them may be in any target.
-                    let inner = targets.into_iter().map(|one| {
-                        let value = values.next();
-                        (one, value, value.or(of))
-                    });
+                    let inner = targets.into_iter().map(|one| (one, values.next()));
                     let inner: Vec<_> = inner.collect();
                     waiting.extend(inner.into_iter().rev());
                 }
@@ -180,16 +165,6 @@ impl<'t> Reading<'_, 't> {
         self.outline.patched.entry(owner).or_default().insert(name);
         let is_own = self.current().and_then(|block| block.receiver) == Some(owner);
         let method = self.current().map_or("", |block| block.name);
-        if is_own {
-            let place = self.text(node);
-            if let Some(block) = self.open.last().copied()
-                && let Some(block) = self.outline.blocks.get_mut(&block)
-            {
-                block
-                    .changes
-                    .push((node.start_byte(), Cow::Borrowed(place)));
-            }
-        }
         if is_own && method == "__init__" {
             let class = self.open.iter().rev().nth(1).copied();
             self.field(name, attribute, statement, class);
@@ -302,7 +277,7 @@ impl<'t> Reading<'_, 't> {
         }
     }
 
-    /// `setattr` and `delattr` change an attribute of the object of a method as an assignment does.
+    /// `setattr` gives an attribute of the object of a method a value as an assignment does.
     pub(super) fn written_by_name(&mut self, call: Node<'t>) {
         let arguments = call.child_by_field_name("arguments");
         let arguments = arguments.map(parts).unwrap_or_default();
@@ -313,30 +288,16 @@ impl<'t> Reading<'_, 't> {
             return;
         };
         let object = self.text(*object);
-        let function = call.child_by_field_name("function");
-        let is_given = function.is_some_and(|function| self.text(function) == "setattr");
         // Only a name that could be written out is one of an attribute that is declared.
         let is_a_name =
             !name.is_empty() && name.chars().all(|one| one.is_alphanumeric() || one == '_');
-        if is_given
-            && is_a_name
-            && let Some(class) = self.class_of_object(object)
-        {
+        if is_a_name && let Some(class) = self.class_of_object(object) {
             let site = FieldSite {
                 name,
                 at,
                 statement: call,
             };
             self.given_by_a_method(site, class);
-        }
-        if self.current().and_then(|block| block.receiver) != Some(object) {
-            return;
-        }
-        let place = Cow::Owned(format!("{object}.{name}"));
-        if let Some(block) = self.open.last()
-            && let Some(block) = self.outline.blocks.get_mut(block)
-        {
-            block.changes.push((call.start_byte(), place));
         }
     }
 }

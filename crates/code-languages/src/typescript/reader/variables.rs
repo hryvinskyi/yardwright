@@ -19,7 +19,9 @@ use crate::parts::limits::is_name;
 use crate::parts::walk::Way;
 use crate::typescript::comments::Comment;
 use crate::typescript::outline::{Binding, BindingId, Kind};
-use crate::typescript::written::{Holds, inner, module_taken, named_children, names_in, satisfied};
+use crate::typescript::written::{
+    Holds, first_child, inner, module_taken, named_children, names_in, satisfied,
+};
 
 /// Something that a target is given.
 #[derive(Debug, Clone)]
@@ -147,7 +149,7 @@ impl<'t> Reader<'t, '_> {
         let has_result = result.is_some();
         // The parameters are those of whatever says the result.
         let generics = if has_result {
-            let annotation = own.annotation.and_then(|own| own.named_child(0));
+            let annotation = own.annotation.and_then(first_child);
             annotation.map_or_else(Vec::new, |own| self.generics(own))
         } else {
             self.generics(value)
@@ -175,7 +177,7 @@ impl<'t> Reader<'t, '_> {
             },
         );
         if held == Holds::Object {
-            let annotation = own.annotation.and_then(|own| own.named_child(0));
+            let annotation = own.annotation.and_then(first_child);
             let whole = node.child_by_field_name("value").and_then(satisfied);
             for own in [annotation, whole].into_iter().flatten() {
                 self.stand_under(declared, own, SupertypeRole::Implements);
@@ -300,7 +302,7 @@ impl<'t> Reader<'t, '_> {
                 | "non_null_expression"
                 | "as_expression"
                 | "satisfies_expression" => {
-                    waiting.extend(node.named_child(0).map(|inner| (inner, own)));
+                    waiting.extend(first_child(node).map(|inner| (inner, own)));
                 }
                 "assignment_pattern" | "object_assignment_pattern" => {
                     let own = self.with_default(node, own.term);
@@ -344,7 +346,7 @@ impl<'t> Reader<'t, '_> {
                     child.child_by_field_name("value"),
                 ),
                 "object_assignment_pattern" => (child.child_by_field_name("left"), Some(child)),
-                "rest_pattern" => (None, child.named_child(0)),
+                "rest_pattern" => (None, first_child(child)),
                 _ => (Some(child), Some(child)),
             };
             let Some(target) = target else { continue };
@@ -396,7 +398,7 @@ impl<'t> Reader<'t, '_> {
             let at = self.source.span(child);
             if child.kind() == "rest_pattern" {
                 let rest = terms::array_of(terms::element(&term, at), at);
-                found.extend(child.named_child(0).map(|own| (own, Share::of(rest))));
+                found.extend(first_child(child).map(|own| (own, Share::of(rest))));
             } else {
                 found.push((child, Share::of(terms::at_index(&term, index, at))));
             }

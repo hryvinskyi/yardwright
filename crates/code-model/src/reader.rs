@@ -280,6 +280,13 @@ pub trait GraphReader {
     /// [`ReadError`] when the graph cannot be read.
     fn mentions(&self, name: &str, most: usize) -> Result<Page<RelativePath>, ReadError>;
 
+    /// The files that [`GraphReader::mentions`] cannot speak of, because the words of their texts are
+    /// known only where the texts were read, in the order of their paths.
+    ///
+    /// # Errors
+    /// [`ReadError`] when the graph cannot be read.
+    fn wordless(&self) -> Result<Vec<RelativePath>, ReadError>;
+
     /// The declarations whose names hold some of the words, the best match first, each with its
     /// weight. A greater weight is a better match; weights of two readers do not compare. A word
     /// without its ending finds every word that begins with the four letters or more that are left, and

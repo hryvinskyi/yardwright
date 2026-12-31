@@ -146,6 +146,7 @@ impl Gathering {
             locals: self.locals,
             gaps: self.gaps,
             words: self.words.into_iter().collect(),
+            unread: None,
             lines,
         }
     }

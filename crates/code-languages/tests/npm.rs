@@ -128,7 +128,7 @@ type Imported<'a> = (&'a str, &'a [&'a str], Leading<'a>, &'a [&'a str]);
 #[test]
 fn a_name_inside_a_package_leads_to_what_the_package_offers_under_it_and_nowhere_else() {
     let app = r#"{"name": "app", "dependencies": {"kit": "file:../kit", "bag": "file:../kit"}}"#;
-    let cases: [Imported<'_>; 8] = [
+    let cases: [Imported<'_>; 9] = [
         (
             r#"{"name": "kit", "exports": {
                 ".": "./src/index.ts", "./button": "./src/parts/button.ts"}}"#,
@@ -201,6 +201,21 @@ fn a_name_inside_a_package_leads_to_what_the_package_offers_under_it_and_nowhere
                 ("kit/a", "Proven kit/src/a.js"),
                 ("kit/home-icon", "UnresolvedName"),
                 ("kit/deep/home-icon", "UnresolvedName"),
+            ],
+            &["NamesUnread kit/package.json:1 ./*-icon"],
+        ),
+        // An entry whose own beginning is longer says more of a name than the pattern does.
+        (
+            r#"{"name": "kit", "exports": {"./*": "./src/*.js", "./*-icon": "./made/*.js",
+                "./icons/*": "./src/icons/*.js"}}"#,
+            &[
+                "kit/src/home-icon.js",
+                "kit/src/icons/home-icon.js",
+                "kit/made/home.js",
+            ],
+            &[
+                ("kit/home-icon", "UnresolvedName"),
+                ("kit/icons/home-icon", "Proven kit/src/icons/home-icon.js"),
             ],
             &["NamesUnread kit/package.json:1 ./*-icon"],
         ),
@@ -415,9 +430,10 @@ fn a_name_that_an_alias_speaks_of_is_not_looked_for_where_something_else_points(
         "src/gen-client.ts",
         "src/post.ts",
         "src/post/a.ts",
+        "src/post/a-gen.ts",
     ];
     // The options of a configuration, where each name leads, and the gap of the alias.
-    let cases: [(&str, Leading<'_>, &str); 5] = [
+    let cases: [(&str, Leading<'_>, &str); 8] = [
         (
             r#""paths": {"@/gen/*": ["./made/*"], "@/*": ["./src/*"]}"#,
             &[
@@ -442,6 +458,31 @@ fn a_name_that_an_alias_speaks_of_is_not_looked_for_where_something_else_points(
                 ("@/a", "Proven src/a.ts"),
             ],
             "NamesUnread tsconfig.json:1 @/gen-*",
+        ),
+        // A name that could be that of a package may be written with the ending of its file.
+        (
+            r#""paths": {"@app/gen-*": ["./made/*"], "@app/*": ["./src/*"]}"#,
+            &[
+                ("@app/gen-client", "UnresolvedName"),
+                ("@app/gen-client.js", "UnresolvedName"),
+                ("@app/gen-client.ts", "UnresolvedName"),
+                ("@app/a.js", "Proven src/a.ts"),
+            ],
+            "NamesUnread tsconfig.json:1 @app/gen-*",
+        ),
+        (
+            r#""baseUrl": "src", "paths": {"gen-*": ["../made/*"]}"#,
+            &[
+                ("gen-client.js", "UnresolvedName"),
+                ("a.js", "Proven src/a.ts"),
+            ],
+            "NamesUnread tsconfig.json:1 gen-*",
+        ),
+        // An alias whose own beginning is longer says more of a name.
+        (
+            r#""paths": {"@/*-gen": ["./made/*"], "@/post/*": ["./src/post/*"], "@/*": ["./src/*"]}"#,
+            &[("@/post/a-gen", "Proven src/post/a-gen.ts")],
+            "NamesUnread tsconfig.json:1 @/*-gen",
         ),
         // The directory from which names are counted is for those that no alias speaks of.
         (

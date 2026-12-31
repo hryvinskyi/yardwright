@@ -32,6 +32,7 @@ pub use skeleton::{Expansion, Skeleton, Standing};
 
 use serde::{Deserialize, Serialize};
 
+use crate::digest::Digest;
 use crate::gaps::Gap;
 use crate::names::Language;
 use crate::place::LineStarts;
@@ -87,6 +88,18 @@ pub struct FileFacts {
     /// The identifiers that no reference covers, such as those inside a macro call, each once.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub words: Vec<String>,
+    /// The digest of the text, when nothing but its words was read. Such a text may hold any secret, so
+    /// [`FileFacts::canonical`] leaves its words out, and only the machine that read it knows them. The
+    /// digest keeps the facts of two texts apart that differ in nothing but their words.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unread: Option<Digest>,
     /// Where its lines start.
     pub lines: LineStarts,
+}
+
+impl FileFacts {
+    /// Whether the text has words that were left out of these facts.
+    pub const fn lacks_words(&self) -> bool {
+        self.unread.is_some() && self.words.is_empty()
+    }
 }

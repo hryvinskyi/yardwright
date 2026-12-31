@@ -605,6 +605,11 @@ impl GraphReader for MemoryGraph {
         Ok(Page::first(rows, most))
     }
 
+    fn wordless(&self) -> Result<Vec<RelativePath>, ReadError> {
+        let lacking = self.files.iter().filter(|file| file.facts.lacks_words());
+        Ok(lacking.map(|file| file.row.file.path.clone()).collect())
+    }
+
     fn search(
         &self,
         words: &[String],

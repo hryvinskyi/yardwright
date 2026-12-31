@@ -61,7 +61,7 @@ fn facts_that_do_not_hold_together_are_refused() {
         start: 0,
         end: 9_999,
     };
-    let cases: [(&str, Edit, FactsError); 22] = [
+    let cases: [(&str, Edit, FactsError); 23] = [
         (
             "a declaration under the id of another",
             |it| it.declarations[2].id = LocalId(1),
@@ -195,6 +195,11 @@ fn facts_that_do_not_hold_together_are_refused() {
             "a word that stands there twice",
             |it| it.words.push("shop".into()),
             FactsError::Word("shop".into()),
+        ),
+        (
+            "words of a plain text that is not named",
+            |it| it.language = Language::text(),
+            FactsError::WordsOfText,
         ),
         (
             "more facts than are kept of a file",

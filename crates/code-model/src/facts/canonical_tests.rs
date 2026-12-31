@@ -36,6 +36,27 @@ fn the_order_in_which_facts_were_gathered_does_not_change_their_digest() {
     assert_ne!(gathered(["x", "y"], false), gathered(["x", "z"], false));
 }
 
+#[test]
+fn the_words_of_a_plain_text_are_left_out_and_two_texts_have_two_digests() {
+    let read = |word: &str| {
+        let mut file = FactsBuilder::new(Language::text(), FileModule::Tree(Vec::new()), word);
+        file.word(word);
+        file.build().unwrap()
+    };
+    let (one, other) = (read("sealCrate"), read("tallyRoom"));
+    let kept = one.canonical().unwrap();
+    assert!(!kept.text().contains("sealCrate"), "{}", kept.text());
+    assert_ne!(kept.digest(), other.canonical().unwrap().digest());
+    let told = kept.facts().unwrap();
+    assert!(told.lacks_words() && !one.lacks_words());
+    // Whoever writes them into the text all the same is not believed.
+    let text = serde_json::to_string(&one).unwrap();
+    assert!(matches!(
+        CanonicalFacts::read(text).facts(),
+        Err(FactsRefused::NotCanonical)
+    ));
+}
+
 /// Facts of as many references as one file may have, whose names are not ASCII.
 fn greatest() -> FileFacts {
     let mut facts = builder("назва").build().unwrap();

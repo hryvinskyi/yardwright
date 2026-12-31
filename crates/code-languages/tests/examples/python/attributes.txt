@@ -1,0 +1,32 @@
+A check of an attribute holds up to the next thing that runs, and from there on the attribute is what its class states.
+==> pyproject.toml
+[project]
+name = "acme-attributes"
+version = "1.0.0"
+==> stores.py
+class Shelf:
+    def open(self) -> None:
+        pass
+
+
+class Crate:
+    def open(self) -> None:
+        pass
+==> desk.py
+from stores import Crate, Shelf
+
+
+class Desk:
+    store: Shelf | Crate
+
+    def run(self) -> None:
+        if not isinstance(self.store, Shelf):
+~ store references desk.py#Desk::store
+            return
+        self.store.open()
+~ store references desk.py#Desk::store
+~ open calls stores.py#Shelf::open
+        self.store.open()
+~ store references desk.py#Desk::store
+~ open may_call stores.py#Shelf::open
+~ open may_call stores.py#Crate::open

@@ -33,6 +33,7 @@ use super::comments::Comment;
 use super::outline::{BindingId, Outline};
 use super::portions::Marked;
 use super::terms;
+use super::written::{first_child, named_children};
 use crate::parts::digests::Portion;
 use crate::parts::gathering::Gathering;
 use crate::parts::limits::is_name;
@@ -349,6 +350,10 @@ impl<'t> Reader<'t, '_> {
                 self.keep_words(node);
                 return Way::Past;
             }
+            // One that holds only a comment gives nothing.
+            "jsx_expression" if named_children(node).is_empty() => {
+                self.mark(node, Portion::Nothing);
+            }
             // The element that it ends says what its name stands for.
             "jsx_closing_element" => return Way::Past,
             "variable_declarator" => return self.enter_variable(node, around, comment),
@@ -413,7 +418,7 @@ impl<'t> Reader<'t, '_> {
                     .extend(node.child_by_field_name("name").map(|own| own.id()));
             }
             "asserts" => {
-                let own = node.named_child(0);
+                let own = first_child(node);
                 let own = own.filter(|own| own.kind() == "identifier");
                 self.passed.extend(own.map(|own| own.id()));
             }

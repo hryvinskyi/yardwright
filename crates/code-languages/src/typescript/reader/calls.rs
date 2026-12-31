@@ -8,7 +8,7 @@ use yw_code_model::terms::Term;
 
 use super::values::{Tag, Value, taken};
 use super::{Left, Reader, terms};
-use crate::typescript::written::{Fixed, is_optional};
+use crate::typescript::written::{Fixed, first_child, is_optional, named_children};
 
 /// How a member is taken.
 #[derive(Debug, Clone, Copy)]
@@ -29,16 +29,13 @@ impl<'t> Reader<'t, '_> {
             .child_by_field_name("function")
             .or_else(|| call.child_by_field_name("constructor"));
         while let Some(node) = own {
-            let last = u32::try_from(node.named_child_count()).unwrap_or(0);
             own = match node.kind() {
                 "parenthesized_expression"
                 | "non_null_expression"
                 | "satisfies_expression"
                 | "as_expression"
-                | "instantiation_expression" => node.named_child(0),
-                "sequence_expression" | "type_assertion" => {
-                    node.named_child(last.saturating_sub(1))
-                }
+                | "instantiation_expression" => first_child(node),
+                "sequence_expression" | "type_assertion" => named_children(node).last().copied(),
                 _ => {
                     self.roles.insert(node.id(), ReferenceRole::Call);
                     None

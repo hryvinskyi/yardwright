@@ -28,7 +28,8 @@ pub enum Portion {
     Name,
     /// What only the declaration itself depends on.
     Body,
-    /// The members, each a declaration that is told by itself.
+    /// The members, each a declaration that is told by itself. What stands among them and is none
+    /// has no name to be told by, so it counts for the signature of what holds them.
     Members,
     /// Something before a declaration that belongs to it.
     Attribute,
@@ -171,7 +172,8 @@ struct Reading<'s, 'p, 't> {
     parts: Vec<Part>,
     /// Attributes, and how deep they stand.
     attributes: Option<(usize, Tokens<'s>)>,
-    /// What the walk is inside of that ends by itself, each with the part that it is in.
+    /// What the walk is inside of that ends by itself, each with the part that it is in: `Members`
+    /// for all that stands among members without a name.
     wholes: Vec<(Part, Tokens<'s>)>,
 }
 
@@ -203,6 +205,25 @@ impl<'s> Reading<'s, '_, '_> {
         self.text.get(node.byte_range()).unwrap_or_default()
     }
 
+    /// Whether the walk stands right among the members of a declaration.
+    fn is_among_members(&self) -> bool {
+        self.parts.last() == Some(&Part::Members) && !self.declarations.is_empty()
+    }
+
+    /// Whether it stands in something among the members that is no declaration itself.
+    fn is_in_nameless(&self) -> bool {
+        let around = self.wholes.last().map(|(around, _)| *around);
+        self.parts.last() == Some(&Part::Whole) && around == Some(Part::Members)
+    }
+
+    /// Where something goes that is counted as one part, which among members is the signature.
+    fn tokens_of_parts(&mut self) -> Option<&mut Tokens<'s>> {
+        if self.is_among_members() {
+            return self.declarations.last_mut().map(|own| &mut own.signature);
+        }
+        self.tokens()
+    }
+
     /// Where the tokens of this moment go; nowhere among members and outside a declaration.
     fn tokens(&mut self) -> Option<&mut Tokens<'s>> {
         match self.parts.last()? {
@@ -225,7 +246,7 @@ impl<'s> Reading<'s, '_, '_> {
     /// Counts attributes that no declaration follows as tokens like others.
     fn settle_attributes(&mut self) {
         if let Some(attributes) = self.attributes_here()
-            && let Some(tokens) = self.tokens()
+            && let Some(tokens) = self.tokens_of_parts()
         {
             tokens.add_all(attributes);
         }
@@ -285,10 +306,12 @@ impl<'s> Reading<'s, '_, '_> {
         around == Some(Part::Body)
     }
 
-    /// Ends the innermost of what ends by itself, and counts it as one part where it stands.
+    /// Ends the innermost of what ends by itself, and counts it as one part where it stands. One
+    /// that has no token of its own, as it only holds declarations, says nothing.
     fn finish_whole(&mut self) {
         if let Some((_, own)) = self.wholes.pop()
-            && let Some(tokens) = self.tokens()
+            && own.count > 0
+            && let Some(tokens) = self.tokens_of_parts()
         {
             tokens.add_all(own);
         }
@@ -305,6 +328,10 @@ impl<'s> Reading<'s, '_, '_> {
             body: own.body.digester.finish(),
         };
         self.found.insert(node.id(), digested);
+        // One that stands among the members under a condition is a member all the same.
+        if self.is_in_nameless() {
+            return;
+        }
         if let Some(tokens) = self.tokens() {
             tokens.token(own.name);
             tokens.add(digested.signature.as_bytes(), own.signature.count);
@@ -324,8 +351,41 @@ impl<'t> Visitor<'t> for Reading<'_, '_, 't> {
     ) -> Way<'t> {
         let portion = (self.portion)(node, field, above.map(|above| above.node));
         let text = self.text(node);
+        let is_nameless = match portion {
+            Portion::Literal | Portion::Whole | Portion::Tokens => {
+                node.is_named() && self.is_among_members()
+            }
+            Portion::Declaration
+            | Portion::Name
+            | Portion::Body
+            | Portion::Members
+            | Portion::Attribute
+            | Portion::Separator
+            | Portion::Nothing => false,
+        };
+        if is_nameless {
+            self.settle_attributes();
+            self.wholes.push((Part::Members, Tokens::default()));
+            self.parts.push(Part::Whole);
+            if portion != Portion::Literal && node.child_count() > 0 {
+                return Way::Into;
+            }
+            if let Some(tokens) = self.tokens() {
+                tokens.token(text);
+            }
+            self.parts.pop();
+            self.finish_whole();
+            return Way::Past;
+        }
         match portion {
-            Portion::Nothing => return Way::Past,
+            Portion::Nothing => {
+                // The attributes before a statement that says nothing belong to it, and not to what
+                // follows. A comment may stand between them and what they belong to.
+                if node.is_named() && !node.is_extra() {
+                    self.attributes_here();
+                }
+                return Way::Past;
+            }
             Portion::Declaration | Portion::Attribute => {}
             Portion::Name => {
                 if let Some(own) = self.declarations.last_mut() {
@@ -366,6 +426,10 @@ impl<'t> Visitor<'t> for Reading<'_, '_, 't> {
     fn leave(&mut self, left: Open<'t, ()>, above: Option<&Open<'t, ()>>) -> Option<()> {
         self.settle_attributes();
         let part = self.parts.pop();
+        if part == Some(Part::Whole) && self.is_among_members() {
+            self.finish_whole();
+            return None;
+        }
         let above = above.map(|above| above.node);
         match (self.portion)(left.node, left.field, above) {
             Portion::Declaration => self.finish(left.node),

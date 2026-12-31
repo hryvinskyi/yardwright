@@ -157,6 +157,9 @@ def other(): pass
 def _kept(): pass
 def inside():
     from f import g
+def swap():
+    global shut
+    shut = other
 ";
     let facts = facts(text);
     let visibility = |name| declared(&facts, name).visibility;
@@ -181,14 +184,18 @@ def inside():
         (None, false, true, "import abs:#b"),
         (Some("e"), false, false, "import abs:c#d"),
         (Some("g"), false, false, "import abs:f#g"),
+        // What a function puts in the place of a name is listed no more than the name is.
+        (Some("shut"), false, false, "file app#other"),
     ]
     .map(|(name, exported, everything, path)| (name, exported, everything, path.to_owned()));
     assert_eq!(told, expected);
 }
 
 #[test]
-fn a_module_without_a_list_of_its_names_passes_on_what_it_imports() {
-    let facts = facts("from a import send\nimport b.c\n");
+fn a_module_without_a_list_of_its_names_passes_on_what_does_not_begin_with_an_underscore() {
+    let facts = facts(
+        "from a import send, _shut, __level__\nimport b.c\ndef run(): pass\ndef __helper__(): pass\n",
+    );
     let told: Vec<_> = facts
         .imports
         .iter()
@@ -196,9 +203,19 @@ fn a_module_without_a_list_of_its_names_passes_on_what_it_imports() {
         .collect();
     let expected = [
         (Some("send"), true, "import abs:a#send".to_owned()),
+        (Some("_shut"), false, "import abs:a#_shut".to_owned()),
+        (
+            Some("__level__"),
+            false,
+            "import abs:a#__level__".to_owned(),
+        ),
         (Some("b"), true, "import abs:#b".to_owned()),
     ];
-    assert_eq!(told, expected);
+    let visibility = |name| declared(&facts, name).visibility;
+    assert_eq!(
+        (told, visibility("run"), visibility("__helper__")),
+        (expected.into(), Public, Private)
+    );
 }
 
 #[test]
@@ -1214,17 +1231,38 @@ class C:
 #[test]
 fn an_expression_gives_what_python_gives() {
     let start = "\
-from typing import cast
+from typing import Callable, cast
 from .db import Shelf, Finder, Store, make
 async def run(shelves: list[Shelf], finder: Finder, anything):
 ";
     // The variable is read where the mark says, which is behind what gives it its value.
-    for (body, mark, expected) in [
+    let rows = [
         ("x = Store()\n    x", "x@2", "db#Store()"),
         ("x = finder.find()\n    x", "x@2", "db#Finder.find()"),
         ("x = finder.store\n    x", "x@2", "db#Finder.store"),
         ("x = await make()\n    x", "x@2", "await db#make()"),
         ("x = cast(Store, anything)\n    x", "x@2", "db#Store~"),
+        // Nothing but the cast speaks for what is taken out of it either.
+        (
+            "x = cast('dict[str, list[Store]]', anything)['k'][0]\n    x",
+            "x@2",
+            "db#Store~",
+        ),
+        (
+            "x = cast('Store | None', anything)\n    x",
+            "x@2",
+            "(db#Store~ | null~)~",
+        ),
+        (
+            "x = cast(type[Store], anything)()\n    x",
+            "x@2",
+            "db#Store~",
+        ),
+        (
+            "x = cast(Callable[[], Store], anything)()\n    x",
+            "x@2",
+            "db#Store~",
+        ),
         ("x: Finder = make()\n    x", "x@2", "db#Finder"),
         (
             "with Store() as x:\n        x",
@@ -1252,7 +1290,8 @@ async def run(shelves: list[Shelf], finder: Finder, anything):
             "x@2",
             "(db#Store() - null)",
         ),
-    ] {
+    ];
+    let told = rows.map(|(body, mark, expected)| {
         let text = format!("{start}    {body}\n");
         let at = u32::try_from(start.len() + 4).unwrap() + offset(body, mark);
         let facts = facts_of("app.py", text.as_bytes());
@@ -1261,8 +1300,9 @@ async def run(shelves: list[Shelf], finder: Finder, anything):
             .iter()
             .find(|local| local.site.span.start == at)
             .unwrap_or_else(|| panic!("no variable at {mark} in {body}"));
-        assert_eq!(term(&found.term), expected, "{body}");
-    }
+        (body, term(&found.term), expected)
+    });
+    assert_rows(told.into());
 }
 
 #[test]
@@ -1375,6 +1415,12 @@ fn what_a_check_says_is_told_where_it_holds() {
         ("x = a.go() if a is not None else None", "a", not_null),
         ("[a.go() for _ in b if a]", "a", not_null),
         ("while a is not None:\n        a", "a@2", not_null),
+        // Nothing that runs meanwhile gives a variable another value.
+        (
+            "if a is None:\n        return\n    b.go()\n    a",
+            "a@2",
+            not_null,
+        ),
         // What was checked before a name is given another value says nothing of that value.
         (
             "if isinstance(b, A) and (b := B()):\n        b",
@@ -1423,113 +1469,157 @@ fn what_a_check_says_is_told_where_it_holds() {
 }
 
 #[test]
-fn a_member_that_a_check_narrows_stays_so_until_its_object_may_have_changed() {
+fn a_member_that_a_check_narrows_stays_so_until_something_else_may_run() {
     let start = "\
 from .db import Db
 class C(Up):
     def __init__(self, db: Db | None):
         self.db = db
+        self.steps = [self.clear]
 
     def clear(self):
         self.db = None
 
-    def run(self, u):
+    async def run(self, u):
 ";
     let checked = "if self.db is None:\n            return\n        ";
     let narrowed = "(this.db - null) . open";
     let stated = "this.db . open";
-    let rows = [
-        (checked, "self.db.open()", narrowed),
-        (checked, "self.db.ping()\n        self.db.open()", narrowed),
-        (checked, "self.reset()\n        self.db.open()", stated),
-        (checked, "super().reset()\n        self.db.open()", stated),
-        (checked, "give(self)\n        self.db.open()", stated),
+    let open = "\n        self.db.open()";
+    let behind = |ran: &str| format!("{ran}{open}");
+    let mut rows = vec![
+        (checked, "self.db.open()".to_owned(), narrowed),
+        // What is called and what it is given are read before it runs.
+        (checked, "u(self.db.open())".to_owned(), narrowed),
+        (checked, "self.db.open(u())".to_owned(), narrowed),
+        // The body of a function does not run where it stands.
         (
             checked,
-            "while u:\n            self.db.open()\n            self.reset()",
+            behind("def inner():\n            u()\n        later = lambda: u()"),
+            narrowed,
+        ),
+        // It holds in a loop as long as nothing there can end it for the next round.
+        (
+            checked,
+            "while u:\n            x = self.db.open".to_owned(),
+            narrowed,
+        ),
+        (
+            checked,
+            "while u:\n            self.db.open()".to_owned(),
+            stated,
+        ),
+        (
+            checked,
+            "while u:\n            x = self.db.open\n            def inner(y=u()): pass".to_owned(),
+            stated,
+        ),
+        // A check that is made anew each round holds in that round.
+        (
+            "",
+            "while self.db:\n            self.db.open()".to_owned(),
+            narrowed,
+        ),
+        (
+            "",
+            "[self.db.open() for _ in u if self.db]".to_owned(),
+            narrowed,
+        ),
+        (checked, "[self.db.open() for _ in u]".to_owned(), stated),
+        (
+            checked,
+            "for _ in u:\n            self.db.open()".to_owned(),
+            stated,
+        ),
+        // What a condition runs is behind what was checked to the left of it or above it.
+        (
+            "",
+            "if self.db is not None and u():\n            self.db.open()".to_owned(),
             stated,
         ),
         (
             "",
-            "if self.db is not None and self.reset():\n            self.db.open()",
+            behind("if self.db is None:\n            return\n        elif u():\n            pass"),
+            stated,
+        ),
+        // These are written to the left of what runs before them.
+        (
+            checked,
+            "self.db.open() if u() else None".to_owned(),
+            stated,
+        ),
+        (checked, "self.db.open = u()".to_owned(), stated),
+        (checked, "self.db.open()[0] = u()".to_owned(), stated),
+        // What was tried may have run up to any place of it.
+        (
+            checked,
+            "try:\n            u()\n        except KeyError:\n            self.db.open()"
+                .to_owned(),
+            stated,
+        ),
+        // The end of a `with` runs code too.
+        (
+            "",
+            behind("with u:\n            if self.db is None:\n                return"),
+            stated,
+        ),
+        (
+            checked,
+            "with u, self.db.open():\n            pass".to_owned(),
             stated,
         ),
         // It runs at another time than the check.
-        (checked, "later = lambda: self.db.open()", stated),
+        (checked, "later = lambda: self.db.open()".to_owned(), stated),
         // Checked on one of two ways only.
         (
             "",
-            "if u:\n            if self.db is None:\n                return\n        self.db.open()",
+            behind("if u:\n            if self.db is None:\n                return"),
             stated,
         ),
-        // Whoever is given a method can run it, and one that no text here declares may be one.
-        (checked, "retry(self.clear)\n        self.db.open()", stated),
-        (checked, "retry(self.reset)\n        self.db.open()", stated),
-        // What a field holds is not the object.
-        (checked, "give(self.db)\n        self.db.open()", narrowed),
-        // Code that is written here and names the object changes it when it is run.
-        (
-            checked,
-            "retry(lambda: self.clear())\n        self.db.open()",
-            stated,
-        ),
-        (
-            checked,
-            "later = lambda: self.clear()\n        later()\n        self.db.open()",
-            stated,
-        ),
-        (
-            checked,
-            "retry(self.clear for _ in u)\n        self.db.open()",
-            stated,
-        ),
-        (
-            checked,
-            "def inner():\n            self.db = None\n        inner()\n        self.db.open()",
-            stated,
-        ),
-        (
-            checked,
-            "def inner():\n            self.db = None\n        retry(inner)\n        self.db.open()",
-            stated,
-        ),
-        (
-            checked,
-            "def inner():\n            pass\n        inner()\n        retry(lambda: u)\n        self.db.open()",
-            narrowed,
-        ),
-        // It does so by whatever name it is run, and whoever is given it on the way.
-        (
-            checked,
-            "later = partial(self.clear)\n        later()\n        self.db.open()",
-            stated,
-        ),
-        (
-            checked,
-            "for step in (self.clear,):\n            step()\n            self.db.open()",
-            stated,
-        ),
-        (
-            checked,
-            "self.fresh = lambda: self.clear()\n        retry(self.fresh)\n        self.db.open()",
-            stated,
-        ),
-        (
-            checked,
-            "def one():\n            self.clear()\n        def two():\n            one()\n        two()\n        self.db.open()",
-            stated,
-        ),
-        (
-            checked,
-            "@hook\n        def inner():\n            self.clear()\n        self.db.open()",
-            stated,
-        ),
+        // What the attribute is given is what it holds.
+        (checked, behind("self.db = Db()"), "db#Db() . open"),
     ];
-    let told = rows.map(|(check, body, expected)| {
+    for looks in [
+        "isinstance(u, Db)",
+        "len(u)",
+        "id(u)",
+        "type(u)",
+        "hasattr(u, 'one')",
+        "callable(u)",
+    ] {
+        rows.push((checked, behind(looks), narrowed));
+    }
+    for runs in [
+        "self.db.ping()",
+        "self.steps[0]()",
+        "getattr(self, u)()",
+        "print(u)",
+        "await u",
+        "yield u",
+        "for _ in u:\n            pass",
+        "import tools",
+        "from .tools import one",
+        "del u",
+        "u.step = self.clear",
+        "u[0] = self.clear",
+        "x, u.step = u, self.clear",
+        "u[0] += 1",
+        "@hook\n        def inner(): pass",
+        "def inner(x=u()): pass",
+        "class Own(u): pass",
+    ] {
+        rows.push((checked, behind(runs), stated));
+    }
+    let told = rows.iter().map(|(check, body, expected)| {
         let text = format!("{start}        {check}{body}\n");
-        (body, leads_from(FILE, &text, "open"), expected)
+        (body.as_str(), leads_from(FILE, &text, "open"), *expected)
     });
-    assert_rows(told.into());
+    let mut told: Vec<_> = told.collect();
+    // A function that only looks is known by its name, which the module may give to another one.
+    let body = behind("len(u)");
+    let text = format!("from .tools import len\n{start}        {checked}{body}\n");
+    told.push((&text, leads_from(FILE, &text, "open"), stated));
+    assert_rows(told);
 }
 
 #[test]
@@ -1827,6 +1917,7 @@ fn changes(base: &str, name: &str, from: &str, to: &str, renamed: &str) -> (bool
 fn a_digest_changes_with_what_users_depend_on_and_with_what_runs() {
     let free = "def f(a: int = 1) -> str:\n    if a:\n        go(a)\n        stop()\n";
     let class = "class C:\n    size = 1\n\n    def open(self): pass\n";
+    let described = "def f():\n    'one'\n    go()\n";
     let neither = (false, false);
     let signature = (true, false);
     let body = (false, true);
@@ -1836,6 +1927,42 @@ fn a_digest_changes_with_what_users_depend_on_and_with_what_runs() {
         (free, "f", "-> str", "-> int", "f", signature),
         (free, "f", "= 1)", "= 2)", "f", signature),
         (free, "f", "go(a)", "go(1)", "f", body),
+        // The text that describes something says no more than a comment, unless code stands in it.
+        (described, "f", "one", "two", "f", neither),
+        (described, "f", "    'one'\n", "", "f", neither),
+        (
+            "class C:\n    'one'\n    size = 1\n",
+            "C",
+            "one",
+            "two",
+            "C",
+            neither,
+        ),
+        (
+            "def f():\n    f'{go(1)}'\n",
+            "f",
+            "go(1)",
+            "go(2)",
+            "f",
+            body,
+        ),
+        // Neither does what only stands in for a member.
+        (
+            "class C:\n    size = 1\n    pass\n    ...\n",
+            "C",
+            "    pass\n    ...\n",
+            "",
+            "C",
+            neither,
+        ),
+        (
+            "def f():\n    class C:\n        size = 1\n        pass\n    go()\n",
+            "f",
+            "        pass\n",
+            "",
+            "f",
+            neither,
+        ),
         // A name that the file binds again, wherever it does so.
         (
             "def f(): pass\nother = 1\n",

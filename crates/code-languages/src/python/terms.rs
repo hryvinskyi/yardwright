@@ -42,6 +42,40 @@ pub(super) fn is_of_the_language(term: &Term) -> bool {
     matches!(term.kind, TermKind::Builtin(_) | TermKind::Null) || brought(term).is_some()
 }
 
+/// The same type with every part of it, for which nothing but a cast speaks.
+pub(super) fn assumed_throughout(term: Term) -> Term {
+    let boxed = |term: Box<Term>| Box::new(assumed_throughout(*term));
+    let all = |terms: Vec<Term>| terms.into_iter().map(assumed_throughout).collect();
+    let kind = match term.kind {
+        TermKind::Named { path, arguments } => TermKind::Named {
+            path,
+            arguments: all(arguments),
+        },
+        TermKind::Union(variants) => TermKind::Union(all(variants)),
+        TermKind::Class(of) => TermKind::Class(boxed(of)),
+        TermKind::Function { result } => TermKind::Function {
+            result: boxed(result),
+        },
+        // These have no parts, or only an expression gives them.
+        kind @ (TermKind::Unknown(_)
+        | TermKind::Null
+        | TermKind::Builtin(_)
+        | TermKind::Parameter { .. }
+        | TermKind::This
+        | TermKind::Parent
+        | TermKind::ResultOf(_)
+        | TermKind::ValueOf(_)
+        | TermKind::Member { .. }
+        | TermKind::Element(_)
+        | TermKind::Place { .. }
+        | TermKind::Awaited(_)
+        | TermKind::Without { .. }
+        | TermKind::Only { .. }
+        | TermKind::AsContract { .. }) => kind,
+    };
+    assumed(Term { kind, ..term })
+}
+
 /// What a call of an `async` function gives.
 pub(super) fn coroutine(result: Term, at: Span) -> Term {
     nameless(COROUTINE, vec![result], at)

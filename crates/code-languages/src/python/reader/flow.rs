@@ -4,7 +4,7 @@ use tree_sitter::Node;
 
 use super::super::outline::{Kind, parameter_name};
 use super::super::terms;
-use super::super::written::{only, parts};
+use super::super::written::{is_part_written, only, parts};
 use super::changes::Changed;
 use super::values::Value;
 use super::{DEEPEST_WALKS, Reader};
@@ -49,6 +49,8 @@ pub(super) enum Closer<'t> {
     },
     /// A lambda or a comprehension ends.
     Isolated,
+    /// A target ends that was read as what runs before it left things.
+    Target,
 }
 
 impl<'t> Reader<'t, '_> {
@@ -119,7 +121,16 @@ impl<'t> Reader<'t, '_> {
                 let checks = self.condition(around);
                 self.guard(node, &checks.when_true);
             }
+            ("assignment", Some("left")) => self.reach_target(node, around),
+            ("for_statement", Some("left")) if is_part_written(node) => self.read_behind(node),
             ("for_statement", Some("body")) => self.enter_for(node, above),
+            // What a class is made of may run code before its body and behind it.
+            ("class_definition", Some("body")) => {
+                self.told.marks.members.insert(node.id());
+                self.forget_checks();
+            }
+            // What a `with` enters has run by then.
+            ("as_pattern", Some("alias")) if is_part_written(node) => self.forget_checks(),
             ("try_statement", _) => self.arrive_in_try(around, node, field),
             ("match_statement", Some("body")) => {
                 self.scopes.fork();
@@ -214,6 +225,8 @@ impl<'t> Reader<'t, '_> {
 
     /// The body of a `for`, with what its names are given by each round.
     fn enter_for(&mut self, body: Node<'t>, statement: &Open<'t, Value>) {
+        // Each round asks for the next value, and so does the end of the loop.
+        self.forget_checks();
         self.enter_loop(body, body);
         let at = self.source.span(body);
         let over = statement.gave("right").map(|value| value.term.clone());
@@ -365,6 +378,7 @@ impl<'t> Reader<'t, '_> {
                     }
                     self.scopes.join();
                 }
+                Closer::Target => self.scopes.close(),
                 Closer::Isolated => {
                     self.blocks.pop();
                     self.scopes.close();
@@ -415,6 +429,7 @@ impl<'t> Reader<'t, '_> {
             .first()
             .and_then(|clause| clause.child_by_field_name("right"));
         let mut first = over.map(|over| self.evaluate(over));
+        self.forget_checks();
         self.isolate(node);
         for clause in clauses {
             let at = self.source.span(clause);

@@ -1,44 +1,33 @@
-//! What a method does with its own object: which of its attributes it checks, and where something
-//! else may give them other values.
+//! What a method does with its own object: which of its attributes it checks, and where other code may
+//! run that gives them other values.
 
 use tree_sitter::Node;
 
-use super::super::written::{literal, only};
+use super::super::written::{is_part_written, only, only_looks};
 use super::Reading;
-use super::carried::{Carried, given_to};
+use super::names::Kind;
 
 /// How many attributes of its object are followed through one method.
 const MOST_CHECKED: usize = 64;
 
-/// The functions of the language that change no attribute of what they are given.
-const LOOKING: [&str; 16] = [
-    "isinstance",
-    "issubclass",
-    "hasattr",
-    "getattr",
-    "callable",
-    "type",
-    "id",
-    "len",
-    "repr",
-    "str",
-    "bool",
-    "hash",
-    "print",
-    "format",
-    "dir",
-    "super",
-];
+/// A place at which other code may run.
+#[derive(Debug, Clone, Copy)]
+pub(in crate::python) struct Run<'t> {
+    pub(in crate::python) at: usize,
+    /// The function that is called, when the language has one of this name that only looks at what it
+    /// is given.
+    pub(in crate::python) looks: Option<&'t str>,
+}
 
 impl<'t> Reading<'_, 't> {
     /// The method whose object a name stands for here, also in a lambda and in a comprehension of it.
     fn method_of(&self, object: Node<'t>) -> Option<usize> {
-        let (method, own) = self.present_method()?;
-        self.is_named(object, own).then_some(method)
-    }
-
-    fn is_named(&self, node: Node<'t>, name: &str) -> bool {
-        node.kind() == "identifier" && self.text(node) == name
+        let method = self.open.iter().rev().find(|block| {
+            let own = self.outline.blocks.get(block);
+            own.is_some_and(|own| !matches!(own.kind, Kind::Lambda | Kind::Comprehension))
+        })?;
+        let receiver = self.outline.blocks.get(method)?.receiver?;
+        (object.kind() == "identifier" && self.text(object) == receiver).then_some(*method)
     }
 
     /// Keeps the first place where a method checks an attribute of its object.
@@ -68,51 +57,49 @@ impl<'t> Reading<'_, 't> {
         }
     }
 
-    /// Notes a call by which the object of the present method may get other attributes: one of its own
-    /// methods, code of the method that names the object, or anything that is given one of these or
-    /// the object.
-    pub(super) fn handed(&mut self, call: Node<'t>) {
-        if let Some((_, object)) = self.present_method() {
-            let what = self.handed_by(call, object);
-            self.hands(call.start_byte(), what);
-        }
-    }
-
-    /// A function of a method that is decorated is handed to what decorates it.
-    pub(super) fn handed_to_decorators(&mut self, definition: Node<'t>) {
-        if let Some(own) = definition.child_by_field_name("definition") {
-            self.hands(definition.start_byte(), vec![Carried::Code(own.id())]);
-        }
-    }
-
-    fn handed_by(&self, call: Node<'t>, object: &str) -> Vec<Carried<'t>> {
-        let Some(function) = call.child_by_field_name("function") else {
-            return Vec::new();
-        };
-        let run = match function.kind() {
-            "attribute" => {
-                let of = function.child_by_field_name("object");
-                let above = of.and_then(|of| of.child_by_field_name("function"));
-                if of.is_some_and(|of| self.is_named(of, object))
-                    || above.is_some_and(|above| self.text(above) == "super")
-                {
-                    return vec![Carried::Object];
-                }
-                // What a name holds is run by its methods as well: `later.start()`.
-                of.filter(|of| of.kind() == "identifier")
+    /// Notes a node at which other code may run: whatever that is, it may have got hold of any object
+    /// before.
+    pub(super) fn runs(&mut self, node: Node<'t>) {
+        let mut looks = None;
+        match node.kind() {
+            "call" => {
+                let function = node.child_by_field_name("function");
+                let function = function.map(|function| self.text(function));
+                looks = function.filter(|function| only_looks(function));
             }
-            "identifier" if LOOKING.contains(&self.text(function)) => return Vec::new(),
-            _ => Some(function),
-        };
-        let written = given_to(call);
-        // What these write by a name that the text gives is told as an assignment.
-        if matches!(self.text(function), "setattr" | "delattr")
-            && written
-                .get(1)
-                .is_some_and(|name| literal(*name, self.source).is_some())
-        {
-            return Vec::new();
+            "await"
+            | "yield"
+            | "with_item"
+            | "for_statement"
+            | "for_in_clause"
+            | "import_statement"
+            | "import_from_statement"
+            | "delete_statement"
+            | "class_definition"
+            | "decorated_definition"
+            // The grammar takes `type(self).name = value` for one.
+            | "type_alias_statement" => {}
+            "assignment" | "augmented_assignment"
+                if node
+                    .child_by_field_name("left")
+                    .is_some_and(is_part_written) => {}
+            _ => return,
         }
-        self.carried(written.into_iter().chain(run).collect(), object, false)
+        let at = node.start_byte();
+        for block in self.open.iter().rev() {
+            let Some(own) = self.outline.blocks.get_mut(block) else {
+                continue;
+            };
+            let is_run_here = match own.kind {
+                Kind::Module => true,
+                // The default values of the parameters are made where the function stands.
+                Kind::Function | Kind::Lambda => own.body <= at,
+                Kind::Class | Kind::Comprehension => false,
+            };
+            if is_run_here {
+                own.runs.push(Run { at, looks });
+                return;
+            }
+        }
     }
 }
