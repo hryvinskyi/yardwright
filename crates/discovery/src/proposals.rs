@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::check_words::{Judges, is_no_check, is_no_check_inside, judges};
+use crate::check_words::{Judges, is_no_check, judges, judging_steps};
 use crate::ecosystem::{Meant, Offer, Package, Script};
 use crate::found::{Certainty, Proposal, Source, Stage};
 use crate::look::{Opened, Project};
@@ -310,7 +310,7 @@ fn first_answers(drafts: &[Draft]) -> BTreeSet<usize> {
             Judges::Surely => true,
             Judges::Perhaps => draft.in_workflow,
             Judges::Unknown | Judges::Never => false,
-        } && !draft.does.iter().any(|does| is_no_check_inside(does));
+        } && (draft.does.is_empty() || !judging_steps(&draft.does).is_empty());
         if draft.certainty == Certainty::Unclear || !is_shown_whole || !is_a_check {
             continue;
         }

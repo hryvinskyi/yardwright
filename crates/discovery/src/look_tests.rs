@@ -206,7 +206,7 @@ fn a_tool_is_proposed_where_the_package_installs_it_and_no_proposed_script_runs_
         ),
         (
             r#"{ "require-dev": { "phpunit/phpunit": "^12.0" }, "scripts": {
-                "test": "phpunit --list-tests" } }"#,
+                "test": "phpunit --version && ./check" } }"#,
             vec![ready, tool, "check:.:composer:test"],
         ),
         (
@@ -242,6 +242,20 @@ fn a_tool_is_proposed_where_the_package_installs_it_and_no_proposed_script_runs_
     ] {
         assert_eq!(proposed(manifest), others, "{manifest}");
     }
+    let files = [
+        (
+            "composer.json",
+            r#"{ "require-dev": { "phpunit/phpunit": "^12.0" }, "scripts": {
+                "test:unit": "phpunit --testsuite unit" } }"#,
+        ),
+        ("phpunit.xml", ""),
+    ];
+    let found = Sample::of(&files).run_by_ci(&["composer test:unit"]);
+    let expected = [
+        "* prepare:.:composer = composer install --no-interaction",
+        "* check:.:composer:test:unit = composer run-script test:unit",
+    ];
+    assert_eq!(proposals(&found.found()), expected);
 }
 
 #[test]
@@ -487,15 +501,18 @@ fn a_script_is_proposed_by_the_words_of_its_name() {
 #[test]
 fn a_script_that_changes_the_work_or_never_ends_is_no_first_answer() {
     let manifest = r#"{ "scripts": {
-        "lint": "eslint . --fix", "test": "jest --watch", "unit": "docker run -u 1000 widgets jest"
+        "check": "tsc && eslint . --fix", "cs": "php-cs-fixer fix", "eslint": "npx eslint --init",
+        "jest": "jest --watch", "lint": "eslint --version; eslint .", "phpcs": "vendor/bin/phpcbf src",
+        "pretest": "jest --clearCache", "test": "CI=1 jest", "stylelint": "npx prettier -w .",
+        "typecheck": "tsc -w", "unit": "docker run -u 1000 --init widgets jest",
+        "validate": "jest --version", "verify": "php-cs-fixer fix --dry-run"
     } }"#;
-    let found = Sample::of(&[("package.json", manifest)]).run_by_ci(&["npm run lint"]);
-    let expected = [
-        "check:.:npm:lint = npm run lint",
-        "check:.:npm:test = npm run test",
-        "* check:.:npm:unit = npm run unit",
-    ];
-    assert_eq!(proposals(&found.found()), expected);
+    let found = Sample::of(&[("package.json", manifest)]).run_by_ci(&["npm run check"]);
+    let found = found.found();
+    let advised = found.proposals.iter().filter(|one| one.is_recommended);
+    let advised: Vec<_> = advised.map(|one| &*one.name).collect();
+    assert_eq!(advised, ["lint", "test", "unit", "verify"]);
+    assert_eq!(found.proposals.len(), 12);
 }
 
 #[test]
