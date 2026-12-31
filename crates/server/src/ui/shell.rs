@@ -16,7 +16,8 @@ use time::OffsetDateTime;
 
 use yw_app::records::ToldClosed;
 use yw_app::use_cases::{
-    HeldItem, InboxQuery, InboxView, MeView, RunQuestion, StatusView, UnreadNews, WorktreesView,
+    HeldItem, InboxQuery, InboxView, MeView, ProposalsGlance, RunQuestion, StatusView, UnreadNews,
+    WorktreesView,
 };
 use yw_domain::ids::MemberId;
 use yw_domain::project::ProjectSlug;
@@ -92,6 +93,8 @@ pub struct Loaded {
     pub news: UnreadNews,
     /// The viewer's run questions, including replies awaiting pickup.
     pub questions: Vec<RunQuestion>,
+    /// The candidates that were proposed for approval, as far as they concern the viewer.
+    pub proposals: ProposalsGlance,
     /// The worktree holds of every member.
     pub worktrees: WorktreesView,
     /// The time the page is rendered at.
@@ -340,6 +343,11 @@ pub async fn load(
         } else {
             Vec::new()
         },
+        proposals: if actor.role.is_person() {
+            state.app.proposals.glance(actor).await?
+        } else {
+            ProposalsGlance::default()
+        },
         now: state.clock.now(),
     };
     let links = LinkContext::new(
@@ -408,26 +416,36 @@ impl RailView {
             current: shown == screen,
             count,
         };
+        // Most projects publish without candidates, and an entry that leads nowhere is in their way.
+        let shows_candidates = screen == Screen::Candidates
+            || loaded.proposals.has_any
+            || !loaded.me.settings.recipients().is_empty();
+        let mut nav = vec![
+            entry(Screen::Now, Some(NavCount::Waiting(now::count(loaded)))),
+            entry(Screen::Kanban, None),
+            entry(Screen::Agents, None),
+            entry(
+                Screen::Claims,
+                Some(NavCount::Plain(status.live.len() + status.stale.len())),
+            ),
+            entry(
+                Screen::Queue,
+                Some(NavCount::Plain(status.ready.ready.len())),
+            ),
+            entry(Screen::Areas, Some(NavCount::Held(held_areas.len()))),
+            entry(
+                Screen::Candidates,
+                Some(NavCount::Waiting(loaded.proposals.waiting.len())),
+            ),
+            entry(Screen::Inbox, Some(NavCount::Unread(unread))),
+            entry(
+                Screen::Questions,
+                Some(NavCount::Waiting(waiting_turns.len())),
+            ),
+        ];
+        nav.retain(|one| one.screen != Screen::Candidates || shows_candidates);
         Self {
-            nav: vec![
-                entry(Screen::Now, Some(NavCount::Waiting(now::count(loaded)))),
-                entry(Screen::Kanban, None),
-                entry(Screen::Agents, None),
-                entry(
-                    Screen::Claims,
-                    Some(NavCount::Plain(status.live.len() + status.stale.len())),
-                ),
-                entry(
-                    Screen::Queue,
-                    Some(NavCount::Plain(status.ready.ready.len())),
-                ),
-                entry(Screen::Areas, Some(NavCount::Held(held_areas.len()))),
-                entry(Screen::Inbox, Some(NavCount::Unread(unread))),
-                entry(
-                    Screen::Questions,
-                    Some(NavCount::Waiting(waiting_turns.len())),
-                ),
-            ],
+            nav,
             waiting_turns,
             people: people(loaded),
             slots: status

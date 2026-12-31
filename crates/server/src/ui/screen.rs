@@ -58,6 +58,8 @@ pub enum Screen {
     Queue,
     /// The areas and who holds them.
     Areas,
+    /// The candidates that were proposed for approval.
+    Candidates,
     /// The conversations.
     Inbox,
     /// Questions from paused runs.
@@ -86,6 +88,7 @@ impl Screen {
             Self::Claims => "claims",
             Self::Queue => "queue",
             Self::Areas => "areas",
+            Self::Candidates => "candidates",
             Self::Inbox => "inbox",
             Self::Questions => "questions",
             Self::Search => "search",
@@ -106,6 +109,7 @@ impl Screen {
             Self::Claims => "/ui/claims",
             Self::Queue => "/ui/queue",
             Self::Areas => "/ui/areas",
+            Self::Candidates => "/ui/candidates",
             Self::Inbox => "/ui/inbox",
             Self::Questions => "/ui/questions",
             Self::Search => "/ui/search",
@@ -126,6 +130,7 @@ impl Screen {
             Self::Claims => tr!("Claims"),
             Self::Queue => tr!("Queue"),
             Self::Areas => tr!("Areas"),
+            Self::Candidates => tr!("Candidates"),
             Self::Inbox => tr!("Inbox"),
             Self::Questions => tr!("Questions"),
             Self::Search => tr!("Search"),
@@ -146,6 +151,7 @@ impl Screen {
             Self::Claims => Some('c'),
             Self::Queue => Some('q'),
             Self::Areas => Some('r'),
+            Self::Candidates => Some('d'),
             Self::Inbox => Some('i'),
             Self::Questions => Some('u'),
             Self::Project => Some('p'),
@@ -198,6 +204,7 @@ impl Screen {
             | Self::Claims
             | Self::Queue
             | Self::Areas
+            | Self::Candidates
             | Self::Inbox
             | Self::Questions
             | Self::Search
@@ -250,13 +257,14 @@ mod tests {
             .collect()
     }
 
-    const ALL: [Screen; 14] = [
+    const ALL: [Screen; 15] = [
         Screen::Now,
         Screen::Kanban,
         Screen::Agents,
         Screen::Claims,
         Screen::Queue,
         Screen::Areas,
+        Screen::Candidates,
         Screen::Inbox,
         Screen::Questions,
         Screen::Search,
@@ -334,13 +342,13 @@ mod tests {
     }
 
     #[test]
-    fn four_screens_show_an_inspector_and_each_has_its_own_address() {
+    fn five_screens_show_an_inspector_and_each_has_its_own_address() {
         let split: Vec<&str> = ALL
             .iter()
             .filter(|screen| screen.has_inspector())
             .map(|screen| screen.name())
             .collect();
-        assert_eq!(split, ["claims", "queue", "areas", "inbox"]);
+        assert_eq!(split, ["claims", "queue", "areas", "candidates", "inbox"]);
         let paths: BTreeSet<&str> = ALL.iter().map(|screen| screen.path()).collect();
         assert_eq!(paths.len(), ALL.len());
     }

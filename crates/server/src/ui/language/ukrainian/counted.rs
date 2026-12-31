@@ -261,4 +261,17 @@ pub const TEXTS: &[(&str, [&str; 3])] = &[
             "Не показано {count} старіших нотаток.",
         ],
     ),
+    // Candidates
+    (
+        "{count} changes",
+        ["{count} зміна", "{count} зміни", "{count} змін"],
+    ),
+    (
+        "adds {count} commits",
+        [
+            "додає {count} коміт",
+            "додає {count} коміти",
+            "додає {count} комітів",
+        ],
+    ),
 ];

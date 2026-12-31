@@ -278,6 +278,20 @@ impl TicketView {
         }
     }
 
+    /// The ticket that this reference names, whether or not the project has an item of it.
+    pub fn named(external: &ExternalRef, context: &LinkContext) -> Self {
+        let title = external.to_string();
+        let main = context.ticket(external);
+        let tracker = || context.tracker(external);
+        Self {
+            label: short_label(external, &context.schemes).unwrap_or_else(|| title.clone()),
+            title,
+            out: (!main.outside).then(tracker).flatten(),
+            main,
+            out_name: tr!("the tracker"),
+        }
+    }
+
     /// The ticket of the item `id`, named as the context knows it; an item it does not know is
     /// named by its id.
     pub fn of_item(id: ItemId, context: &LinkContext) -> Self {

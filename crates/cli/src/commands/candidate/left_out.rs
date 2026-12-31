@@ -15,7 +15,6 @@ use yw_domain::recipient::RecipientName;
 use yw_domain::run::story::plain_line;
 use yw_run_local::{Trees, left_out};
 
-use super::proposed::short;
 use crate::commands::trees_root::runs_root;
 use crate::context::{Connection, Context};
 
@@ -100,7 +99,7 @@ pub(super) fn tell(text: &mut String, shown: &ShownProposal) {
     }
     let _ = write!(text, "\nNot all that candidate {since} brought is in it:");
     if let Some(base) = &left.base {
-        let (name, commit) = (&base.name, short(&base.commit));
+        let (name, commit) = (&base.name, base.commit.short());
         let how = told(base.how, None);
         let _ = write!(
             text,
@@ -114,7 +113,7 @@ pub(super) fn tell(text: &mut String, shown: &ShownProposal) {
             text,
             "\n  - {} at {} ({how})",
             change.name,
-            short(&change.revision)
+            change.revision.short()
         );
         let title = plain_line(change.title.as_str());
         if !title.is_empty() {
@@ -134,7 +133,7 @@ fn named<'a>(proposed: &'a ProposedCandidate, name: &ProposedName) -> Option<&'a
 fn told(how: HowLeft, here: Option<&CommitSha>) -> String {
     match (how, here) {
         (HowLeft::Missing, _) => "not here, or not all of it".to_owned(),
-        (HowLeft::OtherRevision, Some(here)) => format!("here at another commit, {}", short(here)),
+        (HowLeft::OtherRevision, Some(here)) => format!("here at another commit, {}", here.short()),
         (HowLeft::OtherRevision, None) => "here at another commit".to_owned(),
         (HowLeft::Unclear, _) => "not known whether it is here".to_owned(),
     }

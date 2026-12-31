@@ -3,7 +3,6 @@
 use std::fmt::Write as _;
 
 use yw_client::api::{CandidateProposal, CandidateProposals, ProposalStage, ShownProposal};
-use yw_domain::commit::CommitSha;
 use yw_domain::handle::Handle;
 use yw_domain::proposal::{
     ByHand, CandidateStart, ProposalEnd, ProposalWords, ProposedChange, PublicationFault,
@@ -17,9 +16,6 @@ use super::shown::counted;
 use crate::context::Context;
 use crate::failure::Failure;
 use crate::output::moment;
-
-/// How much of a commit's name a person is shown.
-const SHORT: usize = 12;
 
 /// Lists the proposals that are open; with `all`, the closed ones too.
 ///
@@ -118,7 +114,7 @@ fn ended(end: &ProposalEnd) -> String {
             PublicationFault::Told { .. } => "its publication failed".to_owned(),
             PublicationFault::OtherCommit { version, commit } => format!(
                 "its publication failed: {version} works there, and that is another commit, {}",
-                short(commit)
+                commit.short()
             ),
             PublicationFault::NotKnown { .. } => {
                 "given up, and whether it was published is not known".to_owned()
@@ -173,8 +169,8 @@ pub(super) fn text(shown: &ShownProposal) -> String {
         moment(proposal.at),
         shown.key,
         proposed.base.name,
-        short(&proposed.base.commit),
-        short(&proposed.commit)
+        proposed.base.commit.short(),
+        proposed.commit.short()
     );
     for (place, change) in proposed.changes.iter().enumerate() {
         let _ = write!(text, "\n{}. {}", place + 1, change_line(change));
@@ -265,7 +261,7 @@ fn change_line(change: &ProposedChange) -> String {
     let mut line = format!(
         "{} at {} (adds {adds})",
         change.name,
-        short(&change.revision)
+        change.revision.short()
     );
     let title = plain_line(change.title.as_str());
     if !title.is_empty() {
@@ -299,7 +295,7 @@ fn way_back(text: &mut String, shown: &ShownProposal) {
                 text,
                 "\n  The last version known to work there before this one is candidate {} at {}, {}",
                 live.candidate.short(),
-                short(&live.commit),
+                live.commit.short(),
                 stands(live)
             );
         }
@@ -338,12 +334,6 @@ fn indent(text: &mut String, words: &str, margin: &str) {
     for line in seen_text(words).lines() {
         let _ = write!(text, "\n{margin}{line}");
     }
-}
-
-/// As much of a commit's name as a person needs.
-pub(super) fn short(commit: &CommitSha) -> &str {
-    let whole = commit.as_str();
-    whole.get(..SHORT).unwrap_or(whole)
 }
 
 #[cfg(test)]

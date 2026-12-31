@@ -88,6 +88,11 @@ impl Recipients {
         })
     }
 
+    /// Whether the project names no recipient, so that one rule holds for all.
+    pub const fn is_empty(&self) -> bool {
+        self.listed.is_empty()
+    }
+
     /// The recipients written back as they are written.
     pub(super) fn to_documents(&self) -> Vec<RecipientDocument> {
         let handles = |named: &BTreeSet<Handle>| named.iter().map(ToString::to_string).collect();

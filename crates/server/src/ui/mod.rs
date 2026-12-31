@@ -1,6 +1,6 @@
 //! The browser pages for people: sign-in with a token; the frame every screen is drawn in — a
 //! rail with the screens, the people, the slots and the worktrees held — around Now, Kanban,
-//! Agents, Questions, Claims, Queue, Areas and Inbox (the last four with inspectors), the search
+//! Agents, Questions, Claims, Queue, Areas, Candidates and Inbox (the last five with inspectors), the search
 //! and the page of one item; the forms a page posts; the event stream over the session cookie;
 //! the door to the API for the scripts of a signed-in page; and the static bundle.
 //!
@@ -14,8 +14,8 @@
 //!   a terminal makes ([`enter`]);
 //! - `GET /ui/` (Now; `GET /ui` answers `308` to it), `GET /ui/claims`, `GET /ui/claims/{item}`,
 //!   `GET /ui/queue`, `GET /ui/queue/{item}`, `GET /ui/areas`, `GET /ui/areas/{repo}:{area}`,
-//!   `GET /ui/inbox`, `GET /ui/inbox/{thread}` and `GET /ui/search`: the screens, and the object
-//!   each selects in its inspector;
+//!   `GET /ui/candidates`, `GET /ui/candidates/{number}`, `GET /ui/inbox`, `GET /ui/inbox/{thread}` and
+//!   `GET /ui/search`: the screens, and the object each selects in its inspector;
 //! - `GET /ui/kanban` and `GET /ui/kanban/items/{item}`: the board, and an item's window over it,
 //!   with `…/runs/{run}` and `…/runs/{run}/agents/{helper}` for what a run and a helper of it did,
 //!   `…/runs/{run}/sessions/{session}` and `…/sessions/{session}/agents/{helper}` for what they did in
@@ -61,6 +61,7 @@ mod agents;
 mod api;
 mod areas;
 mod assets;
+mod candidates;
 mod claims;
 mod conversation;
 mod cookies;
@@ -177,6 +178,8 @@ pub fn routes(state: AppState) -> Router<AppState> {
         .route("/ui/queue/{item}", get(queue::inspect))
         .route("/ui/areas", get(areas::list))
         .route("/ui/areas/{area}", get(areas::inspect))
+        .route("/ui/candidates", get(candidates::list))
+        .route("/ui/candidates/{number}", get(candidates::inspect))
         .route("/ui/inbox", get(inbox::list))
         .route("/ui/inbox/{thread}", get(inbox::inspect))
         .route("/ui/inbox/read", post(inbox::read::read))

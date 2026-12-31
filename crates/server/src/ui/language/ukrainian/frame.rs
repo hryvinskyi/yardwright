@@ -10,6 +10,7 @@ pub const TEXTS: &[(&str, &str)] = &[
     ("Claims", "Взяті задачі"),
     ("Queue", "Черга"),
     ("Areas", "Ділянки"),
+    ("Candidates", "Кандидати"),
     ("Inbox", "Вхідні"),
     ("Questions", "Питання"),
     ("Search", "Пошук"),

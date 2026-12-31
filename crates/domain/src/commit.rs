@@ -26,6 +26,8 @@ pub enum CommitShaError {
 }
 
 impl CommitSha {
+    const SHORT: usize = 12;
+
     /// Parses a commit name, trimming whitespace at both ends and lowercasing it.
     ///
     /// # Errors
@@ -49,6 +51,11 @@ impl CommitSha {
             Ok(commit) if matches!(commit.0.len(), 40 | 64) => Ok(commit),
             Ok(_) | Err(_) => Err(CommitShaError::NotFull),
         }
+    }
+
+    /// The beginning of the name, as much as a person needs to tell the commit from others.
+    pub fn short(&self) -> &str {
+        self.0.get(..Self::SHORT).unwrap_or(&self.0)
     }
 
     /// Whether both can be names of one commit: one of them begins with the other, as a name does

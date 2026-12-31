@@ -10,7 +10,7 @@ use crate::support::{Answer, Person, World, assert_error};
 use crate::ui_support::team;
 
 /// A candidate of this many changes that was checked, whose id is this digit all over.
-fn candidate(digit: char, changes: usize) -> Value {
+pub(crate) fn candidate(digit: char, changes: usize) -> Value {
     let change = |number: usize| {
         json!({
             "name": number.to_string(), "revision": "1".repeat(40), "title": "Invoices ".repeat(20),
@@ -48,7 +48,7 @@ fn candidate(digit: char, changes: usize) -> Value {
     })
 }
 
-async fn proposes(world: &World, who: &Person, proposed: Value) -> Answer {
+pub(crate) async fn proposes(world: &World, who: &Person, proposed: Value) -> Answer {
     let body = json!({"proposed": proposed});
     world.post(who, "/v1/proposals", body).await
 }
@@ -67,14 +67,14 @@ async fn says(world: &World, who: &Person, id: u64, step: &str, body: Value) -> 
 }
 
 /// As [`says`], and it is taken.
-async fn done(world: &World, who: &Person, id: u64, step: &str, body: Value) -> Value {
+pub(crate) async fn done(world: &World, who: &Person, id: u64, step: &str, body: Value) -> Value {
     let answer = says(world, who, id, step, body).await;
     assert_eq!(answer.status, StatusCode::OK, "{step}: {}", answer.body);
     answer.body
 }
 
 /// A process that would publish in the way of [`candidate`]: what it sends to begin and to ask.
-fn leads(hand: &str) -> Value {
+pub(crate) fn leads(hand: &str) -> Value {
     json!({"hand": hand, "way": "d".repeat(64), "host": "bob-mac"})
 }
 

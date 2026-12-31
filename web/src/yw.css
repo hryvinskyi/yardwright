@@ -1544,3 +1544,35 @@ button.ln:focus-visible { outline-offset: -2px; }
 .question-alerts label { font-weight: 500; }
 .question-alerts input { accent-color: var(--accent); vertical-align: middle; }
 .question-alerts p { font-size: 13px; margin-top: 3px; }
+
+/* Screen: candidates */
+.row--candidate { grid-template-columns: minmax(0, 1fr) auto; }
+.candidate__version { max-width: 18ch; overflow: hidden; text-overflow: ellipsis; color: var(--text-2); }
+.candidate__none { display: grid; gap: 8px; max-width: 68ch; }
+.candidate__none code { font-family: var(--mono); font-size: 12px; color: var(--text-2); }
+.candidate { overflow-wrap: anywhere; }
+.candidate .insp__top { flex-wrap: wrap; overflow-wrap: normal; }
+.candidate p, .candidate__settings { font-size: 13px; }
+.candidate .blk > p { color: var(--text-2); }
+.callout--plain { background: var(--sunk); }
+.candidate__words { white-space: pre-wrap; }
+.candidate__lapsed { flex-basis: 100%; color: var(--warn); }
+.candidate__checks, .candidate__about, .candidate__how { flex-basis: 100%; }
+.candidate__change { flex-wrap: wrap; }
+.candidate__change b { min-width: 0; font-weight: 500; }
+.candidate__about { color: var(--text-2); }
+.candidate__settings { display: grid; gap: 2px 12px; }
+.candidate__settings dt { color: var(--text-3); }
+.candidate__settings dd { margin: 0 0 6px; font: 400 12px/1.5 var(--mono); }
+.candidate__by-hand { display: grid; gap: 4px; }
+.candidate__by-hand p { color: var(--text-2); }
+.candidate__by-hand li { font-size: 12.5px; }
+.candidate__left { display: grid; gap: 8px; }
+.candidate__left li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; }
+.candidate__name { font-weight: 500; }
+.candidate__how { color: var(--warn); }
+.candidate__people { display: flex; flex-wrap: wrap; gap: 6px 14px; }
+@media (max-width: 760px) {
+  .row--candidate { grid-template-columns: minmax(0, 1fr); }
+  .row--candidate .row__e { grid-column: 1; }
+}

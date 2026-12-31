@@ -2,6 +2,7 @@
 //! names, so that a page says the same as its scripts.
 
 mod areas;
+mod candidates;
 mod claims;
 mod counted;
 mod frame;
@@ -29,6 +30,7 @@ pub const TABLE: Table = Table {
         claims::TEXTS,
         queue::TEXTS,
         areas::TEXTS,
+        candidates::TEXTS,
         inbox::TEXTS,
         questions::TEXTS,
         search::TEXTS,

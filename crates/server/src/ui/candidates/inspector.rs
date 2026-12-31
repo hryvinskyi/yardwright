@@ -1,0 +1,384 @@
+//! One proposal with all that somebody who decides on it looks at, in the order in which the terminal tells
+//! it: what became of it, what it is made of and how it was checked, how it is published, the way back, and
+//! what it lacks of the version before it.
+
+use time::OffsetDateTime;
+
+use yw_app::use_cases::{NamedProposal, ShownProposal};
+use yw_domain::commit::CommitSha;
+use yw_domain::handle::Handle;
+use yw_domain::proposal::{
+    ByHand, Proposal, ProposalEnd, ProposalState, ProposalWords, ProposedChange, PublicationFault,
+    WayToPublish,
+};
+use yw_domain::run::story::{plain_line, seen_text};
+
+use super::compared::Compared;
+use super::list::address_of;
+use super::place::{PlaceView, published_as};
+use crate::ui::links::{LinkContext, PersonView, TicketView};
+use crate::ui::moments::{Moment, moment};
+
+/// A proposal in the inspector.
+pub struct InspectorView {
+    /// The beginning of the candidate's id.
+    pub candidate: String,
+    /// What the candidate is called.
+    pub name: String,
+    pub recipient: String,
+    pub place: PlaceView,
+    pub proposed: Done,
+    pub approved: Option<Approved>,
+    pub closed: Option<Closed>,
+    pub led: Option<Led>,
+    pub outside: Option<Outside>,
+    /// Why the program refused last, when it did after the approval.
+    pub refused: Option<String>,
+    /// What the changes were joined onto.
+    pub base: String,
+    pub base_commit: CommitView,
+    /// The commit that holds all changes.
+    pub commit: CommitView,
+    pub changes: Vec<ChangeView>,
+    /// What the commands are called that judged it.
+    pub checks: Vec<String>,
+    pub checked_at: Moment,
+    pub checked_on: String,
+    pub way: WayView,
+    /// By what the program tells a request made again from a new one.
+    pub key: String,
+    /// Who may approve it; `None` once it closed.
+    pub approvers: Option<Approvers>,
+    pub way_back: WayBack,
+    pub compared: Compared,
+    /// The command that publishes it, once it may be and while nobody does.
+    pub publish: Option<String>,
+}
+
+/// What somebody did, and when.
+pub struct Done {
+    pub by: PersonView,
+    pub at: Moment,
+}
+
+/// The approval of a proposal.
+pub struct Approved {
+    pub done: Done,
+    /// Whether it counts no more, on an open proposal.
+    pub has_lapsed: bool,
+}
+
+/// The end of a proposal.
+pub struct Closed {
+    pub done: Done,
+    pub end: End,
+}
+
+/// How a proposal ended.
+pub enum End {
+    Declined { why: String },
+    TakenBack { why: Option<String> },
+    Published { version: String, names_commit: bool },
+    Failed { why: String },
+    OtherCommit { version: String, commit: CommitView },
+    NotKnown { why: String },
+}
+
+/// The process that leads a publication.
+pub struct Led {
+    pub by: PersonView,
+    pub host: String,
+    pub since: Moment,
+}
+
+/// What is known of what was done outside for an open proposal.
+pub enum Outside {
+    /// The request was accepted, and is called this there.
+    Taken(String),
+    /// Something was done and is not finished, in the program's words.
+    Begun(String),
+    /// The program was let publish it, and may work until then.
+    Asked(Moment),
+}
+
+/// A commit as a page names it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CommitView {
+    pub short: String,
+    pub whole: String,
+}
+
+/// A change of a candidate.
+pub struct ChangeView {
+    pub name: String,
+    pub revision: CommitView,
+    /// How many commits it adds.
+    pub adds: u32,
+    /// What it is about. It may be empty.
+    pub title: String,
+    pub ticket: Option<TicketView>,
+}
+
+/// The program that publishes a candidate.
+pub struct WayView {
+    pub program: String,
+    pub version: String,
+    /// What it is set to, by the names of its settings.
+    pub settings: Vec<(String, String)>,
+    /// The variables that it gets from the terminal of whoever publishes.
+    pub variables: Vec<String>,
+}
+
+/// Who may approve a proposal.
+pub enum Approvers {
+    /// Nobody: the settings name recipients, and not this one.
+    RecipientNotNamed,
+    /// Nobody who may is in the project.
+    Nobody,
+    /// These members.
+    Members(Vec<PersonView>),
+}
+
+/// How the version before a candidate is brought back.
+pub struct WayBack {
+    /// The last version that is known to have worked there.
+    pub last_live: Option<Before>,
+    /// The publication that failed there after that.
+    pub failed_since: Option<Before>,
+    /// What the project says of it.
+    pub words: Option<String>,
+    /// What does not come back with an older version.
+    pub by_hand: Vec<ByHandView>,
+}
+
+/// A proposal that closed before this one at the same recipient.
+pub struct Before {
+    pub href: String,
+    /// The beginning of the candidate's id.
+    pub candidate: String,
+    pub commit: CommitView,
+    /// What the version is called there, when it worked.
+    pub version: Option<String>,
+    pub at: Moment,
+}
+
+/// What a person has to do by hand after an older version was brought back.
+pub struct ByHandView {
+    pub what: String,
+    /// The files, each with the change it belongs to.
+    pub files: Vec<(String, String)>,
+    /// How many more files there are.
+    pub more: u32,
+}
+
+impl InspectorView {
+    /// The proposal as it stands at `now`.
+    pub fn of(shown: ShownProposal, links: &LinkContext, now: OffsetDateTime) -> Self {
+        let last_live = shown.last_live.as_ref();
+        let last = last_live.map(|one| &one.proposal.proposed.candidate);
+        let named = shown.named;
+        let proposal = &named.proposal;
+        let proposed = &proposal.proposed;
+        let is_open = proposal.is_open();
+        let approved = named.approved_by.as_ref().zip(proposal.approval());
+        let led = Led::of(&named, now);
+        let may_be_published = is_open && shown.is_approval_standing && led.is_none();
+        Self {
+            candidate: proposed.candidate.short().to_owned(),
+            name: proposed.name.to_string(),
+            recipient: proposed.recipient.to_string(),
+            place: PlaceView::of(proposal, shown.is_approval_standing),
+            proposed: Done::of(&named.by, proposal.at, now),
+            approved: approved.map(|(by, approval)| Approved {
+                done: Done::of(by, approval.at, now),
+                has_lapsed: is_open && !shown.is_approval_standing,
+            }),
+            closed: Closed::of(&named, now),
+            led,
+            outside: Outside::of(proposal, now),
+            refused: refused(proposal),
+            base: proposed.base.name.to_string(),
+            base_commit: CommitView::of(&proposed.base.commit),
+            commit: CommitView::of(&proposed.commit),
+            changes: (proposed.changes.iter())
+                .map(|change| ChangeView::of(change, links))
+                .collect(),
+            checks: proposed.check.by.iter().map(ToString::to_string).collect(),
+            checked_at: moment(proposed.check.at, now),
+            checked_on: proposed.check.host.to_string(),
+            way: WayView::of(&proposed.way),
+            key: proposal.key(),
+            approvers: is_open.then(|| Approvers::of(shown.approvers.as_deref())),
+            compared: Compared::of(proposed, last),
+            way_back: WayBack {
+                last_live: last_live.map(|one| Before::of(one, now)),
+                failed_since: shown.failed_since.as_ref().map(|one| Before::of(one, now)),
+                words: proposed.way_back.as_ref().map(said),
+                by_hand: proposed.by_hand.iter().map(ByHandView::of).collect(),
+            },
+            publish: may_be_published
+                .then(|| format!("yw candidate publish {}", proposed.candidate.short())),
+        }
+    }
+}
+
+/// What somebody or a program said, as a reader sees it.
+fn said(words: &ProposalWords) -> String {
+    seen_text(words.as_str())
+}
+
+fn refused(proposal: &Proposal) -> Option<String> {
+    match &proposal.state {
+        ProposalState::Approved { refused, .. } => refused.as_ref().map(said),
+        ProposalState::Waiting | ProposalState::Publishing { .. } | ProposalState::Closed(_) => {
+            None
+        }
+    }
+}
+
+impl Done {
+    fn of(by: &Handle, at: OffsetDateTime, now: OffsetDateTime) -> Self {
+        Self {
+            by: PersonView::of(by),
+            at: moment(at, now),
+        }
+    }
+}
+
+impl Closed {
+    fn of(named: &NamedProposal, now: OffsetDateTime) -> Option<Self> {
+        let closing = named.proposal.closing()?;
+        let by = named.closed_by.as_ref()?;
+        Some(Self {
+            done: Done::of(by, closing.at, now),
+            end: End::of(&closing.end),
+        })
+    }
+}
+
+impl Led {
+    fn of(named: &NamedProposal, now: OffsetDateTime) -> Option<Self> {
+        let leader = named.proposal.running(now)?.led_by?;
+        Some(Self {
+            by: PersonView::of(named.led_by.as_ref()?),
+            host: leader.host.to_string(),
+            since: moment(leader.since, now),
+        })
+    }
+}
+
+impl End {
+    fn of(end: &ProposalEnd) -> Self {
+        match end {
+            ProposalEnd::Declined { why } => Self::Declined { why: said(why) },
+            ProposalEnd::Withdrawn { why } => Self::TakenBack {
+                why: why.as_ref().map(said),
+            },
+            ProposalEnd::Published {
+                version,
+                names_commit,
+            } => Self::Published {
+                version: version.to_string(),
+                names_commit: *names_commit,
+            },
+            ProposalEnd::Failed { fault } => match fault {
+                PublicationFault::Told { why } => Self::Failed { why: said(why) },
+                PublicationFault::OtherCommit { version, commit } => Self::OtherCommit {
+                    version: version.to_string(),
+                    commit: CommitView::of(commit),
+                },
+                PublicationFault::NotKnown { why } => Self::NotKnown { why: said(why) },
+            },
+        }
+    }
+}
+
+impl Outside {
+    fn of(proposal: &Proposal, now: OffsetDateTime) -> Option<Self> {
+        let ProposalState::Publishing {
+            asked_until,
+            begun,
+            taken,
+            ..
+        } = &proposal.state
+        else {
+            return None;
+        };
+        (taken.as_ref().map(|name| Self::Taken(name.to_string())))
+            .or_else(|| begun.as_ref().map(|words| Self::Begun(said(words))))
+            .or_else(|| asked_until.map(|until| Self::Asked(moment(until, now))))
+    }
+}
+
+impl CommitView {
+    pub fn of(commit: &CommitSha) -> Self {
+        Self {
+            short: commit.short().to_owned(),
+            whole: commit.to_string(),
+        }
+    }
+}
+
+impl ChangeView {
+    fn of(change: &ProposedChange, links: &LinkContext) -> Self {
+        let item = change.item.as_ref();
+        Self {
+            name: change.name.to_string(),
+            revision: CommitView::of(&change.revision),
+            adds: change.adds,
+            title: plain_line(change.title.as_str()),
+            ticket: item.map(|item| TicketView::named(item, links)),
+        }
+    }
+}
+
+impl WayView {
+    fn of(way: &WayToPublish) -> Self {
+        let settings = way.settings.iter();
+        Self {
+            program: way.program.to_string(),
+            version: way.version.to_string(),
+            settings: settings
+                .map(|(name, value)| (name.to_string(), value.to_string()))
+                .collect(),
+            variables: way.variables.iter().map(ToString::to_string).collect(),
+        }
+    }
+}
+
+impl Approvers {
+    fn of(approvers: Option<&[Handle]>) -> Self {
+        match approvers {
+            None => Self::RecipientNotNamed,
+            Some([]) => Self::Nobody,
+            Some(members) => Self::Members(members.iter().map(PersonView::of).collect()),
+        }
+    }
+}
+
+impl Before {
+    fn of(named: &NamedProposal, now: OffsetDateTime) -> Self {
+        let proposal = &named.proposal;
+        let last = proposal.closing().map_or(proposal.at, |closing| closing.at);
+        Self {
+            href: address_of(proposal.id),
+            candidate: proposal.proposed.candidate.short().to_owned(),
+            commit: CommitView::of(&proposal.proposed.commit),
+            version: published_as(proposal),
+            at: moment(last, now),
+        }
+    }
+}
+
+impl ByHandView {
+    fn of(work: &ByHand) -> Self {
+        let file = |path: &str, change: &str| (plain_line(path), change.to_owned());
+        Self {
+            what: said(&work.what),
+            files: (work.files.iter())
+                .map(|one| file(one.path.as_str(), one.change.as_str()))
+                .collect(),
+            more: work.more,
+        }
+    }
+}

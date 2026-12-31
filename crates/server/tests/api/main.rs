@@ -122,6 +122,8 @@ mod ui;
 #[cfg(test)]
 mod ui_areas;
 #[cfg(test)]
+mod ui_candidates;
+#[cfg(test)]
 mod ui_claims;
 #[cfg(test)]
 mod ui_files;
