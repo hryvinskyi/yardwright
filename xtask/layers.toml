@@ -11,6 +11,7 @@ yw-run = ["yw-domain"]
 # Blocks that know nothing of yw.
 yw-candidate = []
 yw-code-graph = []
+yw-comparison = []
 yw-extension = []
 yw-extension-host = ["yw-extension", "yw-supervise"]
 yw-ratchet = []

@@ -5361,6 +5361,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "yw-comparison"
+version = "0.9.1"
+dependencies = [
+ "serde",
+ "thiserror 2.0.27",
+]
+
+[[package]]
 name = "yw-domain"
 version = "0.9.1"
 dependencies = [
