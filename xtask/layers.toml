@@ -10,6 +10,7 @@ yw-run = ["yw-domain"]
 
 # Blocks that know nothing of yw.
 yw-code-graph = []
+yw-extension = []
 yw-ratchet = []
 yw-settings-text = []
 yw-supervise = []

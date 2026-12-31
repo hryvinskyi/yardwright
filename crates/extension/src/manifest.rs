@@ -1,0 +1,263 @@
+//! What a program that is plugged in says of itself.
+
+use std::collections::BTreeSet;
+use std::fmt;
+
+use serde::{Deserialize, Serialize};
+use thiserror::Error;
+
+use crate::path::lies_below;
+use crate::protocol::{Operation, Protocol};
+use crate::settings::SettingsSchema;
+
+/// What tells one program from another, whatever its version: words of lowercase letters, digits and
+/// hyphens with dots between them, two at least, like `example.licences`.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub struct ExtensionId(String);
+
+/// The version of a program, as its author counts them: letters, digits, `.`, `-` and `+`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub struct ExtensionVersion(String);
+
+/// Why a manifest is not one.
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+pub enum ManifestError {
+    /// It does not say which rules it is written for.
+    #[error(
+        "contract is required: 'contract = {CONTRACT}' says which rules the file is written for"
+    )]
+    NoContract,
+    /// It is written for rules that this side does not know.
+    #[error("it is written for contract {0}, and only contract {CONTRACT} is known here")]
+    Contract(i64),
+    /// It is not the table it should be.
+    #[error("{0}")]
+    Form(String),
+    /// One of its values is not what it has to be.
+    #[error("'{key}' has to be {wanted}")]
+    Value {
+        /// The key.
+        key: &'static str,
+        /// What it has to be.
+        wanted: &'static str,
+    },
+}
+
+/// The rules by which manifests are written.
+const CONTRACT: i64 = 1;
+
+const ID: &str = "words of lowercase letters, digits and hyphens with dots between them, two words at \
+                  least and 100 characters at most, like example.licences";
+const VERSION: &str = "1 to 50 letters, digits, '.', '-' and '+'";
+const PROGRAM: &str = "a file in the folder of the manifest or below it, by its path from there";
+
+/// The file without the number of its rules.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Described {
+    id: ExtensionId,
+    version: ExtensionVersion,
+    protocols: BTreeSet<u32>,
+    program: String,
+    #[serde(default)]
+    arguments: Vec<String>,
+    operations: BTreeSet<String>,
+    #[serde(default)]
+    variables: BTreeSet<String>,
+    #[serde(default)]
+    settings: SettingsSchema,
+}
+
+/// What a program says of itself.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Manifest {
+    id: ExtensionId,
+    version: ExtensionVersion,
+    protocols: BTreeSet<u32>,
+    program: String,
+    arguments: Vec<String>,
+    operations: BTreeSet<String>,
+    variables: BTreeSet<String>,
+    settings: SettingsSchema,
+}
+
+impl Manifest {
+    /// The manifest with this `text`.
+    ///
+    /// # Errors
+    /// [`ManifestError`] naming the first rule broken. That a file is written for other rules comes before
+    /// everything else that is wrong with it.
+    pub fn parse(text: &str) -> Result<Self, ManifestError> {
+        let form = |error: toml::de::Error| ManifestError::Form(error.message().to_owned());
+        let mut file: toml::Table = toml::from_str(text).map_err(form)?;
+        let contract = file
+            .remove("contract")
+            .and_then(|contract| contract.as_integer())
+            .ok_or(ManifestError::NoContract)?;
+        if contract != CONTRACT {
+            return Err(ManifestError::Contract(contract));
+        }
+        let table: Described = file.try_into().map_err(form)?;
+        let holds = |holds: bool, key, wanted| {
+            holds
+                .then_some(())
+                .ok_or(ManifestError::Value { key, wanted })
+        };
+        holds(
+            !table.protocols.is_empty(),
+            "protocols",
+            "one version of the calls at least",
+        )?;
+        holds(
+            !table.operations.is_empty(),
+            "operations",
+            "one operation at least",
+        )?;
+        holds(lies_below(&table.program), "program", PROGRAM)?;
+        holds(
+            table.variables.iter().all(|name| is_variable(name)),
+            "variables",
+            "names of letters, digits and '_', none of them beginning with a digit",
+        )?;
+        Ok(Self {
+            id: table.id,
+            version: table.version,
+            protocols: table.protocols,
+            program: table.program,
+            arguments: table.arguments,
+            operations: table.operations,
+            variables: table.variables,
+            settings: table.settings,
+        })
+    }
+
+    /// What tells the program from others.
+    pub const fn id(&self) -> &ExtensionId {
+        &self.id
+    }
+
+    /// Its version.
+    pub const fn version(&self) -> &ExtensionVersion {
+        &self.version
+    }
+
+    /// The versions of the calls that it understands.
+    pub const fn protocols(&self) -> &BTreeSet<u32> {
+        &self.protocols
+    }
+
+    /// The version of the calls to speak with it; `None` when it understands none of this side's.
+    pub fn protocol(&self) -> Option<Protocol> {
+        Protocol::shared_with(&self.protocols)
+    }
+
+    /// The file to start, from the folder of the manifest and in it or below it.
+    pub fn program(&self) -> &str {
+        &self.program
+    }
+
+    /// What the program is started with.
+    pub fn arguments(&self) -> &[String] {
+        &self.arguments
+    }
+
+    /// Whether it can do this.
+    pub fn does(&self, operation: Operation) -> bool {
+        self.operations.contains(operation.name())
+    }
+
+    /// The names of the variables that it asks for.
+    pub const fn variables(&self) -> &BTreeSet<String> {
+        &self.variables
+    }
+
+    /// The settings that it takes.
+    pub const fn settings(&self) -> &SettingsSchema {
+        &self.settings
+    }
+}
+
+/// Whether `name` can be the name of a variable of the environment in every shell.
+fn is_variable(name: &str) -> bool {
+    let word = |c: char| c.is_ascii_alphanumeric() || c == '_';
+    !name.is_empty() && !name.starts_with(|c: char| c.is_ascii_digit()) && name.chars().all(word)
+}
+
+impl ExtensionId {
+    /// Its text.
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl ExtensionVersion {
+    /// Its text.
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl fmt::Display for ExtensionId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl fmt::Display for ExtensionVersion {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl From<ExtensionId> for String {
+    fn from(id: ExtensionId) -> Self {
+        id.0
+    }
+}
+
+impl From<ExtensionVersion> for String {
+    fn from(version: ExtensionVersion) -> Self {
+        version.0
+    }
+}
+
+impl TryFrom<String> for ExtensionId {
+    type Error = ManifestError;
+
+    fn try_from(text: String) -> Result<Self, Self::Error> {
+        let letter = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit();
+        let word = |word: &str| {
+            word.starts_with(letter) && word.chars().all(|c: char| letter(c) || c == '-')
+        };
+        if text.len() <= 100 && text.contains('.') && text.split('.').all(word) {
+            Ok(Self(text))
+        } else {
+            Err(ManifestError::Value {
+                key: "id",
+                wanted: ID,
+            })
+        }
+    }
+}
+
+impl TryFrom<String> for ExtensionVersion {
+    type Error = ManifestError;
+
+    fn try_from(text: String) -> Result<Self, Self::Error> {
+        let known = |c: char| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '+');
+        if (1..=50).contains(&text.len()) && text.chars().all(known) {
+            Ok(Self(text))
+        } else {
+            Err(ManifestError::Value {
+                key: "version",
+                wanted: VERSION,
+            })
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "manifest_tests.rs"]
+mod tests;
