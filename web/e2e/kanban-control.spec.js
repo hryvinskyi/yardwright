@@ -348,12 +348,14 @@ test('a machine that cannot open pull requests is asked for a run that ends with
   await openBoard(page, yw, item);
   await dialog(page, 'Item widgets#42').getByRole('button', { name: 'Claim it…' }).click();
   const form = dialog(page, 'Claim widgets#42');
+  await expect(form.getByRole('radio', { name: 'I do' })).toBeChecked();
+  await expect(form.getByText('gh auth login')).toBeVisible();
   await form.getByRole('radio', { name: 'My agents' }).check();
   await expect(form.getByRole('radio', { name: new RegExp(`${MAC.host}.*Only a run by a pipeline that ends with an answer can start there`) })).toBeChecked();
 
   const which = form.getByRole('group', { name: 'Which pipeline' });
   await expect(which.getByRole('radio', { name: /^feature There gh is not signed in/ })).toBeDisabled();
-  await expect(form.getByText('Choose a pipeline that ends with an answer.')).toBeVisible();
+  await expect(form.getByText('Choose a pipeline that ends with an answer, or another machine.')).toBeVisible();
   await which.getByRole('radio', { name: 'research An answer, and no change' }).check();
   await form.getByRole('button', { name: 'Claim', exact: true }).click();
   await expect(form).toHaveCount(0);

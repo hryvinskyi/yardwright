@@ -670,7 +670,8 @@ reviews and merges, and yw never merges. Runs work on macOS and Linux.
 - GitHub's command line (`gh`), signed in with the right to open pull requests in the repository. yw opens the pull
   request with it and stores no token of its own.
 - A remote you can push to: the one `base` is a branch of, else `origin`. yw pushes the run's branch with your own
-  git credentials.
+  git credentials. A run that [ends with an answer](docs/operations.md#end-a-run-with-an-answer) needs neither the
+  remote nor `gh`.
 - The file `.git/yw/run.toml`, which names at least one check.
 
 ### Settings: `.git/yw/run.toml`

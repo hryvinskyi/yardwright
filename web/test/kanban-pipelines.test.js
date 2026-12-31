@@ -50,6 +50,6 @@ test('where a machine cannot open pull requests, a run starts only by a pipeline
   assert.equal(pipelineChoices(signedOut, 'research')[0]?.out, true, 'the machine may decide on one that opens a pull request');
   assert.equal(pipelineStops(signedOut, 'research'), null);
   for (const chosen of [null, 'plan']) {
-    assert.equal(pipelineStops(signedOut, chosen), `${NO_PULL} Choose a pipeline that ends with an answer.`);
+    assert.equal(pipelineStops(signedOut, chosen), `${NO_PULL} Choose a pipeline that ends with an answer, or another machine.`);
   }
 });

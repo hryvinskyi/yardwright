@@ -197,7 +197,12 @@ fn a_run_cut_short_while_it_hands_its_item_over_goes_on_from_there_and_does_noth
         let item = lab.item(number, "Why is the bill a cent off?");
         let path = format!("/v1/items/{}/{route}", id(&lab, &item));
         let ran = if is_killed {
-            signalled(&lab, &item, &path, "-KILL")
+            let ran = signalled(&lab, &item, &path, "-KILL");
+            if route == "notes" {
+                // Nothing of it is on the branch that somebody may have pushed by that name.
+                assert_eq!(lab.item_json(&item)["claim"]["branches"], json!({}));
+            }
+            ran
         } else {
             lab.server.refuse_once("POST", &path);
             lab.yw(&["run", &item, "--pipeline", "research"])

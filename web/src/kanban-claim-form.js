@@ -184,7 +184,8 @@ export function useClaim({ kanban, board, card, item, pick, control, looked, bri
     earlier === null && note === null
       ? null
       : h(Gone, { gone: agents ? [...(note === null ? [] : [note]), ...goneFrom(earlier, offer, on), ...from.gone] : [] }),
-    offer.machines.length > 0 && (agents || offer.machines.every(({ fits }) => !fits))
+    // What every one of them lacks is told before its person chooses agents: with it no run is suggested.
+    offer.machines.length > 0 && (agents || offer.machines.every(({ fits, remedy }) => !fits || remedy !== null))
       ? h(Machines, {
         machines: offer.machines,
         chosen,

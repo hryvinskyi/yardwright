@@ -1,5 +1,7 @@
 //! The claims of a run on the items it works on: taken, written down, confirmed and given back.
 
+use std::collections::BTreeMap;
+
 use yw_client::api::{
     Claim, ClaimOutcome, ClaimRequest, Claimed, Issue, ItemDetail, OwnedClaim, RunReviewIdentity,
     Status,
@@ -111,16 +113,21 @@ pub(super) async fn claim(
     claim_on(connection, record, &place.branch, session).await
 }
 
-/// Claims the run's item with its areas and `branch`.
+/// Claims the run's item with its areas, and with `branch` where the run changes the code. One that only answers
+/// puts nothing there, and its name was not looked for at the remote, where somebody can have such a branch.
 pub(super) async fn claim_on(
     connection: &Connection,
     record: &Record,
     branch: &BranchName,
     session: SessionId,
 ) -> Result<Claimed, Failure> {
-    let named = NamedBranch::parse(branch.as_str())
-        .map_err(|error| Failure::config("invalid_branch", error.to_string()))?;
-    let branches = branch::branches(&[named], connection, &connection.me)?;
+    let branches = if record.progress.run.pipeline().has_work() {
+        let named = NamedBranch::parse(branch.as_str())
+            .map_err(|error| Failure::config("invalid_branch", error.to_string()))?;
+        branch::branches(&[named], connection, &connection.me)?
+    } else {
+        BTreeMap::new()
+    };
     let request = ClaimRequest {
         session_id: session,
         areas: record.areas.clone(),

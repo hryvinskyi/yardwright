@@ -6,7 +6,6 @@ use std::path::{Path, PathBuf};
 
 use yw_client::api::{Item, ItemDetail};
 use yw_client::git_dirs::GitDirs;
-use yw_domain::ids::ItemId;
 use yw_domain::radar::BranchName;
 use yw_domain::run::agents::ProfileName;
 use yw_domain::run::copied::CopiedPaths;
@@ -125,23 +124,17 @@ impl Means {
         Ok(self)
     }
 
-    /// Proves that the checkout has the base for a run of `item`, unless it is a branch of a remote, which can
-    /// have got it since it was last asked.
+    /// Proves that a run can begin from the base of the settings here.
     ///
     /// # Errors
     /// The refusal that names the base, and how to name another.
-    pub(super) fn have_a_base(&self, item: ItemId) -> Result<(), Failure> {
-        let base = &self.settings.base;
+    pub(super) fn have_a_base(&self) -> Result<(), Failure> {
         let trees = Trees::new(&self.checkout, &runs_root(&self.checkout));
-        if trees.remotes().map_err(not_beside)?.split(base).0.is_some() {
-            return Ok(());
-        }
-        let Err(error) = trees.base_now(base) else {
+        let Some(why) = lacks_its_base(&trees, &self.settings)? else {
             return Ok(());
         };
-        tracing::debug!(%error, "the base of the run settings could not be read");
         let why = format!(
-            "No run was started: the run settings name {base} as the base, and this checkout has no such branch and no remote for it. Name one that it has: yw run {item} --base <BRANCH>. Or set base under [run] in the run settings."
+            "No run was started: {why} Name one that it has: add --base <BRANCH> to the command, or set base under [run] in the run settings."
         );
         Err(Failure::config("base_is_no_branch", why))
     }
@@ -177,6 +170,31 @@ impl Means {
         }
         self
     }
+}
+
+/// Why no run begins from the base of these `settings` in the checkout of the `trees`; none where that is a
+/// branch of it, and where it is one of a remote, which can have got it since it was last asked. Whatever else git
+/// finds a commit by, such as HEAD, does not tell its person whose work the run would begin from.
+///
+/// # Errors
+/// A [`Failure`] when git cannot tell what the checkout has.
+pub(super) fn lacks_its_base(
+    trees: &Trees,
+    settings: &RunSettings,
+) -> Result<Option<String>, Failure> {
+    let base = &settings.base;
+    if trees.remotes().map_err(not_beside)?.split(base).0.is_some() {
+        return Ok(None);
+    }
+    let is_there = match BranchName::parse_base(base) {
+        Ok(name) => trees.has_branch(&name).map_err(not_beside)?,
+        Err(_) => false,
+    };
+    Ok((!is_there).then(|| {
+        format!(
+            "the run settings name {base} as the base, and this checkout has no branch of that name and no remote for it."
+        )
+    }))
 }
 
 /// How the settings would name the branch `base` of the remote that they name.

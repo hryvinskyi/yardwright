@@ -1341,8 +1341,9 @@ to the machine.
 - **What a run can begin from.** While the form that starts a run is open, the page asks the machine for it. The machine
   reads the open pull requests from GitHub with its `gh`, and sends of each the number, the title, the author, the
   branches and the commit. It also sends the names of the branches a run can go into, 1,000 at most, and the 50 runs
-  started last whose work another can begin from. It takes up to 30 seconds. When `gh` is missing or signed out, or
-  GitHub does not answer, the page says so and still offers the branches and the runs.
+  started last whose work another can begin from. It takes up to 30 seconds. When GitHub does not answer, the page says
+  so and still offers the branches and the runs. While `gh` is missing or signed out there, it leaves out the runs that
+  have a pull request: a run that begins from one of them has to read that from GitHub.
 - **Which files conflict, and deleting the work of a run.** The machine does what
   [`yw run conflicts`](#see-which-files-conflict) and [`yw run delete`](#delete-the-work-of-a-run) do, and sends the
   names of the files, or of the commits that would be lost. A deletion is a process of its own, which goes on when you
@@ -2818,8 +2819,8 @@ The same holds for a run that you ask for on the board, once a pipeline of the m
 - **Without the remote** `yw run listen` starts, and says `No run that changes the code can start here.` with the
   reason. The board does not know of it. It offers every pipeline, and the machine refuses a run that would open a pull
   request.
-- **Without `gh`**, or while it is not signed in, the board offers those pipelines alone. Choose one yourself there: *As
-  the machine decides* is out of reach, because the machine could decide on another.
+- **Without `gh`**, or while it is not signed in, the board offers those pipelines alone. Choose one yourself there. The
+  form cannot be sent with *As the machine decides*, because the machine could decide on another.
 
 When every pipeline that your settings lead to only answers, `yw run preflight` and `yw doctor` do not call a missing
 `gh` blocked. They say `gh live only (missing_and_only_some_runs_need_it)`.
@@ -3095,7 +3096,8 @@ work already keep the names of their branches.
 
 For one run, `yw run 42 --branch bob/42-rounding` gives the branch exactly this name, and *Branch name* in the browser
 does the same. When a branch of this name is there, on this machine or at the remote, the run does not start, and no
-number is added to the name.
+number is added to the name. A run that [ends with an answer](#end-a-run-with-an-answer) pushes no branch, so for it
+only the branches on this machine count.
 
 ### Begin a run from work that is there already
 
@@ -3580,10 +3582,10 @@ commits it is about. Unless a row, or what stands below the table, says otherwis
 | `run_pull_held` | Another member's claim, for another item, has this pull request in review or works on its branch. | Ask the holder. `--beside` does not help here. |
 | `run_item_held` | Somebody else holds the item. Or a run of yours has it. Or you hold it yourself, without this pull request in review or for work beside it. | When somebody else holds it, ask them. When a run of yours has it, have that run go on. When you hold it yourself, record the pull request with `yw claim review <item> --pr <owner>/<repo>#<number>`, or release the item. |
 | `run_waits_there`, `run_at_work` | Another run of yours waits with this pull request or works in it, or works on this item. | Have that run go on. When it spent a limit it cannot: go on by hand on its branch, or begin a run of another item from it. The sentence names the branch and the command. `yw run stop` does not end a run whose pull request is open: it ends when that is merged or closed. |
-| `run_branch_taken` | Git cannot make the branch: one of this name is there, here or at the remote, or one that stands in its way, as `bob` does for `bob/42-work`. | Choose another name with `--branch`, or rename the other branch. |
+| `run_branch_taken` | Git cannot make the branch: one of this name is there, here or, for a run that pushes, at the remote. Or one stands in its way, as `bob` does for `bob/42-work`. | Choose another name with `--branch`, or rename the other branch. |
 | `run_branch_open_elsewhere` | The branch of the pull request is open in another worktree or in your checkout. | Switch to another branch there and start again. |
 | `run_branch_has_own_commits` | The branch on this machine has commits that the pull request does not show. | Push them or take them off the branch, then start again. |
-| `base_is_no_branch`, `base_of_another_remote` | The base is no branch, or not one of the remote that `base` in `run.toml` names. Or `base` names a branch that the checkout does not have, of no remote it knows. | Choose another base with `--base`, or put `base` right. |
+| `base_is_no_branch`, `base_of_another_remote` | The base is no branch, or not one of the remote that `base` in `run.toml` names. Or `base` names no remote, and the checkout has no branch of that name: `HEAD`, a tag and a commit are none. | Choose another base with `--base`, or put `base` right. |
 | `run_from_at_work` | The run you named has not ended and shows no pull request yet. | Wait for its pull request, or stop it. |
 | `run_from_gone` | Its branch or its checkout is not there any more, its work was deleted, it ended before it had a branch, or the branch holds no commit that its base does not have. | Start from the base. |
 | `run_from_elsewhere` | Its work goes to another repository than the one of this checkout, or is only in another clone of it. | Start in the checkout of that repository, or in the clone that the sentence names. |

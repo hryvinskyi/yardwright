@@ -88,7 +88,7 @@ test('a machine that could not open the pull request takes a run that ends with 
   assert.equal(mine.who, 'me');
   const agents = settle({ ...mine, who: 'agents' }, one);
   assert.equal(agents.machine, answers);
-  assert.match(startStops(agents, one, 'shown') ?? '', /Choose a pipeline that ends with an answer\.$/);
+  assert.match(startStops(agents, one, 'shown') ?? '', /Choose a pipeline that ends with an answer, or another machine\.$/);
   assert.equal(startStops({ ...agents, pipeline: 'research' }, one, 'shown'), null);
   assert.equal(settle(UNCHOSEN, offer(known([answers, studio]))).machine, studio, 'one that lacks nothing goes before it');
 });

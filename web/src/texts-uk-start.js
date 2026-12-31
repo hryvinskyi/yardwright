@@ -32,7 +32,7 @@ export const TEXTS = Object.freeze({
   'By the item’s label, then by the run settings there, then the usual steps.': 'За міткою задачі, потім за тамтешніми налаштуваннями прогону, потім звичайні кроки.',
   '{host} names no pipeline {chosen} any more.': 'Машина {host} більше не називає пайплайна {chosen}.',
   'Choose another pipeline.': 'Виберіть інший пайплайн.',
-  'Choose a pipeline that ends with an answer.': 'Виберіть пайплайн, який завершується відповіддю.',
+  'Choose a pipeline that ends with an answer, or another machine.': 'Виберіть пайплайн, який завершується відповіддю, або іншу машину.',
 
   // kanban-start-choice
   'Reading what the item says…': 'Читаю, що в задачі…',

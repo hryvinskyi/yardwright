@@ -563,7 +563,7 @@ fn a_machine_whose_gh_is_not_signed_in_says_so_until_it_is() {
         signed_in.elapsed() < Duration::from_secs(40),
         "the person waits for it with the form open"
     );
-    listener.says("gh is ready");
+    listener.says("gh is signed in here now");
 }
 
 #[test]
@@ -1237,8 +1237,14 @@ fn a_machine_without_the_program_that_judges_work_listens_for_answers_and_tells_
 fn a_machine_with_nowhere_to_publish_names_the_pipelines_that_answer_and_runs_by_them() {
     let lab = without_a_remote();
     let _ends = Ends(&lab);
+    let settings = lab.api.join(".git/yw/run.toml");
+    let sound = fs::read_to_string(&settings).unwrap();
+    let elsewhere = sound.replacen("base = \"main\"", "base = \"origin/main\"", 1);
+    fs::write(&settings, elsewhere).unwrap();
     let mut listener = Listener::start(&lab, &[]);
     listener.says("No run that changes the code can start here. ");
+    listener.says("No run starts here unless it names another base: ");
+    fs::write(&settings, sound).unwrap();
     let browser = browser(&lab);
     let told = control(&browser)["listeners"][0].clone();
     assert_eq!(told["lacks"], json!(["forge_sign_in"]));

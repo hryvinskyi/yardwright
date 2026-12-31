@@ -100,7 +100,7 @@ pub struct RunArgs {
     #[arg(long, value_name = "RUN", value_parser = RunKey::parse)]
     pub from: Option<RunKey>,
     /// The name of the branch that the run makes, in place of the one yw gives it. No branch may have it
-    /// yet, here or at the remote.
+    /// yet, here or, where the run pushes its work, at the remote.
     #[arg(long, value_parser = NewBranchName::parse)]
     pub branch: Option<NewBranchName>,
     /// Open the pull request of this run as a draft, whatever the run settings say.

@@ -534,6 +534,16 @@ mod tests {
         let link = made.path().join("link");
         fs::create_dir(&real).unwrap();
         symlink(&real, &link).unwrap();
+        // The volume that it leads to is not there.
+        let (away, to_away) = (real.with_file_name("away"), made.path().join("to-away"));
+        symlink("./away", &to_away).unwrap();
+        let [real_gone, gone, away, to_away] = [
+            real.join("worktree1"),
+            link.join("worktree1"),
+            away.join("worktree1"),
+            to_away.join("worktree1"),
+        ]
+        .map(|tree| tree.to_str().unwrap().to_owned());
         let (real, link) = (real.to_str().unwrap(), link.to_str().unwrap());
         let printed = format!(
             "What it printed is in {0}/check-3 and {0}/check-errors-3",
@@ -556,6 +566,16 @@ mod tests {
                 "composer.lock is missing",
             ),
             ((beside.0, link), missing(real), "composer.lock is missing"),
+            (
+                (beside.0, &gone),
+                missing(&real_gone),
+                "composer.lock is missing",
+            ),
+            (
+                (beside.0, &to_away),
+                missing(&away),
+                "composer.lock is missing",
+            ),
         ] {
             let place = Workplace {
                 tree: tree.into(),

@@ -88,9 +88,12 @@ pub(in crate::commands::run) fn offered_here(
             repository: Some(&here.repository),
             names: &names,
         };
-        let open = open.as_ref().ok().and_then(|open| open.as_ref().ok());
-        let open = open.map(|open| (open, forge as &dyn PullRequests));
-        let (runs, all_runs) = offered_runs(journals, &place, open);
+        let told = match &open {
+            Ok(Ok(open)) => Told::Open(open, forge),
+            Ok(Err(_)) => Told::Nothing,
+            Err(_) => Told::Unasked,
+        };
+        let (runs, all_runs) = offered_runs(journals, &place, &told);
         let bases = bases.join().ok().and_then(|bases| {
             bases
                 .inspect_err(|error| tracing::debug!(%error, "the branches could not be listed"))
@@ -197,14 +200,24 @@ fn offered_branches(
     (names, are_all)
 }
 
+/// What the forge told of the pull requests that are open.
+enum Told<'a> {
+    /// These, and it can be asked about one that is not among them.
+    Open(&'a OpenPullRequests, &'a dyn PullRequests),
+    /// Nothing this time.
+    Nothing,
+    /// Nothing, as nobody can ask it from this machine.
+    Unasked,
+}
+
 /// The runs in `journals` that another can begin from in this `place`, the last started first, and whether
-/// these are all of them. Which pull requests are open is known by the list that the forge told; it is
+/// these are all of them. Which pull requests are open is known by the list that the forge `told`; it is
 /// asked for one that is not in a list which is cut short. Where it told nothing, the journal of the run
-/// says.
+/// says. Where nobody can ask it, no run with a pull request is among them: one that begins from it asks.
 fn offered_runs(
     mut journals: Vec<Journal>,
     place: &Place<'_>,
-    open: Option<(&OpenPullRequests, &dyn PullRequests)>,
+    told: &Told<'_>,
 ) -> (Vec<OfferedRun>, bool) {
     journals.sort_by_cached_key(|journal| Reverse(journal.started_at()));
     let (mut runs, mut are_all) = (Vec::new(), true);
@@ -213,7 +226,7 @@ fn offered_runs(
         let Ok(record) = journal.read() else {
             continue;
         };
-        match judged(&record, place, open) {
+        match judged(&record, place, told) {
             Judged::Offered(_) if runs.len() == Starts::MAX_RUNS => return (runs, false),
             Judged::Offered(run) => runs.push(run),
             Judged::Refused => {}
@@ -231,11 +244,7 @@ enum Judged {
     Unknown,
 }
 
-fn judged(
-    record: &Record,
-    place: &Place<'_>,
-    open: Option<(&OpenPullRequests, &dyn PullRequests)>,
-) -> Judged {
+fn judged(record: &Record, place: &Place<'_>, told: &Told<'_>) -> Judged {
     // Nobody can agree to the code of a fork where this is shown.
     if record.works_with_fork_code() {
         return Judged::Refused;
@@ -247,10 +256,10 @@ fn judged(
             let is_here = place.here(run, kept).is_ok();
             (is_here.then(|| kept.branch.clone()), None)
         }
-        Ok(Left::Shown(pull)) => match shown_branch(record, pull, place, open) {
+        Ok(Left::Shown(pull)) => match shown_branch(record, pull, place, told) {
             Ok(branch) => (branch, Some(pull.clone())),
             Err(error) => {
-                tracing::debug!(%error, %run, "whether another run can begin from it is not known");
+                tracing::debug!(error, %run, "whether another run can begin from it is not known");
                 return Judged::Unknown;
             }
         },
@@ -269,21 +278,26 @@ fn judged(
 /// when another run cannot be based on it.
 ///
 /// # Errors
-/// A [`ForgeError`] when the forge was asked how it stands and did not say.
+/// Why it is not known how it stands.
 fn shown_branch(
     record: &Record,
     pull: &PrRef,
     place: &Place<'_>,
-    open: Option<(&OpenPullRequests, &dyn PullRequests)>,
-) -> Result<Option<BranchName>, ForgeError> {
+    told: &Told<'_>,
+) -> Result<Option<BranchName>, String> {
     if matches!(record.known_state(), RunState::Merged | RunState::Rejected) {
         return Ok(None);
     }
-    let Some((open, forge)) = open else {
-        let published = record.published().map(|(target, _)| &target.branch);
-        let usable = published
-            .filter(|branch| beside_as_published(&place.trees(), place.settings, branch).is_ok());
-        return Ok(usable.cloned());
+    let (open, forge) = match told {
+        Told::Open(open, forge) => (open, forge),
+        Told::Nothing => {
+            let published = record.published().map(|(target, _)| &target.branch);
+            let is_usable = |branch: &&BranchName| {
+                beside_as_published(&place.trees(), place.settings, branch).is_ok()
+            };
+            return Ok(published.filter(is_usable).cloned());
+        }
+        Told::Unasked => return Err("the forge cannot be asked from here".to_owned()),
     };
     let run = record.progress.run.key();
     let based_on = |shown: &PullRequest, state| {
@@ -298,7 +312,7 @@ fn shown_branch(
         PullsRest::More | PullsRest::NotLookedAt => {
             match forge.named_pull_request(&pull.to_string()) {
                 Ok(named) => Ok(based_on(&named.pull_request, named.state)),
-                Err(NamedPullError::Forge(error)) => Err(error),
+                Err(NamedPullError::Forge(error)) => Err(error.to_string()),
                 Err(
                     NamedPullError::Unnamed
                     | NamedPullError::Elsewhere { .. }

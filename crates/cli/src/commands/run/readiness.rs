@@ -10,7 +10,7 @@ use super::super::plugged_in::plugged_in;
 use super::super::settings::{own_template, pipelines, require_pool, usable_file};
 use super::destination::destination;
 use super::layout::runs_root;
-use super::means::checkout_here;
+use super::means::{checkout_here, lacks_its_base};
 use crate::context::Context;
 use crate::failure::Failure;
 
@@ -60,6 +60,11 @@ pub(in crate::commands::run) fn ready(ctx: &Context) -> Result<Ready, Failure> {
         amiss.push(format!(
             "No run that changes the code can start here. {}",
             why.message
+        ));
+    }
+    if let Some(why) = lacks_its_base(&trees, &file.settings)? {
+        amiss.push(format!(
+            "No run starts here unless it names another base: {why} Set base under [run] in the run settings."
         ));
     }
     Ok(Ready { checkout, amiss })

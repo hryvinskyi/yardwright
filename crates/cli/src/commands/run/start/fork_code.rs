@@ -96,11 +96,7 @@ impl ForkRuns {
     pub(super) fn on(&self, repository: Option<&str>, branch: &str) -> Option<&RunKey> {
         let its_own = self.0.iter().rfind(|fork| {
             let there = fork.branch.as_ref();
-            there.is_some_and(|(its_own, name)| {
-                let known = its_own.as_deref().zip(repository);
-                let is_same = |(one, other): (&str, &str)| one.eq_ignore_ascii_case(other);
-                name.as_str() == branch && known.is_none_or(is_same)
-            })
+            there.is_some_and(|there| can_be(there, repository, branch))
         });
         its_own.map(|fork| &fork.run)
     }
@@ -150,8 +146,14 @@ impl ForkRuns {
 /// Where nobody can say which of the two was first, the code is rather asked about than let in.
 fn is_passed_on(record: &Record, named: &Named, runs: &[(Record, Option<OffsetDateTime>)]) -> bool {
     let branch = branch_of(record);
+    let has_its_name = |other: &Record| {
+        let both = branch.as_ref().zip(branch_of(other));
+        both.is_some_and(|(its_own, (repository, name))| {
+            can_be(its_own, repository.as_deref(), name.as_str())
+        })
+    };
     runs.iter().any(|(other, began)| {
-        branch_of(other) == branch
+        has_its_name(other)
             && Named::of(other, || *began).is_some_and(|later| {
                 other.is_published()
                     && later.is_later_than(named) == Some(true)
@@ -159,6 +161,14 @@ fn is_passed_on(record: &Record, named: &Named, runs: &[(Record, Option<OffsetDa
                     && (later.shares_a_clone_with(named) || named.is_gone())
             })
     })
+}
+
+/// Whether the branch `one` is the one called `name` in this `repository`, or can be, as one of the two repositories
+/// is not known.
+fn can_be(one: &(Option<String>, BranchName), repository: Option<&str>, name: &str) -> bool {
+    let known = one.0.as_deref().zip(repository);
+    let is_same = |(one, other): (&str, &str)| one.eq_ignore_ascii_case(other);
+    one.1.as_str() == name && known.is_none_or(is_same)
 }
 
 /// The repository that the work of a run goes to, where that is known, and its branch there.

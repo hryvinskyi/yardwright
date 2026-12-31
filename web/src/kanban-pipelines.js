@@ -89,5 +89,5 @@ export function pipelineStops(machine, chosen) {
   if (why === null) {
     return null;
   }
-  return `${why} ${lackOf(machine) === null ? tr('Choose another pipeline.') : tr('Choose a pipeline that ends with an answer.')}`;
+  return `${why} ${lackOf(machine) === null ? tr('Choose another pipeline.') : tr('Choose a pipeline that ends with an answer, or another machine.')}`;
 }

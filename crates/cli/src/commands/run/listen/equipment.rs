@@ -94,7 +94,7 @@ impl Equipment {
 /// What is said here of a machine that lacks something, and once it lacks nothing again.
 pub(super) fn told(lacks: &BTreeSet<MachineLack>) -> &'static str {
     match lacks.first() {
-        None => "gh is ready: runs can open their pull requests.",
+        None => "gh is signed in here now.",
         Some(MachineLack::ForgeTool) => {
             "gh is not installed here, so no run that opens a pull request can be started from the board. Install the GitHub CLI, then run gh auth login."
         }

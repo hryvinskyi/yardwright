@@ -193,6 +193,15 @@ fn a_branch_has_fork_code_when_a_run_left_it_there_until_a_later_run_published_t
         let first = run(state, "widgets", first, Some(from_a_pull(beside)));
         (first, minute(5))
     };
+    let nowhere = |state: &TempDir| {
+        let (first, began) = first_beside(state);
+        let first = Record {
+            destination: None,
+            publication: None,
+            ..first
+        };
+        (first, began)
+    };
     for (case, runs, known) in [
         ("alone", vec![left(&gone)], Some(first)),
         (
@@ -239,6 +248,11 @@ fn a_branch_has_fork_code_when_a_run_left_it_there_until_a_later_run_published_t
             "a later run with such code",
             vec![first_beside(&gone), (with_it_too("widgets"), minute(6))],
             Some(later),
+        ),
+        (
+            "a later run, where nobody knows which repository the first was for",
+            vec![nowhere(&gone), (ordinary(&gone, "widgets"), minute(6))],
+            None,
         ),
         (
             "one with such code in another clone",

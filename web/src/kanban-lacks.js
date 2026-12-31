@@ -5,7 +5,7 @@
 
 import { tr } from './translate.js';
 
-/** What changes that a machine cannot be chosen: a command, and where to run it. @typedef {{ words: string, command: string }} Remedy */
+/** A command to run on a machine, and the words that say where. @typedef {{ words: string, command: string }} Remedy */
 
 /**
  * What a machine that cannot open pull requests lacks: said beside its name, or `of` it by its name with the

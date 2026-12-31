@@ -177,6 +177,12 @@ impl Machine {
         forge: &Forge,
         open: Option<&OpenPullRequests>,
     ) -> (Vec<(u64, String, Option<u64>)>, bool) {
+        let told = open.map_or(Told::Nothing, |open| Told::Open(open, forge));
+        self.offers_by(&told)
+    }
+
+    /// The same by what was `told` of the pull requests.
+    fn offers_by(&self, told: &Told<'_>) -> (Vec<(u64, String, Option<u64>)>, bool) {
         let journals = Journal::all(
             &self.dir.path().join("runs"),
             &Principal::from_env(&|_| None),
@@ -188,11 +194,7 @@ impl Machine {
             repository: Some(REPOSITORY),
             names: &names,
         };
-        let (runs, are_all) = offered_runs(
-            journals,
-            &place,
-            open.map(|open| (open, forge as &dyn PullRequests)),
-        );
+        let (runs, are_all) = offered_runs(journals, &place, told);
         let told = |one: OfferedRun| {
             let number = one.run.as_str().strip_prefix("r-").unwrap().to_owned();
             let number = u64::from_str_radix(&number, 16).unwrap();
@@ -279,6 +281,22 @@ fn a_run_that_left_its_work_in_another_clone_is_not_offered_unless_it_shows_it()
     let shown = (3, "alice/1-work".to_owned(), Some(7));
     let offers = here.offers(&forge(Err(())), None);
     assert_eq!(offers, (vec![shown], true));
+}
+
+/// A run that begins from one with a pull request has to read that from the forge.
+#[test]
+fn a_machine_that_cannot_ask_the_forge_offers_no_run_with_a_pull_request() {
+    for (run, offered, are_all) in [
+        (stopped(), true, true),
+        (waits(), false, false),
+        (merged(), false, true),
+    ] {
+        let machine = Machine::new();
+        machine.has(1, run);
+        let offered = offered.then(|| (1, "alice/1-work".to_owned(), None));
+        let offers = machine.offers_by(&Told::Unasked);
+        assert_eq!(offers, (offered.into_iter().collect(), are_all));
+    }
 }
 
 /// The forge is asked only about a pull request that is not in the list and may be open all the same.

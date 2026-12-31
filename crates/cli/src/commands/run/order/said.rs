@@ -2,6 +2,7 @@
 //! on the machine's disk, and says what the failure has to tell elsewhere where its own sentence
 //! repeats a program or the settings.
 
+use std::fs;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -27,14 +28,45 @@ pub(in crate::commands::run) fn places(ctx: &Context) -> Vec<PathBuf> {
     as_programs_name(places)
 }
 
-/// The `places`, and each as a program names it that follows the links on the way there.
+/// The `places`, and each as a program names it that follows the links on the way there. One that is gone counts
+/// too: what a program said of it while it was there is still told.
 pub(in crate::commands::run) fn as_programs_name(mut places: Vec<PathBuf>) -> Vec<PathBuf> {
-    let canonical: Vec<_> = places
+    let followed = |place: &PathBuf| fs::canonicalize(place).ok();
+    let followed: Vec<_> = places
         .iter()
-        .filter_map(|place| std::fs::canonicalize(place).ok())
+        .map(|place| followed(place).unwrap_or_else(|| where_it_leads(place)))
         .collect();
-    places.extend(canonical);
+    places.extend(followed);
     places
+}
+
+/// How many links are followed on the way to one place: some lead in a circle.
+const MOST_LINKS: usize = 40;
+
+/// Where the links on the way to `place` lead, though it is not there itself.
+fn where_it_leads(place: &Path) -> PathBuf {
+    let parts = |path: &Path| {
+        let parts = path.components().rev();
+        parts
+            .map(|part| part.as_os_str().to_owned())
+            .collect::<Vec<_>>()
+    };
+    let (mut found, mut ahead, mut links) = (PathBuf::new(), parts(place), 0);
+    while let Some(part) = ahead.pop() {
+        if part == ".." {
+            found.pop();
+        } else if part != "." {
+            found.push(part);
+            if links < MOST_LINKS
+                && let Ok(to) = fs::read_link(&found)
+            {
+                links += 1;
+                found.pop();
+                ahead.extend(parts(&to));
+            }
+        }
+    }
+    found
 }
 
 /// Where whoever reads in the browser that something is kept from them finds it.

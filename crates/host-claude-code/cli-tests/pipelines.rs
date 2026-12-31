@@ -337,11 +337,16 @@ fn where_nothing_can_be_published_a_run_begins_only_to_answer_and_from_a_base_th
 
     let path = lab.api.join(".git/yw/run.toml");
     let settings = fs::read_to_string(&path).unwrap();
-    let elsewhere = settings.replacen("base = \"main\"", "base = \"origin/main\"", 1);
-    fs::write(path, elsewhere).unwrap();
-    let why = refused(&lab, &question, &lab.yw(&["run", &question]));
-    for part in ["origin/main", &format!("yw run {question} --base")] {
-        assert!(why.contains(part), "{why}");
+    for base in ["origin/main", "HEAD", "refs/heads/main", "main~0"] {
+        let named = format!("base = \"{base}\"");
+        fs::write(&path, settings.replacen("base = \"main\"", &named, 1)).unwrap();
+        let why = refused(&lab, &question, &lab.yw(&["run", &question]));
+        for part in [
+            &format!("name {base} as the base"),
+            "add --base <BRANCH> to the command",
+        ] {
+            assert!(why.contains(part), "{why}");
+        }
     }
     let ran = succeeded(&lab.yw(&["run", &question, "--base", "main"]));
     assert!(ran.contains("answered in a note on its item"), "{ran}");

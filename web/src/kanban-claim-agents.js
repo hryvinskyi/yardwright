@@ -15,7 +15,7 @@ import { tr } from './translate.js';
 /** @typedef {import('./kanban-start-choice.js').Chosen} Chosen */
 
 /**
- * What to run on a machine so that it can be chosen, after the words that say why it cannot.
+ * The command to run on a machine, after the words that say where; nothing where there is none.
  * @param {{ remedy: import('./kanban-start.js').Remedy | null }} props
  */
 export const ToRun = ({ remedy }) => (remedy === null

@@ -68,7 +68,7 @@ impl Source {
     pub async fn read(&self, means: Means, asking: &Asking<'_>) -> Result<Found, Failure> {
         match self {
             Self::Base => {
-                means.have_a_base(asking.item)?;
+                means.have_a_base()?;
                 Ok(Found {
                     beginning: None,
                     means,
