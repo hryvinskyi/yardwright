@@ -41,30 +41,35 @@ enum Missed {
 }
 
 impl Lease {
+    /// Gives the signs of life until the answer is dropped. A run that `has_work` names the branch of its
+    /// worktree with them.
     pub(in super::super) fn watch(
         &self,
         connection: &Connection,
         ctx: &Context,
         stop: Arc<AtomicBool>,
         journal: &Journal,
+        has_work: bool,
         unheard_limit: Duration,
     ) -> Result<Watch, Failure> {
         let pool = self.connected_pool(connection, ctx)?;
         self.check_pool(&pool)?;
-        let lease = self.clone();
-        let client = connection
-            .client
-            .separate(ClientOptions::default())
-            .map_err(|error| connection.failed(error))?;
+        let held = Held {
+            lease: self.clone(),
+            pool,
+            client: connection
+                .client
+                .separate(ClientOptions::default())
+                .map_err(|error| connection.failed(error))?,
+            has_work,
+        };
         let (done, done_rx) = mpsc::channel();
         let journal = journal.clone();
         let thread = thread::Builder::new()
             .name("yw-pool-heartbeat".to_owned())
             .spawn(move || {
                 let note = |text: &str| journal.note(text);
-                let watched =
-                    lease.watch_until_done(&client, &pool, &stop, &done_rx, unheard_limit, &note);
-                match watched {
+                match held.watch_until_done(&stop, &done_rx, unheard_limit, &note) {
                     Ok(()) => {}
                     Err(Missed::Closed(closed)) => closed.stops(&stop, &journal),
                     Err(Missed::Unheard(reason) | Missed::Lost(reason)) => {
@@ -80,11 +85,19 @@ impl Lease {
             thread: Some(thread),
         })
     }
+}
 
+/// A lease as the thread that watches over it has it.
+struct Held {
+    lease: Lease,
+    pool: Pool,
+    client: Client,
+    has_work: bool,
+}
+
+impl Held {
     fn watch_until_done(
         &self,
-        client: &Client,
-        pool: &Pool,
         stop: &AtomicBool,
         done: &Receiver<()>,
         unheard_limit: Duration,
@@ -97,7 +110,7 @@ impl Lease {
         let mut unheard_since = None;
         while !stop.load(Ordering::Acquire) && done.try_recv().is_err() {
             let beat = runtime
-                .block_on(async { tokio::time::timeout(BEAT_LIMIT, self.beat(client, pool)).await })
+                .block_on(async { tokio::time::timeout(BEAT_LIMIT, self.beat()).await })
                 .unwrap_or(Err(Missed::Unheard("heartbeat_timeout")));
             let next = match beat {
                 Ok(()) => {
@@ -124,27 +137,34 @@ impl Lease {
         Ok(())
     }
 
-    async fn beat(&self, client: &Client, pool: &Pool) -> Result<(), Missed> {
-        self.check_pool(pool)
+    async fn beat(&self) -> Result<(), Missed> {
+        let Self {
+            lease,
+            pool,
+            client,
+            has_work,
+        } = self;
+        lease
+            .check_pool(pool)
             .map_err(|_| Missed::Lost("local_hold_invalid"))?;
-        let held = holds(client, &self.machine, &self.pool)
+        let held = holds(client, &lease.machine, &lease.pool)
             .await
             .map_err(|error| heartbeat_error(&error, "hold_lookup_failed"))?;
-        if !held.iter().any(|hold| self.remote_hold(hold)) {
+        if !held.iter().any(|hold| lease.remote_hold(hold)) {
             return Err(Missed::Lost("remote_hold_missing"));
         }
         let seen_at = SystemClock.now();
         let request = BeatWorktreesRequest {
-            session_id: self.session,
-            machine: self.machine.clone(),
-            pool: self.pool.clone(),
+            session_id: lease.session,
+            machine: lease.machine.clone(),
+            pool: lease.pool.clone(),
             repo: Some(pool.checkout().named_repo()),
             beats: vec![WorktreeBeat {
-                worktree: self.worktree.clone(),
-                holder_session: self.session,
+                worktree: lease.worktree.clone(),
+                holder_session: lease.session,
                 agent: None,
                 seen_at,
-                branch: top_branch(&self.path),
+                branch: has_work.then(|| top_branch(&lease.path)).flatten(),
             }],
         };
         let answer = client
@@ -152,21 +172,22 @@ impl Lease {
             .await
             .map_err(|error| heartbeat_error(&error, "heartbeat_request_failed"))?;
         if !answer.kept.iter().any(|hold| {
-            hold.worktree == self.worktree
-                && hold.holder_session == self.session
+            hold.worktree == lease.worktree
+                && hold.holder_session == lease.session
                 && hold.agent.is_none()
-                && hold.item == Some(self.item)
+                && hold.item == Some(lease.item)
         }) {
             return Err(Missed::Lost("heartbeat_not_kept"));
         }
-        self.check_pool(pool)
+        lease
+            .check_pool(pool)
             .map_err(|_| Missed::Lost("local_hold_changed"))?;
         let holder = BeatBy {
-            session_id: self.session,
+            session_id: lease.session,
             agent: None,
         };
         pool.files()
-            .touch_beat(&self.worktree, seen_at, Some(&holder))
+            .touch_beat(&lease.worktree, seen_at, Some(&holder))
             .map_err(|_| Missed::Lost("local_beat_write_failed"))
     }
 }

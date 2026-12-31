@@ -97,7 +97,10 @@ export function mountSettings(root, app, { window, subscribe, connection, door, 
     },
     onSignedOut,
   });
-  const readMachines = () => machines.news().catch((error) => console.error('yw: the machines could not be read', error));
+  const readMachines = () => machines.news().catch((error) => {
+    console.error('yw: the machines could not be read', error);
+    return false;
+  });
   const ofMachines = { timer: PAGE_TIMER, newKey: newKeyOf(window), onSaved: readMachines, ...asking };
   const setups = setupDesk({ setup: gateway.setup, ...ofMachines });
   const ofSealed = { sealed: gateway.sealed, sealing: sealingOf(window), codes: machineCodes(), ...ofMachines };

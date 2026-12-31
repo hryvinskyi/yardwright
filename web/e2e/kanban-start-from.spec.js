@@ -126,6 +126,21 @@ test('while the forge does not answer the form says why, and one pull request is
   await machine.stop();
 });
 
+test('a machine without gh that names no run says that those with a pull request are left out', async ({ page, yw }) => {
+  const item = await readyItem(yw);
+  const machine = await offeringStarts(yw.url, yw.adminToken, {
+    says: { lacks: ['forge_tool'], pipelines: { research: { fit: 'An answer, and no change' } }, answer_only: ['research'] },
+  });
+  machine.allRuns = false;
+  const { form } = await openForm(page, yw, item);
+  await form.getByRole('radio', { name: 'My agents' }).check();
+  await form.getByRole('radio', { name: 'The work of another run' }).check();
+  await expect(form.getByRole('group', { name: 'Which run' })).toContainText(
+    'alice-laptop named no run that another can begin from. On alice-laptop gh is not installed, so no run with a pull request is named.',
+  );
+  await machine.stop();
+});
+
 test('a machine whose yw is too old says what to update there, and starts a run from its base', async ({ page, yw }) => {
   const item = await readyItem(yw);
   const machine = await offeringStarts(yw.url, yw.adminToken, { says: { begins_from: false } });

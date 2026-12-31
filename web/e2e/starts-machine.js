@@ -23,6 +23,7 @@ export const pullOf = (number, title, over = {}) => ({
  * @property {string} rest what of them is not told
  * @property {string | null} unread why the forge tells none
  * @property {readonly Record<string, unknown>[]} runs
+ * @property {boolean} allRuns whether those are all it has
  * @property {boolean} answers whether it answers now; what it was asked waits for it
  * @property {string[]} asked the word of each question it answered, `''` for everything
  * @property {import('./yw-api.js').Order[]} orders what the board asks it to do, as it was last told
@@ -49,7 +50,7 @@ function found(pulls, word) {
  */
 export async function offeringStarts(baseUrl, token, { checkout = CHECKOUT, machine: as = MACHINE, says = {} } = {}) {
   /** @type {StartsMachine} */
-  const machine = { pulls: [], rest: 'nothing', unread: null, runs: [], answers: true, asked: [], orders: [], stop: async () => stop() };
+  const machine = { pulls: [], rest: 'nothing', unread: null, runs: [], allRuns: true, answers: true, asked: [], orders: [], stop: async () => stop() };
   /** @type {Set<number>} */
   const answered = new Set();
   const look = async () => {
@@ -66,7 +67,7 @@ export async function offeringStarts(baseUrl, token, { checkout = CHECKOUT, mach
         ? { listed: { pulls: found(machine.pulls, ask.search ?? ''), rest: machine.rest } }
         : { unread: { why: machine.unread } };
       await answerSetupAsk(baseUrl, token, checkout, ask.id, {
-        starts: { pulls, branches: ['main', 'release/2'], all_branches: true, runs: machine.runs, all_runs: true },
+        starts: { pulls, branches: ['main', 'release/2'], all_branches: true, runs: machine.runs, all_runs: machine.allRuns },
       });
     }
   };

@@ -8,7 +8,7 @@ use yw_run_local::WorktreeMode;
 
 use super::super::super::journal::Journal;
 use super::super::super::journal::record::Record;
-use super::super::super::lease::{UNHEARD_LIMIT, Watch};
+use super::super::super::lease::{Lease, UNHEARD_LIMIT, Watch};
 use super::super::ci;
 use super::super::saved::checkpoint;
 use super::super::stepping::{limit_reached, settle};
@@ -89,15 +89,19 @@ pub(super) async fn watch_the_slot(
         ctx,
         ..
     } = *stretch;
-    let stop = &caller.stop;
+    let watch = |lease: &Lease| {
+        let stop = Arc::clone(&caller.stop);
+        let has_work = record.progress.run.pipeline().has_work();
+        lease.watch(connection, ctx, stop, journal, has_work, UNHEARD_LIMIT)
+    };
     Ok(match &record.lease {
         Some(lease) if record.progress.run.state().is_working() => {
             confirm_slot(connection, ctx, record).await?;
-            Some(lease.watch(connection, ctx, Arc::clone(stop), journal, UNHEARD_LIMIT)?)
+            Some(watch(lease)?)
         }
         // The forge's checks can be waited for without the tree.
         Some(lease) if ci::due(record) && lease.confirm_if_present(connection, ctx).await? => {
-            Some(lease.watch(connection, ctx, Arc::clone(stop), journal, UNHEARD_LIMIT)?)
+            Some(watch(lease)?)
         }
         _ => None,
     })

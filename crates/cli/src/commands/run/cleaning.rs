@@ -51,7 +51,8 @@ pub(super) async fn clean_up_after(
     // Nobody else may get the worktree while they run.
     let watch = record.lease.as_ref().map(|lease| {
         let stop = Arc::clone(&stop);
-        lease.watch(connection, ctx, stop, journal, UNHEARD_LIMIT)
+        let has_work = record.progress.run.pipeline().has_work();
+        lease.watch(connection, ctx, stop, journal, has_work, UNHEARD_LIMIT)
     });
     let watch = match watch.transpose() {
         Ok(watch) => watch,

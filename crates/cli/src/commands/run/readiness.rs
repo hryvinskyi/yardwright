@@ -64,7 +64,7 @@ pub(in crate::commands::run) fn ready(ctx: &Context) -> Result<Ready, Failure> {
     }
     if let Some(why) = lacks_its_base(&trees, &file.settings)? {
         amiss.push(format!(
-            "No run starts here unless it names another base: {why} Set base under [run] in the run settings."
+            "No run can begin from the base of the settings here: {why} Set base under [run] in the run settings."
         ));
     }
     Ok(Ready { checkout, amiss })

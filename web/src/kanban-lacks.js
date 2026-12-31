@@ -9,18 +9,20 @@ import { tr } from './translate.js';
 
 /**
  * What a machine that cannot open pull requests lacks: said beside its name, or `of` it by its name with the
- * words of the remedy, and what changes it.
- * @type {Readonly<Record<import('./kanban-control.js').Lack, { says: string, of: (host: string) => string, remedy: Remedy }>>}
+ * words of the remedy, or in a list of its runs, and what changes it.
+ * @type {Readonly<Record<import('./kanban-control.js').Lack, { says: string, of: (host: string) => string, ofRuns: (host: string) => string, remedy: Remedy }>>}
  */
 export const LACKING = Object.freeze({
   forge_tool: {
     says: tr('There gh is not installed, so a run could not open its pull request.'),
     of: (host) => tr('{host} listens, but gh is not installed. Install the GitHub CLI there, then run:', { host }),
+    ofRuns: (host) => tr('On {host} gh is not installed, so no run with a pull request is named.', { host }),
     remedy: { words: tr('Install the GitHub CLI there, then run:'), command: 'gh auth login' },
   },
   forge_sign_in: {
     says: tr('There gh is not signed in, so a run could not open its pull request.'),
     of: (host) => tr('{host} listens, but gh is not signed in. Sign it in there:', { host }),
+    ofRuns: (host) => tr('On {host} gh is not signed in, so no run with a pull request is named.', { host }),
     remedy: { words: tr('Sign it in there:'), command: 'gh auth login' },
   },
 });
@@ -31,3 +33,9 @@ export const LACKING = Object.freeze({
  * @param {Pick<import('./kanban-control.js').Machine, 'lacks'>} machine
  */
 export const lackOf = ({ lacks: [lack] }) => (lack === undefined ? null : LACKING[lack]);
+
+/**
+ * Why a machine may have a run that is not among those it named for another to begin from.
+ * @param {Pick<import('./kanban-control.js').Machine, 'lacks' | 'host'>} machine
+ */
+export const whyNotEveryRun = (machine) => lackOf(machine)?.ofRuns(machine.host) ?? tr('Not every run is here.');

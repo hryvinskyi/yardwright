@@ -37,9 +37,9 @@ const refused = (code) => ({ kind: 'refused', code, message: 'It cannot be.', de
 
 /**
  * A desk over a server that a case plays.
- * @param {{ made?: ChangeOutcome, answer?: () => Promise<'ends' | null>, looks?: readonly Known[], now?: Known }} [given] `made` is
- *   what comes of every change, `answer` what the machine says to the ask, `now` what is known at first, and `looks`
- *   what each look finds, one after the other
+ * @param {{ made?: ChangeOutcome, answer?: () => Promise<'ends' | null>, looks?: readonly (Known | null)[], now?: Known }} [given] `made`
+ *   is what comes of every change, `answer` what the machine says to the ask, `now` what is known at first, and `looks`
+ *   what each look finds, one after the other; `null` where it reads nothing
  */
 function desk({ made = { kind: 'ok', body: { ask: 1 } }, answer = async () => 'ends', looks = [], now = FIRST } = {}) {
   /** @type {import('../src/kanban-gateway.js').Change[]} */
@@ -47,11 +47,13 @@ function desk({ made = { kind: 'ok', body: { ask: 1 } }, answer = async () => 'e
   const seen = { looks: 0, signedOut: 0 };
   const look = async () => {
     const before = now;
-    now = looks[seen.looks] ?? now;
+    const found = looks[seen.looks];
+    now = found ?? now;
     seen.looks += 1;
     if (now !== before) {
       one.heard();
     }
+    return found !== null;
   };
   const one = endDesk({
     gateway: {
@@ -187,6 +189,17 @@ test('that nobody listens there is not said of a machine that was back at once',
   await asked;
   await at.look();
   assert.deepEqual(at.one.missed(), []);
+});
+
+test('that nobody listens there outlives a list from before it, which still names the machine', async () => {
+  const at = desk({ made: refused('nobody_listens'), looks: [null, known([])] });
+  await at.one.open(MACHINE);
+  const asked = at.one.agree(LISTENER);
+  at.one.close(LISTENER);
+  await asked;
+  at.one.heard();
+  await at.look();
+  assert.deepEqual(at.one.missed(), [{ machine: MACHINE, why: 'nobody' }]);
 });
 
 test('what was said of a machine is taken away for it alone', async () => {

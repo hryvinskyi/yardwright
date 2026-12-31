@@ -19,7 +19,7 @@ import { focusOn } from './kanban-place.js';
  * @param {() => KanbanState} deps.state
  * @param {(change: Partial<KanbanState>) => void} deps.set
  * @param {(id: number) => import('./kanban-cards.js').Card | null} deps.card
- * @param {() => Promise<void>} deps.readMachines
+ * @param {() => Promise<unknown>} deps.readMachines
  * @param {(item: number) => void} deps.readBrief reads what an item says, for the form that shows it
  * @param {ReturnType<typeof import('./kanban-sending.js').createSending>['send']} deps.send
  */

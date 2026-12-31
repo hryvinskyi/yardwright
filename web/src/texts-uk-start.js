@@ -45,8 +45,7 @@ export const TEXTS = Object.freeze({
   // kanban-start-from
   'Which run': 'Який прогін',
   'Looking at the runs on {host}…': 'Дивлюся на прогони на машині {host}…',
-  '{host} has no run that another can begin from.': 'На машині {host} немає прогону, з якого може початися інший.',
-  'Not every run is here.': 'Тут не всі прогони.',
+  '{host} named no run that another can begin from.': 'Машина {host} не назвала прогону, з якого може початися інший.',
   'Pull request {pull}': 'Pull request {pull}',
   'Start from': 'З чого почати',
 
@@ -61,7 +60,7 @@ export const TEXTS = Object.freeze({
   'On {host} no run can follow the pipeline {pipeline} now.': 'На машині {host} зараз жоден прогін не може йти пайплайном {pipeline}.',
   'The earlier one was to begin from {pull}, and none can now: {why}': 'Попередній мав початися з {pull}, а зараз із нього не можна: {why}',
   'The earlier one was to begin from the work of {run}, which {host} does not offer now.': 'Попередній мав початися з роботи {run}, а машина {host} зараз її не пропонує.',
-  'The earlier one was to begin from the work of {run}, which is not among the runs {host} named. Only its latest are named.': 'Попередній мав початися з роботи {run}, а її немає серед прогонів, які назвала машина {host}. Названо лише останні.',
+  'The earlier one was to begin from the work of {run}, which is not among the runs {host} named.': 'Попередній мав початися з роботи {run}, а її немає серед прогонів, які назвала машина {host}.',
   'The earlier one was not to begin from the base branch.': 'Попередній мав початися не з базової гілки.',
 
   // kanban-start-more

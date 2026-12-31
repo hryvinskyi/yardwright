@@ -173,8 +173,8 @@ impl Means {
 }
 
 /// Why no run begins from the base of these `settings` in the checkout of the `trees`; none where that is a
-/// branch of it, and where it is one of a remote, which can have got it since it was last asked. Whatever else git
-/// finds a commit by, such as HEAD, does not tell its person whose work the run would begin from.
+/// branch of it, and where it can be one of a remote, which can have got it since it was last asked. Whatever else
+/// git finds a commit by, such as HEAD, does not tell its person whose work the run would begin from.
 ///
 /// # Errors
 /// A [`Failure`] when git cannot tell what the checkout has.
@@ -183,16 +183,15 @@ pub(super) fn lacks_its_base(
     settings: &RunSettings,
 ) -> Result<Option<String>, Failure> {
     let base = &settings.base;
-    if trees.remotes().map_err(not_beside)?.split(base).0.is_some() {
-        return Ok(None);
-    }
-    let is_there = match BranchName::parse_base(base) {
-        Ok(name) => trees.has_branch(&name).map_err(not_beside)?,
+    let remotes = trees.remotes().map_err(not_beside)?;
+    let (remote, name) = remotes.split(base);
+    let can_be_there = match BranchName::parse_base(name) {
+        Ok(name) => remote.is_some() || trees.has_branch(&name).map_err(not_beside)?,
         Err(_) => false,
     };
-    Ok((!is_there).then(|| {
+    Ok((!can_be_there).then(|| {
         format!(
-            "the run settings name {base} as the base, and this checkout has no branch of that name and no remote for it."
+            "the run settings name {base} as the base, and git takes that for no branch of this checkout or of one of its remotes."
         )
     }))
 }

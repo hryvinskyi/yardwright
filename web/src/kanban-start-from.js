@@ -7,6 +7,7 @@
 import { ChoiceRows } from './kanban-choice-rows.js';
 import { tooOld } from './kanban-control.js';
 import { nameIn } from './kanban-find-item.js';
+import { whyNotEveryRun } from './kanban-lacks.js';
 import { pullNamed } from './kanban-pull-names.js';
 import { openedWith, settledPoint } from './kanban-start-like.js';
 import { useMore, useMoreOfPull } from './kanban-start-more.js';
@@ -62,6 +63,12 @@ export function useBeginning({ kanban, pick, item, control }) {
   };
 }
 
+/** What is said over the runs that a machine named. @param {import('./kanban-starts.js').Starts} told @param {Machine} on */
+const aboutRuns = ({ runs, allRuns }, on) => [
+  runs.length === 0 ? tr('{host} named no run that another can begin from.', { host: on.host }) : null,
+  allRuns ? null : whyNotEveryRun(on),
+].filter((words) => words !== null).join(' ');
+
 /** The runs whose work another can begin from. @param {PlaceProps & { cards: readonly import('./kanban-cards.js').Card[] }} props */
 function WhichRun({ kanban, known: { told, list }, on, point, setPoint, cards }) {
   const runs = told?.runs ?? [];
@@ -72,7 +79,7 @@ function WhichRun({ kanban, known: { told, list }, on, point, setPoint, cards })
     h('legend', {}, tr('Which run')),
     told === null
       ? h(Standing, { look: list, asking: tr('Looking at the runs on {host}…', { host: on.host }), note: null, again: () => kanban.starts.again('list') })
-      : h('div', { class: 'hint', role: 'status' }, runs.length === 0 ? tr('{host} has no run that another can begin from.', { host: on.host }) : told.allRuns ? null : tr('Not every run is here.')),
+      : h('div', { class: 'hint', role: 'status' }, aboutRuns(told, on)),
     runs.length === 0 ? null : h('div', { class: 'choices choices--long' }, runs.map(({ run, item, branch, pull }) => h(
       'label',
       { class: 'choice', key: run },

@@ -38,8 +38,8 @@ const SLOWER = 1.5;
 /**
  * @typedef {object} ControlFeed
  * @property {() => Known} state
- * @property {() => Promise<void>} news reads at once; it answers when a read that began after the call
- *   has ended, or at once when none is made
+ * @property {() => Promise<boolean>} news reads at once; it answers when a read that began after the call
+ *   has ended, or at once when none is made, and says whether one was
  * @property {() => void} wake goes on reading when there is something to read for by now
  * @property {() => void} stop
  */
@@ -58,7 +58,7 @@ export function openControlFeed({ read, timer, hidden, held, works, onChange, on
   let next = null;
   let wait = SOON_MS;
   let asking = false;
-  /** Those who wait for a read that has not begun yet. @type {(() => void)[]} */
+  /** Those who wait for a read that has not begun yet, told whether one was made. @type {((isMade: boolean) => void)[]} */
   let waiting = [];
 
   /** @param {Known} known */
@@ -117,9 +117,9 @@ export function openControlFeed({ read, timer, hidden, held, works, onChange, on
     waiting = [];
     readOnce().catch(onStopped).then((isNew) => {
       asking = false;
-      told.forEach((tell) => tell());
+      told.forEach((tell) => tell(true));
       if (signal.aborted) {
-        waiting.forEach((tell) => tell());
+        waiting.forEach((tell) => tell(false));
         return;
       }
       if (isNew) {
@@ -150,10 +150,10 @@ export function openControlFeed({ read, timer, hidden, held, works, onChange, on
       }
       wait = SOON_MS;
       if (signal.aborted || hidden()) {
-        return Promise.resolve();
+        return Promise.resolve(false);
       }
       return new Promise((resolve) => {
-        waiting.push(() => resolve(undefined));
+        waiting.push(resolve);
         ask();
       });
     },

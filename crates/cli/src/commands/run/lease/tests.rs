@@ -156,7 +156,14 @@ fn a_run_reuses_its_prepared_pool_lease_and_cannot_release_a_replacement_holder(
             );
             let _driver = journal.drive().unwrap().unwrap();
             let watch = again
-                .watch(&connection, &ctx, stop.clone(), &journal, UNHEARD_LIMIT)
+                .watch(
+                    &connection,
+                    &ctx,
+                    stop.clone(),
+                    &journal,
+                    true,
+                    UNHEARD_LIMIT,
+                )
                 .unwrap();
             let deadline = Instant::now() + Duration::from_secs(5);
             while server.requests_to("/v1/worktrees/beat") == 0 && Instant::now() < deadline {
@@ -180,7 +187,14 @@ fn a_run_reuses_its_prepared_pool_lease_and_cannot_release_a_replacement_holder(
             };
             server.refuse_once("GET", "/v1/worktrees");
             let watch = again
-                .watch(&connection, &ctx, stop.clone(), &journal, UNHEARD_LIMIT)
+                .watch(
+                    &connection,
+                    &ctx,
+                    stop.clone(),
+                    &journal,
+                    true,
+                    UNHEARD_LIMIT,
+                )
                 .unwrap();
             expect_note(&stop, "lease_unheard hold_lookup_failed");
             expect_note(&stop, "lease_heard");
@@ -189,7 +203,14 @@ fn a_run_reuses_its_prepared_pool_lease_and_cannot_release_a_replacement_holder(
             let expect_stop = |reason: &str| {
                 let stop = Arc::new(AtomicBool::new(false));
                 let watcher = again
-                    .watch(&connection, &ctx, stop.clone(), &journal, Duration::ZERO)
+                    .watch(
+                        &connection,
+                        &ctx,
+                        stop.clone(),
+                        &journal,
+                        true,
+                        Duration::ZERO,
+                    )
                     .unwrap();
                 let deadline = Instant::now() + Duration::from_secs(10);
                 while !stop.load(Ordering::Acquire) && Instant::now() < deadline {
@@ -287,7 +308,14 @@ fn a_run_reuses_its_prepared_pool_lease_and_cannot_release_a_replacement_holder(
             let stop = Arc::new(AtomicBool::new(false));
             server.stop();
             let watch = after_recovery
-                .watch(&connection, &ctx, stop.clone(), &journal, UNHEARD_LIMIT)
+                .watch(
+                    &connection,
+                    &ctx,
+                    stop.clone(),
+                    &journal,
+                    true,
+                    UNHEARD_LIMIT,
+                )
                 .unwrap();
             expect_note(&stop, "lease_unheard heartbeat_network");
             drop(watch);

@@ -128,8 +128,9 @@ test('a place that another run began from and none can begin from now gives way 
   assert.equal(removed.gone, `The earlier one was to begin from the work of ${RUN}, which alice-mac does not offer now.`);
   assert.equal(
     settledPoint(fromRun, toldOf({ allRuns: false }), mac).gone,
-    `The earlier one was to begin from the work of ${RUN}, which is not among the runs alice-mac named. Only its latest are named.`,
+    `The earlier one was to begin from the work of ${RUN}, which is not among the runs alice-mac named. Not every run is here.`,
   );
+  assert.match(settledPoint(fromRun, toldOf({ allRuns: false }), { ...mac, lacks: ['forge_tool'] }).gone ?? '', / named\. On alice-mac gh is not installed, so no run with a pull request is named\.$/);
 
   const older = settledPoint(fromPull, NOT_ASKED, machine());
   assert.deepEqual(older.point, AT_BASE);

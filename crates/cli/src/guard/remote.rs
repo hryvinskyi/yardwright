@@ -44,6 +44,15 @@ impl From<ClientError> for RemoteError {
     }
 }
 
+/// The session that a run works under.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct RunSession {
+    pub(crate) id: SessionId,
+    /// Whether the run is to change code. The branch of one that only answers is never pushed, so it is not
+    /// named to the server, which would look at what the remote has by that name.
+    pub(crate) has_work: bool,
+}
+
 /// The project of a checkout, as the hooks and the background sync reach it.
 #[derive(Clone)]
 pub struct Remote {
@@ -53,7 +62,7 @@ pub struct Remote {
     pub state: StateDir,
     credentials_file: std::path::PathBuf,
     env: HashMap<String, String>,
-    run_session: Option<SessionId>,
+    run_session: Option<RunSession>,
 }
 
 impl Remote {
@@ -73,17 +82,17 @@ impl Remote {
     }
 
     /// Uses the session of a run whose local worktree binding was verified by the caller.
-    pub(crate) fn for_run(mut self, session: Option<SessionId>) -> Self {
+    pub(crate) fn for_run(mut self, session: Option<RunSession>) -> Self {
         self.run_session = session;
         self
     }
 
-    pub(crate) const fn run_session(&self) -> Option<SessionId> {
+    pub(crate) const fn run_session(&self) -> Option<RunSession> {
         self.run_session
     }
 
     pub(crate) fn known_session(&self, session: &SessionRef) -> Option<SessionId> {
-        self.run_session.or_else(|| {
+        self.run_session.map(|run| run.id).or_else(|| {
             let label = session_label(session).ok()?;
             self.state.session(&label)
         })
@@ -160,8 +169,8 @@ impl Remote {
         client: &Client,
         session: &SessionRef,
     ) -> Result<SessionId, RemoteError> {
-        if let Some(id) = self.run_session {
-            return Ok(id);
+        if let Some(run) = self.run_session {
+            return Ok(run.id);
         }
         let label = session_label(session)?;
         if let Some(id) = self.state.session(&label) {

@@ -6,6 +6,7 @@
 
 import { withSignsShown } from './hidden-signs.js';
 import { tooOld } from './kanban-control.js';
+import { whyNotEveryRun } from './kanban-lacks.js';
 import { fitsPipeline } from './kanban-pipelines.js';
 import { AT_BASE, pullAt } from './kanban-start-point.js';
 import { settle } from './kanban-start-choice.js';
@@ -202,13 +203,14 @@ const PLACE_GONE = Object.freeze({
     const pull = pullAt(point, known);
     return pull === null || pull.whyNot === null ? null : tr('The earlier one was to begin from {pull}, and none can now: {why}', { pull: pull.pr, why: withSignsShown(pull.whyNot) });
   },
-  run: (point, { told }, { host }) => {
+  run: (point, { told }, on) => {
+    const { host } = on;
     if (told === null || told.runs.some(({ run }) => run === point.run)) {
       return null;
     }
     return told.allRuns
       ? tr('The earlier one was to begin from the work of {run}, which {host} does not offer now.', { run: point.run ?? '', host })
-      : tr('The earlier one was to begin from the work of {run}, which is not among the runs {host} named. Only its latest are named.', { run: point.run ?? '', host });
+      : `${tr('The earlier one was to begin from the work of {run}, which is not among the runs {host} named.', { run: point.run ?? '', host })} ${whyNotEveryRun(on)}`;
   },
 });
 

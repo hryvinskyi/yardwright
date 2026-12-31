@@ -1243,7 +1243,7 @@ fn a_machine_with_nowhere_to_publish_names_the_pipelines_that_answer_and_runs_by
     fs::write(&settings, elsewhere).unwrap();
     let mut listener = Listener::start(&lab, &[]);
     listener.says("No run that changes the code can start here. ");
-    listener.says("No run starts here unless it names another base: ");
+    listener.says("No run can begin from the base of the settings here: ");
     fs::write(&settings, sound).unwrap();
     let browser = browser(&lab);
     let told = control(&browser)["listeners"][0].clone();

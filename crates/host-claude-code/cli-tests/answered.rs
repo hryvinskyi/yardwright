@@ -6,6 +6,7 @@ use std::sync::mpsc::channel;
 
 use yw_domain::run::RunState;
 
+use super::super::diagnostics::{prepared_slot, settings};
 use super::super::run_reports::kept;
 use super::approvals::{answering, answers, holds, id, notes, says_beside, status, succeeded};
 use super::*;
@@ -19,6 +20,13 @@ does = "answer"
 instructions = "Answer the question of the item."
 "#;
 
+/// What an agent does that tells the server where it works: it is about to edit, and its machine syncs.
+const LOOKS: &str = r#"
+  printf '{"cwd":"%s","session_id":"guest","transcript_path":"/tmp/guest.jsonl","permission_mode":"default","hook_event_name":"PreToolUse","tool_name":"Write","tool_input":{"file_path":"src/search/result.rs","content":""},"tool_use_id":"edit"}' "$PWD" |
+    "@YW@" hook claude-code pre-tool-use > "$here/looked"
+  "@YW@" sync --force --host claude-code --session guest > /dev/null
+"#;
+
 /// The lab whose agent answers, with the pipeline `research`.
 pub(in super::super) fn researching() -> Lab {
     let lab = answering();
@@ -26,19 +34,9 @@ pub(in super::super) fn researching() -> Lab {
     lab
 }
 
-/// The same lab in a checkout that has no remote, of a project that lists no repositories. Git is the real one
-/// there, and every call of `gh` fails.
+/// The same lab in a checkout that has no remote. Git is the real one there, and every call of `gh` fails.
 pub(in super::super) fn without_a_remote() -> Lab {
     let lab = researching();
-    let settings = json!({"stale_after": "1h", "repos": []});
-    lab.server.settings(&lab.alice, settings).unwrap();
-    let config = fs::read_to_string(lab.api.join(".yw.toml")).unwrap();
-    write(
-        &lab.api,
-        ".yw.toml",
-        &config.replace("repo = \"api\"\n", ""),
-    );
-    git(&lab.api, &["commit", "-q", "-a", "-m", "one repository"]);
     git(&lab.api, &["remote", "remove", "origin"]);
     for (name, script) in [
         ("git", r#"exec /usr/bin/git "$@""#),
@@ -181,6 +179,49 @@ fn a_run_that_answers_needs_no_remote_and_no_forge_also_when_it_is_cut_short_or_
     }
     is_left_to_a_person(&lab, &item, &key);
     assert_eq!(lab.calls_of("forge"), "");
+}
+
+/// Nobody pushes its branch, and the remote can have somebody's work by that name.
+#[test]
+fn a_run_that_answers_in_a_tree_of_the_pool_never_has_its_branch_on_its_claim() {
+    let lab = researching();
+    let slot = prepared_slot(&lab);
+    settings(&lab, "worktree = 'pool'");
+    let path = lab.bin.join("claude");
+    let script = fs::read_to_string(&path).unwrap();
+    let answers = "if [ $what = answer ]; then\n";
+    assert!(script.contains(answers));
+    let looks = format!(
+        "{answers}{}",
+        LOOKS.replace("@YW@", env!("CARGO_BIN_EXE_yw"))
+    );
+    fs::write(&path, script.replacen(answers, &looks, 1)).unwrap();
+
+    let item = lab.item(471, "Why is the bill a cent off?");
+    let ran = lab.yw(&["run", &item, "--pipeline", "studied"]);
+    succeeded(&ran);
+    let asked = || {
+        ["worktrees/beat", "heartbeat", "edit-check"]
+            .map(|route| lab.server.requests_to(&format!("/v1/{route}")))
+    };
+    let before = asked();
+    let again = [
+        "run",
+        "answer",
+        &Lab::key(&ran),
+        "Not the total: each line.",
+    ];
+    succeeded(&lab.yw(&again));
+    for (now, before) in asked().into_iter().zip(before) {
+        assert!(
+            now > before,
+            "{:?}: {:?}",
+            asked(),
+            fs::read_to_string(lab.bin.join("looked"))
+        );
+    }
+    assert_ne!(git(&slot, &["branch", "--show-current"]), "");
+    assert_eq!(lab.item_json(&item)["claim"]["branches"], json!({}));
 }
 
 #[test]

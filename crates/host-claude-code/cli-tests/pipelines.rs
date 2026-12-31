@@ -337,7 +337,7 @@ fn where_nothing_can_be_published_a_run_begins_only_to_answer_and_from_a_base_th
 
     let path = lab.api.join(".git/yw/run.toml");
     let settings = fs::read_to_string(&path).unwrap();
-    for base in ["origin/main", "HEAD", "refs/heads/main", "main~0"] {
+    let has_no = |base: &str| {
         let named = format!("base = \"{base}\"");
         fs::write(&path, settings.replacen("base = \"main\"", &named, 1)).unwrap();
         let why = refused(&lab, &question, &lab.yw(&["run", &question]));
@@ -347,7 +347,17 @@ fn where_nothing_can_be_published_a_run_begins_only_to_answer_and_from_a_base_th
         ] {
             assert!(why.contains(part), "{why}");
         }
+    };
+    for base in ["origin/main", "HEAD", "refs/heads/main", "main~0"] {
+        has_no(base);
     }
+    let remote = lab.remote();
+    git(
+        &lab.api,
+        &["remote", "add", "origin", remote.to_str().unwrap()],
+    );
+    has_no("origin/HEAD");
+    git(&lab.api, &["remote", "remove", "origin"]);
     let ran = succeeded(&lab.yw(&["run", &question, "--base", "main"]));
     assert!(ran.contains("answered in a note on its item"), "{ran}");
 }
