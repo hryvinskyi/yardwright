@@ -26,8 +26,9 @@ the item, which the team can read. Leave passwords and tokens out.
 
 **When no page is open.** Have the questions sent to Telegram or by email:
 
-1. For email, confirm your address in **Settings**, under **Signing in by mail**. When that is not there, run
-   `yw notify email` and your address in a terminal. For Telegram, run `yw notify telegram` there.
+1. For email, take steps 1 and 2 of [Sign in with a link sent by mail](machines.md#sign-in-with-a-link-sent-by-mail).
+   When **Settings** has no **Signing in by mail**, run `yw notify email` and your address in a terminal instead. For
+   Telegram, run `yw notify telegram` there.
 2. On **Questions**, under **Question alerts**, tick **Telegram** or **Email**, and press **Save**.
 
 When the page says that these alerts are unavailable on this server, only those of the browser work.

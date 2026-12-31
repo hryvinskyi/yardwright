@@ -188,7 +188,7 @@ test('alerts require confirmed channels and each choice persists separately', as
     const telegram = page.getByRole('checkbox', { name: 'Telegram' });
     const email = page.getByRole('checkbox', { name: 'Email' });
     await expect(email).toBeDisabled();
-    await expect(page.getByText('yw notify email you@example.com')).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Confirm your mail address in Settings' })).toHaveAttribute('href', '/ui/settings#settings-mail');
     await expect(page.getByText(/up to 500 characters/)).toBeVisible();
 
     // Simulate a confirmed email and an existing opt-in after Telegram became unavailable.

@@ -30,6 +30,8 @@ struct QuestionsPage {
     shell: ShellView,
     questions: Vec<AskedOf>,
     channels: Vec<QuestionChannel>,
+    /// Whether the settings have a place to confirm a mail address.
+    offers_mail: bool,
 }
 
 /// A question, and the item it is about as the other pages name it.
@@ -66,6 +68,7 @@ pub async fn page(
         shell,
         questions: questions.collect(),
         channels: state.app.run_questions.preferences(session.actor()).await?,
+        offers_mail: state.app.sign_in_by_mail.is_offered(),
     };
     Ok(signed_page(&session, html(StatusCode::OK, &page)))
 }

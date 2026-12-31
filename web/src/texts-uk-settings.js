@@ -190,7 +190,7 @@ export const TEXTS = Object.freeze({
   'Confirm the address': 'Підтвердити адресу',
   '{address} is confirmed.': 'Адресу {address} підтверджено.',
   'Sign me in with a link sent to this address': 'Впускати мене за посиланням, надісланим на цю адресу',
-  'Whoever reads mail there can sign in as you then. When you turn it off, browsers that are signed in stay so. A new token from an admin signs you out of all of them.': 'Тоді від вашого імені зможе ввійти кожен, хто читає там пошту. Якщо вимкнути, браузери, у яких уже ввійшли, лишаться ввійденими. Новий токен від адміністратора завершує ваші сеанси в них усіх.',
+  'Whoever reads mail there can sign in as you then. When you turn it off, browsers that are signed in stay so. A new token from an admin signs you out of all of them.': 'Тоді від вашого імені зможе ввійти кожен, хто читає там пошту. Якщо вимкнути, сеанси, які вже є в браузерах, триватимуть. Новий токен від адміністратора завершує їх усі.',
   'Mail did not reach {address}, so nothing more is sent there. Set it again once it works, or set another one.': 'Листи не дійшли на {address}, тож туди більше нічого не надсилається. Укажіть її знову, коли запрацює, або вкажіть іншу.',
   'Another address': 'Інша адреса',
   'Another address…': 'Інша адреса…',

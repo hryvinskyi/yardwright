@@ -83,8 +83,13 @@ GitHub first.
 
 ## Sign in with a link sent by mail
 
-You then need no token in the browser. Set it up once, within 15 minutes after you signed in. Later the page offers
-**Sign in again** first.
+You then need no token in the browser. Not every server sends such links: when **Settings** has no **Signing in by
+mail**, go on with your token.
+
+Set it up once, within 15 minutes after you signed in. After that, **Signing in by mail** shows **Sign in again**. Press
+it and sign in, and you come back to the same place.
+
+If the page already says that your address is confirmed, take step 3 only.
 
 1. In **Settings**, under **Signing in by mail**, write your **Mail address**, and press **Send me a code**.
 2. Copy the code from the mail into **The code from the mail**, and press **Confirm the address**.

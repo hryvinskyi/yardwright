@@ -12,22 +12,26 @@ import { pasteToken, signIn, signOut } from './sign-in.js';
 /** The part of the settings about it. @param {import('@playwright/test').Page} page */
 const part = (page) => page.getByRole('region', { name: 'Signing in by mail' });
 
+/** Where the address is typed there. @param {import('@playwright/test').Page} page */
+const address = (page) => part(page).getByRole('textbox', { name: 'Mail address' });
+
 test('a member confirms their address, lets it sign them in, and signs in with the link that comes there', async ({ page }) => {
   const mail = await startMailServer();
   const yw = await startServer(serverBinary(), mail.settings);
   try {
     await signIn(page, yw.url, yw.memberToken);
     await page.goto(`${yw.url}/ui/settings`);
-    await part(page).getByLabel('Mail address').fill('bob@example.com');
+    await address(page).fill('bob@example.com');
     await part(page).getByRole('button', { name: 'Send me a code' }).click();
     await expect(part(page)).toContainText('A code went to bob@example.com.');
-    await expect(part(page).getByLabel('The code from the mail')).toBeFocused();
+    const code = part(page).getByRole('textbox', { name: 'The code from the mail' });
+    await expect(code).toBeFocused();
     const confirming = await mail.next();
-    const code = /\b[0-9A-Z]{10}\b/.exec(confirming.text)?.[0] ?? '';
-    await part(page).getByLabel('The code from the mail').fill('AAAAAAAAAA');
+    const [sent] = /\b[0-9A-Z]{10}\b/.exec(confirming.text) ?? [''];
+    await code.fill('AAAAAAAAAA');
     await part(page).getByRole('button', { name: 'Confirm the address' }).click();
     await expect(part(page).getByRole('alert')).toContainText('That code is wrong.');
-    await part(page).getByLabel('The code from the mail').fill(code);
+    await code.fill(sent);
     await part(page).getByRole('button', { name: 'Confirm the address' }).click();
     const allows = part(page).getByLabel('Sign me in with a link sent to this address');
     await expect(allows).toBeFocused();
@@ -69,12 +73,12 @@ test('whoever signed in long ago is led to sign in again before they set an addr
     });
     await page.goto(`${yw.url}/ui/settings#settings-mail`);
     await expect(part(page)).toContainText('only within 15 minutes after you signed in');
-    await expect(part(page).getByLabel('Mail address')).toHaveCount(0);
+    await expect(address(page)).toHaveCount(0);
     await page.unroute('**/ui/api/me/mail');
     await part(page).getByRole('link', { name: 'Sign in again' }).click();
     await pasteToken(page, yw.memberToken);
     await page.waitForURL(`${yw.url}/ui/settings#settings-mail`);
-    await expect(part(page).getByLabel('Mail address')).toBeVisible();
+    await expect(address(page)).toBeVisible();
   } finally {
     await yw.stop();
   }

@@ -183,7 +183,8 @@ test('whoever joins where the server sends mail is led to where they can set the
     await theirs.goto(link.replace(SENDS_MAIL.YW_PUBLIC_URL, yw.url));
     await join(theirs, 'carol');
     await theirs.getByRole('link', { name: 'confirm your mail address' }).click();
-    await expect(theirs.getByRole('region', { name: 'Signing in by mail' }).getByLabel('Mail address')).toBeVisible();
+    const settings = theirs.getByRole('region', { name: 'Signing in by mail' });
+    await expect(settings.getByRole('textbox', { name: 'Mail address' })).toBeVisible();
   } finally {
     await elsewhere.close();
     await yw.stop();

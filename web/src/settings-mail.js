@@ -7,7 +7,7 @@ import { isFocusLost } from './focus-lost.js';
 import { filledWith } from './kanban-filled.js';
 import { Field } from './kanban-form-parts.js';
 import { Lock, Refusal, entriesOf } from './kanban-form-sending.js';
-import { h, useLayoutEffect, useRef } from './preact.js';
+import { h, useLayoutEffect, useRef, useState } from './preact.js';
 import { Opened } from './settings-opened.js';
 import { Part } from './settings-part.js';
 import { tr, trWith } from './translate.js';
@@ -120,21 +120,33 @@ const Remove = ({ desk, mail: { address }, changing: { busy, change } }) => h(Op
 });
 
 /** Whether a link sent to the address signs the person in. @param {Given} props */
-const SignsIn = ({ desk, mail: { signsIn, mayChange }, changing: { busy, change } }) => [
-  h(
-    'label',
-    { class: 'check', key: 'signs-in' },
-    h('input', {
-      type: 'checkbox',
-      checked: signsIn,
-      disabled: busy || !(signsIn || mayChange),
-      'aria-describedby': 'mail-signs-in-hint',
-      onChange: () => change(() => desk.allow(!signsIn)),
-    }),
-    tr('Sign me in with a link sent to this address'),
-  ),
-  h('p', { class: 'hint', id: 'mail-signs-in-hint', key: 'hint' }, tr('Whoever reads mail there can sign in as you then. When you turn it off, browsers that are signed in stay so. A new token from an admin signs you out of all of them.')),
-];
+function SignsIn({ desk, mail: { signsIn, mayChange }, changing: { busy, change } }) {
+  // What the person chose, until the server has answered.
+  const [chosen, setChosen] = useState(/** @type {boolean | null} */ (null));
+  const choose = async () => {
+    setChosen(!signsIn);
+    try {
+      return await desk.allow(!signsIn);
+    } finally {
+      setChosen(null);
+    }
+  };
+  return [
+    h(
+      'label',
+      { class: 'check', key: 'signs-in' },
+      h('input', {
+        type: 'checkbox',
+        checked: chosen ?? signsIn,
+        disabled: busy || !(signsIn || mayChange),
+        'aria-describedby': 'mail-signs-in-hint',
+        onChange: () => change(choose),
+      }),
+      tr('Sign me in with a link sent to this address'),
+    ),
+    h('p', { class: 'hint', id: 'mail-signs-in-hint', key: 'hint' }, tr('Whoever reads mail there can sign in as you then. When you turn it off, browsers that are signed in stay so. A new token from an admin signs you out of all of them.')),
+  ];
+}
 
 /** What stands in the part, by how the address stands. @type {Readonly<Record<Standing, (props: Given) => import('./preact.js').ComponentChildren>>} */
 const STANDS = Object.freeze({

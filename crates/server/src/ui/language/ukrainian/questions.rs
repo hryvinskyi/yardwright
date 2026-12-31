@@ -20,6 +20,10 @@ pub const TEXTS: &[(&str, &str)] = &[
         "Цей канал недоступний. Зніміть позначку й збережіть, щоб його вимкнути.",
     ),
     (
+        "Confirm your mail address in Settings",
+        "Підтвердьте свою адресу пошти в налаштуваннях",
+    ),
+    (
         "Connect with {command} and confirm your channel.",
         "Під’єднайте його командою {command} і підтвердьте.",
     ),

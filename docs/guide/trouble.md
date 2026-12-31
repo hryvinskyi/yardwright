@@ -80,17 +80,27 @@ The page says the same for every address, so it does not tell you what is wrong.
 1. Look among the spam.
 2. Wait a minute, and press **Send me a link** once more. After several mails, wait 15 minutes.
 3. Sign in with your token. In **Settings**, under **Signing in by mail**, see that this is the address there, that it
-   is confirmed, and that **Sign me in with a link sent to this address** is ticked.
+   is confirmed, and that **Sign me in with a link sent to this address** is ticked. When something is missing there,
+   [set it up](machines.md#sign-in-with-a-link-sent-by-mail).
+4. When it says there that mail did not reach your address, nothing more is sent to it. Write the address again, press
+   **Send me a code**, confirm it, and tick the box again.
 
 If all of that is so, tell whoever runs your server.
 
+## Too many links were asked for from your network
+
+Wait as long as the page says, and press **Send me a link** again. Or sign in with your token.
+
 ## This link signs nobody in any more
 
-It was used already, it is too old, or you signed in with another one. Ask for a new link where you sign in. For a link
-from your terminal, run `yw open` again.
+A link works once.
 
-If a link from a mail was used and not by you, somebody else reads your mail. Have an admin make a new token for you:
-that signs you out of every browser and removes the address.
+- **From a mail.** It works for 15 minutes, and signing in with another one ends it. Ask for a new one where you sign
+  in.
+- **From your terminal.** It works for one minute, and a newer one ends it. Run `yw open` again.
+
+If you did not use the link yourself, somebody else may have: whoever reads your mail, or whoever saw your terminal.
+Have an admin of your project make a new token for you. That signs you out of every browser and removes the address.
 
 ## This browser cannot seal what it sends
 
