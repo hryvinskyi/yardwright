@@ -10,6 +10,7 @@
  * opened without a session, and a page whose session ended, are come back to by signing in.
  */
 
+import { endSessions } from './end-session.js';
 import { postMessage, startThread } from './yw-api.js';
 import { expect, test } from './fixtures.js';
 import { TITLES, seedWidgets } from './seed.js';
@@ -254,7 +255,7 @@ test('signing in from a page that answers a form leads to its screen, not to the
   await page.getByRole('button', { name: 'Send' }).click();
   await expect(page).toHaveURL(`${yw.url}/ui/threads/${thread}/messages`);
 
-  await page.context().clearCookies();
+  endSessions(yw.database);
   await page.keyboard.press('ControlOrMeta+k');
   await page.locator('input[data-palette-input]').fill('rounding');
   const ended = page.getByRole('alert').filter({ hasText: 'Your session ended.' });

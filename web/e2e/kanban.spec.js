@@ -19,6 +19,7 @@
  * rows, and what another member does moves neither the focus nor what is folded.
  */
 
+import { endSessions } from './end-session.js';
 import { expect, test } from './fixtures.js';
 import { holdBack } from './hold-back.js';
 import { part } from './item-window.js';
@@ -309,7 +310,7 @@ test('a form sent after the session ended leads to signing in, and back to the b
   await page.getByRole('button', { name: 'New item' }).click();
   const form = page.getByRole('dialog', { name: 'New item' });
   await form.getByLabel('Title').fill('Weigh a parcel');
-  await page.context().clearCookies();
+  endSessions(yw.database);
   await form.getByRole('button', { name: 'Create', exact: true }).click();
   await form.getByRole('alert').getByRole('link', { name: 'Sign in' }).click();
   await pasteToken(page, yw.memberToken);
@@ -482,7 +483,7 @@ test('a project without items, an item nobody knows and a session that ended eac
   await page.getByRole('link', { name: 'Export orders' }).click();
   const shown = page.getByRole('dialog', { name: 'Item widgets#4' });
   await expect(shown.getByRole('heading', { name: 'Export orders' })).toBeFocused();
-  await page.context().clearCookies();
+  endSessions(yw.database);
   await claimFrom(yw.url, yw.adminToken, exported, 'alice-laptop');
   await expect(shown.getByRole('alert').filter({ hasText: 'Your session ended.' })).toBeVisible();
   await expect(shown.getByRole('link', { name: 'Sign in' })).toBeVisible();
@@ -495,14 +496,14 @@ test('signing in after the session ended leads back to the open window, and to t
   await page.goto(item);
   const shown = page.getByRole('dialog').filter({ hasText: TITLES.queued });
   await expect(shown).toBeVisible();
-  await page.context().clearCookies();
+  endSessions(yw.database);
   await claimFrom(yw.url, yw.adminToken, seeded.queued, 'alice-laptop');
   await shown.getByRole('link', { name: 'Sign in' }).click();
   await pasteToken(page, yw.memberToken);
   await expect(page).toHaveURL(item);
   await expect(shown).toBeVisible();
 
-  await page.context().clearCookies();
+  endSessions(yw.database);
   await holdItem(yw.url, yw.adminToken, seeded.queued, 'Wait for the new API');
   await expect(shown.getByRole('link', { name: 'Sign in' })).toBeVisible();
   await shown.getByRole('button', { name: 'Close' }).first().click();

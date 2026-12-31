@@ -5,6 +5,7 @@
  * run is everybody's; what its member keeps of it beside that is told to nobody else.
  */
 
+import { endSessions } from './end-session.js';
 import { expect, test } from './fixtures.js';
 import { openItem, part, windowOf } from './item-window.js';
 import { listenForRuns, runOn, startRun } from './machine-api.js';
@@ -185,7 +186,7 @@ test('the name of a run is everybody’s, and the note about it its member’s a
   await page.goto(`${yw.url}/ui/kanban/items/${asks}/runs/${ASKS}`);
   await expect(page.locator('.session__name')).toHaveText('Small fix');
 
-  await page.context().clearCookies();
+  endSessions(yw.database);
   await signIn(page, yw.url, yw.adminToken);
   await page.goto(`${yw.url}/ui/kanban/items/${asks}`);
   await expect(runs).toContainText('Small fix');

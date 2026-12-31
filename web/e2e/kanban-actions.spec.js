@@ -8,6 +8,7 @@
  * its person did not see.
  */
 
+import { endSessions } from './end-session.js';
 import { expect, test } from './fixtures.js';
 import { holdBack } from './hold-back.js';
 import { openItem, part, windowOf } from './item-window.js';
@@ -96,7 +97,7 @@ test('a message written in the window of an item reaches its holder’s Inbox an
   await form.getByRole('button', { name: 'Send' }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Sent to alice' })).toBeVisible();
 
-  await page.context().clearCookies();
+  endSessions(yw.database);
   await signIn(page, yw.url, yw.adminToken);
   await page.goto(`${yw.url}/ui/inbox`);
   await page.getByRole('link', { name: new RegExp(TITLES.working) }).first().click();

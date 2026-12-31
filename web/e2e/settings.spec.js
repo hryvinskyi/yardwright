@@ -10,6 +10,7 @@
  * but the sign-in, and lead to where a problem with yw is reported.
  */
 
+import { endSessions } from './end-session.js';
 import { expect, test } from './fixtures.js';
 import { holdBack } from './hold-back.js';
 import { openItem, part, windowOf } from './item-window.js';
@@ -274,7 +275,7 @@ test('a sign-out that was refused takes nothing away of what was not sent, nor d
   const field = windowOf(page, 'widgets#3').getByLabel('Write a comment');
   await field.fill('Half up?');
   await page.goto(`${yw.url}/ui/claims`);
-  await page.context().clearCookies();
+  endSessions(yw.database);
   const beside = await page.context().newPage();
   await signIn(beside, yw.url, yw.adminToken);
   await page.getByRole('button', { name: 'Sign out' }).click();

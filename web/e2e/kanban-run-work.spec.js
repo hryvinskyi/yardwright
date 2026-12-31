@@ -9,6 +9,7 @@
  * a run that another one took the place of, and a dialog that asks one says when the session ended.
  */
 
+import { endSessions } from './end-session.js';
 import { expect, test } from './fixtures.js';
 import { part } from './item-window.js';
 import { endOrder, runOn, startRun, takeOrder } from './machine-api.js';
@@ -253,7 +254,7 @@ test('a deletion that is asked for after the session ended says that nothing was
   await page.getByRole('button', { name: `Actions for ${TITLE}` }).click();
   await page.getByRole('menuitem', { name: 'Delete its work…' }).click();
   const form = dialog(page, 'Delete the work of a run');
-  await page.context().clearCookies();
+  endSessions(yw.database);
   await form.getByRole('button', { name: 'Delete its work' }).click();
   await expect(form).toContainText('Your session ended, so nothing was asked.');
   await form.getByRole('link', { name: 'Sign in' }).click();
