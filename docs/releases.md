@@ -43,9 +43,9 @@ commands that check the result.
 
    ```text
    test-build 1bd4daee6cab for staging, on origin/main at bf437c2e1447:
-   1. origin/rates at 07bb2d3be291: Read the shipping rates from a file
-   2. origin/totals at f1e76ebc8623: Round every total once
-   3. origin/taxes at 1fbe25f51ffc: Add the tax to each line
+   1. origin/rates at 07bb2d3be291 (adds 1 commit): Read the shipping rates from a file
+   2. origin/totals at f1e76ebc8623 (adds 1 commit): Round every total once
+   3. origin/taxes at 1fbe25f51ffc (adds 1 commit): Add the tax to each line
    Made ready by: install
    Checked by: tests
    At most: 25 trials in 2 hours
@@ -53,7 +53,9 @@ commands that check the result.
    Nothing was joined or checked: yw candidate check does that.
    ```
 
-   `1bd4daee6cab` is the beginning of the candidate's id.
+   `1bd4daee6cab` is the beginning of the candidate's id. `adds` counts the commits that come in with a change and that
+   neither the base nor a change above it holds. All of them go out, so look closer when a change adds more than it
+   should.
 
 3. Check them:
 
@@ -159,8 +161,12 @@ Any command will do that prints this within five minutes:
 | `item` | Optional. The work item it was made for, which the project has to have in yw. |
 | `title` | Optional. What it is about. The first line of the commit's message is taken otherwise. |
 
-The changes are joined in the order of the list, but for what they need. Other keys are ignored. To leave a change of
-the list out, give `--without '#42'`.
+The changes are joined in the order of the list, but for what they need. Other keys are ignored.
+
+To leave a change of the list out, give `--without '#42'`. A branch that was begun on `#42` can bring some of its
+commits all the same. When that branch holds all of `#42`, yw refuses. When `#42` has grown since, the report says how
+much goes out: `4 of the 5 commits of #42 go out with #43`. Leave both out, or bring `#43` onto the base without `#42`
+first.
 
 Name the `item` when your project's issues are work items in yw. Then yw asks the server what each item waits for, and
 `yw candidate tell` can write on them. This takes a [sign-in](../README.md#configuring-a-client). For issues that a pull
@@ -176,8 +182,8 @@ title, item: (.closingIssuesReferences[0] | if . then "gh:\(.repository.owner.lo
 - `base = "origin/main"` joins them to a branch: a shared test build, or a release from what is merged and what is not.
 - `base_tag = "v*"` joins them to the last release: the nearest tag of that kind that all of them come from. yw looks at
   the tags of your checkout, so run `git fetch --tags` first. When one of the branches began before the last release,
-  the base is an older one; `yw candidate show` names it. A change that is merged already may be named too, by its
-  commit.
+  the base is an older one; `yw candidate show` names it. What was merged after the tag and before a branch began comes
+  in with that branch, and counts among what it adds. A change that is merged already may be named too, by its commit.
 
 A change that the base holds already is listed as such and not joined.
 

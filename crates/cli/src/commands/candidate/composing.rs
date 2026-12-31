@@ -1,6 +1,6 @@
 //! Which changes make a candidate: the file that says how, the list of them, and what each needs.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsString;
 use std::fs;
 use std::io::ErrorKind;
@@ -9,9 +9,12 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
+use serde::{Deserialize, Serialize};
+
 use yw_candidate::{Candidate, CandidateId, Change, ChangeName, Need, Problem, arrange};
 use yw_client::git_dirs::GitDirs;
 use yw_client::paths::{own_dir, plain};
+use yw_domain::commit::CommitSha;
 use yw_domain::item::ItemKey;
 use yw_run_local::{
     Environment, FoundBase, ListedChange, PlacingError, ReleaseFile, ReleaseScenario, TreeError,
@@ -39,7 +42,7 @@ pub(super) struct Composed {
     /// Those named that the base holds already.
     pub(super) in_base: Vec<ComposedChange>,
     /// Those that the person left out.
-    pub(super) left_out: BTreeSet<ChangeName>,
+    pub(super) left_out: Vec<LeftOut>,
     /// How much is known of what their items wait for.
     pub(super) blockers: BlockersRead,
     /// The candidate that they make.
@@ -56,6 +59,21 @@ pub(super) struct ComposedChange {
     pub(super) title: String,
     /// The item it was made for.
     pub(super) item: Option<ItemKey>,
+    /// How many commits come in with it that neither the base nor a change before it holds.
+    pub(super) adds: usize,
+}
+
+/// A change that the person left out. Another one can bring some of its commits all the same: it was begun
+/// on it and does not hold what came to it later, or both were begun on a third.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(super) struct LeftOut {
+    pub(super) name: ChangeName,
+    /// How many commits it would bring.
+    pub(super) commits: usize,
+    /// How many of these go out all the same.
+    pub(super) still_in: usize,
+    /// The changes that bring them.
+    pub(super) brought_by: Vec<ChangeName>,
 }
 
 /// Puts together the candidate that `args` ask for. Nothing is joined.
@@ -115,15 +133,23 @@ pub(super) async fn compose_until(
     let id = candidate
         .id()
         .map_err(|error| Failure::config("no_candidate_id", error.to_string()))?;
-    let told = |changes: Vec<Change>| -> Result<Vec<ComposedChange>, Failure> {
+    let brings = &placed.brings;
+    let left_out = left_out.into_iter();
+    let left_out = left_out.map(|name| still_in(name, &arranged.order, brings));
+    let left_out = left_out.collect();
+    let mut joined = BTreeSet::new();
+    let mut told = |changes: Vec<Change>| -> Result<Vec<ComposedChange>, Failure> {
         let told = changes.into_iter().map(|change| {
             let entry = listed.iter().find(|entry| entry.name == change.name);
+            let before = joined.len();
+            joined.extend(brings.get(&change.name).into_iter().flatten());
             Ok(ComposedChange {
                 title: match entry {
                     Some(entry) => title_of(&trees, entry).map_err(|error| git_failed(&error))?,
                     None => String::new(),
                 },
                 item: entry.and_then(|entry| entry.item.clone()),
+                adds: joined.len() - before,
                 change,
             })
         });
@@ -139,6 +165,32 @@ pub(super) async fn compose_until(
         id,
         scenario,
     })
+}
+
+/// What goes out of the change `name`, which was left out, with those of `order`.
+fn still_in(
+    name: ChangeName,
+    order: &[Change],
+    brings: &BTreeMap<ChangeName, BTreeSet<CommitSha>>,
+) -> LeftOut {
+    let none = BTreeSet::new();
+    let of = |name: &ChangeName| brings.get(name).unwrap_or(&none);
+    let own = of(&name);
+    let mut still_in = BTreeSet::new();
+    let mut brought_by = Vec::new();
+    for change in order {
+        let shared: Vec<&CommitSha> = own.intersection(of(&change.name)).collect();
+        if !shared.is_empty() {
+            brought_by.push(change.name.clone());
+        }
+        still_in.extend(shared);
+    }
+    LeftOut {
+        commits: own.len(),
+        still_in: still_in.len(),
+        brought_by,
+        name,
+    }
 }
 
 /// What the file of the repository says of the candidate called `name`.

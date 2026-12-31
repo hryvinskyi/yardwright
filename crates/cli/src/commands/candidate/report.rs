@@ -448,7 +448,8 @@ fn command(record: &Record, without: &[&ChangeName], goes_on: bool) -> String {
     for change in &record.named {
         let _ = write!(line, " --change {}", quoted(change.as_str()));
     }
-    for change in candidate.left_out.iter().chain(without.iter().copied()) {
+    let left_out = candidate.left_out.iter().map(|one| &one.name);
+    for change in left_out.chain(without.iter().copied()) {
         let _ = write!(line, " --without {}", quoted(change.as_str()));
     }
     if goes_on {

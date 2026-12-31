@@ -119,7 +119,8 @@ fn a_person_sees_what_would_go_out_in_which_order_and_nothing_is_done_yet() {
     let dir = &bench.checkout;
     let main = git(dir, &["rev-parse", "main"]).trim().to_owned();
     let totals = change(dir, "totals", "main");
-    let taxes = change(dir, "taxes", "totals");
+    change(dir, "duties", "totals");
+    let taxes = change(dir, "taxes", "duties");
     let rates = change(dir, "rates", "main");
     list(
         dir,
@@ -142,8 +143,8 @@ fn a_person_sees_what_would_go_out_in_which_order_and_nothing_is_done_yet() {
     let (first, second) = (short(&totals), short(&taxes));
     let expected = format!(
         "test {id} for staging, on main at {on}:\n\
-         1. #12 at {first}: Bring totals\n   needs #11 (the list of changes says so)\n\
-         2. #13 at {second}: Taxes of a cart\n   needs #12 (git: its history holds the other)\n\
+         1. #12 at {first} (adds 1 commit): Bring totals\n   needs #11 (the list of changes says so)\n\
+         2. #13 at {second} (adds 2 commits): Taxes of a cart\n   needs #12 (git: its history holds the other)\n\
          In the base already:\n   #11 at {on}: start\n\
          Left out: #14\n\
          Made ready by: install\nChecked by: lint, tests\nAt most: 25 trials in 90 minutes\n\
@@ -151,7 +152,7 @@ fn a_person_sees_what_would_go_out_in_which_order_and_nothing_is_done_yet() {
          Nothing was joined or checked: yw candidate check does that.\n"
     );
     assert_eq!(text(&shown.stdout), expected);
-    let one = |name: &str, revision: &str, title: &str, needs: Value| json!({"name": name, "revision": revision, "title": title, "item": null, "needs": needs});
+    let one = |name: &str, revision: &str, adds: u32, title: &str, needs: Value| json!({"name": name, "revision": revision, "adds": adds, "title": title, "item": null, "needs": needs});
     let by_list = json!([{"change": "#11", "known_from": "the list of changes says so"}]);
     let by_git = json!([{"change": "#12", "known_from": "git: its history holds the other"}]);
     assert_eq!(
@@ -162,11 +163,11 @@ fn a_person_sees_what_would_go_out_in_which_order_and_nothing_is_done_yet() {
             "recipient": "staging",
             "base": {"name": "main", "revision": main},
             "changes": [
-                one("#12", &totals, "Bring totals", by_list),
-                one("#13", &taxes, "Taxes of a cart", by_git),
+                one("#12", &totals, 1, "Bring totals", by_list),
+                one("#13", &taxes, 2, "Taxes of a cart", by_git),
             ],
-            "in_base": [one("#11", &main, "start", json!([]))],
-            "left_out": ["#14"],
+            "in_base": [one("#11", &main, 0, "start", json!([]))],
+            "left_out": [{"name": "#14", "commits": 1, "still_in": 0, "brought_by": []}],
             "blockers_read": "no_items",
             "prepare": ["install"],
             "checks": ["lint", "tests"],
@@ -199,6 +200,32 @@ fn all_that_keeps_changes_from_being_joined_is_told_at_once() {
     ] {
         assert!(said.contains(reason), "{said}");
     }
+}
+
+#[test]
+fn a_person_is_told_which_commits_of_a_change_left_out_go_out_with_another() {
+    let bench = Bench::new();
+    let dir = &bench.checkout;
+    change(dir, "totals", "main");
+    let taxes = change(dir, "taxes", "totals");
+    // The one that the taxes were begun on has grown since.
+    let grown = change(dir, "totals-grown", "totals");
+    let rates = change(dir, "rates", "main");
+    list(
+        dir,
+        &json!([
+            {"id": "#12", "revision": grown},
+            {"id": "#13", "revision": taxes},
+            {"id": "#14", "revision": rates},
+        ]),
+    );
+    let show = ["candidate", "show", "test", "--without", "#12"];
+    let said = text(&bench.yw(&show).stdout);
+    let told = "Left out: #12\n   1 of the 2 commits of #12 goes out with #13\n";
+    assert!(said.contains(told), "{said}");
+    let shown = answer(&bench.yw(&[&show[..], &["--json"]].concat()));
+    let brought = json!([{"name": "#12", "commits": 2, "still_in": 1, "brought_by": ["#13"]}]);
+    assert_eq!(shown["left_out"], brought);
 }
 
 #[test]

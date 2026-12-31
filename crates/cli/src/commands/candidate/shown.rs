@@ -1,13 +1,13 @@
 //! A candidate as a person and a program are told of it.
 
-use std::fmt::Write as _;
+use std::fmt::{Display, Write as _};
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
 use yw_candidate::{CandidateId, ChangeName, Needed, Revision, Step};
 
-use super::composing::{Composed, ComposedChange};
+use super::composing::{Composed, ComposedChange, LeftOut};
 use super::items::BlockersRead;
 
 /// How much of a commit's name a person is shown.
@@ -23,7 +23,7 @@ pub(super) struct ShownCandidate {
     /// In the order in which they are joined.
     pub(super) changes: Vec<ShownChange>,
     in_base: Vec<ShownChange>,
-    pub(super) left_out: Vec<ChangeName>,
+    pub(super) left_out: Vec<LeftOut>,
     blockers_read: BlockersRead,
     prepare: Vec<String>,
     checks: Vec<String>,
@@ -41,6 +41,7 @@ pub(super) struct ShownBase {
 pub(super) struct ShownChange {
     pub(super) name: ChangeName,
     pub(super) revision: Revision,
+    adds: usize,
     pub(super) title: String,
     pub(super) item: Option<String>,
     needs: Vec<ShownNeed>,
@@ -66,7 +67,7 @@ impl ShownCandidate {
             },
             changes: composed.order.iter().map(ShownChange::of).collect(),
             in_base: composed.in_base.iter().map(ShownChange::of).collect(),
-            left_out: composed.left_out.iter().cloned().collect(),
+            left_out: composed.left_out.clone(),
             blockers_read: composed.blockers,
             prepare: names(composed.candidate.scenario().prepare()),
             checks: names(composed.candidate.scenario().checks()),
@@ -98,7 +99,8 @@ impl ShownCandidate {
             short(&self.base.revision)
         );
         for (place, change) in self.changes.iter().enumerate() {
-            let _ = write!(text, "\n{}. {}", place + 1, change.line());
+            let adds = format!(" (adds {})", counted(change.adds, "commit"));
+            let _ = write!(text, "\n{}. {}", place + 1, change.line_with(&adds));
             for need in &change.needs {
                 let _ = write!(text, "\n   needs {} ({})", need.change, need.known_from);
             }
@@ -110,8 +112,20 @@ impl ShownCandidate {
             }
         }
         if !self.left_out.is_empty() {
-            let names: Vec<&str> = self.left_out.iter().map(|name| name.as_str()).collect();
-            let _ = write!(text, "\nLeft out: {}", names.join(", "));
+            let names = self.left_out.iter().map(|one| one.name.as_str());
+            let _ = write!(text, "\nLeft out: {}", names.collect::<Vec<_>>().join(", "));
+            for one in self.left_out.iter().filter(|one| one.still_in > 0) {
+                let by: Vec<&str> = one.brought_by.iter().map(ChangeName::as_str).collect();
+                let _ = write!(
+                    text,
+                    "\n   {} of the {} of {} {} out with {}",
+                    one.still_in,
+                    counted(one.commits, "commit"),
+                    one.name,
+                    if one.still_in == 1 { "goes" } else { "go" },
+                    by.join(", ")
+                );
+            }
         }
         if !self.prepare.is_empty() {
             let _ = write!(text, "\nMade ready by: {}", self.prepare.join(", "));
@@ -152,13 +166,19 @@ impl ShownChange {
             revision: change.revision.clone(),
             title: composed.title.clone(),
             item: composed.item.as_ref().map(ToString::to_string),
+            adds: composed.adds,
             needs: needs.collect(),
         }
     }
 
     /// The change in one line.
     pub(super) fn line(&self) -> String {
-        let mut line = format!("{} at {}", self.name, short(&self.revision));
+        self.line_with("")
+    }
+
+    /// As [`ShownChange::line`], with `more` behind the commit.
+    fn line_with(&self, more: &str) -> String {
+        let mut line = format!("{} at {}{more}", self.name, short(&self.revision));
         if !self.title.is_empty() {
             let _ = write!(line, ": {}", self.title);
         }
@@ -183,6 +203,11 @@ pub(super) fn spoken(time: Duration) -> String {
         _ if seconds.is_multiple_of(60) => (seconds / 60, "minute"),
         _ => (seconds, "second"),
     };
-    let ending = if count == 1 { "" } else { "s" };
+    counted(count, unit)
+}
+
+/// `count` of what is called `unit`.
+fn counted<N: Display + PartialEq + From<u8>>(count: N, unit: &str) -> String {
+    let ending = if count == N::from(1) { "" } else { "s" };
     format!("{count} {unit}{ending}")
 }

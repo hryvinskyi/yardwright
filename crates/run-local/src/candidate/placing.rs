@@ -1,6 +1,8 @@
 //! Where the changes that are to go out stand in the history: which commit each is, what they are joined
 //! to, and which of them holds another.
 
+use std::collections::{BTreeMap, BTreeSet};
+
 use thiserror::Error;
 
 use yw_candidate::{Change, ChangeName, Need, Needed, Revision};
@@ -34,6 +36,8 @@ pub struct PlacedChanges {
     pub base: FoundBase,
     /// They, in the order in which they were listed.
     pub changes: Vec<Change>,
+    /// The commits that each of them brings and the base does not hold, whoever made them.
+    pub brings: BTreeMap<ChangeName, BTreeSet<CommitSha>>,
 }
 
 /// Why changes cannot be placed in the history.
@@ -159,6 +163,7 @@ pub fn place_changes(
     }
     let commits = unless(wrong, commits)?;
     let mut changes = Vec::with_capacity(listed.len());
+    let mut all = BTreeMap::new();
     for (change, commit) in listed.iter().zip(&commits) {
         let brings = trees.beyond(&base, commit)?;
         let others = listed.iter().zip(&commits);
@@ -175,6 +180,7 @@ pub fn place_changes(
             needs: needs.collect(),
             is_in_base: brings.is_empty(),
         });
+        all.insert(change.name.clone(), brings);
     }
     Ok(PlacedChanges {
         base: FoundBase {
@@ -182,6 +188,7 @@ pub fn place_changes(
             revision: revision_of(&base)?,
         },
         changes,
+        brings: all,
     })
 }
 
