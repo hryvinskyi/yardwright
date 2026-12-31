@@ -9,7 +9,9 @@ use thiserror::Error;
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 use toml::value::Datetime;
-use yw_extension::{Settings, Verdict, lies_below};
+#[cfg(feature = "schema")]
+use yw_extension::schema::of_written;
+use yw_extension::{Settings, lies_below};
 
 /// The number of the rules that such a file is written by.
 const CONTRACT: i64 = 1;
@@ -20,11 +22,21 @@ const LONGEST: u64 = 3600;
 /// The headers that say how long an answer is and that it is the last one.
 const OF_THE_SERVICE: [&str; 3] = ["content-length", "connection", "transfer-encoding"];
 
+/// The cases on which an extension is tried.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(
+    feature = "schema",
+    derive(schemars::JsonSchema),
+    schemars(title = "Cases of an extension")
+)]
 struct File {
+    /// The number of the rules that the file is written by.
+    #[cfg_attr(feature = "schema", schemars(extend("const" = CONTRACT)))]
     contract: i64,
+    /// The cases, one at least.
     #[serde(default)]
+    #[cfg_attr(feature = "schema", schemars(length(min = 1)))]
     cases: Vec<Case>,
 }
 
@@ -37,8 +49,9 @@ struct Contract {
 /// Work, and how the extension has to judge it.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Case {
-    /// What the case is called.
+    /// What the case is called. No other case has the name.
     pub name: String,
     /// What is in each file of the work, by the path from the top of it. All of them are in the commit.
     #[serde(default)]
@@ -54,10 +67,15 @@ pub struct Case {
     pub services: Vec<CaseService>,
     /// How many seconds the extension has, from 1 to 3600. When it says nothing, 60.
     #[serde(default = "minute")]
+    #[cfg_attr(feature = "schema", schemars(range(min = 1, max = LONGEST)))]
     pub seconds_left: u64,
     /// The date and time, with its offset, at which the calendar of a module stands still. Only a module has
     /// a calendar that can be set.
     #[serde(default, deserialize_with = "moment")]
+    #[cfg_attr(
+        feature = "schema",
+        schemars(with = "Option<String>", extend("format" = "date-time"))
+    )]
     pub now: Option<u64>,
     /// How the work has to be judged.
     pub outcome: Outcome,
@@ -70,6 +88,7 @@ pub struct Case {
 /// A server on this machine that answers as it is told, by HTTP/1.1 and without TLS.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct CaseService {
     /// The variable that gets its address, such as `http://127.0.0.1:50000`.
     pub variable: String,
@@ -81,6 +100,7 @@ pub struct CaseService {
 /// What a service answers to one request.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct ServiceAnswer {
     /// The method of the request. When it says nothing, `GET`.
     #[serde(default = "get")]
@@ -89,6 +109,7 @@ pub struct ServiceAnswer {
     pub path: String,
     /// The status of the answer, from 200 to 599. When it says nothing, 200.
     #[serde(default = "ok")]
+    #[cfg_attr(feature = "schema", schemars(range(min = 200, max = 599)))]
     pub status: u16,
     /// The headers of the answer. The service adds `content-length` and `connection`.
     #[serde(default)]
@@ -101,6 +122,7 @@ pub struct ServiceAnswer {
 /// A place where the work breaks a rule.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Expected {
     /// The file, from the top of the work.
     pub file: String,
@@ -113,6 +135,7 @@ pub struct Expected {
 /// How work was judged, in one word.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub enum Outcome {
     /// It keeps the rules.
     Passed,
@@ -178,6 +201,12 @@ pub enum CasesError {
         /// The rule.
         why: String,
     },
+}
+
+/// The schema of such a file, as TOML has it.
+#[cfg(feature = "schema")]
+pub fn schema() -> serde_json::Value {
+    of_written::<File>()
 }
 
 /// The cases in the `text` of a file.
@@ -297,19 +326,6 @@ impl ServiceAnswer {
             }
         }
         Ok(())
-    }
-}
-
-impl Outcome {
-    /// The outcome that the `verdict` is.
-    pub(crate) const fn of(verdict: &Verdict) -> Self {
-        match verdict {
-            Verdict::Passed { .. } => Self::Passed,
-            Verdict::Violated { .. } => Self::Violated,
-            Verdict::Incomplete(_) => Self::Incomplete,
-            Verdict::Broken(_) => Self::Broken,
-            Verdict::Asks(_) => Self::Asks,
-        }
     }
 }
 

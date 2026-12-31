@@ -5698,6 +5698,8 @@ dependencies = [
  "thiserror 2.0.27",
  "toml",
  "yw-agent-host",
+ "yw-extension",
+ "yw-extension-stand",
 ]
 
 [[package]]
@@ -5940,6 +5942,7 @@ dependencies = [
 name = "yw-extension"
 version = "0.9.1"
 dependencies = [
+ "schemars",
  "serde",
  "serde_json",
  "thiserror 2.0.27",
@@ -5990,7 +5993,9 @@ name = "yw-extension-stand"
 version = "0.9.1"
 dependencies = [
  "nix 0.31.3",
+ "schemars",
  "serde",
+ "serde_json",
  "tempfile",
  "thiserror 2.0.27",
  "time",

@@ -21,6 +21,8 @@ mod manifest;
 mod path;
 mod protocol;
 mod publication;
+#[cfg(feature = "schema")]
+pub mod schema;
 mod settings;
 mod verdict;
 

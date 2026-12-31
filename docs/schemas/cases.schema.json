@@ -1,0 +1,239 @@
+{
+  "$defs": {
+    "Case": {
+      "additionalProperties": false,
+      "description": "Work, and how the extension has to judge it.",
+      "properties": {
+        "files": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {},
+          "description": "What is in each file of the work, by the path from the top of it. All of them are in the commit.",
+          "type": "object"
+        },
+        "findings": {
+          "description": "The places where the work breaks a rule, all of them and in any order. They go with the outcome `violated`, and are not compared when they are left out.",
+          "items": {
+            "$ref": "#/$defs/Expected"
+          },
+          "type": "array"
+        },
+        "name": {
+          "description": "What the case is called. No other case has the name.",
+          "type": "string"
+        },
+        "now": {
+          "description": "The date and time, with its offset, at which the calendar of a module stands still. Only a module has a calendar that can be set.",
+          "format": "date-time",
+          "type": "string"
+        },
+        "outcome": {
+          "$ref": "#/$defs/Outcome",
+          "description": "How the work has to be judged."
+        },
+        "seconds_left": {
+          "default": 60,
+          "description": "How many seconds the extension has, from 1 to 3600. When it says nothing, 60.",
+          "format": "uint64",
+          "maximum": 3600,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "services": {
+          "description": "What stands in for the services that the extension asks.",
+          "items": {
+            "$ref": "#/$defs/CaseService"
+          },
+          "type": "array"
+        },
+        "settings": {
+          "additionalProperties": {
+            "$ref": "#/$defs/Setting"
+          },
+          "default": {},
+          "description": "What the check is set to.",
+          "type": "object"
+        },
+        "variables": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {},
+          "description": "What the variables hold that the manifest asks for. The extension gets none of the terminal's.",
+          "type": "object"
+        }
+      },
+      "required": [
+        "name",
+        "outcome"
+      ],
+      "type": "object"
+    },
+    "CaseService": {
+      "additionalProperties": false,
+      "description": "A server on this machine that answers as it is told, by HTTP/1.1 and without TLS.",
+      "properties": {
+        "answers": {
+          "description": "What it answers. Any other request gets the status 404 and is told of.",
+          "items": {
+            "$ref": "#/$defs/ServiceAnswer"
+          },
+          "type": "array"
+        },
+        "variable": {
+          "description": "The variable that gets its address, such as `http://127.0.0.1:50000`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "variable"
+      ],
+      "type": "object"
+    },
+    "Expected": {
+      "additionalProperties": false,
+      "description": "A place where the work breaks a rule.",
+      "properties": {
+        "file": {
+          "description": "The file, from the top of the work.",
+          "type": "string"
+        },
+        "line": {
+          "description": "The line in it. It is not compared when it is left out.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "rule": {
+          "description": "The rule.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "file",
+        "rule"
+      ],
+      "type": "object"
+    },
+    "Outcome": {
+      "description": "How work was judged, in one word.",
+      "oneOf": [
+        {
+          "const": "passed",
+          "description": "It keeps the rules.",
+          "type": "string"
+        },
+        {
+          "const": "violated",
+          "description": "It breaks one.",
+          "type": "string"
+        },
+        {
+          "const": "incomplete",
+          "description": "There is too little to judge it by.",
+          "type": "string"
+        },
+        {
+          "const": "broken",
+          "description": "The extension itself failed.",
+          "type": "string"
+        },
+        {
+          "const": "asks",
+          "description": "A person has to decide something first.",
+          "type": "string"
+        }
+      ]
+    },
+    "ServiceAnswer": {
+      "additionalProperties": false,
+      "description": "What a service answers to one request.",
+      "properties": {
+        "body": {
+          "default": "",
+          "description": "The body of the answer.",
+          "type": "string"
+        },
+        "headers": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {},
+          "description": "The headers of the answer. The service adds `content-length` and `connection`.",
+          "type": "object"
+        },
+        "method": {
+          "default": "GET",
+          "description": "The method of the request. When it says nothing, `GET`.",
+          "type": "string"
+        },
+        "path": {
+          "description": "The path of the request, which begins with `/`, with what follows a `?`.",
+          "type": "string"
+        },
+        "status": {
+          "default": 200,
+          "description": "The status of the answer, from 200 to 599. When it says nothing, 200.",
+          "format": "uint16",
+          "maximum": 599,
+          "minimum": 200,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "type": "object"
+    },
+    "Setting": {
+      "anyOf": [
+        {
+          "description": "True or false.",
+          "type": "boolean"
+        },
+        {
+          "description": "A whole number.",
+          "format": "int64",
+          "type": "integer"
+        },
+        {
+          "description": "A text.",
+          "type": "string"
+        },
+        {
+          "description": "Several texts.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      ],
+      "description": "One value."
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "The cases on which an extension is tried.",
+  "properties": {
+    "cases": {
+      "description": "The cases, one at least.",
+      "items": {
+        "$ref": "#/$defs/Case"
+      },
+      "minItems": 1,
+      "type": "array"
+    },
+    "contract": {
+      "const": 1,
+      "description": "The number of the rules that the file is written by.",
+      "format": "int64",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "contract"
+  ],
+  "title": "Cases of an extension",
+  "type": "object"
+}

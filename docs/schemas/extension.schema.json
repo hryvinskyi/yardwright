@@ -1,0 +1,162 @@
+{
+  "$defs": {
+    "ExtensionId": {
+      "description": "What tells one program from another, whatever its version: words of lowercase letters, digits and hyphens with dots between them, two at least, like `example.licences`.",
+      "maxLength": 100,
+      "pattern": "^[a-z0-9][a-z0-9-]*(\\.[a-z0-9][a-z0-9-]*)+$",
+      "type": "string"
+    },
+    "ExtensionVersion": {
+      "description": "The version of a program, as its author counts them: letters, digits, `.`, `-` and `+`.",
+      "pattern": "^[A-Za-z0-9.+-]{1,50}$",
+      "type": "string"
+    },
+    "Limits": {
+      "additionalProperties": false,
+      "description": "What a module is held to.",
+      "properties": {
+        "memory_mib": {
+          "description": "The memory that it may have, in MiB. When it says nothing, 256.",
+          "format": "uint32",
+          "maximum": 1024,
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "type": "object"
+    },
+    "SettingKind": {
+      "description": "What a value is.",
+      "oneOf": [
+        {
+          "const": "boolean",
+          "description": "True or false.",
+          "type": "string"
+        },
+        {
+          "const": "integer",
+          "description": "A whole number.",
+          "type": "string"
+        },
+        {
+          "const": "text",
+          "description": "A text.",
+          "type": "string"
+        },
+        {
+          "const": "texts",
+          "description": "Several texts.",
+          "type": "string"
+        }
+      ]
+    },
+    "SettingRule": {
+      "additionalProperties": false,
+      "description": "What a program says of one of its settings.",
+      "properties": {
+        "required": {
+          "default": false,
+          "description": "Whether the program does nothing without it.",
+          "type": "boolean"
+        },
+        "type": {
+          "$ref": "#/$defs/SettingKind",
+          "description": "What its value is."
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "type": "object"
+    },
+    "SettingsSchema": {
+      "additionalProperties": {
+        "$ref": "#/$defs/SettingRule"
+      },
+      "description": "The settings a program takes.",
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "What a program or a module that is plugged in says of itself, in a file of its own.",
+  "properties": {
+    "arguments": {
+      "default": [],
+      "description": "What it is started with.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "contract": {
+      "const": 1,
+      "description": "The number of the rules that the file is written by.",
+      "type": "integer"
+    },
+    "id": {
+      "$ref": "#/$defs/ExtensionId",
+      "description": "What tells it from every other extension, whatever its version. An `id` that begins with the name of the program that calls it is kept for what is built in there."
+    },
+    "limits": {
+      "$ref": "#/$defs/Limits",
+      "description": "What a module is held to."
+    },
+    "module": {
+      "description": "The WebAssembly module for WASI preview 1 that is run for a call, by its path from the folder of the manifest. It goes without `program`, and with the operation `check` only.",
+      "type": "string"
+    },
+    "operations": {
+      "description": "What it can be asked to do, one at least: `check`, `publish` or `published`.",
+      "items": {
+        "type": "string"
+      },
+      "minItems": 1,
+      "type": "array",
+      "uniqueItems": true
+    },
+    "program": {
+      "description": "The program that is started for a call, by its path from the folder of the manifest. It goes without `module` and `limits`.",
+      "type": "string"
+    },
+    "protocols": {
+      "description": "The versions of the calls that it understands, one at least.",
+      "items": {
+        "format": "uint32",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "minItems": 1,
+      "type": "array",
+      "uniqueItems": true
+    },
+    "settings": {
+      "$ref": "#/$defs/SettingsSchema",
+      "default": {},
+      "description": "The settings that it takes, by their names."
+    },
+    "variables": {
+      "default": [],
+      "description": "The names of the variables of the environment that it is given beside the usual ones. Each has to be there for a call.",
+      "items": {
+        "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+        "type": "string"
+      },
+      "type": "array",
+      "uniqueItems": true
+    },
+    "version": {
+      "$ref": "#/$defs/ExtensionVersion",
+      "description": "Its version. Raise it with each change of what it does."
+    }
+  },
+  "required": [
+    "id",
+    "version",
+    "protocols",
+    "operations",
+    "contract"
+  ],
+  "title": "Manifest of an extension",
+  "type": "object"
+}

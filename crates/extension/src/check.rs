@@ -12,6 +12,7 @@ use crate::verdict::{CheckAnswer, Said};
 
 /// What a program is asked to judge.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct CheckRequest<'a> {
     /// The version of the calls that the rest is written by.
     pub protocol: Protocol,

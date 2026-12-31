@@ -7,11 +7,13 @@ use crate::protocol::{AnswerError, owed};
 
 /// A place where the work breaks a rule.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Finding {
     /// The file, from the top of the folder with the work.
     pub file: String,
     /// The line in it, counted from 1.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "schema", schemars(range(min = 1)))]
     pub line: Option<u32>,
     /// The rule, by the name that the program gives it.
     pub rule: String,
@@ -51,24 +53,36 @@ pub struct CheckAnswer {
 
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 enum Outcome {
+    /// The work keeps the rules.
     Passed,
+    /// The work breaks a rule in each of the `findings`.
     Violated,
+    /// What there is does not suffice for a judgement.
     Incomplete,
+    /// The program itself failed.
     Broken,
+    /// A person has to decide something first.
     Asks,
 }
 
 /// The result as it is written.
 #[derive(Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub(crate) struct Said {
+    /// The verdict, in one word.
     outcome: Outcome,
+    /// What the program looked at. `passed` and `violated` need it.
     #[serde(skip_serializing_if = "Option::is_none")]
     covered: Option<String>,
+    /// The places where a rule is broken. `violated` needs one at least, and nothing else has any.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     findings: Vec<Finding>,
+    /// Why there is no verdict. `incomplete` and `broken` need it.
     #[serde(skip_serializing_if = "Option::is_none")]
     reason: Option<String>,
+    /// What a person has to decide. `asks` needs it.
     #[serde(skip_serializing_if = "Option::is_none")]
     question: Option<String>,
 }

@@ -11,12 +11,20 @@ publish.workspace = true
 [lints]
 workspace = true
 
-[target."cfg(unix)".dependencies]
-nix = { version = "0.31.3", default-features = false, features = ["fs"] }
+[features]
+# The form of a file with cases as a JSON Schema, for the page of the repository that holds it.
+schema = ["dep:schemars", "dep:serde_json", "yw-extension/schema"]
+
+[dependencies]
+schemars = { version = "1.2.3", optional = true }
 serde = { version = "1.0.230", features = ["derive"] }
-tempfile = "3.27.0"
+serde_json = { version = "1.0.157", optional = true }
 thiserror = "2.0.27"
 time = { version = "0.3.55", features = ["parsing"] }
 toml = "1.1.8"
 yw-extension = { path = "../extension" }
+
+[target."cfg(unix)".dependencies]
+nix = { version = "0.31.3", default-features = false, features = ["fs"] }
+tempfile = "3.27.0"
 yw-extension-host = { path = "../extension-host" }

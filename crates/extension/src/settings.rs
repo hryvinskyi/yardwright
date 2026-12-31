@@ -12,6 +12,7 @@ use thiserror::Error;
     untagged,
     expecting = "a setting is a text, a list of texts, a whole number, or true or false"
 )]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub enum Setting {
     /// True or false.
     Boolean(bool),
@@ -29,6 +30,7 @@ pub type Settings = BTreeMap<String, Setting>;
 /// What a value is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub enum SettingKind {
     /// True or false.
     Boolean,
@@ -65,6 +67,7 @@ impl fmt::Display for SettingKind {
 /// What a program says of one of its settings.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct SettingRule {
     /// What its value is.
     pub r#type: SettingKind,
@@ -76,6 +79,7 @@ pub struct SettingRule {
 /// The settings a program takes.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(transparent)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct SettingsSchema(BTreeMap<String, SettingRule>);
 
 /// Why a program does not take its settings.

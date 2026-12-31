@@ -16,11 +16,24 @@ use crate::settings::SettingsSchema;
 /// hyphens with dots between them, two at least, like `example.licences`.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(try_from = "String", into = "String")]
+#[cfg_attr(
+    feature = "schema",
+    derive(schemars::JsonSchema),
+    schemars(extend(
+        "pattern" = r"^[a-z0-9][a-z0-9-]*(\.[a-z0-9][a-z0-9-]*)+$",
+        "maxLength" = 100
+    ))
+)]
 pub struct ExtensionId(String);
 
 /// The version of a program, as its author counts them: letters, digits, `.`, `-` and `+`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "String", into = "String")]
+#[cfg_attr(
+    feature = "schema",
+    derive(schemars::JsonSchema),
+    schemars(extend("pattern" = "^[A-Za-z0-9.+-]{1,50}$"))
+)]
 pub struct ExtensionVersion(String);
 
 /// Why a manifest is not one.
@@ -51,7 +64,7 @@ pub enum ManifestError {
 }
 
 /// The rules by which manifests are written.
-const CONTRACT: i64 = 1;
+pub(crate) const CONTRACT: i64 = 1;
 
 const ID: &str = "words of lowercase letters, digits and hyphens with dots between them, two words at \
                   least and 100 characters at most, like example.licences";
@@ -67,21 +80,46 @@ const ONLY_CHECKS: &str = "a module can do a 'check' and nothing else, since it 
 /// The memory of a module that says nothing of it, in MiB.
 const USUAL_MEMORY: u32 = 256;
 
-/// The file without the number of its rules.
+/// What a program or a module that is plugged in says of itself, in a file of its own.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Described {
+#[cfg_attr(
+    feature = "schema",
+    derive(schemars::JsonSchema),
+    schemars(title = "Manifest of an extension")
+)]
+pub(crate) struct Described {
+    /// What tells it from every other extension, whatever its version. An `id` that begins with the name of the
+    /// program that calls it is kept for what is built in there.
     id: ExtensionId,
+    /// Its version. Raise it with each change of what it does.
     version: ExtensionVersion,
+    /// The versions of the calls that it understands, one at least.
+    #[cfg_attr(feature = "schema", schemars(length(min = 1)))]
     protocols: BTreeSet<u32>,
+    /// The program that is started for a call, by its path from the folder of the manifest. It goes without
+    /// `module` and `limits`.
     program: Option<String>,
+    /// The WebAssembly module for WASI preview 1 that is run for a call, by its path from the folder of the
+    /// manifest. It goes without `program`, and with the operation `check` only.
     module: Option<String>,
+    /// What it is started with.
     #[serde(default)]
     arguments: Vec<String>,
+    /// What it can be asked to do, one at least: `check`, `publish` or `published`.
+    #[cfg_attr(feature = "schema", schemars(length(min = 1)))]
     operations: BTreeSet<String>,
+    /// The names of the variables of the environment that it is given beside the usual ones. Each has to be there
+    /// for a call.
     #[serde(default)]
+    #[cfg_attr(
+        feature = "schema",
+        schemars(inner(regex(pattern = "^[A-Za-z_][A-Za-z0-9_]*$")))
+    )]
     variables: BTreeSet<String>,
+    /// What a module is held to.
     limits: Option<Limits>,
+    /// The settings that it takes, by their names.
     #[serde(default)]
     settings: SettingsSchema,
 }
@@ -89,7 +127,10 @@ struct Described {
 /// What a module is held to.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 struct Limits {
+    /// The memory that it may have, in MiB. When it says nothing, 256.
+    #[cfg_attr(feature = "schema", schemars(range(min = 1, max = 1024)))]
     memory_mib: Option<u32>,
 }
 

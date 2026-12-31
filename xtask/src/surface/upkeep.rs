@@ -14,13 +14,14 @@ What people and programs outside this repository rely on. It is rendered from th
 of an answer that may now be absent or null, breaks a file or a program somebody has.
 ";
 
-/// Renders the surface into [`FILE`] and [`PAGES`], and answers what changed in them.
+/// Renders the surface into [`FILE`], [`PAGES`] and [`SCHEMAS`], and answers what changed in them.
 ///
 /// # Errors
 /// [`SurfaceError`] when the code cannot be read or a file cannot be written.
 ///
 /// [`FILE`]: super::FILE
 /// [`PAGES`]: super::PAGES
+/// [`SCHEMAS`]: super::SCHEMAS
 pub fn write(root: &Path) -> Result<Vec<Change>, SurfaceError> {
     let compared = compare(root)?;
     for (file, rendered) in compared.files {
@@ -30,13 +31,14 @@ pub fn write(root: &Path) -> Result<Vec<Change>, SurfaceError> {
     Ok(compared.changes)
 }
 
-/// How the code differs from [`FILE`] and [`PAGES`].
+/// How the code differs from [`FILE`], [`PAGES`] and [`SCHEMAS`].
 ///
 /// # Errors
 /// [`SurfaceError`] when the code or a file cannot be read.
 ///
 /// [`FILE`]: super::FILE
 /// [`PAGES`]: super::PAGES
+/// [`SCHEMAS`]: super::SCHEMAS
 pub fn changes(root: &Path) -> Result<Vec<Change>, SurfaceError> {
     Ok(compare(root)?.changes)
 }

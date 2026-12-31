@@ -18,7 +18,12 @@ pub const LONGEST_ANSWER: usize = 1024 * 1024;
 /// A version of the calls that this side speaks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(transparent)]
-pub struct Protocol(#[serde(deserialize_with = "spoken")] u32);
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct Protocol(
+    #[serde(deserialize_with = "spoken")]
+    #[cfg_attr(feature = "schema", schemars(with = "u32"))]
+    u32,
+);
 
 /// The number of a version that this side speaks.
 fn spoken<'de, D: Deserializer<'de>>(number: D) -> Result<u32, D::Error> {
@@ -137,11 +142,22 @@ pub trait Asking: Serialize {
     fn read(id: &str, printed: &[u8]) -> Result<Self::Answer, AnswerError>;
 }
 
+/// The line that a program reads on its standard input: a request of JSON-RPC 2.0. It passes over keys that it
+/// does not know, as more of them can be added.
 #[derive(Serialize)]
-struct Request<'a, P: ?Sized> {
+#[cfg_attr(
+    feature = "schema",
+    derive(schemars::JsonSchema),
+    schemars(title = "Request to an extension")
+)]
+pub(crate) struct Request<'a, P: ?Sized> {
+    /// The version of JSON-RPC.
     jsonrpc: &'static str,
+    /// What the answer names.
     id: &'a str,
+    /// What the program is asked to do.
     method: &'static str,
+    /// The request itself.
     params: &'a P,
 }
 

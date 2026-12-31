@@ -87,4 +87,4 @@ yw-test-server = [
     "yw-store-sqlite",
     "yw-token-cipher",
 ]
-xtask = ["yw-agent-host"]
+xtask = ["yw-agent-host", "yw-extension", "yw-extension-stand"]

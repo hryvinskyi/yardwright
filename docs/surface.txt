@@ -250,6 +250,29 @@ published::version
 question
 reason
 
+[the cases of an extension]
+cases[]
+cases[].files.<name>
+cases[].findings[]
+cases[].findings[].file (required)
+cases[].findings[].line
+cases[].findings[].rule (required)
+cases[].name (required)
+cases[].now
+cases[].outcome = passed | violated | incomplete | broken | asks (required)
+cases[].seconds_left
+cases[].services[]
+cases[].services[].answers[]
+cases[].services[].answers[].body
+cases[].services[].answers[].headers.<name>
+cases[].services[].answers[].method
+cases[].services[].answers[].path (required)
+cases[].services[].answers[].status
+cases[].services[].variable (required)
+cases[].settings
+cases[].variables.<name>
+contract = 1 (required)
+
 [the routes of the API]
 /health GET
 /v1/admin/invitations GET POST

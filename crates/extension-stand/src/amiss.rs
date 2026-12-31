@@ -144,17 +144,21 @@ impl Judged {
             Called::OutOfTime => return Self::Not("its time was up".to_owned()),
             Called::Stopped => return Self::Not("it was stopped".to_owned()),
         };
-        let (places, said) = match verdict {
-            Verdict::Passed { .. } => (Vec::new(), None),
-            Verdict::Violated { findings, .. } => (places_of(findings), None),
-            Verdict::Incomplete(said) | Verdict::Broken(said) | Verdict::Asks(said) => {
-                (Vec::new(), Some(said.clone()))
-            }
-        };
-        Self::As {
-            outcome: Outcome::of(verdict),
-            places,
+        let without_places = |outcome, said| Self::As {
+            outcome,
+            places: Vec::new(),
             said,
+        };
+        match verdict {
+            Verdict::Passed { .. } => without_places(Outcome::Passed, None),
+            Verdict::Violated { findings, .. } => Self::As {
+                outcome: Outcome::Violated,
+                places: places_of(findings),
+                said: None,
+            },
+            Verdict::Incomplete(why) => without_places(Outcome::Incomplete, Some(why.clone())),
+            Verdict::Broken(why) => without_places(Outcome::Broken, Some(why.clone())),
+            Verdict::Asks(what) => without_places(Outcome::Asks, Some(what.clone())),
         }
     }
 

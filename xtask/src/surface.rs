@@ -6,7 +6,8 @@
 //! rendered from the declarations themselves, so a change to one of them is a change to
 //! that file, and nobody makes it without seeing that somebody else's program may stop working.
 //!
-//! Each of [`PAGES`] tells people what the keys of a file say, in the words of their declarations.
+//! Each of [`PAGES`] tells people what the keys of a file say, in the words of their declarations. The files in
+//! [`SCHEMAS`] tell the programs of whoever writes an extension the same of what goes between it and yw.
 
 mod answers;
 mod described;
@@ -16,6 +17,7 @@ mod program;
 mod refusals;
 mod routes;
 mod said;
+mod schemas;
 mod source;
 mod upkeep;
 
@@ -36,10 +38,13 @@ pub const FILE: &str = "docs/surface.txt";
 /// The pages of the keys.
 pub const PAGES: [Page; 3] = [pages::RUN, pages::RELEASE, pages::COMPARISON];
 
+/// The folder of the schemas.
+pub const SCHEMAS: &str = "docs/schemas";
+
 /// The names of all files that are rendered.
 pub fn files() -> String {
-    let [first @ .., last] = PAGES.map(|page| page.file);
-    format!("{FILE}, {} and {last}", first.join(", "))
+    let pages = PAGES.map(|page| page.file);
+    format!("{FILE}, {} and {SCHEMAS}/", pages.join(", "))
 }
 
 /// Why the surface could not be read out of the code.
@@ -110,6 +115,9 @@ pub enum Change {
         /// The file with the keys.
         of: &'static str,
     },
+    /// A schema has another form than the code reads or writes.
+    #[error("{0} describes another form than the code has")]
+    Schema(&'static str),
 }
 
 /// One part of the surface: its title and its lines.
@@ -158,6 +166,12 @@ fn compare(root: &Path) -> Result<Compared, SurfaceError> {
             });
         }
         files.push((page.file, rendered));
+    }
+    for (file, rendered) in schemas::rendered() {
+        if held(root, file)? != rendered {
+            changes.push(Change::Schema(file));
+        }
+        files.push((file, rendered));
     }
     Ok(Compared { changes, files })
 }
@@ -228,6 +242,12 @@ fn read(root: &Path, written: &Written<'_>) -> Result<Vec<Part>, SurfaceError> {
     let contract = extension.number_named("CONTRACT")?;
     manifest.insert(format!("contract = {contract} (required)"));
 
+    let cases = Source::read(root, &["crates/extension-stand/src/cases.rs"])?;
+    let mut tried = keys::keys(&cases, &[Form::new("", "File")], &Words::new())?;
+    tried.remove("contract (required)");
+    let contract = cases.number_named("CONTRACT")?;
+    tried.insert(format!("contract = {contract} (required)"));
+
     let mut comparison = keys::keys(written.comparison, &[Form::new("", "File")], &Words::new())?;
     let contract = written.comparison.number_of("ComparisonFile", "CONTRACT")?;
     comparison.insert(format!("contract = {contract} (required)"));
@@ -288,6 +308,10 @@ fn read(root: &Path, written: &Written<'_>) -> Result<Vec<Part>, SurfaceError> {
                 ],
                 &Words::new(),
             )?,
+        },
+        Part {
+            title: "the cases of an extension",
+            lines: tried,
         },
         Part {
             title: "the routes of the API",

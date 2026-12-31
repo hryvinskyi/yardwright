@@ -1,0 +1,121 @@
+{
+  "$defs": {
+    "CheckRequest": {
+      "description": "What a program is asked to judge.",
+      "properties": {
+        "check": {
+          "description": "What the check is called where it is set up. One program can be several checks.",
+          "type": "string"
+        },
+        "commit": {
+          "description": "The commit that the folder stands at.",
+          "type": "string"
+        },
+        "context": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "What the asking side tells of the work beside that, by names that it chooses.",
+          "type": "object"
+        },
+        "files": {
+          "description": "The file with the names of the work's files, as a full path: the regular files of the commit, by their paths from the top of the folder, each ended by a byte of zero. A link and a repository within the repository are not among them.",
+          "type": "string"
+        },
+        "protocol": {
+          "$ref": "#/$defs/Protocol",
+          "description": "The version of the calls that the rest is written by."
+        },
+        "seconds_left": {
+          "description": "How many seconds are left. The program is stopped after them.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "settings": {
+          "additionalProperties": {
+            "$ref": "#/$defs/Setting"
+          },
+          "description": "What this check is set to.",
+          "type": "object"
+        },
+        "tree": {
+          "description": "The folder with the work, as a full path.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "protocol",
+        "check",
+        "tree",
+        "commit",
+        "files",
+        "settings",
+        "seconds_left",
+        "context"
+      ],
+      "type": "object"
+    },
+    "Protocol": {
+      "description": "A version of the calls that this side speaks.",
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "Setting": {
+      "anyOf": [
+        {
+          "description": "True or false.",
+          "type": "boolean"
+        },
+        {
+          "description": "A whole number.",
+          "format": "int64",
+          "type": "integer"
+        },
+        {
+          "description": "A text.",
+          "type": "string"
+        },
+        {
+          "description": "Several texts.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      ],
+      "description": "One value."
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "The line that a program reads on its standard input: a request of JSON-RPC 2.0. It passes over keys that it does not know, as more of them can be added.",
+  "properties": {
+    "id": {
+      "description": "What the answer names.",
+      "type": "string"
+    },
+    "jsonrpc": {
+      "const": "2.0",
+      "description": "The version of JSON-RPC.",
+      "type": "string"
+    },
+    "method": {
+      "const": "check",
+      "description": "What the program is asked to do.",
+      "type": "string"
+    },
+    "params": {
+      "$ref": "#/$defs/CheckRequest",
+      "description": "The request itself."
+    }
+  },
+  "required": [
+    "jsonrpc",
+    "id",
+    "method",
+    "params"
+  ],
+  "title": "Request to an extension",
+  "type": "object"
+}

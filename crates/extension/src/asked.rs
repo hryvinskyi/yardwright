@@ -26,10 +26,20 @@ pub struct NotAsked {
     why: String,
 }
 
+/// The line that a check prints on its standard output: an answer of JSON-RPC 2.0, of 1 MiB at most and with
+/// nothing after it. One with `error` in place of `result` is taken for a failure of the program itself.
 #[derive(Serialize)]
-struct Answered<'a> {
+#[cfg_attr(
+    feature = "schema",
+    derive(schemars::JsonSchema),
+    schemars(title = "Answer of a check")
+)]
+pub(crate) struct Answered<'a> {
+    /// The version of JSON-RPC.
     jsonrpc: &'static str,
+    /// The `id` of the request.
     id: &'a str,
+    /// How the work was judged.
     result: Said,
 }
 
