@@ -56,6 +56,20 @@ const OF_PAGES: [&str; 27] = [
     "scss", "slim", "styl", "thrift", "twig",
 ];
 
+/// The endings of files with settings. One that is filled in by the means of a page has its own ending in
+/// front of that of the page.
+const OF_SETTINGS: [&str; 9] = [
+    "cfg",
+    "conf",
+    "ini",
+    "json",
+    "properties",
+    "toml",
+    "xml",
+    "yaml",
+    "yml",
+];
+
 /// The names of documents that have no ending, or one that says whose they are.
 const DOCUMENTS: [&str; 8] = [
     "license",
@@ -131,9 +145,16 @@ fn is_secret(name: &str, is_source: bool) -> bool {
     if is_of_secrets(ending) || name.starts_with(".env") {
         return true;
     }
-    let is_code = is_source || is_program(name) || OF_PAGES.contains(&ending);
+    if is_source || is_program(name) {
+        return false;
+    }
+    let is_filled_in = endings
+        .clone()
+        .next()
+        .is_some_and(|one| OF_SETTINGS.contains(&one));
+    let is_page = OF_PAGES.contains(&ending) && !is_filled_in;
     let mut beginnings = OF_SECRETS_OR_CODE.iter();
-    !is_code && (endings.any(is_of_secrets) || beginnings.any(|one| name.starts_with(one)))
+    endings.any(is_of_secrets) || (!is_page && beginnings.any(|one| name.starts_with(one)))
 }
 
 /// A name without the endings that only say how its file came to be.

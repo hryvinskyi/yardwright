@@ -55,6 +55,9 @@ fn a_file_is_left_out_for_the_first_rule_that_its_path_breaks() {
         ("id_rsa.pub.bak", false, SECRET),
         ("server.pem.bak", false, SECRET),
         ("auth.json.bak", false, SECRET),
+        // It is no page either because it is filled in by the means of one.
+        ("deploy/production.env.hbs", false, SECRET),
+        ("secrets.yml.mustache", false, SECRET),
         // Of a copy it counts what it is a copy of, also when it is a copy of a template.
         ("java/SecretStore.java.tmpl.bak", false, None),
         // A page, a template of pages, a style and a schema are named after what they show or describe.

@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use yw_code_engine::{Engine, Likely, Limits, Question};
 use yw_code_graph::ports::Program;
-use yw_code_graph::{Distrust, Order, PublishedState, RestoreError, View};
+use yw_code_graph::{Asking, Distrust, Order, PublishedState, RestoreError, View};
 use yw_code_model::adapter::{FetchedFile, Operation};
 use yw_code_model::answer::{Answer, Exploration, Found, Link};
 use yw_code_model::digest::Digest;
@@ -156,6 +156,14 @@ fn published_by_a_build() -> (Checkout, Sent) {
     (publisher, sent)
 }
 
+/// The definitions of which the answer proves that they use what was asked for.
+fn proven_callers(answer: &Answer<Exploration>) -> Vec<&str> {
+    let links = answer.result.links.iter();
+    let proven = links.filter(|link| link.confidence() == Confidence::Proven);
+    let callers: BTreeSet<&str> = proven.map(|link| label(link.from())).collect();
+    callers.into_iter().collect()
+}
+
 #[test]
 fn local_files_take_the_facts_of_a_restored_snapshot_and_a_commit_never_does() {
     let publisher = post();
@@ -287,11 +295,71 @@ fn what_a_program_says_of_a_commit_leaves_the_word_of_a_restored_build_as_it_was
     };
     let (graph, _) = hosted(&reader, &[server], &play);
     let answer = verified(&graph, &View::Working, "Mail::send");
-    let links = answer.result.links.iter();
-    let proven = links.filter(|link| link.confidence() == Confidence::Proven);
-    let callers: BTreeSet<&str> = proven.map(|link| label(link.from())).collect();
-    let both = BTreeSet::from(["src/late.rs#late", "src/run.rs#odd"]);
-    assert_eq!(callers, both);
+    assert_eq!(
+        proven_callers(&answer),
+        ["src/late.rs#late", "src/run.rs#odd"]
+    );
+
+    // Its word on the commit itself is kept with the commit, and speaks of this one place.
+    let head = View::Revision("HEAD".to_owned());
+    let answer = verified(&graph, &head, "Mail::send");
+    assert_eq!(proven_callers(&answer), ["src/late.rs#late"]);
+    let answer = graph.explore(&View::Working, "Mail::send", &Asking::default());
+    assert!(proven_callers(&answer.unwrap()).contains(&"src/run.rs#odd"));
+}
+
+#[test]
+fn a_build_of_the_commit_here_counts_before_a_restored_snapshot() {
+    let (publisher, spoken_of) = published_by_a_build();
+    publisher.write("notes.md", "Nothing of the code.\n");
+    let next = publisher.commit();
+
+    let reader = clone_of(&publisher);
+    spoken_of.restored_in(&reader).unwrap();
+    let mail = "tool cargo post 0.1.0 mail/Mail#send().";
+    let late = "pub fn late() { other!().send(); }\n";
+    let documents = [
+        document(
+            "src/mail.rs",
+            UTF8,
+            vec![occurrence(MAIL, "send", 0, UTF8, mail, DEFINITION)],
+        ),
+        document(
+            "src/late.rs",
+            UTF8,
+            vec![occurrence(late, "send", 0, UTF8, mail, 0)],
+        ),
+    ];
+    let own = Build::new(&reader, "own", &next, &documents);
+    assert_eq!(own.import(&reader).unwrap().bindings, 1);
+    let answer = reader.explore("Mail::send");
+    assert_eq!(proven_callers(&answer), ["src/late.rs#late"]);
+}
+
+#[test]
+fn what_a_program_says_is_dropped_when_a_snapshot_is_restored_under_the_files_meanwhile() {
+    let (publisher, spoken_of) = published_by_a_build();
+    publisher.write("notes.md", "Nothing of the code.\n");
+    publisher.commit();
+
+    // Nothing lies under the files of the clone when the program is asked about them.
+    let reader = Arc::new(clone_of(&publisher));
+    let others = Arc::clone(&reader);
+    let play = Play {
+        locates: Arc::new(move |_, _| {
+            spoken_of.restored_in(&others).unwrap();
+            Ok(at(vec![named(&others.root, "src/late.rs", "send", 0)]))
+        }),
+        ..Play::default()
+    };
+    let server = Program {
+        languages: BTreeSet::from([Language::rust()]),
+        ..program("server", &[Operation::References])
+    };
+    let (graph, _) = hosted(&reader, &[server], &play);
+    let told = faults(&verified(&graph, &View::Working, "Mail::send"));
+    let is_told = |(_, detail): &(_, String)| detail.contains("what they said was dropped");
+    assert!(told.iter().any(is_told), "{told:?}");
 }
 
 #[test]

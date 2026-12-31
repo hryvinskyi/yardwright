@@ -63,6 +63,7 @@ pub(crate) struct Heard {
 }
 
 /// The files that the word of a program is of.
+#[derive(PartialEq, Eq)]
 struct Sight {
     /// The view that the word is kept with.
     kept: Fixed,
@@ -320,9 +321,10 @@ impl Graph {
         };
         // A store in memory cannot be written while it is read.
         drop(reader);
-        // A file that changed while a program answered may be what it answered from.
+        // A file that changed while a program answered may be what it answered from, and under a snapshot
+        // that was restored meanwhile the word would be kept where nobody looks for it.
         let is_on_commit = !sight.local && sight.on_disk;
-        if !files.are_still()? || (is_on_commit && !self.is_on_disk(&sight.revision)?) {
+        if !files.are_still()? || (is_on_commit && self.sight(view, files, others)? != *sight) {
             return Ok(moved());
         }
         let words: Vec<_> = words.into_values().collect();

@@ -191,6 +191,29 @@ fn a_program_that_gives_out_is_named_and_its_files_are_read_without_it() {
 }
 
 #[test]
+fn who_asks_a_program_that_gives_out_is_told_what_it_wrote() {
+    let checkout = undecided();
+    let play = Play {
+        starts: Err(AdapterFault::broken("gone").having_said("no index")),
+        ..Play::default()
+    };
+    let asked = [
+        program("server", &[Operation::Definition]),
+        program("teller", &[Operation::Overview]),
+    ];
+    let (graph, _) = hosted(&checkout, &asked, &play);
+    let told = faults(&verified(&graph, &View::Working, "one.php#send"));
+    let told: Vec<&str> = told.iter().map(|(_, detail)| detail.as_str()).collect();
+    assert_eq!(
+        told,
+        [
+            "server: gone, and wrote: no index; 1 place stays unverified",
+            "teller: gone, and wrote: no index",
+        ]
+    );
+}
+
+#[test]
 fn facts_that_are_not_of_the_text_in_question_are_not_taken_and_cost_only_their_file() {
     type Change = fn(&mut FetchedFile);
     let wrong: [(&str, Change); 4] = [
