@@ -88,6 +88,25 @@ fn write_in_another_shape(kept: &Kept, facts: Digest) {
 }
 
 #[test]
+fn facts_that_may_hold_the_words_of_a_file_that_nothing_reads_are_made_anew() {
+    // The last version of facts that did.
+    let older = Reading {
+        facts: 2,
+        ..Reading::default()
+    };
+    let kept = Kept::new();
+    let checkout = Checkout::of(&[("src/a.rs", "fn send"), ("notes.txt", "no hunterTwo")]);
+    let mut made = Vec::new();
+    for reading in [older, Reading::default()] {
+        let did = kept
+            .store
+            .synchronise(&working(), None, &checkout, &reading);
+        made.push(did.unwrap().parsed);
+    }
+    assert_eq!(made, [2, 2]);
+}
+
+#[test]
 fn facts_that_are_made_anew_are_not_read_before_even_when_something_was_resolved_by_them() {
     let older = Reading {
         facts: FactsVersion::CURRENT.0 - 1,
@@ -343,9 +362,16 @@ fn what_an_older_layout_holds_of_plain_texts_goes_and_their_target_can_be_publis
         let mut archive = Archive::new();
         let other = branch("other");
         archive.publish(&other, &Machine::at('a', &[("src/a.rs", "fn send")]));
+        // The generation before holds no such text, and is reached by its target only.
+        archive.publish(
+            &main_branch(),
+            &Machine::at('c', &[("src/a.rs", "fn send")]),
+        );
         let files = [("src/a.rs", "fn send"), ("src/b.rs", "word hunterTwo")];
         let machine = Machine::at('b', &files);
         archive.publish(&main_branch(), &machine);
+        let published = archive.state(&main_branch()).unwrap();
+        assert_eq!(published.generations.len(), 2);
         let changed = archive.database().execute(as_plain, []).unwrap();
         assert_eq!(changed, 1);
         archive

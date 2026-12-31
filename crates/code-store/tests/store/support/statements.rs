@@ -22,9 +22,9 @@
 
 use yw_code_model::digest::Digest;
 use yw_code_model::facts::{
-    Candidate, ChildModule, Condition, Declaration, DeclarationKind, FileFacts, FileModule,
-    GrammarVersion, Import, Local, LocalId, ModuleRef, NameGround, NamePath, Parameter, Reference,
-    ReferenceRole, Supertype, SupertypeRole, Target, Visibility,
+    Attribute, Candidate, ChildModule, Condition, Declaration, DeclarationKind, FileFacts,
+    FileModule, GrammarVersion, Import, Local, LocalId, ModuleRef, NameGround, NamePath, Parameter,
+    Reference, ReferenceRole, Supertype, SupertypeRole, Target, Visibility,
 };
 use yw_code_model::gaps::{Gap, GapReason};
 use yw_code_model::names::{Language, RelativePath};
@@ -137,6 +137,10 @@ fn state(facts: &mut FileFacts, line: &Written<'_>) {
                 name: "key".into(),
                 term: named("Key"),
             }];
+            declaration.attributes = vec![Attribute {
+                name: "macros::Built".into(),
+                only_fulfils: true,
+            }];
         }
         "use" => facts.imports.push(import(line, rest, false, conditions)),
         "pub" => {
@@ -226,6 +230,7 @@ fn declare(
             .collect(),
         target: (word == "impl").then(|| bare(name)),
         contract,
+        attributes: Vec::new(),
     });
 }
 

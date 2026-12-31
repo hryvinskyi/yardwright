@@ -214,6 +214,10 @@ pub(super) const LENGTHS: &str =
     "SELECT z.sz FROM files f CROSS JOIN declarations d ON d.facts = f.facts
     CROSS JOIN words_docsize z ON z.id = d.id WHERE f.view = ?1";
 
+pub(super) const IS_BUILT: &str = "SELECT EXISTS (SELECT 1 FROM witnesses
+        WHERE view = ?1 AND name NOT GLOB 'adapter:*')
+    OR EXISTS (SELECT 1 FROM reports WHERE view = ?1)";
+
 pub(super) const IS_SPOKEN_OF: &str = "SELECT EXISTS (SELECT 1 FROM witnesses WHERE view = ?1)
     OR EXISTS (SELECT 1 FROM reports WHERE view = ?1)";
 

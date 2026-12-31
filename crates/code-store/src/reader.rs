@@ -217,6 +217,15 @@ impl Reader {
         Ok(spoken.unwrap_or(false))
     }
 
+    /// Whether a build or a report of coverage spoke of the view.
+    ///
+    /// # Errors
+    /// [`ReadError`] when the graph cannot be read.
+    pub fn is_built(&self) -> Result<bool, ReadError> {
+        let built = self.one(statements::IS_BUILT, [self.view.id], |row| row.get(0))?;
+        Ok(built.unwrap_or(false))
+    }
+
     /// The programs outside whose word where names lead stands in the view.
     ///
     /// # Errors

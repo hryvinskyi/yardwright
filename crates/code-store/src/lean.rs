@@ -6,8 +6,8 @@ use std::borrow::Cow;
 use rusqlite::Row;
 use serde::{Deserialize, Serialize};
 use yw_code_model::facts::{
-    ChildModule, Condition, Declaration, DeclarationKind, Expansion, FileFacts, Import, LocalId,
-    NamePath, Parameter, Reference, ReferenceRole, Skeleton, Standing, Supertype, Target,
+    Attribute, ChildModule, Condition, Declaration, DeclarationKind, Expansion, FileFacts, Import,
+    LocalId, NamePath, Parameter, Reference, ReferenceRole, Skeleton, Standing, Supertype, Target,
     Visibility,
 };
 use yw_code_model::place::{Place, Site, Span};
@@ -48,6 +48,8 @@ pub(crate) struct LeanDeclaration<'a> {
     target: Option<Cow<'a, NamePath>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     contract: Option<Cow<'a, NamePath>>,
+    #[serde(default, skip_serializing_if = "is_empty")]
+    attributes: Cow<'a, [Attribute]>,
 }
 
 fn is_empty<T>(all: &[T]) -> bool {
@@ -80,6 +82,7 @@ impl<'a> LeanDeclaration<'a> {
             supertypes,
             target,
             contract,
+            attributes,
         } = declaration;
         Self {
             module: module.into(),
@@ -99,6 +102,7 @@ impl<'a> LeanDeclaration<'a> {
             supertypes: supertypes.into(),
             target: target.as_ref().map(Cow::Borrowed),
             contract: contract.as_ref().map(Cow::Borrowed),
+            attributes: attributes.into(),
         }
     }
 }
@@ -130,6 +134,7 @@ pub(crate) fn declaration(row: &Row<'_>, first: usize) -> rusqlite::Result<Decla
         supertypes: lean.supertypes.into_owned(),
         target: lean.target.map(Cow::into_owned),
         contract: lean.contract.map(Cow::into_owned),
+        attributes: lean.attributes.into_owned(),
     })
 }
 
