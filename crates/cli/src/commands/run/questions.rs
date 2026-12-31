@@ -180,13 +180,16 @@ async fn taken(
     claimed_again(connection, journal, record, answer).await
 }
 
-/// The `failure` of run `key` after its answer was saved, with the command that goes on with it.
+/// The `failure` of run `key` after its answer was saved, with the command that goes on with it. What
+/// is in its way can also stay for good, as an item that somebody closed does.
 fn kept(key: &RunKey, failure: Failure) -> Failure {
     let again = Aim::GoOn.command(key);
     let way = if failure.kind == Kind::Unreachable {
         format!("{again} goes on with it.")
     } else {
-        format!("once nothing is in its way, {again} goes on with it.")
+        format!(
+            "once nothing is in its way, {again} goes on with it, and yw run stop {key} ends it."
+        )
     };
     Failure {
         message: format!("{} The answer is saved: {way}", sentence(&failure.message)),

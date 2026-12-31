@@ -6,10 +6,12 @@ mod ends;
 mod inputs;
 mod journal;
 mod listing;
+mod looking;
 mod making;
 mod reading;
 mod record;
 mod report;
+mod rooms;
 mod surroundings;
 mod wording;
 
@@ -21,12 +23,14 @@ use serde::Serialize;
 use yw_comparison::{Fitness, Name};
 use yw_run::RunKey;
 
+use self::inputs::{same, whole};
 use self::journal::{Journal, Journals, Key};
 use self::listing::Kept;
-use self::making::{Halt, Maker, Rooms, unchanged, write_looked_at};
-use self::reading::{Prepared, file_of};
-use self::record::{Begun, Compared, Made};
+use self::making::{Halt, Maker};
+use self::reading::{Prepared, checkout_around, file_of};
+use self::record::{Begun, Compared, LookedAt, Made, VERSION};
 use self::report::{Shown, looked_at};
+use self::rooms::Rooms;
 use self::wording::{counted, dollars, listed};
 use crate::cli::{CompareCommand, ComparedArgs, OneComparisonArgs, RunComparisonArgs};
 use crate::commands::consent::agreed;
@@ -46,7 +50,8 @@ pub fn run(command: CompareCommand, ctx: &Context) -> Result<(), Failure> {
         CompareCommand::Resume(args) => resume(&args, ctx),
         CompareCommand::Show(args) => {
             let journals = Journals::of(ctx)?;
-            show(&journals.beginning_with(&args.key)?, &journals, ctx)
+            let journal = journals.beginning_with(&args.key)?;
+            show(&journal, &journals, journal.is_under_way(), ctx)
         }
         CompareCommand::List => {
             let kept = Kept::of(&Journals::of(ctx)?);
@@ -68,18 +73,12 @@ struct Checked<'a> {
 
 fn check(args: &ComparedArgs, ctx: &Context) -> Result<(), Failure> {
     let (prepared, folder) = prepare(&args.comparison, ctx)?;
-    // It says of every program and file whether it can be used.
-    prepared.inputs()?;
+    whole(&prepared.inputs()?)?;
     let name = format!("look-{}", key_of(&prepared.file));
     let key = RunKey::parse(&name)
         .map_err(|error| Failure::config("comparison_impossible", format!("{error}.")))?;
     let (stop, _heard) = signals();
-    let maker = Maker {
-        rooms: Rooms::of(&prepared.checkout, &name),
-        prepared: &prepared,
-        stop,
-        ctx,
-    };
+    let maker = Maker::new(&prepared, &name, stop, ctx);
     let _alone = alone_in(&folder)?;
     let tasks = maker.look(&key, &folder)?;
     let compared = compared(&prepared);
@@ -106,6 +105,7 @@ fn check(args: &ComparedArgs, ctx: &Context) -> Result<(), Failure> {
 fn begin(args: &RunComparisonArgs, ctx: &Context) -> Result<(), Failure> {
     let (prepared, _) = prepare(&args.compared.comparison, ctx)?;
     let inputs = prepared.inputs()?;
+    whole(&inputs)?;
     let compared = compared(&prepared);
     agreed(&what_it_takes(&prepared, &compared), args.yes, ctx)?;
     let journals = Journals::of(ctx)?;
@@ -115,7 +115,9 @@ fn begin(args: &RunComparisonArgs, ctx: &Context) -> Result<(), Failure> {
     journal.write_begun(&begun)?;
     ctx.printer
         .note(&format!("comparison {} begins", begun.key));
-    go_on(&prepared, &begun, &journal, &journals, ctx)
+    let (stop, _heard) = signals();
+    let maker = Maker::new(&prepared, begun.key.as_str(), stop, ctx);
+    go_on(&maker, &begun, &journal, &journals)
 }
 
 fn resume(args: &OneComparisonArgs, ctx: &Context) -> Result<(), Failure> {
@@ -125,30 +127,42 @@ fn resume(args: &OneComparisonArgs, ctx: &Context) -> Result<(), Failure> {
     let begun = journal.begun()?;
     let mut there = ctx.clone();
     there.cwd.clone_from(&begun.checkout);
-    let (prepared, _) = prepare(&begun.file.to_string_lossy(), &there)?;
-    unchanged(&begun.inputs, &prepared.inputs()?)?;
-    go_on(&prepared, &begun, &journal, &journals, &there)
+    let (prepared, _) = prepare(&begun.file.to_string_lossy(), &there)
+        .map_err(|failure| with_what_stands(failure, &begun))?;
+    let (stop, _heard) = signals();
+    let maker = Maker::new(&prepared, begun.key.as_str(), stop, &there);
+    // Whatever becomes of the comparison, what its last process left goes away.
+    maker.clear_away(&journal)?;
+    same(&begun.inputs, &prepared.inputs()?)?;
+    go_on(&maker, &begun, &journal, &journals)
+}
+
+/// `failure`, by which nobody knows how to clean up after the comparison that was `begun`, with
+/// where its work stands when there is any.
+fn with_what_stands(mut failure: Failure, begun: &Begun) -> Failure {
+    let rooms = Rooms::of(&begun.checkout, begun.key.as_str());
+    if rooms.dir().is_dir() {
+        failure.message = format!(
+            "{} The work that was cut off still stands in {}, with whatever was started for it: yw cleans up \
+             after it once this is mended.",
+            failure.message,
+            rooms.dir().display()
+        );
+    }
+    failure
 }
 
 /// Looks at the tasks unless that was done, makes the attempts that are still asked for, and shows
 /// what came of all.
 fn go_on(
-    prepared: &Prepared,
+    maker: &Maker<'_>,
     begun: &Begun,
     journal: &Journal,
     journals: &Journals,
-    ctx: &Context,
 ) -> Result<(), Failure> {
-    let (stop, _heard) = signals();
-    let maker = Maker {
-        rooms: Rooms::of(&prepared.checkout, begun.key.as_str()),
-        prepared,
-        stop,
-        ctx,
-    };
-    let halt = make_attempts(&maker, begun, journal);
+    let halt = make_attempts(maker, begun, journal);
     let halt = halt.map_err(|failure| failure.followed_by(&way_on(&begun.key)))?;
-    show(journal, journals, ctx)?;
+    show(journal, journals, false, maker.ctx)?;
     match halt {
         Halt::Done | Halt::NoMoney => Ok(()),
         Halt::NoTasks => {
@@ -171,13 +185,13 @@ fn way_on(key: &Key) -> String {
 }
 
 fn make_attempts(maker: &Maker<'_>, begun: &Begun, journal: &Journal) -> Result<Halt, Failure> {
-    let made = journal.attempts()?;
-    maker.clear_away(&made, journal)?;
     let looked_at = match journal.looked_at()? {
         Some(looked_at) => looked_at,
         None => {
-            let key = begun.key.of_part("look")?;
-            let tasks = maker.look(&key, &journal.of_the_look())?;
+            let tasks = maker.look(&journal.key_of_the_look()?, &journal.of_the_look())?;
+            // Nobody looks at the tasks again, so what was found has to be true of those that the
+            // comparison began with.
+            maker.unchanged_since(&begun.inputs)?;
             for (task, fitness) in &tasks {
                 if let Fitness::Unfit { why } = fitness {
                     maker
@@ -186,26 +200,40 @@ fn make_attempts(maker: &Maker<'_>, begun: &Begun, journal: &Journal) -> Result<
                         .warn(&format!("The task {task} is left out: {why}."));
                 }
             }
-            write_looked_at(journal, tasks)?
+            let looked_at = LookedAt {
+                version: VERSION,
+                tasks,
+            };
+            journal.write_looked_at(&looked_at)?;
+            looked_at
         }
     };
-    let mut comparison = journal.comparison(begun, looked_at, &made)?;
+    let mut comparison = journal.comparison(begun, looked_at, &journal.attempts()?)?;
     maker.go_on(&mut comparison, &begun.inputs, journal)
 }
 
-/// Shows what came of the comparison that `journal` keeps, counted anew from its attempts.
-fn show(journal: &Journal, journals: &Journals, ctx: &Context) -> Result<(), Failure> {
+/// Shows what came of the comparison that `journal` keeps, counted anew from its attempts. It can
+/// be `under_way` meanwhile.
+fn show(
+    journal: &Journal,
+    journals: &Journals,
+    under_way: bool,
+    ctx: &Context,
+) -> Result<(), Failure> {
     let begun = journal.begun()?;
     let looked_at = journal.looked_at()?.ok_or_else(|| {
-        let message = "Nobody has looked at its tasks to the end yet, so it has nothing to show.";
-        Failure::refused("comparison_not_begun", message)
+        let refused = |message| Failure::refused("comparison_not_begun", message);
+        if under_way {
+            return refused("Its tasks are being looked at now, so it has nothing to show yet.");
+        }
+        refused("Nobody has looked at its tasks to the end yet, so it has nothing to show.")
             .followed_by(&format!("yw compare resume {} goes on with it.", begun.key))
     })?;
     let made: Vec<Made> = journal.attempts()?;
     let comparison = journal.comparison(&begun, looked_at, &made)?;
     let others = journals.all();
     let others: Vec<Begun> = others.iter().filter_map(|one| one.read().ok()).collect();
-    let shown = Shown::of(&begun, &made, &comparison, journal, &others);
+    let shown = Shown::of(&begun, &made, &comparison, journal, under_way, &others);
     ctx.printer.show(&shown, || shown.text());
     Ok(())
 }
@@ -219,8 +247,9 @@ fn delete(args: &OneComparisonArgs, ctx: &Context) -> Result<(), Failure> {
     let journal = Journals::of(ctx)?.beginning_with(&args.key)?;
     let _alone = journal.alone()?;
     let key = journal.key();
-    if let Ok(begun) = journal.read() {
-        Rooms::of(&begun.checkout, key.as_str()).clear()?;
+    match journal.begun_unless_broken()? {
+        Some(begun) => Rooms::of(&begun.checkout, key.as_str()).clear()?,
+        None => clear_beside(key, ctx)?,
     }
     journal.remove().map_err(|error| {
         let message = format!("{} cannot be deleted: {error}.", journal.dir().display());
@@ -232,6 +261,21 @@ fn delete(args: &OneComparisonArgs, ctx: &Context) -> Result<(), Failure> {
     Ok(())
 }
 
+/// Clears the rooms of the comparison `key`, of which nobody can read any more which checkout it
+/// was made for: those beside the one that `ctx` is in.
+fn clear_beside(key: &Key, ctx: &Context) -> Result<(), Failure> {
+    let here = checkout_around(ctx).ok();
+    let here = here.map(|dirs| Rooms::of(dirs.work_tree(), key.as_str()));
+    if let Some(rooms) = here.filter(|rooms| rooms.dir().is_dir()) {
+        return rooms.clear();
+    }
+    ctx.printer.warn(&format!(
+        "Which checkout comparison {key} was made for cannot be read. If it was cut off, a folder \
+         compare-{key} stands beside that checkout, among the trees of its runs: delete it by hand."
+    ));
+    Ok(())
+}
+
 /// Reads the comparison `named`, and answers the folder that belongs to looks at it too.
 fn prepare(named: &str, ctx: &Context) -> Result<(Prepared, PathBuf), Failure> {
     let file = file_of(named, ctx)?;
@@ -239,13 +283,16 @@ fn prepare(named: &str, ctx: &Context) -> Result<(Prepared, PathBuf), Failure> {
     Ok((Prepared::read(file, &folder, ctx)?, folder))
 }
 
+/// Has this process be the only one that looks in `folder`, where nothing is left of what earlier
+/// looks printed.
 fn alone_in(folder: &Path) -> Result<Alone, Failure> {
-    clear(&folder.join("outputs")).map_err(|error| journal::not_kept(&error))?;
     let alone = Alone::in_dir(folder).map_err(|error| journal::not_kept(&error))?;
-    alone.ok_or_else(|| {
+    let alone = alone.ok_or_else(|| {
         let message = "Another process looks at this comparison. Wait for it, or stop it.";
         Failure::refused("comparison_runs", message)
-    })
+    })?;
+    clear(&folder.join("outputs")).map_err(|error| journal::not_kept(&error))?;
+    Ok(alone)
 }
 
 fn compared(prepared: &Prepared) -> Vec<Compared> {
@@ -287,7 +334,14 @@ fn what_it_takes(prepared: &Prepared, configurations: &[Compared]) -> String {
         let names: BTreeSet<String> = configurations.iter().flat_map(of).collect();
         listed(names)
     };
-    let variables = all(|one| one.variables.iter().cloned().collect());
+    // The commands that judge the work have those of the shared settings.
+    let mut variables: BTreeSet<String> = prepared.shared.variables.iter().cloned().collect();
+    variables.extend(
+        configurations
+            .iter()
+            .flat_map(|one| one.variables.iter().cloned()),
+    );
+    let variables = listed(variables);
     if !variables.is_empty() {
         lines.push(format!(
             "Its agents and commands are given these variables: {variables}."

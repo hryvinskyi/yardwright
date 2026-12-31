@@ -183,15 +183,16 @@ pub enum WhyOpen {
     NoMoney,
     /// It began, and its end is not on record.
     NoEnd,
-    /// A person stopped it.
+    /// The one that was made does not count, and it is made again.
     Stopped,
     /// Its turn has not come.
     Waiting,
 }
 
 impl Comparison {
-    /// What the attempts so far show. The same attempts give the same report.
-    pub fn report(&self) -> Report {
+    /// What the attempts so far show. The same attempts give the same report. The last one can be
+    /// `under_way`, or else one without an end was cut off.
+    pub fn report(&self, under_way: bool) -> Report {
         let configurations: Vec<_> = self
             .plan()
             .configurations()
@@ -218,7 +219,7 @@ impl Comparison {
             configurations,
             unfit,
             unproven,
-            left_open: self.left_open(),
+            left_open: self.left_open(under_way),
             uneven,
         }
     }
@@ -316,28 +317,31 @@ impl Comparison {
         self.end_of(&slot).and_then(|ended| verdict(&ended.end))
     }
 
-    fn left_open(&self) -> Vec<LeftOpen> {
-        let is_out_of_money = matches!(self.next(), Next::NoMoney(_));
+    fn left_open(&self, under_way: bool) -> Vec<LeftOpen> {
+        // What the attempt under way holds back can be left once it has ended.
+        let last = self.attempts().last();
+        let is_held_back = under_way && last.is_some_and(|one| one.ended.is_none());
+        let is_out_of_money = !is_held_back && matches!(self.next(), Next::NoMoney(_));
         self.asked()
             .filter_map(|slot| {
                 let why = match self.end_of(&slot).map(|ended| &ended.end) {
                     Some(End::Accepted | End::NotAccepted { .. }) => return None,
                     Some(End::Environment { why }) => WhyOpen::Environment(why.clone()),
                     Some(End::Undetermined { why }) => WhyOpen::Undetermined(why.clone()),
-                    Some(End::Stopped) | None if is_out_of_money => WhyOpen::NoMoney,
-                    Some(End::Stopped) | None => self.why_not_made(&slot),
+                    Some(End::Stopped) | None => self.why_not_made(&slot, is_out_of_money),
                 };
                 Some(LeftOpen { slot, why })
             })
             .collect()
     }
 
-    fn why_not_made(&self, slot: &Slot) -> WhyOpen {
+    fn why_not_made(&self, slot: &Slot, is_out_of_money: bool) -> WhyOpen {
         let last = self.attempts().iter().rfind(|one| one.slot == *slot);
-        match last {
+        match last.map(|one| one.ended.is_some()) {
+            Some(false) => WhyOpen::NoEnd,
+            Some(true) | None if is_out_of_money => WhyOpen::NoMoney,
+            Some(true) => WhyOpen::Stopped,
             None => WhyOpen::Waiting,
-            Some(Attempt { ended: None, .. }) => WhyOpen::NoEnd,
-            Some(Attempt { ended: Some(_), .. }) => WhyOpen::Stopped,
         }
     }
 }

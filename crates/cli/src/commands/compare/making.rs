@@ -1,8 +1,5 @@
 //! Making the attempts of a comparison, one after the other, as far as the money reaches.
 
-use std::collections::BTreeMap;
-use std::fs;
-use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -10,65 +7,28 @@ use std::time::Duration;
 
 use time::OffsetDateTime;
 
-use yw_comparison::{Attempt, Comparison, End, Ended, Fitness, Money, Name, Next, Price};
+use yw_comparison::{Attempt, Comparison, End, Ended, Fitness, Money, Next, Price};
 use yw_domain::commit::CommitSha;
 use yw_domain::ids::ItemId;
+use yw_domain::run::story::plain_line;
 use yw_run::{ItemBrief, RunKey};
 use yw_run_local::{
-    Agents, Beginning, Checker, Environment, Judge, Judged, Owner, RepositoryError, Room, ToJudge,
-    write_patch,
+    Agents, Beginning, Checker, Environment, Judge, Judged, Owner, RepositoryError, RunSettings,
+    Stage, ToJudge,
 };
 
 use super::ends::{Known, known_of, price_of};
-use super::inputs::Inputs;
+use super::inputs::{Inputs, same, unchanged};
 use super::journal::Journal;
 use super::reading::{Prepared, Task, Way, no_repository};
-use super::record::{LookedAt, Made, VERSION};
+use super::record::{Made, VERSION};
+use super::rooms::{PartRoom, Rooms};
 use super::surroundings::{PROJECT, surroundings};
 use super::wording::ended_in_short;
-use crate::commands::kept::{clear, private_dir};
-use crate::commands::run::attempt::{self, Attempted, NotMade, clean_up_left, variable_of};
+use crate::commands::run::attempt::{self, CLEAN_UP_TIME, NotMade, clean_up_left, variable_of};
 use crate::commands::stop_signals::{signals, stopped};
-use crate::commands::trees_root::runs_root;
 use crate::context::Context;
 use crate::failure::Failure;
-
-/// The folder for the repositories of the work that is under way. None of them outlives the attempt
-/// that it is for: the next one could read there how the task was done.
-pub(super) struct Rooms(PathBuf);
-
-impl Rooms {
-    /// Those for what is known as `name`, beside the trees of the runs of `checkout`.
-    pub(super) fn of(checkout: &Path, name: &str) -> Self {
-        Self(runs_root(checkout).join(format!("compare-{name}")))
-    }
-
-    /// An empty one for the part of the work called `name`.
-    fn emptied(&self, name: &str) -> Result<PathBuf, Failure> {
-        let room = self.0.join(name);
-        let made = clear(&room).and_then(|()| private_dir(&room));
-        made.map_err(|error| no_room(&room, &error))?;
-        Ok(room)
-    }
-
-    /// Deletes all of them, and the folder of the trees when nothing else is in it.
-    ///
-    /// # Errors
-    /// A [`Failure`] when something of them stays.
-    pub(super) fn clear(&self) -> Result<(), Failure> {
-        clear(&self.0).map_err(|error| no_room(&self.0, &error))?;
-        if let Some(trees) = self.0.parent() {
-            // The trees of runs lie there too.
-            let _ = fs::remove_dir(trees);
-        }
-        Ok(())
-    }
-}
-
-fn no_room(room: &Path, error: &io::Error) -> Failure {
-    let message = format!("{} cannot be emptied: {error}.", room.display());
-    Failure::config("comparison_impossible", message)
-}
 
 /// Why no more attempts are made now.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -94,57 +54,54 @@ pub(super) struct Maker<'a> {
 /// What came of an attempt.
 struct Outcome {
     ended: Ended,
-    attempted: Attempted,
+    /// The commit that its work ended at.
+    done: Option<CommitSha>,
+    /// The last thing that was done in it.
+    last: Option<Stage>,
+    /// The files that it changed and that were judged as they were before.
     put_back: Vec<String>,
+    /// What went wrong after the work, and what did not go away.
+    left: Vec<String>,
+    /// Why no more attempts are made after it.
+    halt: Option<Failure>,
 }
 
-impl Maker<'_> {
-    fn is_stopped(&self) -> bool {
-        self.stop.load(Ordering::SeqCst)
+impl Outcome {
+    /// That of an attempt whose agents never began.
+    const fn without_agents(end: End, halt: Option<Failure>) -> Self {
+        Self {
+            ended: Ended {
+                end,
+                took: Duration::ZERO,
+                price: Price::Known(Money::from_micros(0)),
+            },
+            done: None,
+            last: None,
+            put_back: Vec::new(),
+            left: Vec::new(),
+            halt,
+        }
+    }
+}
+
+impl<'a> Maker<'a> {
+    /// Whoever makes those of `prepared`, which is known as `name`, until `stop` is raised.
+    pub(super) fn new(
+        prepared: &'a Prepared,
+        name: &str,
+        stop: Arc<AtomicBool>,
+        ctx: &'a Context,
+    ) -> Self {
+        Self {
+            rooms: Rooms::of(&prepared.checkout, name),
+            prepared,
+            stop,
+            ctx,
+        }
     }
 
-    /// Looks whether the tasks can be compared, and whether every configuration can begin with one
-    /// of them. What the checks print goes into `folder`, and the work is known by `key` to them.
-    ///
-    /// # Errors
-    /// A [`Failure`] when a configuration cannot begin, or a person stopped it.
-    pub(super) fn look(
-        &self,
-        key: &RunKey,
-        folder: &Path,
-    ) -> Result<BTreeMap<Name, Fitness>, Failure> {
-        let surrounded = surroundings(self.ctx, &self.prepared.checkout, folder)?;
-        let mut fitness = BTreeMap::new();
-        for (place, task) in (1..).zip(&self.prepared.tasks) {
-            let name = &task.known.name;
-            self.ctx.printer.note(&format!("looks at the task {name}"));
-            let trees = self.rooms.emptied("look")?;
-            let records = folder.join("outputs").join(format!("{place}"));
-            let room = Room {
-                trees: &trees,
-                records: &records,
-            };
-            let looked =
-                self.with_judge(key, &surrounded, |judge| judge.look_at(&task.known, room));
-            for left in &looked.left {
-                self.ctx.printer.warn(&format!("The task {name}: {left}."));
-            }
-            let found = looked.fitness.ok_or_else(stopped)?;
-            fitness.insert(name.clone(), found);
-        }
-        let is_fit = |task: &&Task| {
-            let found = fitness.get(&task.known.name);
-            !matches!(found, Some(Fitness::Unfit { .. }) | None)
-        };
-        if let Some(task) = self.prepared.tasks.iter().find(is_fit) {
-            for way in &self.prepared.ways {
-                let room = self.rooms.emptied("look")?;
-                self.begin(way, task, &room.join("begun"))
-                    .map_err(|error| self.cannot_begin(way, &error))?;
-            }
-        }
-        self.rooms.clear()?;
-        Ok(fitness)
+    fn is_stopped(&self) -> bool {
+        self.stop.load(Ordering::SeqCst)
     }
 
     /// Makes the attempts that `comparison` still asks for, and writes each down in `journal`
@@ -176,11 +133,11 @@ impl Maker<'_> {
                 Next::Make(_) if without_verdict == configurations => return Ok(Halt::NoVerdicts),
                 Next::Make(_) => {}
             }
-            unchanged(inputs, &self.prepared.inputs()?)?;
+            same(inputs, &self.prepared.inputs()?)?;
             let Some(attempt) = comparison.begin().cloned() else {
                 return Ok(Halt::NoMoney);
             };
-            let ended = self.make(&attempt, journal)?;
+            let ended = self.make(&attempt, inputs, journal)?;
             let is_stopped = ended.end == End::Stopped;
             match ended.end {
                 End::Accepted | End::NotAccepted { .. } => without_verdict = 0,
@@ -197,7 +154,12 @@ impl Maker<'_> {
     }
 
     /// Makes one attempt and writes it down.
-    fn make(&self, attempt: &Attempt, journal: &Journal) -> Result<Ended, Failure> {
+    fn make(
+        &self,
+        attempt: &Attempt,
+        inputs: &Inputs,
+        journal: &Journal,
+    ) -> Result<Ended, Failure> {
         let slot = &attempt.slot;
         let way = self.prepared.way(&slot.configuration);
         let task = self.prepared.task(&slot.task);
@@ -224,47 +186,70 @@ impl Maker<'_> {
             attempt.number, slot.task, slot.configuration, slot.turn
         );
         self.ctx.printer.note(&what);
-        let result = self.work_and_judge(way, (ItemId(place), task), &mut made, journal);
-        let cleared = self.rooms.clear();
-        let outcome = match result {
+        let work = self.work_and_judge(way, (ItemId(place), task), &mut made, journal);
+        let mut outcome = match work {
             Ok(outcome) => outcome,
-            // Nothing of it was spent, so it is as if a person had stopped it: it comes again.
-            Err(NotMade::NotBegun(failure)) => {
-                made.attempt.ended = Some(Ended {
-                    end: End::Stopped,
-                    took: Duration::ZERO,
-                    price: Price::Known(Money::default()),
-                });
-                journal.write_made(&made)?;
-                return Err(if self.is_stopped() {
-                    stopped()
-                } else {
-                    failure
-                });
+            // Nothing of it was spent, so it is made again.
+            Err(NotMade::NotBegun(_)) if self.is_stopped() => {
+                Outcome::without_agents(End::Stopped, Some(stopped()))
             }
-            // What it spent is not known, and it counts by its limit as long as it has no end.
+            Err(NotMade::NotBegun(failure)) => {
+                let left = vec![failure.message.clone()];
+                Outcome {
+                    left,
+                    ..Outcome::without_agents(End::Stopped, Some(failure))
+                }
+            }
+            // What it spent is not known, and it counts by its limit as long as it has no end. Its
+            // trees stay for whoever goes on with the comparison and cleans up after them.
             Err(NotMade::BrokenOff(failure)) => return Err(failure),
         };
-        made.done = outcome.attempted.done;
-        made.last = outcome.attempted.stages.last().map(|stage| stage.stage);
-        made.put_back = outcome.put_back;
-        made.left.extend(outcome.attempted.left);
-        made.left
-            .extend(cleared.as_ref().err().map(|left| left.message.clone()));
+        // The next attempt could read there what this one did.
+        if let Err(failure) = self.rooms.clear() {
+            outcome.left.push(failure.message.clone());
+            outcome.halt.get_or_insert(failure);
+        }
+        if outcome.ended.end != End::Stopped
+            && let Err(failure) = self.unchanged_since(inputs)
+        {
+            // Nobody knows by which of them it was made and judged.
+            outcome.left.push(failure.message.clone());
+            outcome.ended.end = End::Stopped;
+            outcome.halt.get_or_insert(failure);
+        }
+        self.write_down(made, &outcome, journal)?;
+        match outcome.halt {
+            Some(halt) => Err(halt),
+            None => Ok(outcome.ended),
+        }
+    }
+
+    /// Nothing that the comparison is made from may have become unlike `inputs`.
+    pub(super) fn unchanged_since(&self, inputs: &Inputs) -> Result<(), Failure> {
+        unchanged(inputs, &self.prepared.inputs()?)
+    }
+
+    /// Writes the `outcome` of the attempt `made` into `journal`, and says it to the person.
+    fn write_down(
+        &self,
+        mut made: Made,
+        outcome: &Outcome,
+        journal: &Journal,
+    ) -> Result<(), Failure> {
+        made.done.clone_from(&outcome.done);
+        made.last = outcome.last;
+        made.put_back.clone_from(&outcome.put_back);
+        made.left.clone_from(&outcome.left);
         made.attempt.ended = Some(outcome.ended.clone());
         journal.write_made(&made)?;
+        let number = made.attempt.number;
         for left in &made.left {
-            self.ctx
-                .printer
-                .warn(&format!("Attempt {}: {left}", attempt.number));
+            let left = plain_line(left);
+            self.ctx.printer.warn(&format!("Attempt {number}: {left}"));
         }
-        self.ctx.printer.note(&format!(
-            "attempt {} {}",
-            attempt.number,
-            ended_in_short(&outcome.ended)
-        ));
-        // The next attempt could read there what this one did.
-        cleared.map(|()| outcome.ended)
+        let ended = ended_in_short(&outcome.ended);
+        self.ctx.printer.note(&format!("attempt {number} {ended}"));
+        Ok(())
     }
 
     /// Has the work done in a repository of its own, and has it judged in another one.
@@ -281,10 +266,16 @@ impl Maker<'_> {
         let key = key.map_err(NotMade::NotBegun)?;
         let room = self.rooms.emptied(&number.to_string());
         let room = room.map_err(NotMade::NotBegun)?;
-        let repository = self.repository(&room);
-        let before = self
-            .begin(way, task, &repository)
-            .map_err(|error| NotMade::NotBegun(self.cannot_begin(way, &error)))?;
+        let repository = room.repository();
+        let before = match self.begin(way, task, &repository) {
+            Ok(before) => before,
+            Err(error) if error.is_lasting() => {
+                let why = error.to_string();
+                let end = End::Environment { why };
+                return Ok(Outcome::without_agents(end, None));
+            }
+            Err(error) => return Err(NotMade::NotBegun(self.cannot_begin(way, task, &error))),
+        };
         made.before = Some(before.clone());
         let surrounded = surroundings(self.ctx, &repository, &folder);
         let surrounded = surrounded.map_err(NotMade::NotBegun)?;
@@ -325,7 +316,12 @@ impl Maker<'_> {
             },
         };
         if let Some(done) = attempted.done.as_ref().filter(|done| **done != before)
-            && let Err(error) = write_patch(&repository, &before, done, &journal.patch(number))
+            && let Err(error) = (self.prepared.source).write_patch(
+                &repository,
+                &before,
+                done,
+                &journal.patch(number),
+            )
         {
             let left = format!("its work was not written down as a patch: {error}");
             attempted.left.push(left);
@@ -337,8 +333,11 @@ impl Maker<'_> {
                 took: spent.worked().try_into().unwrap_or_default(),
                 price: price_of(spent),
             },
-            attempted,
+            done: attempted.done,
+            last,
             put_back,
+            left: attempted.left,
+            halt: None,
         })
     }
 
@@ -347,23 +346,19 @@ impl Maker<'_> {
         key: &RunKey,
         work: &ToJudge<'_>,
         task: &Task,
-        room: &Path,
+        room: &PartRoom,
         folder: &Path,
     ) -> Result<Judged, Failure> {
         // The agents could write into their own.
         let surrounded = surroundings(self.ctx, work.repository, folder)?;
         let records = folder.join("outputs");
-        let room = Room {
-            trees: room,
-            records: &records,
-        };
         Ok(self.with_judge(key, &surrounded, |judge| {
-            judge.judge(work, &task.known.accept, room)
+            judge.judge(work, &task.known.accept, room.for_the_judge(&records))
         }))
     }
 
     /// Lets `ask` ask a judge whose commands have the environment of `surrounded`.
-    fn with_judge<T>(
+    pub(super) fn with_judge<T>(
         &self,
         key: &RunKey,
         surrounded: &Context,
@@ -380,23 +375,22 @@ impl Maker<'_> {
             settings,
             project: PROJECT,
             checker: &checker(Arc::clone(&self.stop)),
-            clean_up: &|commands, place, time| {
+            clean_up: &|commands, place| {
                 // The signal that ended the checks may not end these, and the next one does.
                 let (stop, _heard) = signals();
-                checker(stop).clean_up(commands, place, time)
+                checker(stop).clean_up(commands, place, CLEAN_UP_TIME)
             },
             owner: Owner::run(key),
         })
     }
 
-    /// The repository for an attempt in `room`. It is called what the checkout is.
-    fn repository(&self, room: &Path) -> PathBuf {
-        let name = self.prepared.checkout.file_name();
-        room.join(name.unwrap_or("work".as_ref()))
-    }
-
     /// Makes the repository at `place` that an attempt at `task` by `way` begins in.
-    fn begin(&self, way: &Way, task: &Task, place: &Path) -> Result<CommitSha, RepositoryError> {
+    pub(super) fn begin(
+        &self,
+        way: &Way,
+        task: &Task,
+        place: &Path,
+    ) -> Result<CommitSha, RepositoryError> {
         let folders = task.known.known.iter().chain(&way.configured.files);
         let folders: Vec<&Path> = folders.map(PathBuf::as_path).collect();
         let beginning = Beginning {
@@ -407,78 +401,65 @@ impl Maker<'_> {
         let source = &self.prepared.source;
         let before = source.begin(place, &beginning)?;
         let time = way.settings.limits.time().unsigned_abs();
-        source.bring_copied(place, &way.settings.copy, time, &self.stop)?;
+        source.bring_copied(place, &way.settings.copy, PROJECT, time, &self.stop)?;
         Ok(before)
     }
 
-    fn cannot_begin(&self, way: &Way, error: &RepositoryError) -> Failure {
+    pub(super) fn cannot_begin(&self, way: &Way, task: &Task, error: &RepositoryError) -> Failure {
         if self.is_stopped() {
             return stopped();
         }
         let mut failure = no_repository(error);
-        let name = way.name();
-        failure.message = format!("The configuration {name} cannot begin: {}", failure.message);
+        failure.message = format!(
+            "The configuration {} cannot begin with the task {}: {}",
+            way.name(),
+            task.known.name,
+            failure.message
+        );
         failure
     }
 
-    /// Clears away what the process left that made the last attempt of `made` and was cut off.
+    /// Clears away what a process left that was cut off: its last attempt, or its look at the
+    /// tasks.
     ///
     /// # Errors
     /// A [`Failure`] when something of it stays.
-    pub(super) fn clear_away(&self, made: &[Made], journal: &Journal) -> Result<(), Failure> {
-        let cut_off = made.last().filter(|made| made.attempt.ended.is_none());
-        if let Some(cut_off) = cut_off
-            && let Some(way) = self.prepared.way(&cut_off.attempt.slot.configuration)
-        {
-            let number = cut_off.attempt.number;
-            let room = self.rooms.0.join(number.to_string());
-            let key = journal.key().of_part(&number.to_string())?;
-            let repository = self.repository(&room);
-            let folder = journal.of_attempt(number).join("cut-off");
-            let surrounded = surroundings(self.ctx, &repository, &folder)?;
-            let trees = [
-                (runs_root(&repository).join(key.as_str()), &way.settings),
-                (room.join("judged"), &self.prepared.shared),
-            ];
-            for (tree, settings) in trees {
-                for left in clean_up_left(&key, &tree, settings, &folder, &surrounded) {
-                    self.ctx.printer.warn(&format!("Attempt {number}: {left}."));
-                }
-            }
+    pub(super) fn clear_away(&self, journal: &Journal) -> Result<(), Failure> {
+        if !self.rooms.dir().is_dir() {
+            return Ok(());
+        }
+        match journal.attempts()?.last().map(|made| &made.attempt) {
+            Some(last) if last.ended.is_none() => self.clean_up_attempt(last, journal)?,
+            Some(_) => {}
+            None => self.clean_up_look(&journal.key_of_the_look()?, &journal.of_the_look())?,
         }
         self.rooms.clear()
     }
-}
 
-/// That nothing a comparison is made from is unlike what it `began` with.
-///
-/// # Errors
-/// A [`Failure`] naming what is.
-pub(super) fn unchanged(began: &Inputs, now: &Inputs) -> Result<(), Failure> {
-    let unlike = now.unlike(began);
-    if unlike.is_empty() {
-        return Ok(());
+    /// Cleans up after the trees of the `cut_off` attempt.
+    fn clean_up_attempt(&self, cut_off: &Attempt, journal: &Journal) -> Result<(), Failure> {
+        let number = cut_off.number;
+        let warn = |left: &str| {
+            let warning = format!("Attempt {number}: {left}.");
+            self.ctx.printer.warn(&warning);
+        };
+        let key = journal.key().of_part(&number.to_string())?;
+        let room = self.rooms.room(&number.to_string());
+        let folder = journal.of_attempt(number).join("cut-off");
+        let surrounded = surroundings(self.ctx, &room.repository(), &folder)?;
+        let clean_up = |tree: &Path, settings: &RunSettings| {
+            for left in clean_up_left(&key, tree, settings, &folder, &surrounded) {
+                warn(&left.to_string());
+            }
+        };
+        clean_up(&room.for_the_judge(&folder).judged(), &self.prepared.shared);
+        let name = &cut_off.slot.configuration;
+        match self.prepared.way(name) {
+            Some(way) => clean_up(&room.tree(&key), &way.settings),
+            None => warn(&format!(
+                "nothing cleaned up after its work, because the file has no configuration {name} any more"
+            )),
+        }
+        Ok(())
     }
-    let message = format!(
-        "Something that the comparison is made from has changed since it began: {}. Put that back to go on \
-         with it, or compare what there is now by yw compare run.",
-        unlike.join(", ")
-    );
-    Err(Failure::refused("comparison_inputs_changed", message))
-}
-
-/// Writes down what the look at the tasks found.
-///
-/// # Errors
-/// A [`Failure`] when it cannot be written.
-pub(super) fn write_looked_at(
-    journal: &Journal,
-    tasks: BTreeMap<Name, Fitness>,
-) -> Result<LookedAt, Failure> {
-    let looked_at = LookedAt {
-        version: VERSION,
-        tasks,
-    };
-    journal.write_looked_at(&looked_at)?;
-    Ok(looked_at)
 }

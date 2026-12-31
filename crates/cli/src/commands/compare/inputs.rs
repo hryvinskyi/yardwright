@@ -8,8 +8,13 @@ use serde::{Deserialize, Serialize};
 use yw_comparison::Name;
 use yw_run_local::Sum;
 
+use crate::failure::Failure;
+
 /// The rules by which attempts are classed and counted.
 pub(super) const RULES: u32 = 1;
+
+/// What stands for the version of a program that does not say it.
+pub(super) const UNKNOWN: &str = "unknown";
 
 /// What a comparison is made from. No value of a variable stands in it, only sums.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -37,8 +42,8 @@ pub(super) struct Inputs {
 }
 
 impl Inputs {
-    /// What is not as it is in `other`, each in a few words.
-    pub(super) fn unlike(&self, other: &Self) -> Vec<String> {
+    /// What is known not to be as it is in `other`, each in a few words.
+    fn unlike(&self, other: &Self) -> Vec<String> {
         let whole = [
             ("the comparison file", self.file != other.file),
             ("the shared run settings", self.shared != other.shared),
@@ -56,9 +61,62 @@ impl Inputs {
             configurations.0,
             configurations.1,
         ));
-        unlike.extend(named("the version of", &self.programs, &other.programs));
+        let silent = self.silent();
+        let mut programs = self.programs.clone();
+        programs.retain(|name, _| !silent.contains(&name));
+        let mut others = other.programs.clone();
+        others.retain(|name, _| !silent.contains(&name));
+        unlike.extend(named("the version of", &programs, &others));
         unlike
     }
+
+    /// The programs that did not say their version.
+    fn silent(&self) -> Vec<&String> {
+        let silent = self.programs.iter();
+        let silent = silent.filter(|(_, version)| *version == UNKNOWN);
+        silent.map(|(name, _)| name).collect()
+    }
+}
+
+/// That nothing a comparison is made from is known to be unlike what it `began` with.
+///
+/// # Errors
+/// A [`Failure`] naming what is.
+pub(super) fn unchanged(began: &Inputs, now: &Inputs) -> Result<(), Failure> {
+    let unlike = now.unlike(began);
+    if unlike.is_empty() {
+        return Ok(());
+    }
+    let message = format!(
+        "Something that the comparison is made from has changed since it began: {}. Put that back to go on \
+         with it, or compare what there is now by yw compare run.",
+        unlike.join(", ")
+    );
+    Err(Failure::refused("comparison_inputs_changed", message))
+}
+
+/// That what a comparison is made from is what it `began` with.
+///
+/// # Errors
+/// As [`unchanged`], and also when that cannot be told of a program.
+pub(super) fn same(began: &Inputs, now: &Inputs) -> Result<(), Failure> {
+    unchanged(began, now)?;
+    whole(now)
+}
+
+/// That nothing is missing in what a comparison is made from: every program said its version.
+///
+/// # Errors
+/// A [`Failure`] naming one that did not.
+pub(super) fn whole(inputs: &Inputs) -> Result<(), Failure> {
+    let Some(program) = inputs.silent().first().copied() else {
+        return Ok(());
+    };
+    let message = format!(
+        "{program} did not say its version when it was asked, so nobody can tell whether every attempt has \
+         the same one."
+    );
+    Err(Failure::refused("program_silent", message))
 }
 
 /// The names under which `one` and `other` do not hold the same, each after `what` it is.
@@ -76,3 +134,7 @@ fn named<K: Ord + ToString, V: PartialEq>(
         .map(|name| format!("{what} {}", name.to_string()))
         .collect()
 }
+
+#[cfg(test)]
+#[path = "inputs_tests.rs"]
+mod tests;

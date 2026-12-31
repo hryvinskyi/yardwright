@@ -147,6 +147,11 @@ impl CopiedPaths {
     pub fn iter(&self) -> impl Iterator<Item = &CopiedPath> {
         self.0.iter()
     }
+
+    /// Takes out every path that `stays` does not hold for.
+    pub fn retain(&mut self, stays: impl FnMut(&CopiedPath) -> bool) {
+        self.0.retain(stays);
+    }
 }
 
 impl TryFrom<Vec<String>> for CopiedPaths {

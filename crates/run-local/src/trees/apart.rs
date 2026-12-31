@@ -14,15 +14,8 @@ use super::{TreeError, Trees};
 /// the new name, theirs is not read any more.
 const PLACE: &str = "yw-merging";
 
-/// What of the caller's environment would lead git elsewhere or bring settings along.
-const LEADS_ELSEWHERE: [&str; 6] = [
-    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
-    "GIT_COMMON_DIR",
-    "GIT_CONFIG_COUNT",
-    "GIT_CONFIG_PARAMETERS",
-    "GIT_INDEX_FILE",
-    "GIT_WORK_TREE",
-];
+/// What of the caller's environment would bring settings along.
+const BRINGS_SETTINGS: [&str; 2] = ["GIT_CONFIG_COUNT", "GIT_CONFIG_PARAMETERS"];
 
 /// A git directory that holds nothing but the way to the checkout's objects. A setting can be put out of
 /// force one by one, but no option of git leaves out the attributes that a person keeps in the checkout's
@@ -90,7 +83,7 @@ impl Apart {
     /// Git, which knows of attributes, hooks, replaced commits and settings only what every machine does.
     pub(super) fn command(&self) -> Command {
         let mut command = git_command(&self.dir);
-        for variable in LEADS_ELSEWHERE {
+        for variable in BRINGS_SETTINGS {
             command.env_remove(variable);
         }
         command

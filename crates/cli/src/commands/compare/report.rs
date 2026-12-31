@@ -5,8 +5,10 @@ use std::fmt::Write as _;
 use serde::Serialize;
 
 use yw_comparison::{
-    Against, Change, Comparison, Fitness, Money, Name, NoPrice, PerAccepted, Report, Standing,
+    Against, Attempt, Change, Comparison, Fitness, Money, Name, NoPrice, PerAccepted, Report,
+    Standing,
 };
+use yw_domain::run::story::plain_line;
 
 use super::journal::{Journal, Key};
 use super::record::{Begun, Compared, Made};
@@ -20,6 +22,8 @@ pub(super) struct Shown<'a> {
     begun: &'a Begun,
     /// How many attempts are asked for on the tasks that are done.
     asked: usize,
+    /// Whether a process works with it now.
+    under_way: bool,
     /// What no attempt has taken, in millionths of a dollar.
     money_left: Money,
     /// The other comparisons on this machine that are made from the same.
@@ -35,16 +39,17 @@ pub(super) struct Shown<'a> {
 }
 
 impl<'a> Shown<'a> {
-    /// What `comparison` shows, which is `begun` and `made` as `journal` keeps it. The `others`
-    /// were made on this machine too.
+    /// What `comparison` shows, which is `begun` and `made` as `journal` keeps it, and which can be
+    /// `under_way`. The `others` were made on this machine too.
     pub(super) fn of(
         begun: &'a Begun,
         made: &'a [Made],
         comparison: &Comparison,
         journal: &'a Journal,
+        under_way: bool,
         others: &[Begun],
     ) -> Self {
-        let shows = comparison.report();
+        let shows = comparison.report(under_way);
         let (mut same_inputs, mut same_tasks) = (Vec::new(), Vec::new());
         for other in others.iter().filter(|other| other.key != begun.key) {
             if other.inputs == begun.inputs {
@@ -55,6 +60,7 @@ impl<'a> Shown<'a> {
         }
         Self {
             asked: shows.configurations.iter().map(|one| one.asked).sum(),
+            under_way,
             money_left: comparison.money_left(),
             begun,
             same_inputs,
@@ -111,6 +117,9 @@ impl<'a> Shown<'a> {
             dollars(self.money_left),
             dollars(*budget)
         );
+        if self.under_way {
+            let _ = writeln!(text, "It is under way, so this can still change.");
+        }
         if !self.same_inputs.is_empty() {
             let same = listed(&self.same_inputs);
             let _ = writeln!(text, "Made from the same as {same}.");
@@ -165,6 +174,12 @@ impl<'a> Shown<'a> {
         }
     }
 
+    /// Whether it is this one that is made now.
+    fn is_made_now(&self, attempt: &Attempt) -> bool {
+        let last = self.attempts.last();
+        self.under_way && last.is_some_and(|last| last.attempt.number == attempt.number)
+    }
+
     /// What was not compared, and why.
     fn gaps(&self, text: &mut String) {
         let Report {
@@ -192,15 +207,18 @@ impl<'a> Shown<'a> {
         }
         if !left_open.is_empty() {
             let _ = writeln!(text, "\nWithout a verdict:");
+            let last = self.attempts.last().map(|made| &made.attempt);
+            let now = last.filter(|last| self.is_made_now(last));
             for open in left_open {
                 let slot = &open.slot;
+                let is_made_now = now.is_some_and(|now| now.slot == *slot);
                 let _ = writeln!(
                     text,
                     "  {} by {}, turn {}: {}",
                     slot.task,
                     slot.configuration,
                     slot.turn,
-                    why_open(&open.why)
+                    why_open(&open.why, is_made_now)
                 );
             }
         }
@@ -227,14 +245,17 @@ impl<'a> Shown<'a> {
                 slot.task,
                 slot.configuration,
                 slot.turn,
-                attempt_in_short(&made.attempt)
+                attempt_in_short(&made.attempt, self.is_made_now(&made.attempt))
             );
             if !made.put_back.is_empty() {
                 let _ = writeln!(
                     text,
                     "    it changed {}, judged as before the work",
-                    listed(&made.put_back)
+                    listed(made.put_back.iter().map(|file| plain_line(file)))
                 );
+            }
+            for left in &made.left {
+                let _ = writeln!(text, "    {}", plain_line(left));
             }
         }
         let dir = self.journal.dir().join("attempts");

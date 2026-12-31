@@ -68,12 +68,17 @@ pub(super) fn surroundings(
 }
 
 /// The `settings` of a configuration for work in a repository that was made for it. The variables
-/// of yw stay with the person, also where the settings name them.
+/// of yw stay with the person, and so does the file of the project, also where the settings name
+/// them.
 pub(super) fn in_an_attempt(settings: &RunSettings) -> RunSettings {
     let mut settings = settings.clone();
     BASE.clone_into(&mut settings.base);
     settings.worktree = WorktreeMode::Standalone;
     settings.variables.retain(|name| !is_of_yw(name));
+    settings.copy.retain(|path| {
+        let name = path.parts().last();
+        name.is_none_or(|name| !PROJECT.names.contains(&name))
+    });
     settings
 }
 

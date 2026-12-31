@@ -98,7 +98,7 @@ fn a_regression_is_one_whatever_the_open_attempts_would_have_shown() {
         (tally(1, 1, 1), tally(3, 0, 0), Change::Improvement),
     ] {
         let ends: Vec<_> = now.into_iter().zip(quick).collect();
-        let report = turns(&ends).report();
+        let report = turns(&ends).report(false);
         assert_eq!(report.against_first[0].tasks[0].change, wanted, "{ends:?}");
     }
 }
@@ -109,7 +109,7 @@ fn an_attempt_that_nobody_made_is_as_open_as_one_without_a_verdict() {
         (Some(End::Accepted), Some(End::Accepted)),
         (Some(End::Accepted), None),
     ];
-    let against = &turns(&ends).report().against_first[0];
+    let against = &turns(&ends).report(false).against_first[0];
     assert_eq!(against.tasks[0].change, Change::PossibleRegression);
     assert_eq!((against.both, against.without_verdict), (1, 1));
 }
@@ -127,7 +127,7 @@ fn two_configurations_are_held_against_each_other_pair_by_pair() {
         (accepted(), Some(undetermined())),
         (Some(environment()), accepted()),
     ])
-    .report();
+    .report(false);
     let against = &report.against_first[0];
     let pairs = [
         against.both,
@@ -152,7 +152,7 @@ fn what_has_no_verdict_is_neither_accepted_nor_refused_and_is_listed_with_its_re
         (Some(End::Accepted), Some(refused(By::Limit))),
         (Some(End::Accepted), Some(refused(By::Person))),
     ])
-    .report();
+    .report(false);
     let quick = &report.configurations[1];
     assert_eq!(
         (quick.asked, quick.made, quick.judged, quick.accepted),
@@ -177,7 +177,7 @@ fn configurations_with_as_many_open_attempts_are_even() {
         (Some(End::Accepted), Some(environment())),
         (Some(undetermined()), Some(End::Accepted)),
     ])
-    .report();
+    .report(false);
     assert!(!report.uneven);
 }
 
@@ -185,7 +185,7 @@ fn configurations_with_as_many_open_attempts_are_even() {
 fn an_attempt_that_was_not_made_says_what_it_waits_for() {
     let begun = attempt("now", 1, None);
     let stopped = attempt("quick", 1, Some(End::Stopped));
-    let report = of(2, vec![begun.clone(), stopped.clone()]).report();
+    let report = of(2, vec![begun.clone(), stopped.clone()]).report(false);
     let reasons: Vec<_> = report.left_open.into_iter().map(|one| one.why).collect();
     assert_eq!(
         reasons,
@@ -201,13 +201,26 @@ fn an_attempt_that_was_not_made_says_what_it_waits_for() {
     if let Some(ended) = &mut dear.ended {
         ended.price = Price::Known(Money::from_micros(990));
     }
-    let report = of(2, vec![begun, dear]).report();
-    assert!(
-        report
-            .left_open
-            .iter()
-            .all(|one| one.why == WhyOpen::NoMoney)
+    let report = of(2, vec![begun.clone(), dear.clone()]).report(false);
+    let reasons: Vec<_> = report.left_open.into_iter().map(|one| one.why).collect();
+    let no_money = || WhyOpen::NoMoney;
+    assert_eq!(
+        reasons,
+        [WhyOpen::NoEnd, no_money(), no_money(), no_money()]
     );
+
+    // What the last one holds back can be left once it has ended, unless it was cut off.
+    let comparison = of(2, vec![dear, begun]);
+    let waits = || WhyOpen::Waiting;
+    for (under_way, rest) in [
+        (true, [WhyOpen::Stopped, waits(), waits()]),
+        (false, [no_money(), no_money(), no_money()]),
+    ] {
+        let report = comparison.report(under_way);
+        let mut reasons = report.left_open.into_iter().map(|one| one.why);
+        assert_eq!(reasons.next(), Some(WhyOpen::NoEnd));
+        assert_eq!(reasons.collect::<Vec<_>>(), rest);
+    }
 }
 
 #[test]
@@ -265,7 +278,7 @@ fn an_accepted_result_costs_all_that_was_spent_for_it_or_the_reason_is_said() {
             one.slot.turn = turn;
             one
         });
-        let report = of(3, turned.collect()).report();
+        let report = of(3, turned.collect()).report(false);
         assert_eq!(report.configurations[0].per_accepted, wanted);
     }
 }
@@ -285,7 +298,8 @@ fn the_time_is_that_of_the_attempts_with_a_verdict() {
         took(3, environment(), 1),
         took(4, End::Accepted, 5),
     ];
-    let times = |attempts: &[Attempt]| of(5, attempts.to_vec()).report().configurations[0].times;
+    let times =
+        |attempts: &[Attempt]| of(5, attempts.to_vec()).report(false).configurations[0].times;
     let wanted = |shortest, median, longest| {
         Some(Times {
             shortest,

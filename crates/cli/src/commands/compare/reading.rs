@@ -6,6 +6,7 @@ use std::env::consts::{ARCH, OS};
 use std::fmt::Display;
 use std::fs;
 use std::io;
+use std::iter;
 use std::path::{Path, PathBuf};
 
 use yw_client::git_dirs::GitDirs;
@@ -18,7 +19,7 @@ use yw_run_local::{
     RepositoryError, RunSettings, Sum, TaskSource, git_version, version_of,
 };
 
-use super::inputs::{Inputs, RULES};
+use super::inputs::{Inputs, RULES, UNKNOWN};
 use super::surroundings::{in_an_attempt, surroundings};
 use crate::commands::run::Descriptions;
 use crate::commands::run::attempt::{programs_here, variable_of};
@@ -28,8 +29,8 @@ use crate::failure::{Failure, sentence};
 /// The directory of the comparisons, in yw's own directory of the repository's git directory.
 const DIRECTORY: &str = "comparisons";
 
-/// What stands for the version of a program that does not say it.
-const UNKNOWN: &str = "unknown";
+/// How often a program is asked for its version: one that has much else to do can be too slow once.
+const ASKED: usize = 3;
 
 /// A comparison that can be made here.
 pub(super) struct Prepared {
@@ -234,7 +235,9 @@ impl Way {
         for program in [self.programs.implementer, self.programs.reviewer] {
             known.entry(program.name().to_owned()).or_insert_with(|| {
                 let isolation = self.programs.isolations.get(program.command());
-                version_of(program, isolation, &environment).unwrap_or_else(|| UNKNOWN.to_owned())
+                let mut asked = iter::repeat_with(|| version_of(program, isolation, &environment));
+                let said = asked.by_ref().take(ASKED).flatten().next();
+                said.unwrap_or_else(|| UNKNOWN.to_owned())
             });
         }
     }
@@ -268,7 +271,11 @@ pub(super) fn file_of(named: &str, ctx: &Context) -> Result<PathBuf, Failure> {
     Ok(file.canonicalize().unwrap_or(file))
 }
 
-fn checkout_around(ctx: &Context) -> Result<GitDirs, Failure> {
+/// The checkout that `ctx` is in.
+///
+/// # Errors
+/// A [`Failure`] when it is in none.
+pub(super) fn checkout_around(ctx: &Context) -> Result<GitDirs, Failure> {
     GitDirs::around(&ctx.cwd)
         .ok_or_else(|| Failure::config("no_checkout", "No git checkout was found."))
 }

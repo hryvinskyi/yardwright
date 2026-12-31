@@ -1,8 +1,10 @@
 //! Whether the work of an attempt is what its task asked for, by checks that whoever did it never
 //! saw.
 
+use std::collections::BTreeSet;
 use std::ffi::OsStr;
 use std::fs;
+use std::io;
 use std::os::unix::ffi::OsStrExt as _;
 use std::path::{Path, PathBuf};
 use std::process::ExitStatus;
@@ -15,9 +17,10 @@ use yw_domain::settings::format_duration;
 use yw_run::output::{OutputEnd, OutputStage};
 
 use super::file::{Acceptance, KnownTask};
-use super::git::{answered, git_in};
+use super::git::{answered, git, git_in};
 use super::laid::lay_over;
 use super::repository::{Beginning, ProjectFile, RepositoryError, TaskSource, lead_nowhere};
+use super::sums::Sum;
 use crate::checks::Checker;
 use crate::cleaning::NotCleaned;
 use crate::commands::{Exit, ShellCommand, Unfinished};
@@ -29,9 +32,8 @@ use crate::settings::{CheckCommand, RunSettings};
 /// How many files are named to git at once: a command line has an end.
 const NAMED_AT_ONCE: usize = 500;
 
-/// Runs commands that clean up at a place, for a time at most, all of them together, and answers
-/// which of them did not.
-pub type CleansUp<'a> = dyn Fn(&[CheckCommand], Place<'_>, Duration) -> Vec<NotCleaned> + 'a;
+/// Runs commands that clean up at a place, and answers which of them did not.
+pub type CleansUp<'a> = dyn Fn(&[CheckCommand], Place<'_>) -> Vec<NotCleaned> + 'a;
 
 /// Judges the work of every attempt in the same way, whatever the configuration that did it says.
 pub struct Judge<'a> {
@@ -71,6 +73,18 @@ pub struct Room<'a> {
     pub records: &'a Path,
 }
 
+impl Room<'_> {
+    /// The repository in which work is judged.
+    pub fn judged(&self) -> PathBuf {
+        self.trees.join("judged")
+    }
+
+    /// The repository of a task as nobody has worked in it.
+    fn untouched(&self) -> PathBuf {
+        self.trees.join("before")
+    }
+}
+
 /// What a judge says.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Judged {
@@ -95,7 +109,7 @@ impl Judge<'_> {
     /// Whether `accept` accepts the `work`. It is judged in a repository of its own, which the
     /// settings that an agent may have changed do not reach.
     pub fn judge(&self, work: &ToJudge<'_>, accept: &Acceptance, room: Room<'_>) -> Judged {
-        let tree = room.trees.join("judged");
+        let tree = room.judged();
         let mut put_back = Vec::new();
         let judged = self.judged(work, accept, &tree, room.records, &mut put_back);
         let end = match judged {
@@ -126,7 +140,7 @@ impl Judge<'_> {
                 why: error.to_string(),
             }),
         };
-        left.extend(removed(&room.trees.join("before")));
+        left.extend(removed(&room.untouched()));
         Looked { fitness, left }
     }
 
@@ -147,7 +161,7 @@ impl Judge<'_> {
                 ));
             }
         }
-        let before = room.trees.join("before");
+        let before = room.untouched();
         let known: Vec<&Path> = task.known.iter().map(PathBuf::as_path).collect();
         let beginning = Beginning {
             at: &task.at,
@@ -205,7 +219,8 @@ impl Judge<'_> {
         records: &Path,
         put_back: &mut Vec<String>,
     ) -> Result<End, RepositoryError> {
-        self.source.take_over(tree, work.repository, work.done)?;
+        self.source
+            .take_over(tree, work.repository, work.before, work.done)?;
         *put_back = keep_as_before(tree, work, &accept.keep)?;
         if let Some(files) = &accept.files {
             lay_over(tree, files)?;
@@ -215,7 +230,7 @@ impl Judge<'_> {
         let time = self.settings.limits.time().unsigned_abs();
         let copied = &self.settings.copy;
         self.source
-            .bring_copied(tree, copied, time, commands.stop())?;
+            .bring_copied(tree, copied, self.project, time, commands.stop())?;
         let mut left = time;
         let stage = Stage {
             what: "preparation",
@@ -224,7 +239,14 @@ impl Judge<'_> {
         match self.run_all(stage, &self.settings.prepare, tree, records, &mut left)? {
             End::Accepted => {}
             // The checks never came to say whether the work is right.
-            End::NotAccepted { why, .. } => return Ok(End::Environment { why }),
+            End::NotAccepted { why, .. } if work.done == work.before => {
+                return Ok(End::Environment { why });
+            }
+            End::NotAccepted { why, .. } => {
+                let why =
+                    format!("whether the work or something else broke it is not known: {why}");
+                return Ok(End::Undetermined { why });
+            }
             end @ (End::Environment { .. } | End::Undetermined { .. } | End::Stopped) => {
                 return Ok(end);
             }
@@ -349,8 +371,7 @@ impl Judge<'_> {
             tree,
             records: &records,
         };
-        let time = self.settings.limits.time().unsigned_abs();
-        let not_cleaned = (self.clean_up)(commands, place, time);
+        let not_cleaned = (self.clean_up)(commands, place);
         not_cleaned.iter().map(ToString::to_string).collect()
     }
 }
@@ -373,8 +394,9 @@ fn listed(status: ExitStatus) -> OutputEnd {
     }
 }
 
-/// Has the files that `keep` names stand in the `tree` as they did before the `work`, those too
-/// that were not there then. Answers which of them the work had changed.
+/// Has the files that `keep` names stand in the `tree` as they did before the `work`, byte for
+/// byte: the attributes that the work gives them say too what git writes. Those that were not there
+/// then go. Answers which of them were not so.
 fn keep_as_before(
     tree: &Path,
     work: &ToJudge<'_>,
@@ -383,49 +405,74 @@ fn keep_as_before(
     if keep.is_empty() {
         return Ok(Vec::new());
     }
-    let mut look = git_in(tree);
-    look.args([
-        "--literal-pathspecs",
-        "diff-tree",
-        "-r",
-        "--name-only",
-        "-z",
-    ])
-    .args([
-        "--no-renames",
-        work.before.as_str(),
-        work.done.as_str(),
-        "--",
-    ])
-    .args(keep.iter().map(|path| path.as_str()));
-    let changed = look.output()?;
-    if !changed.status.success() {
-        return answered("diff-tree", changed).map(|_| Vec::new());
+    let (before, done) = (work.before.as_str(), work.done.as_str());
+    let mut changed = kept_of(tree, "diff-tree", &["--no-renames", before, done], keep)?;
+    let kept = kept_of(tree, "ls-tree", &[before], keep)?;
+    // Git says of these that the work has them as they were, so each is a file of the tree itself.
+    let mut same = Vec::new();
+    for file in kept.difference(&changed) {
+        same.push((file.clone(), sum_of(&tree.join(file))?));
     }
-    let changed = changed.stdout.split(|byte| *byte == 0);
-    let changed: Vec<&OsStr> = changed
-        .filter(|path| !path.is_empty())
-        .map(OsStr::from_bytes)
-        .collect();
-    let source = format!("--source={}", work.before);
-    let restore = [
-        "restore",
-        "--quiet",
-        &source,
-        "--staged",
-        "--worktree",
-        "--",
-    ];
-    for files in changed.chunks(NAMED_AT_ONCE) {
+    // Git writes no file anew that it takes for the one it would write.
+    let remove = ["rm", "-r", "--quiet", "--force", "--ignore-unmatch", "--"];
+    let keep = keep.iter().map(|path| path.as_str());
+    git(
+        tree,
+        ["--literal-pathspecs"]
+            .into_iter()
+            .chain(remove)
+            .chain(keep),
+    )?;
+    let source = format!("--source={before}");
+    let restore = ["restore", "--quiet", &source, "--staged", "--worktree"];
+    let kept: Vec<PathBuf> = kept.into_iter().collect();
+    for files in kept.chunks(NAMED_AT_ONCE) {
         let mut put_back = git_in(tree);
         put_back
+            .env("GIT_ATTR_SOURCE", before)
             .arg("--literal-pathspecs")
             .args(restore)
+            .arg("--")
             .args(files);
         answered("restore", put_back.output()?)?;
     }
+    for (file, sum) in same {
+        if sum_of(&tree.join(&file))? != sum {
+            changed.insert(file);
+        }
+    }
     let names = changed.iter().map(|path| path.to_string_lossy());
     Ok(names.map(|name| name.into_owned()).collect())
+}
+
+/// The files that git's `command` names in the `tree` when it is asked with these `arguments` for
+/// those that `keep` names.
+fn kept_of(
+    tree: &Path,
+    command: &str,
+    arguments: &[&str],
+    keep: &CopiedPaths,
+) -> Result<BTreeSet<PathBuf>, RepositoryError> {
+    let mut look = git_in(tree);
+    look.args(["--literal-pathspecs", command, "-r", "--name-only", "-z"])
+        .args(arguments)
+        .arg("--")
+        .args(keep.iter().map(|path| path.as_str()));
+    let named = look.output()?;
+    if !named.status.success() {
+        return answered(command, named).map(|_| BTreeSet::new());
+    }
+    let named = named.stdout.split(|byte| *byte == 0);
+    let named = named.filter(|path| !path.is_empty());
+    Ok(named.map(|path| OsStr::from_bytes(path).into()).collect())
+}
+
+/// The sum of the file at `place`; none for a link, which git writes as it is.
+fn sum_of(place: &Path) -> io::Result<Option<Sum>> {
+    if fs::symlink_metadata(place)?.is_file() {
+        return Ok(Some(Sum::of([fs::read(place)?])));
+    }
+    Ok(None)
 }
 
 /// Deletes the repository at `place`. Answers what is wrong when it is still there: it can hold the

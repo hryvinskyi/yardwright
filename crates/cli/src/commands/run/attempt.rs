@@ -24,6 +24,7 @@ use super::super::agents::{environments, programs, run_variable};
 use super::super::journal::Journal;
 use super::super::journal::record::Record;
 use super::super::plugged_in::unusable;
+pub(in crate::commands) use super::cleaning::CLEAN_UP_TIME;
 use super::cleaning::run_commands_after;
 use super::crew::{Crew, judges};
 use super::destination::Goes;

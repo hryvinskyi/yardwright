@@ -79,7 +79,8 @@ pub enum End {
         /// What is known.
         why: String,
     },
-    /// A person stopped it. It is made again.
+    /// It does not count, and is made again: a person stopped it, or what it was made from changed
+    /// meanwhile.
     Stopped,
 }
 

@@ -143,7 +143,8 @@ shows what it broke.
 
 1. yw makes a new repository beside your checkout. It holds the history up to the commit in `at`, and nothing later. Its
    one branch is `main`. It has no tag and no remote, so a command that names `origin/main` fails there. The files that
-   the settings `copy` are brought from your checkout, as they are at that moment.
+   the settings `copy` are brought from your checkout, as they are at that moment. A `.yw.toml` among them stays behind:
+   every attempt has one of its own, which leads to no server.
 2. The agents work there as in a [run](operations.md#local-runs): `prepare`, the work, the project's own checks, the
    review and its rounds, within the limits of the settings. It stops where a run would push. The commands of
    `before_push` are not run, and the report says so.
@@ -231,12 +232,13 @@ has `unpriced = true` and a limit in `run.tokens`.
 | `time: median 4s, from 4s to 4s` | How long the attempts with a verdict worked. Judging them is not in it. | Mind that attempts which a limit ended are in it too. |
 | `ended by a limit` | The time, the money or the tokens of an attempt were used up. That counts as not accepted. | Read the attempt. Give all configurations more, when the limit was too tight for the task. |
 | `needed a person` | The agent asked a question. That counts as not accepted. | Say in the text of the task what it asked for, or take it as the answer: this configuration needs you. |
-| `its environment failed` | Something the attempt needs did not work, such as a command of `prepare`. It counts for nobody. | Mend it, and compare again: `resume` does not make such an attempt a second time. |
-| `undetermined` | It ended in a way that says nothing of the work: the program gave no usable answer, something changed files that Git tracks, or the checks of the task did not end in their time. It counts for nobody. | Read what was printed. When the checks were too slow, raise `time` in `[tasks.accept]`. A configuration that often ends so is hard to rely on, whatever its share of accepted work. |
+| `its environment failed` | Something the attempt needs did not work, such as a command of `prepare`, or a file of `copy` that is gone. It counts for nobody. | Mend it, and compare again: `resume` does not make such an attempt a second time. |
+| `undetermined` | It ended in a way that says nothing of the work: the program gave no usable answer, something changed files that Git tracks, or the finished work could not be made ready for the checks of the task, or they did not end in their time. It counts for nobody. | Read what was printed. When the checks were too slow, raise `time` in `[tasks.accept]`. A configuration that often ends so is hard to rely on, whatever its share of accepted work. |
 | `regression on …` | The first configuration was accepted more often on this task, and no attempt without a verdict can explain that. | Compare the patches of the two. |
 | `possible regression on …` | The same, but attempts without a verdict could explain it. | See why they have no verdict, and compare again with more `attempts`. |
 | `under other conditions than …` | The configuration had another limit, other checks or the like, and not only another agent. | Do not read the difference as one of the agents. |
 | `not made: the budget does not reach for it` | What was left did not cover the limit of the next attempt. | Compare again with a larger `budget_usd`. |
+| `does not count, and is made again` | You stopped the attempt, or it could not begin, or something that the comparison is made from changed meanwhile. In the last two cases the line below says what. | Mend what the line names, and go on with `resume`. |
 
 `improvement` and `possible improvement` say the same the other way round. yw does not say which configuration is
 better: with a handful of attempts that is for you to judge. When the configurations do not have the same number of
@@ -248,9 +250,9 @@ what the programs printed. Look at the work that was accepted too: checks see on
 ## Go on, compare again, delete
 
 Every comparison that was begun stays on your computer. `yw compare list` names them with their keys, such as
-`c-370ff401`. For `show`, `resume` and `delete` the beginning of a key is enough.
+`c-370ff401`. For `show`, `resume` and `delete` the first digits of a key are enough.
 
-- **`yw compare show <key>`** shows the report again.
+- **`yw compare show <key>`** shows the report again. While the comparison is under way, it shows what has ended so far.
 - **`yw compare resume <key>`** goes on with a comparison that you stopped with Ctrl+C, that was cut off, or that yw
   stopped because no attempt came to a verdict. **It begins at once, without asking**, and can spend what is left of the
   budget. The attempt that was under way is made again, and what it may have cost counts. What has ended is not done
@@ -261,10 +263,14 @@ Every comparison that was begun stays on your computer. `yw compare list` names 
   After `kill -9` or a power cut only `resume` runs them. It then begins the next attempt: press Ctrl+C there when you
   only want to delete.
 
-A comparison goes on only from what it began with. yw looks before each attempt and at `resume`; it notices a change in
-`comparison.toml` or in the shared settings only at `resume`. When a task, a configuration, the settings, or the version
-of yw, Git or an agent's program is another one, it names that and stops. So leave the files of the comparison alone
-while it runs, and switch off the updates of your agents' programs. The files of `copy` are not among what yw looks at.
+A comparison goes on only from what it began with. When a task, a configuration, the settings, or the version of yw, Git
+or an agent's program is another one, yw names that and stops. It looks after it has tried the tasks, before and after
+each attempt, and at `resume`. An attempt during which something changed does not count: what it cost is spent, and
+`resume` makes it again. So leave the files of the comparison alone while it runs, and switch off the updates of your
+agents' programs.
+
+yw notices a change in `comparison.toml`, in the shared settings or in a file of `pipelines` only at `resume`. One in
+the files of `copy`, in a tool server or in the program of an extension it does not notice at all.
 
 yw keeps all this under `comparisons/` in its [state directory](../README.md#configuring-a-client). The records hold the
 names of variables and no values, but a program can print a value, and an agent can write one into its work.
@@ -280,14 +286,15 @@ names of variables and no values, but a program can print a value, and an agent 
   answer can go above.
 - **The checks run the code that an agent wrote**, on your computer, as any test run does.
 - **A comparison that yw could not end by itself**, because of `kill -9` or a power cut, leaves its repositories behind.
-  `resume` cleans up after them and goes on.
+  `resume` cleans up after them and goes on. For that it has to read the files of the comparison. When it cannot, it
+  says where the repositories are and leaves them there.
 
 ## Exit status and JSON
 
 | Status | Meaning |
 |---|---|
 | 0 | It is done. For `run` and `resume`: every attempt that the budget reaches for was made, whatever came of it. |
-| 1 | A task would be left out, or all of them were; you did not agree; another process works with the comparison; something that it is made from has changed; or `show` has nothing to show yet. |
+| 1 | A task would be left out, or all of them were; you did not agree; another process works with the comparison; something that it is made from has changed; a program did not say its version; or `show` has nothing to show yet. |
 | 2 | The file or the checkout cannot be used, no such comparison is there, nobody could be asked, or yw could not go on, because a folder cannot be written for example. What was made before that is kept. |
 | 3 | You stopped it, or as many attempts in a row as there are configurations ended without a verdict. `resume` goes on. |
 
@@ -306,6 +313,7 @@ milliseconds.
 | `… is not valid: …` | Correct what the message names. |
 | ``… an attempt of `quick` may cost more than the whole comparison`` | Raise `budget_usd` at the top, or set a smaller one in the run settings. |
 | ``… the configuration `quick`: it uses the tool server …, which can write outside the attempt. …`` | Name it in `allow_outside` when it may, or [leave it out](#describe-the-configurations). |
+| ``… the configuration `quick`: it names its implementer, and the shared settings have implementer_profile …`` | Name the `implementer` in the shared settings too, so that yw knows which program the options there are for. The same goes for the `reviewer`. |
 | `The configuration quick: … does not tell what its work costs …` | Set `unpriced = true` and [a limit for its tokens](#say-how-often-and-for-how-much). |
 | `This clone is shallow, …`, `This clone is partial: …` | Run `git fetch --unshallow` in a shallow clone. In place of a partial one, work in a full clone. |
 | `zero-refund: would be left out: … is a submodule …`, `… is kept by Git LFS …` | Choose another task: yw does not fetch what lies elsewhere. |
@@ -313,4 +321,5 @@ milliseconds.
 | `zero-refund: would be left out: its checks accept it before anything is done` | The checks do not ask for what the task was about. Add that. |
 | `zero-refund: would be left out: its checks do not accept …` | The known solution does not pass. Run the check by hand on that commit; it may lack a [file, a variable](run-settings.md) or a command of `prepare`. |
 | `Another process works with comparison …` | Wait for it, or stop it. |
+| `… did not say its version when it was asked, …` | Run the program with `--version` by hand. When it answers, give the command again, or go on with `resume` when the comparison had begun. |
 | `Something that the comparison is made from has changed since it began: …` | Put it back, or begin a new comparison. |

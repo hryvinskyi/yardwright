@@ -123,6 +123,23 @@ pub(super) fn is_set(dir: &Path, setting: &str) -> io::Result<bool> {
     Ok(set.stdout.starts_with(b"true"))
 }
 
+/// What of the caller's environment has git work with another repository than the one of the directory
+/// that it is given. Git sets it for a hook, and a hook can have started yw.
+const LEADS_ELSEWHERE: [&str; 12] = [
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    "GIT_COMMON_DIR",
+    "GIT_DIR",
+    "GIT_GRAFT_FILE",
+    "GIT_INDEX_FILE",
+    "GIT_NAMESPACE",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_PREFIX",
+    "GIT_QUARANTINE_PATH",
+    "GIT_REPLACE_REF_BASE",
+    "GIT_SHALLOW_FILE",
+    "GIT_WORK_TREE",
+];
+
 /// Git in `dir`, which asks nobody anything. It starts no upkeep of its own behind a fetch, a commit
 /// or a rebase: that would clear away the record of a worktree that is still being added. No hook
 /// runs unless the command names where its hooks are: a repository may keep them among the files of
@@ -135,5 +152,8 @@ pub(crate) fn git_command(dir: &Path) -> Command {
         .arg("-C")
         .arg(dir)
         .env("GIT_TERMINAL_PROMPT", "0");
+    for variable in LEADS_ELSEWHERE {
+        command.env_remove(variable);
+    }
     command
 }

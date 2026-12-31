@@ -3,6 +3,7 @@
 use std::time::Duration;
 
 use yw_comparison::{Attempt, By, End, Ended, Money, Price, WhyOpen};
+use yw_domain::run::story::plain_line;
 
 use crate::output::took;
 
@@ -32,14 +33,13 @@ pub(super) fn ended_in_short(ended: &Ended) -> String {
     format!("{} ({time}, {price})", end(&ended.end))
 }
 
-/// The same for one that may be under way.
-pub(super) fn attempt_in_short(attempt: &Attempt) -> String {
+/// The same for one that can have no end, because it `is_under_way` or was cut off.
+pub(super) fn attempt_in_short(attempt: &Attempt, is_under_way: bool) -> String {
+    let limit = dollars(attempt.limit);
     match &attempt.ended {
         Some(ended) => ended_in_short(ended),
-        None => format!(
-            "has no end on record, and counts as {}",
-            dollars(attempt.limit)
-        ),
+        None if is_under_way => format!("is under way, and counts as {limit} until it ends"),
+        None => format!("has no end on record, and counts as {limit}"),
     }
 }
 
@@ -60,22 +60,28 @@ fn end(end: &End) -> String {
                 By::Limit => ", ended by a limit",
                 By::Person => ", a person was needed",
             };
-            format!("was not accepted{by}: {why}")
+            format!("was not accepted{by}: {}", plain_line(why))
         }
-        End::Environment { why } => format!("has no verdict, its environment failed: {why}"),
-        End::Undetermined { why } => format!("has no verdict, undetermined: {why}"),
-        End::Stopped => "was stopped, and comes again".to_owned(),
+        End::Environment { why } => {
+            let why = plain_line(why);
+            format!("has no verdict, its environment failed: {why}")
+        }
+        End::Undetermined { why } => {
+            format!("has no verdict, undetermined: {}", plain_line(why))
+        }
+        End::Stopped => "does not count, and is made again".to_owned(),
     }
 }
 
-/// Why an attempt has no verdict.
-pub(super) fn why_open(why: &WhyOpen) -> String {
+/// Why an attempt has no verdict. One without an end `is_under_way`, or it was cut off.
+pub(super) fn why_open(why: &WhyOpen, is_under_way: bool) -> String {
     match why {
-        WhyOpen::Environment(why) => format!("its environment failed: {why}"),
-        WhyOpen::Undetermined(why) => format!("undetermined: {why}"),
+        WhyOpen::Environment(why) => format!("its environment failed: {}", plain_line(why)),
+        WhyOpen::Undetermined(why) => format!("undetermined: {}", plain_line(why)),
         WhyOpen::NoMoney => "not made: the budget does not reach for it".to_owned(),
+        WhyOpen::NoEnd if is_under_way => "it is under way".to_owned(),
         WhyOpen::NoEnd => "it was cut off".to_owned(),
-        WhyOpen::Stopped => "it was stopped".to_owned(),
+        WhyOpen::Stopped => "the one that was made does not count".to_owned(),
         WhyOpen::Waiting => "not made yet".to_owned(),
     }
 }

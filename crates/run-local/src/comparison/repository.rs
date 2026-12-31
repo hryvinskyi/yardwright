@@ -20,7 +20,7 @@ use crate::trees::{CopyError, Trees, Unfit};
 /// The branch that holds the commit a repository is made for.
 const BRANCH: &str = "main";
 
-/// The branch that git begins a repository on: it lets nobody push to the one that is checked out.
+/// The branch that git begins a repository on: it fetches into none that is checked out.
 const UNBORN: &str = "unborn";
 
 /// Who makes the commits of a comparison. The person's own name can stand in the settings of their
@@ -91,6 +91,33 @@ pub enum RepositoryError {
     /// The system refused.
     #[error(transparent)]
     Io(#[from] io::Error),
+}
+
+impl RepositoryError {
+    /// Whether it comes to the same however often it is tried: something that the comparison is
+    /// made from does not fit, and it is not the machine that failed.
+    pub const fn is_lasting(&self) -> bool {
+        match self {
+            Self::Shallow
+            | Self::Partial
+            | Self::NoCommit(_)
+            | Self::Submodule { .. }
+            | Self::KeptOutside { .. }
+            | Self::NotLaid(NotLaid::Unfit { .. })
+            | Self::NotCopied(
+                CopyError::Refused(_)
+                | CopyError::Many(_)
+                | CopyError::Large(_)
+                | CopyError::OutOfTime,
+            ) => true,
+            Self::NotLaid(NotLaid::Unread { .. } | NotLaid::Unwritten { .. })
+            | Self::NotCopied(CopyError::Unanswered | CopyError::Unnoted(_) | CopyError::Stopped)
+            | Self::NoPlace { .. }
+            | Self::Refused { .. }
+            | Self::Commit(_)
+            | Self::Io(_) => false,
+        }
+    }
 }
 
 /// The files by which a project says which server its work is on.
@@ -227,7 +254,7 @@ impl TaskSource {
         place: &Path,
         beginning: &Beginning<'_>,
     ) -> Result<CommitSha, RepositoryError> {
-        make(&self.checkout, &self.object_format, beginning.at, place)?;
+        self.make(place, &self.checkout, beginning.at, None)?;
         for who in ["user", "author", "committer"] {
             git(place, ["config", &format!("{who}.name"), NAME])?;
             git(place, ["config", &format!("{who}.email"), EMAIL])?;
@@ -257,7 +284,8 @@ impl TaskSource {
 
     /// Makes a repository at `place`, where nothing may stand yet, with the work that `attempt`
     /// ended at the commit `done`, and with nothing else of the attempt's own repository: an agent
-    /// can have changed its settings.
+    /// can have changed its settings. The commit `before` is there too, whatever became of the
+    /// history.
     ///
     /// # Errors
     /// [`RepositoryError`]. What was made till then stays.
@@ -265,13 +293,92 @@ impl TaskSource {
         &self,
         place: &Path,
         attempt: &Path,
+        before: &CommitSha,
         done: &CommitSha,
     ) -> Result<(), RepositoryError> {
-        make(attempt, &self.object_format, done, place)
+        self.make(place, attempt, done, Some(before))
+    }
+
+    /// Makes a repository at `place` whose one branch is at `commit` of the repository of `from`.
+    /// It gets no tag, no note, no other branch, no remote and none of the other's settings. The
+    /// commit `beside` comes along when there is one, and no branch leads to it.
+    fn make(
+        &self,
+        place: &Path,
+        from: &Path,
+        commit: &CommitSha,
+        beside: Option<&CommitSha>,
+    ) -> Result<(), RepositoryError> {
+        self.make_empty(place, &[])?;
+        // Git takes the commits from this side: in `from` it would work by the settings there,
+        // which an agent can have changed so that they lead elsewhere.
+        let mut fetch = git_in(place);
+        fetch
+            // The log of the branch would name the place that it came from.
+            .args(["-c", "core.logAllRefUpdates=false"])
+            // Any commit can be asked for by its name, and not only what a branch is at.
+            .args(["-c", "protocol.version=2"])
+            .args(["-c", "protocol.file.allow=always"])
+            .args(["-c", "fetch.fsckObjects=false"])
+            .args(["fetch", "--quiet", "--no-tags", "--no-prune"])
+            .args(["--no-recurse-submodules", "--no-write-fetch-head", "--"])
+            .arg(from)
+            .arg(format!("{commit}:refs/heads/{BRANCH}"))
+            .args(beside.map(CommitSha::as_str));
+        answered("fetch", fetch.output()?)?;
+        git(place, ["checkout", "--quiet", BRANCH]).map(drop)
+    }
+
+    /// Makes a repository without a commit at `place`, where nothing may stand yet, `also` with
+    /// these options of git's.
+    fn make_empty(&self, place: &Path, also: &[&str]) -> Result<(), RepositoryError> {
+        fs::create_dir(place).map_err(|error| RepositoryError::NoPlace {
+            at: place.to_owned(),
+            error,
+        })?;
+        let format = format!("--object-format={}", self.object_format);
+        let branch = format!("--initial-branch={UNBORN}");
+        let init = ["init", "--quiet", "--template=", &format, &branch];
+        git(place, init.iter().chain(also)).map(drop)
+    }
+
+    /// Writes what the work changed that went on from the commit `before` and ended at `done`, both
+    /// of them in the repository of the `attempt`, as a patch to the file `to`, which only its
+    /// owner can read.
+    ///
+    /// # Errors
+    /// [`RepositoryError`].
+    pub fn write_patch(
+        &self,
+        attempt: &Path,
+        before: &CommitSha,
+        done: &CommitSha,
+        to: &Path,
+    ) -> Result<(), RepositoryError> {
+        let written = private_record(to)?;
+        let apart = to.with_extension("git");
+        let drawn = self.make_empty(&apart, &["--bare"]).and_then(|()| {
+            // Git knows of the attempt's repository only what it holds, and of the person nothing:
+            // the settings of both change how a patch looks, and whether it can be applied.
+            let mut diff = git_in(&apart);
+            diff.env("GIT_DIR", &apart)
+                .env("GIT_OBJECT_DIRECTORY", attempt.join(".git/objects"))
+                .env("GIT_ATTR_NOSYSTEM", "1")
+                .env("GIT_CONFIG_GLOBAL", "/dev/null")
+                .env("GIT_CONFIG_NOSYSTEM", "1")
+                .args(["-c", "core.attributesFile=/dev/null"])
+                .args(["diff", "--binary", "--full-index", "--no-color"])
+                .args(["--no-ext-diff", "--no-textconv"])
+                .args(["--no-renames", before.as_str(), done.as_str(), "--"])
+                .stdout(written);
+            answered("diff", diff.output()?).map(drop)
+        });
+        let removed = fs::remove_dir_all(&apart);
+        drawn.and(removed.map_err(RepositoryError::Io))
     }
 
     /// Brings the files at `paths`, which git does not keep, from the checkout to the repository at
-    /// `place`, with what the checkout alone has git ignore.
+    /// `place`, with what the checkout alone has git ignore. Those of the `project` stay behind.
     ///
     /// # Errors
     /// [`RepositoryError`] when it did not get every file.
@@ -279,6 +386,7 @@ impl TaskSource {
         &self,
         place: &Path,
         paths: &CopiedPaths,
+        project: ProjectFile<'_>,
         time: Duration,
         stop: &AtomicBool,
     ) -> Result<(), RepositoryError> {
@@ -300,68 +408,17 @@ impl TaskSource {
         }
         let trees = Trees::new(&self.checkout, place);
         trees.copy_into(place, paths, Unfit::StopsAll, time, stop)?;
-        Ok(())
+        remove_all(place, project)
     }
-}
-
-/// Writes what the work changed that went on from the commit `before` and ended at `done`, both of
-/// them in the `repository` of the attempt, as a patch to the file `to`, which only its owner can
-/// read.
-///
-/// # Errors
-/// [`RepositoryError`].
-pub fn write_patch(
-    repository: &Path,
-    before: &CommitSha,
-    done: &CommitSha,
-    to: &Path,
-) -> Result<(), RepositoryError> {
-    let written = private_record(to)?;
-    let mut diff = git_in(repository);
-    // An agent can have changed the settings of its repository.
-    diff.args(["diff", "--binary", "--full-index", "--no-color"])
-        .args(["--no-ext-diff", "--no-textconv", "--no-renames"])
-        .args([before.as_str(), done.as_str(), "--"])
-        .stdout(written);
-    answered("diff", diff.output()?).map(drop)
-}
-
-/// Makes a repository at `place` whose one branch is at `commit` of the repository of `from`. It
-/// gets no tag, no note, no other branch, no remote and none of the other's settings.
-fn make(
-    from: &Path,
-    object_format: &str,
-    commit: &CommitSha,
-    place: &Path,
-) -> Result<(), RepositoryError> {
-    fs::create_dir(place).map_err(|error| RepositoryError::NoPlace {
-        at: place.to_owned(),
-        error,
-    })?;
-    let format = format!("--object-format={object_format}");
-    let branch = format!("--initial-branch={UNBORN}");
-    git(place, ["init", "--quiet", "--template=", &format, &branch])?;
-    let mut push = git_in(from);
-    // The person's settings can have every push take tags along, or send submodules to their
-    // remotes.
-    push.args(["push", "--quiet", "--no-verify", "--no-signed"])
-        .args(["--no-follow-tags", "--no-recurse-submodules", "--"])
-        .arg(place)
-        .arg(format!("{commit}:refs/heads/{BRANCH}"));
-    answered("push", push.output()?)?;
-    git(place, ["checkout", "--quiet", BRANCH]).map(drop)
 }
 
 /// Puts the file of `project` at the top of the tree in place of every other that stands somewhere
 /// in it: the nearest one governs, and one of the project's own leads to its real server.
 pub(super) fn lead_nowhere(place: &Path, project: ProjectFile<'_>) -> Result<(), RepositoryError> {
-    let own = project
-        .names
-        .iter()
-        .map(|name| format!(":(top,glob)**/{name}"));
     let remove = ["rm", "-r", "--quiet", "--force", "--ignore-unmatch", "--"];
-    let remove = remove.map(str::to_owned).into_iter().chain(own);
-    git(place, remove)?;
+    let own = named_by(project);
+    git(place, remove.map(str::to_owned).into_iter().chain(own))?;
+    remove_all(place, project)?;
     if let Some(name) = project.names.first() {
         let at = place.join(name);
         make_way(&at)?;
@@ -369,4 +426,16 @@ pub(super) fn lead_nowhere(place: &Path, project: ProjectFile<'_>) -> Result<(),
         git(place, ["add", "--force", "--", name])?;
     }
     Ok(())
+}
+
+/// Removes the files of `project` that git does not keep from everywhere in the tree at `place`.
+fn remove_all(place: &Path, project: ProjectFile<'_>) -> Result<(), RepositoryError> {
+    let clean = ["clean", "--quiet", "-ffdx", "--"].map(str::to_owned);
+    git(place, clean.into_iter().chain(named_by(project))).map(drop)
+}
+
+/// The files of `project` wherever they stand in a tree, as git is told of them.
+fn named_by(project: ProjectFile<'_>) -> impl Iterator<Item = String> {
+    let names = project.names.iter();
+    names.map(|name| format!(":(top,glob)**/{name}"))
 }

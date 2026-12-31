@@ -103,6 +103,15 @@ fn another_program_begins_without_the_options_of_the_one_it_replaces() {
         same.implementer_profile.model.as_deref(),
         Some("example-model")
     );
+
+    // Which program a machine takes that is told of none is not known here.
+    let unnamed = SHARED.replace("implementer = \"some-agent\"\n", "");
+    let named = "[configurations.run]\nrounds = 1\nimplementer = \"some-agent\"";
+    let said = compared(&unnamed, named).unwrap_err().to_string();
+    assert!(
+        said.contains("`other`") && said.contains("implementer_profile"),
+        "{said}"
+    );
 }
 
 #[test]

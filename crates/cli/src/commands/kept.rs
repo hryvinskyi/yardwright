@@ -6,6 +6,8 @@ use std::io;
 use std::os::unix::ffi::OsStrExt as _;
 use std::os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _};
 use std::path::{Path, PathBuf};
+use std::thread;
+use std::time::Duration;
 
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
@@ -75,6 +77,11 @@ impl Alone {
     /// The name of the file in the directory that is locked.
     pub(super) const LOCK: &str = "lock";
 
+    /// How often the lock is tried for, and what is waited in between: whoever only looks whether
+    /// it is held has it for a moment.
+    const TRIES: usize = 5;
+    const PAUSE: Duration = Duration::from_millis(20);
+
     /// Has this process be the only one in `dir`, which is made if it is not there; none when
     /// another one is.
     ///
@@ -88,11 +95,20 @@ impl Alone {
             .truncate(false)
             .mode(0o600)
             .open(dir.join(Self::LOCK))?;
-        match file.try_lock() {
-            Ok(()) => Ok(Some(Self(file))),
-            Err(fs::TryLockError::WouldBlock) => Ok(None),
-            Err(fs::TryLockError::Error(error)) => Err(error),
+        for _ in 0..Self::TRIES {
+            match file.try_lock() {
+                Ok(()) => return Ok(Some(Self(file))),
+                Err(fs::TryLockError::WouldBlock) => thread::sleep(Self::PAUSE),
+                Err(fs::TryLockError::Error(error)) => return Err(error),
+            }
         }
+        Ok(None)
+    }
+
+    /// Whether a process is the only one in `dir` now. Nothing is made there to find out.
+    pub(super) fn is_held(dir: &Path) -> bool {
+        let lock = File::open(dir.join(Self::LOCK));
+        lock.is_ok_and(|lock| matches!(lock.try_lock_shared(), Err(fs::TryLockError::WouldBlock)))
     }
 }
 
@@ -137,14 +153,15 @@ pub(super) fn clear(dir: &Path) -> io::Result<()> {
 }
 
 /// Deletes the directory `dir`, the file `record` in it last: as long as that is there, the rest
-/// can be named and deleted.
+/// can be named and deleted. The lock stays as long, so that nobody else begins in what is left.
 ///
 /// # Errors
 /// Something cannot be deleted.
 pub(super) fn remove_with_last(dir: &Path, record: &str) -> io::Result<()> {
     for entry in fs::read_dir(dir)? {
         let entry = entry?;
-        if entry.file_name() == record {
+        let name = entry.file_name();
+        if name == record || name == Alone::LOCK {
             continue;
         }
         if entry.file_type()?.is_dir() {
@@ -167,3 +184,7 @@ pub(super) fn size_of(dir: &Path) -> u64 {
         })
         .sum()
 }
+
+#[cfg(test)]
+#[path = "kept_tests.rs"]
+mod tests;

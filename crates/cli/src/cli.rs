@@ -250,8 +250,8 @@ pub enum Command {
     #[command(subcommand)]
     Candidate(CandidateCommand),
     /// Have several configurations of agents do the same tasks, whose outcome is known, and see which
-    /// of them does more of them, in what time and for how much. Nothing leaves this machine but what
-    /// the agents' own programs send.
+    /// of them does more of them, in what time and for how much. yw itself sends nothing from this
+    /// machine meanwhile: it pushes nothing and asks no server.
     #[command(subcommand)]
     Compare(CompareCommand),
     /// Send a heartbeat and refresh what this machine remembers about the project, as far as

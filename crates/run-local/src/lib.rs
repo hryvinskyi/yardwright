@@ -69,7 +69,7 @@ pub use commands_file::CommandsFile;
 pub use comparison::{
     Acceptance, Beginning, CleansUp, Compared, ComparisonError, ComparisonFile, ConfigurationFault,
     ConfiguredRun, Difference, Judge, Judged, KnownTask, Looked, NotLaid, ProjectFile,
-    RepositoryError, Room, Sum, TaskSource, ToJudge, write_patch,
+    RepositoryError, Room, Sum, TaskSource, ToJudge,
 };
 pub use environment::{CANDIDATE_VAR, Environment, Owner, RUN_VAR};
 pub use extensions::{ExtensionRefused, Extensions};

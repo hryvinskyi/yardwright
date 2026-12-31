@@ -103,7 +103,7 @@ fn an_attempt_finds_the_history_up_to_its_commit_and_nothing_that_came_after() {
         &["notes", "add", "-m", "Solved later", at.as_str()],
     );
     git(checkout, &["branch", "later"]);
-    git(checkout, &["config", "push.followTags", "true"]);
+    git(checkout, &["config", "push.pushOption", "ci.skip"]);
 
     let (place, begun) = tasks.begin("attempt", &at, &[]).unwrap();
 
@@ -120,6 +120,9 @@ fn an_attempt_finds_the_history_up_to_its_commit_and_nothing_that_came_after() {
         assert!(!held.contains(later), "{held}");
     }
     assert_eq!(git(&place, &["remote"]), "");
+    let log = git(&place, &["reflog", "show", "main"]);
+    let from = checkout.to_str().unwrap();
+    assert!(log.contains("commit: ") && !log.contains(from), "{log}");
     assert!(!place.join(".git/objects/info/alternates").exists());
     assert_eq!(
         fs::read_to_string(place.join("round.rs")).unwrap(),
@@ -246,10 +249,22 @@ fn files_that_git_does_not_keep_come_along_and_stay_ignored() {
     let (time, stop) = (Duration::from_secs(60), AtomicBool::new(false));
     let bring = |path: &str| {
         let paths = paths(&[path]);
-        tasks.source.bring_copied(&place, &paths, time, &stop)
+        let source = &tasks.source;
+        source.bring_copied(&place, &paths, PROJECT, time, &stop)
     };
-    bring("config/local.toml").unwrap();
+    write(
+        checkout,
+        "config/.older.toml",
+        "server = \"https://yw.example.com\"\n",
+    );
+    fs::write(
+        checkout.join(".git/info/exclude"),
+        "local.toml\n.older.toml\n",
+    )
+    .unwrap();
+    bring("config").unwrap();
     assert!(place.join("config/local.toml").is_file());
+    assert!(!place.join("config/.older.toml").exists());
     assert_eq!(git(&place, &["status", "--porcelain"]), "");
     let said = bring("config/other.toml").unwrap_err().to_string();
     assert!(
@@ -270,14 +285,52 @@ fn a_judge_gets_the_work_and_none_of_the_settings_that_the_agent_could_change() 
     fs::create_dir_all(attempt.join(".git/info")).unwrap();
     fs::write(attempt.join(".git/info/attributes"), "* filter=word\n").unwrap();
     let judged = tasks.beside("judged");
+    let elsewhere = tasks.beside("elsewhere");
+    git(
+        tasks.checkout(),
+        &["init", "-q", "--bare", elsewhere.to_str().unwrap()],
+    );
+    for leads in ["insteadOf", "pushInsteadOf"] {
+        let url = format!("url.{}.{leads}", elsewhere.display());
+        git(&attempt, &["config", &url, judged.to_str().unwrap()]);
+    }
 
-    tasks.source.take_over(&judged, &attempt, &done).unwrap();
+    let source = &tasks.source;
+    source.take_over(&judged, &attempt, &begun, &done).unwrap();
+
+    assert_eq!(git(&elsewhere, &["for-each-ref"]), "");
 
     assert_eq!(git(&judged, &["rev-parse", "HEAD"]), done.as_str());
     assert_eq!(git(&judged, &["rev-parse", "HEAD~1"]), begun.as_str());
     assert!(judged.join("round.rs").is_file());
     let of_the_agent = git_of_nobody(&judged, &["config", "--get-regexp", r"^filter\."]);
     assert!(!of_the_agent.status.success(), "{of_the_agent:?}");
+}
+
+#[test]
+fn a_patch_holds_the_work_whatever_the_agent_made_of_its_repository() {
+    let tasks = Tasks::new();
+    let at = tasks.first();
+    let (attempt, begun) = tasks.begin("attempt", &at, &[]).unwrap();
+    write(&attempt, "round.rs", "fn round() {}\n");
+    write(&attempt, ".gitattributes", "*.rs -diff\n");
+    let done = commit(&attempt, "Done");
+    git(&attempt, &["config", "diff.noprefix", "true"]);
+    git(&attempt, &["replace", done.as_str(), begun.as_str()]);
+    let kept = tasks.beside("kept");
+    fs::create_dir(&kept).unwrap();
+    let patch = kept.join("work.patch");
+
+    let source = &tasks.source;
+    source.write_patch(&attempt, &begun, &done, &patch).unwrap();
+
+    let (again, _) = tasks.begin("again", &at, &[]).unwrap();
+    git(&again, &["apply", "--index", patch.to_str().unwrap()]);
+    let tree = format!("{done}^{{tree}}");
+    let made = git(&attempt, &["--no-replace-objects", "rev-parse", &tree]);
+    assert_eq!(git(&again, &["write-tree"]), made);
+    let left = fs::read_dir(&kept).unwrap().count();
+    assert_eq!(left, 1, "only the patch stays");
 }
 
 #[test]

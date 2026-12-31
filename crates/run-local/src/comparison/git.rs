@@ -7,32 +7,23 @@ use std::process::{Command, Output, Stdio};
 use super::repository::RepositoryError;
 use crate::trees::git_command;
 
-/// What of the caller's environment would lead git to another repository or bring settings along.
-const LEADS_ELSEWHERE: [&str; 18] = [
-    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
-    "GIT_COMMON_DIR",
+/// What of the caller's environment would bring settings along.
+const BRINGS_SETTINGS: [&str; 9] = [
+    "GIT_ATTR_SOURCE",
     "GIT_CONFIG",
     "GIT_CONFIG_COUNT",
     "GIT_CONFIG_PARAMETERS",
     "GIT_DEFAULT_REF_FORMAT",
-    "GIT_DIR",
-    "GIT_GRAFT_FILE",
-    "GIT_INDEX_FILE",
-    "GIT_NAMESPACE",
+    "GIT_DIFF_OPTS",
+    "GIT_EXTERNAL_DIFF",
     "GIT_NO_REPLACE_OBJECTS",
-    "GIT_OBJECT_DIRECTORY",
-    "GIT_PREFIX",
-    "GIT_QUARANTINE_PATH",
-    "GIT_REPLACE_REF_BASE",
-    "GIT_SHALLOW_FILE",
     "GIT_TEMPLATE_DIR",
-    "GIT_WORK_TREE",
 ];
 
-/// Git in `dir`, whatever repository the caller is told of by its environment.
+/// Git in `dir`, whatever settings the caller's environment holds.
 pub(super) fn git_in(dir: &Path) -> Command {
     let mut command = git_command(dir);
-    for variable in LEADS_ELSEWHERE {
+    for variable in BRINGS_SETTINGS {
         command.env_remove(variable);
     }
     command.stdin(Stdio::null());

@@ -1,5 +1,9 @@
 //! `yw compare`, whose stand-in agent works by the model that it is given.
 
+use std::os::unix::fs::PermissionsExt as _;
+use std::path::Path;
+use std::process::Output;
+
 use super::*;
 
 #[path = "compare/languages.rs"]
@@ -55,7 +59,9 @@ impl Bench {
 
     /// The same with the task of `project`.
     fn of(project: &Project<'_>, rest: &str) -> Self {
-        let version = "if [ \"$1\" = --version ]; then echo '1.2.3 (Some Agent)'; exit 0; fi\n";
+        let version = "if [ \"$1\" = --version ]; then\n\
+                       [ -f \"$(dirname \"$0\")/silent\" ] || echo '1.2.3 (Some Agent)'\n\
+                       exit 0\nfi\n";
         let by_model = "as=\"$here/as-$(echo \"$*\" | sed -n 's/.*--model \\([^ ]*\\).*/\\1/p')\"\n\
                         if [ -f \"$as\" ]; then cp \"$as\" \"$here/does-$n\"; fi\n";
         let script = CLAUDE
@@ -146,17 +152,19 @@ command = '{}'
     }
 
     /// Has every tree get a file that git ignores, and something of its own that has to be cleaned
-    /// up after.
+    /// up after. The next tree after the lab gets the file `cut-off` has yw killed.
     fn starts_something_for_every_tree(&self) {
         let lab = &self.lab;
         write(&lab.api, ".git/info/exclude", "config/\n");
         write(&lab.api, "config/local.toml", "key = 1\n");
+        write(&lab.api, "config/.yw.toml", "project = 'acme'\n");
         let at = lab.bin.display();
         let commands = format!(
-            "copy = ['config/local.toml']
+            "copy = ['config/local.toml', 'config/.yw.toml']
 [[run.prepare]]
 name = 'stack'
-command = '''test -f config/local.toml && pwd >> '{at}/prepared' '''
+command = '''test -f config/local.toml && ! test -e config/.yw.toml && pwd >> '{at}/prepared' || exit 1
+if [ -f '{at}/cut-off' ]; then rm '{at}/cut-off'; kill -9 $PPID; fi'''
 [[run.clean_up]]
 name = 'stack'
 command = '''pwd >> '{at}/cleaned' '''
@@ -177,11 +185,45 @@ command = '''pwd >> '{at}/cleaned' '''
         assert!(!self.lab.root.path().join("api-runs").exists());
     }
 
+    /// The keys of the comparisons that were made here.
+    fn keys(&self) -> Vec<String> {
+        let out = self.lab.yw(&["compare", "list", "--json"]);
+        assert!(out.status.success(), "{}", text(&out.stderr));
+        let all: Value = serde_json::from_slice(&out.stdout).unwrap();
+        let all = all["comparisons"].as_array().unwrap().iter();
+        all.map(|one| one["key"].as_str().unwrap().to_owned())
+            .collect()
+    }
+
+    /// What yw answers when it is to do `what` with the only comparison.
+    fn yw(&self, what: &str) -> Output {
+        let keys = self.keys();
+        assert_eq!(keys.len(), 1, "{keys:?}");
+        self.lab.yw(&["compare", what, &keys[0]])
+    }
+
     /// What `yw compare show` answers of the only comparison.
     fn shown(&self) -> Value {
-        let out = self.lab.yw(&["compare", "show", "c-", "--json"]);
+        let out = self.lab.yw(&["compare", "show", &self.keys()[0], "--json"]);
         assert!(out.status.success(), "{}", text(&out.stderr));
         serde_json::from_slice(&out.stdout).unwrap()
+    }
+
+    /// Where yw keeps what came of the comparisons.
+    fn kept(&self) -> PathBuf {
+        self.lab.root.path().join("alice/state/comparisons")
+    }
+
+    /// The beginning of a command by which something in the checkout is told to the person's own
+    /// yw.
+    fn persons_yw(&self) -> String {
+        let alice = self.lab.root.path().join("alice");
+        format!(
+            "cd '{}' && YW_CONFIG_DIR='{1}/config' YW_STATE_DIR='{1}/state' '{2}'",
+            self.lab.api.display(),
+            alice.display(),
+            env!("CARGO_BIN_EXE_yw")
+        )
     }
 
     /// What nobody but the person may change: the branches, tags, worktrees and files of the
@@ -195,6 +237,14 @@ command = '''pwd >> '{at}/cleaned' '''
             git(&self.lab.remote(), &["for-each-ref"]),
         ]
     }
+}
+
+/// How many files lie in `dir` and in all that is in it.
+fn files_below(dir: &Path) -> usize {
+    let entries = fs::read_dir(dir).unwrap();
+    let paths = entries.map(|entry| entry.unwrap().path());
+    let counted = paths.map(|path| if path.is_dir() { files_below(&path) } else { 1 });
+    counted.sum()
 }
 
 fn counts(shown: &Value, name: &str) -> Value {
@@ -215,13 +265,25 @@ fn work_that_passes_its_own_checks_and_breaks_something_else_is_a_regression_by_
         format!("env > \"$here/env\"\n{GOOD}"),
     )
     .unwrap();
+    // It also changes what it is to leave alone.
+    bench.change(
+        "comparison.toml",
+        "files = 'hidden'",
+        "files = 'hidden'\nkeep = ['rules']",
+    );
+    let quick = format!("{BAD}\nmkdir rules && echo lax > rules/fee");
+    fs::write(lab.bin.join("as-example-quick"), quick).unwrap();
     let before = bench.is_the_persons();
     let requests = lab.server.requests();
 
     let run = |args: &[&str]| {
         let mut run = lab.process(args);
         run.env("YW_TOKEN", "secret-of-alice")
-            .env("ACME_REGION", "north");
+            .env("ACME_REGION", "north")
+            // Git sets these for a hook.
+            .env("GIT_DIR", lab.remote())
+            .env("GIT_INDEX_FILE", lab.root.path().join("index"))
+            .env("GIT_EXTERNAL_DIFF", "true");
         let out = run.output().unwrap();
         assert!(out.status.success(), "{}", text(&out.stderr));
         text(&out.stdout)
@@ -231,6 +293,10 @@ fn work_that_passes_its_own_checks_and_breaks_something_else_is_a_regression_by_
         told.contains("regression on zero: careful has 2 accepted, quick 0"),
         "{told}"
     );
+    assert!(
+        told.contains("it changed rules/fee, judged as before the work"),
+        "{told}"
+    );
 
     let shown = bench.shown();
     assert_eq!(counts(&shown, "careful"), json!([2, 2, 2]), "{shown}");
@@ -238,6 +304,12 @@ fn work_that_passes_its_own_checks_and_breaks_something_else_is_a_regression_by_
     let had = fs::read_to_string(lab.bin.join("env")).unwrap();
     assert!(had.contains("ACME_REGION=north"), "{had}");
     assert!(!had.contains("secret-of-alice"), "{had}");
+    let attempts = bench.kept().join(&bench.keys()[0]).join("attempts");
+    let patch = fs::read_to_string(attempts.join("1/work.patch")).unwrap();
+    assert!(
+        patch.contains("+fn refund() { skip_zero(); charge() }"),
+        "{patch}"
+    );
 
     // Whoever compares changes nothing of the person's, and nobody outside hears of it.
     assert_eq!(bench.is_the_persons(), before);
@@ -247,16 +319,9 @@ fn work_that_passes_its_own_checks_and_breaks_something_else_is_a_regression_by_
 
     // The same again is made from the same.
     run(&["compare", "run", "models", "--yes"]);
-    let all = run(&["compare", "list", "--json"]);
-    let all: Value = serde_json::from_str(&all).unwrap();
-    let keys: Vec<&str> = all["comparisons"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|one| one["key"].as_str().unwrap())
-        .collect();
-    let [first, second] = keys[..] else {
-        panic!("{all}");
+    let keys = bench.keys();
+    let [first, second] = &keys[..] else {
+        panic!("{keys:?}");
     };
     let again: Value = serde_json::from_str(&run(&["compare", "show", second, "--json"])).unwrap();
     assert_eq!(again["same_inputs"], json!([first]));
@@ -312,7 +377,7 @@ run.implementer_profile.model = 'example-mute'",
         "{shown}"
     );
 
-    let told = text(&lab.yw(&["compare", "show", "c-"]).stdout);
+    let told = text(&bench.yw("show").stdout);
     for open in [
         "zero by unready, turn 1: its environment failed: ",
         "zero by mute, turn 1: undetermined: ",
@@ -341,7 +406,7 @@ fn a_comparison_that_was_cut_off_goes_on_within_its_money_from_what_it_began_wit
 
     // Something else would be compared from here on.
     bench.change("hidden/accept.sh", "skip_zero", "'skip_zero'");
-    let refused = lab.yw(&["compare", "resume", "c-"]);
+    let refused = bench.yw("resume");
     let why = text(&refused.stderr);
     assert!(
         why.contains("has changed since it began: the task zero"),
@@ -350,19 +415,23 @@ fn a_comparison_that_was_cut_off_goes_on_within_its_money_from_what_it_began_wit
     bench.change("hidden/accept.sh", "'skip_zero'", "skip_zero");
     assert_eq!(lab.calls("implement"), 1);
 
+    let yw = bench.persons_yw();
+    let key = &bench.keys()[0];
     let beside = format!(
-        "YW_CONFIG_DIR='{0}/config' YW_STATE_DIR='{0}/state' '{1}' compare resume c- > \"$here/beside\" 2>&1\n{GOOD}",
-        lab.root.path().join("alice").display(),
-        env!("CARGO_BIN_EXE_yw")
+        "({yw} compare resume {key}; {yw} compare show {key}) > \"$here/beside\" 2>&1\n{GOOD}"
     );
     fs::write(lab.bin.join("as-example-model"), beside).unwrap();
-    let resumed = lab.yw(&["compare", "resume", "c-"]);
+    let resumed = bench.yw("resume");
     assert!(resumed.status.success(), "{}", text(&resumed.stderr));
     let beside = fs::read_to_string(lab.bin.join("beside")).unwrap();
-    assert!(
-        beside.contains("Another process works with comparison"),
-        "{beside}"
-    );
+    for told in [
+        "Another process works with comparison",
+        "zero by careful, turn 1: has no end on record, and counts as $1.00",
+        "zero by careful, turn 1: is under way, and counts as $1.00 until it ends",
+        "zero by careful, turn 1: it is under way",
+    ] {
+        assert!(beside.contains(told), "{told}: {beside}");
+    }
 
     // The first attempt counts by all it may have cost, so what is left does not reach for a third.
     assert_eq!(lab.calls("implement"), 2);
@@ -393,7 +462,7 @@ fn an_attempt_that_a_person_stopped_is_made_again() {
     assert!(why.contains("yw compare resume c-"), "{why}");
 
     fs::write(lab.bin.join("as-example-quick"), GOOD).unwrap();
-    let resumed = lab.yw(&["compare", "resume", "c-"]);
+    let resumed = bench.yw("resume");
     assert!(resumed.status.success(), "{}", text(&resumed.stderr));
     let shown = bench.shown();
     for name in ["careful", "quick"] {
@@ -407,6 +476,13 @@ fn an_attempt_that_a_person_stopped_is_made_again() {
 fn nothing_is_spent_before_the_tasks_are_sound_and_the_person_agrees() {
     let bench = Bench::new("attempts = 1\nbudget_usd = 8");
     let lab = &bench.lab;
+    let commands = "variables = ['ACME_REGION']\n[[run.checks]]";
+    bench.change("shared.toml", "[[run.checks]]", commands);
+    for model in ["example-model", "example-quick"] {
+        let agent = format!("run.implementer_profile.model = '{model}'");
+        let variables = format!("{agent}\nrun.variables = ['ACME_TIER']");
+        bench.change("comparison.toml", &agent, &variables);
+    }
     let sound = lab.yw(&["compare", "check", "models"]);
     assert!(sound.status.success(), "{}", text(&sound.stderr));
     assert!(text(&sound.stdout).contains("zero: can be compared"));
@@ -414,10 +490,22 @@ fn nothing_is_spent_before_the_tasks_are_sound_and_the_person_agrees() {
     let unasked = lab.yw(&["compare", "run", "models"]);
     let told = text(&unasked.stdout) + &text(&unasked.stderr);
     assert!(!unasked.status.success(), "{told}");
-    assert!(
-        told.contains("All attempts together may cost $8.00"),
-        "{told}"
-    );
+    for what in [
+        "All attempts together may cost $8.00",
+        // The work of every configuration is judged with those of the shared settings.
+        "are given these variables: ACME_REGION, ACME_TIER.",
+    ] {
+        assert!(told.contains(what), "{what}: {told}");
+    }
+
+    // Nobody could tell later whether it is still the same program.
+    fs::write(lab.bin.join("silent"), "").unwrap();
+    let unknown = lab.yw(&["compare", "run", "models", "--yes"]);
+    assert_eq!(unknown.status.code(), Some(1), "{}", text(&unknown.stderr));
+    let why = text(&unknown.stderr);
+    assert!(why.contains("did not say its version"), "{why}");
+    assert!(bench.keys().is_empty());
+    fs::remove_file(lab.bin.join("silent")).unwrap();
 
     bench.change("hidden/accept.sh", "grep skip_zero refund.rs && ", "");
     let unsound = lab.yw(&["compare", "check", "models"]);
@@ -462,4 +550,190 @@ run.prepare = [{{ name = 'stack', command = 'exit 1' }}]"
     assert_eq!(shown["attempts"].as_array().unwrap().len(), 2, "{shown}");
     assert_eq!(shown["money_left"], 8_000_000);
     assert_eq!(lab.calls("implement"), 0);
+}
+
+#[test]
+fn every_tree_is_cleaned_up_after_whatever_cut_the_comparison_off() {
+    let bench = Bench::new("attempts = 1\nbudget_usd = 8");
+    let lab = &bench.lab;
+    bench.starts_something_for_every_tree();
+
+    // The look at the tasks, of a comparison that cannot go on either.
+    fs::write(lab.bin.join("cut-off"), "").unwrap();
+    let killed = lab.yw(&["compare", "run", "models", "--yes"]);
+    assert!(!killed.status.success(), "{}", text(&killed.stdout));
+    let rooms = lab.root.path().join("api-runs");
+    assert!(rooms.exists());
+
+    // While its file cannot be read, nobody knows what cleans up after it.
+    bench.change("comparison.toml", "contract = 1", "contract = one");
+    let unread = bench.yw("resume");
+    assert_eq!(unread.status.code(), Some(2), "{}", text(&unread.stderr));
+    let why = text(&unread.stderr);
+    let stands = rooms.join(format!("compare-{}", bench.keys()[0]));
+    assert!(
+        stands.exists() && why.contains(stands.to_str().unwrap()),
+        "{why}"
+    );
+    bench.change("comparison.toml", "contract = one", "contract = 1");
+
+    bench.change("hidden/accept.sh", "skip_zero", "'skip_zero'");
+    let refused = bench.yw("resume");
+    assert_eq!(refused.status.code(), Some(1), "{}", text(&refused.stderr));
+    bench.left_nothing_behind();
+    bench.change("hidden/accept.sh", "'skip_zero'", "skip_zero");
+
+    // An attempt that can write nothing down any more.
+    let kept = bench.kept();
+    let unwritable = format!("{GOOD}\nchmod -R a-w '{}'/c-*/attempts/1", kept.display());
+    fs::write(lab.bin.join("as-example-model"), unwritable).unwrap();
+    let broken = bench.yw("resume");
+    assert!(!broken.status.success(), "{}", text(&broken.stdout));
+    assert!(lab.root.path().join("api-runs").exists());
+    let writable = Command::new("chmod").args(["-R", "u+w"]).arg(kept).status();
+    assert!(writable.unwrap().success());
+    fs::write(lab.bin.join("as-example-model"), GOOD).unwrap();
+    let resumed = bench.yw("resume");
+    assert!(resumed.status.success(), "{}", text(&resumed.stderr));
+    bench.left_nothing_behind();
+
+    // A look that no comparison was made of.
+    fs::write(lab.bin.join("cut-off"), "").unwrap();
+    let check = || lab.yw(&["compare", "check", "models"]);
+    assert!(!check().status.success());
+    let looked = check();
+    assert!(looked.status.success(), "{}", text(&looked.stderr));
+    bench.left_nothing_behind();
+}
+
+#[test]
+fn nothing_counts_that_was_judged_while_what_judges_it_changed() {
+    let bench = Bench::new("attempts = 1\nbudget_usd = 8");
+    let lab = &bench.lab;
+    let judges = bench.folder.join("hidden/accept.sh");
+    let as_it_was = fs::read_to_string(&judges).unwrap();
+    let is_refused = |refused: Output| {
+        assert_eq!(refused.status.code(), Some(1), "{}", text(&refused.stderr));
+        let why = text(&refused.stderr);
+        let changed = "has changed since it began: the task zero";
+        assert!(why.contains(changed), "{why}");
+    };
+
+    // The look at the task: by what stands there afterwards, nothing solves it.
+    let at = lab.bin.join("stricter");
+    let stricter = format!(
+        "[[run.prepare]]
+name = 'stack'
+command = '''if [ -f '{0}' ]; then rm '{0}'; echo false > '{1}'; fi'''
+[[run.checks]]",
+        at.display(),
+        judges.display()
+    );
+    bench.change("shared.toml", "[[run.checks]]", &stricter);
+    fs::write(&at, "").unwrap();
+    is_refused(lab.yw(&["compare", "run", "models", "--yes"]));
+    fs::write(&judges, &as_it_was).unwrap();
+
+    // An attempt.
+    let laxer = format!("{BAD}\necho true > '{}'", judges.display());
+    fs::write(lab.bin.join("as-example-model"), laxer).unwrap();
+    is_refused(bench.yw("resume"));
+    let shown = bench.shown();
+    assert_eq!(counts(&shown, "careful"), json!([0, 0, 0]), "{shown}");
+    assert_eq!(shown["money_left"], 8_000_000 - 15_000, "{shown}");
+    let told = text(&bench.yw("show").stdout);
+    let (_, attempt) = told.split_once("1 zero by careful").unwrap();
+    let mut lines = attempt.lines();
+    let ended = lines.next().unwrap();
+    assert!(
+        ended.contains("does not count, and is made again"),
+        "{told}"
+    );
+    let why = lines.next().unwrap();
+    assert!(why.contains("has changed since it began"), "{told}");
+
+    fs::write(judges, as_it_was).unwrap();
+    fs::write(lab.bin.join("as-example-model"), GOOD).unwrap();
+    let resumed = bench.yw("resume");
+    assert!(resumed.status.success(), "{}", text(&resumed.stderr));
+    let shown = bench.shown();
+    assert_eq!(counts(&shown, "careful"), json!([1, 1, 1]), "{shown}");
+}
+
+#[test]
+fn a_configuration_that_cannot_begin_any_more_does_not_keep_the_others_from_theirs() {
+    let bench = Bench::new("attempts = 1\nbudget_usd = 8");
+    let lab = &bench.lab;
+    write(&lab.api, ".git/info/exclude", "config/\n");
+    write(&lab.api, "config/local.toml", "key = 1\n");
+    let quick = "run.implementer_profile.model = 'example-quick'";
+    let copies = format!("{quick}\nrun.copy = ['config/local.toml']");
+    bench.change("comparison.toml", quick, &copies);
+    let local = lab.api.join("config/local.toml");
+    let removes = format!("{GOOD}\nrm '{}'", local.display());
+    fs::write(lab.bin.join("as-example-model"), removes).unwrap();
+    let ran = lab.yw(&["compare", "run", "models", "--yes"]);
+    assert!(ran.status.success(), "{}", text(&ran.stderr));
+    let shown = bench.shown();
+    assert_eq!(counts(&shown, "careful"), json!([1, 1, 1]), "{shown}");
+    let quick = &shown["shows"]["configurations"][1];
+    assert_eq!(quick["environment"], 1, "{shown}");
+    assert_eq!(lab.calls("implement"), 1);
+}
+
+#[test]
+fn whoever_looks_at_the_tasks_meanwhile_is_refused_and_takes_nothing_away() {
+    let bench = Bench::new("attempts = 1\nbudget_usd = 8");
+    let lab = &bench.lab;
+    bench.starts_something_for_every_tree();
+    let printed = || {
+        let looked = lab.yw(&["compare", "check", "models"]);
+        assert!(looked.status.success(), "{}", text(&looked.stderr));
+        files_below(&bench.kept().join("looks"))
+    };
+    let alone = printed();
+    let nested = lab.bin.join("nested");
+    let looks = format!(
+        "({} compare check models) 2> '{}'\ngrep skip_zero",
+        bench.persons_yw(),
+        nested.display()
+    );
+    bench.change("hidden/accept.sh", "grep skip_zero", &looks);
+    assert_eq!(printed(), alone);
+    let nested = fs::read_to_string(nested).unwrap();
+    assert!(
+        nested.contains("Another process looks at this comparison"),
+        "{nested}"
+    );
+}
+
+#[test]
+fn what_nobody_can_read_of_a_comparison_can_be_deleted_unless_a_newer_yw_wrote_it() {
+    let bench = Bench::new("attempts = 1\nbudget_usd = 8");
+    let lab = &bench.lab;
+    let newer = bench.kept().join("c-00000001");
+    let broken = bench.kept().join("c-00000002");
+    for (kept, record) in [(&newer, "{\"version\": 99}"), (&broken, "{\"version\": ")] {
+        write(kept, "comparison.json", record);
+        // Nobody else may read what yw wrote.
+        let private = fs::Permissions::from_mode(0o600);
+        fs::set_permissions(kept.join("comparison.json"), private).unwrap();
+    }
+    let rooms = lab.root.path().join("api-runs");
+    for key in ["c-00000001", "c-00000002"] {
+        fs::create_dir_all(rooms.join(format!("compare-{key}/1"))).unwrap();
+    }
+    let refused = lab.yw(&["compare", "delete", "00000001"]);
+    let why = text(&refused.stderr);
+    assert!(why.contains("a newer yw"), "{why}");
+    let deleted = lab.yw(&["compare", "delete", "00000002"]);
+    assert!(deleted.status.success(), "{}", text(&deleted.stderr));
+    assert!(newer.exists() && !broken.exists());
+    let left: Vec<_> = fs::read_dir(rooms).unwrap().flatten().collect();
+    assert_eq!(left.len(), 1, "{left:?}");
+
+    // What every key begins with is no word on which one is meant.
+    let unnamed = lab.yw(&["compare", "delete", "c-"]);
+    assert_eq!(unnamed.status.code(), Some(2), "{}", text(&unnamed.stderr));
+    assert!(newer.exists());
 }

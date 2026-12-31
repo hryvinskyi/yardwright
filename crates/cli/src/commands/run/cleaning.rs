@@ -21,7 +21,7 @@ use crate::context::{Connection, Context};
 use crate::failure::sentence;
 
 /// How long the commands may take, all of them together.
-pub(in crate::commands::run) const CLEAN_UP_TIME: Duration = Duration::from_secs(5 * 60);
+pub(in crate::commands) const CLEAN_UP_TIME: Duration = Duration::from_secs(5 * 60);
 
 /// Cleans up after `tree`, which the run is about to let go of, and takes it back to its commit. A
 /// command that fails is told of and keeps no tree. Nothing runs in a tree with work that no commit

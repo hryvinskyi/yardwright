@@ -39,6 +39,15 @@ pub enum ConfigurationFault {
         /// The program.
         program: &'static str,
     },
+    /// A model of one program means nothing to the next, and nobody says whose these are.
+    #[error(
+        "it names its {role}, and the shared settings have {role}_profile without a word of the program \
+         that it is for. Name the {role} there too"
+    )]
+    Whose {
+        /// The role that the program has.
+        role: &'static str,
+    },
     /// Nothing could be judged.
     #[error("its pipeline {0} changes no code, so there is nothing to compare")]
     NoWork(PipelineName),
@@ -163,10 +172,8 @@ pub(super) struct Laid {
 impl Said {
     /// It, laid over the `[run]` table that all configurations share.
     pub(super) fn over(self, shared: &Table) -> Result<Laid, ConfigurationFault> {
-        let table = laid_over(
-            without_replaced(shared.clone(), &self.run),
-            self.run.clone(),
-        );
+        let shared = without_replaced(shared.clone(), &self.run)?;
+        let table = laid_over(shared, self.run.clone());
         let whole = Table::from_iter([("run".to_owned(), table.clone().into())]);
         let text =
             toml::to_string(&whole).map_err(|error| SettingsError::Form(error.to_string()))?;
@@ -227,14 +234,22 @@ impl Laid {
 
 /// The `shared` table without the options of a role whose program `over` replaces: a model of one
 /// program means nothing to the next.
-fn without_replaced(mut shared: Table, over: &Table) -> Table {
+fn without_replaced(mut shared: Table, over: &Table) -> Result<Table, ConfigurationFault> {
     for role in ["implementer", "reviewer"] {
-        let named = over.get(role);
-        if named.is_some() && named != shared.get(role) {
-            shared.remove(&format!("{role}_profile"));
+        let Some(named) = over.get(role) else {
+            continue;
+        };
+        let profile = format!("{role}_profile");
+        match shared.get(role) {
+            Some(program) if program == named => {}
+            Some(_) => drop(shared.remove(&profile)),
+            None if shared.contains_key(&profile) => {
+                return Err(ConfigurationFault::Whose { role });
+            }
+            None => {}
         }
     }
-    shared
+    Ok(shared)
 }
 
 /// What the attempts of a configuration use that works beside its agent, all of which has to be

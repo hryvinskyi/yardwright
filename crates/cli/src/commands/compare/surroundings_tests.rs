@@ -7,7 +7,7 @@ use super::*;
 use crate::output::Printer;
 
 #[test]
-fn no_variable_of_the_persons_own_yw_reaches_an_attempt() {
+fn nothing_of_the_persons_own_yw_reaches_an_attempt() {
     let folder = tempfile::tempdir().unwrap();
     let env = [
         ("YW_TOKEN", "secret"),
@@ -26,6 +26,7 @@ fn no_variable_of_the_persons_own_yw_reaches_an_attempt() {
     );
     let settings = RunFile::parse(&format!(
         "[run]\nbase = \"release\"\nvariables = [\"YW_TOKEN\", \"DIBS_TOKEN\", \"ACME_REGION\", \"{OPTED_IN_BY}\"]\n\
+         copy = [\".yw.toml\", \"web/.dibs.toml\", \"config/local.toml\"]\n\
          checks = [{{ name = \"tests\", command = \"true\" }}]\n"
     ));
     let settings = in_an_attempt(&settings.unwrap().settings);
@@ -41,4 +42,6 @@ fn no_variable_of_the_persons_own_yw_reaches_an_attempt() {
     assert_eq!(own("YW_STATE_DIR"), folder.path().join("state"));
     // What the settings name goes on to the agents.
     assert_eq!(settings.variables, ["ACME_REGION"]);
+    let copied: Vec<_> = settings.copy.iter().map(ToString::to_string).collect();
+    assert_eq!(copied, ["config/local.toml"]);
 }

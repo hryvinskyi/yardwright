@@ -127,6 +127,7 @@ fn an_answered_run_waits_with_its_answer_while_somebody_else_holds_an_area_of_it
     succeeded(lab.yw(&["release", &item]));
     bob_holds_billing(&lab);
     let goes_on = format!("yw run resume {key}");
+    let ends = format!("yw run stop {key}");
     for tries in [
         ["run", "answer", &key, "Use a zero rate."].as_slice(),
         &["run", "resume", &key],
@@ -134,7 +135,7 @@ fn an_answered_run_waits_with_its_answer_while_somebody_else_holds_an_area_of_it
         let refused = lab.yw(tries);
         let said = text(&refused.stderr);
         assert!(!refused.status.success(), "{said}");
-        for part in ["bob", "The answer is saved", &goes_on] {
+        for part in ["bob", "The answer is saved", &goes_on, &ends] {
             assert!(said.contains(part), "{part}: {said}");
         }
         assert_eq!(lab.calls("implement"), 1);

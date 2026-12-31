@@ -93,7 +93,7 @@ impl Project {
             settings: &settings,
             project: PROJECT,
             checker: &checker,
-            clean_up: &|commands, place, time| checker.clean_up(commands, place, time),
+            clean_up: &|commands, place| checker.clean_up(commands, place, Duration::from_secs(60)),
             owner: Owner::run(&key),
         };
         let (trees, records) = (self.path("trees"), self.path("records"));
@@ -204,6 +204,7 @@ fn the_work_is_judged_by_the_hidden_files_and_by_what_it_was_not_to_change() {
     let outside = project.path("outside");
     write(&outside, "Makefile", "mine\n");
     write(&project.path("accept"), "tests/hidden", "right\n");
+    write(&project.path("accept"), "tests/.older.toml", "server\n");
     let done = project.work(|tree| {
         write(tree, "state", "right\n");
         fs::remove_dir_all(tree.join("rules")).unwrap();
@@ -217,6 +218,7 @@ fn the_work_is_judged_by_the_hidden_files_and_by_what_it_was_not_to_change() {
             "grep -q strict rules/Makefile",
             "test ! -e build.sh",
             "cmp state tests/hidden",
+            "test ! -e tests/.older.toml",
         ])
     );
 
@@ -232,6 +234,29 @@ fn the_work_is_judged_by_the_hidden_files_and_by_what_it_was_not_to_change() {
         fs::read_to_string(outside.join("Makefile")).unwrap(),
         "mine\n"
     );
+}
+
+#[test]
+fn what_the_work_was_not_to_change_is_judged_byte_for_byte() {
+    let project = Project::new();
+    write(&project.path("accept"), "as-it-was", "strict\n");
+    let accept = format!(
+        "files = \"accept\"\nkeep = [\"rules\"]\n{}",
+        checks(&["cmp rules/Makefile as-it-was"])
+    );
+    let by_attributes = project.work(|tree| {
+        write(tree, ".gitattributes", "rules/** text eol=crlf\n");
+    });
+    // An agent can write the history anew, so that it does not hold what the work began with.
+    let by_another_history = project.work(|tree| {
+        git(tree, &["checkout", "-q", "--orphan", "anew"]);
+        write(tree, "rules/Makefile", "lax\n");
+    });
+    for done in [by_attributes, by_another_history] {
+        let judged = project.judged("", &done, &accept);
+        assert_eq!(judged.end, End::Accepted);
+        assert_eq!(judged.put_back, ["rules/Makefile"]);
+    }
 }
 
 #[test]
@@ -259,7 +284,7 @@ fn the_tree_is_made_ready_and_cleaned_up_after_as_the_shared_settings_say() {
     assert_eq!(judged.left, Vec::<String>::new());
     let judged = project.judged(&prepare("exit 1"), &project.solved, &ready);
     let (found, why) = kind(&judged.end);
-    assert_eq!(found, "environment");
+    assert_eq!(found, "undetermined");
     assert!(why.contains("the preparation 'ready' failed"), "{why}");
     let left = judged.left.join("\n");
     assert!(

@@ -44,7 +44,7 @@ impl Key {
         ))
     }
 
-    /// The digits.
+    /// The whole key, with what every key begins with.
     pub(super) fn as_str(&self) -> &str {
         &self.0
     }
@@ -144,13 +144,18 @@ impl Journals {
     /// The one whose key begins with `start`, with or without what every key begins with.
     ///
     /// # Errors
-    /// A [`Failure`] when there is none, or more than one.
+    /// A [`Failure`] when there is none, or more than one, or when `start` tells none from another.
     pub(super) fn beginning_with(&self, start: &str) -> Result<Journal, Failure> {
+        let digits = start.strip_prefix(Key::PREFIX).unwrap_or(start);
+        if digits.is_empty() {
+            let message =
+                "Say which comparison by the first digits of its key. yw compare list names them.";
+            return Err(Failure::config("comparison_ambiguous", message));
+        }
         let mut fitting = self.all();
         fitting.retain(|journal| {
-            let key = journal.key.as_str();
-            let digits = key.strip_prefix(Key::PREFIX).unwrap_or(key);
-            key.starts_with(start) || digits.starts_with(start)
+            let own = journal.key.as_str().strip_prefix(Key::PREFIX);
+            own.is_some_and(|own| own.starts_with(digits))
         });
         if fitting.len() > 1 {
             let keys: Vec<&str> = fitting.iter().map(|one| one.key.as_str()).collect();
@@ -186,6 +191,14 @@ impl Journal {
         self.of_attempt(number).join("work.patch")
     }
 
+    /// What the look at the tasks is known by to the commands of the project.
+    ///
+    /// # Errors
+    /// As [`Key::of_part`].
+    pub(super) fn key_of_the_look(&self) -> Result<RunKey, Failure> {
+        self.key.of_part("look")
+    }
+
     /// The folder of the look at the tasks.
     pub(super) fn of_the_look(&self) -> PathBuf {
         self.dir.join("look")
@@ -208,7 +221,7 @@ impl Journal {
 
     /// Whether a process works with it now.
     pub(super) fn is_under_way(&self) -> bool {
-        matches!(Alone::in_dir(&self.dir), Ok(None))
+        Alone::is_held(&self.dir)
     }
 
     /// What it was begun with.
@@ -227,6 +240,18 @@ impl Journal {
     /// A [`Failure`] when it cannot be read.
     pub(super) fn begun(&self) -> Result<Begun, Failure> {
         self.read().map_err(|unread| self.unread(&unread))
+    }
+
+    /// The same; none when what is kept is not what yw wrote.
+    ///
+    /// # Errors
+    /// A [`Failure`] when a newer yw wrote it.
+    pub(super) fn begun_unless_broken(&self) -> Result<Option<Begun>, Failure> {
+        match self.read() {
+            Ok(begun) => Ok(Some(begun)),
+            Err(Unread::Broken { .. }) => Ok(None),
+            Err(newer @ Unread::Newer) => Err(self.unread(&newer)),
+        }
     }
 
     /// What was found of its tasks; none when nobody looked to the end.
