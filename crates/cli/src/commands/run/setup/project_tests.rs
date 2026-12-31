@@ -3,6 +3,7 @@ use std::fs;
 use std::process::Command;
 
 use serde_json::{Map, Value, json};
+use tempfile::TempDir;
 
 use yw_client::ClientOptions;
 use yw_domain::run::machine_project::ProposalChoice;
@@ -19,17 +20,73 @@ fn too_much() -> Value {
     json!({ "scripts": scripts })
 }
 
-#[test]
-fn a_project_with_more_than_an_answer_holds_is_told_in_part_and_only_that_part_is_decided() {
+/// A repository of its own with this `package.json`.
+fn repository(package: &Value) -> TempDir {
     let dir = tempfile::tempdir().unwrap();
-    let mut git = Command::new("git");
-    let made = git.args(["init", "-q"]).arg(dir.path()).status();
-    assert!(made.unwrap().success());
-    fs::write(dir.path().join("package.json"), too_much().to_string()).unwrap();
+    git(&dir, &["init", "-q"]);
+    fs::write(dir.path().join("package.json"), package.to_string()).unwrap();
+    dir
+}
+
+fn git(dir: &TempDir, args: &[&str]) {
+    let done = Command::new("git").args(args).current_dir(dir).status();
+    assert!(done.unwrap().success(), "{args:?}");
+}
+
+fn setups_in(dir: &TempDir) -> Setups {
     let printer = Printer::new(false, false);
     let cwd = dir.path().to_owned();
     let ctx = Context::new(HashMap::new(), cwd, printer, ClientOptions::default());
-    let setups = Setups::here(&ctx).unwrap();
+    Setups::here(&ctx).unwrap()
+}
+
+#[test]
+fn a_save_is_told_with_the_runs_that_begin_so_where_nothing_keeps_them_from_beginning() {
+    let dir = repository(&json!({ "scripts": { "test": "node --test", "lint": "eslint ." } }));
+    let origin = "https://example.com/acme/widgets.git";
+    git(&dir, &["remote", "add", "origin", origin]);
+    let setups = setups_in(&dir);
+    let first = [
+        ("test", ProposalChoice::Take),
+        ("lint", ProposalChoice::Leave),
+    ];
+    let later = [("lint", ProposalChoice::Take)];
+    let told = [("k-1", &first[..]), ("k-2", &later)].map(|(key, choices)| {
+        let ProjectAnswer::Stands(standing) = setups.project(None).answer else {
+            panic!("the project is not told");
+        };
+        let shown = &standing.found.proposals;
+        let of = |script| shown.iter().find(|one| one.name == script).unwrap();
+        let chosen = choices.iter();
+        let draft = ProjectDraft {
+            proposals: chosen
+                .map(|(script, choice)| (of(*script).id.clone(), choice.clone()))
+                .collect(),
+            checks: Vec::new(),
+        };
+        let key = SendingKey::parse(key).unwrap();
+        let (seen, none) = (&standing.digest, BTreeSet::new());
+        let taken = setups.take_of_project(&key, seen, &draft, &none, None, OpenRuns::default);
+        taken.news.unwrap()
+    });
+    let so = "Every run that starts from now on works so, from this terminal too.";
+    assert_eq!(
+        told,
+        [
+            format!(
+                "The run settings of this checkout were made in the browser, of what the project proposes: checks. {so}"
+            ),
+            format!(
+                "What runs execute here was changed from the browser, by what the project proposes: checks. {so}"
+            ),
+        ]
+    );
+}
+
+#[test]
+fn a_project_with_more_than_an_answer_holds_is_told_in_part_and_only_that_part_is_decided() {
+    let dir = repository(&too_much());
+    let setups = setups_in(&dir);
 
     let answer = setups.project(None).answer;
     let length = serde_json::to_vec(&answer).unwrap().len();

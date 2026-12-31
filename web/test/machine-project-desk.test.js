@@ -4,6 +4,7 @@ import { test } from 'node:test';
 
 import { projectDesk } from '../src/machine-project-desk.js';
 import { withTick } from '../src/machine-project-form.js';
+import { savedSaid } from '../src/machine-project-words.js';
 import { machine } from './kanban-sample.js';
 import { open, proposed, stands, there } from './machine-project-sample.js';
 import { CODE, playedDesk } from './sealed-desk.js';
@@ -86,4 +87,15 @@ test('a project that changed meanwhile is shown as it stands, and is told as sav
     assert.equal(card?.kind === 'form' ? card.unsaved?.is : undefined, is, what);
     assert.equal(at.one.isSaved(LISTENER), is === undefined, what);
   }
+});
+
+test('what somebody else wrote meanwhile is not told as first settings that lack the branch', async () => {
+  const at = await opened({ base: { unsaid: { why: { unknown: 'upstream' }, begins: null } } }, says({ refused: {
+    changed: stands({ has_settings: true, base: null, digest: LATER, proposals: [there('test', 'npm test'), there('lint', 'npm run lint')] }),
+  } }));
+  const lacked = savedSaid(at.form().form.standing).write;
+  await at.one.save(LISTENER);
+  const saved = at.one.savedForm(LISTENER);
+  assert.ok(saved);
+  assert.deepEqual([lacked, savedSaid(saved.standing).write], ['base = "upstream/<branch>"', null]);
 });

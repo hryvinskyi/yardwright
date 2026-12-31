@@ -144,7 +144,7 @@ export function formDesk({ ask, rules, newKey, onChange, onSaved, onSignedOut })
   /** @typedef {Form<S, T>} F */
   /** @typedef {Card<F, C, U>} OneCard */
   /** A form as it was sent, and the key of the change it asked for. @typedef {{ form: F, key: string }} Sent */
-  /** What a change came to: it is saved, or the form as it goes on and why it is not. @typedef {'saved' | { form: F, unsaved: Unsaved<C, U> }} Came */
+  /** What a change came to: the form that the file holds now, or the form as it goes on and why it is not saved. @typedef {{ saved: F } | { form: F, unsaved: Unsaved<C, U> }} Came */
 
   /** What is open, by the checkout; a machine is named as it was when it was opened. @type {Map<string, { machine: Machine, card: OneCard, asking: AbortController }>} */
   const opened = new Map();
@@ -207,13 +207,13 @@ export function formDesk({ ask, rules, newKey, onChange, onSaved, onSignedOut })
    */
   const cameTo = ({ form, key }, standing) => {
     if (standing.made.includes(key)) {
-      return 'saved';
+      return { saved: form };
     }
     const moved = rules.movedTo(form, standing);
     if (!rules.asksNothing(moved)) {
       return { form: moved, unsaved: { is: 'moved' } };
     }
-    return rules.hasRest(moved) ? { form: moved, unsaved: { is: 'rest_in_file' } } : 'saved';
+    return rules.hasRest(moved) ? { form: moved, unsaved: { is: 'rest_in_file' } } : { saved: moved };
   };
 
   /** @param {{ is: 'changed', standing: S } | R} refusal @returns {refusal is { is: 'changed', standing: S }} */
@@ -226,7 +226,7 @@ export function formDesk({ ask, rules, newKey, onChange, onSaved, onSignedOut })
   const cameOf = (sent, answer) => {
     const { form, key } = sent;
     if (answer.kind === 'stands') {
-      return 'saved';
+      return { saved: form };
     }
     if (answer.kind === 'closed') {
       const { why } = answer;
@@ -294,13 +294,13 @@ export function formDesk({ ask, rules, newKey, onChange, onSaved, onSignedOut })
     }
   };
 
-  /** Shows what the change of a form came to. @param {string} listener @param {F} form @param {Came | null} came @param {AbortSignal} signal */
-  const settle = (listener, form, came, signal) => {
+  /** Shows what the change of a form came to. @param {string} listener @param {Came | null} came @param {AbortSignal} signal */
+  const settle = (listener, came, signal) => {
     if (came === null || signal.aborted) {
       return;
     }
-    if (came === 'saved') {
-      saved.set(listener, form);
+    if ('saved' in came) {
+      saved.set(listener, came.saved);
       close(listener);
       onSaved();
       return;
@@ -385,7 +385,7 @@ export function formDesk({ ask, rules, newKey, onChange, onSaved, onSignedOut })
       const { form, unsaved } = open.card;
       const { signal } = open.asking;
       if (isUnknown(unsaved)) {
-        settle(listener, form, await lookAfter(listener, { form, key: unsaved.key }, signal), signal);
+        settle(listener, await lookAfter(listener, { form, key: unsaved.key }, signal), signal);
         return;
       }
       if (rules.asksNothing(form)) {
@@ -398,7 +398,7 @@ export function formDesk({ ask, rules, newKey, onChange, onSaved, onSignedOut })
         return;
       }
       set(listener, { kind: 'form', form, busy: 'saving', unsaved: null });
-      settle(listener, form, await change(listener, { form, key: newKey() }, beside, signal), signal);
+      settle(listener, await change(listener, { form, key: newKey() }, beside, signal), signal);
     },
 
     /** Asks nothing more. */
