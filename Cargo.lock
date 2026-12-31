@@ -5292,6 +5292,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "yw-candidate"
+version = "0.9.1"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "thiserror 2.0.27",
+]
+
+[[package]]
 name = "yw-client"
 version = "0.9.1"
 dependencies = [
