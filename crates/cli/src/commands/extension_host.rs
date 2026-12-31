@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use std::io;
 use std::process::{self, ExitCode};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, UNIX_EPOCH};
 
 use yw_extension::LONGEST_ANSWER;
 use yw_extension_host::{Hosted, HostedModule};
@@ -74,7 +74,9 @@ fn call(module: &HostedModule, env: &HashMap<String, String>) -> Result<u8, Fail
         arguments: &arguments,
         variables: &variables,
         folders: &module.reads,
-        now: None,
+        now: module
+            .now
+            .map(|second| UNIX_EPOCH + Duration::from_secs(second)),
     };
     let limits = Limits {
         memory_mib: module.memory_mib,

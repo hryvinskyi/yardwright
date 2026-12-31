@@ -15,10 +15,11 @@ holds a program to its time and ends it with everything it started. `extension` 
 plugged in and what it is asked and answers, and `extension-host` finds such a program on the machine and calls it.
 `extension-kit` is what the author of such a program writes it with, and `check-headers` is one, which finds files
 without an allowed licence. `extension-module` runs a WebAssembly module that may read the folders it is given and
-nothing else. `candidate` orders changes that go out together and finds the fewest that cause a failure; what joins them
-and runs the checks is given to it. It also leads the publication of an approved one, asking for it once at most in a
-run, through a program and a record that are given to it as well. `comparison` counts what several configurations made of
-the same tasks. The toolchain is the current stable one (`rust-toolchain.toml`).
+nothing else. `extension-stand` tries such a program on the cases of its author, and by the rules that every one keeps.
+`candidate` orders changes that go out together and finds the fewest that cause a failure; what joins them and runs the
+checks is given to it. It also leads the publication of an approved one, asking for it once at most in a run, through a
+program and a record that are given to it as well. `comparison` counts what several configurations made of the same
+tasks. The toolchain is the current stable one (`rust-toolchain.toml`).
 
 `yw secret` has three crates of its own. `secret` holds its model, ports and use cases; `secret-host` is its host process,
 `yw-secretd`; `secret-macos` holds the keychain and the windows, and is empty on other systems. On a Mac the workspace

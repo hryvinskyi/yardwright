@@ -37,7 +37,7 @@ pub use claims::{
 };
 pub use code::{CodeCommand, CodeOperation};
 pub use compare::{CompareCommand, ComparedArgs, OneComparisonArgs, RunComparisonArgs};
-pub use extension::{CallExtensionArgs, ExtensionCommand};
+pub use extension::{CallExtensionArgs, ExtensionCommand, TestExtensionArgs};
 pub use items::{
     DepArgs, DepCommand, HistoryArgs, ItemsArgs, KeyArgs, NewArgs, PageArgs, SearchArgs,
 };

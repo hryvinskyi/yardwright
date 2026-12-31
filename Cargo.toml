@@ -15,6 +15,7 @@ members = [
     "crates/extension-host",
     "crates/extension-kit",
     "crates/extension-module",
+    "crates/extension-stand",
     "crates/ratchet",
     "crates/run",
     "crates/run-local",

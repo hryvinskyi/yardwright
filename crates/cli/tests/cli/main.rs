@@ -24,6 +24,9 @@ mod edits;
 mod extension;
 #[cfg(test)]
 #[cfg(unix)]
+mod extension_cases;
+#[cfg(test)]
+#[cfg(unix)]
 mod extension_host;
 #[cfg(test)]
 mod failures;

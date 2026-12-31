@@ -51,6 +51,7 @@ enum Starts {
         module: OutsideFile,
         arguments: Vec<String>,
         memory_mib: u32,
+        now: Option<u64>,
         host: Host,
     },
     BuiltIn(Host),
@@ -123,20 +124,11 @@ fn listed(numbers: &[u32]) -> String {
 }
 
 impl Installed {
-    /// The program of the manifest at `path`, which does each of the `operations`, when both files lie outside
-    /// the `barred` folders. It is not started.
+    /// The program or the module of the manifest at `path`, which does each of the `operations`, when both
+    /// files lie outside the `barred` folders. It is not started. A module needs a `host` that runs it.
     ///
     /// # Errors
     /// [`NotInstalled`] with what is in the way. When it lacks several operations, the first of them is named.
-    pub fn find(
-        path: &Path,
-        operations: &[Operation],
-        barred: &Barred,
-    ) -> Result<Self, NotInstalled> {
-        Self::found(path, operations, barred, None)
-    }
-
-    /// The same, where a `host` can run modules too.
     pub(crate) fn found(
         path: &Path,
         operations: &[Operation],
@@ -176,6 +168,7 @@ impl Installed {
                 manifest: file,
                 arguments,
                 memory_mib: *memory_mib,
+                now: None,
                 host: host.cloned().ok_or(NotInstalled::NoHost)?,
             },
         };
@@ -225,6 +218,17 @@ impl Installed {
             Starts::Module { memory_mib, .. } => Some(*memory_mib),
             Starts::Program { .. } | Starts::BuiltIn(_) => None,
         }
+    }
+
+    /// The same with a calendar that stands still at this second since the beginning of 1970; none when it is
+    /// no module, as nothing else can be held to a calendar.
+    pub fn with_calendar_at(&self, second: u64) -> Option<Self> {
+        let mut same = self.clone();
+        match &mut same.starts {
+            Starts::Module { now, .. } => *now = Some(second),
+            Starts::Program { .. } | Starts::BuiltIn(_) => return None,
+        }
+        Some(same)
     }
 
     /// The names of the variables that it asks for.
@@ -285,6 +289,7 @@ impl Installed {
                 module,
                 arguments,
                 memory_mib,
+                now,
                 host,
             } => {
                 let hosted = Hosted::Module(HostedModule {
@@ -294,6 +299,7 @@ impl Installed {
                     reads: reads.iter().map(|&folder| folder.to_owned()).collect(),
                     variables: self.variables.iter().cloned().collect(),
                     memory_mib: *memory_mib,
+                    now: *now,
                     seconds,
                 });
                 started_by(host, &hosted, manifest.folder())

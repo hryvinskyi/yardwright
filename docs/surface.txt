@@ -3218,3 +3218,7 @@ any passed
 0 passed
 1 violated
 4 no_verdict
+
+[what the exit status of a test of an extension says]
+0 in_order
+1 amiss

@@ -1,0 +1,22 @@
+[package]
+name = "yw-extension-stand"
+description = "Trying a program or a module that judges work: on the cases of its author, and by the rules that each one keeps"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[target."cfg(unix)".dependencies]
+nix = { version = "0.31.3", default-features = false, features = ["fs"] }
+serde = { version = "1.0.230", features = ["derive"] }
+tempfile = "3.27.0"
+thiserror = "2.0.27"
+time = { version = "0.3.55", features = ["parsing"] }
+toml = "1.1.8"
+yw-extension = { path = "../extension" }
+yw-extension-host = { path = "../extension-host" }

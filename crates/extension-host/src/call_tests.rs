@@ -54,7 +54,7 @@ impl Plugged {
     fn ask<R: Asking>(&self, request: &R, time: Duration) -> Called<R::Answer> {
         let barred = Barred::of([self.at("work")]).unwrap();
         let manifest = self.at("plugged/extension.toml");
-        let installed = Installed::find(&manifest, &[R::OPERATION], &barred).unwrap();
+        let installed = Installed::found(&manifest, &[R::OPERATION], &barred, None).unwrap();
         let [asked, answer, errors] =
             ["request", "answer", "errors"].map(|name| self.at("records").join(name));
         for file in [&asked, &answer, &errors] {

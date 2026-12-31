@@ -87,6 +87,7 @@ yw-extension = { path = "../extension" }
 yw-extension-host = { path = "../extension-host" }
 yw-extension-kit = { path = "../extension-kit" }
 yw-extension-module = { path = "../extension-module" }
+yw-extension-stand = { path = "../extension-stand" }
 
 [target."cfg(unix)".dev-dependencies]
 nix = { version = "0.31.3", default-features = false, features = ["term"] }

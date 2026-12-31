@@ -5763,6 +5763,7 @@ dependencies = [
  "yw-extension-host",
  "yw-extension-kit",
  "yw-extension-module",
+ "yw-extension-stand",
  "yw-fake-endpoints",
  "yw-host-claude-code",
  "yw-host-codex",
@@ -5982,6 +5983,20 @@ dependencies = [
  "wasmi",
  "wasmi_wasi",
  "wat",
+]
+
+[[package]]
+name = "yw-extension-stand"
+version = "0.9.1"
+dependencies = [
+ "nix 0.31.3",
+ "serde",
+ "tempfile",
+ "thiserror 2.0.27",
+ "time",
+ "toml",
+ "yw-extension",
+ "yw-extension-host",
 ]
 
 [[package]]

@@ -200,6 +200,7 @@ fn read(root: &Path, written: &Written<'_>) -> Result<Vec<Part>, SurfaceError> {
         &[
             "crates/cli/src/failure.rs",
             "crates/cli/src/commands/extension.rs",
+            "crates/cli/src/commands/extension/on_cases.rs",
         ],
     )?;
 
@@ -315,6 +316,10 @@ fn read(root: &Path, written: &Written<'_>) -> Result<Vec<Part>, SurfaceError> {
         Part {
             title: "what the exit status of a call by hand of an extension says",
             lines: program::statuses(&program, "Judgement", "exit_code")?,
+        },
+        Part {
+            title: "what the exit status of a test of an extension says",
+            lines: program::statuses(&program, "Tested", "exit_code")?,
         },
     ])
 }

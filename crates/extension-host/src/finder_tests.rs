@@ -137,6 +137,7 @@ fn a_module_is_run_by_the_host_which_is_told_all_that_the_module_may_have() {
         reads: vec![hosting.at("work"), hosting.at("files")],
         variables: vec!["REGION".to_owned()],
         memory_mib: 64,
+        now: None,
         seconds: 35,
     };
     assert_eq!(module, expected);
@@ -204,6 +205,6 @@ fn a_module_that_cannot_be_run_is_told_before_it_is() {
     assert!(matches!(linked, NotInstalled::ModuleLinked), "{linked}");
 
     let manifest = hosting.at("plugged/extension.toml");
-    let nowhere = Installed::find(&manifest, &[Operation::Check], &hosting.barred());
+    let nowhere = Installed::found(&manifest, &[Operation::Check], &hosting.barred(), None);
     assert!(matches!(nowhere, Err(NotInstalled::NoHost)), "{nowhere:?}");
 }

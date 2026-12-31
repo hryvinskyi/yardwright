@@ -15,6 +15,14 @@ pub enum ExtensionCommand {
     /// Exits 0 when the work keeps its rules, 1 when it breaks one, 4 when the extension was called and
     /// gave no verdict, and 2 when it was not called.
     Call(CallExtensionArgs),
+    /// Try an extension on the cases of its author, and look whether it keeps the rules that hold for every
+    /// extension: it judges the same again, also after a call that was broken off, passes over keys that it
+    /// does not know, changes nothing in the work, leaves nothing running, and passes nothing while a service
+    /// that it asks is away. Each case is called several times.
+    ///
+    /// Exits 0 when all is in order, 1 when something is not, and 2 when the extension cannot be plugged in or
+    /// the cases cannot be read.
+    Test(TestExtensionArgs),
 }
 
 /// An extension.
@@ -22,6 +30,17 @@ pub enum ExtensionCommand {
 pub struct OneExtensionArgs {
     /// The path of its manifest, or the id of a check that is built into yw, such as `yw.headers`.
     pub extension: PathBuf,
+}
+
+/// `yw extension test`.
+#[derive(Debug, Args)]
+pub struct TestExtensionArgs {
+    /// Which one is tried.
+    #[command(flatten)]
+    pub one: OneExtensionArgs,
+    /// The file with the cases. When it is left out, `cases.toml` beside the manifest.
+    #[arg(long, value_name = "FILE")]
+    pub cases: Option<PathBuf>,
 }
 
 /// `yw extension call`.

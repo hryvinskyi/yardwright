@@ -15,6 +15,8 @@ use yw_extension::{
 use yw_extension_host::{Barred, Called, Installed, MadeOf};
 use yw_run_local::{CallByHand, ExtensionRefused, JudgedByHand, NotCalled, WorkByHand};
 
+mod on_cases;
+
 use super::stop_signals::signals;
 use crate::built_in::finder;
 use crate::cli::{CallExtensionArgs, ExtensionCommand};
@@ -38,6 +40,7 @@ pub fn run(
             Ok(ExitCode::SUCCESS)
         }
         ExtensionCommand::Call(args) => call(args, env, printer),
+        ExtensionCommand::Test(args) => on_cases::test(args, env, printer),
     }
 }
 

@@ -50,6 +50,40 @@ pub struct CallByHand<'a> {
     pub stop: &'a AtomicBool,
 }
 
+/// What an extension meets when a person calls it, beside the work. It is as in a run, and no run is there.
+#[derive(Debug)]
+pub struct SurroundingsByHand {
+    /// Its environment.
+    pub environment: Vec<(String, OsString)>,
+    /// What it is told of the work beside where it lies.
+    pub context: BTreeMap<String, String>,
+    /// How long it has to end by itself when its time is up, or when it is stopped.
+    pub grace: Duration,
+}
+
+impl SurroundingsByHand {
+    /// Those on this `terminal`, of whose variables an extension gets the `named` ones beside what every one
+    /// gets, for work in this `project`.
+    pub fn of(
+        terminal: &dyn Fn(&str) -> Option<OsString>,
+        named: &[String],
+        project: &str,
+    ) -> Self {
+        let context = [
+            ("project", project),
+            ("run", NO_RUN),
+            ("step", "check"),
+            ("attempt", "1"),
+        ];
+        let context = context.map(|(name, value)| (name.to_owned(), value.to_owned()));
+        Self {
+            environment: Environment::new(terminal, &[]).of_extension(Owner::NOBODY, named),
+            context: BTreeMap::from(context),
+            grace: Agents::GRACE,
+        }
+    }
+}
+
 /// What came of it.
 #[derive(Debug)]
 pub struct JudgedByHand {
@@ -194,36 +228,28 @@ impl WorkByHand {
             private_record(file)?;
         }
         let project = tree.file_name().unwrap_or_default().to_string_lossy();
-        let context = [
-            ("project", &*project),
-            ("run", NO_RUN),
-            ("step", "check"),
-            ("attempt", "1"),
-        ];
-        let context = context.map(|(name, value)| (name.to_owned(), value.to_owned()));
-        let context = BTreeMap::from(context);
+        let variables: Vec<String> = installed.variables().iter().cloned().collect();
+        let around = SurroundingsByHand::of(by.terminal, &variables, &project);
         let asked = AskedAbout {
             check: by.check,
             settings: by.settings,
             tree,
             commit,
             files: &files,
-            context: &context,
+            context: &around.context,
         };
-        let variables: Vec<String> = installed.variables().iter().cloned().collect();
-        let environment = Environment::new(by.terminal, &[]);
         let left = deadline.saturating_duration_since(Instant::now());
         let called = installed.ask(
             "1",
             &asked.request(installed, left)?,
             Call {
-                environment: &environment.of_extension(Owner::NOBODY, &variables),
+                environment: &around.environment,
                 barred: &self.barred,
                 request: &request,
                 answer: &answer,
                 errors: &errors,
                 time: left,
-                grace: Agents::GRACE,
+                grace: around.grace,
                 stop: by.stop,
             },
         );

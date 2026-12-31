@@ -43,6 +43,7 @@ fn module(root: &Path, text: &str, seconds: u64) -> Hosted {
         reads: Vec::new(),
         variables: vec!["REGION".to_owned()],
         memory_mib: 1,
+        now: None,
         seconds,
     })
 }

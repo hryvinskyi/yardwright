@@ -58,6 +58,9 @@ pub struct HostedModule {
     pub variables: Vec<String>,
     /// The memory that it may have, in MiB.
     pub memory_mib: u32,
+    /// The second since the beginning of 1970 at which its calendar stands still. With none, it has the
+    /// calendar of the machine.
+    pub now: Option<u64>,
     /// How many seconds there are for it. When nobody ended it by then, it ends itself.
     pub seconds: u64,
 }

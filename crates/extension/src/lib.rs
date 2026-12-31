@@ -27,6 +27,7 @@ mod verdict;
 pub use asked::{Asked, NotAsked};
 pub use check::CheckRequest;
 pub use manifest::{ExtensionId, ExtensionVersion, Manifest, ManifestError, Runs};
+pub use path::lies_below;
 pub use protocol::{AnswerError, Asking, LONGEST_ANSWER, Operation, Protocol};
 pub use publication::{
     ChangeSent, PublishAnswer, PublishRequest, PublishedAnswer, PublishedRequest,

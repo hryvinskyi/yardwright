@@ -17,6 +17,7 @@ yw-extension = []
 yw-extension-host = ["yw-extension", "yw-supervise"]
 yw-extension-kit = ["yw-extension"]
 yw-extension-module = []
+yw-extension-stand = ["yw-extension", "yw-extension-host"]
 yw-ratchet = []
 yw-settings-text = []
 yw-supervise = []
@@ -54,6 +55,7 @@ yw = [
     "yw-extension-host",
     "yw-extension-kit",
     "yw-extension-module",
+    "yw-extension-stand",
     "yw-host-claude-code",
     "yw-host-codex",
     "yw-ratchet",

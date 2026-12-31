@@ -49,7 +49,7 @@ impl Machine {
         operations: &[Operation],
     ) -> Result<Installed, NotInstalled> {
         let barred = Barred::of([self.at("work"), self.at("not-made-yet")]).unwrap();
-        Installed::find(&self.at(manifest), operations, &barred)
+        Installed::found(&self.at(manifest), operations, &barred, None)
     }
 }
 
@@ -137,7 +137,12 @@ fn a_program_that_the_work_could_change_is_refused_whatever_path_leads_to_it() {
 fn a_program_that_could_not_be_called_is_told_before_it_is() {
     let machine = Machine::new();
     let barred = Barred::default();
-    let beside = Installed::find(Path::new("extension.toml"), &[Operation::Check], &barred);
+    let beside = Installed::found(
+        Path::new("extension.toml"),
+        &[Operation::Check],
+        &barred,
+        None,
+    );
     assert!(
         matches!(beside, Err(NotInstalled::NotAFullPath)),
         "{beside:?}"
