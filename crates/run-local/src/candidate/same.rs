@@ -80,6 +80,7 @@ const fn is_left_open(wrong: &Misplaced) -> bool {
     match wrong {
         Misplaced::NotFetched(_)
         | Misplaced::TagsNotRead(_)
+        | Misplaced::TagNotGiven(_)
         | Misplaced::NoRemoteOfTags { .. }
         | Misplaced::NoRemoteToAsk { .. }
         | Misplaced::TagsInNoOrder { .. }

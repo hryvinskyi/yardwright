@@ -1,7 +1,9 @@
 //! What a candidate lacks of the version before it, with real git.
 
+use std::fs;
+
 use yw_domain::commit::CommitSha;
-use yw_domain::proposal::{HowLeft, LeftOut, ProposedCandidate};
+use yw_domain::proposal::{HowLeft, LeftOut, ProposedCandidate, ProposedName};
 use yw_run_local::{NotCompared, left_out};
 
 use crate::assembled_commits::{bench, change, commit, joined};
@@ -142,4 +144,31 @@ fn what_cannot_be_told_of_one_change_hides_nothing_of_the_others() {
         matches!(compared, Err(NotCompared::NothingHere)),
         "{compared:?}"
     );
+}
+
+#[test]
+fn the_remote_that_the_version_before_came_from_is_asked_for_its_commits() {
+    let bench = bench();
+    let main = commit(&bench.remote, "main");
+    let two = change(&bench, "two", "main", "two.txt", "two\n");
+    let next = candidate(&bench, '2', ("main", &main), &[("#2", &two)]);
+    fs::write(bench.remote.join("one.txt"), "one\n").unwrap();
+    git(&bench.remote, &["add", "."]);
+    git(&bench.remote, &["commit", "-q", "-m", "One"]);
+    let there = commit(&bench.remote, "main");
+    let mut last = next.clone();
+    last.commit = there.clone();
+    last.base.commit = there;
+    last.changes.clear();
+    git(&bench.checkout, &["remote", "rename", "origin", "hub"]);
+    git(&bench.checkout, &["remote", "add", "mirror", "nowhere"]);
+
+    let unasked = left_out(&bench.trees, &next, &last);
+    let Err(NotCompared::NoRemoteToAsk(remotes)) = unasked else {
+        panic!("{unasked:?}");
+    };
+    assert_eq!(remotes, ["hub", "mirror"]);
+    last.base.name = ProposedName::parse("hub/main").unwrap();
+    let left = left_out(&bench.trees, &next, &last).unwrap();
+    assert_eq!(told(&left), (Some(HowLeft::Missing), vec![]));
 }

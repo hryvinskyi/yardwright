@@ -84,24 +84,27 @@ impl Trees {
         Ok(Some(CommitSha::parse(found.trim_end())?))
     }
 
-    /// Looks for `commit` in the checkout, and then at the remote that `base` is a branch of and at the usual
+    /// Looks for `commit` in the checkout, and then at the remotes that `bases` are branches of and at the usual
     /// one. No ref changes for that.
     ///
     /// # Errors
     /// [`TreeError`] when git could not be run, or the time was up.
-    pub fn obtain(&self, commit: &CommitSha, base: &str) -> Result<Obtained, TreeError> {
+    pub fn obtain(&self, commit: &CommitSha, bases: &[&str]) -> Result<Obtained, TreeError> {
         if has_commit(self.checkout(), commit)? {
             return Ok(Obtained::Here);
         }
         let remotes = self.remotes()?;
-        let named = remotes.split(base).0;
-        let usual = remotes
-            .usual()
-            .filter(|usual| named.as_ref() != Some(usual));
-        if named.is_none() && usual.is_none() {
+        let named = bases.iter().filter_map(|base| remotes.split(base).0);
+        let mut asked: Vec<String> = Vec::new();
+        for remote in named.chain(remotes.usual()) {
+            if !asked.contains(&remote) {
+                asked.push(remote);
+            }
+        }
+        if asked.is_empty() {
             return Ok(Obtained::NotAsked(remotes.names()));
         }
-        for remote in named.iter().chain(&usual) {
+        for remote in &asked {
             if self.obtain_from(commit, remote)? {
                 return Ok(Obtained::Here);
             }

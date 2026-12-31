@@ -81,6 +81,9 @@ pub enum Misplaced {
         "the tags like {0} could not be read: the remote does not answer, or does not let you read it"
     )]
     TagsNotRead(String),
+    /// What a tag stands for is not here.
+    #[error("the commit of the tag {0} is not here, and the remote did not give it")]
+    TagNotGiven(String),
     /// Neither the names of two tags nor their commits say which of them is the later release.
     #[error(
         "which of the tags {one} and {other} is the later release is not known, and neither holds the commit of the other; name a base"
@@ -182,7 +185,7 @@ pub fn place_changes(
     for change in listed {
         let commit = commit_of(&change.revision)?;
         let (name, revision) = (&change.name, &change.revision);
-        match trees.obtain(&commit, near)? {
+        match trees.obtain(&commit, &[near])? {
             Obtained::Here => {}
             Obtained::NotAsked(remotes) if !remotes.is_empty() => {
                 wrong.push(Misplaced::NoRemoteToAsk {
@@ -260,6 +263,7 @@ fn found(trees: &Trees, base: &ReleaseBase) -> Result<(String, CommitSha), Placi
             Err(ReleaseNotKnown::InNoOrder { one, other }) => {
                 (None, Misplaced::TagsInNoOrder { one, other })
             }
+            Err(ReleaseNotKnown::NotGiven(tag)) => (None, Misplaced::TagNotGiven(tag)),
             Err(ReleaseNotKnown::Git(TreeError::Refused { .. })) => {
                 (None, Misplaced::TagsNotRead(pattern.clone()))
             }

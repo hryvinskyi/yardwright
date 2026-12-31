@@ -196,7 +196,7 @@ fn a_commit_that_only_the_remote_has_is_brought_and_no_ref_changes() {
     );
     let later = commit(&bench.remote, "later");
     let refs = git(&bench.checkout, &["for-each-ref"]);
-    let obtain = |commit| bench.trees.obtain(commit, "origin/main").unwrap();
+    let obtain = |commit| bench.trees.obtain(commit, &["origin/main"]).unwrap();
     assert_eq!(obtain(&later), Obtained::Here);
     assert!(bench.trees.knows(&later).unwrap());
     assert_eq!(git(&bench.checkout, &["for-each-ref"]), refs);

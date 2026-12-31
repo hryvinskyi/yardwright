@@ -203,11 +203,45 @@ fn a_tag_with_a_word_that_is_not_known_is_placed_by_its_commit() {
     tag("v2.0-aside", "aside");
     let in_no_order = Misplaced::TagsInNoOrder {
         one: "v2.0-aside".to_owned(),
-        other: "v2.0".to_owned(),
+        other: "v2.0-hf2".to_owned(),
     };
     assert_eq!(last().unwrap_err(), [in_no_order]);
+    git(far, &["checkout", "-q", "fixes"]);
+    git(far, &["merge", "-q", "--no-edit", "aside"]);
+    tag("v2.0-whole", "fixes");
+    assert_eq!(last().unwrap(), "v2.0-whole");
     tag("v2.0.1", "main");
     assert_eq!(last().unwrap(), "v2.0.1");
+}
+
+#[test]
+fn of_tags_with_different_words_that_are_not_known_the_last_is_the_one_that_holds_the_rest() {
+    let bench = bench();
+    let far = &bench.remote;
+    let tag = |name: &str, at: &str| {
+        git(far, &["update-ref", &format!("refs/tags/{name}"), at]);
+    };
+    let last = || place(&bench, "tag v*", &[]).map(|placed| placed.base.name);
+    for (later, earlier) in [("v2.0-acme", "v2.0-globex"), ("v2.0-globex", "v2.0-acme")] {
+        tag(later, "main");
+        tag(earlier, "main~1");
+        assert_eq!(last().unwrap(), later);
+    }
+}
+
+#[test]
+fn a_tag_that_stands_for_no_commit_is_no_release_and_keeps_no_other_from_being_the_last() {
+    let bench = bench();
+    let far = &bench.remote;
+    let tag = |name: &str, at: &str| {
+        git(far, &["update-ref", &format!("refs/tags/{name}"), at]);
+    };
+    let last = || place(&bench, "tag v*", &[]).map(|placed| placed.base.name);
+    tag("v2.0-notes", "main:lines.txt");
+    tag("v3.0", "main^{tree}");
+    assert_eq!(last().unwrap_err(), [Misplaced::NoTag("v*".to_owned())]);
+    tag("v2.0", "main");
+    assert_eq!(last().unwrap(), "v2.0");
 }
 
 #[test]

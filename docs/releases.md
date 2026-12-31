@@ -186,12 +186,13 @@ title, item: (.closingIssuesReferences[0] | if . then "gh:\(.repository.owner.lo
   than `v1.9`. A word that means a version is only tried out makes it lower: `v2.0-rc.1`, `v2.0b1` and `v2.0-next.3`
   are lower than `v2.0`. Higher is one with a word for what comes after a release, like `v2.0-p1`, `v2.0-hotfix1` or
   `v2.0-sp2`, with a number, like `v2.0-1`, or with anything behind a `+`. With a word that yw does not know, like
-  `v2.0-acme1`, the commits decide: the later tag is the one that holds the commit of the other. When neither does, yw
-  names both and joins nothing. yw asks the remote `origin` for its tags, or the only remote when it has another name,
-  and counts those that only your checkout has too: when a tag was deleted at the remote, delete it here with
-  `git tag -d`. `yw candidate show` names the tag. For an older line of versions, write its own pattern, like `v1.*`.
-  What was merged after the tag and before a branch began comes in with that branch, and counts among what it adds. A
-  change that is merged already may be named too, by its commit.
+  `v2.0-acme1`, or with two different words behind one version, the commits decide: the last release is the tag that
+  holds the commits of the others. When none does, yw names two of them and joins nothing. A tag on something else than
+  a commit is no release. yw asks the remote `origin` for its tags, or the only remote when it has another name, and
+  counts those that only your checkout has too: when a tag was deleted at the remote, delete it here with `git tag -d`.
+  `yw candidate show` names the tag. For an older line of versions, write its own pattern, like `v1.*`. What was merged
+  after the tag and before a branch began comes in with that branch, and counts among what it adds. A change that is
+  merged already may be named too, by its commit.
 
 A change that the base holds already is listed as such and not joined.
 
@@ -311,6 +312,7 @@ the directory of their `outputs`, the commands that `reproduce` the failure, and
 | `#42 is listed for the item gh:acme/widgets#12, which the project does not have.` | Have the list leave `item` out for such a change, or bring the issue into the project with `yw new gh:acme/widgets#12`. |
 | `no tag is like v*; correct base_tag, or name a base` | Nothing was released under such a tag yet. Write the pattern of your tags, or `base` with a branch or a commit. |
 | `which of the tags v2.0-acme1 and v2.0 is the later release is not known, and neither holds the commit of the other; name a base` | Run `git fetch --tags`, and write the right tag as `base` in place of `base_tag`. Or write a pattern that fits only one of them. |
+| `the commit of the tag v2.0 is not here, and the remote did not give it` | Run `git fetch origin tag v2.0`, or with the name of your only remote in place of `origin`. When the remote does not have that tag, delete it here with `git tag -d v2.0`. |
 | `the tags like v* could not be read: none of the remotes … is called origin` | yw does not guess which of several remotes has your releases. Rename that one: `git remote rename <its name> origin`. |
 | `#42 is at …, which is not here, and none of the remotes … is called origin` | yw does not guess which remote has the commit either. Fetch it with `git fetch <the remote>`, or rename that remote as above. |
 | `#42 is at …, which is not here, and the remote did not give it` | Check that the branch of the change is pushed, and that you may read it with `git fetch`. |

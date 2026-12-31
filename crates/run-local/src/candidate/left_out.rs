@@ -15,6 +15,12 @@ pub enum NotCompared {
     /// Nothing of that version can be looked at.
     #[error("none of its commits is in this repository")]
     NothingHere,
+    /// None of its commits is here, and nothing says which of these remotes to ask.
+    #[error(
+        "none of its commits is in this repository, and nothing says which of its remotes has them: {}",
+        .0.join(", ")
+    )]
+    NoRemoteToAsk(Vec<String>),
     /// Git could not look at any of them.
     #[error(transparent)]
     Git(#[from] TreeError),
@@ -34,7 +40,8 @@ pub fn left_out(
     let looking = Looking {
         trees,
         assembly: trees.assembly()?,
-        proposed,
+        whole: &proposed.commit,
+        bases: [&proposed.base, &last.base].map(|base| base.name.as_str()),
     };
     let nothing = LeftOut {
         since: last.candidate.clone(),
@@ -48,8 +55,7 @@ pub fn left_out(
     let looked = last.changes.iter().map(|one| looking.at(&one.revision));
     let looked: Vec<_> = looked.collect();
     if !was_seen(&base) && !looked.iter().any(was_seen) {
-        let failed = iter::once(base).chain(looked).find_map(Result::err);
-        return Err(failed.map_or(NotCompared::NothingHere, NotCompared::Git));
+        return Err(not_seen(iter::once(base).chain(looked)));
     }
     let base = how(&base, false).map(|how| LeftBase {
         name: last.base.name.clone(),
@@ -78,16 +84,31 @@ enum Held {
     InPart,
     /// The two disagree about the same lines, or have no history in common.
     Disputed,
-    /// The repository does not have the commit.
-    NotHere,
+    /// The repository does not have the commit. When no remote was asked for it, these are the remotes.
+    NotHere(Vec<String>),
 }
 
 /// Whether there was anything to look at.
 fn was_seen(held: &Result<Held, TreeError>) -> bool {
     match held {
         Ok(Held::Whole | Held::InPart | Held::Disputed) => true,
-        Ok(Held::NotHere) | Err(_) => false,
+        Ok(Held::NotHere(_)) | Err(_) => false,
     }
+}
+
+/// Why there was nothing to look at in all that was `looked` at.
+fn not_seen(looked: impl Iterator<Item = Result<Held, TreeError>>) -> NotCompared {
+    let mut why = NotCompared::NothingHere;
+    for held in looked {
+        match held {
+            Err(error) => return NotCompared::Git(error),
+            Ok(Held::NotHere(remotes)) if !remotes.is_empty() => {
+                why = NotCompared::NoRemoteToAsk(remotes);
+            }
+            Ok(Held::Whole | Held::InPart | Held::Disputed | Held::NotHere(_)) => {}
+        }
+    }
+    why
 }
 
 /// What is told of a commit; nothing when all of it is `held`. `is_named` says that the candidate has a
@@ -95,33 +116,35 @@ fn was_seen(held: &Result<Held, TreeError>) -> bool {
 fn how(held: &Result<Held, TreeError>, is_named: bool) -> Option<HowLeft> {
     match held {
         Ok(Held::Whole) => None,
-        Ok(Held::InPart | Held::Disputed | Held::NotHere) if is_named => {
+        Ok(Held::InPart | Held::Disputed | Held::NotHere(_)) if is_named => {
             Some(HowLeft::OtherRevision)
         }
         Ok(Held::InPart) => Some(HowLeft::Missing),
-        Ok(Held::Disputed | Held::NotHere) | Err(_) => Some(HowLeft::Unclear),
+        Ok(Held::Disputed | Held::NotHere(_)) | Err(_) => Some(HowLeft::Unclear),
     }
 }
 
 struct Looking<'a> {
     trees: &'a Trees,
     assembly: Assembly<'a>,
-    proposed: &'a ProposedCandidate,
+    /// The commit that the candidate's changes make.
+    whole: &'a CommitSha,
+    /// What the candidate and the version before it stand on. Either can be a branch of a remote.
+    bases: [&'a str; 2],
 }
 
 impl Looking<'_> {
     /// How much of `commit` the candidate holds.
     fn at(&self, commit: &CommitSha) -> Result<Held, TreeError> {
-        let whole = &self.proposed.commit;
-        let near = self.proposed.base.name.as_str();
-        match self.trees.obtain(commit, near)? {
+        match self.trees.obtain(commit, &self.bases)? {
             Obtained::Here => {}
-            Obtained::NotGiven | Obtained::NotAsked(_) => return Ok(Held::NotHere),
+            Obtained::NotGiven => return Ok(Held::NotHere(Vec::new())),
+            Obtained::NotAsked(remotes) => return Ok(Held::NotHere(remotes)),
         }
-        if !self.trees.are_related(whole, commit)? {
+        if !self.trees.are_related(self.whole, commit)? {
             return Ok(Held::Disputed);
         }
-        Ok(match self.assembly.added(whole, commit)? {
+        Ok(match self.assembly.added(self.whole, commit)? {
             Added::Nothing => Held::Whole,
             Added::Something => Held::InPart,
             Added::Disputed => Held::Disputed,

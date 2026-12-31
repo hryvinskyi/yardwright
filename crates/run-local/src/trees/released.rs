@@ -8,7 +8,7 @@ use thiserror::Error;
 
 use yw_domain::commit::CommitSha;
 
-use super::git::{git, is_within};
+use super::git::{git, is_within, run};
 use super::{TreeError, Trees};
 
 /// What a tag that git shows by the commit behind it ends with.
@@ -28,6 +28,9 @@ pub enum ReleaseNotKnown {
         /// The other.
         other: String,
     },
+    /// The remote did not give what this tag stands for.
+    #[error("the commit of the tag {0} is not here, and the remote did not give it")]
+    NotGiven(String),
     /// Git could not say.
     #[error(transparent)]
     Git(#[from] TreeError),
@@ -37,12 +40,13 @@ impl Trees {
     /// The tag like `pattern` with the highest version, and its commit. The remote says which tags there
     /// are, and one that only the checkout has counts too. No ref changes for that.
     ///
-    /// A word behind a version can mean what comes before it and what comes after it. Where a tag has one that
-    /// is not known, the later tag is the one that holds the commit of the other.
+    /// A word behind a version can mean what comes before it and what comes after it, and two different words
+    /// say nothing of each other. Where the names leave it open, the last release is the tag that holds the
+    /// commits of the others. A tag that stands for no commit is no release.
     ///
     /// # Errors
     /// [`ReleaseNotKnown`] when it is not known which remote to ask, when that one does not answer or does
-    /// not give the commit, when two tags stand in no order, and when git could not be run.
+    /// not give a commit, when two tags stand in no order, and when git could not be run.
     pub fn last_release(
         &self,
         pattern: &str,
@@ -52,54 +56,74 @@ impl Trees {
         if let Some(remote) = &remote {
             tags.extend(self.tags_there(remote, pattern)?);
         }
-        let highest = tags
-            .keys()
-            .max_by(|one, other| by_version(one, other, Unknown::Before));
-        let Some(highest) = highest else {
-            return Ok(None);
-        };
-        let mut doubtful: Vec<&String> = tags
-            .keys()
-            .filter(|tag| by_version(tag, highest, Unknown::After).is_gt())
-            .collect();
-        doubtful.sort_by(|one, other| by_version(one, other, Unknown::After));
-        let commit_of = |tag: &String| self.commit_of_tag(tag, &tags[tag], remote.as_deref());
-        let (mut last, mut at) = (highest, commit_of(highest)?);
-        for tag in doubtful {
-            let commit = commit_of(tag)?;
-            if is_within(self.checkout(), &commit, &at).map_err(TreeError::from)? {
-                continue;
+        loop {
+            let mut found = Vec::new();
+            let mut no_release = None;
+            for tag in highest(tags.keys()) {
+                match self.commit_of_tag(tag, &tags[tag], remote.as_deref())? {
+                    Some(commit) => found.push((tag.clone(), commit)),
+                    None => no_release = Some(tag.clone()),
+                }
             }
-            if !is_within(self.checkout(), &at, &commit).map_err(TreeError::from)? {
-                return Err(ReleaseNotKnown::InNoOrder {
-                    one: tag.clone(),
-                    other: last.clone(),
-                });
-            }
-            (last, at) = (tag, commit);
+            match no_release {
+                Some(tag) => tags.remove(&tag),
+                None => return self.last_of(found),
+            };
         }
-        Ok(Some((last.clone(), at)))
     }
 
-    /// The commit `at` which the `tag` stands, once the `remote` that has the tags gave it.
+    /// The one of the tags `found` that holds the commits of all of them. Of several at one commit it is the one
+    /// with the shortest name.
+    fn last_of(
+        &self,
+        mut found: Vec<(String, CommitSha)>,
+    ) -> Result<Option<(String, CommitSha)>, ReleaseNotKnown> {
+        found.sort_by_key(|(tag, _)| tag.len());
+        let holds = |head: &CommitSha, commit: &CommitSha| {
+            is_within(self.checkout(), commit, head).map_err(TreeError::from)
+        };
+        let mut tags = found.iter();
+        let Some(mut last) = tags.next() else {
+            return Ok(None);
+        };
+        for tag in tags {
+            if !holds(&last.1, &tag.1)? && holds(&tag.1, &last.1)? {
+                last = tag;
+            }
+        }
+        for (tag, commit) in &found {
+            if !holds(&last.1, commit)? {
+                return Err(ReleaseNotKnown::InNoOrder {
+                    one: tag.clone(),
+                    other: last.0.clone(),
+                });
+            }
+        }
+        Ok(Some(last.clone()))
+    }
+
+    /// The commit `at` which the `tag` stands, once the `remote` that has the tags gave it. `None` when it
+    /// stands for something else, such as a file.
     fn commit_of_tag(
         &self,
         tag: &str,
         at: &str,
         remote: Option<&str>,
-    ) -> Result<CommitSha, TreeError> {
-        let at = CommitSha::parse(at)?;
+    ) -> Result<Option<CommitSha>, ReleaseNotKnown> {
+        let commit = CommitSha::parse(at).map_err(TreeError::from)?;
         let is_here = match remote {
-            Some(remote) => self.obtain_from(&at, remote)?,
-            None => self.is_here(&at)?,
+            Some(remote) => self.obtain_from(&commit, remote)?,
+            None => self.is_here(&commit)?,
         };
         if is_here {
-            return Ok(at);
+            return Ok(Some(commit));
         }
-        Err(TreeError::Refused {
-            command: "fetch".to_owned(),
-            said: format!("the commit of the tag {tag} is not here"),
-        })
+        let object = run(self.checkout(), ["cat-file", "-e", at]).map_err(TreeError::from)?;
+        if object.status.success() {
+            Ok(None)
+        } else {
+            Err(ReleaseNotKnown::NotGiven(tag.to_owned()))
+        }
     }
 
     /// The remote that has the tags of the project. `None` where the checkout has no remote.
@@ -150,23 +174,40 @@ fn tags_of(listed: &str) -> BTreeMap<String, String> {
         .collect()
 }
 
-/// How a word behind a version is read that is not known.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Unknown {
-    /// As one for what is tried out before the version.
-    Before,
-    /// As one for what comes after it.
-    After,
+/// Those of the `tags` that no other one is known to come after.
+fn highest<'a>(tags: impl Iterator<Item = &'a String>) -> Vec<&'a String> {
+    let mut highest: Vec<(&String, Vec<Part>)> = Vec::new();
+    for tag in tags {
+        let version = parts(tag);
+        let is_before = |one: &[Part], other: &[Part]| in_order(one, other) == Some(Ordering::Less);
+        if highest.iter().any(|(_, other)| is_before(&version, other)) {
+            continue;
+        }
+        highest.retain(|(_, other)| !is_before(other, &version));
+        highest.push((tag, version));
+    }
+    highest.into_iter().map(|(tag, _)| tag).collect()
 }
 
-/// Orders tags by the version they tell: `v1.10` comes after `v1.9`, `v2.0-rc.1` before `v2.0`, and `v2.0-p1`
-/// after it and before `v2.0.1`.
-fn by_version(one: &str, other: &str, unknown: Unknown) -> Ordering {
-    parts(one, unknown).cmp(&parts(other, unknown))
+/// Orders versions: `v1.10` comes after `v1.9`, `v2.0-rc.1` before `v2.0`, and `v2.0-p1` after it and before
+/// `v2.0.1`. `None` when their names leave it open.
+fn in_order(one: &[Part], other: &[Part]) -> Option<Ordering> {
+    let differing = one.iter().zip(other).find(|(one, other)| one != other);
+    let Some((one, other)) = differing else {
+        return Some(Ordering::Equal);
+    };
+    let is_number = |part: &Part| matches!(part, Part::Number(..));
+    let says_nothing = |part: &Part, beside: &Part| match part {
+        Part::Unknown(_) => !is_number(beside),
+        Part::Later(_) => matches!(beside, Part::Later(_) | Part::Added),
+        Part::Trial(_) | Part::End | Part::Added | Part::Word(_) | Part::Number(..) => false,
+    };
+    let is_open = says_nothing(one, other) || says_nothing(other, one);
+    (!is_open).then(|| one.cmp(other))
 }
 
 /// What a version is made of, in the order in which two of them go on from where they are the same.
-#[derive(PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Part {
     /// It is only tried out before its release, at this stage.
     Trial(Stage),
@@ -174,24 +215,24 @@ enum Part {
     End,
     /// Something is added to the version.
     Added,
-    /// Letters, in small ones.
+    /// Letters in front of the version, in small ones.
     Word(String),
-    /// A word that is not known, read as one for what comes after the version.
-    Unknown,
+    /// A word for what comes after the version, or that tells how it was built.
+    Later(String),
+    /// A word that is not known. It can mean anything but a version with one more number.
+    Unknown(String),
     /// A number without its zeros in front. One with more digits is the greater one.
     Number(usize, String),
 }
 
 /// How near a version is to its release.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Stage {
     Development,
     Alpha,
     Beta,
     Preview,
     Release,
-    /// It has a name that is not known.
-    Named,
 }
 
 /// What a word means behind the number of a version.
@@ -242,7 +283,7 @@ const fn sign(one: char) -> Sign {
     }
 }
 
-fn parts(tag: &str, unknown: Unknown) -> Vec<Part> {
+fn parts(tag: &str) -> Vec<Part> {
     let signs: Vec<char> = tag.chars().collect();
     let runs = signs.chunk_by(|one, next| sign(*one) == sign(*next));
     let runs = runs.map(|run| (run.first().map_or(Sign::Point, |one| sign(*one)), run));
@@ -268,20 +309,20 @@ fn parts(tag: &str, unknown: Unknown) -> Vec<Part> {
             }
             Sign::Letter => {
                 let word = run.to_lowercase();
+                if !is_version {
+                    parts.push(Part::Word(word));
+                    continue;
+                }
                 let is_numbered = next.is_some_and(|(sign, _)| *sign == Sign::Digit);
-                let meaning = if is_version && !is_built {
-                    meaning_of(&word, is_numbered)
-                } else {
+                let meaning = if is_built {
                     Meaning::Later
+                } else {
+                    meaning_of(&word, is_numbered)
                 };
-                let part = match (meaning, unknown) {
-                    (Meaning::Later, _) => {
-                        parts.push(Part::Word(word));
-                        continue;
-                    }
-                    (Meaning::Stage(stage), _) => Part::Trial(stage),
-                    (Meaning::Unknown, Unknown::Before) => Part::Trial(Stage::Named),
-                    (Meaning::Unknown, Unknown::After) => Part::Unknown,
+                let part = match meaning {
+                    Meaning::Later => Part::Later(word),
+                    Meaning::Stage(stage) => Part::Trial(stage),
+                    Meaning::Unknown => Part::Unknown(word),
                 };
                 // `2.0-rc1` and `2.0rc1` are the same.
                 if matches!(parts.last(), Some(Part::Added)) {

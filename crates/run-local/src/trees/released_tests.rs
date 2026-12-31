@@ -1,12 +1,18 @@
 use std::cmp::Ordering;
 
-use super::{Unknown, tags_of};
+use super::{highest, in_order, parts, tags_of};
 
-/// Orders two tags that have no word that is not known.
-fn by_version(one: &str, other: &str) -> Ordering {
-    let order = super::by_version(one, other, Unknown::Before);
-    assert_eq!(super::by_version(one, other, Unknown::After), order);
+/// Orders two tags as far as their names tell. The other way round it is the same.
+fn told(one: &str, other: &str) -> Option<Ordering> {
+    let (first, second) = (parts(one), parts(other));
+    let order = in_order(&first, &second);
+    assert_eq!(in_order(&second, &first), order.map(Ordering::reverse));
     order
+}
+
+/// Orders two tags whose names tell it.
+fn by_version(one: &str, other: &str) -> Ordering {
+    told(one, other).unwrap()
 }
 
 #[test]
@@ -75,19 +81,34 @@ fn a_word_puts_a_tag_before_the_version_unless_it_is_one_for_what_comes_after() 
 }
 
 #[test]
-fn a_word_that_is_not_known_can_mean_what_comes_before_the_version_and_what_comes_after() {
-    use super::by_version;
+fn the_names_leave_open_how_a_word_that_is_not_known_or_another_one_stands_to_the_rest() {
     for tag in ["2.0-tryout", "2.0-hf1", "2.0hf.2"] {
-        assert!(by_version(tag, "2.0", Unknown::Before).is_lt(), "{tag}");
-        assert!(by_version("2.0-rc1", tag, Unknown::Before).is_lt(), "{tag}");
-        for earlier in ["2.0", "2.0-1", "2.0-sp2"] {
-            assert!(by_version(tag, earlier, Unknown::After).is_gt(), "{tag}");
+        for beside in ["2.0", "2.0-rc1", "2.0-1", "2.0-sp2", "2.0-acme3"] {
+            assert_eq!(told(tag, beside), None, "{tag} {beside}");
         }
-        assert!(by_version(tag, "2.0.1", Unknown::After).is_lt(), "{tag}");
+        assert!(by_version(tag, "2.0.1").is_lt(), "{tag}");
+        assert!(by_version(tag, "1.9-hf7").is_gt(), "{tag}");
     }
-    for unknown in [Unknown::Before, Unknown::After] {
-        assert!(by_version("2.0-hf1", "2.0-hf2", unknown).is_lt());
-    }
+    assert!(by_version("2.0-hf1", "2.0-hf2").is_lt());
+    assert_eq!(told("2.0-p1", "2.0-hotfix2"), None);
+    assert_eq!(told("2.0-p1", "2.0-2"), None);
+}
+
+#[test]
+fn the_highest_tags_are_those_that_no_other_one_is_known_to_come_after() {
+    let highest_of = |tags: &[&str]| -> Vec<String> {
+        let tags: Vec<String> = tags.iter().map(ToString::to_string).collect();
+        highest(tags.iter()).into_iter().cloned().collect()
+    };
+    let open = ["2.0", "2.0-hf2", "2.0-acme1"];
+    assert_eq!(
+        highest_of(&["1.9", "2.0", "2.0-hf1", "2.0-hf2", "2.0-acme1", "2.0-rc1"]),
+        open
+    );
+    assert_eq!(
+        highest_of(&["2.0-hf1", "2.0", "2.0.1", "2.0-p3"]),
+        ["2.0.1"]
+    );
 }
 
 #[test]
