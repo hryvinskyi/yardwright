@@ -1,13 +1,19 @@
 use std::collections::BTreeMap;
+use std::fs;
 use std::os::unix::fs::symlink;
+use std::path::PathBuf;
 use std::process::Command;
 use std::time::Duration;
 
-use yw_run_local::{Choice, Choices, RunFile};
+use yw_domain::run::machine_project::{ProjectDraft, ProposalChoice};
+use yw_run_local::RunFile;
 
 use super::super::super::journal::Journal;
 use super::super::super::sample::{record, with_settings};
 use super::*;
+
+/// Despite no run at all.
+const NONE: Despite<'static> = Despite::These(&BTreeSet::new());
 
 /// The settings that a person has, with a check under this command.
 fn settings(command: &str) -> String {
@@ -68,7 +74,7 @@ impl Desk {
     /// Takes the check that the project proposes. Before it is written, `meanwhile` happens.
     fn takes(
         &self,
-        is_despite_runs: bool,
+        despite: &Despite<'_>,
         meanwhile: impl FnOnce(),
     ) -> Result<BTreeSet<RunKey>, NotPut> {
         let time = Duration::from_secs(20);
@@ -77,15 +83,16 @@ impl Desk {
                 .unwrap_or_else(|failure| panic!("{}", failure.message));
         let offers = surveyed.offers();
         let id = offers.all.first().unwrap().proposal.id.clone();
-        let choices = Choices {
-            proposals: BTreeMap::from([(id, Choice::Take)]),
+        let draft = ProjectDraft {
+            proposals: BTreeMap::from([(id, ProposalChoice::Take)]),
             checks: Vec::new(),
         };
-        let decided = offers.decide(&choices, None).unwrap();
+        let decided = offers.decide(&draft, None).unwrap();
         meanwhile();
         let place = surveyed.place.as_ref().unwrap();
         let state = self.dir.path().join("state");
-        surveyed.put(place, &decided, is_despite_runs, &state, &self.principal)
+        let runs = || OpenRuns::on_this_machine(&state, &place.dirs, &self.principal);
+        surveyed.put_under(None, place, &decided, despite, runs, &self.principal)
     }
 }
 
@@ -94,16 +101,36 @@ fn the_runs_that_began_with_other_commands_are_named_before_these_change() {
     let desk = Desk::new();
     let run = desk.has_run("r-00000000000a", "widgets", &settings("true"));
     desk.has_run("r-00000000000b", "gadgets", &settings("true"));
-    let Err(NotPut::InTheWay(runs)) = desk.takes(false, || {}) else {
-        panic!("it was written, or refused for another reason");
+    let other = BTreeSet::from([RunKey::parse("r-00000000000c").unwrap()]);
+    for despite in [BTreeSet::new(), other] {
+        let Err(NotPut::InTheWay(runs)) = desk.takes(&Despite::These(&despite), || {}) else {
+            panic!("it was written, or refused for another reason");
+        };
+        let named: Vec<&RunKey> = runs.all().keys().collect();
+        assert_eq!(named, [&run]);
+        assert_eq!(desk.text(), settings("true"));
+    }
+
+    let in_the_way = desk.takes(&Despite::All, || {}).ok().unwrap();
+    assert_eq!(in_the_way, BTreeSet::from([run]));
+    assert!(desk.text().starts_with(&settings("true")));
+    assert!(desk.text().contains("lint"));
+}
+
+#[test]
+fn first_settings_name_the_runs_that_began_with_others_before_they_are_made() {
+    let desk = Desk::new();
+    let run = desk.has_run("r-00000000000a", "widgets", &settings("true"));
+    fs::remove_file(desk.kept("run.toml")).unwrap();
+    let Err(NotPut::InTheWay(runs)) = desk.takes(&NONE, || {}) else {
+        panic!("they were made, or refused for another reason");
     };
     let named: Vec<&RunKey> = runs.all().keys().collect();
     assert_eq!(named, [&run]);
-    assert_eq!(desk.text(), settings("true"));
+    assert!(!desk.kept("run.toml").exists());
 
-    let in_the_way = desk.takes(true, || {}).ok().unwrap();
+    let in_the_way = desk.takes(&Despite::All, || {}).ok().unwrap();
     assert_eq!(in_the_way, BTreeSet::from([run]));
-    assert!(desk.text().starts_with(&settings("true")));
     assert!(desk.text().contains("lint"));
 }
 
@@ -111,7 +138,7 @@ fn the_runs_that_began_with_other_commands_are_named_before_these_change() {
 fn what_changed_since_the_project_was_looked_at_is_not_written_over() {
     let desk = Desk::new();
     let other = settings("make test");
-    let changed = desk.takes(false, || {
+    let changed = desk.takes(&NONE, || {
         fs::write(desk.kept("run.toml"), &other).unwrap();
     });
     assert!(matches!(changed, Err(NotPut::Changed)));
@@ -119,7 +146,7 @@ fn what_changed_since_the_project_was_looked_at_is_not_written_over() {
 
     let answers = desk.kept("init.toml");
     let answered = "version = 1\n[[answers]]\n";
-    let unread = desk.takes(false, || fs::write(&answers, answered).unwrap());
+    let unread = desk.takes(&NONE, || fs::write(&answers, answered).unwrap());
     assert!(matches!(unread, Err(NotPut::Failed(_))));
     assert_eq!(fs::read_to_string(&answers).unwrap(), answered);
     assert_eq!(desk.text(), other);
@@ -131,7 +158,7 @@ fn settings_that_are_a_link_are_not_written_through() {
     let shared = desk.dir.path().join("shared.toml");
     fs::rename(desk.kept("run.toml"), &shared).unwrap();
     symlink(&shared, desk.kept("run.toml")).unwrap();
-    assert!(matches!(desk.takes(false, || {}), Err(NotPut::Linked)));
+    assert!(matches!(desk.takes(&NONE, || {}), Err(NotPut::Linked)));
     assert_eq!(fs::read_to_string(&shared).unwrap(), settings("true"));
     assert!(!desk.kept("init.toml").exists());
 }

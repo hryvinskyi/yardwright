@@ -1,5 +1,8 @@
+use std::collections::BTreeSet;
+
 use yw_discovery::{Certainty, Command, Runs, Source};
 use yw_domain::run::commands::{CommandsDraft, CommandsFault, RowDraft};
+use yw_domain::run::machine_project::{OwnCheck, ProjectDraft, ProposalChoice};
 
 use super::*;
 use crate::run_text::ChangeRefused;
@@ -37,16 +40,23 @@ fn not_recommended(proposal: Proposal) -> Proposal {
     }
 }
 
-/// Choices of the proposals with these ids.
-fn choices<const N: usize>(proposals: [(&str, Choice); N]) -> Choices {
-    Choices {
+/// What is said of the proposals with these ids.
+fn choices<const N: usize>(proposals: [(&str, ProposalChoice); N]) -> ProjectDraft {
+    ProjectDraft {
         proposals: proposals.map(|(id, choice)| (id.to_owned(), choice)).into(),
         checks: Vec::new(),
     }
 }
 
-fn set(command: &str) -> Choice {
-    Choice::Set(command.to_owned())
+fn set(command: &str) -> ProposalChoice {
+    ProposalChoice::Set(command.to_owned())
+}
+
+fn own_check(name: &str) -> OwnCheck {
+    OwnCheck {
+        name: name.to_owned(),
+        command: "./own".to_owned(),
+    }
 }
 
 /// What a checkout keeps of `yw init`.
@@ -73,7 +83,7 @@ impl Kept {
     }
 
     /// Takes over what comes of the `choices`, as two files would keep it, and says which rows it changed.
-    fn decide(&mut self, proposals: &[Proposal], choices: &Choices) -> Vec<String> {
+    fn decide(&mut self, proposals: &[Proposal], choices: &ProjectDraft) -> Vec<String> {
         let decided = self.offers(proposals).decide(choices, None).unwrap();
         if let Some(file) = decided.settings {
             self.file = Some(CommandsFile::read(file.text().to_owned()).unwrap());
@@ -115,10 +125,10 @@ fn a_first_file_has_what_was_marked_and_the_second_look_finds_nothing_to_write()
         is_recommended: proposal.is_recommended && proposal.commands.len() == 1,
         ..proposal
     });
-    let choices = Choices {
-        checks: vec![("own".to_owned(), "./own".to_owned())],
+    let choices = ProjectDraft {
+        checks: vec![own_check("own")],
         ..choices([
-            ("check:web:npm:types", Choice::Leave),
+            ("check:web:npm:types", ProposalChoice::Leave),
             ("check::npm:e2e", set("npm run e2e -- --one")),
         ])
     };
@@ -150,7 +160,7 @@ command = \"./own\"
 
     let mut kept = Kept::default();
     kept.decide(&proposals, &choices);
-    let ways: [&Choices; 2] = [&Choices::default(), &choices];
+    let ways: [&ProjectDraft; 2] = [&ProjectDraft::default(), &choices];
     for choices in ways {
         let again = kept.offers(&proposals).decide(choices, None).unwrap();
         assert_eq!((again.lines, again.settings), (vec![], None));
@@ -197,10 +207,10 @@ fn what_the_person_changed_in_the_settings_stays_as_it_is() {
         ),
     ] {
         let mut kept = Kept::default();
-        kept.decide(&proposals, &Choices::default());
+        kept.decide(&proposals, &ProjectDraft::default());
         kept.write(old, new);
         assert_eq!(kept.stands(&proposals, 0), stands, "{new}");
-        assert_eq!(kept.decide(&proposals, &Choices::default()), NOTHING);
+        assert_eq!(kept.decide(&proposals, &ProjectDraft::default()), NOTHING);
     }
 }
 
@@ -213,11 +223,11 @@ fn a_change_of_the_project_is_proposed_alone_and_in_the_row_that_is_there() {
     let mut now = before.clone();
     now[0].commands[0].text = "pnpm run test".to_owned();
     let mut kept = Kept::default();
-    kept.decide(&before, &Choices::default());
+    kept.decide(&before, &ProjectDraft::default());
     kept.write("name = \"test\"", "name = \"unit\" # the slow one");
     let text = kept.file.as_ref().unwrap().text().to_owned();
     assert_eq!(
-        kept.decide(&now, &Choices::default()),
+        kept.decide(&now, &ProjectDraft::default()),
         ["unit: pnpm run test"]
     );
     let after = text.replace("npm run test", "pnpm run test");
@@ -249,18 +259,25 @@ fn a_command_that_the_person_gave_outlives_what_the_project_says() {
     assert_eq!(kept.stands(&before, 0), there);
     let yours = (Stands::Yours { command: command() }, false);
     assert_eq!(kept.stands(&now, 0), yours);
-    assert_eq!(kept.decide(&now, &Choices::default()), NOTHING);
+    assert_eq!(kept.decide(&now, &ProjectDraft::default()), NOTHING);
 
     // Asked for by name it is taken all the same.
-    let take = choices([("check::npm:test", Choice::Take)]);
+    let take = choices([("check::npm:test", ProposalChoice::Take)]);
     assert_eq!(kept.decide(&now, &take), ["test: pnpm run test"]);
 
     // So does the one that was there when they left a change of the project aside.
-    let leave = choices([("check::npm:test", Choice::Leave)]);
+    let leave = choices([("check::npm:test", ProposalChoice::Leave)]);
     assert_eq!(kept.decide(&before, &leave), NOTHING);
-    let command = "pnpm run test".to_owned();
-    let there = (Stands::There { command }, false);
+    let command = || "pnpm run test".to_owned();
+    let there = (Stands::There { command: command() }, false);
     assert_eq!(kept.stands(&before, 0), there);
+
+    // Once they leave what the project says, it is not proposed again.
+    let other = [check("", "test", &["yarn run test"])];
+    let yours = (Stands::Yours { command: command() }, false);
+    assert_eq!(kept.stands(&other, 0), yours);
+    assert_eq!(kept.decide(&other, &leave), NOTHING);
+    assert_eq!(kept.stands(&other, 0), there);
 }
 
 #[test]
@@ -273,7 +290,10 @@ fn an_answer_goes_with_its_command_and_not_with_the_number_of_its_id() {
         id: proposal.commands[0].text.clone(),
         ..proposal
     });
-    kept.decide(&ids, &choices([("npm run test -- --all", Choice::Leave)]));
+    kept.decide(
+        &ids,
+        &choices([("npm run test -- --all", ProposalChoice::Leave)]),
+    );
 
     // Another one of the same name comes first now.
     let first = check("", "test", &["npm run test -- --quick"]);
@@ -297,7 +317,7 @@ fn what_the_project_says_no_more_is_named_and_what_it_says_anew_is_asked_again()
         check("", "lint", &["npm run lint"]),
     ];
     let mut kept = Kept::default();
-    let leave = choices([("check::npm:lint", Choice::Leave)]);
+    let leave = choices([("check::npm:lint", ProposalChoice::Leave)]);
     kept.decide(&[test.clone(), lint.clone()], &leave);
 
     let row = |name: &str| (CommandsPart::Checks, name.to_owned());
@@ -326,7 +346,7 @@ fn what_another_reader_told_is_never_marked_and_is_gone_only_when_that_reader_sa
         ..not_recommended(check("", "test", &[command]))
     };
     let mut kept = Kept::default();
-    let take = choices([("example.npm/check", Choice::Take)]);
+    let take = choices([("example.npm/check", ProposalChoice::Take)]);
     kept.decide(&[own.clone(), told("npm run test -- --all")], &take);
     let there = |command: &str| {
         let command = command.to_owned();
@@ -367,13 +387,13 @@ fn a_part_gets_no_more_rows_than_the_form_of_commands_can_change() {
     assert_eq!(marked.len(), 20);
     assert_eq!(marked[17..], ["t17", "t23", "t24"]);
 
-    let one_more = choices([("check:p20/a:npm:t20", Choice::Take)]);
+    let one_more = choices([("check:p20/a:npm:t20", ProposalChoice::Take)]);
     let refused = offers.decide(&one_more, None).unwrap_err();
     assert!(
         matches!(refused, ChoiceRefused::Field { refused, .. } if refused.why == CommandsFault::Many),
         "{refused:?}"
     );
-    kept.decide(&proposals, &Choices::default());
+    kept.decide(&proposals, &ProjectDraft::default());
     let file = kept.file.unwrap();
     let rows = file.named(CommandsPart::Checks).enumerate();
     let rows = rows.map(|(at, (name, command))| RowDraft {
@@ -396,35 +416,35 @@ fn choices_that_cannot_be_followed_are_refused() {
         check("", "lint", &["npm run lint"]),
     ];
     let mut kept = Kept::default();
-    let refused = |kept: &Kept, choices: Choices| {
+    let refused = |kept: &Kept, choices: ProjectDraft| {
         let decided = kept.offers(&proposals).decide(&choices, None);
         decided.unwrap_err().to_string()
     };
-    let leave = choices([("check::npm:lint", Choice::Leave)]);
+    let leave = choices([("check::npm:lint", ProposalChoice::Leave)]);
     assert_eq!(
         refused(&kept, leave.clone()),
         "a run needs one check at least"
     );
-    let unknown = choices([("check::npm:tset", Choice::Take)]);
+    let unknown = choices([("check::npm:tset", ProposalChoice::Take)]);
     assert_eq!(
         refused(&kept, unknown),
         "the look proposed nothing that is called 'check::npm:tset'"
     );
-    let open = choices([("check::npm:test", Choice::Take)]);
+    let open = choices([("check::npm:test", ProposalChoice::Take)]);
     assert_eq!(
         refused(&kept, open),
         "the project does not say which command 'check::npm:test' is"
     );
-    let own = |name: &str| Choices {
-        checks: vec![(name.to_owned(), "./own".to_owned())],
-        ..Choices::default()
+    let own = |name: &str| ProjectDraft {
+        checks: vec![own_check(name)],
+        ..ProjectDraft::default()
     };
     assert_eq!(
         refused(&kept, own("lint")),
         "another check is called 'lint'"
     );
 
-    kept.decide(&proposals, &Choices::default());
+    kept.decide(&proposals, &ProjectDraft::default());
     assert_eq!(
         refused(&kept, leave),
         "'check::npm:lint' is in the settings, as 'lint'"
@@ -444,7 +464,7 @@ fn lines_for_a_part_that_only_the_file_changes_are_left_to_the_person() {
         answers: Answers::default(),
     };
     let proposals = [check("", "test", &["npm run \"test\""])];
-    let take = choices([("check::npm:test", Choice::Take)]);
+    let take = choices([("check::npm:test", ProposalChoice::Take)]);
     let refused = kept.offers(&proposals).decide(&take, None).unwrap_err();
     let ChoiceRefused::ByHand { why, lines } = refused else {
         panic!("{refused:?}");
@@ -465,4 +485,82 @@ fn answers_of_another_form_are_not_read_as_none() {
             "{text}"
         );
     }
+}
+
+#[test]
+fn proposals_that_a_person_is_not_shown_are_neither_taken_nor_forgotten() {
+    let proposals =
+        ["test", "lint", "types"].map(|name| check("", name, &[&format!("npm run {name}")]));
+    let types = choices([("check::npm:types", ProposalChoice::Leave)]);
+    let mut kept = Kept::default();
+    let own = ProjectDraft {
+        checks: vec![own_check("own")],
+        ..types.clone()
+    };
+    kept.decide(&proposals[2..], &own);
+
+    let offers = kept.offers(&proposals).first(1);
+    let take = choices([("check::npm:test", ProposalChoice::Take)]);
+    let decided = offers.decide(&take, None).unwrap();
+    let rows: Vec<_> = decided.lines.iter().map(|line| &*line.name).collect();
+    assert_eq!(rows, ["test"]);
+    let unknown = offers.decide(&types, None).unwrap_err();
+    assert!(matches!(unknown, ChoiceRefused::Unknown(_)), "{unknown:?}");
+    kept.answers = decided.answers.unwrap();
+    assert_eq!(kept.stands(&proposals, 1), (Stands::New, false));
+    assert_eq!(kept.stands(&proposals, 2), (Stands::LeftOut, false));
+}
+
+#[test]
+fn what_was_taken_into_settings_that_are_gone_is_asked_again_also_when_it_is_not_shown() {
+    let proposals = ["test", "lint"].map(|name| check("", name, &[&format!("npm run {name}")]));
+    let mut kept = Kept::default();
+    kept.decide(&proposals, &ProjectDraft::default());
+    kept.file = None;
+
+    let offers = kept.offers(&proposals).first(1);
+    let decided = offers.decide(&ProjectDraft::default(), None).unwrap();
+    kept.answers = decided.answers.unwrap();
+    kept.file = decided.settings;
+    let (test, _) = kept.stands(&proposals, 0);
+    assert!(matches!(test, Stands::There { .. }), "{test:?}");
+    assert_eq!(kept.stands(&proposals, 1), (Stands::New, false));
+}
+
+#[test]
+fn a_digest_tells_whatever_decides_what_is_written() {
+    let proposal = check("", "test", &["npm run test"]);
+    let mut kept = Kept::default();
+    let digest = |kept: &Kept, proposal: &Proposal, base| {
+        let offers = kept.offers(std::slice::from_ref(proposal));
+        offers.digest(base).unwrap()
+    };
+    let first = digest(&kept, &proposal, None);
+    let mut moved = proposal.clone();
+    moved.said_by[0].line = Some(9);
+    assert_eq!(digest(&kept, &moved, None), first);
+
+    let mut command = proposal.clone();
+    command.commands[0].text = "npm test".to_owned();
+    let mut script = proposal.clone();
+    script.runs = vec![Runs {
+        text: "node --test".to_owned(),
+        more: 0,
+    }];
+    let mut others = vec![
+        digest(&kept, &command, None),
+        digest(&kept, &script, None),
+        digest(&kept, &not_recommended(proposal.clone()), None),
+        digest(&kept, &proposal, Some("main")),
+    ];
+    let answers = Kept::default().answers;
+    kept.decide(std::slice::from_ref(&proposal), &ProjectDraft::default());
+    others.push(digest(&kept, &proposal, None));
+    kept.write("npm run test", "npm run test -- --all");
+    others.push(digest(&kept, &proposal, None));
+    kept.answers = answers;
+    others.push(digest(&kept, &proposal, None));
+    others.push(first);
+    let each: BTreeSet<_> = others.iter().map(ToString::to_string).collect();
+    assert_eq!(each.len(), others.len(), "{others:?}");
 }

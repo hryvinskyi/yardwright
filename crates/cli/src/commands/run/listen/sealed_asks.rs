@@ -9,6 +9,7 @@ use ring::rand::SystemRandom;
 use yw_client::sealing::{AskNumber, Code, Seal, SealingError};
 use yw_domain::run::commands::{CommandsAnswer, CommandsClosed};
 use yw_domain::run::machine_ask::{MachineAnswer, MachineAsk};
+use yw_domain::run::machine_project::{ProjectAnswer, ProjectClosed};
 use yw_domain::run::setup::SealedText;
 use yw_domain::run::tools::{ToolsAnswer, ToolsClosed};
 use yw_domain::session::CheckoutToken;
@@ -69,11 +70,11 @@ impl SealedAsks {
     /// Shows the code on the terminal, and what it is for.
     pub fn show_code(&self) {
         println!(
-            "The commands that runs execute on this machine, what their agents are given and the pool of worktrees they work in can be read and changed in the browser with this code: {}",
+            "The commands that runs execute on this machine, what their agents are given and the pool of worktrees they work in can be read and changed in the browser, and the project here can be looked at for commands to take, with this code: {}",
             *self.code.grouped()
         );
         println!(
-            "Type it in the web Settings, under My machines, where you change how runs work here. It is good until this listening ends. Whoever has it and your token changes what runs execute here and reads what their agents are given, passwords too, so give it to nobody."
+            "Type it in the web Settings, under My machines, where you change how runs work here. It is good until this listening ends. Whoever has it and your token changes what runs execute here, sees what the project says of its commands, and reads what the agents are given, passwords too. Give it to nobody."
         );
     }
 
@@ -113,7 +114,7 @@ impl SealedAsks {
     }
 
     /// The `answer` to the ask `number`, sealed, and remembered for when the same ask comes again. In
-    /// place of one that is too long to be passed on it says that the file asked about cannot be used.
+    /// place of one that is too long to be passed on it says that what was asked about cannot be shown.
     /// `None` when nothing can be sealed now.
     pub fn answer(&mut self, number: AskNumber, answer: &MachineAnswer) -> Option<SealedText> {
         let whole = body_of(answer)?;
@@ -142,8 +143,8 @@ impl SealedAsks {
     }
 }
 
-/// What says of the file that `answer` tells of that it cannot be used, and of a check what was found
-/// without the reasons.
+/// What says in place of `answer` that the file it tells of cannot be used, or that there is too much of the
+/// project to be shown; of a check it says what was found without the reasons.
 fn unusable(answer: &MachineAnswer) -> MachineAnswer {
     match answer {
         MachineAnswer::Commands(_) => {
@@ -151,6 +152,9 @@ fn unusable(answer: &MachineAnswer) -> MachineAnswer {
         }
         MachineAnswer::Pool(_) => MachineAnswer::Pool(PoolAnswer::Closed(PoolClosed::Unusable)),
         MachineAnswer::Tools(_) => MachineAnswer::Tools(ToolsAnswer::Closed(ToolsClosed::Unusable)),
+        MachineAnswer::Project(_) => {
+            MachineAnswer::Project(ProjectAnswer::Closed(ProjectClosed::TooLong))
+        }
         MachineAnswer::Check(check) => MachineAnswer::Check(check.without_reasons()),
         MachineAnswer::NotUnderstood => MachineAnswer::NotUnderstood,
     }

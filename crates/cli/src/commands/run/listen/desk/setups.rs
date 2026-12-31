@@ -7,6 +7,7 @@ use tokio::sync::watch;
 use yw_domain::run::commands::{CommandsAnswer, CommandsClosed, CommandsWant};
 use yw_domain::run::machine_ask::{MachineAnswer, MachineAsk};
 use yw_domain::run::machine_check::MachineCheck;
+use yw_domain::run::machine_project::{ProjectAnswer, ProjectClosed, ProjectWant};
 use yw_domain::run::setup::{SealedText, SetupAnswer, SetupClosed, SetupWant};
 use yw_domain::run::tools::{ToolsAnswer, ToolsClosed, ToolsWant};
 
@@ -126,6 +127,12 @@ impl Desk {
                 };
                 told.map(MachineAnswer::Tools)
             }
+            Some(MachineAsk::Project(want)) => {
+                let Some(told) = self.project(want, at_hand).await else {
+                    return None.into();
+                };
+                told.map(MachineAnswer::Project)
+            }
             Some(MachineAsk::Check) => {
                 let Some(found) = within_grace(stop, looked_over(ctx, proven)).await.flatten()
                 else {
@@ -202,6 +209,37 @@ impl Desk {
         };
         let news = self.tools_closed.unless_said(is_closed, news);
         Some(Told { answer, news })
+    }
+
+    /// Tells what the project of the checkout proposes for its runs, or takes something of it into the run
+    /// settings; `None` when nothing can be said now.
+    async fn project(&self, want: ProjectWant, at_hand: AtHand<'_>) -> Option<Told<ProjectAnswer>> {
+        let AtHand {
+            here, ctx, stop, ..
+        } = at_hand;
+        let closed = ProjectAnswer::Closed(ProjectClosed::NoLook).into();
+        let path = ctx.var("PATH");
+        match want {
+            ProjectWant::Read { .. } => {
+                let read = move |setups: &Setups, _: &ProjectRuns| setups.project(path.as_deref());
+                within_grace(stop, self.with_setups(here, ctx, closed, read))
+                    .await
+                    .flatten()
+            }
+            ProjectWant::Change {
+                key,
+                seen,
+                wanted,
+                despite,
+            } => {
+                let change = move |setups: &Setups, runs: &ProjectRuns| {
+                    let runs = || runs.unfinished(setups.dirs());
+                    let path = path.as_deref();
+                    setups.take_of_project(&key, &seen, &wanted, &despite, path, runs)
+                };
+                self.with_setups(here, ctx, closed, change).await
+            }
+        }
     }
 
     /// What `tell` makes of how runs work here and of the runs there are, or that it is `closed` where

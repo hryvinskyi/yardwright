@@ -7,14 +7,14 @@ use yw_run_local::{RunFile, RunSettings, Trees};
 use super::super::agents::{Proofs, Unusable};
 use super::super::pipelines::{Offer, Rows};
 use super::super::plugged_in::plugged_in;
-use super::super::settings::{own_template, pipelines, require_pool, usable_file};
+use super::super::settings::{NONE_YET, own_template, pipelines, require_pool, usable_file};
 use super::destination::destination;
 use super::layout::runs_root;
 use super::means::{checkout_here, lacks_its_base};
 use crate::context::Context;
 use crate::failure::Failure;
 
-/// A checkout in which a run can start.
+/// A checkout in which a run can start, or can once its member gave it run settings from the browser.
 pub(in crate::commands::run) struct Ready {
     /// Its main work tree.
     pub(in crate::commands::run) checkout: PathBuf,
@@ -27,12 +27,26 @@ pub(in crate::commands::run) struct Ready {
 /// of any profile. Where one of those pipelines changes no code, a run needs neither a place for its pull
 /// request nor the programs that judge work.
 ///
+/// Where its member may give it run settings from the browser, as it `takes_commands`, a checkout without
+/// any is ready to wait for them. The project is looked at in the main work tree, so there has to be one.
+///
 /// # Errors
 /// The [`Failure`] a run by the usual pipeline that names no profile would end with, when none can
 /// start here.
-pub(in crate::commands::run) fn ready(ctx: &Context) -> Result<Ready, Failure> {
+pub(in crate::commands::run) fn ready(
+    takes_commands: bool,
+    ctx: &Context,
+) -> Result<Ready, Failure> {
     let (dirs, checkout) = checkout_here(ctx)?;
-    let file = usable_file(&dirs)?;
+    let file = match usable_file(&dirs) {
+        Err(why) if takes_commands && why.code == NONE_YET && dirs.main_work_tree().is_some() => {
+            return Ok(Ready {
+                checkout,
+                amiss: Vec::new(),
+            });
+        }
+        file => file?,
+    };
     require_pool(&dirs, file.settings.worktree)?;
     let led = pipelines(&dirs, &file)?;
     own_template(&dirs, &file)?;

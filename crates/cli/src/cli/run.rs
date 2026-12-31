@@ -154,9 +154,10 @@ pub enum RunAction {
         #[arg(long, default_value_t = 3, value_parser = clap::value_parser!(u32).range(1..=16))]
         at_once: u32,
         /// Let the commands that runs execute on this machine, the variables and tool servers of their
-        /// agents, and the pool of worktrees they work in be read and changed in the browser, by whoever
-        /// types the code that this terminal then shows. The code is a new one each time, and is shown in
-        /// a terminal alone.
+        /// agents, and the pool of worktrees they work in be read and changed in the browser, and the
+        /// project be looked at there for commands to take, by whoever types the code that this terminal
+        /// then shows. The code is a new one each time, and is shown in a terminal alone. A checkout
+        /// without run settings listens too, and can be given them so.
         #[arg(long)]
         commands_from_browser: bool,
     },

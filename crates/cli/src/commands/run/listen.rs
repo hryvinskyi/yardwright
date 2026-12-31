@@ -69,14 +69,14 @@ const NOT_BEGUN: &str = "yw run listen ended before it started it.";
 /// shows a code, and what is sealed with that in the browser reads the commands that runs execute here.
 ///
 /// # Errors
-/// A [`Failure`] when no run could start here, whatever its agents, when another process listens in
-/// this checkout, when there is no terminal to show the code in, or when asking the server again would
-/// not mend its refusal.
+/// A [`Failure`] when no run could start here, whatever its agents, unless all that is missing is run
+/// settings and the browser can give them; when another process listens in this checkout, when there is no
+/// terminal to show the code in, or when asking the server again would not mend its refusal.
 pub async fn listen(at_once: u32, takes_commands: bool, ctx: &Context) -> Result<(), Failure> {
     if takes_commands {
         for_a_person(&StandardOutput)?;
     }
-    let work::Ready { checkout, amiss } = work::ready(ctx)?;
+    let work::Ready { checkout, amiss } = work::ready(takes_commands, ctx)?;
     let mut ctx = ctx.clone();
     ctx.cwd.clone_from(&checkout);
     let ctx = &ctx;
@@ -101,7 +101,7 @@ pub async fn listen(at_once: u32, takes_commands: bool, ctx: &Context) -> Result
         repository: seat.repository,
         desk: Desk::new(seat.place, at_once, ctx)?,
         equipment,
-        crews: Crews::default(),
+        crews: Crews::new(takes_commands),
         sealed_asks,
         stops,
         stop,

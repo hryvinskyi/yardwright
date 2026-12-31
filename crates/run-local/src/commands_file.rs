@@ -199,6 +199,11 @@ impl CommandsFile {
         is_whole.then_some(next).ok_or(ChangeRefused::Unsafe)
     }
 
+    /// The parts whose key is in the text, whether it says anything or not.
+    pub const fn keys(&self) -> &BTreeSet<CommandsPart> {
+        &self.keys
+    }
+
     /// The parts that say something else in `other`.
     pub fn differs_in(&self, other: &Self) -> BTreeSet<CommandsPart> {
         self.says_otherwise_than(&other.said)

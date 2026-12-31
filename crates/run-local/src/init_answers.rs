@@ -2,6 +2,7 @@
 //! before. Texts come in and go out here; nothing reads or writes a file.
 
 mod deciding;
+mod digest;
 mod kept;
 #[cfg(test)]
 mod tests;
@@ -14,7 +15,7 @@ use yw_domain::run::commands::{CommandsPart, NamedCommand, NamedCommands};
 use crate::commands_file::CommandsFile;
 use kept::Answer;
 
-pub use deciding::{Choice, ChoiceRefused, Choices, Decided, Line, as_rows};
+pub use deciding::{ChoiceRefused, Decided, Line, as_rows};
 pub use kept::{Answers, AnswersUnread};
 
 /// The parts of the settings in which the row of a proposal can stand.
@@ -71,7 +72,9 @@ pub struct NotNamed {
 #[derive(Debug)]
 pub struct Offers<'a> {
     file: Option<&'a CommandsFile>,
-    /// What was answered to proposals that the look did not make.
+    /// What counts of what was answered to each proposal.
+    answered: Vec<Option<&'a Answer>>,
+    /// What counts of what was answered to proposals that are not here.
     unasked: Vec<&'a Answer>,
     answers: &'a Answers,
     pub all: Vec<Offer>,
@@ -174,9 +177,14 @@ impl<'a> Offers<'a> {
             }
         }
         let is_proposed = |row: &Row<'_>| proposals.iter().any(|one| says(one, row.command));
-        let (answered, unasked) = answers.to(&proposals);
         // What was taken into settings that are gone is as good as never answered.
         let counts = |answer: &&Answer| file.is_some() || answer.taken.is_none();
+        let (answered, unasked) = answers.to(&proposals);
+        let answered: Vec<_> = answered
+            .into_iter()
+            .map(|answer| answer.filter(counts))
+            .collect();
+        let unasked: Vec<_> = unasked.into_iter().filter(counts).collect();
         let not_named = unasked
             .iter()
             .filter(|answer| answer.by.as_ref().is_none_or(|by| told_by.contains(by)))
@@ -194,11 +202,8 @@ impl<'a> Offers<'a> {
             .collect();
         let stood: Vec<_> = proposals
             .iter()
-            .zip(answered)
-            .map(|(proposal, answer)| {
-                let answer = answer.filter(counts);
-                (answer, standing(proposal, answer, &rows, is_proposed))
-            })
+            .zip(&answered)
+            .map(|(proposal, answer)| (*answer, standing(proposal, *answer, &rows, is_proposed)))
             .collect();
         let mut offers = Vec::with_capacity(proposals.len());
         for (proposal, (answer, (stands, row))) in proposals.into_iter().zip(stood) {
@@ -244,12 +249,23 @@ impl<'a> Offers<'a> {
         };
         Self {
             file,
+            answered,
             unasked,
             answers,
             all: offers,
             not_named,
             without_room,
         }
+    }
+
+    /// The first `most` of them, for a person who is shown no more. The others are neither taken nor decided
+    /// against, and what was answered to them stays.
+    #[must_use]
+    pub fn first(mut self, most: usize) -> Self {
+        self.all.truncate(most);
+        let others = self.answered.drain(self.all.len()..);
+        self.unasked.extend(others.flatten());
+        self
     }
 }
 

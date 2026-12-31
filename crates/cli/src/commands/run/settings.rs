@@ -44,6 +44,9 @@ pub(super) fn missing_pool() -> Failure {
 /// What is told elsewhere of run settings that cannot be read. Why can repeat them.
 pub(super) const NO_SETTINGS: &str = "The run settings of this checkout cannot be used.";
 
+/// The code of the failure that a checkout has no run settings yet.
+pub(super) const NONE_YET: &str = "no_run_settings";
+
 /// The run file of the repository, for work that is to follow all of it: refused where this
 /// machine's Git cannot do what it asks.
 pub(super) fn usable_file(dirs: &GitDirs) -> Result<RunFile, Failure> {
@@ -129,7 +132,7 @@ pub(in crate::commands) fn run_file(dirs: &GitDirs) -> Result<RunFile, Failure> 
     let path = path_of_settings(dirs);
     let text = text_of(&path)?.ok_or_else(|| {
         Failure::config(
-            "no_run_settings",
+            NONE_YET,
             format!(
                 "{} does not exist. Run yw init in the checkout to have it written for you. Or name at least \
                  the check that says whether the work holds yourself:\n\n\

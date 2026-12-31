@@ -83,8 +83,7 @@ pub use extensions::{ExtensionRefused, Extensions};
 pub use gh::{CheckedPrStatus, CiJob, GhForge, ObservedPull, Rerun};
 pub use given::{AgentEnvironments, NoValue, NotGiven};
 pub use init_answers::{
-    Answers, AnswersUnread, Choice, ChoiceRefused, Choices, Decided, Line, NotNamed, Offer, Offers,
-    Stands, as_rows,
+    Answers, AnswersUnread, ChoiceRefused, Decided, Line, NotNamed, Offer, Offers, Stands, as_rows,
 };
 pub use item_files::ItemFiles;
 pub use launch::{Agent, Agents, Launched, Outcome, Place};

@@ -6,9 +6,8 @@ use std::time::Duration;
 
 use serde::Serialize;
 use yw_client::private_file::Principal;
-use yw_domain::run::story::plain_line;
 use yw_run::RunKey;
-use yw_run_local::{ChoiceRefused, Decided, Offers, usual_base};
+use yw_run_local::{ChoiceRefused, Decided, Offers};
 
 use super::consent::agreed;
 use super::run::{Place, Surveyed};
@@ -126,11 +125,7 @@ impl<'a> Wanted<'a> {
         place: &'a Place,
     ) -> Result<Self, Failure> {
         let project_file = ProjectFile::asked(args, ctx)?;
-        let base = if surveyed.file.is_none() {
-            base_of(surveyed)?
-        } else {
-            None
-        };
+        let base = surveyed.base()?;
         let decided = match offers.decide(&chosen(args, offers)?, base.as_deref()) {
             Ok(decided) => Some(decided),
             // What is for everybody does not wait for what this machine runs.
@@ -199,14 +194,4 @@ impl<'a> Wanted<'a> {
         let said: Vec<String> = settings.into_iter().chain(project).collect();
         said.join("\n")
     }
-}
-
-/// The branch that new settings begin with.
-fn base_of(surveyed: &Surveyed) -> Result<Option<String>, Failure> {
-    let base = usual_base(&surveyed.top).map_err(|error| {
-        let why = format!("The branch that work begins from is not known: {error}");
-        Failure::config("no_base", sentence(&why))
-    })?;
-    // One that a person would not see as it is written is theirs to write down.
-    Ok(base.filter(|base| plain_line(base) == *base))
 }

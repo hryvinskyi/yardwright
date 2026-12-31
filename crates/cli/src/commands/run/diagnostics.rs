@@ -20,7 +20,7 @@ pub(in crate::commands) use super::agents::Proven;
 use super::agents::{Unusable, executable, select};
 use super::pipelines::Rows;
 use super::plugged_in::plugged_in;
-use super::settings::{missing_pool, own_template, pipelines, usable_file};
+use super::settings::{NONE_YET, missing_pool, own_template, pipelines, usable_file};
 use super::work::GH;
 use crate::failure::Failure;
 
@@ -298,7 +298,7 @@ pub(in crate::commands) fn inspect(cwd: &Path, env: &HashMap<String, String>) ->
         Err(failure) => Finding::stopped(
             match failure.code.as_str() {
                 "no_checkout" => "no_checkout",
-                "no_run_settings" => "no_run_settings",
+                NONE_YET => NONE_YET,
                 "unreadable_run_settings" => "unreadable_run_settings",
                 "git_too_old" => "git_too_old",
                 "no_pull_request_template" => "no_pull_request_template",

@@ -33,10 +33,13 @@ mod at_work;
 mod changing;
 mod commands;
 mod first;
+mod found_project;
 mod made;
 #[cfg(test)]
 mod models_tests;
 mod pool;
+mod project;
+mod putting;
 mod tools;
 mod turn;
 
@@ -44,9 +47,10 @@ pub(super) use at_work::{AtWork, OpenRuns, held, is_of};
 pub(super) use changing::Told;
 pub(in crate::commands) use changing::{COMPARES, price_for};
 use changing::{Unchanged, Unwritten, not_written};
-pub(in crate::commands) use first::{NotPut, Place, Surveyed};
+pub(in crate::commands) use first::{Place, Surveyed};
 use made::Made;
 pub(super) use pool::{Beside, Lender, PoolAsk, PoolDone, ServerSays, is_ready, unusable};
+pub(in crate::commands) use putting::NotPut;
 pub(super) use turn::SettingsTurn;
 
 /// The files that say how the runs of a repository work here, with what this machine can work with.

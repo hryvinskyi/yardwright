@@ -1,12 +1,13 @@
 //! What a person makes of the proposals: the settings as they are to be, and the answers to keep.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 use thiserror::Error;
 
 use yw_domain::run::commands::{
     CommandsDraft, CommandsFieldRefused, CommandsPart, CommandsPlace, RowDraft, WantedCommands,
 };
+use yw_domain::run::machine_project::{OwnCheck, ProjectDraft, ProposalChoice};
 use yw_settings_text::value_of;
 
 use super::kept::{Answer, Answers, Taken};
@@ -18,24 +19,6 @@ use crate::settings::SettingsError;
 const HEAD: &str = "\
 # What yw runs for this checkout, on this machine alone. `yw init` wrote it, and it is yours to change.
 ";
-
-/// What a person says of a proposal.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Choice {
-    Take,
-    Leave,
-    /// It is taken with this command.
-    Set(String),
-}
-
-/// What a person says of all of them.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Choices {
-    /// By the ids of the proposals. One of which nothing is said is taken when it is marked.
-    pub proposals: BTreeMap<String, Choice>,
-    /// Checks of their own, each a name and a command.
-    pub checks: Vec<(String, String)>,
-}
 
 /// A row that the settings get, or that runs something else in them.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -83,9 +66,10 @@ pub enum ChoiceRefused {
     #[error("a run needs one check at least")]
     NoCheck,
     /// A part of the settings, or a row of it, cannot be as it was wanted.
-    #[error("{place}: {refused}")]
+    #[error("{}: {refused}", place_of(refused, row.as_deref()))]
     Field {
-        place: String,
+        /// The name of the row; none when it is the part as a whole.
+        row: Option<String>,
         refused: CommandsFieldRefused,
     },
     /// The person can write the lines into the settings on their own.
@@ -96,6 +80,11 @@ pub enum ChoiceRefused {
     },
     #[error(transparent)]
     Settings(#[from] SettingsError),
+}
+
+fn place_of(refused: &CommandsFieldRefused, row: Option<&str>) -> String {
+    let part = refused.place.part.as_str();
+    row.map_or_else(|| part.to_owned(), |row| format!("{part}, {row}"))
 }
 
 impl Offer {
@@ -134,39 +123,47 @@ impl Offer {
     /// What its row is to run, and whether the person says so; `None` when it is to have none.
     fn chosen<'a>(
         &'a self,
-        choice: Option<&'a Choice>,
+        choice: Option<&'a ProposalChoice>,
     ) -> Result<Option<(&'a str, bool)>, ChoiceRefused> {
         let stands = self.stands_with().map(String::as_str);
         match (choice, &self.stands) {
-            (Some(Choice::Set(command)), _) => Ok(Some((command, true))),
-            (Some(Choice::Take), Stands::There { command }) => Ok(Some((command, self.is_own))),
-            (Some(Choice::Leave), Stands::There { .. }) => Err(ChoiceRefused::IsThere {
+            (Some(ProposalChoice::Set(command)), _) => Ok(Some((command, true))),
+            (Some(ProposalChoice::Take), Stands::There { command }) => {
+                Ok(Some((command, self.is_own)))
+            }
+            (Some(ProposalChoice::Leave), Stands::There { .. }) => Err(ChoiceRefused::IsThere {
                 id: self.proposal.id.clone(),
                 row: self.row.clone(),
             }),
-            (Some(Choice::Take), _) => Ok(Some((self.only_command()?, false))),
+            (Some(ProposalChoice::Take), _) => Ok(Some((self.only_command()?, false))),
             (None, _) if self.is_marked => Ok(Some((self.only_command()?, false))),
             // Whoever leaves a change of the project aside keeps the command as their own.
-            (Some(Choice::Leave), Stands::Changed { command }) => Ok(Some((command, true))),
-            (Some(Choice::Leave) | None, _) => Ok(stands.map(|command| (command, self.is_own))),
+            (Some(ProposalChoice::Leave), Stands::Changed { command }) => Ok(Some((command, true))),
+            (Some(ProposalChoice::Leave) | None, _) => {
+                Ok(stands.map(|command| (command, self.is_own)))
+            }
         }
     }
 }
 
 impl Offers<'_> {
-    /// What the `choices` of a person come to. New settings begin with the `base`, if there is one.
+    /// What a person says in the `draft` comes to. New settings begin with the `base`, if there is one.
     ///
     /// # Errors
     /// [`ChoiceRefused`] for the first choice that cannot be followed, and when the settings cannot be so.
-    pub fn decide(&self, choices: &Choices, base: Option<&str>) -> Result<Decided, ChoiceRefused> {
+    pub fn decide(
+        &self,
+        draft: &ProjectDraft,
+        base: Option<&str>,
+    ) -> Result<Decided, ChoiceRefused> {
         let ids: BTreeSet<&String> = self.all.iter().map(|offer| &offer.proposal.id).collect();
-        if let Some(id) = choices.proposals.keys().find(|id| !ids.contains(id)) {
+        if let Some(id) = draft.proposals.keys().find(|id| !ids.contains(id)) {
             return Err(ChoiceRefused::Unknown(id.clone()));
         }
         let mut lines = Vec::new();
         let mut answers = Vec::new();
         for offer in &self.all {
-            let choice = choices.proposals.get(&offer.proposal.id);
+            let choice = draft.proposals.get(&offer.proposal.id);
             let chosen = offer.chosen(choice)?;
             lines.extend(chosen.and_then(|(command, _)| offer.line(command)));
             let taken = chosen.map(|(command, is_own)| Taken {
@@ -176,7 +173,7 @@ impl Offers<'_> {
             });
             answers.push(Answer::new(&offer.proposal, taken));
         }
-        self.add_checks(&choices.checks, &mut lines)?;
+        self.add_checks(&draft.checks, &mut lines)?;
         answers.extend(self.unasked.iter().copied().cloned());
         let answers = Answers(answers);
         let settings = match self.file {
@@ -185,7 +182,7 @@ impl Offers<'_> {
             Some(file) => Some(changed(file, &lines)?),
         };
         let is_decided =
-            settings.is_some() || !choices.proposals.is_empty() && answers != *self.answers;
+            settings.is_some() || !draft.proposals.is_empty() && answers != *self.answers;
         Ok(Decided {
             lines,
             settings,
@@ -194,13 +191,9 @@ impl Offers<'_> {
     }
 
     /// Adds the person's own `checks` that are not in the settings to the `lines`.
-    fn add_checks(
-        &self,
-        checks: &[(String, String)],
-        lines: &mut Vec<Line>,
-    ) -> Result<(), ChoiceRefused> {
+    fn add_checks(&self, checks: &[OwnCheck], lines: &mut Vec<Line>) -> Result<(), ChoiceRefused> {
         let part = CommandsPart::Checks;
-        for (name, command) in checks {
+        for OwnCheck { name, command } in checks {
             let there = self.file.and_then(|file| {
                 let mut rows = file.named(part);
                 rows.find(|(row, _)| row == name)
@@ -263,9 +256,8 @@ fn wanted(mut draft: CommandsDraft) -> Result<WantedCommands, ChoiceRefused> {
         } = refused.place;
         let rows = rows_of(&mut draft, part).and_then(Option::take);
         let row = row.and_then(|row| rows.unwrap_or_default().into_iter().nth(row));
-        let part = part.as_str();
         ChoiceRefused::Field {
-            place: row.map_or_else(|| part.to_owned(), |row| format!("{part}, {}", row.name)),
+            row: row.map(|row| row.name),
             refused,
         }
     })

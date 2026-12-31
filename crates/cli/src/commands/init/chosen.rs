@@ -2,7 +2,8 @@
 
 use std::collections::BTreeMap;
 
-use yw_run_local::{Choice, Choices, Offers};
+use yw_domain::run::machine_project::{OwnCheck, ProjectDraft, ProposalChoice};
+use yw_run_local::Offers;
 
 use super::refused::unknown;
 use crate::cli::InitArgs;
@@ -10,10 +11,10 @@ use crate::failure::Failure;
 
 /// What a person says of proposals by their ids.
 #[derive(Default)]
-struct Said(BTreeMap<String, Choice>);
+struct Said(BTreeMap<String, ProposalChoice>);
 
 impl Said {
-    fn add(&mut self, id: &str, choice: Choice) -> Result<(), Failure> {
+    fn add(&mut self, id: &str, choice: ProposalChoice) -> Result<(), Failure> {
         let before = self.0.insert(id.to_owned(), choice);
         before.map_or(Ok(()), |_| {
             let why = format!("{id} is named twice. Say one thing of it.");
@@ -26,13 +27,13 @@ impl Said {
 ///
 /// # Errors
 /// A [`Failure`] when a proposal is named twice, or something is no pair as it has to be.
-pub(super) fn chosen(args: &InitArgs, offers: &Offers<'_>) -> Result<Choices, Failure> {
+pub(super) fn chosen(args: &InitArgs, offers: &Offers<'_>) -> Result<ProjectDraft, Failure> {
     let mut said = Said::default();
     for id in &args.take {
-        said.add(id, Choice::Take)?;
+        said.add(id, ProposalChoice::Take)?;
     }
     for id in &args.leave {
-        said.add(id, Choice::Leave)?;
+        said.add(id, ProposalChoice::Leave)?;
     }
     for set in &args.set {
         // An id can have such a sign too: it holds the name of a folder.
@@ -42,7 +43,7 @@ pub(super) fn chosen(args: &InitArgs, offers: &Offers<'_>) -> Result<Choices, Fa
             let id = set.split('=').next().unwrap_or(set);
             unknown(id, offers)
         })?;
-        said.add(id, Choice::Set(command.to_owned()))?;
+        said.add(id, ProposalChoice::Set(command.to_owned()))?;
     }
     let checks = args.check.iter().map(|check| {
         let (name, command) = check.split_once('=').ok_or_else(|| {
@@ -51,9 +52,12 @@ pub(super) fn chosen(args: &InitArgs, offers: &Offers<'_>) -> Result<Choices, Fa
             );
             Failure::config("no_pair", why)
         })?;
-        Ok((name.to_owned(), command.to_owned()))
+        Ok(OwnCheck {
+            name: name.to_owned(),
+            command: command.to_owned(),
+        })
     });
-    Ok(Choices {
+    Ok(ProjectDraft {
         checks: checks.collect::<Result<_, Failure>>()?,
         proposals: said.0,
     })

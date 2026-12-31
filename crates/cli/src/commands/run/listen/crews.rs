@@ -14,7 +14,7 @@ use yw_run_local::{Programs, RunFile, RunSettings};
 use super::super::agents::{Proven, Unusable, begins_by, isolation};
 use super::super::order::SAID_THERE;
 use super::super::pipelines::Offer;
-use super::super::settings::{NO_SETTINGS, able_git, needs_merges, pipelines, run_file};
+use super::super::settings::{NO_SETTINGS, NONE_YET, able_git, needs_merges, pipelines, run_file};
 use crate::context::Context;
 use crate::failure::Failure;
 
@@ -46,6 +46,8 @@ impl Proof {
 /// are at each look.
 #[derive(Default)]
 pub(super) struct Crews {
+    /// Whether the member of the checkout can give it run settings from the browser.
+    takes_commands: bool,
     /// By the command of the program.
     proofs: BTreeMap<&'static str, Proof>,
     /// Why the settings could not be used at the last look.
@@ -66,14 +68,33 @@ pub(super) struct Told {
     pub(super) news: Vec<String>,
 }
 
+/// Why no run could start by the run settings.
+struct NoRuns {
+    /// What the board is told. The reason can repeat the settings.
+    told: String,
+    /// The reason, for whoever is at this machine.
+    why: String,
+}
+
 impl Crews {
+    pub(super) fn new(takes_commands: bool) -> Self {
+        Self {
+            takes_commands,
+            ..Self::default()
+        }
+    }
+
     /// What a run started now would work with, and what there is to say here since the last look.
     pub(super) async fn look(&mut self, ctx: &Context) -> Told {
         let (file, offer) = match self.file(ctx).await {
             Ok(found) => found,
-            Err(why) => {
+            Err(failure) => {
+                let NoRuns { told, why } = self.no_runs(failure);
                 return Told {
-                    agents: unusable(),
+                    agents: unready(&told).map(|usual| MachineAgents {
+                        usual,
+                        profiles: Profiles::default(),
+                    }),
                     pipelines: None,
                     answer_only: AnswerOnly::default(),
                     news: self.amiss(Some(why)).into_iter().collect(),
@@ -125,20 +146,39 @@ impl Crews {
     /// The run file and the pipelines as they are now.
     ///
     /// # Errors
-    /// Why no run could start by the settings, for whoever is at this machine.
-    async fn file(&mut self, ctx: &Context) -> Result<(RunFile, Offer), String> {
-        let said = |failure: Failure| failure.message;
-        let dirs = GitDirs::around(&ctx.cwd).ok_or_else(|| "no checkout is here.".to_owned())?;
-        let file = run_file(&dirs).map_err(said)?;
+    /// A [`Failure`] when no run could start by the settings.
+    async fn file(&mut self, ctx: &Context) -> Result<(RunFile, Offer), Failure> {
+        let unusable = |why: &str| Failure::config("unusable", why);
+        let dirs = GitDirs::around(&ctx.cwd).ok_or_else(|| unusable("no checkout is here."))?;
+        let file = run_file(&dirs)?;
         if needs_merges(&file)
             && let Some(why) = self
-                .refusal("git", move || able_git().err().map(said))
+                .refusal("git", || able_git().err().map(|failure| failure.message))
                 .await
         {
-            return Err(why);
+            return Err(unusable(&why));
         }
-        let offer = Offer::of(&dirs, pipelines(&dirs, &file).map_err(said)?);
+        let offer = Offer::of(&dirs, pipelines(&dirs, &file)?);
         Ok((file, offer))
+    }
+
+    /// What is said of the `failure` for which no run could start, there and here.
+    fn no_runs(&self, failure: Failure) -> NoRuns {
+        if failure.code != NONE_YET {
+            return NoRuns {
+                told: format!("{NO_SETTINGS} {SAID_THERE}"),
+                why: failure.message,
+            };
+        }
+        let told = "This checkout has no run settings yet.".to_owned();
+        let why = if self.takes_commands {
+            format!(
+                "{told} Have yw look at the project and make them in the web Settings, under My machines."
+            )
+        } else {
+            failure.message
+        };
+        NoRuns { told, why }
     }
 
     /// What is said here when other pipelines are left out than at the last look.
@@ -158,15 +198,14 @@ impl Crews {
         ))
     }
 
-    /// What is said here when the settings stopped being usable, `why` they are not or whether they
-    /// are again.
+    /// What is said here when the settings stopped being usable, `why` they are not or that they are.
     fn amiss(&mut self, why: Option<String>) -> Option<String> {
         if self.amiss == why {
             return None;
         }
         self.amiss.clone_from(&why);
         Some(why.map_or_else(
-            || "The run settings can be used again.".to_owned(),
+            || "The run settings can be used now.".to_owned(),
             |why| format!("No run can be started from the board: {why}"),
         ))
     }
@@ -247,14 +286,6 @@ impl Crews {
         self.proofs.insert(command, proof);
         refused
     }
-}
-
-/// What the board is told of settings that cannot be used. Why stays here: the reason can repeat them.
-fn unusable() -> Option<MachineAgents> {
-    Some(MachineAgents {
-        usual: unready(&format!("{NO_SETTINGS} {SAID_THERE}"))?,
-        profiles: Profiles::default(),
-    })
 }
 
 fn unready(why: &str) -> Option<AgentChoice> {

@@ -15,6 +15,8 @@ mod sealed_changes;
 mod sealed_checks;
 #[path = "sealed_pools.rs"]
 mod sealed_pools;
+#[path = "sealed_projects.rs"]
+mod sealed_projects;
 #[path = "sealed_tools.rs"]
 mod sealed_tools;
 

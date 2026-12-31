@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 
 use super::commands::{CommandsAnswer, CommandsWant};
 use super::machine_check::MachineCheck;
+use super::machine_project::{ProjectAnswer, ProjectWant};
 use super::tools::{ToolsAnswer, ToolsWant};
 use crate::item::SendingKey;
 use crate::worktree::settings::{PoolAnswer, PoolWant};
@@ -19,6 +20,8 @@ pub enum MachineAsk {
     Pool(PoolWant),
     /// About the variables and the tool servers that it gives its agents.
     Tools(ToolsWant),
+    /// About the project in its checkout, and the commands that this proposes for its runs.
+    Project(ProjectWant),
     /// To look itself over: what a run needs, and whether it is there.
     Check,
 }
@@ -30,6 +33,7 @@ impl MachineAsk {
             Self::Commands(want) => want.change(),
             Self::Pool(want) => want.change(),
             Self::Tools(want) => want.change(),
+            Self::Project(want) => want.change(),
             Self::Check => None,
         }
     }
@@ -40,6 +44,7 @@ impl MachineAsk {
             Self::Commands(want) => want.gives_up(),
             Self::Pool(want) => want.gives_up(),
             Self::Tools(want) => want.gives_up(),
+            Self::Project(want) => want.gives_up(),
             Self::Check => None,
         }
     }
@@ -55,6 +60,8 @@ pub enum MachineAnswer {
     Pool(PoolAnswer),
     /// To what was asked about what its agents are given.
     Tools(ToolsAnswer),
+    /// To what was asked about its project.
+    Project(ProjectAnswer),
     /// What it found when it looked itself over.
     Check(MachineCheck),
     /// This machine knows no such ask, and did nothing.

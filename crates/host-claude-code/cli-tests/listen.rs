@@ -156,6 +156,13 @@ impl Listener {
     /// Starts to listen as a person does who looks at its terminal, where `variables` are set, and waits until
     /// it does.
     fn at_a_terminal(lab: &Lab, options: &[&str], variables: &[(&str, &str)]) -> Self {
+        let mut listener = Self::begin_at_a_terminal(lab, options, variables);
+        listener.says("Listening on ");
+        listener
+    }
+
+    /// Starts the command that listens at a terminal, which may refuse to.
+    fn begin_at_a_terminal(lab: &Lab, options: &[&str], variables: &[(&str, &str)]) -> Self {
         let terminal = openpty(None, None).unwrap();
         // A copy of its own is closed in every process that is started from here on.
         let shows = fs::File::from(terminal.master.try_clone().unwrap());
@@ -163,9 +170,7 @@ impl Listener {
         child.envs(variables.iter().copied());
         let child = child.stdout(terminal.slave).spawn().unwrap();
         drop(terminal.master);
-        let mut listener = Self::reading(child, shows);
-        listener.says("Listening on ");
-        listener
+        Self::reading(child, shows)
     }
 
     /// Starts the command that listens, which may refuse to.
@@ -542,7 +547,7 @@ fn run_settings_that_break_while_a_machine_listens_leave_it_no_agents_to_offer_u
     assert!(!why.contains("secret") && !why.contains(".git"), "{why}");
 
     fs::write(&settings, sound).unwrap();
-    listener.says("The run settings can be used again");
+    listener.says("The run settings can be used now");
     until("the board knows", || agents()[0]["why"] == Value::Null);
 }
 

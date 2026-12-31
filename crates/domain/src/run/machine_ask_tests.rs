@@ -6,6 +6,7 @@ use super::agents::ProfileName;
 use super::commands::{CommandsAnswer, CommandsClosed, CommandsWant};
 use super::machine_ask::{MachineAnswer, MachineAsk};
 use super::machine_check::{CheckedPart, MachineCheck, MachinePart, PartStanding};
+use super::machine_project::{ProjectAnswer, ProjectClosed};
 use super::setup::RunRole;
 use super::tools::{AgentPlace, ToolsAnswer, ToolsClosed};
 use crate::item::SendingKey;
@@ -77,6 +78,10 @@ fn an_answer_names_what_it_is_about_or_says_that_the_ask_was_not_understood() {
             json!({ "tools": { "closed": "no_file" } }),
         ),
         (
+            MachineAnswer::Project(ProjectAnswer::Closed(ProjectClosed::NoLook)),
+            json!({ "project": { "closed": "no_look" } }),
+        ),
+        (
             MachineAnswer::Check(looked_over()),
             json!({ "check": { "parts": [
                 { "part": "settings", "standing": "amiss", "why": "Name a check." },
@@ -106,7 +111,12 @@ fn an_ask_says_which_change_it_wants_made_and_which_it_waits_for_no_more() {
         "root": null, "prefix": null, "base": null,
     });
     let tools = json!({ "servers": null, "agents": [] });
-    for (about, wanted) in [("commands", json!({})), ("pool", pool), ("tools", tools)] {
+    for (about, wanted) in [
+        ("commands", json!({})),
+        ("pool", pool),
+        ("tools", tools),
+        ("project", json!({})),
+    ] {
         let read = json!({ "about": about, "want": "read" });
         let given_up = json!({ "about": about, "want": "read", "gives_up": "k-1" });
         let change = json!({

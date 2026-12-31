@@ -30,7 +30,7 @@ pub(super) fn for_a_person(screen: &impl Screen) -> Result<(), Failure> {
     }
     Err(Failure::config(
         "no_terminal",
-        "The code that opens the commands, the worktrees and what agents are given on this machine is shown in a terminal alone, and the output of this command goes elsewhere. Start yw run listen in a terminal, or without --commands-from-browser.",
+        "The code that opens the commands, the worktrees, the project and what agents are given on this machine is shown in a terminal alone, and the output of this command goes elsewhere. Start yw run listen in a terminal, or without --commands-from-browser.",
     ))
 }
 
