@@ -73,6 +73,7 @@ pub use comparison::{
     RepositoryError, Room, Sum, TaskSource, ToJudge,
 };
 pub use environment::{CANDIDATE_VAR, Environment, Owner, RUN_VAR};
+pub use extensions::by_hand::{CallByHand, JudgedByHand, NotCalled, WorkByHand};
 pub use extensions::{ExtensionRefused, Extensions};
 pub use gh::{CheckedPrStatus, CiJob, GhForge, ObservedPull, Rerun};
 pub use given::{AgentEnvironments, NoValue, NotGiven};

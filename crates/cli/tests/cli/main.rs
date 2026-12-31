@@ -21,6 +21,9 @@ mod config_files;
 mod edits;
 #[cfg(test)]
 #[cfg(unix)]
+mod extension;
+#[cfg(test)]
+#[cfg(unix)]
 mod extension_host;
 #[cfg(test)]
 mod failures;

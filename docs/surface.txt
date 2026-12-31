@@ -3210,3 +3210,8 @@ yw_worktrees
 2 config
 3 unreachable
 any passed
+
+[what the exit status of a call by hand of an extension says]
+0 passed
+1 violated
+4 no_verdict

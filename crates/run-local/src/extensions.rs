@@ -17,6 +17,8 @@ use self::variables::{VariableRefused, variables_of};
 use crate::settings::{ExtensionCheck, ProjectCheck, RunSettings};
 use crate::trees::{TreeError, Trees};
 
+pub(crate) mod asked;
+pub(crate) mod by_hand;
 pub(crate) mod file_list;
 pub(crate) mod recorded;
 pub(crate) mod variables;

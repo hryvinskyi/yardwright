@@ -1,0 +1,249 @@
+//! Work that a person has an extension judge once, as a run would have it judged.
+
+use std::collections::BTreeMap;
+use std::env;
+use std::ffi::OsString;
+use std::fs::{self, DirBuilder, File};
+use std::io::{self, Read as _};
+use std::os::unix::fs::DirBuilderExt as _;
+use std::path::{self, Path, PathBuf};
+use std::sync::atomic::AtomicBool;
+use std::time::{Duration, Instant};
+
+use thiserror::Error;
+use yw_domain::commit::CommitSha;
+use yw_extension::{CheckAnswer, Settings, SettingsRefused};
+use yw_extension_host::{Barred, Call, Called, Installed};
+use yw_supervise::CaptureError;
+
+use super::asked::AskedAbout;
+use super::file_list::list_files;
+use crate::empty_place::EmptyPlace;
+use crate::environment::{Environment, NO_RUN, Owner};
+use crate::launch::{Agents, private_record};
+use crate::trees::{AsItStands, TreeError, Trees};
+
+/// How much of what an extension printed beside its answer is told, in bytes.
+const TOLD: u64 = 64 * 1024;
+
+/// The commit that a tree stands at.
+#[derive(Debug)]
+pub struct WorkByHand {
+    stands: AsItStands,
+    barred: Barred,
+}
+
+/// How a person has it judged.
+pub struct CallByHand<'a> {
+    /// What the check is called.
+    pub check: &'a str,
+    /// What it is set to.
+    pub settings: &'a Settings,
+    /// How long the extension may work.
+    pub time: Duration,
+    /// The folder in which the request, the list of the files, the answer and the errors stay. It is
+    /// empty or not there yet. With none, they are gone after the call.
+    pub keep: Option<&'a Path>,
+    /// The variables of the terminal.
+    pub terminal: &'a dyn Fn(&str) -> Option<OsString>,
+    /// Raised when the person stops it.
+    pub stop: &'a AtomicBool,
+}
+
+/// What came of it.
+#[derive(Debug)]
+pub struct JudgedByHand {
+    /// How the call ended.
+    pub called: Called<CheckAnswer>,
+    /// The beginning of what the extension printed beside its answer.
+    pub errors: String,
+    /// Whether git says that the work is still as it was before.
+    pub is_unchanged: bool,
+}
+
+/// Why it is not asked.
+#[derive(Debug, Error)]
+pub enum NotCalled {
+    /// Git does not say what the work is.
+    #[error("the work could not be looked at: {0}")]
+    Work(#[from] TreeError),
+    /// There is no commit to judge.
+    #[error("the repository has no commit yet, and an extension judges a commit")]
+    NoCommit,
+    /// The tree is not what its commit says.
+    #[error("an extension judges a commit, and this is changed and not committed: {0}")]
+    NotCommitted(String),
+    /// The extension does not take the settings.
+    #[error("the extension does not take these settings: {0}")]
+    Settings(#[from] SettingsRefused),
+    /// The terminal has nothing to give.
+    #[error(
+        "the extension asks for the variable {0}, and this terminal has none or an empty one; export it \
+         here first"
+    )]
+    NotExported(String),
+    /// What is to stay would lie in the work.
+    #[error("{} lies where the work is done; name a folder outside", .0.display())]
+    KeptWithTheWork(PathBuf),
+    /// Something else is there already.
+    #[error("{} is not empty; name an empty folder or a new one", .0.display())]
+    KeptBefore(PathBuf),
+    /// The files of the call could not be made.
+    #[error("the call could not be prepared: {0}")]
+    Unprepared(#[from] CaptureError),
+}
+
+impl From<io::Error> for NotCalled {
+    fn from(error: io::Error) -> Self {
+        Self::Unprepared(error.into())
+    }
+}
+
+impl WorkByHand {
+    /// The commit that the tree of `folder` stands at.
+    ///
+    /// # Errors
+    /// [`NotCalled`] when there is none, or the tree is not as it says.
+    pub fn at(folder: &Path) -> Result<Self, NotCalled> {
+        let stands = AsItStands::of(folder)?.ok_or(NotCalled::NoCommit)?;
+        if let Some(changed) = stands.changed() {
+            return Err(NotCalled::NotCommitted(changed));
+        }
+        let places = Trees::new(&stands.top, &stands.top).places_of_work()?;
+        let barred = Barred::of(places)?;
+        Ok(Self { stands, barred })
+    }
+
+    /// The commit.
+    pub const fn commit(&self) -> &CommitSha {
+        &self.stands.commit
+    }
+
+    /// The folders where the work is done.
+    pub const fn barred(&self) -> &Barred {
+        &self.barred
+    }
+
+    /// The first of the files in the tree that are no part of the commit since git does not know them, and
+    /// how many more there are.
+    pub fn new_files(&self) -> Option<String> {
+        self.stands.new_files()
+    }
+
+    /// Has `installed` judge the work.
+    ///
+    /// # Errors
+    /// [`NotCalled`] with what was in the way. It was not asked.
+    pub fn judge(
+        &self,
+        installed: &Installed,
+        by: &CallByHand<'_>,
+    ) -> Result<JudgedByHand, NotCalled> {
+        installed.settings().accept(by.settings)?;
+        let is_missing = |name: &&String| (by.terminal)(name).is_none_or(|value| value.is_empty());
+        if let Some(missing) = installed.variables().iter().find(is_missing) {
+            return Err(NotCalled::NotExported(missing.clone()));
+        }
+        let place = match by.keep {
+            Some(folder) => Place::Kept(self.empty(folder)?),
+            None => Place::Passing(EmptyPlace::make(&env::temp_dir(), "yw-extension-call")?),
+        };
+        let (called, errors) = self.call(installed, by, place.path())?;
+        Ok(JudgedByHand {
+            called,
+            errors,
+            is_unchanged: AsItStands::of(&self.stands.top)
+                .is_ok_and(|now| now.as_ref() == Some(&self.stands)),
+        })
+    }
+
+    /// Where the `folder` is, which is there and empty now.
+    fn empty(&self, folder: &Path) -> Result<PathBuf, NotCalled> {
+        let folder = path::absolute(folder)?;
+        if self.barred.would_hold(&folder)? {
+            return Err(NotCalled::KeptWithTheWork(folder));
+        }
+        DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(&folder)?;
+        if fs::read_dir(&folder)?.next().is_some() {
+            return Err(NotCalled::KeptBefore(folder));
+        }
+        // An extension is told whole paths without links, as it is in a run.
+        Ok(folder.canonicalize()?)
+    }
+
+    /// How the call ended whose files are in `folder`, and what was printed beside the answer.
+    fn call(
+        &self,
+        installed: &Installed,
+        by: &CallByHand<'_>,
+        folder: &Path,
+    ) -> Result<(Called<CheckAnswer>, String), CaptureError> {
+        let deadline = Instant::now() + by.time;
+        let (tree, commit) = (&self.stands.top, &self.stands.commit);
+        // A module is let into the folder of the list, and has nothing to look for among the other files.
+        let files = folder.join("files");
+        DirBuilder::new().mode(0o700).create(&files)?;
+        let files = files.join("names");
+        list_files(tree, commit, &files, deadline, by.stop)?;
+        let [request, answer, errors] =
+            ["request", "answer", "errors"].map(|name| folder.join(name));
+        for file in [&request, &answer, &errors] {
+            private_record(file)?;
+        }
+        let project = tree.file_name().unwrap_or_default().to_string_lossy();
+        let context = [
+            ("project", &*project),
+            ("run", NO_RUN),
+            ("step", "check"),
+            ("attempt", "1"),
+        ];
+        let context = context.map(|(name, value)| (name.to_owned(), value.to_owned()));
+        let context = BTreeMap::from(context);
+        let asked = AskedAbout {
+            check: by.check,
+            settings: by.settings,
+            tree,
+            commit,
+            files: &files,
+            context: &context,
+        };
+        let variables: Vec<String> = installed.variables().iter().cloned().collect();
+        let environment = Environment::new(by.terminal, &[]);
+        let left = deadline.saturating_duration_since(Instant::now());
+        let called = installed.ask(
+            "1",
+            &asked.request(installed, left)?,
+            Call {
+                environment: &environment.of_extension(Owner::NOBODY, &variables),
+                barred: &self.barred,
+                request: &request,
+                answer: &answer,
+                errors: &errors,
+                time: left,
+                grace: Agents::GRACE,
+                stop: by.stop,
+            },
+        );
+        let mut printed = Vec::new();
+        File::open(&errors)?.take(TOLD).read_to_end(&mut printed)?;
+        Ok((called, String::from_utf8_lossy(&printed).into_owned()))
+    }
+}
+
+/// Where the files of a call are.
+enum Place {
+    Kept(PathBuf),
+    Passing(EmptyPlace),
+}
+
+impl Place {
+    fn path(&self) -> &Path {
+        match self {
+            Self::Kept(folder) => folder,
+            Self::Passing(place) => place.path(),
+        }
+    }
+}

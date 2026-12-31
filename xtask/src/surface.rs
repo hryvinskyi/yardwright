@@ -195,7 +195,13 @@ fn read(root: &Path, written: &Written<'_>) -> Result<Vec<Part>, SurfaceError> {
         ],
     )?;
     let agents = Source::read(root, &["crates/cli/src/mcp", "crates/domain/src"])?;
-    let program = Source::read(root, &["crates/cli/src/failure.rs"])?;
+    let program = Source::read(
+        root,
+        &[
+            "crates/cli/src/failure.rs",
+            "crates/cli/src/commands/extension.rs",
+        ],
+    )?;
 
     let mut pipeline = keys::keys(
         &pipelines,
@@ -305,6 +311,10 @@ fn read(root: &Path, written: &Written<'_>) -> Result<Vec<Part>, SurfaceError> {
         Part {
             title: "the exit statuses of yw",
             lines: program::statuses(&program, "Failure", "exit_code")?,
+        },
+        Part {
+            title: "what the exit status of a call by hand of an extension says",
+            lines: program::statuses(&program, "Judgement", "exit_code")?,
         },
     ])
 }

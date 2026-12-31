@@ -12,6 +12,7 @@ use yw_domain::run::copied::CopiedPath;
 use yw_run::{Bringing, PublicationTarget, Workplace};
 
 mod apart;
+mod as_it_stands;
 mod assembled;
 mod brought_back;
 mod brought_in;
@@ -54,6 +55,7 @@ pub use came_in::Known;
 pub use conflicting::Conflicts;
 pub use copied::{CopyError, NotCopied, Unfit};
 pub use error::TreeError;
+pub(crate) use as_it_stands::AsItStands;
 pub(crate) use error::without_names;
 pub(crate) use git::{by_entry, git_command};
 use git::{common_dir, git, has_commit, run};

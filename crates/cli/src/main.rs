@@ -156,6 +156,16 @@ fn main() -> ExitCode {
             return finish(commands::secret::run(command, &env, printer), printer);
         }
         #[cfg(unix)]
+        Invocation::Extension(command) => {
+            old_names.to_person(printer);
+            let ended = commands::extension::run(&command, &env, printer);
+            return ended.unwrap_or_else(|failure| finish(Err(failure), printer));
+        }
+        #[cfg(not(unix))]
+        Invocation::Extension(_) => {
+            return finish(Err(commands::not_here("yw extension")), printer);
+        }
+        #[cfg(unix)]
         Invocation::ExtensionHost(args) => {
             old_names.to_log();
             let ended = commands::extension_host::host(&args.call, &env);

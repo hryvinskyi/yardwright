@@ -27,7 +27,7 @@ pub enum Setting {
 pub type Settings = BTreeMap<String, Setting>;
 
 /// What a value is.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SettingKind {
     /// True or false.
@@ -63,7 +63,7 @@ impl fmt::Display for SettingKind {
 }
 
 /// What a program says of one of its settings.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SettingRule {
     /// What its value is.
@@ -74,7 +74,7 @@ pub struct SettingRule {
 }
 
 /// The settings a program takes.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct SettingsSchema(BTreeMap<String, SettingRule>);
 
@@ -107,6 +107,11 @@ impl<N: Into<String>> FromIterator<(N, SettingRule)> for SettingsSchema {
 }
 
 impl SettingsSchema {
+    /// What it says of each setting, by the name of it.
+    pub fn rules(&self) -> impl Iterator<Item = (&str, SettingRule)> {
+        self.0.iter().map(|(name, rule)| (name.as_str(), *rule))
+    }
+
     /// Whether these `settings` are what the program takes.
     ///
     /// # Errors

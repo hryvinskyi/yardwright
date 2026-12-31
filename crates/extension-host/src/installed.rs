@@ -32,6 +32,7 @@ pub struct Installed {
     id: ExtensionId,
     version: ExtensionVersion,
     protocol: Protocol,
+    operations: BTreeSet<String>,
     variables: BTreeSet<String>,
     settings: SettingsSchema,
     starts: Starts,
@@ -182,6 +183,7 @@ impl Installed {
             id: manifest.id().clone(),
             version: manifest.version().clone(),
             protocol,
+            operations: manifest.operations().clone(),
             variables: manifest.variables().clone(),
             settings: manifest.settings().clone(),
             starts,
@@ -195,6 +197,7 @@ impl Installed {
             id: check.id.clone(),
             version: check.version.clone(),
             protocol: newest,
+            operations: [Operation::Check.name().to_owned()].into(),
             variables: BTreeSet::new(),
             settings: check.settings.clone(),
             starts: Starts::BuiltIn(host.clone()),
@@ -209,6 +212,19 @@ impl Installed {
     /// Its version.
     pub const fn version(&self) -> &ExtensionVersion {
         &self.version
+    }
+
+    /// The names of all that it can do. One that is not asked for here can be among them.
+    pub const fn operations(&self) -> &BTreeSet<String> {
+        &self.operations
+    }
+
+    /// The memory that it may have, in MiB; none when nothing holds it to one.
+    pub const fn memory_mib(&self) -> Option<u32> {
+        match &self.starts {
+            Starts::Module { memory_mib, .. } => Some(*memory_mib),
+            Starts::Program { .. } | Starts::BuiltIn(_) => None,
+        }
     }
 
     /// The names of the variables that it asks for.

@@ -103,6 +103,21 @@ impl Barred {
         Ok(None)
     }
 
+    /// Whether a file at this full `path` lies in one of these folders, or would lie there once it is made.
+    ///
+    /// # Errors
+    /// What is there of the path cannot be looked at.
+    pub fn would_hold(&self, path: &Path) -> io::Result<bool> {
+        for there in path.ancestors() {
+            match there.canonicalize() {
+                Ok(real) => return self.holding(&real).map(|folder| folder.is_some()),
+                Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+                Err(error) => return Err(error),
+            }
+        }
+        Ok(false)
+    }
+
     /// The folders of a `path` in which programs may be looked for: those with a full path that are there
     /// and outside.
     pub(crate) fn left_of(&self, path: &OsStr) -> OsString {

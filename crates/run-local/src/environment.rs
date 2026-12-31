@@ -23,6 +23,9 @@ pub const RUN_VAR: &str = "YW_RUN";
 /// The variable that tells the commands of a trial which candidate it is of.
 pub const CANDIDATE_VAR: &str = "YW_CANDIDATE";
 
+/// What stands for the key of a run where there is none. A program may rely on the form of one.
+pub(crate) const NO_RUN: &str = "r-000000000000";
+
 /// Whose work a command does, by the variable that says so to it.
 #[derive(Debug, Clone, Copy)]
 pub struct Owner<'a> {
@@ -31,6 +34,12 @@ pub struct Owner<'a> {
 }
 
 impl<'a> Owner<'a> {
+    /// No run and no candidate. The variable of a run is there all the same.
+    pub(crate) const NOBODY: Owner<'static> = Owner {
+        variable: RUN_VAR,
+        name: NO_RUN,
+    };
+
     /// The run of this key.
     pub fn run(key: &'a RunKey) -> Self {
         Self {

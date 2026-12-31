@@ -12,6 +12,8 @@ pub mod compare;
 mod consent;
 pub mod doctor;
 #[cfg(unix)]
+pub mod extension;
+#[cfg(unix)]
 pub mod extension_host;
 pub mod feedback;
 pub mod files;
@@ -124,7 +126,7 @@ pub async fn run(command: Command, ctx: &Context) -> Result<(), Failure> {
 
 /// That `command` does nothing on this system.
 #[cfg(not(unix))]
-fn not_here(command: &str) -> Failure {
+pub fn not_here(command: &str) -> Failure {
     Failure::config(
         "unsupported",
         format!("{command} works on macOS and Linux."),

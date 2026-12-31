@@ -1,14 +1,11 @@
 //! A program that is plugged in and judges the work by what it answers.
 
-use std::borrow::Cow;
 use std::collections::BTreeMap;
-use std::io;
-use std::path::Path;
 use std::time::Instant;
 
 use yw_domain::commit::CommitSha;
 use yw_domain::run::story::{cut_at_word, plain_line};
-use yw_extension::{CheckAnswer, CheckRequest, Finding, Verdict};
+use yw_extension::{CheckAnswer, Finding, Verdict};
 use yw_extension_host::Called;
 use yw_run::output::{OutputEnd, OutputNumber};
 use yw_run::{Check, Expect, JudgedBy};
@@ -16,6 +13,7 @@ use yw_supervise::CaptureError;
 
 use super::{CheckedOutcome, Judge, KEPT_BYTES, Said, Sitting};
 use crate::commands::{Commands, Unfinished};
+use crate::extensions::asked::AskedAbout;
 use crate::extensions::file_list::FileList;
 use crate::extensions::recorded::{Means, Recorded, ask_recorded};
 use crate::extensions::{Extensions, Ready};
@@ -141,16 +139,15 @@ impl ByExtension<'_> {
         // A program can change the list, so none is given the list of another call.
         let files = FileList::new(place.tree, commit, &place.records.dir(), deadline, stop)?;
         let left = deadline.saturating_duration_since(Instant::now());
-        let asked = CheckRequest {
-            protocol: ready.installed.protocol(),
-            check: Cow::Borrowed(&self.check.name),
-            tree: as_text(place.tree)?.into(),
-            commit: commit.as_str().into(),
-            files: as_text(&files.path())?.to_owned().into(),
-            settings: Cow::Borrowed(&self.check.settings),
-            seconds_left: left.as_secs(),
-            context: Cow::Borrowed(self.work.context),
+        let asked = AskedAbout {
+            check: &self.check.name,
+            settings: &self.check.settings,
+            tree: place.tree,
+            commit,
+            files: &files.path(),
+            context: self.work.context,
         };
+        let asked = asked.request(&ready.installed, left)?;
         let environment = self.commands.environment();
         let means = Means {
             records: place.records,
@@ -201,12 +198,6 @@ const fn end_of(called: &Called<CheckAnswer>) -> OutputEnd {
         Called::OutOfTime => OutputEnd::OutOfTime,
         Called::Stopped => OutputEnd::Stopped,
     }
-}
-
-/// The `path` as a program is told it.
-fn as_text(path: &Path) -> io::Result<&str> {
-    path.to_str()
-        .ok_or_else(|| io::Error::other("the path of the work is not UTF-8"))
 }
 
 /// A text of the program as others are told it.

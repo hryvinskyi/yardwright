@@ -6,6 +6,7 @@ mod changes;
 mod claims;
 mod code;
 mod compare;
+mod extension;
 mod items;
 mod manner;
 mod messages;
@@ -36,6 +37,7 @@ pub use claims::{
 };
 pub use code::{CodeCommand, CodeOperation};
 pub use compare::{CompareCommand, ComparedArgs, OneComparisonArgs, RunComparisonArgs};
+pub use extension::{CallExtensionArgs, ExtensionCommand};
 pub use items::{
     DepArgs, DepCommand, HistoryArgs, ItemsArgs, KeyArgs, NewArgs, PageArgs, SearchArgs,
 };
@@ -87,6 +89,10 @@ pub enum Invocation {
     /// values and approves the runs, in windows of the host process of yw secret.
     #[command(subcommand)]
     Secret(SecretCommand),
+    /// Try an extension that judges work: look whether it can be plugged in, and have it judge a tree.
+    /// Needs no server and no project.
+    #[command(subcommand)]
+    Extension(ExtensionCommand),
     /// Make one call of an extension. yw starts this itself.
     #[cfg(unix)]
     #[command(hide = true)]

@@ -24,8 +24,7 @@ pub(crate) struct FileList {
 }
 
 impl FileList {
-    /// Lists `commit`, which the repository of `tree` has, in a new folder below `records`. Each
-    /// name is the path from the top of the work as git has it, and a byte of zero ends it.
+    /// Lists `commit`, which the repository of `tree` has, in a new folder below `records`.
     ///
     /// # Errors
     /// [`CaptureError`] when git does not name the files by the `deadline`, or they cannot be
@@ -39,28 +38,7 @@ impl FileList {
     ) -> Result<Self, CaptureError> {
         let folder = EmptyPlace::make(records, "files")?;
         let list = Self { folder };
-        let mut names = BufWriter::new(private_record(&list.path())?);
-        let mut command = git_command(tree);
-        command
-            .args(["ls-tree", "-r", "-z", "--full-tree", commit.as_str()])
-            // The names are those of the commit itself, whatever the repository has in its place,
-            // and git goes to no remote for what a partial clone lacks.
-            .env("GIT_NO_REPLACE_OBJECTS", "1")
-            .env("GIT_NO_LAZY_FETCH", "1");
-        let take = by_entry(|entry| {
-            let path = entry.splitn(2, |byte| *byte == b'\t').nth(1);
-            if let Some(path) = path.filter(|_| entry.starts_with(REGULAR)) {
-                names.write_all(path)?;
-                names.write_all(&[0])?;
-            }
-            Ok(())
-        });
-        let listed = capture_into(command, None, deadline, stop, take);
-        let (status, _) = listed.map_err(|failure| failure.error)?;
-        if !status.success() {
-            return Err(io::Error::other("git did not name the files of the commit").into());
-        }
-        names.flush()?;
+        list_files(tree, commit, &list.path(), deadline, stop)?;
         Ok(list)
     }
 
@@ -68,6 +46,43 @@ impl FileList {
     pub(crate) fn path(&self) -> PathBuf {
         self.folder.path().join("names")
     }
+}
+
+/// Writes the names of the regular files of `commit`, which the repository of `tree` has, into the file
+/// `to`. Each name is the path from the top of the work as git has it, and a byte of zero ends it.
+///
+/// # Errors
+/// [`CaptureError`] when git does not name the files by the `deadline`, or they cannot be written down.
+pub(crate) fn list_files(
+    tree: &Path,
+    commit: &CommitSha,
+    to: &Path,
+    deadline: Instant,
+    stop: &AtomicBool,
+) -> Result<(), CaptureError> {
+    let mut names = BufWriter::new(private_record(to)?);
+    let mut command = git_command(tree);
+    command
+        .args(["ls-tree", "-r", "-z", "--full-tree", commit.as_str()])
+        // The names are those of the commit itself, whatever the repository has in its place, and git goes
+        // to no remote for what a partial clone lacks.
+        .env("GIT_NO_REPLACE_OBJECTS", "1")
+        .env("GIT_NO_LAZY_FETCH", "1");
+    let take = by_entry(|entry| {
+        let path = entry.splitn(2, |byte| *byte == b'\t').nth(1);
+        if let Some(path) = path.filter(|_| entry.starts_with(REGULAR)) {
+            names.write_all(path)?;
+            names.write_all(&[0])?;
+        }
+        Ok(())
+    });
+    let listed = capture_into(command, None, deadline, stop, take);
+    let (status, _) = listed.map_err(|failure| failure.error)?;
+    if !status.success() {
+        return Err(io::Error::other("git did not name the files of the commit").into());
+    }
+    names.flush()?;
+    Ok(())
 }
 
 #[cfg(test)]

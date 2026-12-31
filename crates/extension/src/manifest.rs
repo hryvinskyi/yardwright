@@ -222,6 +222,11 @@ impl Manifest {
         &self.arguments
     }
 
+    /// The names of all that it can do. One that this side does not know can be among them.
+    pub const fn operations(&self) -> &BTreeSet<String> {
+        &self.operations
+    }
+
     /// Whether it can do this.
     pub fn does(&self, operation: Operation) -> bool {
         self.operations.contains(operation.name())
