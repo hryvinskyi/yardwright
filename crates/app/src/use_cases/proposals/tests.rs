@@ -5,7 +5,7 @@ use yw_domain::member::Role;
 use yw_domain::message::{Author, Importance, Recipients};
 use yw_domain::proposal::{
     Asking, CandidateDigest, Hand, ProposalWords, ProposedCandidate, PublicationFact, Standing,
-    WayDigest, WhatItIsCalled,
+    WayDigest, WhatItIsCalled, Withdrawal,
 };
 use yw_domain::recipient::RecipientName;
 use yw_domain::session::HostName;
@@ -24,6 +24,14 @@ const ONE_APPROVER: &str = r#"{"recipients": [
 
 fn words(text: &str) -> ProposalWords {
     ProposalWords::parse(text).unwrap()
+}
+
+/// Takes a proposal back, whatever became of it.
+fn taking_back(why: Option<ProposalWords>) -> Withdrawal {
+    Withdrawal {
+        why,
+        also_begun: true,
+    }
 }
 
 fn called(text: &str) -> WhatItIsCalled {
@@ -166,7 +174,10 @@ async fn words_on_a_proposal_reach_its_conversation() {
     proposals.decline(alice, declined.id, why).await.unwrap();
     let withdrawn = proposed(&env, bob, candidate('2')).await;
     let why = Some(words("A fix is missing"));
-    proposals.withdraw(bob, withdrawn.id, why).await.unwrap();
+    proposals
+        .withdraw(bob, withdrawn.id, taking_back(why))
+        .await
+        .unwrap();
     let failed = proposed(&env, bob, candidate('3')).await;
     proposals.approve(alice, failed.id).await.unwrap();
     let why = words("The health check failed");
@@ -176,7 +187,10 @@ async fn words_on_a_proposal_reach_its_conversation() {
     publishes(&env, given_up, PublicationFact::Begun { why: begun }).await;
     env.advance(Duration::minutes(6));
     let why = Some(words("The server is gone"));
-    let given_up = proposals.withdraw(alice, given_up, why).await.unwrap();
+    let given_up = proposals
+        .withdraw(alice, given_up, taking_back(why))
+        .await
+        .unwrap();
 
     let expected = [
         (declined.thread, "alice declined it.\nWhy: Not on a Friday"),
@@ -299,7 +313,10 @@ async fn a_recipient_is_written_as_it_was_before_whatever_the_settings_name() {
         ..candidate(digit)
     };
     let mistyped = proposed(&env, bob, to('1', "Production")).await.id;
-    proposals.withdraw(bob, mistyped, None).await.unwrap();
+    proposals
+        .withdraw(bob, mistyped, taking_back(None))
+        .await
+        .unwrap();
     proposed(&env, bob, to('2', "production")).await;
     let (code, text) = refused(proposals.propose(bob, to('3', "Production")).await);
     assert_eq!(code, "recipient_written_otherwise");
@@ -326,7 +343,10 @@ async fn a_recipient_that_the_settings_name_no_more_keeps_no_proposal_open() {
     let shown = proposals.find(bob, &start).await.unwrap();
     assert_eq!(shown.approvers, None);
 
-    proposals.withdraw(bob, taken_back, None).await.unwrap();
+    proposals
+        .withdraw(bob, taken_back, taking_back(None))
+        .await
+        .unwrap();
     let why = words("Nothing goes there any more");
     proposals.decline(alice, declined, why).await.unwrap();
     let open = proposals.list(bob, ProposalsListed::Open).await.unwrap();

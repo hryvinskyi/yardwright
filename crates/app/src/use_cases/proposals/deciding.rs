@@ -5,7 +5,7 @@ use time::OffsetDateTime;
 use yw_domain::ids::ProposalId;
 use yw_domain::message::Importance;
 use yw_domain::proposal::{
-    Decided, Proposal, ProposalEnd, ProposalStands, ProposalWords, ProposedCandidate,
+    Decided, Proposal, ProposalEnd, ProposalStands, ProposalWords, ProposedCandidate, Withdrawal,
 };
 
 use super::people::People;
@@ -169,7 +169,7 @@ impl Proposals {
         &self,
         actor: &Actor,
         id: ProposalId,
-        why: Option<ProposalWords>,
+        withdrawal: Withdrawal,
     ) -> Result<DecidedProposal, AppError> {
         actor.require_person()?;
         let now = self.clock.now();
@@ -179,8 +179,9 @@ impl Proposals {
         let rule = people.closing_rule_for(&proposal.proposed.recipient);
         let member = people.asking(actor)?;
         let before = proposal.stands();
+        let why = withdrawal.why.clone();
         let decided = proposal
-            .withdraw(&member, rule, why.clone(), now)
+            .withdraw(&member, rule, withdrawal, now)
             .map_err(|reason| people.refusal(reason, &proposal, rule))?;
         let closing = proposal.closing();
         let is_untouched =

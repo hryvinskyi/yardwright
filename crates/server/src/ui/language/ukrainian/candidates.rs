@@ -78,6 +78,10 @@ pub const TEXTS: &[(&str, &str)] = &[
         "The program was let publish it, and may work until {time}.",
         "Програмі дозволено публікувати, і вона може працювати до {time}.",
     ),
+    (
+        "The program was let publish it, and nothing was heard of it since.",
+        "Програмі дозволили публікувати, і відтоді про це нічого не чути.",
+    ),
     ("Proposed by", "Хто подав"),
     ("Approved by", "Хто схвалив"),
     (
@@ -150,6 +154,34 @@ pub const TEXTS: &[(&str, &str)] = &[
         "Ніхто: налаштування проєкту називають одержувачів, а цього серед них немає.",
     ),
     ("Nobody in the project.", "Ніхто в проєкті."),
+    ("Go to your decision", "До вашого рішення"),
+    ("Your decision", "Ваше рішення"),
+    (
+        "Whoever approves this lets exactly these commits be published to {recipient} in this way.",
+        "Хто це схвалює, дозволяє опублікувати саме ці коміти одержувачу {recipient} у цей спосіб.",
+    ),
+    ("Approve", "Схвалити"),
+    ("Decline it", "Відхилити"),
+    ("Why", "Чому"),
+    ("Decline", "Відхилити"),
+    ("Take it back", "Відкликати"),
+    ("Why, if you want to say it", "Чому, якщо хочете сказати"),
+    ("Withdraw", "Відкликати"),
+    ("Give the publication up", "Кинути публікацію"),
+    (
+        "Nobody knows how this publication ended. Look at {recipient} yourself first.",
+        "Чим закінчилася ця публікація, ніхто не знає. Спершу самі гляньте, що працює в {recipient}.",
+    ),
+    (
+        "This closes the candidate as failed. Once it is proposed again it has a new key: the program does not recognise what it began, and may do it a second time.",
+        "Кандидата буде закрито як невдалого. Якщо його подадуть знову, він матиме новий ключ: програма не впізнає того, що почала, і може зробити це вдруге.",
+    ),
+    ("What is known of it", "Що про неї відомо"),
+    ("Give it up", "Кинути"),
+    (
+        "Something works on its publication. You can take it back at {time} at the earliest: reload this page then.",
+        "Його публікацію зараз хтось веде. Відкликати можна не раніше {time}: тоді оновіть сторінку.",
+    ),
     ("To publish it", "Щоб опублікувати"),
     (
         "In a terminal on {host}, where it was checked:",

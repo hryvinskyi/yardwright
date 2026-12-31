@@ -2951,6 +2951,7 @@ proposal_closed
 proposal_differs
 proposal_incomplete
 proposal_too_large
+publication_began
 publication_led_elsewhere
 publication_runs
 publication_still_asked

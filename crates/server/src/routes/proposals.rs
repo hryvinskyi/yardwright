@@ -15,6 +15,7 @@ use yw_app::use_cases::{DecidedProposal, Leads};
 use yw_domain::ids::ProposalId;
 use yw_domain::proposal::{
     CandidateStart, Decided, Hand, ProposalWords, ProposedCandidate, PublicationFact, WayDigest,
+    Withdrawal,
 };
 use yw_domain::session::HostName;
 
@@ -182,7 +183,13 @@ pub async fn withdraw(
     let id = proposal_of(path)?;
     let Json(body) = body?;
     let why = parse_unless_blank("why", body.why.as_deref(), ProposalWords::parse)?;
-    let answer = state.app.proposals.withdraw(&actor, id, why).await?;
+    let withdrawal = Withdrawal {
+        why,
+        also_begun: true,
+    };
+    let answer = (state.app.proposals)
+        .withdraw(&actor, id, withdrawal)
+        .await?;
     Ok(decided(&state, StatusCode::OK, answer))
 }
 

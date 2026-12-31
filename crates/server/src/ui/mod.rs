@@ -16,6 +16,8 @@
 //!   `GET /ui/queue`, `GET /ui/queue/{item}`, `GET /ui/areas`, `GET /ui/areas/{repo}:{area}`,
 //!   `GET /ui/candidates`, `GET /ui/candidates/{number}`, `GET /ui/inbox`, `GET /ui/inbox/{thread}` and
 //!   `GET /ui/search`: the screens, and the object each selects in its inspector;
+//! - `POST /ui/candidates/{number}/approve`, `…/decline`, `…/withdraw` and `…/give-up`: what the member
+//!   decides on a candidate that was proposed;
 //! - `GET /ui/kanban` and `GET /ui/kanban/items/{item}`: the board, and an item's window over it,
 //!   with `…/runs/{run}` and `…/runs/{run}/agents/{helper}` for what a run and a helper of it did,
 //!   `…/runs/{run}/sessions/{session}` and `…/sessions/{session}/agents/{helper}` for what they did in
@@ -180,6 +182,13 @@ pub fn routes(state: AppState) -> Router<AppState> {
         .route("/ui/areas/{area}", get(areas::inspect))
         .route("/ui/candidates", get(candidates::list))
         .route("/ui/candidates/{number}", get(candidates::inspect))
+        .route("/ui/candidates/{number}/approve", post(candidates::approve))
+        .route("/ui/candidates/{number}/decline", post(candidates::decline))
+        .route(
+            "/ui/candidates/{number}/withdraw",
+            post(candidates::withdraw),
+        )
+        .route("/ui/candidates/{number}/give-up", post(candidates::give_up))
         .route("/ui/inbox", get(inbox::list))
         .route("/ui/inbox/{thread}", get(inbox::inspect))
         .route("/ui/inbox/read", post(inbox::read::read))

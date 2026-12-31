@@ -88,7 +88,10 @@ async fn the_log_tells_that_a_proposal_closed_and_that_another_approval_took_the
     let mut seen = env.events().await.len();
     let why = words("Not on a Friday");
     proposals.decline(&carol, declined, why).await.unwrap();
-    proposals.withdraw(bob, withdrawn, None).await.unwrap();
+    proposals
+        .withdraw(bob, withdrawn, taking_back(None))
+        .await
+        .unwrap();
     proposals.approve(&carol, lapsed).await.unwrap();
     let why = words("It did not start");
     publishes(&env, lapsed, PublicationFact::Failed { why }).await;

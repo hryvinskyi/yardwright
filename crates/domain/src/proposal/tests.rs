@@ -186,7 +186,11 @@ impl Project {
         now: OffsetDateTime,
     ) -> Result<Decided, ProposalRefused> {
         let rule = rule(&self.recipients);
-        proposal.withdraw(&acting(by, &handle(by)), rule, why.map(words), now)
+        let withdrawal = Withdrawal {
+            why: why.map(words),
+            also_begun: true,
+        };
+        proposal.withdraw(&acting(by, &handle(by)), rule, withdrawal, now)
     }
 
     fn begin_in(
@@ -930,6 +934,26 @@ fn a_publication_that_is_led_is_not_taken_back() {
 
     proposal.let_go(&hand(ALICE), ALICE);
     let answer = project.withdraw(&mut proposal, BOB, None, at(11));
+    assert_eq!(answer, Ok(Decided::Now));
+}
+
+#[test]
+fn a_publication_that_began_is_given_up_only_by_somebody_who_knows_that_it_did() {
+    let project = Project::new(bob_approves());
+    let rule = rule(&project.recipients);
+    let unbegun = Withdrawal {
+        why: Some(words("it waits for the accountants")),
+        also_begun: false,
+    };
+    let mut asked = project.asked();
+    let before = asked.clone();
+    for by in [ALICE, BOB] {
+        let answer = asked.withdraw(&acting(by, &handle(by)), rule, unbegun.clone(), at(20));
+        assert_eq!(answer, Err(ProposalRefused::HasBegun));
+        assert_eq!(asked, before);
+    }
+    let mut approved = project.approved();
+    let answer = approved.withdraw(&acting(ALICE, &handle(ALICE)), rule, unbegun, at(20));
     assert_eq!(answer, Ok(Decided::Now));
 }
 

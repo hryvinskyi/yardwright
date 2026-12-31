@@ -29,6 +29,7 @@ pub use content::{
     ByHand, ByHandFile, NotAProposal, ProposedBase, ProposedCandidate, ProposedChange,
     ProposedCheck, ProposedPart, WayToPublish,
 };
+pub use deciding::Withdrawal;
 pub use hand::{Hand, HandHeld, Leader, NotAHand, Running};
 pub use left_out::{HowLeft, LeftBase, LeftChange, LeftOut};
 pub use publishing::{
@@ -265,6 +266,9 @@ pub enum ProposalRefused {
     /// The request was accepted outside, and that is not taken back.
     #[error("the request was accepted already")]
     WasTaken,
+    /// Its publication began, and whoever takes it back does not say that they know.
+    #[error("its publication began in the meantime: look at it again before you give it up")]
+    HasBegun,
     /// To close a publication that began takes words.
     #[error("the publication began: say what is known of it")]
     NoWords,

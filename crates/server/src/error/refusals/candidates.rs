@@ -28,6 +28,7 @@ pub(super) const fn candidate_status(refused: &CandidateRefused) -> StatusCode {
             | ProposalRefused::HandLost
             | ProposalRefused::StillAsked { .. }
             | ProposalRefused::WasTaken
+            | ProposalRefused::HasBegun
             | ProposalRefused::IsClosed => StatusCode::CONFLICT,
         },
         CandidateRefused::NotAProposal(_)
@@ -98,6 +99,7 @@ fn proposal_details(refusal: &ProposalRefusal, details: &mut Details) {
         | ProposalRefused::AnotherWay
         | ProposalRefused::HandLost
         | ProposalRefused::WasTaken
+        | ProposalRefused::HasBegun
         | ProposalRefused::NoWords
         | ProposalRefused::IsClosed => {}
     }

@@ -2,6 +2,8 @@
 //! those that wait for the viewer, the other open ones, then those that closed — and one of them beside the
 //! list, with all that somebody who decides on it looks at.
 //!
+//! The forms beside it are posted to the addresses of [`deciding`].
+//!
 //! The number is that of the proposal. What it proposes never changes, so whoever decides on a page decides
 //! on what that page showed. A segment that reads as no number, or names no proposal of the project, answers
 //! `404` with the list and an inspector that says so.
@@ -9,6 +11,7 @@
 //! The list shows the last of those that closed; `all=1` shows as many as the server lists.
 
 mod compared;
+mod deciding;
 mod inspector;
 mod list;
 mod place;
@@ -32,6 +35,8 @@ use crate::ui::screen::Screen;
 use crate::ui::session::{PageSession, UiSession};
 use crate::ui::shell::{self, Here, ShellView};
 use crate::ui::signed_page;
+
+pub use deciding::{approve, decline, give_up, withdraw};
 
 #[derive(Template)]
 #[template(path = "screens/candidates.html")]

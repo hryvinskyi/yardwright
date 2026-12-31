@@ -4,7 +4,11 @@
 
 use axum::http::StatusCode;
 use serde_json::{Value, json};
-use time::Duration;
+use time::{Duration, OffsetDateTime};
+
+use yw_app::ports::Store;
+use yw_app::records::Moved;
+use yw_server::ui::LANGUAGE_COOKIE;
 
 use crate::proposals::{candidate, done, leads, proposes};
 use crate::support::{Person, World};
@@ -336,4 +340,139 @@ async fn what_others_wrote_is_printed_as_text() {
         "{}",
         page.text
     );
+}
+
+/// Sends the form of the page that decides in this way on the proposal, with these words.
+async fn sends(world: &World, browser: &Browser, id: u64, step: &str, why: &str) -> Page {
+    let fields = [("csrf", browser.token.as_str()), ("why", why)];
+    let path = format!("{PATH}/{id}/{step}");
+    browser.post(world, &path, &fields).await
+}
+
+/// As [`sends`], and it is done.
+async fn decides(world: &World, browser: &Browser, id: u64, step: &str, why: &str) -> String {
+    let answer = sends(world, browser, id, step, why).await;
+    assert_eq!(answer.status, StatusCode::SEE_OTHER, "{}", answer.text);
+    assert_eq!(answer.location(), format!("{PATH}/{id}"));
+    inspector(&beside(world, browser, id).await)
+}
+
+/// The steps that the page of the proposal has a form for.
+async fn offered(world: &World, browser: &Browser, id: u64) -> Vec<&'static str> {
+    let page = beside(world, browser, id).await;
+    let action = |step: &&str| format!(r#"action="{PATH}/{id}/{step}""#);
+    let steps = ["approve", "decline", "withdraw", "give-up"].into_iter();
+    steps
+        .filter(|step| page.text.contains(&action(step)))
+        .collect()
+}
+
+#[tokio::test]
+async fn whoever_may_decide_does_so_beside_the_proposal() {
+    let (world, alice, bob) = team().await;
+    let browser = sign_in(&world, &alice).await;
+    let id = number(&world, &bob, candidate('1', 1)).await;
+    assert_eq!(
+        offered(&world, &browser, id).await,
+        ["approve", "decline", "withdraw"]
+    );
+    let approved = decides(&world, &browser, id, "approve", "").await;
+    holds(&approved, &["Approved by AL alice"]);
+    assert_eq!(offered(&world, &browser, id).await, ["withdraw"]);
+    let back = decides(&world, &browser, id, "withdraw", " ").await;
+    holds(&back, &["taken back"]);
+    assert_eq!(offered(&world, &browser, id).await, [""; 0]);
+
+    let id = number(&world, &bob, candidate('2', 1)).await;
+    let why = "Not on a Friday.\r\nAsk again on Monday.";
+    let declined = decides(&world, &browser, id, "decline", why).await;
+    holds(&declined, &["Not on a Friday. Ask again on Monday."]);
+}
+
+#[tokio::test]
+async fn a_form_that_may_not_decide_changes_nothing() {
+    let (world, alice, bob) = team().await;
+    let (of_alice, of_bob) = (sign_in(&world, &alice).await, sign_in(&world, &bob).await);
+    let id = number(&world, &bob, candidate('1', 1)).await;
+    assert_eq!(offered(&world, &of_bob, id).await, ["withdraw"]);
+    let path = format!("{PATH}/{id}/approve");
+    let forged: [&[(&str, &str)]; 2] = [&[], &[("csrf", &of_bob.token)]];
+    for fields in forged {
+        let answer = of_alice.post(&world, &path, fields).await;
+        assert_eq!(answer.status, StatusCode::FORBIDDEN, "{}", answer.text);
+    }
+    let refused = sends(&world, &of_bob, id, "approve", "").await;
+    assert_eq!(refused.status, StatusCode::FORBIDDEN);
+    let words =
+        "You are not among those who may approve what goes to this recipient; who may: alice";
+    let back = format!(r#"href="{PATH}/{id}""#);
+    holds(&refused.text, &[words, &back]);
+    let wordless = sends(&world, &of_alice, id, "decline", "  ").await;
+    assert_eq!(wordless.status, StatusCode::UNPROCESSABLE_ENTITY);
+    let cookie = format!("{}; {LANGUAGE_COOKIE}=uk", of_alice.cookie);
+    let ukrainian = Browser {
+        cookie,
+        token: of_alice.token.clone(),
+    };
+    let wordless = sends(&world, &ukrainian, id, "decline", "").await;
+    holds(
+        &wordless.text,
+        &["лова до пропозиції — від 1 до 2000 символів"],
+    );
+    let untouched = inspector(&beside(&world, &of_bob, id).await);
+    holds(&untouched, &["waits for approval"]);
+}
+
+#[tokio::test]
+async fn a_publication_that_began_is_given_up_by_a_form_of_its_own() {
+    let (world, alice, bob) = team().await;
+    let browser = sign_in(&world, &alice).await;
+    let id = number(&world, &bob, candidate('1', 1)).await;
+    done(&world, &alice, id, "approve", json!({})).await;
+    done(&world, &bob, id, "publication/begin", leads("one")).await;
+    done(&world, &bob, id, "publication/ask", leads("one")).await;
+    let page = beside(&world, &browser, id).await;
+    holds(
+        &inspector(&page),
+        &["You can take it back at 09:06 at the earliest"],
+    );
+    assert_eq!(offered(&world, &browser, id).await, [""; 0]);
+
+    world.fakes.clock.advance(Duration::minutes(7));
+    let late = sends(&world, &browser, id, "withdraw", "The accountants object").await;
+    assert_eq!(late.status, StatusCode::CONFLICT);
+    holds(&late.text, &["Its publication began in the meantime"]);
+    assert_eq!(offered(&world, &browser, id).await, ["give-up"]);
+    let silent = inspector(&beside(&world, &browser, id).await);
+    holds(
+        &silent,
+        &["nothing was heard of it since", "yw candidate publish"],
+    );
+    let wordless = sends(&world, &browser, id, "give-up", "").await;
+    assert_eq!(wordless.status, StatusCode::UNPROCESSABLE_ENTITY);
+    let given_up = decides(&world, &browser, id, "give-up", "The server is gone").await;
+    holds(
+        &given_up,
+        &["whether it was published is not known. The server is gone"],
+    );
+}
+
+#[tokio::test]
+async fn a_project_that_is_only_read_shows_its_candidates_without_forms() {
+    let (world, alice, bob) = team().await;
+    let id = number(&world, &bob, candidate('1', 1)).await;
+    let browser = sign_in(&world, &alice).await;
+    let moved = Moved {
+        at: OffsetDateTime::UNIX_EPOCH,
+        to: None,
+    };
+    let mut tx = Store::begin(&*world.store).await.unwrap();
+    let project = alice.actor.project;
+    tx.set_project_moved(project, Some(&moved)).await.unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(offered(&world, &browser, id).await, [""; 0]);
+    let refused = sends(&world, &browser, id, "approve", "").await;
+    assert_eq!(refused.status, StatusCode::CONFLICT, "{}", refused.text);
+    let page = beside(&world, &browser, id).await;
+    holds(&inspector(&page), &["waits for approval"]);
 }

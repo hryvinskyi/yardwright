@@ -172,6 +172,7 @@ impl People {
             | ProposalRefused::HandLost
             | ProposalRefused::StillAsked { .. }
             | ProposalRefused::WasTaken
+            | ProposalRefused::HasBegun
             | ProposalRefused::NoWords
             | ProposalRefused::IsClosed => None,
         };
@@ -190,6 +191,7 @@ impl People {
             | ProposalRefused::HandLost
             | ProposalRefused::StillAsked { .. }
             | ProposalRefused::WasTaken
+            | ProposalRefused::HasBegun
             | ProposalRefused::NoWords
             | ProposalRefused::IsClosed => None,
         };

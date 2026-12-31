@@ -47,7 +47,10 @@ async fn whoever_may_approve_is_told_which_candidates_wait_for_them_and_nobody_e
     );
 
     for id in [first, second] {
-        proposals.withdraw(alice, id, None).await.unwrap();
+        proposals
+            .withdraw(alice, id, taking_back(None))
+            .await
+            .unwrap();
     }
     assert!(
         proposals.glance(bob).await.unwrap().has_any,
@@ -67,7 +70,10 @@ async fn proposals_stand_in_the_order_in_which_they_matter_to_whoever_looks() {
     proposals.approve(alice, ids[4]).await.unwrap();
     for closed in [ids[1], ids[0], ids[5]] {
         env.advance(Duration::minutes(1));
-        proposals.withdraw(bob, closed, None).await.unwrap();
+        proposals
+            .withdraw(bob, closed, taking_back(None))
+            .await
+            .unwrap();
     }
 
     let number = |one: &NamedProposal| one.proposal.id;
@@ -97,7 +103,10 @@ async fn a_proposal_is_shown_by_its_number_with_what_the_viewer_may_decide() {
     let (alice, bob) = (&env.alice.actor, &env.bob.actor);
     let proposals = Proposals::new(&env.deps);
     let first = proposed(&env, bob, candidate('1')).await.id;
-    proposals.withdraw(bob, first, None).await.unwrap();
+    proposals
+        .withdraw(bob, first, taking_back(None))
+        .await
+        .unwrap();
     let again = proposed(&env, bob, candidate('1')).await.id;
 
     let closed = proposals.show(alice, first).await.unwrap();

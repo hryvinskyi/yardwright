@@ -1571,6 +1571,9 @@ button.ln:focus-visible { outline-offset: -2px; }
 .candidate__left li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; }
 .candidate__name { font-weight: 500; }
 .candidate__how { color: var(--warn); }
+.candidate__decision, .candidate__decision form { display: grid; gap: 12px; }
+.candidate__decision .btn { justify-self: start; }
+.candidate__decision details { font-size: 13px; }
 .candidate__people { display: flex; flex-wrap: wrap; gap: 6px 14px; }
 @media (max-width: 760px) {
   .row--candidate { grid-template-columns: minmax(0, 1fr); }

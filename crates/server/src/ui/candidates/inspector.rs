@@ -8,8 +8,8 @@ use yw_app::use_cases::{NamedProposal, ShownProposal};
 use yw_domain::commit::CommitSha;
 use yw_domain::handle::Handle;
 use yw_domain::proposal::{
-    ByHand, Proposal, ProposalEnd, ProposalState, ProposalWords, ProposedChange, PublicationFault,
-    WayToPublish,
+    ByHand, Choices, Proposal, ProposalEnd, ProposalState, ProposalWords, ProposedChange,
+    PublicationFault, TakingBack, WayToPublish,
 };
 use yw_domain::run::story::{plain_line, seen_text};
 
@@ -51,8 +51,22 @@ pub struct InspectorView {
     pub approvers: Option<Approvers>,
     pub way_back: WayBack,
     pub compared: Compared,
+    /// The address of the proposal, under which its forms are sent.
+    pub address: String,
+    pub choices: ChoicesView,
     /// The command that publishes it, once it may be and while nobody does.
     pub publish: Option<String>,
+}
+
+/// What the viewer may decide now.
+pub struct ChoicesView {
+    pub approve: bool,
+    pub decline: bool,
+    pub withdraw: bool,
+    /// Whether they may give its publication up, of which nobody knows how it ended.
+    pub give_up: bool,
+    /// When they may take it back at the earliest, while something works on its publication.
+    pub not_before: Option<Moment>,
 }
 
 /// What somebody did, and when.
@@ -99,6 +113,8 @@ pub enum Outside {
     Begun(String),
     /// The program was let publish it, and may work until then.
     Asked(Moment),
+    /// The program was let publish it, its time is over, and nothing is known of it.
+    Unheard,
 }
 
 /// A commit as a page names it.
@@ -209,6 +225,8 @@ impl InspectorView {
             way: WayView::of(&proposed.way),
             key: proposal.key(),
             approvers: is_open.then(|| Approvers::of(shown.approvers.as_deref())),
+            address: address_of(proposal.id),
+            choices: ChoicesView::of(shown.choices, now),
             compared: Compared::of(proposed, last),
             way_back: WayBack {
                 last_live: last_live.map(|one| Before::of(one, now)),
@@ -233,6 +251,32 @@ fn refused(proposal: &Proposal) -> Option<String> {
         ProposalState::Waiting | ProposalState::Publishing { .. } | ProposalState::Closed(_) => {
             None
         }
+    }
+}
+
+impl ChoicesView {
+    fn of(choices: Choices, now: OffsetDateTime) -> Self {
+        let Choices {
+            approve,
+            decline,
+            take_back,
+        } = choices;
+        Self {
+            approve,
+            decline,
+            withdraw: take_back == TakingBack::Withdraw,
+            give_up: take_back == TakingBack::GiveUp,
+            not_before: match take_back {
+                TakingBack::NotYet { until } => Some(moment(until, now)),
+                TakingBack::No | TakingBack::Withdraw | TakingBack::GiveUp => None,
+            },
+        }
+    }
+
+    /// Whether there is anything to decide, now or soon.
+    pub const fn is_any(&self) -> bool {
+        let is_now = self.approve || self.decline || self.withdraw || self.give_up;
+        is_now || self.not_before.is_some()
     }
 }
 
@@ -306,7 +350,15 @@ impl Outside {
         };
         (taken.as_ref().map(|name| Self::Taken(name.to_string())))
             .or_else(|| begun.as_ref().map(|words| Self::Begun(said(words))))
-            .or_else(|| asked_until.map(|until| Self::Asked(moment(until, now))))
+            .or_else(|| {
+                asked_until.map(|until| {
+                    if until > now {
+                        Self::Asked(moment(until, now))
+                    } else {
+                        Self::Unheard
+                    }
+                })
+            })
     }
 }
 

@@ -128,6 +128,7 @@ impl ProposalRefusal {
                 | ProposalRefused::HandLost
                 | ProposalRefused::StillAsked { .. }
                 | ProposalRefused::WasTaken
+                | ProposalRefused::HasBegun
                 | ProposalRefused::NoWords
                 | ProposalRefused::IsClosed,
                 _,
@@ -155,6 +156,7 @@ impl CandidateRefused {
                 ProposalRefused::HandLost => "publication_led_elsewhere",
                 ProposalRefused::StillAsked { .. } => "publication_still_asked",
                 ProposalRefused::WasTaken => "publication_taken",
+                ProposalRefused::HasBegun => "publication_began",
                 ProposalRefused::NoWords => "withdrawal_needs_words",
                 ProposalRefused::IsClosed => "proposal_closed",
             },

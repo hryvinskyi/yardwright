@@ -9,6 +9,15 @@ use super::{
 use crate::ids::MemberId;
 use crate::settings::RecipientRule;
 
+/// What somebody asks for who takes a proposal back.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Withdrawal {
+    /// Why, in their words.
+    pub why: Option<ProposalWords>,
+    /// Whether they mean it also when its publication began, which closes it as failed.
+    pub also_begun: bool,
+}
+
 impl Proposal {
     /// Whether the approval it has still counts.
     pub fn is_approval_standing(&self, rights: &Rights<'_>) -> bool {
@@ -106,6 +115,7 @@ impl Proposal {
     /// known, and the recipient is free for another candidate.
     ///
     /// # Errors
+    /// [`ProposalRefused::HasBegun`] when only a proposal is meant whose publication did not begin;
     /// [`ProposalRefused::NotToWithdraw`] and [`ProposalRefused::IsClosed`]; [`ProposalRefused::Runs`]
     /// while a process leads the publication, [`ProposalRefused::StillAsked`] while the program that was
     /// allowed to ask may still work, and [`ProposalRefused::NoWords`].
@@ -113,14 +123,18 @@ impl Proposal {
         &mut self,
         member: &ActingMember<'_>,
         rule: &RecipientRule,
-        why: Option<ProposalWords>,
+        withdrawal: Withdrawal,
         now: OffsetDateTime,
     ) -> Result<Decided, ProposalRefused> {
+        let Withdrawal { why, also_begun } = withdrawal;
         let is_repeated = self
             .closing()
             .is_some_and(|closing| closing.by == member.member && closing.end.is_taken_back());
         if is_repeated {
             return Ok(Decided::Before);
+        }
+        if !also_begun && matches!(self.state, ProposalState::Publishing { .. }) {
+            return Err(ProposalRefused::HasBegun);
         }
         let end = if self.may_be_taken_back_by(member, rule, now)? {
             let why = why.ok_or(ProposalRefused::NoWords)?;

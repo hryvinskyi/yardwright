@@ -10,6 +10,7 @@ use yw_domain::member::DisplayNameError;
 use yw_domain::message::{BodyError, SubjectError};
 use yw_domain::notify::AddressError;
 use yw_domain::project::{ProjectNameError, ProjectSlugError};
+use yw_domain::proposal::NotProposalWords;
 use yw_domain::radar::{BranchName, BranchNameError};
 use yw_domain::review::PrRefError;
 use yw_domain::run::agents::{AgentWordError, ProfileNameError, Profiles};
@@ -60,6 +61,10 @@ static RULES: LazyLock<BTreeMap<String, String>> = LazyLock::new(|| {
         (
             SavedWordsError.to_string(),
             "заготовка — від 1 до 8000 символів, без керівних, крім нових рядків і табуляції".to_owned(),
+        ),
+        (
+            NotProposalWords.to_string(),
+            "слова до пропозиції — від 1 до 2000 символів, без керівних, крім нових рядків і табуляції".to_owned(),
         ),
         (
             SubjectError::Malformed.to_string(),
