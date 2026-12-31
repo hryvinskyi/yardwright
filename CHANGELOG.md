@@ -32,6 +32,8 @@ takes its description from here.
 - **A machine looked after from the browser.** *Check this machine…* says what stops its runs and what to do about it.
   *Stop listening…* shows what goes on and what waits before the machine listens no more. The settings show which yw
   each machine has, and what to do when a computer was lost.
+- **A program that judges the work.** A required check can be a program that is plugged in. It names the rule that is
+  broken, the file and the line, and the agent puts that right.
 - **What git does not keep.** A run copies private files into its worktree and cleans up after itself, as `copy` and
   `[[run.clean_up]]` in `run.toml` say.
 - **Marks in what you write.** Bold, italic, code and lists have buttons and keys, and a description is looked at before
@@ -67,7 +69,8 @@ takes its description from here.
 - Upgrade the server, then run `yw self-update` on each machine and start `yw run listen` again there. An older `yw`
   goes on working without the new actions.
 - A machine lets its commands be changed from the browser only when it listens with `--commands-from-browser`.
-- An older `yw` refuses a `run.toml` with `copy`, `[[run.clean_up]]`, `environment` or `tool_servers`.
+- An older `yw` refuses a `run.toml` with `copy`, `[[run.clean_up]]`, `environment`, `tool_servers` or
+  `[[run.extensions]]`.
 - A pull request whose branch names an item by its number is now recorded on your claim by itself.
 - `yw-server admin member remove` no longer removes the only admin of a project, and a new token for an admin withdraws
   the invitations they made.

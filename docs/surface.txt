@@ -113,6 +113,39 @@ steps[].run[].command (required)
 steps[].run[].name (required)
 title (required)
 
+[the manifest of an extension]
+arguments[]
+contract = 1 (required)
+id (required)
+operations[] (required)
+program (required)
+protocols[] (required)
+settings
+settings.<name>.required
+settings.<name>.type = boolean | integer | text | texts (required)
+variables[]
+version (required)
+
+[what an extension is asked]
+check::CheckRequest.check
+check::CheckRequest.commit
+check::CheckRequest.context.<name>
+check::CheckRequest.protocol
+check::CheckRequest.seconds_left
+check::CheckRequest.settings
+check::CheckRequest.tree
+
+[what an extension answers]
+covered
+findings[]
+findings[].file (required)
+findings[].line
+findings[].rule (required)
+findings[].text (required)
+outcome = passed | violated | incomplete | broken | asks (required)
+question
+reason
+
 [the routes of the API]
 /health GET
 /v1/admin/invitations GET POST
@@ -2610,6 +2643,7 @@ mail_off
 method_not_allowed
 no_arbiters
 no_claim
+no_confirmed_address
 no_recipients
 nobody_listens
 not_a_picture
@@ -2643,7 +2677,6 @@ project_exists
 project_in_use
 project_moved
 qa_not_accepted
-no_confirmed_address
 ranks_out_of_order
 repo_unreadable
 repository_differs_from_ref
@@ -2683,6 +2716,7 @@ run_worktree_required
 self_dependency
 self_grant
 self_removal
+sign_in_again
 signed_in_already
 similar_items_need_answers
 slot_not_held
@@ -2716,7 +2750,6 @@ tracker_owns_forge
 tracker_owns_items
 tracker_token_missing
 tracker_unavailable
-sign_in_again
 unauthorized
 unknown_area
 unknown_board_option

@@ -748,6 +748,8 @@ tokens and leaves the dollar cost unknown. See [running checks and recovering wo
 
 To have the run wait for the checks on its open pull request, fix what they refuse and comment on the commit they
 accept, add `[run.ci]`. See [Follow the checks on the pull request](docs/operations.md#follow-the-checks-on-the-pull-request).
+A check can also be a program that says which rule is broken and where, in the place of a command. See [Have a program
+judge the work](docs/operations.md#have-a-program-judge-the-work).
 For a pull request that opens as a draft or follows the repository's template or your own, see
 [Choose how the pull request opens](docs/operations.md#choose-how-the-pull-request-opens). To see on the board what a
 change looks like, before the work and after it, name views:

@@ -1,7 +1,8 @@
 //! What people and programs outside this repository rely on, read out of the code.
 //!
-//! [`FILE`] lists the keys of the files a person writes, the routes of the API with what each takes, what
-//! the API answers and the codes of its refusals, the tools of agents and the exit statuses of `yw`. It is
+//! [`FILE`] lists the keys of the files a person writes, what a program that is plugged in is asked and
+//! answers, the routes of the API with what each takes, what the API answers and the codes of its
+//! refusals, the tools of agents and the exit statuses of `yw`. It is
 //! rendered from the declarations themselves, so a change to one of them is a change to
 //! that file, and nobody makes it without seeing that somebody else's program may stop working.
 //!
@@ -240,6 +241,18 @@ fn read(root: &Path, settings: &Source) -> Result<Vec<Part>, SurfaceError> {
     let contract = pipelines.number_of("Pipeline", "CONTRACT")?;
     pipeline.insert(format!("contract = {contract} (required)"));
 
+    let extension = Source::read(root, &["crates/extension/src"])?;
+    let mut manifest = keys::keys(
+        &extension,
+        &[
+            Form::new("", "Described"),
+            Form::new("settings.<name>.", "SettingRule"),
+        ],
+        &Words::new(),
+    )?;
+    let contract = extension.number_named("CONTRACT")?;
+    manifest.insert(format!("contract = {contract} (required)"));
+
     let mut codes = refusals::codes(&refused, &["AppError", "SearchError"])?;
     codes.extend(refusals::codes_of_answers(&server)?);
     Ok(vec![
@@ -257,6 +270,18 @@ fn read(root: &Path, settings: &Source) -> Result<Vec<Part>, SurfaceError> {
         Part {
             title: "the file of a pipeline",
             lines: pipeline,
+        },
+        Part {
+            title: "the manifest of an extension",
+            lines: manifest,
+        },
+        Part {
+            title: "what an extension is asked",
+            lines: answers::answers(&extension, &[&["extension", "check"]])?,
+        },
+        Part {
+            title: "what an extension answers",
+            lines: keys::keys(&extension, &[Form::new("", "Said")], &Words::new())?,
         },
         Part {
             title: "the routes of the API",

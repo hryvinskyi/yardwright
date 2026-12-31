@@ -255,11 +255,25 @@ impl Source {
 
     /// The text that the free constant `name` is, if it is one.
     pub fn text_named(&self, name: &str) -> Option<String> {
+        self.constant(name).and_then(text)
+    }
+
+    /// The number that the free constant `name` is.
+    ///
+    /// # Errors
+    /// [`SurfaceError::Missing`] when there is none.
+    pub fn number_named(&self, name: &str) -> Result<String, SurfaceError> {
+        let missing = || SurfaceError::Missing(format!("number {name}"));
+        self.constant(name).and_then(number).ok_or_else(missing)
+    }
+
+    /// What the free constant `name` is.
+    fn constant(&self, name: &str) -> Option<&Expr> {
         self.items().find_map(|item| {
             if let Item::Const(found) = item
                 && found.ident == name
             {
-                text(&found.expr)
+                Some(&*found.expr)
             } else {
                 None
             }

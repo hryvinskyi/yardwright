@@ -1576,9 +1576,9 @@ In the first four parts each command has a name of 60 characters at most, which 
 command of 1,000 bytes at most. The command can have several lines, and no control character besides their ends, so no
 tab. No list holds the same row twice.
 
-- **What the form does not show.** When anything in a part is beyond these bounds, the form says of the whole part *The
-  file sets this in a way that this form does not show*, and leaves it as it is. Change that part in the file. The other
-  parts can be changed all the same.
+- **What the form does not show.** When anything in a part is beyond these bounds, or when a check is made by [a
+  program](#have-a-program-judge-the-work), the form says of the whole part *The file sets this in a way that this form
+  does not show*, and leaves it as it is. Change that part in the file. The other parts can be changed all the same.
 - **What stays in the file alone.** Whoever has the code does not reach the rest of `run.toml` with it either, such as
   the views, `[run.ci]`, `[run.labels]` and the limits. The commands that the steps of a
   [pipeline](#give-runs-an-order-of-their-own) bring lie in the file of the pipeline and are in no form. The [variables
@@ -1975,6 +1975,75 @@ and `YW_CHECKED_SHA`. Have it consult trusted records for that exact run and com
 a required result is absent, stale or unsuccessful. A successful command is only as reliable as its
 verifier. An independent process review, a documentation check and a journal entry each need their
 own evidence if required by the project.
+
+### Have a program judge the work
+
+A required check is a command, or a program that is plugged in. A command says by its status whether the work passes. A
+program says which rule is broken and where, and the agent gets that to put right. It can also say that it had too
+little to judge by, or that a person has to decide first. Then the run waits for you instead of passing.
+
+[Write a program that judges the work of a run](extensions.md) tells its author how to make one. To plug it in:
+
+1. Install it in a folder outside the checkout and its worktrees. Its manifest, `extension.toml`, names its `id`, the
+   settings that it takes and the variables that it needs.
+2. Add it to `.git/yw/run.toml`, and a check that names it. `extension` stands in the place of `command`:
+
+   ```toml
+   [[run.extensions]]
+   manifest = "/opt/widgets/licences/1.4.0/extension.toml"
+   variables = ["LICENCES_TOKEN"]
+
+   [[run.checks]]
+   name = "licences"
+   extension = "example.licences"
+   settings = { allow = ["MIT", "Apache-2.0"] }
+   ```
+
+   Leave `variables` out for a program that needs none.
+3. Run `yw run preflight` in the checkout. It starts neither the program nor an agent. When something is in the way, the
+   line of the checks says `blocked`, and the reason stands below it.
+
+When such a program cannot be used, no run that changes the code begins, and nothing is claimed for one. `yw run listen`
+refuses to start then, unless its settings lead to a pipeline that
+[only answers](#end-a-run-with-an-answer): runs by that one begin all the same.
+
+**What the program may do.** It works as you, with your rights.
+
+- It gets the variables that every run passes on, and of the others only those that its manifest names **and** you list
+  in `variables`. Neither `variables` of `[run]` nor what `environment` gives an agent reaches it.
+- It lies outside the checkout, so an agent does not change the one that judges it by changing the files of its tree. yw
+  refuses a manifest or a program in the checkout or in one of its worktrees, also through a link.
+- A program that changes the work ends the run.
+- yw does not keep it from the network or from your other files. Plug in only a program that you would start yourself.
+- The other checks execute the agent's code as you, too. What that code does to files outside the tree, yw does not see
+  unless it changes the manifest or the program's file.
+
+**What a run does with the answer.**
+
+| The program says | The run |
+|---|---|
+| The work passes | Goes on to the next check. |
+| Rules are broken | Has the agent put them right, as after a command that failed. It takes a fix round. |
+| It had too little to judge by, or a person has to decide | Is `held up` at once, and `yw run status` tells the reason or the question. |
+| It failed itself, or its answer cannot be read | Calls it twice more, as after [status 75](#tell-a-failure-of-the-machine-from-a-failure-of-the-work), and is `held up` then. |
+
+Once the cause is settled, `yw run resume <run>` makes all checks of that step again. The agent does not work again for
+that, and no fix round is spent. The reason and the question are told on the server, so the members of the project read
+them.
+
+**A run keeps the program that it began with.** yw notes the SHA-256 of the manifest and of the program's file. When one
+of them is another by the time of a check, the run is held up. When it changed after the check and before the push, the
+run ends without a pull request, and the work stays on its branch. `yw run resume` names the program and its version.
+
+- Install each version into a folder of its own, and change `manifest` when you want new runs to use it. As with
+  every other change of the checks, let the runs under way end first.
+- A library that the program loads can change without yw noticing.
+
+In the browser, the *Checks* of [*Commands…*](#change-the-commands-of-runs-from-the-browser) cannot be changed while one
+of them is made by a program: change them in the file.
+
+yw 0.9.1 and older refuses a `run.toml` with `[[run.extensions]]` or `extension`, and does not read a run with such a
+check. Update every yw that works in the checkout before you add the first.
 
 ### Give an agent variables and tool servers
 
@@ -4811,6 +4880,8 @@ the repository.
 | The server exits at start with *YW_PUBLIC_URL is not set* | A notification channel is configured; set the address members open yw at. |
 | The server exits at start with *the … channel could not be set up* | The sentence says why: for email, most often `YW_SMTP_FROM` is not a mail address. |
 | Members linking Telegram never get an answer from the bot | The bot has a webhook set, or another program reads its messages: remove the webhook (`deleteWebhook`) and give yw a bot of its own. Or the message was sent 15 minutes or more before the server read it (the server was down): the member sets the channel again and sends the new code. |
+| A member asked for a link to sign in, and no mail came | Most often the address is not allowed to sign them in: they sign in with their token and look under *Signing in by mail* in *Settings*. Else see the log for *a link to sign in was not sent*, and [the limits](#signing-in-by-mail). |
+| *Signing in by mail* is not in the web *Settings* | The server has no `YW_SMTP_HOST`, or `YW_MAIL_SIGN_IN` is `off`. |
 | A member's channel shows `broken` | The channel answered that the address is gone. The member sets it again with `yw notify`. |
 | A client reports a `429` with `too_many_attempts` | Ten failed sign-ins from one address within a minute. If every client shares one address, the proxy's, `YW_TRUST_PROXY` and `YW_TRUSTED_PROXIES` are not set as above. |
 | On one computer, `yw` or a hook goes on telling of a claim or a message that the web pages do not show | What it remembers of the project there is out of date, for example after a [restore](#restoring). In a checkout of the project there, run `yw doctor --reset-state` (see [What yw remembers](../README.md#configuring-a-client)). |
@@ -4842,5 +4913,3 @@ the repository.
 | `admin project import` is refused with *the key given for the server the project comes from opens none of the GitHub tokens* | It is not the key the tokens were stored under. Give the first server's key file, or leave `--source-key` out and have the members store their tokens again. |
 | `yw-server restore` is refused with *… is an export of one project, not a snapshot* | The file came from `admin project export`: bring it into a server's database with `admin project import`. |
 | An importer or an outside forge job is answered `409 tracker_owns_items` or `409 tracker_owns_forge` | The project writes to a tracker, so yw reads the tracker itself. Stop the job (see [Moving a project from an importer to the tracker](#moving-a-project-from-an-importer-to-the-tracker)). |
-| A member asked for a link to sign in, and no mail came | Most often the address is not allowed to sign them in: they sign in with their token and look under *Signing in by mail* in *Settings*. Else see the log for *a link to sign in was not sent*, and [the limits](#signing-in-by-mail). |
-| *Signing in by mail* is not in the web *Settings* | The server has no `YW_SMTP_HOST`, or `YW_MAIL_SIGN_IN` is `off`. |
