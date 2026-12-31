@@ -51,6 +51,15 @@ pub struct NamedProposal {
     pub led_by: Option<Handle>,
 }
 
+/// One of the proposals of a project.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ListedProposal {
+    /// The proposal.
+    pub named: NamedProposal,
+    /// When the publication ended at its recipient because of which its own cannot begin any more.
+    pub overtaken_at: Option<OffsetDateTime>,
+}
+
 /// A proposal with all that somebody who decides on it looks at.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ShownProposal {
@@ -111,14 +120,23 @@ impl Proposals {
         &self,
         actor: &Actor,
         listed: ProposalsListed,
-    ) -> Result<Vec<NamedProposal>, AppError> {
+    ) -> Result<Vec<ListedProposal>, AppError> {
         actor.require_person()?;
         let mut work = Work::begin_reading_for(&*self.store, actor).await?;
         let people = People::load(&mut work, &self.hot_rules).await?;
+        let ends = work.last_ends(actor.project).await?;
         let proposals = work
             .proposals(actor.project, listed, MOST_PROPOSALS_LISTED)
             .await?;
-        proposals.into_iter().map(|one| people.named(one)).collect()
+        let proposals = proposals.into_iter().map(|one| {
+            let last_end = ends.get(&one.proposed.recipient).copied();
+            let is_overtaken = one.is_open() && one.approval_sought().is_overtaken(last_end);
+            Ok(ListedProposal {
+                overtaken_at: last_end.filter(|_| is_overtaken),
+                named: people.named(one)?,
+            })
+        });
+        proposals.collect()
     }
 
     /// The proposal of the candidate that begins in this way: the open one, or else the newest.

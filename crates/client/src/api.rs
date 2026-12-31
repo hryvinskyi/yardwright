@@ -91,7 +91,8 @@ pub use project::{
 };
 pub use proposals::{
     CandidateProposal, CandidateProposals, DecidedProposal, DoneBy, FactRecorded, LeadRequest,
-    LiveVersion, Overtaken, ProposalStage, PublicationLeader, RecordFactRequest, ShownProposal,
+    ListedProposal, LiveVersion, Overtaken, ProposalStage, PublicationLeader, RecordFactRequest,
+    ShownProposal,
 };
 pub use run_orders::{
     EndRunOrder, GivenRunAsk, GivenRunOrder, GivenSetupAsk, ListenRequest, RunOrderWork,

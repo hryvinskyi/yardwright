@@ -75,7 +75,12 @@ fn a_word_puts_a_tag_before_the_version_unless_it_is_one_for_what_comes_after() 
         assert!(by_version(after, "2.0.1").is_lt(), "{after}");
     }
     let stages = ["2.0.dev4", "2.0a2", "2.0-beta1", "2.0-pre1", "2.0-rc1"];
-    for pair in stages.windows(2) {
+    let letters = ["2.0", "2.0a", "2.0b", "2.0z", "2.0.1"];
+    let patches = ["2.0", "2.0-p", "2.0-p1", "2.0-p2"];
+    for pair in [&stages[..], &letters, &patches]
+        .iter()
+        .flat_map(|all| all.windows(2))
+    {
         assert!(by_version(pair[0], pair[1]).is_lt(), "{pair:?}");
     }
 }
@@ -92,6 +97,8 @@ fn the_names_leave_open_how_a_word_that_is_not_known_or_another_one_stands_to_th
     assert!(by_version("2.0-hf1", "2.0-hf2").is_lt());
     assert_eq!(told("2.0-p1", "2.0-hotfix2"), None);
     assert_eq!(told("2.0-p1", "2.0-2"), None);
+    assert_eq!(told("2.0a", "2.0-p1"), None);
+    assert_eq!(told("2.0a", "2.0-2"), None);
 }
 
 #[test]

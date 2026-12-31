@@ -3616,9 +3616,10 @@ becomes of the proposal. `thread_id` is `null` when nobody else could be told, a
 been deleted since. A message allows nobody anything.
 
 `GET /v1/proposals` answers `{ "proposals": [proposal, …] }`, the open ones, newest first and at most 200; with
-`?all=true` the closed ones too. `GET /v1/candidates/{start}/proposal` answers all of the above but `changed`, for the
-candidate whose id begins with `start` (1 to 64 hexadecimal digits): its open proposal, or else the newest one. A
-beginning that several candidates share is refused with `ambiguous_candidate`.
+`?all=true` the closed ones too. Each of them also has `overtaken_at`: the `at` of its `overtaken`, or `null`.
+`GET /v1/candidates/{start}/proposal` answers all of the above but `changed`, for the candidate whose id begins with
+`start` (1 to 64 hexadecimal digits): its open proposal, or else the newest one. A beginning that several candidates
+share is refused with `ambiguous_candidate`.
 `GET /v1/proposals/live?recipient=production` answers `{ "proposed": … }`, what was `proposed` of the version that was
 the last to work at that recipient, or `null`. Compare a candidate with it before you propose that.
 

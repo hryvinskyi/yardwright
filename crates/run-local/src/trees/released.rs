@@ -199,7 +199,15 @@ fn in_order(one: &[Part], other: &[Part]) -> Option<Ordering> {
     let is_number = |part: &Part| matches!(part, Part::Number(..));
     let says_nothing = |part: &Part, beside: &Part| match part {
         Part::Unknown(_) => !is_number(beside),
-        Part::Later(_) => matches!(beside, Part::Later(_) | Part::Added),
+        // `2.0-p` is the first of `2.0-p1` and `2.0-p2`.
+        Part::Later(word) => match beside {
+            Part::Letter(letter) => letter != word,
+            Part::Later(_) | Part::Added => true,
+            Part::Trial(_) | Part::End | Part::Word(_) | Part::Unknown(_) | Part::Number(..) => {
+                false
+            }
+        },
+        Part::Letter(_) => matches!(beside, Part::Added),
         Part::Trial(_) | Part::End | Part::Added | Part::Word(_) | Part::Number(..) => false,
     };
     let is_open = says_nothing(one, other) || says_nothing(other, one);
@@ -217,6 +225,8 @@ enum Part {
     Added,
     /// Letters in front of the version, in small ones.
     Word(String),
+    /// A letter that counts what comes after the version: `1.1a`, `1.1b`.
+    Letter(String),
     /// A word for what comes after the version, or that tells how it was built.
     Later(String),
     /// A word that is not known. It can mean anything but a version with one more number.
@@ -239,6 +249,8 @@ enum Stage {
 enum Meaning {
     /// A stage before that version.
     Stage(Stage),
+    /// What comes after it, by the order of the alphabet.
+    Letter,
     /// What comes after it.
     Later,
     /// It is not known.
@@ -249,7 +261,7 @@ enum Meaning {
 /// it: `1.1a` can be what comes after `1.1`.
 fn meaning_of(word: &str, is_numbered: bool) -> Meaning {
     if !is_numbered && word.chars().nth(1).is_none() {
-        return Meaning::Later;
+        return Meaning::Letter;
     }
     match word {
         "p" | "pl" | "patch" | "hotfix" | "fix" | "bugfix" | "post" | "r" | "rev" | "sp" | "u"
@@ -320,6 +332,7 @@ fn parts(tag: &str) -> Vec<Part> {
                     meaning_of(&word, is_numbered)
                 };
                 let part = match meaning {
+                    Meaning::Letter => Part::Letter(word),
                     Meaning::Later => Part::Later(word),
                     Meaning::Stage(stage) => Part::Trial(stage),
                     Meaning::Unknown => Part::Unknown(word),

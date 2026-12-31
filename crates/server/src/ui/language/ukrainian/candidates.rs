@@ -75,8 +75,8 @@ pub const TEXTS: &[(&str, &str)] = &[
         "Після подання цього кандидата там не вдалася публікація іншого, {time}.",
     ),
     (
-        "So this one cannot be published any more. Whoever proposed it takes it back and proposes it anew: then it is compared with what works there.",
-        "Тому цього вже не опублікувати. Хто його подав, має відкликати його й подати знову: тоді його порівняють із тим, що там працює.",
+        "So this one cannot be published any more. Whoever proposed it takes it back and proposes it anew: then it is compared with the last version published there.",
+        "Тому цього вже не опублікувати. Хто його подав, має відкликати його й подати знову: тоді його порівняють з останньою версією, яку там опублікували.",
     ),
     (
         "The program refused to publish it.",

@@ -3,7 +3,7 @@
 use std::fmt::Write as _;
 
 use yw_client::api::{
-    CandidateProposal, CandidateProposals, Overtaken, ProposalStage, ShownProposal,
+    CandidateProposal, CandidateProposals, ListedProposal, Overtaken, ProposalStage, ShownProposal,
 };
 use yw_domain::handle::Handle;
 use yw_domain::proposal::{
@@ -56,7 +56,8 @@ fn lines(listed: &CandidateProposals, all: bool) -> String {
     lines.join("\n")
 }
 
-fn line(proposal: &CandidateProposal) -> String {
+fn line(listed: &ListedProposal) -> String {
+    let proposal = &listed.proposal;
     let CandidateProposal {
         candidate,
         name,
@@ -66,10 +67,13 @@ fn line(proposal: &CandidateProposal) -> String {
         at,
         ..
     } = proposal;
+    let stands = match listed.overtaken_at {
+        Some(_) => "needs to be proposed anew".to_owned(),
+        None => stands(proposal),
+    };
     format!(
-        "{} {name} for {recipient}: {}; {}, proposed by {by}, {}",
+        "{} {name} for {recipient}: {stands}; {}, proposed by {by}, {}",
         candidate.short(),
-        stands(proposal),
         counted(u64::try_from(*changes).unwrap_or(u64::MAX), "change"),
         moment(*at)
     )
@@ -262,7 +266,7 @@ fn under_way(text: &mut String, shown: &ShownProposal) {
 }
 
 /// Why an open proposal cannot be published any more, and how the candidate goes on.
-fn overtaken_by(text: &mut String, last: &Overtaken, proposal: &CandidateProposal) {
+pub(super) fn overtaken_by(text: &mut String, last: &Overtaken, proposal: &CandidateProposal) {
     let (recipient, at) = (&proposal.recipient, moment(last.at));
     let _ = match &last.version {
         Some(version) => write!(
@@ -277,7 +281,7 @@ fn overtaken_by(text: &mut String, last: &Overtaken, proposal: &CandidateProposa
     let id = proposal.candidate.short();
     let _ = write!(
         text,
-        ". So nobody can publish it from this proposal any more. To compare it with what is there now and propose it anew: yw candidate withdraw {id}, then yw candidate propose {id}"
+        ". So nobody can publish it from this proposal any more. To compare it with the last version published there and propose it anew: yw candidate withdraw {id}, then yw candidate propose {id}"
     );
 }
 

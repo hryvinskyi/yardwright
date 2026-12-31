@@ -3,7 +3,7 @@
 use serde::Serialize;
 use time::OffsetDateTime;
 
-use yw_app::use_cases::{DecidedProposal, NamedProposal, ShownProposal};
+use yw_app::use_cases::{DecidedProposal, ListedProposal, NamedProposal, ShownProposal};
 use yw_domain::commit::CommitSha;
 use yw_domain::handle::Handle;
 use yw_domain::ids::{ProposalId, ThreadId};
@@ -112,6 +112,26 @@ impl ProposalView {
                 .zip(closing.as_ref())
                 .map(|(by, closing)| DoneView { by, at: closing.at }),
             end: closing.map(|closing| closing.end),
+        }
+    }
+}
+
+/// One of the proposals of a project.
+#[derive(Debug, Serialize)]
+pub struct ListedView {
+    #[serde(flatten)]
+    proposal: ProposalView,
+    /// When the publication ended because of which its own cannot begin any more; `null` when none did.
+    #[serde(serialize_with = "time::serde::rfc3339::option::serialize")]
+    overtaken_at: Option<OffsetDateTime>,
+}
+
+impl ListedView {
+    /// The proposal as it stands at `now`.
+    pub fn of(listed: ListedProposal, now: OffsetDateTime) -> Self {
+        Self {
+            proposal: ProposalView::of(listed.named, now),
+            overtaken_at: listed.overtaken_at,
         }
     }
 }

@@ -36,8 +36,9 @@ it**, in a terminal on the machine that is named there. The mark beside the cand
 - **accepted, not live yet**: the request was taken, and the version does not work there yet.
 - **published**: the version works.
 - **failed**: the page says why. The candidate is closed.
-- **needs another approval**: whoever approved it may not do that any more. Press **Approve** to let it go out. To stop
-  it, [take it back](candidates.md#take-a-candidate-back).
+- **needs another approval**: whoever approved it may not do that any more. To let it go out, somebody who is named
+  under **Who may approve it** presses **Approve**. To stop it, [take it back](candidates.md#take-a-candidate-back), or
+  [give its publication up](candidates.md#give-a-publication-up) when that began.
 - **needs to be proposed anew**: after this candidate was proposed, another one was published to the same place, or
   failed there. Nobody can approve or publish this one any more. Whoever proposed it takes it back and proposes it
   again.
@@ -58,7 +59,7 @@ Do this when the page says that nothing was heard of the program, and nobody can
 other candidate can go to the same place.
 
 1. Have the command under **To publish it** given once more. It asks the program what became of its work, and often that
-   settles it.
+   settles it. While the candidate **needs another approval**, the command is not there: press **Approve** first.
 2. If it does not, look yourself at what works there.
 3. Open **Give the publication up**, and write what is known.
 4. Press **Give it up**.

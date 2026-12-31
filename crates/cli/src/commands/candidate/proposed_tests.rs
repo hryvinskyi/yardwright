@@ -74,8 +74,29 @@ fn whoever_decides_is_told_what_is_missing_of_the_version_that_works_there() {
 }
 
 #[test]
+fn a_list_does_not_say_of_an_overtaken_proposal_that_it_waits() {
+    let row = |digit, overtaken_at| {
+        let listed = json!({"state": "waiting", "approved": null, "overtaken_at": overtaken_at});
+        proposal(digit, &listed)
+    };
+    let rows = [
+        row('b', json!(null)),
+        row('a', json!("2026-03-02T12:00:00Z")),
+    ];
+    let listed = serde_json::from_value(json!({"proposals": rows})).unwrap();
+    let about = "1 change, proposed by bob, 2026-03-02 09:00 UTC";
+    let of = "release for production";
+    assert_eq!(
+        lines(&listed, false),
+        format!(
+            "bbbbbbbbbbbb {of}: waits to be approved; {about}\naaaaaaaaaaaa {of}: needs to be proposed anew; {about}"
+        )
+    );
+}
+
+#[test]
 fn whoever_looks_at_a_proposal_that_another_publication_overtook_is_told_how_it_goes_on() {
-    let on = "So nobody can publish it from this proposal any more. To compare it with what is there now and \
+    let on = "So nobody can publish it from this proposal any more. To compare it with the last version published there and \
         propose it anew: yw candidate withdraw aaaaaaaaaaaa, then yw candidate propose aaaaaaaaaaaa";
     for (version, happened) in [
         (Some("1.5.0"), "1.5.0 was published to production"),

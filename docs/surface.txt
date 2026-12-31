@@ -2146,7 +2146,9 @@ proposals::DoneView.by
 proposals::LeaderView.by
 proposals::LeaderView.host
 proposals::LeaderView.since
-proposals::ListAnswer.proposals[]: proposals::ProposalView
+proposals::ListAnswer.proposals[]: proposals::ListedView
+proposals::ListedView has the keys of proposals::ProposalView
+proposals::ListedView.overtaken_at (may be null)
 proposals::LiveAnswer.proposed: content::ProposedCandidate (may be null)
 proposals::OvertakenView.at
 proposals::OvertakenView.version (may be null)

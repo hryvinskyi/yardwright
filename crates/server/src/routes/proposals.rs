@@ -26,7 +26,7 @@ use crate::fields::{
     parse, parse_required, parse_unless_blank, proposal_in_path, required, shaped,
 };
 use crate::http::AppState;
-use crate::views::proposals::{DecidedView, ProposalView, ShownView};
+use crate::views::proposals::{DecidedView, ListedView, ProposalView, ShownView};
 use crate::views::{Done, reply};
 
 /// The query of `GET /v1/proposals`.
@@ -38,7 +38,7 @@ pub struct ListQuery {
 #[derive(Serialize)]
 struct ListAnswer {
     /// The newest first, at most 200.
-    proposals: Vec<ProposalView>,
+    proposals: Vec<ListedView>,
 }
 
 /// Lists the project's open proposals, newest first; with `all`, the closed ones too.
@@ -61,7 +61,7 @@ pub async fn list(
     let now = state.clock.now();
     let proposals = proposals.into_iter();
     let answer = ListAnswer {
-        proposals: proposals.map(|one| ProposalView::of(one, now)).collect(),
+        proposals: proposals.map(|one| ListedView::of(one, now)).collect(),
     };
     Ok(reply(StatusCode::OK, &answer))
 }

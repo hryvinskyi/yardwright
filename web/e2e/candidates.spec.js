@@ -68,24 +68,54 @@ test('a page that nobody types on shows that the process that published the cand
   await expect(inspector(page).getByText('Take it back')).toBeVisible();
 });
 
-test('a page on which somebody types is not read again when nothing tells of a change', async ({ page, yw }) => {
+/**
+ * Opens an approved candidate, which is read again from time to time, and counts how often that happens.
+ * @param {import('@playwright/test').Page} page
+ * @param {{ url: string, adminToken: string, memberToken: string }} yw
+ * @returns {Promise<() => number>}
+ */
+async function openApproved(page, yw) {
   const id = await proposeCandidate(yw.url, yw.memberToken, '1');
   await approveCandidate(yw.url, yw.adminToken, id);
   await page.clock.install();
   await signIn(page, yw.url, yw.adminToken);
   await page.goto(`${yw.url}/ui/candidates/${id}`);
-  await inspector(page).getByText('Take it back').click();
-  const why = inspector(page).getByRole('textbox', { name: 'Why, if you want to say it' });
-  await why.fill('The invoices have to wait.');
   let read = 0;
   page.on('request', (request) => {
     read += new URL(request.url()).pathname === `/ui/candidates/${id}` ? 1 : 0;
   });
+  return () => read;
+}
+
+test('the focus stays on what opens a decision and on what copies while the page is read again', async ({ page, yw }) => {
+  const read = await openApproved(page, yw);
+  for (const control of [inspector(page).getByText('Take it back'), inspector(page).getByRole('button', { name: 'Copy', exact: true })]) {
+    await control.focus();
+    const before = await control.elementHandle();
+    await page.clock.fastForward(20_000);
+    await expect.poll(async () => {
+      await page.clock.runFor(1000);
+      return before?.evaluate((element) => element.isConnected);
+    }).toBe(false);
+    await expect(control).toBeFocused();
+  }
+  expect(read()).toBeGreaterThan(1);
+});
+
+test('a page on which somebody types is not read again when nothing tells of a change', async ({ page, yw }) => {
+  const read = await openApproved(page, yw);
+  await page.locator('[data-region="rail"]').getByRole('searchbox').focus();
   await page.clock.fastForward(20_000);
   await page.clock.runFor(2000);
-  expect(read).toBe(0);
+  expect(read()).toBe(0);
+  await inspector(page).getByText('Take it back').click();
+  const why = inspector(page).getByRole('textbox', { name: 'Why, if you want to say it' });
+  await why.fill('The invoices have to wait.');
+  await page.clock.fastForward(20_000);
+  await page.clock.runFor(2000);
+  expect(read()).toBe(0);
   await why.fill('');
   await why.blur();
   await page.clock.fastForward(20_000);
-  await expect.poll(() => read).toBeGreaterThan(0);
+  await expect.poll(read).toBeGreaterThan(0);
 });

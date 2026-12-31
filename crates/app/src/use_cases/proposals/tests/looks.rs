@@ -118,6 +118,13 @@ async fn a_proposal_that_another_publication_overtook_waits_for_nobody() {
         })
         .collect();
     assert_eq!(seen, [(later, false, true), (overtaken, true, false)]);
+    let listed = proposals.list(bob, ProposalsListed::All).await.unwrap();
+    let listed: Vec<_> = listed
+        .iter()
+        .map(|one| (one.named.proposal.id, one.overtaken_at))
+        .collect();
+    let since = Some(env.deps.clock.now());
+    assert_eq!(listed, [(later, None), (begun, None), (overtaken, since)]);
 
     let shown = proposals.show(alice, overtaken).await.unwrap();
     let version = shown.overtaken_by.and_then(|last| last.version);

@@ -244,8 +244,7 @@ fn area_href(area: &QualifiedArea) -> String {
 /// A ticket: an item named by its reference, or by its id when it has none.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct TicketView {
-    /// How it is named: `{repository}#{number}` for a reference whose scheme names a repository and
-    /// whose value ends in a number, the reference whole otherwise, `#{id}` without one.
+    /// How it is named where there is little room for it.
     pub label: String,
     /// Its full name: the reference, or `#{id}`.
     pub title: String,
@@ -258,7 +257,8 @@ pub struct TicketView {
 }
 
 impl TicketView {
-    /// The ticket of the item `id` with this reference.
+    /// The ticket of the item `id` with this reference. Its label is `{repository}#{number}` when the scheme names
+    /// a repository and the value ends in a number, the whole reference otherwise, and `#{id}` without one.
     pub fn of(id: ItemId, external: Option<&ExternalRef>, context: &LinkContext) -> Self {
         let title = reference(id, external);
         let label = external

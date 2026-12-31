@@ -151,7 +151,9 @@ async fn a_candidate_goes_from_its_proposal_to_the_version_that_works() {
     line["led"] = Value::Null;
     line["closed"] = json!({"by": "alice", "at": "2026-03-02T09:00:00Z"});
     line["end"] = json!({"kind": "published", "version": "1.4.0", "names_commit": true});
-    assert_eq!(all.body, json!({"proposals": [line]}));
+    let mut listed = line.clone();
+    listed["overtaken_at"] = Value::Null;
+    assert_eq!(all.body, json!({"proposals": [listed]}));
 
     let next = proposes(&world, &bob, candidate('2', 1)).await;
     assert_eq!(next.body["last_live"], line);
@@ -175,6 +177,8 @@ async fn a_proposal_that_another_publication_overtook_says_so_and_is_not_approve
     let overtaken = json!({"version": "1.5.0", "at": "2026-03-02T09:01:00Z"});
     let shown = world.get(&alice, "/v1/candidates/1/proposal").await;
     assert_eq!(shown.body["overtaken"], overtaken);
+    let listed = world.get(&alice, "/v1/proposals").await;
+    assert_eq!(listed.body["proposals"][0]["overtaken_at"], overtaken["at"]);
     let refused = says(&world, &alice, id, "approve", json!({})).await;
     assert_error(&refused, StatusCode::CONFLICT, "recipient_moved");
     assert_eq!(refused.body["error"]["details"], overtaken);

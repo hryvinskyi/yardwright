@@ -64,6 +64,11 @@ fn next_step(decided: &DecidedProposal, compared: Option<&LeftOut>) -> String {
     if decided.changed {
         return format!("It is proposed. To approve it: yw candidate approve {id}");
     }
+    if shown.overtaken.is_some() {
+        return format!(
+            "It was proposed before, and nobody can publish it from that proposal any more. Take it back first, then propose it again: yw candidate withdraw {id}"
+        );
+    }
     let is_begun = match shown.proposal.state {
         ProposalStage::Waiting | ProposalStage::Approved => false,
         ProposalStage::Publishing | ProposalStage::Closed => true,
@@ -263,6 +268,18 @@ mod tests {
             let advice = "an approval that it has goes with it: yw candidate withdraw 111111111111";
             assert!(told.ends_with(advice), "{told}");
         }
+    }
+
+    #[test]
+    fn whoever_proposes_an_overtaken_candidate_again_is_not_told_that_its_proposal_stands() {
+        let overtaken = json!({"version": null, "at": "2026-03-02T12:00:00Z"});
+        let state = json!({"state": "waiting"});
+        let shown = shown(&json!({"proposal": state, "overtaken": overtaken}));
+        let changed = false;
+        assert_eq!(
+            next_step(&DecidedProposal { shown, changed }, None),
+            "It was proposed before, and nobody can publish it from that proposal any more. Take it back first, then propose it again: yw candidate withdraw aaaaaaaaaaaa"
+        );
     }
 
     #[test]

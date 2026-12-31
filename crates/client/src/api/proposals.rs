@@ -85,7 +85,18 @@ pub struct CandidateProposal {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CandidateProposals {
     /// The newest first.
-    pub proposals: Vec<CandidateProposal>,
+    pub proposals: Vec<ListedProposal>,
+}
+
+/// One of the proposals.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ListedProposal {
+    /// The proposal.
+    #[serde(flatten)]
+    pub proposal: CandidateProposal,
+    /// When the publication ended because of which its own cannot begin any more.
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub overtaken_at: Option<OffsetDateTime>,
 }
 
 /// `GET /v1/proposals/live`: the last version that worked at a recipient.

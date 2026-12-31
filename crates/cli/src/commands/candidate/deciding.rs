@@ -1,11 +1,13 @@
 //! What a person decides on a proposed candidate.
 
+use std::fmt::Write as _;
+
 use yw_client::ClientError;
 use yw_client::api::{DecidedProposal, ProposalStage, ShownProposal};
 use yw_domain::proposal::{CandidateStart, ProposalEnd, ProposalWords};
 use yw_run_local::{CANDIDATE_VAR, RUN_VAR};
 
-use super::proposed::text;
+use super::proposed::{overtaken_by, text};
 use crate::commands::consent::agreed;
 use crate::context::{Connection, Context};
 use crate::failure::{Failure, Kind};
@@ -48,16 +50,26 @@ pub(super) async fn approve(
         }
         connection.client.approve_proposal(shown.proposal.id).await
     };
-    told(&connection, decided, ctx, |decided| {
-        let proposal = &decided.shown.proposal;
-        let id = proposal.candidate.short();
-        let before = proposal.approved.as_ref().filter(|_| !decided.changed);
-        let is_done = before.map_or_else(
-            || "is approved".to_owned(),
-            |approved| format!("was approved by {} before", approved.by),
-        );
-        format!("Candidate {id} {is_done}. To publish it: yw candidate publish {id}")
-    })
+    told(&connection, decided, ctx, approved)
+}
+
+/// What becomes of a candidate once it was `decided` to approve it.
+fn approved(decided: &DecidedProposal) -> String {
+    let proposal = &decided.shown.proposal;
+    let id = proposal.candidate.short();
+    let before = proposal.approved.as_ref().filter(|_| !decided.changed);
+    let is_done = before.map_or_else(
+        || "is approved".to_owned(),
+        |approved| format!("was approved by {} before", approved.by),
+    );
+    let mut text = format!("Candidate {id} {is_done}.");
+    match &decided.shown.overtaken {
+        Some(last) => overtaken_by(&mut text, last, proposal),
+        None => {
+            let _ = write!(text, " To publish it: yw candidate publish {id}");
+        }
+    }
+    text
 }
 
 /// Declines the candidate whose name begins with `start`, and says `why`.
@@ -201,4 +213,34 @@ pub(super) fn not_within(variables: &[&str], ctx: &Context) -> Result<(), Failur
             "{name} is set here, so a run or the check of a candidate gave this command. A person decides on candidates, in a terminal of their own."
         ),
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::super::testing::shown;
+    use super::*;
+
+    #[test]
+    fn whoever_approves_an_overtaken_candidate_is_not_sent_to_publish_it() {
+        let state = json!({"state": "approved"});
+        let approve = |overtaken| {
+            let shown = shown(&json!({"proposal": state, "overtaken": overtaken}));
+            let changed = false;
+            approved(&DecidedProposal { shown, changed })
+        };
+        assert_eq!(
+            approve(json!(null)),
+            "Candidate aaaaaaaaaaaa was approved by alice before. To publish it: yw candidate publish aaaaaaaaaaaa"
+        );
+        let told = approve(json!({"version": "1.5.0", "at": "2026-03-02T12:00:00Z"}));
+        assert!(!told.contains("yw candidate publish"), "{told}");
+        assert!(
+            told.ends_with(
+                "yw candidate withdraw aaaaaaaaaaaa, then yw candidate propose aaaaaaaaaaaa"
+            ),
+            "{told}"
+        );
+    }
 }
