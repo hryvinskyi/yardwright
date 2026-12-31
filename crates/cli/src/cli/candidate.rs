@@ -41,6 +41,11 @@ pub enum CandidateCommand {
     /// Take back a proposed candidate, also one that is approved. Once its publication began, whoever may
     /// approve it can give it up in this way, when nobody can find out how it ended.
     Withdraw(WithdrawArgs),
+    /// Publish an approved candidate that passed on this machine, by the program that the project names, and
+    /// wait until its version works. A publication that was broken off is gone on with: the program is
+    /// asked what became of it before anything else. Exits 0 when the version works, 1 when the candidate
+    /// may not go out or did not, and 3 when that is not known yet: give the command again then.
+    Publish(ProposedCandidateArgs),
 }
 
 /// A candidate that was proposed.

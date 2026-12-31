@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use yw_candidate::CandidateId;
 use yw_client::git_dirs::GitDirs;
 use yw_client::private_file::{self, Principal};
+use yw_domain::ids::ProposalId;
 
 use super::record::{Record, VERSION};
 use crate::commands::kept::{self, Alone, Unread, key_of};
@@ -68,6 +69,13 @@ impl Journals {
             dir: self.dir.join(id.as_str()),
             principal: self.principal.clone(),
         }
+    }
+
+    /// The directory for what the program that publishes the candidate `id` is asked and answers, for the
+    /// `proposal`. It stays when the candidate is removed.
+    pub(super) fn publication(&self, id: &CandidateId, proposal: ProposalId) -> PathBuf {
+        let name = format!("{}-{proposal}", id.short());
+        self.dir.join("publications").join(name)
     }
 
     /// Everything that is kept, by the candidates' names.

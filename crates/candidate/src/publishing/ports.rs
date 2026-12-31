@@ -213,7 +213,8 @@ pub enum Fault {
 
 /// The time between two looks.
 pub trait Pauses {
-    /// Waits so many seconds, or fewer when a person asks to stop meanwhile.
+    /// Waits so many seconds. Fewer when a person asks to stop meanwhile, or when the time that the version
+    /// has to work is over before that.
     fn wait(&mut self, seconds: u64);
 
     /// Whether a person asked to stop.

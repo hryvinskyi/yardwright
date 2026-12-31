@@ -70,7 +70,7 @@ fn three_changes(checkout: &Path) {
 }
 
 /// Whether `path` was there before a minute was over.
-fn appears(path: &Path) -> bool {
+pub fn appears(path: &Path) -> bool {
     let from = Instant::now();
     while from.elapsed() < Duration::from_secs(60) {
         if path.exists() {

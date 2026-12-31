@@ -75,7 +75,7 @@ fn line(proposal: &CandidateProposal) -> String {
 }
 
 /// Where a proposal stands, in a few words.
-fn stands(proposal: &CandidateProposal) -> String {
+pub(super) fn stands(proposal: &CandidateProposal) -> String {
     let approved = proposal.approved.as_ref();
     let approved = approved.map_or_else(
         || "approved".to_owned(),
@@ -137,16 +137,28 @@ fn said_at(end: &ProposalEnd) -> Option<&ProposalWords> {
     }
 }
 
-/// All that somebody who decides on a proposal looks at.
-pub(super) fn text(shown: &ShownProposal) -> String {
-    let (proposal, proposed) = (&shown.proposal, &shown.proposed);
-    let mut text = format!(
+/// Which candidate it is, and where its proposal stands.
+fn head(proposal: &CandidateProposal) -> String {
+    format!(
         "Candidate {} ({}) for {}: {}",
         proposal.candidate.short(),
         proposal.name,
         proposal.recipient,
         stands(proposal)
-    );
+    )
+}
+
+/// Where a proposal stands, and the way back from there.
+pub(super) fn with_way_back(shown: &ShownProposal) -> String {
+    let mut text = head(&shown.proposal);
+    way_back(&mut text, shown);
+    text
+}
+
+/// All that somebody who decides on a proposal looks at.
+pub(super) fn text(shown: &ShownProposal) -> String {
+    let (proposal, proposed) = (&shown.proposal, &shown.proposed);
+    let mut text = head(proposal);
     if let Some(words) = proposal.end.as_ref().and_then(said_at) {
         indent(&mut text, words.as_str(), "  ");
     }
@@ -265,7 +277,7 @@ fn way_back(text: &mut String, shown: &ShownProposal) {
         Some(live) => {
             let _ = write!(
                 text,
-                "\n  The last version known to work there is candidate {} at {}, {}",
+                "\n  The last version known to work there before this one is candidate {} at {}, {}",
                 live.candidate.short(),
                 short(&live.commit),
                 stands(live)
@@ -387,8 +399,9 @@ mod tests {
             "failed_since": proposal('e', json!({"end": failed})),
         }));
         let way_back = "\nThe way back:\n  \
-            The last version known to work there is candidate dddddddddddd at dddddddddddd, published as \
-            1.4.2; the program does not say of which commit that version is (carol, 2026-03-02 11:00 UTC)\n  \
+            The last version known to work there before this one is candidate dddddddddddd at dddddddddddd, \
+            published as 1.4.2; the program does not say of which commit that version is (carol, \
+            2026-03-02 11:00 UTC)\n  \
             Something else may be there: after that came candidate eeeeeeeeeeee, its publication failed: \
             1.5.0 works there, and that is another commit, ffffffffffff (carol, 2026-03-02 11:00 UTC)";
         assert!(told.ends_with(way_back), "{told}");

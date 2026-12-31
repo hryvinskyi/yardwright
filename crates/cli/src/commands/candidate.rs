@@ -11,6 +11,7 @@ mod listing;
 mod notes;
 mod proposed;
 mod proposing;
+mod publishing;
 mod record;
 mod removing;
 mod report;
@@ -71,6 +72,7 @@ pub async fn run(command: CandidateCommand, ctx: &Context) -> Result<(), Failure
         CandidateCommand::Withdraw(args) => {
             deciding::withdraw(&args.candidate.id, args.why.as_ref(), args.yes, ctx).await
         }
+        CandidateCommand::Publish(args) => publishing::publish(&args.id, ctx),
     }
 }
 

@@ -29,7 +29,7 @@ use crate::context::Context;
 use crate::failure::{Failure, sentence};
 
 /// How long the project's command and the remotes may take together.
-const PATIENCE: Duration = Duration::from_secs(15 * 60);
+pub(super) const PATIENCE: Duration = Duration::from_secs(15 * 60);
 
 /// Changes that can be joined, with all that a person is told of them.
 pub(super) struct Composed {
@@ -117,7 +117,7 @@ pub(super) async fn compose_until(
     }
     let placed = place_changes(&trees, &scenario.base, &listed);
     let placed = placed.map_err(|error| not_placed(&error))?;
-    let mut items = needs_of_items(&listed, stop, ctx).await?;
+    let mut items = needs_of_items(&listed, &[], stop, ctx).await?;
     let changes = placed.changes.into_iter().map(|mut change| {
         change
             .needs
