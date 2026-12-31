@@ -3,7 +3,6 @@
 use std::borrow::Cow;
 
 use pulldown_cmark::{Event, LinkType, Parser};
-use thiserror::Error;
 
 use crate::change::{Replacement, replaced};
 use crate::front::{Front, Quote, front_of};
@@ -50,86 +49,132 @@ enum Written {
     Angled,
 }
 
-/// A target that no `[[link]]` can name.
-#[derive(Debug, Clone, PartialEq, Eq, Error)]
-#[error("no link [[…]] can name '{0}'")]
-pub struct Unlinkable(pub String);
+/// What makes links of a document lead somewhere else.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Retargeted {
+    pub changes: Vec<Replacement>,
+    /// Those that cannot name what they were to lead to in the signs they are written with. They stay.
+    pub left: Vec<Link>,
+}
 
 impl Link {
-    /// The target `to` in the signs of this link.
-    fn write(&self, to: &str) -> Result<String, Unlinkable> {
+    /// The target `to` in the signs of this link, if they can say it.
+    fn write(&self, to: &str) -> Option<String> {
         let is_apart =
             |sign: char| matches!(sign, '[' | ']' | '|' | '#' | '^') || sign.is_control();
         match self.written {
-            Written::Plain | Written::In(_) if to.contains(is_apart) => {
-                Err(Unlinkable(to.to_owned()))
-            }
-            Written::Plain => Ok(to.to_owned()),
-            Written::In(Quote::Single) => Ok(to.replace('\'', "''")),
-            Written::In(Quote::Double) => Ok(to.replace('\\', "\\\\").replace('"', "\\\"")),
-            Written::Percent => Ok(percent_encoded(to, |sign| {
+            Written::Plain | Written::In(_) if to.contains(is_apart) => None,
+            Written::Plain => Some(to.to_owned()),
+            Written::In(Quote::Single) => Some(to.replace('\'', "''")),
+            Written::In(Quote::Double) => Some(to.replace('\\', "\\\\").replace('"', "\\\"")),
+            Written::Percent => Some(percent_encoded(to, |sign| {
                 sign.is_whitespace() || matches!(sign, '(' | ')' | '"')
             })),
-            Written::Angled => Ok(percent_encoded(to, |_| false)),
+            Written::Angled => Some(percent_encoded(to, |_| false)),
         }
     }
 }
 
 /// What makes the `links` of `text`, whose metadata are `front`, lead where `to` says; those of which it says
 /// nothing stay.
-///
-/// # Errors
-/// A new target that a link cannot name in the signs it is written with.
 pub(crate) fn retargeted(
     text: &str,
     front: Option<&Front>,
     links: &[Link],
     mut to: impl FnMut(&Link) -> Option<String>,
-) -> Result<Vec<Replacement>, Unlinkable> {
-    let mut changes = Vec::new();
+) -> Retargeted {
+    let mut left = Vec::new();
+    let mut asked = Vec::new();
     for link in links {
-        if let Some(new) = to(link) {
-            changes.push(Replacement {
-                at: link.target_span,
-                text: link.write(&new)?,
-            });
+        let Some(new) = to(link) else {
+            continue;
+        };
+        match link.write(&new) {
+            Some(text) => asked.push(Asked {
+                link,
+                change: Replacement {
+                    at: link.target_span,
+                    text,
+                },
+            }),
+            None => left.push(link),
         }
     }
-    changes.sort_by_key(|change| change.at);
+    asked.sort_by_key(|asked| asked.change.at);
+    if let Some(front) = front {
+        let head = asked.partition_point(|asked| asked.change.at.end <= front.span.end);
+        let below = asked.split_off(head);
+        let (said, unsaid) = said_by_front(text, front, asked);
+        left.extend(unsaid.into_iter().map(|asked| asked.link));
+        asked = said;
+        asked.extend(below);
+    }
+    let mut changes: Vec<_> = asked.into_iter().map(|asked| asked.change).collect();
     changes.dedup_by_key(|change| change.at);
-    match front.and_then(|front| broken_by(text, front, &changes)) {
-        Some(name) => Err(Unlinkable(name)),
-        None => Ok(changes),
+    Retargeted {
+        changes,
+        left: left.into_iter().cloned().collect(),
     }
 }
 
-/// The first new name with which the metadata would say something else: without quotes YAML takes some signs
-/// for its own.
-fn broken_by(text: &str, front: &Front, changes: &[Replacement]) -> Option<String> {
-    let head = text.get(..front.span.end)?;
-    let count = changes.partition_point(|change| change.at.end <= front.span.end);
-    let is_sound = |count: usize| {
-        let new = replaced(head, changes.get(..count).unwrap_or_default());
-        let (read, _, fault) = front_of(&new);
-        let keys = |front: &Front| -> Vec<String> {
-            let entries = front.entries.iter();
-            entries.map(|entry| without_targets(&entry.key)).collect()
-        };
-        fault.is_none() && read.is_some_and(|read| keys(&read) == keys(front))
+/// A link and what makes it lead somewhere else.
+#[derive(Clone)]
+struct Asked<'n> {
+    link: &'n Link,
+    change: Replacement,
+}
+
+/// What is `asked` of the metadata, parted into that with which they still say the same but for their links,
+/// and the rest: without quotes YAML takes some signs for its own.
+fn said_by_front<'n>(
+    text: &str,
+    front: &Front,
+    mut asked: Vec<Asked<'n>>,
+) -> (Vec<Asked<'n>>, Vec<Asked<'n>>) {
+    /// How often the metadata are read again at most. What is not judged by then counts as unsaid.
+    const MOST: usize = 256;
+    let (mut said, mut unsaid) = (Vec::new(), Vec::new());
+    if front.entries.is_empty() {
+        return (asked, unsaid);
+    }
+    let head = text.get(..front.span.end).unwrap_or_default();
+    let mut left = MOST;
+    let mut is_sound = |said: &[Asked<'_>], more: &[Asked<'_>]| {
+        left = left.checked_sub(1)?;
+        let changes = said.iter().chain(more).map(|asked| asked.change.clone());
+        let new = replaced(head, &changes.collect::<Vec<_>>());
+        Some(says_the_same(&new, front))
     };
-    if count == 0 || front.entries.is_empty() || is_sound(count) {
-        return None;
-    }
-    let (mut sound, mut broken) = (0, count);
-    while broken - sound > 1 {
-        let middle = sound.midpoint(broken);
-        if is_sound(middle) {
-            sound = middle;
-        } else {
-            broken = middle;
+    while !asked.is_empty() && is_sound(&said, &asked) != Some(true) {
+        let (mut sound, mut broken) = (0, asked.len());
+        while broken - sound > 1 {
+            let middle = sound.midpoint(broken);
+            match is_sound(&said, asked.get(..middle).unwrap_or_default()) {
+                Some(true) => sound = middle,
+                Some(false) => broken = middle,
+                None => {
+                    unsaid.extend(asked);
+                    return (said, unsaid);
+                }
+            }
         }
+        let behind = asked.split_off(broken);
+        unsaid.extend(asked.pop());
+        said.append(&mut asked);
+        asked = behind;
     }
-    changes.get(sound).map(|change| change.text.clone())
+    said.append(&mut asked);
+    (said, unsaid)
+}
+
+/// Whether the metadata `new` can be read and have the keys of `front`, whatever their links lead to.
+fn says_the_same(new: &str, front: &Front) -> bool {
+    let (read, _, fault) = front_of(new);
+    let keys = |front: &Front| -> Vec<String> {
+        let entries = front.entries.iter();
+        entries.map(|entry| without_targets(&entry.key)).collect()
+    };
+    fault.is_none() && read.is_some_and(|read| keys(&read) == keys(front))
 }
 
 /// `words` with nothing in place of what each `[[…]]` in them leads to.

@@ -2,10 +2,9 @@
 
 use std::collections::HashMap;
 
-use crate::change::Replacement;
 use crate::fault::{Fault, FaultKind};
 use crate::front::{Front, front_of};
-use crate::link::{Link, Unlinkable, links_of, retargeted};
+use crate::link::{Link, Retargeted, links_of, retargeted};
 use crate::mention::Mention;
 use crate::paragraph::{Paragraph, ParagraphKind, fingerprint, number};
 use crate::place::Span;
@@ -153,14 +152,7 @@ impl Note {
 
     /// What makes the links of `text`, which the document was read from, lead where `to` says; those of which
     /// it says nothing stay.
-    ///
-    /// # Errors
-    /// A new target that a link cannot name in the signs it is written with.
-    pub fn retargeted(
-        &self,
-        text: &str,
-        to: impl FnMut(&Link) -> Option<String>,
-    ) -> Result<Vec<Replacement>, Unlinkable> {
+    pub fn retargeted(&self, text: &str, to: impl FnMut(&Link) -> Option<String>) -> Retargeted {
         retargeted(text, self.front.as_ref(), &self.links, to)
     }
 

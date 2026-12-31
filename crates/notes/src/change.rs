@@ -1,5 +1,8 @@
 //! Changes of a text as the pieces of it that become others.
 
+use std::ops::Range;
+
+use crate::lines::{Numbers, hunks};
 use crate::place::Span;
 
 /// What stands in place of a piece of a text. An empty piece is a place where something comes between.
@@ -28,3 +31,45 @@ pub fn replaced(text: &str, changes: &[Replacement]) -> String {
     whole.push_str(text.get(from..).unwrap_or_default());
     whole
 }
+
+/// What makes `new` of `text`: whole lines in place of whole lines. What both have stays as it is.
+pub fn changes_to(text: &str, new: &str) -> Vec<Replacement> {
+    let mut numbers = Numbers::default();
+    let (was, is) = (Lines::of(text, &mut numbers), Lines::of(new, &mut numbers));
+    let hunks = hunks(&was.said, &is.said).into_iter();
+    let changes = hunks.map(|hunk| Replacement {
+        at: was.span(&hunk.old),
+        text: is.span(&hunk.new).of(new).to_owned(),
+    });
+    changes.collect()
+}
+
+/// The lines of a text, with their ends.
+struct Lines {
+    /// Where each begins, and the end of the text.
+    starts: Vec<usize>,
+    said: Vec<usize>,
+}
+
+impl Lines {
+    fn of<'t>(text: &'t str, numbers: &mut Numbers<'t>) -> Self {
+        let mut starts = vec![0];
+        let mut said = Vec::new();
+        let mut at = 0;
+        for line in text.split_inclusive('\n') {
+            at += line.len();
+            starts.push(at);
+            said.push(numbers.of(line));
+        }
+        Self { starts, said }
+    }
+
+    fn span(&self, lines: &Range<usize>) -> Span {
+        let start = |line: usize| self.starts.get(line).copied().unwrap_or_default();
+        Span::new(start(lines.start), start(lines.end))
+    }
+}
+
+#[cfg(test)]
+#[path = "change_tests.rs"]
+mod tests;

@@ -125,8 +125,15 @@ fn two_texts_of_a_mebibyte_with_nothing_in_common_are_compared_in_time() {
     let begun = Instant::now();
     let renamed = read(&metadata)
         .retargeted(&metadata, |_| Some("b".to_owned()))
-        .unwrap();
-    assert_eq!(renamed.len(), 6000);
+        .changes
+        .len();
+    assert_eq!(renamed, 6000);
+    assert!(begun.elapsed() < LIMIT, "{:?}", begun.elapsed());
+    let unquoted = metadata.replace('\'', "");
+    let begun = Instant::now();
+    let note = read(&unquoted);
+    let left = note.retargeted(&unquoted, |_| Some("{b".to_owned())).left;
+    assert_eq!(left.len(), 6000);
     assert!(begun.elapsed() < LIMIT, "{:?}", begun.elapsed());
     let blank = "\n".repeat(LENGTH);
     let begun = Instant::now();

@@ -36,10 +36,10 @@ mod place;
 mod region;
 mod walk;
 
-pub use change::{Replacement, replaced};
+pub use change::{Replacement, changes_to, replaced};
 pub use fault::{Fault, FaultKind};
 pub use front::{Entry, Front, Value};
-pub use link::{Link, LinkKind, Unlinkable};
+pub use link::{Link, LinkKind, Retargeted};
 pub use mention::{CodeAddress, Lines, Mention, Said};
 pub use merge::{Conflict, Merged, merged};
 pub use note::{Note, Part, PartKind, Section};

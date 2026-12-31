@@ -187,7 +187,8 @@ fn a_new_target_changes_the_target_alone() {
         let there = |link: &crate::Link| link.target == "Old";
         let count = read(text).links.iter().filter(|link| there(link)).count();
         let changes = read(text).retargeted(text, |link| there(link).then(|| to.to_owned()));
-        let new = replaced(text, &changes.unwrap());
+        assert_eq!(changes.left, Vec::new());
+        let new = replaced(text, &changes.changes);
         assert_eq!(new, becomes);
         let links = read(&new).links;
         let renamed = links.iter().filter(|link| link.target == to);
@@ -200,28 +201,48 @@ fn a_new_target_changes_the_target_alone() {
     let kept = read(text).retargeted(text, |link| {
         (link.target == "Other").then(|| "New".to_owned())
     });
-    assert_eq!(replaced(text, &kept.unwrap()), "[[Old]] [[New]]");
+    assert_eq!(replaced(text, &kept.changes), "[[Old]] [[New]]");
 }
 
 #[test]
-fn a_name_that_a_link_cannot_say_is_refused_there_and_goes_into_one_that_can() {
-    let to = |_: &crate::Link| Some("a#b|c".to_owned());
-    let refused = read("[[Old]]").retargeted("[[Old]]", to).unwrap_err();
-    assert_eq!(refused.0, "a#b|c");
-    for (yaml, to) in [
-        ("status: superseded by [[Old]]", "Plan: next"),
-        ("by: [[Old]]", "@alice"),
-        ("by: [[Old]]", "{a"),
-        ("see [[Old]]: x", "Plan: next"),
+fn a_link_that_cannot_say_a_name_stays_and_the_others_get_it() {
+    let head = "date: 2026-01-02\nof: [[Other]]\n";
+    for (text, to, becomes) in [
+        ("[[Old]] [x](Old)", "a#b|c", "[[Old]] [x](a%23b%7Cc)"),
+        (
+            "---\nstatus: superseded by [[Old]]\n---\n[[Old]]\n",
+            "Plan: next",
+            "---\nstatus: superseded by [[Old]]\n---\n[[Plan: next]]\n",
+        ),
+        (
+            "---\nby: [[Old]]\nof: '[[Old]]'\n---\n",
+            "@alice",
+            "---\nby: [[Old]]\nof: '[[@alice]]'\n---\n",
+        ),
+        // Between other words the sign is one of them.
+        (
+            "---\nby: [[Old]]\nof: see [[Old]]\nto: [[Old]]\n---\n",
+            "{a",
+            "---\nby: [[Old]]\nof: see [[{a]]\nto: [[Old]]\n---\n",
+        ),
+        (
+            "---\nsee [[Old]]: x\n---\n",
+            "Plan: next",
+            "---\nsee [[Old]]: x\n---\n",
+        ),
     ] {
-        let text = format!("---\ndate: 2026-01-02\nof: [[Other]]\n{yaml}\n---\n");
-        let refused = read(&text).retargeted(&text, |link| {
+        let (text, becomes) = [text, becomes]
+            .map(|text| text.replacen("---\n", &format!("---\n{head}"), 1))
+            .into();
+        let becomes = becomes.replace("[[Other]]", "[[New]]");
+        let note = read(&text);
+        let made = note.retargeted(&text, |link| {
             let new = if link.target == "Old" { to } else { "New" };
             Some(new.to_owned())
         });
-        assert_eq!(refused.unwrap_err().0, to, "{yaml}");
+        assert_eq!(replaced(&text, &made.changes), becomes);
+        let stay = becomes.matches("[[Old]]").count();
+        assert_eq!(made.left.len(), stay, "{text}");
+        assert!(made.left.iter().all(|link| link.target == "Old"), "{text}");
     }
-    let text = "[x](Old)";
-    let changes = read(text).retargeted(text, to).unwrap();
-    assert_eq!(told(&replaced(text, &changes)), ["markdown a#b|c | x"]);
 }
