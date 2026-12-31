@@ -55,7 +55,7 @@
 
 // Its macros are used by the modules after it.
 #[macro_use]
-mod language;
+pub(crate) mod language;
 
 mod agents;
 mod api;
@@ -123,7 +123,7 @@ pub use api::{FORM_TOKEN_HEADER, PAGE_MEMBER_HEADER};
 pub use assets::BUNDLE_HASH;
 pub use enter::ENTER_COOKIE;
 pub use join::JOIN_COOKIE;
-pub use language::LANGUAGE_COOKIE;
+pub use language::{LANGUAGE_COOKIE, LANGUAGE_HEADER};
 pub use look::{RAIL_COOKIE, THEME_COOKIE};
 pub use session::SESSION_COOKIE;
 pub use sign_in::LOGIN_COOKIE;

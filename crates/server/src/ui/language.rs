@@ -7,12 +7,14 @@
 mod amounts;
 mod events;
 mod reasons;
+mod refusals;
 mod ukrainian;
 
 use std::fmt;
 
 use axum::extract::Request;
 use axum::http::HeaderMap;
+use axum::http::header::ACCEPT_LANGUAGE;
 use axum::middleware::Next;
 use axum::response::Response;
 
@@ -22,9 +24,14 @@ use crate::ui::cookies;
 pub use amounts::{Amount, size_words};
 pub use events::event_words;
 pub use reasons::{granted_because, lands_first_because};
+pub use refusals::{refusal_words, too_large_words, unfit_words};
 
-/// The cookie that names the language of the pages, `uk` for Ukrainian.
+/// The cookie that names the language a person chose for the pages, `en` or `uk`.
 pub const LANGUAGE_COOKIE: &str = "yw_language";
+
+/// With what an open page names its own language in what it asks for: the person may have chosen another one
+/// since it was drawn.
+pub const LANGUAGE_HEADER: &str = "yw-language";
 
 /// The texts of a language that is not English.
 pub struct Table {
@@ -40,7 +47,13 @@ tokio::task_local! {
     static OF_THE_REQUEST: Language;
 }
 
-/// Answers a request in the language that its cookie names.
+/// What `words` says in an answer in this language.
+#[cfg(test)]
+fn told_in<T>(language: Language, words: impl FnOnce() -> T) -> T {
+    OF_THE_REQUEST.sync_scope(language, words)
+}
+
+/// Answers a request in the language it asks for.
 pub async fn answer(request: Request, next: Next) -> Response {
     let language = Language::of(request.headers());
     OF_THE_REQUEST.scope(language, next.run(request)).await
@@ -55,12 +68,43 @@ pub enum Language {
 }
 
 impl Language {
-    /// What the request's cookie says; any other value, or none, means English.
+    /// The language of the page that asks, else the one the person chose, else the one the browser would
+    /// rather have of those there are.
     fn of(headers: &HeaderMap) -> Self {
-        match cookies::read(headers, LANGUAGE_COOKIE) {
-            Some("uk") => Self::Ukrainian,
-            _ => Self::English,
+        let page = headers.get(LANGUAGE_HEADER);
+        page.and_then(|tag| Self::tagged(tag.to_str().ok()?))
+            .or_else(|| Self::tagged(cookies::read(headers, LANGUAGE_COOKIE)?))
+            .or_else(|| Self::wanted(headers))
+            .unwrap_or_default()
+    }
+
+    /// The language of a tag such as `uk` or `en-GB`.
+    fn tagged(tag: &str) -> Option<Self> {
+        let language = tag.split('-').next().unwrap_or_default().trim();
+        [Self::English, Self::Ukrainian]
+            .into_iter()
+            .find(|one| one.tag().eq_ignore_ascii_case(language))
+    }
+
+    /// By the browser's `Accept-Language`: the language with the greatest weight, and of equal ones the first.
+    fn wanted(headers: &HeaderMap) -> Option<Self> {
+        let named = headers.get_all(ACCEPT_LANGUAGE).iter();
+        let mut wanted = None;
+        let mut greatest = 0.0;
+        for range in named
+            .filter_map(|value| value.to_str().ok())
+            .flat_map(|text| text.split(','))
+        {
+            let (tag, weight) = range.split_once(";q=").unwrap_or((range, "1"));
+            let weight: f32 = weight.trim().parse().unwrap_or(0.0);
+            if weight > greatest
+                && let Some(language) = Self::tagged(tag)
+            {
+                wanted = Some(language);
+                greatest = weight;
+            }
         }
+        wanted
     }
 
     /// The language of the request that is being answered; English outside of one.
@@ -159,6 +203,9 @@ macro_rules! tr_pieces {
         $crate::ui::language::pieces(tr!($english))
     }};
 }
+
+// For the modules that come before this one.
+pub(crate) use tr;
 
 /// The text that a table holds for the English one.
 pub const fn translated(english: &str, table: &Table) -> &'static str {
@@ -281,6 +328,8 @@ pub fn filled(text: &'static str, values: &[(&str, String)]) -> String {
 
 #[cfg(test)]
 mod tests {
+    use axum::http::header::COOKIE;
+
     use yw_domain::item::FileSize;
 
     use super::*;
@@ -295,6 +344,38 @@ mod tests {
     }
 
     #[test]
+    fn an_open_page_keeps_its_language_then_the_choice_holds_then_the_browser_s_wish() {
+        let asked = |page: Option<&str>, chosen: Option<&str>, browser: &str| {
+            let mut headers = HeaderMap::new();
+            headers.insert(ACCEPT_LANGUAGE, browser.parse().unwrap());
+            if let Some(page) = page {
+                headers.insert(LANGUAGE_HEADER, page.parse().unwrap());
+            }
+            if let Some(chosen) = chosen {
+                let cookie = format!("{LANGUAGE_COOKIE}={chosen}");
+                headers.insert(COOKIE, cookie.parse().unwrap());
+            }
+            Language::of(&headers).tag()
+        };
+        let cases = [
+            (Some("en"), Some("uk"), "uk", "en"),
+            (Some("uk"), Some("en"), "en", "uk"),
+            (None, Some("en"), "uk", "en"),
+            (None, Some("uk"), "en", "uk"),
+            (None, Some("tlh"), "uk", "uk"),
+            (None, None, "uk-UA,uk;q=0.9,en-US;q=0.8,en;q=0.7", "uk"),
+            (None, None, "en-GB,en;q=0.9,uk;q=0.8", "en"),
+            (None, None, "de,en;q=0.3,uk;q=0.7", "uk"),
+            (None, None, "de, uk;q=0", "en"),
+        ];
+        for (page, chosen, browser, language) in cases {
+            let case = (page, chosen, browser);
+            assert_eq!(asked(page, chosen, browser), language, "{case:?}");
+        }
+        assert_eq!(Language::of(&HeaderMap::new()), Language::English);
+    }
+
+    #[test]
     fn a_size_is_read_in_the_language_of_the_answer() {
         let sizes = [
             (1, "1 byte", "1 байт"),
@@ -306,10 +387,7 @@ mod tests {
         for (bytes, english, ukrainian) in sizes {
             let words = || size_words(FileSize(bytes));
             assert_eq!(words(), english);
-            assert_eq!(
-                OF_THE_REQUEST.sync_scope(Language::Ukrainian, words),
-                ukrainian
-            );
+            assert_eq!(told_in(Language::Ukrainian, words), ukrainian);
         }
     }
 

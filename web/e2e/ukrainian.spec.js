@@ -8,7 +8,7 @@ import { expect, test } from './fixtures.js';
 import { CHECKOUT, MACHINE } from './run-machine.js';
 import { TITLES, seedWidgets } from './seed.js';
 import { signIn } from './sign-in.js';
-import { hearAll, importItems, postMessage, startRun, startThread } from './yw-api.js';
+import { claimFrom, hearAll, importItems, postMessage, startRun, startThread } from './yw-api.js';
 
 /** Signs bob in, whose pages are in Ukrainian from then on. @param {import('@playwright/test').Page} page @param {import('./server-process.js').RunningServer} yw */
 async function signInUkrainian(page, yw) {
@@ -59,6 +59,22 @@ test('a person chooses the language in its own words, and the page at hand follo
   await page.getByRole('button', { name: 'Показати нею й цю' }).click();
   await expect(page.getByRole('heading', { name: 'Settings', level: 1 })).toBeVisible();
   await expect(page.getByRole('radio', { name: 'As the browser asks' })).toBeChecked();
+});
+
+test('an open page goes on in its language after another one was chosen elsewhere', async ({ page, yw }) => {
+  const { queued } = await seedWidgets(yw);
+  await signInUkrainian(page, yw);
+  await page.goto(`${yw.url}/ui/claims`);
+  const claims = page.locator('.app');
+  await expect(claims).not.toContainText(TITLES.queued);
+
+  await page.context().addCookies([{ name: 'yw_language', value: 'en', url: yw.url }]);
+  await claimFrom(yw.url, yw.adminToken, queued, 'alice-laptop');
+  await expect(claims).toContainText(TITLES.queued);
+  await expect(claims, 'what the page read of itself again').not.toContainText(/\b(?:Claims|Holder|Areas|Turn|Settings)\b/);
+
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'Claims', level: 1 })).toBeVisible();
 });
 
 test('an urgent message that arrives while its conversation is open is told and acknowledged in Ukrainian', async ({ page, yw }) => {

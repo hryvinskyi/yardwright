@@ -83,9 +83,13 @@ GitHub first.
 
 ## Suit the pages to yourself
 
-All of it is in **Settings**, and acts at once:
+All of it is in **Settings**, and acts at once, except the language:
 
-- **Appearance**: light or dark colours, or those of your system.
+- **Appearance**: light or dark colours, or those of your system. Under **Language**, choose **As the browser asks**,
+  **English** or **Українська**. Until you choose, the pages are in the language that your browser asks for, or in
+  English when it asks for neither. Your choice shows on the pages you open next. For the page you are on, press the
+  button that appears under the choice, such as **Show this page in English too**. The help, what is new and the emails
+  that yw sends are in English.
 - **Keys**: whether **Enter** sends what you write or makes a new line.
 - **Editor**: the program that opens the files of a run. For one that is not listed, choose **Another one**, write its
   **Name** and its **Address**, and press **Save**. The documentation of the editor names the address. Write `{path}`

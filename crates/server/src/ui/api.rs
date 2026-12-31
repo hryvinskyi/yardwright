@@ -224,6 +224,6 @@ fn carries_form_token(session: &UiSession, headers: &HeaderMap) -> Result<(), Ap
     Err(ApiError::new(
         StatusCode::FORBIDDEN,
         "form_expired",
-        "this page was opened under another session; reload it and try again",
+        tr!("this page was opened under another session; reload it and try again"),
     ))
 }

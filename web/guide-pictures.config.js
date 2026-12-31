@@ -7,5 +7,6 @@ export default defineConfig({
   testMatch: 'guide-pictures.js',
   fullyParallel: true,
   reporter: 'list',
-  use: { browserName: 'chromium' },
+  // The help is in English, and the pages come in the language the browser asks for.
+  use: { browserName: 'chromium', locale: 'en-US' },
 });

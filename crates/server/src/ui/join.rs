@@ -36,7 +36,12 @@ pub struct Joining;
 
 impl Entrance for Joining {
     const COOKIE: &'static str = JOIN_COOKIE;
-    const EXPIRED: &'static str = "this page was opened too long ago, or the link was opened again in this browser since; open the link of the invitation again";
+
+    fn expired() -> &'static str {
+        tr!(
+            "this page was opened too long ago, or the link was opened again in this browser since; open the link of the invitation again"
+        )
+    }
 }
 
 #[derive(Template)]

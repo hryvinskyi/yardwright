@@ -1,6 +1,6 @@
 //! The error answer of every route: `{ "error": { "code": "...", "message": "..." } }`, with a
-//! stable `snake_case` code for clients to act on, an English sentence for the person reading it,
-//! and, where a refusal names something the caller can act on, a `details` object. The sentence
+//! stable `snake_case` code for clients to act on, a sentence for the person reading it, in English
+//! or in the language of the page that asks, and, where a refusal names something the caller can act on, a `details` object. The sentence
 //! never carries an internal error's text; that goes to the log.
 
 mod refusals;
@@ -12,8 +12,8 @@ use serde::Serialize;
 use serde_json::{Map, Value, json};
 
 use yw_app::AppError;
-use yw_domain::item::FileSize;
 
+use crate::ui::language::{refusal_words, too_large_words, tr, unfit_words};
 use refusals::{details_of, status_of};
 
 /// A refusal or failure as the client receives it.
@@ -77,7 +77,9 @@ impl ApiError {
         let mut error = Self::new(
             StatusCode::TOO_MANY_REQUESTS,
             "too_many_attempts",
-            "too many attempts with an invalid token from this address; wait before trying again",
+            tr!(
+                "too many attempts with an invalid token from this address; wait before trying again"
+            ),
         );
         error.retry_after = Some(seconds);
         error.with_detail("retry_after", seconds)
@@ -88,7 +90,7 @@ impl ApiError {
         Self::new(
             StatusCode::INTERNAL_SERVER_ERROR,
             "internal",
-            "the service could not complete the request; try again",
+            tr!("the service could not complete the request; try again"),
         )
     }
 
@@ -97,7 +99,7 @@ impl ApiError {
         Self::new(
             StatusCode::SERVICE_UNAVAILABLE,
             "timeout",
-            "the service took too long to answer; try again",
+            tr!("the service took too long to answer; try again"),
         )
     }
 
@@ -121,9 +123,12 @@ impl ApiError {
 
     /// What a request carries is longer than the `most` bytes it may be.
     pub fn file_too_large(most: u64) -> Self {
-        let sentence = format!("a file holds at most {}", FileSize(most));
-        Self::new(StatusCode::PAYLOAD_TOO_LARGE, "file_too_large", &sentence)
-            .with_detail("limit", most)
+        Self::new(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            "file_too_large",
+            &too_large_words(most),
+        )
+        .with_detail("limit", most)
     }
 
     /// As many files are on their way in as the service, or the member, may have.
@@ -131,7 +136,7 @@ impl ApiError {
         Self::new(
             StatusCode::SERVICE_UNAVAILABLE,
             "too_many_uploads",
-            "the service is taking in as many files as it can at once; try again in a minute",
+            tr!("the service is taking in as many files as it can at once; try again in a minute"),
         )
     }
 
@@ -140,7 +145,7 @@ impl ApiError {
         Self::new(
             StatusCode::SERVICE_UNAVAILABLE,
             "too_many_downloads",
-            "the service is sending as many files as it can at once; try again in a minute",
+            tr!("the service is sending as many files as it can at once; try again in a minute"),
         )
     }
 
@@ -163,7 +168,7 @@ impl ApiError {
         Self::new(
             StatusCode::UNPROCESSABLE_ENTITY,
             "invalid_request",
-            &format!("the field '{field}' is required"),
+            &tr!("the field '{field}' is required", field = field),
         )
         .with_detail("field", field)
     }
@@ -173,7 +178,7 @@ impl ApiError {
         Self::new(
             StatusCode::UNPROCESSABLE_ENTITY,
             "invalid_request",
-            &format!("the field '{field}' is not valid: {reason}"),
+            &unfit_words(field, reason),
         )
         .with_detail("field", field)
     }
@@ -189,7 +194,7 @@ impl ApiError {
         if matches!(error, AppError::Store(_)) {
             tracing::warn!(code = error.code(), error = ?error, "a request was not carried out");
         }
-        let mut answer = Self::new(status, error.code(), &error.to_string());
+        let mut answer = Self::new(status, error.code(), &refusal_words(&error));
         answer.details = details_of(&error);
         answer
     }

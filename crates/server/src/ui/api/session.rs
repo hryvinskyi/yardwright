@@ -68,7 +68,7 @@ pub(super) async fn change(
             return ApiError::new(
                 StatusCode::UNPROCESSABLE_ENTITY,
                 "token_signs_nobody_in",
-                "this token signs nobody in; it is not known here, or it works no more",
+                tr!("this token signs nobody in; it is not known here, or it works no more"),
             );
         }
         error.into()

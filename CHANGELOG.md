@@ -41,6 +41,8 @@ takes its description from here.
   once the settings name it at your machine. An editor that yw does not list is described by its address.
 - **Report a problem.** The settings lead to a new issue of yw on GitHub, with a text that names nothing of your project.
   Whoever runs the server can take the reports on a page of their own: `YW_SUPPORT_URL`.
+- **The pages in Ukrainian.** The pages come in the language your browser asks for, English or Ukrainian, or in the one
+  you choose under *Appearance* in the settings. The help and this list stay in English.
 
 ### Changed
 

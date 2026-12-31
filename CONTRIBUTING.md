@@ -148,6 +148,10 @@ text without a translation, so change the table with it.
 - In a template or in the server's code, `tr!("Runs on {host}", host = host)` does the same in the language of the
   request that is being answered, and does not compile when a table lacks the text. `tr_count!` takes an amount,
   `tr_pieces!` a value that is drawn rather than written, and `tr_of!` tells two uses of one English word apart.
+- A refusal is an error of `yw-app` or `yw-domain`, whose own text is the English one. Its Ukrainian sentence stands in
+  `ukrainian/refusals/`, by the variant, and that of a rule for a field in `ukrainian/rules.rs`. A new variant does not
+  compile until it has a sentence there, or `None` when only a command, an agent or the operator meets it. The answers
+  of `/v1` stay English.
 - A word that a script compares, like the state of a pull request, stays a code in what the server sends; the server
   sends the words of it beside the code.
 - Say a whole sentence in one call. A sentence put together from pieces cannot be said in another language.

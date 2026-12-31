@@ -1953,22 +1953,24 @@ drawn in one frame:
   project, [has it deleted](docs/operations.md#delete-a-project) and, where the server allows it, makes another one. A
   notice on every page says when a project is to be deleted, and an admin keeps it from there.
 - **Settings** (`/ui/settings`): who you are for the project (your name, handle, role and GitHub login, and since when
-  you are a member) and how you get a new token; light or dark colours or those of the system, whether the rail is
-  folded, whether Now shows your first steps, whether `Enter` or `⌘Enter` (`Ctrl+Enter` elsewhere) sends a comment, an
-  answer or a message, the editor that opens the files of a run, the browser alerts, your saved texts, the project's
-  labels, and what your machines that [listen](#start-stop-and-resume-runs-from-the-browser) say of themselves: how many
-  more runs each takes, and with which agents. A choice acts at once; a text and a label are kept on the server once you
-  press *Save*, and a label changes for the whole project. Your browser keeps the colours, the rail, the key, the editor
-  and where your machines are for all its tabs, and the alerts for one tab; *Forget it…* names all that it keeps and has
-  it forgotten, while you stay signed in. *Report a problem with Yardwright…* shows a text with the release and your
-  browser, and leads to a new issue on GitHub or to the page that `YW_SUPPORT_URL` names. *Change…* at a machine
-  [changes how runs work there](docs/operations.md#change-how-runs-work-from-the-browser), in its `.git/yw/run.toml`,
-  and with a code from the machine's terminal *Commands…*
-  [what they execute](docs/operations.md#change-the-commands-of-runs-from-the-browser), *Worktrees…*
-  [the pool they work in](docs/operations.md#change-the-worktree-pool-from-the-browser) and *Agent tools…*
-  [what their agents are given](docs/operations.md#change-what-agents-are-given-from-the-browser). *Check this
-  machine…* says what it lacks for a run, and *Stop listening…* has it listen no more. Each machine shows its version of
-  yw. *A computer was lost or stolen…* says how to cut it off.
+  you are a member) and how you get a new token; light or dark colours or those of the system, the language of the pages
+  (English or Ukrainian, or as your browser asks), whether the rail is folded, whether Now shows your first steps,
+  whether `Enter` or `⌘Enter` (`Ctrl+Enter` elsewhere) sends a comment, an answer or a message, the editor that opens
+  the files of a run, the browser alerts, your saved texts, the project's labels, and what your machines that
+  [listen](#start-stop-and-resume-runs-from-the-browser) say of themselves: how many more runs each takes, and with
+  which agents. A choice acts at once; a text and a label are kept on the server once you press *Save*, and a label
+  changes for the whole project. Another language shows on the pages you open after the choice. The help, what is new
+  and the mail of yw are in English, and so is what a run or a person wrote. Your browser keeps the colours, the
+  language, the rail, the key, the editor and where your machines are for all its tabs, and the alerts for one tab;
+  *Forget it…* names all that it keeps and has it forgotten, while you stay signed in. *Report a problem with
+  Yardwright…* shows a text with the release and your browser, and leads to a new issue on GitHub or to the page that
+  `YW_SUPPORT_URL` names. *Change…* at a machine [changes how runs work
+  there](docs/operations.md#change-how-runs-work-from-the-browser), in its `.git/yw/run.toml`, and with a code from the
+  machine's terminal *Commands…* [what they execute](docs/operations.md#change-the-commands-of-runs-from-the-browser),
+  *Worktrees…* [the pool they work in](docs/operations.md#change-the-worktree-pool-from-the-browser) and *Agent tools…*
+  [what their agents are given](docs/operations.md#change-what-agents-are-given-from-the-browser). *Check this machine…*
+  says what it lacks for a run, and *Stop listening…* has it listen no more. Each machine shows its version of yw. *A
+  computer was lost or stolen…* says how to cut it off.
 - **What is new** (`/ui/new`): what each release of yw brought, from 0.9.0 on, and what to do when you upgrade. The
   same text is in [`CHANGELOG.md`](CHANGELOG.md). *Settings*, under *Release*, says which one your server runs.
 - **Help** (`/ui/help`): six short pages on how to do things here, with pictures in the colours you see the pages in. They

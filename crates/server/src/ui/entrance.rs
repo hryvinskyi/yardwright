@@ -51,7 +51,7 @@ pub trait Entrance {
     /// The cookie that ties what the page asks to the browser it was opened in.
     const COOKIE: &'static str;
     /// What a person reads whose page is too old to ask anything.
-    const EXPIRED: &'static str;
+    fn expired() -> &'static str;
 }
 
 /// The page, opened in the browser that asked with these headers. `draw` makes it from its form token and
@@ -87,7 +87,7 @@ impl<P: Entrance> FromRequestParts<AppState> for FromPage<P> {
         Err(ApiError::new(
             StatusCode::FORBIDDEN,
             "form_expired",
-            P::EXPIRED,
+            P::expired(),
         ))
     }
 }

@@ -39,7 +39,12 @@ pub struct Entering;
 
 impl Entrance for Entering {
     const COOKIE: &'static str = ENTER_COOKIE;
-    const EXPIRED: &'static str = "this page was opened too long ago, or another link was opened in this browser since; run yw open again";
+
+    fn expired() -> &'static str {
+        tr!(
+            "this page was opened too long ago, or another link was opened in this browser since; run yw open again"
+        )
+    }
 }
 
 #[derive(Template)]

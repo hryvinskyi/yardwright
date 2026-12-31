@@ -10,10 +10,16 @@ mod item;
 mod now;
 mod questions;
 mod queue;
+mod refusals;
+mod refused;
+mod rules;
 mod search;
 mod signing_in;
 
 use crate::ui::language::Table;
+
+pub use refusals::{refusal, too_large};
+pub use rules::rule;
 
 pub const TABLE: Table = Table {
     texts: &[
@@ -27,6 +33,7 @@ pub const TABLE: Table = Table {
         questions::TEXTS,
         search::TEXTS,
         item::TEXTS,
+        refused::TEXTS,
     ],
     counted: counted::TEXTS,
 };

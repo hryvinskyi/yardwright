@@ -123,10 +123,10 @@ Every failure has the same shape:
 }
 ```
 
-`code` is stable and written for programs; `message` is an English sentence for the person reading it and never carries
-an internal error's text; `details` is present only when the refusal names something the caller can act on. A refusal
-that names an item names it by its reference (`item_ref`, beside its id `item`) when it has one. The server logs the
-cause of an internal failure and answers `internal`.
+`code` is stable and written for programs; `message` is a sentence for the person reading it, in English except under
+[`/ui`](#the-web-pages), and never carries an internal error's text; `details` is present only when the refusal names
+something the caller can act on. A refusal that names an item names it by its reference (`item_ref`, beside its id
+`item`) when it has one. The server logs the cause of an internal failure and answers `internal`.
 
 | Status | Codes |
 |---|---|
@@ -4341,7 +4341,15 @@ removed events after its cursor, so the page reads its state again and follows t
 records the browser's offset from UTC in the `dibs_tz` cookie, so that *Today* on Now starts at the viewer's midnight;
 UTC's is used without it. Two more cookies hold what a person chose in Settings, so that a page comes right from its
 first frame, the sign-in page too: `yw_theme` is `light` or `dark`, and `yw_rail` is `folded`. Any other value counts as
-none: the colours of the system, and the whole rail. The steps of a run come by no event: while a window shows them, or
+none: the colours of the system, and the whole rail.
+
+**The language.** The pages come in English or in Ukrainian, and so do the sentences of a refusal under `/ui`. The first
+of these that names one of the two decides: the `Yw-Language` header, with which an open page asks in its own language
+whatever was chosen since; the `yw_language` cookie, `en` or `uk`, which holds what the person chose in Settings; the
+browser's `Accept-Language`, by its weights. English is the answer when none does. The help, what is new, the reasons
+that yw writes into a history and what people and agents wrote stay as they are.
+
+**What the scripts ask for by themselves.** The steps of a run come by no event: while a window shows them, or
 the Agents screen an agent at work, the script asks for new ones every 2 to 10 seconds, and not while the tab is hidden.
 When the run is over it goes on for about 15 seconds after the last step it read, because the last steps may come after
 the end. While a window shows what the programs of a run printed, the script asks the run's machine for more every 2

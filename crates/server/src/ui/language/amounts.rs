@@ -10,13 +10,16 @@ use crate::ui::language::Language;
 pub trait Amount: fmt::Display {
     fn amount(&self) -> u64;
 
-    /// The text for this many, in the language of the answer: English tells one from more, Ukrainian one,
-    /// a few and many.
+    /// The text for this many in Ukrainian, which tells one, a few and many apart.
+    fn in_ukrainian(&self, texts: [&'static str; 3]) -> &'static str {
+        texts[ukrainian_form(self.amount())]
+    }
+
+    /// The text for this many, in the language of the answer: English tells one from more.
     fn form(&self, english: [&'static str; 2], ukrainian: [&'static str; 3]) -> &'static str {
-        let count = self.amount();
         match Language::now() {
-            Language::English => english[usize::from(count != 1)],
-            Language::Ukrainian => ukrainian[ukrainian_form(count)],
+            Language::English => english[usize::from(self.amount() != 1)],
+            Language::Ukrainian => self.in_ukrainian(ukrainian),
         }
     }
 }
