@@ -24,6 +24,11 @@ pub(in crate::commands::run) fn places(ctx: &Context) -> Vec<PathBuf> {
         places.push(locations.state_dir().to_owned());
     }
     places.extend(ctx.var("HOME").map(PathBuf::from));
+    as_programs_name(places)
+}
+
+/// The `places`, and each as a program names it that follows the links on the way there.
+pub(in crate::commands::run) fn as_programs_name(mut places: Vec<PathBuf>) -> Vec<PathBuf> {
     let canonical: Vec<_> = places
         .iter()
         .filter_map(|place| std::fs::canonicalize(place).ok())

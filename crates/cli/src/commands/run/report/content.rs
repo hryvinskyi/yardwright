@@ -12,8 +12,9 @@ use yw_run_local::wishes_done;
 
 use super::super::journal::record::Record;
 use super::super::journal::{Journal, LastReport, ReportFate};
-use super::super::order::without_folders;
+use super::super::order::{as_programs_name, without_folders};
 use super::super::wording::why;
+use super::super::work::runs_root;
 
 /// Whether the server has yet to hear of the run or to get a picture of its story.
 pub(in crate::commands::run) fn is_due(journal: &Journal, record: &Record) -> bool {
@@ -30,7 +31,13 @@ pub(in crate::commands::run) fn is_unheard(journal: &Journal, record: &Record) -
             let machine = last.report.machine.as_ref();
             last.fate == ReportFate::Unheard
                 || (machine.is_none() && goes_on())
-                || news(Some(&last), record, machine, &places_of(journal, record)).is_some()
+                || news(
+                    Some(&last),
+                    record,
+                    machine,
+                    &places_of(&journal.records(), record),
+                )
+                .is_some()
                 || journal.steps().is_due()
                 || journal.unheard_changes().is_some()
         }
@@ -42,7 +49,7 @@ pub(in crate::commands::run) fn is_unheard(journal: &Journal, record: &Record) -
 /// pictures until it answers this one. What the run took goes with it and is no news alone; how
 /// large its session is changes once a turn of its agent, and is. The machine alone is no news of a
 /// run that is over, as nobody asks anything more of it there, and neither is what it was started with.
-/// The reason names no path of the machine; the names of the `hidden` directories can hold a space.
+/// The reason tells what lies in one of the `hidden` directories by its name alone.
 pub(super) fn news(
     last: Option<&LastReport>,
     record: &Record,
@@ -71,13 +78,14 @@ pub(super) fn news(
     })
 }
 
-/// The directories that the reason of the run in `record` can name.
-pub(super) fn places_of(journal: &Journal, record: &Record) -> Vec<PathBuf> {
-    // The tree of the run lies beside its checkout.
-    let beside = record.checkout.parent().map(Path::to_owned);
-    let mut places = vec![journal.records(), record.checkout.clone()];
-    places.extend(beside);
-    places
+/// The directories of the run in `record`, whose files are kept in `records`, that its reason can name.
+pub(super) fn places_of(records: &Path, record: &Record) -> Vec<PathBuf> {
+    let checkout = &record.checkout;
+    let mut places = vec![records.to_owned(), checkout.clone(), runs_root(checkout)];
+    places.extend(checkout.parent().map(Path::to_owned));
+    // A tree of the pool can lie anywhere.
+    places.extend(record.place().map(|place| place.tree.clone()));
+    as_programs_name(places)
 }
 
 /// What `machine`, when it can be named, says of the run under the number `seq`.
@@ -176,7 +184,11 @@ mod pipeline_tests;
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+    use std::os::unix::fs::symlink;
+
     use serde_json::json;
+    use tempfile::TempDir;
 
     use yw_client::private_file::Principal;
     use yw_domain::commit::CommitSha;
@@ -188,15 +200,15 @@ mod tests {
     use yw_domain::run::sessions::{PutOff, WhyPutOff};
     use yw_domain::run::turns::{FilesWentBack, GoBack, GoBackTo, TurnNumber};
     use yw_domain::run::wishes::{WishKind, WishKinds};
-    use yw_run::{Failure, Money, RunKey, Spent, Step};
+    use yw_run::{Failure, Money, RunKey, Spent, Step, Workplace};
 
     use crate::commands::run::journal::record::tests::{attempt, found};
     use crate::commands::run::journal::record::{
         Beginning, CiOutcome, Destination, KeptWork, RunThen, SeenApart,
     };
     use crate::commands::run::sample::{
-        after_turns, asked_for_in_a_pull, checked, in_session, published, record, to_go_back,
-        went_back, with_settings,
+        after_turns, asked_for_in_a_pull, checked, in_session, place, published, record, record_at,
+        to_go_back, went_back, with_settings,
     };
 
     use super::super::pictures::tests::{journal_in, showing, taken};
@@ -510,20 +522,50 @@ mod tests {
 
     #[test]
     fn a_reason_keeps_what_a_program_said_and_names_no_folder_of_the_run() {
-        let folder = "/Users/alice/Library/Application Support/yw/records";
-        for (why, reason) in [
+        let records = Path::new("/Users/alice/Library/Application Support/yw/records");
+        let beside = (
+            "/Users/alice/Code/widgets",
+            "/Users/alice/Code/widgets-runs/r-1",
+        );
+        let pooled = (beside.0, "/Volumes/Work Trees/pool/worktree1");
+        let at_the_root = ("/app", "/app-runs/r-1");
+        let made = TempDir::new().unwrap();
+        let real = fs::canonicalize(made.path()).unwrap().join("real");
+        let link = made.path().join("link");
+        fs::create_dir(&real).unwrap();
+        symlink(&real, &link).unwrap();
+        let (real, link) = (real.to_str().unwrap(), link.to_str().unwrap());
+        let printed = format!(
+            "What it printed is in {0}/check-3 and {0}/check-errors-3",
+            records.display()
+        );
+        let missing = |tree: &str| format!("{tree}/composer.lock is missing");
+        let address = "May /admin/orders be open to guests?";
+        for ((checkout, tree), why, reason) in [
             (
-                format!("What it printed is in {folder}/check-3 and {folder}/check-errors-3"),
+                beside,
+                printed,
                 "What it printed is in check-3 and check-errors-3",
             ),
+            (beside, address.to_owned(), address),
+            (beside, missing(beside.1), "composer.lock is missing"),
+            (pooled, missing(pooled.1), "composer.lock is missing"),
             (
-                "May /admin/orders be open to guests?".to_owned(),
-                "May /admin/orders be open to guests?",
+                at_the_root,
+                missing(at_the_root.1),
+                "composer.lock is missing",
             ),
+            ((beside.0, link), missing(real), "composer.lock is missing"),
         ] {
-            let record = record(vec![Step::Implemented, Step::HeldUp(why)], true);
-            let told = news(None, &record, None, &[PathBuf::from(folder)]).unwrap();
-            assert_eq!(told.report.reason, RunReason::of(reason));
+            let place = Workplace {
+                tree: tree.into(),
+                ..place()
+            };
+            let steps = vec![Step::Implemented, Step::HeldUp(why)];
+            let record = record_at(place, checkout, steps, true);
+            let hidden = places_of(records, &record);
+            let told = news(None, &record, None, &hidden).unwrap();
+            assert_eq!(told.report.reason, RunReason::of(reason), "{tree}");
         }
     }
 }

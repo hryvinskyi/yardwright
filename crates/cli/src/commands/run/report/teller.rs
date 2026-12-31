@@ -245,7 +245,7 @@ impl Telling {
             // Before this process writes the run, what an earlier one left of it is the news.
             let record = record.or_else(|| self.journal.read().ok());
             if let Some(news) = record.as_ref().and_then(|record| {
-                let hidden = places_of(&self.journal, record);
+                let hidden = places_of(&self.journal.records(), record);
                 news(last.as_ref(), record, self.machine.as_ref(), &hidden)
             }) {
                 keep(&self.journal, &news);
