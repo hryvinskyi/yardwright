@@ -3,6 +3,8 @@
 
 use std::fmt::Write as _;
 use std::io::Write as _;
+#[cfg(unix)]
+use std::time::Duration;
 
 use serde::Serialize;
 use time::{OffsetDateTime, UtcOffset};
@@ -18,6 +20,8 @@ use yw_domain::item::ItemStatus;
 use yw_domain::program::Sender;
 use yw_domain::radar::OverlapKind;
 use yw_domain::review::PrRef;
+#[cfg(unix)]
+use yw_domain::settings::format_duration;
 
 use crate::failure::Failure;
 
@@ -235,6 +239,17 @@ pub fn moment(at: OffsetDateTime) -> String {
     )
 }
 
+/// How long something took, in whole seconds.
+#[cfg(unix)]
+pub fn took(time: Duration) -> String {
+    if time < Duration::from_secs(1) {
+        return "under 1s".to_owned();
+    }
+    time.try_into()
+        .map(format_duration)
+        .unwrap_or_else(|_| "longer than can be said".to_owned())
+}
+
 /// A time of day in UTC, `HH:MM UTC`.
 fn clock(at: time::OffsetDateTime) -> String {
     let at = at.to_offset(time::UtcOffset::UTC);
@@ -442,9 +457,9 @@ pub fn escalation_line(escalation: &OpenEscalation) -> String {
     )
 }
 
-/// What a claim line adds for the merges that moved the base under the claim's branch: `, the base
-/// moved under it: acme/widgets#7, acme/widgets#9 (rebase onto the base when you next work on it)`, or nothing when no
-/// merge did.
+/// What a claim line adds for the merges that moved the base under the claim's branch:
+/// `, the base moved under it: acme/widgets#7, acme/widgets#9 (rebase onto the base when you next work on it)`,
+/// or nothing when no merge did.
 pub fn base_moved_text(prs: &[PrRef]) -> String {
     if prs.is_empty() {
         return String::new();

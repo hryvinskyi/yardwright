@@ -10,10 +10,11 @@ use time::OffsetDateTime;
 use yw_candidate::{Ahead, Attempt, Outcome, StepEnd, StepRan, Trial};
 use yw_run_local::Follows;
 
-use super::journal::{Journal, clear};
+use super::journal::Journal;
 use super::record::Record;
 use super::words;
-use crate::output::Printer;
+use crate::commands::kept::clear;
+use crate::output::{Printer, took};
 
 /// Writes the trials of one check down and tells of them.
 pub(super) struct Keeping<'a> {
@@ -65,7 +66,7 @@ impl Follows for Keeping<'_> {
     fn narrows(&mut self, ahead: &Ahead) {
         let last = self.record.trials.iter().rev().find_map(taken);
         let last = last.map_or_else(String::new, |time| {
-            format!(" The last one took {}.", words::took(time))
+            format!(" The last one took {}.", took(time))
         });
         let left = self.deadline.saturating_duration_since(Instant::now());
         self.printer.note(&format!(
@@ -74,7 +75,7 @@ impl Follows for Keeping<'_> {
             ahead.for_one,
             ahead.for_two,
             ahead.left,
-            words::took(left),
+            took(left),
         ));
     }
 

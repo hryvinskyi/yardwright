@@ -52,7 +52,7 @@ mod source;
 
 pub(super) use fork_code::{ForkRuns, may_go_onto, may_take_its_base, shows_what_is_agreed};
 use fork_code::{agreed_beside, agreed_to, told_of_consent};
-use initial::InitialRun;
+pub(super) use initial::InitialRun;
 #[cfg(test)]
 pub(super) use initial::initial_journal;
 pub(in crate::commands::run) use offered::offered_here;

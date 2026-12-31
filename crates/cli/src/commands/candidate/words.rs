@@ -4,7 +4,8 @@ use std::time::Duration;
 
 use yw_candidate::{ChangeName, Outcome, StepEnd, StepRan};
 use yw_domain::run::story::plain_line;
-use yw_domain::settings::format_duration;
+
+use crate::output::took;
 
 /// How many changes are named one by one where they are all there are.
 const NAMED: usize = 5;
@@ -55,14 +56,4 @@ pub(super) fn outcome(outcome: &Outcome) -> String {
         }
         Outcome::NoAnswer { why } => format!("no answer: {}", plain_line(why)),
     }
-}
-
-/// How long something took, in whole seconds.
-pub(super) fn took(time: Duration) -> String {
-    if time < Duration::from_secs(1) {
-        return "under 1s".to_owned();
-    }
-    time.try_into()
-        .map(format_duration)
-        .unwrap_or_else(|_| "longer than can be said".to_owned())
 }

@@ -14,6 +14,8 @@ use crate::failure::Failure;
 mod account;
 #[path = "answer_note.rs"]
 mod answer_note;
+#[path = "attempt.rs"]
+pub(in crate::commands) mod attempt;
 #[path = "branch_names.rs"]
 mod branch_names;
 #[path = "caller.rs"]

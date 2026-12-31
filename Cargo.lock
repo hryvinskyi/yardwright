@@ -5248,6 +5248,7 @@ dependencies = [
  "yw-candidate",
  "yw-client",
  "yw-code-graph",
+ "yw-comparison",
  "yw-domain",
  "yw-fake-endpoints",
  "yw-host-claude-code",

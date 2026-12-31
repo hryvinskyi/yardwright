@@ -1,8 +1,6 @@
 //! The candidates of a repository that were checked on this machine.
 
 use std::fmt::Write as _;
-use std::fs;
-use std::path::Path;
 
 use serde::Serialize;
 use time::OffsetDateTime;
@@ -12,6 +10,7 @@ use yw_candidate::{CandidateId, Verdict};
 use super::journal::{Journal, Journals};
 use super::record::Record;
 use super::words;
+use crate::commands::kept::size_of;
 use crate::output::moment;
 
 const KIB: u64 = 1024;
@@ -143,16 +142,4 @@ pub(super) fn in_short(verdict: Option<&Verdict>) -> String {
             format!("broken by {}", words::listed(&found.changes))
         }
     }
-}
-
-/// How many bytes the files in `dir` have, as far as they can be read.
-fn size_of(dir: &Path) -> u64 {
-    let entries = fs::read_dir(dir).into_iter().flatten().flatten();
-    entries
-        .map(|entry| match entry.metadata() {
-            Ok(meta) if meta.is_dir() => size_of(&entry.path()),
-            Ok(meta) => meta.len(),
-            Err(_) => 0,
-        })
-        .sum()
 }

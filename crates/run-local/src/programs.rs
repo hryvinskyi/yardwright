@@ -5,10 +5,19 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::PathBuf;
+use std::process::Command;
+use std::sync::atomic::AtomicBool;
+use std::time::{Duration, Instant};
 
 use thiserror::Error;
 
 use yw_run::{AgentIsolation, AgentProgram};
+use yw_supervise::capture;
+
+use crate::environment::Environment;
+
+/// How long a program is given to say which version it is.
+const VERSION_TIME: Duration = Duration::from_secs(10);
 
 /// The implementer and the reviewer of a run.
 pub struct Programs<'a> {
@@ -56,6 +65,32 @@ pub enum ProgramError {
         /// The names yw knows.
         known: String,
     },
+}
+
+/// What the installed `program` says of its version with the variables of `environment`, or with
+/// those of its `isolation` where it has one; none when it says nothing.
+pub fn version_of(
+    program: &dyn AgentProgram,
+    isolation: Option<&AgentIsolation>,
+    environment: &Environment<'_>,
+) -> Option<String> {
+    let mut command;
+    if let Some(isolated) = isolation {
+        command = Command::new(&isolated.program);
+        command
+            .env_clear()
+            .envs(isolated.environment.iter().cloned());
+    } else {
+        command = Command::new(program.command());
+        command
+            .env_clear()
+            .envs(environment.of_program(program.variables()));
+    }
+    command.arg("--version");
+    let deadline = Instant::now() + VERSION_TIME;
+    let output = capture(command, None, deadline, &AtomicBool::new(false)).ok()?;
+    let said = String::from_utf8_lossy(&output.stdout).trim().to_owned();
+    (output.status.success() && !said.is_empty()).then_some(said)
 }
 
 /// The programs of a run, among `known` by their names: `implementer` and `reviewer` where named,
@@ -147,8 +182,8 @@ pub fn choose_explicit<'a>(
 }
 
 /// The program of a role that names none: the first of those `installed` that is not `taken` by the
-/// implementer, or the first again where it is the only one. Nothing is taken when the implementer itself
-/// is looked for.
+/// implementer, or the first again where it is the only one. Nothing is taken when the implementer
+/// itself is looked for.
 pub(crate) fn unnamed<P>(
     mut installed: impl Iterator<Item = P> + Clone,
     taken: impl Fn(&P) -> bool,

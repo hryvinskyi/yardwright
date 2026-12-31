@@ -15,19 +15,19 @@ use super::super::super::journal::record::{
 use super::super::destination::Goes;
 
 pub(in crate::commands::run::work) struct InitialRun {
-    pub(super) title: String,
-    pub(super) text: String,
-    pub(super) files: Vec<ItemFile>,
-    pub(super) checkout: PathBuf,
-    pub(super) areas: Vec<String>,
-    pub(super) run: Run,
-    pub(super) policy: Policy,
-    pub(super) related: Vec<LinkedClaim>,
-    pub(super) goes: Goes,
-    pub(super) beginning: Option<Beginning>,
-    pub(super) agreed_fork_code: Option<AgreedCode>,
-    pub(super) branch: Option<NewBranchName>,
-    pub(super) profile: Option<ProfileName>,
+    pub(in crate::commands::run::work) title: String,
+    pub(in crate::commands::run::work) text: String,
+    pub(in crate::commands::run::work) files: Vec<ItemFile>,
+    pub(in crate::commands::run::work) checkout: PathBuf,
+    pub(in crate::commands::run::work) areas: Vec<String>,
+    pub(in crate::commands::run::work) run: Run,
+    pub(in crate::commands::run::work) policy: Policy,
+    pub(in crate::commands::run::work) related: Vec<LinkedClaim>,
+    pub(in crate::commands::run::work) goes: Goes,
+    pub(in crate::commands::run::work) beginning: Option<Beginning>,
+    pub(in crate::commands::run::work) agreed_fork_code: Option<AgreedCode>,
+    pub(in crate::commands::run::work) branch: Option<NewBranchName>,
+    pub(in crate::commands::run::work) profile: Option<ProfileName>,
 }
 
 impl InitialRun {

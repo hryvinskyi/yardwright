@@ -44,6 +44,7 @@ yw = [
     "yw-candidate",
     "yw-client",
     "yw-code-graph",
+    "yw-comparison",
     "yw-domain",
     "yw-host-claude-code",
     "yw-host-codex",

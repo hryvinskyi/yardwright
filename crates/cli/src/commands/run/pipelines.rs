@@ -67,11 +67,11 @@ impl fmt::Display for Unfit {
 
 /// The files that describe the pipelines of a checkout, by the directory they lie in.
 #[derive(Debug)]
-pub(super) struct Descriptions(PathBuf);
+pub(in crate::commands) struct Descriptions(PathBuf);
 
 impl Descriptions {
     /// Those of the repository, which every worktree of it has in common.
-    pub(super) fn of(dirs: &GitDirs) -> Self {
+    pub(in crate::commands) fn of(dirs: &GitDirs) -> Self {
         Self(own_dir(&plain(dirs.common_dir())).join(DIRECTORY))
     }
 
@@ -79,7 +79,7 @@ impl Descriptions {
     ///
     /// # Errors
     /// The [`Failure`] such a run ends with when there is none, or none that a run can follow.
-    pub(super) fn named(&self, name: &PipelineName) -> Result<Pipeline, Failure> {
+    pub(in crate::commands) fn named(&self, name: &PipelineName) -> Result<Pipeline, Failure> {
         self.pipeline(name)
             .map_err(|unfit| self.refusal(name, &unfit))
     }

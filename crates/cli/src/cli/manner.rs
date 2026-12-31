@@ -9,8 +9,8 @@ impl Command {
     /// Whether the command, once done, starts the background sync that sends what the hooks
     /// counted and no heartbeat carried yet: every command but the sync itself, the tool server,
     /// which runs for a whole session, `self-update`, which replaces the binary such a sync would
-    /// run, the commands of `yw run` that only look at what is on this machine, `yw candidate`, which
-    /// may know no server, and the pre-push check while the guard is switched off.
+    /// run, the commands of `yw run` that only look at what is on this machine, `yw candidate` and
+    /// `yw compare`, which may know no server, and the pre-push check while the guard is switched off.
     pub fn reports_after(&self, switched_off: bool) -> bool {
         if let Self::Run(args) = self {
             return !matches!(
@@ -28,7 +28,11 @@ impl Command {
         }
         !matches!(
             self,
-            Self::Sync(_) | Self::Mcp(_) | Self::SelfUpdate(_) | Self::Candidate(_)
+            Self::Sync(_)
+                | Self::Mcp(_)
+                | Self::SelfUpdate(_)
+                | Self::Candidate(_)
+                | Self::Compare(_)
         )
     }
 

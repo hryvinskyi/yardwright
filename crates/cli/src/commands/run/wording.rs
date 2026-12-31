@@ -149,7 +149,8 @@ pub(super) fn without_its_agent(record: &Record) -> String {
     )
 }
 
-fn cause(failure: &Failure, safe: bool) -> String {
+/// Why a run failed; what programs may have printed only where the journal is `safe` to show.
+pub(in crate::commands) fn cause(failure: &Failure, safe: bool) -> String {
     match failure {
         Failure::Limit(Limit::Time) => "its time was up",
         Failure::Limit(Limit::RoleTime) => "its agent exceeded the role timeout",

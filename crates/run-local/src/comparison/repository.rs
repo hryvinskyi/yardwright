@@ -14,6 +14,7 @@ use yw_domain::run::copied::CopiedPaths;
 
 use super::git::{answered, git, git_in};
 use super::laid::{NotLaid, lay_over, make_way};
+use crate::launch::private_record;
 use crate::trees::{CopyError, Trees, Unfit};
 
 /// The branch that holds the commit a repository is made for.
@@ -301,6 +302,28 @@ impl TaskSource {
         trees.copy_into(place, paths, Unfit::StopsAll, time, stop)?;
         Ok(())
     }
+}
+
+/// Writes what the work changed that went on from the commit `before` and ended at `done`, both of
+/// them in the `repository` of the attempt, as a patch to the file `to`, which only its owner can
+/// read.
+///
+/// # Errors
+/// [`RepositoryError`].
+pub fn write_patch(
+    repository: &Path,
+    before: &CommitSha,
+    done: &CommitSha,
+    to: &Path,
+) -> Result<(), RepositoryError> {
+    let written = private_record(to)?;
+    let mut diff = git_in(repository);
+    // An agent can have changed the settings of its repository.
+    diff.args(["diff", "--binary", "--full-index", "--no-color"])
+        .args(["--no-ext-diff", "--no-textconv", "--no-renames"])
+        .args([before.as_str(), done.as_str(), "--"])
+        .stdout(written);
+    answered("diff", diff.output()?).map(drop)
 }
 
 /// Makes a repository at `place` whose one branch is at `commit` of the repository of `from`. It

@@ -42,6 +42,49 @@ pub enum NotLaid {
     },
 }
 
+/// What a folder holds, by the paths from there.
+pub(super) struct Held {
+    /// The folders, each after the one it lies in. The first is the folder itself.
+    pub(super) folders: Vec<PathBuf>,
+    /// The files.
+    pub(super) files: Vec<PathBuf>,
+}
+
+impl Held {
+    /// What `folder` holds.
+    ///
+    /// # Errors
+    /// [`NotLaid`] naming the first thing in it that no tree gets.
+    pub(super) fn of(folder: &Path) -> Result<Self, NotLaid> {
+        let mut files = Vec::new();
+        let mut folders = vec![PathBuf::new()];
+        let mut seen = 0;
+        while let Some(within) = folders.get(seen).cloned() {
+            seen += 1;
+            let place = folder.join(&within);
+            let unread = |error| NotLaid::Unread {
+                at: place.clone(),
+                error,
+            };
+            for entry in fs::read_dir(&place).map_err(unread)? {
+                let entry = entry.map_err(unread)?;
+                let path = within.join(entry.file_name());
+                let standing = entry.metadata().map_err(unread)?;
+                if let Some(why) = unfit(&path, &standing) {
+                    let at = folder.join(&path);
+                    return Err(NotLaid::Unfit { at, why });
+                }
+                if standing.is_dir() {
+                    folders.push(path);
+                } else {
+                    files.push(path);
+                }
+            }
+        }
+        Ok(Self { folders, files })
+    }
+}
+
 /// Puts all that the `folder` holds where it stands in `tree`, in place of what is there. Nothing
 /// else of the tree changes.
 ///
@@ -49,31 +92,7 @@ pub enum NotLaid {
 /// [`NotLaid`] naming the first file that the tree did not get. A folder that holds something else
 /// than files and folders is found before the first of them is laid.
 pub(super) fn lay_over(tree: &Path, folder: &Path) -> Result<(), NotLaid> {
-    let mut files = Vec::new();
-    let mut folders = vec![PathBuf::new()];
-    let mut seen = 0;
-    while let Some(within) = folders.get(seen).cloned() {
-        seen += 1;
-        let place = folder.join(&within);
-        let unread = |error| NotLaid::Unread {
-            at: place.clone(),
-            error,
-        };
-        for entry in fs::read_dir(&place).map_err(unread)? {
-            let entry = entry.map_err(unread)?;
-            let path = within.join(entry.file_name());
-            let standing = entry.metadata().map_err(unread)?;
-            if let Some(why) = unfit(&path, &standing) {
-                let at = folder.join(&path);
-                return Err(NotLaid::Unfit { at, why });
-            }
-            if standing.is_dir() {
-                folders.push(path);
-            } else {
-                files.push(path);
-            }
-        }
-    }
+    let Held { folders, files } = Held::of(folder)?;
     // A folder is listed after the one it lies in, so what leads to it stands already.
     for within in folders.iter().skip(1) {
         let at = tree.join(within);

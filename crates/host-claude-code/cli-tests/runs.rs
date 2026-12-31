@@ -22,6 +22,8 @@ mod ci;
 mod clean_up;
 #[path = "closed_project.rs"]
 mod closed_project;
+#[path = "compare.rs"]
+mod compare;
 #[path = "copied_files.rs"]
 mod copied_files;
 #[path = "diagnostics.rs"]

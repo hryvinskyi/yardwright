@@ -602,7 +602,7 @@ fn what_a_newer_yw_wrote_of_a_candidate_is_left_as_it_is() {
     let listed = answer(&bench.yw(&["candidate", "list", "--json"]));
     assert_eq!(
         listed["candidates"][0]["unread"],
-        "it was checked by a newer yw"
+        "it was written down by a newer yw"
     );
     assert_eq!(fs::read_to_string(&record).unwrap(), newer);
 }

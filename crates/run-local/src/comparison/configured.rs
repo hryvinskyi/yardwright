@@ -11,6 +11,7 @@ use yw_domain::run::pipeline::PipelineName;
 use yw_run::{AgentKind, Does, Pipeline};
 
 use super::overlay::{differing, laid_over};
+use super::sums::Sum;
 use crate::settings::{ProjectCheck, RunFile, RunSettings, SettingsError};
 
 /// Why nothing is compared with a configuration.
@@ -104,9 +105,16 @@ pub struct ConfiguredRun {
     pub differences: BTreeSet<Difference>,
     /// Whether its agents may work without telling what it costs.
     unpriced: bool,
+    /// The sum of its settings, which can hold a password.
+    settings: Sum,
 }
 
 impl ConfiguredRun {
+    /// The digits of the sum of its settings.
+    pub(super) fn settings_sum(&self) -> &str {
+        self.settings.as_str()
+    }
+
     /// The names of those of its `programs` that do not tell what their work costs.
     ///
     /// # Errors
@@ -149,6 +157,7 @@ pub(super) struct Laid {
     pipeline: PipelineName,
     outside: BTreeSet<String>,
     table: Table,
+    sum: Sum,
 }
 
 impl Said {
@@ -173,6 +182,7 @@ impl Said {
             pipeline,
             outside,
             table,
+            sum: Sum::of([text]),
         })
     }
 }
@@ -210,6 +220,7 @@ impl Laid {
             outside: self.outside,
             differences,
             unpriced: self.said.unpriced,
+            settings: self.sum,
         }
     }
 }

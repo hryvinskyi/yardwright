@@ -93,6 +93,7 @@ impl Project {
             settings: &settings,
             project: PROJECT,
             checker: &checker,
+            clean_up: &|commands, place, time| checker.clean_up(commands, place, time),
             owner: Owner::run(&key),
         };
         let (trees, records) = (self.path("trees"), self.path("records"));

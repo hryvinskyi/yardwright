@@ -5,6 +5,7 @@ mod candidate;
 mod changes;
 mod claims;
 mod code;
+mod compare;
 mod items;
 mod manner;
 mod messages;
@@ -34,6 +35,7 @@ pub use claims::{
     RevokeGrantArgs, TakeoverArgs,
 };
 pub use code::{CodeCommand, CodeOperation};
+pub use compare::{CompareCommand, ComparedArgs, OneComparisonArgs, RunComparisonArgs};
 pub use items::{
     DepArgs, DepCommand, HistoryArgs, ItemsArgs, KeyArgs, NewArgs, PageArgs, SearchArgs,
 };
@@ -247,6 +249,11 @@ pub enum Command {
     /// make, and learn which of them break it.
     #[command(subcommand)]
     Candidate(CandidateCommand),
+    /// Have several configurations of agents do the same tasks, whose outcome is known, and see which
+    /// of them does more of them, in what time and for how much. Nothing leaves this machine but what
+    /// the agents' own programs send.
+    #[command(subcommand)]
+    Compare(CompareCommand),
     /// Send a heartbeat and refresh what this machine remembers about the project, as far as
     /// each is due.
     Sync(SyncArgs),

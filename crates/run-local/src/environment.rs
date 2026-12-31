@@ -9,9 +9,9 @@ use yw_run::RunKey;
 
 use crate::settings::AgentEnvironment;
 
-/// Where yw's own hooks find their settings, which every such command gets of the environment yw was started
-/// with beside [`PASSED_ON`]. Everything else stays behind, so a token somebody exported reaches neither an
-/// agent nor its code.
+/// Where yw's own hooks find their settings, which every such command gets of the environment yw
+/// was started with beside [`PASSED_ON`]. Everything else stays behind, so a token somebody
+/// exported reaches neither an agent nor its code.
 const OF_HOOKS: [&str; 2] = ["YW_CONFIG_DIR", "YW_STATE_DIR"];
 
 /// Where the program answers that holds the person's keys for ssh.
@@ -70,8 +70,8 @@ pub struct Environment<'a> {
 }
 
 impl<'a> Environment<'a> {
-    /// An environment read through `own`, of which these commands also get the variables named in `also`:
-    /// what the person's configuration says their tools need.
+    /// An environment read through `own`, of which these commands also get the variables named in
+    /// `also`: what the person's configuration says their tools need.
     pub fn new(own: &'a dyn Fn(&str) -> Option<OsString>, also: &'a [String]) -> Self {
         Self { own, also }
     }
@@ -86,7 +86,8 @@ impl<'a> Environment<'a> {
         self.also.iter().any(|also| also == name)
     }
 
-    /// What the terminal has of a variable that the person's configuration names; `None` for any other.
+    /// What the terminal has of a variable that the person's configuration names; `None` for any
+    /// other.
     pub(crate) fn named(&self, name: &str) -> Option<OsString> {
         self.names(name).then(|| (self.own)(name)).flatten()
     }
@@ -96,9 +97,9 @@ impl<'a> Environment<'a> {
         self.of_agent(owner, &[], &AgentEnvironment::default())
     }
 
-    /// The whole environment of an agent of `owner` whose program itself needs the variables `needs`, and
-    /// which is `given` others. A later one of the same name counts: what the agent is given wins over the
-    /// terminal, and what yw sets over both.
+    /// The whole environment of an agent of `owner` whose program itself needs the variables
+    /// `needs`, and which is `given` others. A later one of the same name counts: what the agent is
+    /// given wins over the terminal, and what yw sets over both.
     pub(crate) fn of_agent(
         &self,
         owner: Owner<'_>,
@@ -117,8 +118,21 @@ impl<'a> Environment<'a> {
         passed.chain(given).chain(set_by_yw(owner)).collect()
     }
 
-    /// The whole environment of a command of the person's own that asks a remote for something. It runs no
-    /// code of the work, so it may sign in there, and only the question for a password is left out.
+    /// The whole environment of a program that itself needs the variables `needs` and is asked
+    /// something about itself.
+    pub(crate) fn of_program(&self, needs: &[&str]) -> Vec<(String, OsString)> {
+        let passed = PASSED_ON
+            .into_iter()
+            .chain(needs.iter().copied())
+            .chain(self.also.iter().map(String::as_str));
+        passed
+            .filter_map(|name| Some((name.to_owned(), (self.own)(name)?)))
+            .collect()
+    }
+
+    /// The whole environment of a command of the person's own that asks a remote for something. It
+    /// runs no code of the work, so it may sign in there, and only the question for a password is
+    /// left out.
     pub(crate) fn of_source(&self) -> Vec<(String, OsString)> {
         let passed = PASSED_ON
             .into_iter()
@@ -130,9 +144,10 @@ impl<'a> Environment<'a> {
         passed.chain([silent]).collect()
     }
 
-    /// The whole environment of a program that is plugged in and does something for `owner`: what every
-    /// command gets of the terminal, the variables that are `given` to it, and what yw sets. The variables
-    /// of the person's configuration and the settings of yw's hooks are not among them.
+    /// The whole environment of a program that is plugged in and does something for `owner`: what
+    /// every command gets of the terminal, the variables that are `given` to it, and what yw sets.
+    /// The variables of the person's configuration and the settings of yw's hooks are not among
+    /// them.
     pub(crate) fn of_extension(
         &self,
         owner: Owner<'_>,

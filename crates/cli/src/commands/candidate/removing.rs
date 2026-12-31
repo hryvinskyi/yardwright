@@ -7,7 +7,8 @@ use yw_run_local::Trees;
 
 use super::checking::{refs_of, tree_of};
 use super::composing::{checkout_around, git_failed};
-use super::journal::{Journals, Unread};
+use super::journal::Journals;
+use crate::commands::kept::Unread;
 use crate::commands::trees_root::runs_root;
 use crate::context::Context;
 use crate::failure::Failure;

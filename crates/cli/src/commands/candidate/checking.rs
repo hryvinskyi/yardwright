@@ -18,11 +18,12 @@ use yw_run_local::{
 
 use super::composing::{Composed, checkout_around, compose_until, git_failed};
 use super::following::Keeping;
-use super::journal::{Journals, clear, not_kept};
+use super::journal::{Journals, not_kept};
 use super::record::{Machine, Record, VERSION};
 use super::report::Report;
 use super::shown::ShownCandidate;
 use crate::cli::CheckCandidateArgs;
+use crate::commands::kept::clear;
 use crate::commands::stop_signals::{signals, stopped};
 use crate::commands::trees_root::runs_root;
 use crate::context::{Context, host_name};

@@ -65,9 +65,9 @@ pub use checks::{Checked, CheckedOutcome, Checker};
 pub use cleaning::{NotCleaned, WhyNotCleaned};
 pub use commands_file::CommandsFile;
 pub use comparison::{
-    Acceptance, Beginning, Compared, ComparisonError, ComparisonFile, ConfigurationFault,
+    Acceptance, Beginning, CleansUp, Compared, ComparisonError, ComparisonFile, ConfigurationFault,
     ConfiguredRun, Difference, Judge, Judged, KnownTask, Looked, NotLaid, ProjectFile,
-    RepositoryError, Room, TaskSource, ToJudge,
+    RepositoryError, Room, Sum, TaskSource, ToJudge, write_patch,
 };
 pub use environment::{Environment, Owner, RUN_VAR};
 pub use extensions::{ExtensionRefused, Extensions};
@@ -78,7 +78,7 @@ pub use launch::{Agent, Agents, Launched, Outcome, Place};
 pub use metrics::{Stage, StageEvent, StageMetric, StageResult};
 pub use outputs::{Outputs, StageRecords};
 pub use pipelines::{PipelineFileError, read_pipeline};
-pub use programs::{ProgramError, Programs, choose, choose_explicit, program_in};
+pub use programs::{ProgramError, Programs, choose, choose_explicit, program_in, version_of};
 pub use publish::{Publication, PublishError, Publisher, PushEvidence};
 pub use rounds::{
     CaptionedView, HOOKS_SEEN, Landed, Progress, PullSaid, Rounds, Worker, before_publication,

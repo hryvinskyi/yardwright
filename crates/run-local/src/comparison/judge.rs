@@ -19,6 +19,7 @@ use super::git::{answered, git_in};
 use super::laid::lay_over;
 use super::repository::{Beginning, ProjectFile, RepositoryError, TaskSource, lead_nowhere};
 use crate::checks::Checker;
+use crate::cleaning::NotCleaned;
 use crate::commands::{Exit, ShellCommand, Unfinished};
 use crate::environment::Owner;
 use crate::launch::Place;
@@ -27,6 +28,10 @@ use crate::settings::{CheckCommand, RunSettings};
 
 /// How many files are named to git at once: a command line has an end.
 const NAMED_AT_ONCE: usize = 500;
+
+/// Runs commands that clean up at a place, for a time at most, all of them together, and answers
+/// which of them did not.
+pub type CleansUp<'a> = dyn Fn(&[CheckCommand], Place<'_>, Duration) -> Vec<NotCleaned> + 'a;
 
 /// Judges the work of every attempt in the same way, whatever the configuration that did it says.
 pub struct Judge<'a> {
@@ -39,6 +44,9 @@ pub struct Judge<'a> {
     pub project: ProjectFile<'a>,
     /// What runs the checks.
     pub checker: &'a Checker<'a>,
+    /// What runs the commands that clean up after a tree. Whatever stopped the checks does not stop
+    /// these.
+    pub clean_up: &'a CleansUp<'a>,
     /// Whose work they are told that it is.
     pub owner: Owner<'a>,
 }
@@ -342,7 +350,7 @@ impl Judge<'_> {
             records: &records,
         };
         let time = self.settings.limits.time().unsigned_abs();
-        let not_cleaned = self.checker.clean_up(commands, place, time);
+        let not_cleaned = (self.clean_up)(commands, place, time);
         not_cleaned.iter().map(ToString::to_string).collect()
     }
 }

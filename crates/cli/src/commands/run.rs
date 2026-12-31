@@ -64,6 +64,9 @@ mod words;
 mod work;
 
 #[cfg(unix)]
+pub(super) use self::{pipelines::Descriptions, wording::cause, work::attempt};
+
+#[cfg(unix)]
 use {
     crate::cli::RunArgs, crate::context::Context, crate::failure::Failure, std::path::Path,
     yw_domain::run::start_point::Agreed, yw_run::RunKey,

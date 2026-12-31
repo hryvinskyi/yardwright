@@ -7,6 +7,8 @@ mod at_rest;
 pub mod candidate;
 pub mod check;
 pub mod code;
+#[cfg(unix)]
+pub mod compare;
 mod consent;
 pub mod doctor;
 pub mod feedback;
@@ -15,6 +17,8 @@ pub mod graph;
 pub mod hook;
 pub mod item;
 mod items_table;
+#[cfg(unix)]
+mod kept;
 pub mod labels;
 pub mod login;
 pub mod messages;
@@ -101,10 +105,14 @@ pub async fn run(command: Command, ctx: &Context) -> Result<(), Failure> {
         Command::Run(args) => run::run(*args, ctx).await,
         #[cfg(unix)]
         Command::Candidate(command) => candidate::run(command, ctx).await,
+        #[cfg(unix)]
+        Command::Compare(command) => compare::run(command, ctx),
         #[cfg(not(unix))]
         Command::Run(_) => Err(not_here("yw run")),
         #[cfg(not(unix))]
         Command::Candidate(_) => Err(not_here("yw candidate")),
+        #[cfg(not(unix))]
+        Command::Compare(_) => Err(not_here("yw compare")),
         Command::Sync(args) => sync::sync(args, ctx).await,
         Command::Mcp(args) => crate::mcp::serve(args, ctx).await,
         Command::SelfUpdate(args) => self_update::self_update(args, ctx).await,
