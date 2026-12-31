@@ -13,10 +13,12 @@
 //! or find the projects whose slots are in use ([`SlotRows::busy_slot_projects`]), the worktree
 //! pools with a hold ([`WorktreeRows::busy_worktree_pools`]), the projects whose claims wait for
 //! areas ([`ClaimRows::pending_projects`]) or the projects with a confirmed channel
-//! ([`NotifyRows::notify_projects`]). Three more cross projects and say so in their names: the
-//! Telegram link a code was sent for ([`NotifyRows::pending_link_by_code_any_project`]), whether
-//! any link waits for its code ([`NotifyRows::unexpired_link_pending_any_project`]), and the sends
-//! that are due ([`NotifyRows::due_send_groups_any_project`]).
+//! ([`ChannelRows::notify_projects`]). Four more cross projects and say so in their names: the
+//! Telegram link a code was sent for ([`ChannelRows::pending_link_by_code_any_project`]), whether
+//! any link waits for its code ([`ChannelRows::unexpired_link_pending_any_project`]), whether any
+//! question of a run waits for a reply
+//! ([`RunQuestionRows::run_question_telegram_pending_any_project`]), and the sends that are due
+//! ([`NotifyRows::due_send_groups_any_project`]).
 //!
 //! A project that takes no changes ([`ProjectRecord::closed`]) is left out of each of these that
 //! finds work to do, so nothing yw does on its own reaches it: [`ProjectRows::live_project_ids`],
@@ -30,6 +32,7 @@
 use async_trait::async_trait;
 use thiserror::Error;
 
+use super::channel_rows::ChannelRows;
 use super::claims::ClaimRows;
 use super::deliveries::DeliveryRows;
 use super::dependencies::DependencyRows;
@@ -62,6 +65,7 @@ use super::run_list::RunListRows;
 use super::run_marks::RunMarkRows;
 use super::run_orders::RunOrderRows;
 use super::run_pictures::RunPictureRows;
+use super::run_question_rows::RunQuestionRows;
 use super::run_rows::RunRows;
 use super::run_steps::RunStepRows;
 use super::run_words::RunWordRows;
@@ -161,7 +165,9 @@ pub trait Tx:
     + RunOrderRows
     + DeliveryRows
     + RaisedRows
+    + ChannelRows
     + NotifyRows
+    + RunQuestionRows
     + EventRows
     + ReportRows
     + SettingsRows

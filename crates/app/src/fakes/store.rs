@@ -31,7 +31,7 @@ use yw_domain::item::{
 use yw_domain::label::LabelName;
 use yw_domain::member::{ExternalLogin, PersonRole};
 use yw_domain::message::{Ack, Importance, Recipients, SessionLabel, speaks_for};
-use yw_domain::notify::{ChannelAddress, ChannelKind, MailAddress, NotifySubject};
+use yw_domain::notify::{ChannelKind, NotifySubject};
 use yw_domain::paths::{RelPath, RepoPath};
 use yw_domain::radar::{Footprint, FootprintDigest, FootprintEntry, Overlap, OverlapKey};
 use yw_domain::repo::RepoId;
@@ -45,6 +45,7 @@ use yw_domain::wide::WideAsk;
 use yw_domain::worktree::{PoolKey, WorktreePool};
 
 mod arrival;
+mod channels;
 mod files;
 mod first_steps;
 mod forge;
@@ -57,6 +58,7 @@ mod notes;
 mod outbox;
 mod run_orders;
 mod run_pictures;
+mod run_questions;
 mod runs;
 mod saved_texts;
 mod subtasks;
@@ -87,13 +89,13 @@ use crate::ports::{
     StoreResult, ThreadRows, TokenRows, Tx, UiSessionRows, WideAskRows, WorktreeRows,
 };
 use crate::records::{
-    AskedGrantRecord, BotMessage, ChannelRecord, ChannelState, ClaimThread, CompletionRecord,
-    DueSend, EscalationRecord, GivenEvidence, GivenReaction, GrantRecord, InProject, ItemFilter,
-    ItemRecord, ItemTimes, KeptQa, MemberRecord, MessageRecord, Moved, NotificationRecord,
-    NotificationState, ProjectRecord, PrunedEvents, QueueFilter, QueuePosition, QueuedItem,
-    RaisedMessage, ReadMark, RunQuestionDelivery, SendGroup, SendRecord, SendState, SessionRecord,
-    SourceKey, StoredNote, ThreadActivity, ThreadRecord, ThreadSummary, TokenRecord,
-    UiSessionRecord, WideAskRecord, WrittenBy,
+    AskedGrantRecord, ChannelRecord, ClaimThread, CompletionRecord, DueSend, EscalationRecord,
+    GivenEvidence, GivenReaction, GrantRecord, InProject, ItemFilter, ItemRecord, ItemTimes,
+    KeptQa, MemberRecord, MessageRecord, Moved, NotificationRecord, NotificationState,
+    ProjectRecord, PrunedEvents, QueueFilter, QueuePosition, QueuedItem, RaisedMessage, ReadMark,
+    RunQuestionDelivery, SendGroup, SendRecord, SendState, SessionRecord, SourceKey, StoredNote,
+    ThreadActivity, ThreadRecord, ThreadSummary, TokenRecord, UiSessionRecord, WideAskRecord,
+    WrittenBy,
 };
 use crate::token::{TokenHash, TokenPrefix};
 use yw_domain::project::{Ends, ProjectLook, ProjectSlug};
@@ -414,37 +416,7 @@ fn dangling(what: &str) -> StoreError {
     ))))
 }
 
-/// What makes a channel the link a member asked for: a change of any of it withdraws what they allowed
-/// it to carry.
-fn link_of(
-    channel: &ChannelRecord,
-) -> (
-    &'static str,
-    Option<&ChannelAddress>,
-    Option<OffsetDateTime>,
-    OffsetDateTime,
-) {
-    let (state, address, at) = match &channel.state {
-        ChannelState::Pending { address, .. } => ("pending", address.as_ref(), None),
-        ChannelState::Confirmed { address, at, .. } => ("confirmed", Some(address), Some(*at)),
-        ChannelState::Broken { address, at, .. } => ("broken", Some(address), Some(*at)),
-    };
-    (state, address, at, channel.created_at)
-}
-
 impl State {
-    /// Withdraws the member's wish to hear questions through the channel, and what was sent for it.
-    fn remove_question_opt_in(
-        &mut self,
-        project: ProjectId,
-        member: MemberId,
-        kind: ChannelKind,
-    ) -> bool {
-        self.run_question_deliveries
-            .retain(|(p, m, _, k), _| (*p, *m, *k) != (project, member, kind));
-        self.run_question_opt_ins.remove(&(project, member, kind))
-    }
-
     /// Whether the project takes no changes.
     fn is_closed(&self, project: ProjectId) -> bool {
         self.projects
@@ -3257,397 +3229,6 @@ impl NotifyRows for MemoryTx {
             .collect();
         found.sort_by_key(|raised| (raised.message.created_at, raised.message.id));
         Ok(found)
-    }
-
-    async fn notify_projects(&mut self) -> StoreResult<Vec<ProjectId>> {
-        let projects: BTreeSet<ProjectId> = self
-            .work
-            .channels
-            .iter()
-            .filter(|((p, _, _), c)| {
-                matches!(c.state, ChannelState::Confirmed { .. }) && !self.work.is_closed(*p)
-            })
-            .map(|((p, _, _), _)| *p)
-            .collect();
-        Ok(projects.into_iter().collect())
-    }
-
-    async fn put_channel(
-        &mut self,
-        project: ProjectId,
-        channel: &ChannelRecord,
-    ) -> StoreResult<()> {
-        let key = (project, channel.member, channel.kind);
-        if let ChannelState::Pending { code, .. } = &channel.state {
-            let taken = self.work.channels.iter().any(|(other, c)| {
-                *other != key
-                    && matches!(&c.state, ChannelState::Pending { code: theirs, .. } if theirs == code)
-            });
-            if taken {
-                return Err(StoreError::Duplicate);
-            }
-        }
-        if self
-            .work
-            .channels
-            .get(&key)
-            .is_some_and(|previous| link_of(previous) != link_of(channel))
-        {
-            self.work
-                .remove_question_opt_in(project, channel.member, channel.kind);
-        }
-        self.work.channels.insert(key, channel.clone());
-        Ok(())
-    }
-
-    async fn channels_of(
-        &mut self,
-        project: ProjectId,
-        member: MemberId,
-    ) -> StoreResult<Vec<ChannelRecord>> {
-        let mut found: Vec<ChannelRecord> = self
-            .work
-            .channels
-            .iter()
-            .filter(|((p, m, _), _)| *p == project && *m == member)
-            .map(|(_, c)| c.clone())
-            .collect();
-        found.sort_by_key(|c| c.kind.key());
-        Ok(found)
-    }
-
-    async fn channels_signing_in(
-        &mut self,
-        mailbox: &MailAddress,
-    ) -> StoreResult<Vec<InProject<ChannelRecord>>> {
-        let is_theirs = |state: &ChannelState| {
-            matches!(state, ChannelState::Confirmed { address, signs_in: true, .. }
-                if MailAddress::parse(address.as_str()).is_ok_and(|a| a.is_same_mailbox(mailbox)))
-        };
-        let moved = |project: &ProjectId| {
-            self.work
-                .projects
-                .get(project)
-                .is_some_and(|p| p.moved.is_some())
-        };
-        Ok(self
-            .work
-            .channels
-            .iter()
-            .filter(|((project, _, _), channel)| is_theirs(&channel.state) && !moved(project))
-            .map(|((project, _, _), channel)| InProject {
-                project: *project,
-                record: channel.clone(),
-            })
-            .collect())
-    }
-
-    async fn delete_channel(
-        &mut self,
-        project: ProjectId,
-        member: MemberId,
-        kind: ChannelKind,
-    ) -> StoreResult<bool> {
-        self.work.remove_question_opt_in(project, member, kind);
-        Ok(self
-            .work
-            .channels
-            .remove(&(project, member, kind))
-            .is_some())
-    }
-
-    async fn delete_channels_of(
-        &mut self,
-        project: ProjectId,
-        member: MemberId,
-    ) -> StoreResult<u64> {
-        self.work
-            .remove_question_opt_in(project, member, ChannelKind::Email);
-        self.work
-            .remove_question_opt_in(project, member, ChannelKind::Telegram);
-        let before = self.work.channels.len();
-        self.work
-            .channels
-            .retain(|(p, m, _), _| !(*p == project && *m == member));
-        self.work
-            .codes_drawn
-            .retain(|(p, m, _), _| !(*p == project && *m == member));
-        Ok(u64::try_from(before - self.work.channels.len()).unwrap_or(u64::MAX))
-    }
-
-    async fn code_drawn_at(
-        &mut self,
-        project: ProjectId,
-        member: MemberId,
-        kind: ChannelKind,
-    ) -> StoreResult<Option<OffsetDateTime>> {
-        Ok(self.work.codes_drawn.get(&(project, member, kind)).copied())
-    }
-
-    async fn record_code_drawn(
-        &mut self,
-        project: ProjectId,
-        member: MemberId,
-        kind: ChannelKind,
-        at: OffsetDateTime,
-    ) -> StoreResult<()> {
-        self.work.codes_drawn.insert((project, member, kind), at);
-        Ok(())
-    }
-
-    async fn forget_code_drawn(
-        &mut self,
-        project: ProjectId,
-        member: MemberId,
-        kind: ChannelKind,
-    ) -> StoreResult<bool> {
-        Ok(self
-            .work
-            .codes_drawn
-            .remove(&(project, member, kind))
-            .is_some())
-    }
-
-    async fn members_confirmed_since(
-        &mut self,
-        project: ProjectId,
-    ) -> StoreResult<Vec<(MemberId, OffsetDateTime)>> {
-        let mut since: BTreeMap<MemberId, OffsetDateTime> = BTreeMap::new();
-        for ((p, m, _), channel) in &self.work.channels {
-            if let (true, ChannelState::Confirmed { at, .. }) = (*p == project, &channel.state) {
-                since
-                    .entry(*m)
-                    .and_modify(|earliest| *earliest = (*earliest).min(*at))
-                    .or_insert(*at);
-            }
-        }
-        Ok(since.into_iter().collect())
-    }
-
-    async fn pending_link_by_code_any_project(
-        &mut self,
-        code: &TokenHash,
-    ) -> StoreResult<Option<InProject<ChannelRecord>>> {
-        Ok(self
-            .work
-            .channels
-            .iter()
-            .find(|((p, _, kind), c)| {
-                *kind == ChannelKind::Telegram
-                    && matches!(&c.state, ChannelState::Pending { code: theirs, .. } if theirs == code)
-                    && !self.work.is_closed(*p)
-            })
-            .map(|((p, _, _), c)| InProject {
-                project: *p,
-                record: c.clone(),
-            }))
-    }
-
-    async fn unexpired_link_pending_any_project(
-        &mut self,
-        now: OffsetDateTime,
-    ) -> StoreResult<bool> {
-        Ok(self.work.channels.iter().any(|((p, _, kind), c)| {
-            *kind == ChannelKind::Telegram
-                && matches!(c.state, ChannelState::Pending { expires_at, .. } if expires_at > now)
-                && !self.work.is_closed(*p)
-        }))
-    }
-
-    async fn delete_expired_pending_channels(
-        &mut self,
-        project: ProjectId,
-        now: OffsetDateTime,
-    ) -> StoreResult<u64> {
-        let before = self.work.channels.len();
-        self.work.channels.retain(|(p, _, _), c| {
-            !(*p == project
-                && matches!(c.state, ChannelState::Pending { expires_at, .. } if expires_at <= now))
-        });
-        Ok(u64::try_from(before - self.work.channels.len()).unwrap_or(u64::MAX))
-    }
-
-    async fn run_question_opt_ins(
-        &mut self,
-        project: ProjectId,
-    ) -> StoreResult<Vec<(MemberId, ChannelKind)>> {
-        if self.work.is_closed(project) {
-            return Ok(Vec::new());
-        }
-        let mut enabled: Vec<_> = self
-            .work
-            .run_question_opt_ins
-            .iter()
-            .filter(|(p, _, _)| *p == project)
-            .map(|(_, m, k)| (*m, *k))
-            .collect();
-        enabled.sort_by_key(|(member, kind)| (*member, kind.key()));
-        Ok(enabled)
-    }
-
-    async fn set_run_question_opt_in(
-        &mut self,
-        project: ProjectId,
-        member: MemberId,
-        kind: ChannelKind,
-        enabled: bool,
-    ) -> StoreResult<bool> {
-        let key = (project, member, kind);
-        if !RunQuestionDelivery::supports(kind) {
-            return Ok(false);
-        }
-        if enabled {
-            let confirmed = self
-                .work
-                .channels
-                .get(&key)
-                .is_some_and(|channel| matches!(channel.state, ChannelState::Confirmed { .. }));
-            let active = self
-                .work
-                .members
-                .get(&(project, member))
-                .is_some_and(|record| record.removed_at.is_none());
-            Ok(confirmed
-                && active
-                && !self.work.is_closed(project)
-                && self.work.run_question_opt_ins.insert(key))
-        } else {
-            Ok(self.work.remove_question_opt_in(project, member, kind))
-        }
-    }
-
-    async fn run_question_delivery(
-        &mut self,
-        project: ProjectId,
-        member: MemberId,
-        hold: HoldId,
-        kind: ChannelKind,
-    ) -> StoreResult<Option<RunQuestionDelivery>> {
-        if self.work.is_closed(project) {
-            return Ok(None);
-        }
-        Ok(self
-            .work
-            .run_question_deliveries
-            .get(&(project, member, hold, kind))
-            .cloned())
-    }
-
-    async fn put_run_question_delivery(
-        &mut self,
-        project: ProjectId,
-        record: &RunQuestionDelivery,
-    ) -> StoreResult<bool> {
-        let channel = (project, record.member, record.kind);
-        if !RunQuestionDelivery::supports(record.kind)
-            || record.message.is_some_and(|sent| {
-                sent.id == 0 || !record.sent || record.kind != ChannelKind::Telegram
-            })
-            || self.work.is_closed(project)
-            || !self.work.run_question_opt_ins.contains(&channel)
-            || !matches!(self.work.channels.get(&channel).map(|row|&row.state),
-                Some(ChannelState::Confirmed{at,..}) if *at == record.confirmed_at)
-        {
-            return Ok(false);
-        }
-        let scope = SourceKey::run_question_member_scope(record.member);
-        let held = self.work.hold_keys.iter().any(|((p, k), id)| {
-            *p == project && *id == record.hold && k.as_str().starts_with(&scope)
-        }) && self
-            .work
-            .item_parts
-            .iter()
-            .filter(|((p, _), _)| *p == project)
-            .any(|(_, parts)| {
-                parts.holds.iter().any(|hold| {
-                    hold.id == record.hold
-                        && hold.set_by == record.member
-                        && matches!(hold.kind, HoldKind::NeedsPerson(_))
-                })
-            });
-        if !held {
-            return Ok(false);
-        }
-        let key = (project, record.member, record.hold, record.kind);
-        if self
-            .work
-            .run_question_deliveries
-            .get(&key)
-            .is_some_and(|saved| {
-                saved.sent
-                    || saved.attempts > record.attempts
-                    || saved.confirmed_at != record.confirmed_at
-                    || saved == record
-            })
-        {
-            return Ok(false);
-        }
-        if record.message.is_some()
-            && self
-                .work
-                .run_question_deliveries
-                .iter()
-                .any(|((p, member, hold, kind), saved)| {
-                    *p == project
-                        && *member == record.member
-                        && *hold != record.hold
-                        && *kind == record.kind
-                        && saved.confirmed_at == record.confirmed_at
-                        && saved.message == record.message
-                })
-        {
-            return Err(StoreError::Duplicate);
-        }
-        if record.sent {
-            self.work.run_question_send_times.push((
-                project,
-                record.member,
-                record.kind,
-                record.next_try,
-            ));
-        }
-        self.work
-            .run_question_deliveries
-            .insert(key, record.clone());
-        Ok(true)
-    }
-
-    async fn run_question_telegram_reply(
-        &mut self,
-        project: ProjectId,
-        member: MemberId,
-        confirmed_at: OffsetDateTime,
-        message: BotMessage,
-    ) -> StoreResult<Option<RunQuestionDelivery>> {
-        if self.work.is_closed(project) {
-            return Ok(None);
-        }
-        Ok(self
-            .work
-            .run_question_deliveries
-            .iter()
-            .find(|((p, m, _, k), delivery)| {
-                *p == project
-                    && *m == member
-                    && *k == ChannelKind::Telegram
-                    && delivery.sent
-                    && delivery.confirmed_at == confirmed_at
-                    && delivery.message == Some(message)
-            })
-            .map(|(_, delivery)| delivery.clone()))
-    }
-
-    async fn run_question_telegram_pending_any_project(&mut self) -> StoreResult<bool> {
-        Ok(self
-            .work
-            .run_question_deliveries
-            .iter()
-            .any(|((project, _, _, kind), delivery)| {
-                *kind == ChannelKind::Telegram
-                    && delivery.sent
-                    && delivery.message.is_some()
-                    && !self.work.is_closed(*project)
-            }))
     }
 
     async fn insert_notification(

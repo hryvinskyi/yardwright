@@ -2,6 +2,7 @@
 //! implement them and the composition roots inject them; no use case names an adapter.
 
 mod archive;
+mod channel_rows;
 mod claims;
 mod deliveries;
 mod dependencies;
@@ -39,6 +40,7 @@ mod run_list;
 mod run_marks;
 mod run_orders;
 mod run_pictures;
+mod run_question_rows;
 mod run_rows;
 mod run_steps;
 mod run_words;
@@ -60,6 +62,7 @@ mod worktrees;
 pub use archive::{
     ArchiveError, ArrivalTx, ArrivingProject, DepartingProject, ProjectArchives, Written,
 };
+pub use channel_rows::ChannelRows;
 pub use claims::ClaimRows;
 pub use deliveries::DeliveryRows;
 pub use dependencies::DependencyRows;
@@ -105,6 +108,7 @@ pub use run_list::RunListRows;
 pub use run_marks::RunMarkRows;
 pub use run_orders::RunOrderRows;
 pub use run_pictures::{PictureStand, PictureStands, RunPictureRows};
+pub use run_question_rows::RunQuestionRows;
 pub use run_rows::RunRows;
 pub use run_steps::{RunStepRows, StepPage, StepsOf};
 pub use run_words::RunWordRows;
