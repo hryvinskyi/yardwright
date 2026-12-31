@@ -41,7 +41,7 @@ use yw_run::RunKey;
 use attendants::Aim;
 use crews::Crews;
 pub(super) use decide::Standing;
-use decide::{Here, Step, is_fresh};
+use decide::{Here, Step};
 use desk::{AtHand, Desk, Place};
 use equipment::Equipment;
 pub(super) use runs::{standing, written};
@@ -54,6 +54,7 @@ use super::closed::ENDS;
 use super::order::Wanted;
 use super::patience::{POLL, RETRY, passing};
 use super::work;
+use crate::commands::fresh::is_fresh;
 use crate::context::{Connection, Context};
 use crate::failure::{Failure, Kind, sentence};
 use crate::guard::checkout_key::checkout_key;
@@ -257,6 +258,7 @@ impl Listener<'_> {
             keeps_candidates: true,
         };
         self.asked = true;
+        let asked_at = SystemTime::now();
         let asked = self
             .connection
             .client
@@ -284,7 +286,9 @@ impl Listener<'_> {
         let is_end = |ask: &GivenSetupAsk| ask.want == SetupWant::End;
         if let Some(ask) = given.setup_asks.iter().position(is_end) {
             // Nothing else is begun, and it ends whether or not the browser hears of it.
-            let told = self.set_up(given.setup_asks.swap_remove(ask), &here).await;
+            let told = self
+                .set_up(given.setup_asks.swap_remove(ask), asked_at, &here)
+                .await;
             self.stops.send_replace(true);
             return told;
         }
@@ -325,7 +329,7 @@ impl Listener<'_> {
             if *self.stop.borrow() {
                 break;
             }
-            if let Err(failure) = self.set_up(ask, &here).await {
+            if let Err(failure) = self.set_up(ask, asked_at, &here).await {
                 passing(failure.clone())?;
                 undecided.get_or_insert(failure);
             }
@@ -355,14 +359,20 @@ impl Listener<'_> {
 
     /// Answers what the member asks of this checkout: how runs work here, to have them work in another way,
     /// the names of its files, or to listen no more. Asked for again as the answer was lost, a change is made
-    /// once.
-    async fn set_up(&mut self, ask: GivenSetupAsk, here: &Here) -> Result<(), Failure> {
+    /// once. The server was asked for the ask at `asked_at`.
+    async fn set_up(
+        &mut self,
+        ask: GivenSetupAsk,
+        asked_at: SystemTime,
+        here: &Here,
+    ) -> Result<(), Failure> {
         let at_hand = AtHand {
             here,
             proven: &self.crews.proven(),
             connection: self.connection,
             ctx: self.ctx,
             stop: &self.stop,
+            asked_at,
         };
         let asks = self.sealed_asks.as_mut();
         let told = self.desk.setup(ask.want, asks, at_hand).await;

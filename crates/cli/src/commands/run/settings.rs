@@ -57,7 +57,7 @@ pub(super) fn missing_pool() -> Failure {
 pub(super) const NO_SETTINGS: &str = "The run settings of this checkout cannot be used.";
 
 /// The code of the failure that a checkout has no run settings yet.
-pub(super) const NONE_YET: &str = "no_run_settings";
+pub(in crate::commands) const NONE_YET: &str = "no_run_settings";
 
 /// The run file of the repository, for work that is to follow all of it: refused where this
 /// machine's Git cannot do what it asks.

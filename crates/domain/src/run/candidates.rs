@@ -42,7 +42,7 @@ pub enum CandidateAnswer {
     Began,
     /// The check was told to stop.
     Stops,
-    /// Nothing is at work under the key any more.
+    /// No check is at work under the key: none was begun, it came to its end, or the key is that of other work.
     Over,
     /// Nothing was done, and why.
     Refused(CandidateRefusal),

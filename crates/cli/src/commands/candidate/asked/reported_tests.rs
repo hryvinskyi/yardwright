@@ -191,9 +191,9 @@ fn each_trial_is_told_by_the_way_it_ended() {
         (
             "narrowing",
             "clean",
-            json!({"kind": "no_answer", "why": "the time was up"}),
+            json!({"kind": "no_answer", "why": "what it printed is in /srv/bob/trials-1/tests.log"}),
             0,
-            json!({"kind": "no_answer", "why": "the time was up"}),
+            json!({"kind": "no_answer", "why": "what it printed is in tests.log"}),
         ),
     ] {
         let number = trials.len() + 1;
@@ -226,8 +226,8 @@ fn each_verdict_is_told_with_whether_more_trials_would_tell_more() {
         (Value::Null, Value::Null, true),
         (json!({"kind": "passed"}), json!({"kind": "passed"}), false),
         (
-            json!({"kind": "no_answer", "why": "the time was up"}),
-            json!({"kind": "no_answer", "why": "the time was up"}),
+            json!({"kind": "no_answer", "why": "what it printed is in /srv/bob/trials-1/tests.log"}),
+            json!({"kind": "no_answer", "why": "what it printed is in tests.log"}),
             true,
         ),
         (

@@ -17,6 +17,8 @@ pub mod extension;
 pub mod extension_host;
 pub mod feedback;
 pub mod files;
+#[cfg(unix)]
+mod fresh;
 pub mod graph;
 pub mod hook;
 #[cfg(unix)]
@@ -27,6 +29,8 @@ mod items_table;
 mod kept;
 mod kept_code;
 pub mod labels;
+#[cfg(unix)]
+mod lock;
 pub mod login;
 pub mod messages;
 pub mod news;
@@ -36,6 +40,8 @@ pub mod open;
 mod paging;
 pub mod ratchet;
 pub mod run;
+#[cfg(unix)]
+mod said;
 pub mod secret;
 mod secret_input;
 pub mod self_update;
@@ -48,6 +54,8 @@ pub mod tracker;
 mod trees_root;
 pub mod try_out;
 pub mod work;
+#[cfg(unix)]
+mod work_dir;
 pub mod worktree;
 
 use crate::cli::Command;

@@ -443,16 +443,6 @@ fn a_process_gone_without_a_word_did_what_its_run_shows_and_is_doubted_otherwise
 }
 
 #[test]
-fn nothing_begins_on_an_answer_that_the_machine_may_have_slept_through() {
-    let asked = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000);
-    let after = |seconds| is_fresh(asked, asked + Duration::from_secs(seconds));
-    assert!(after(60));
-    assert!(!after(61));
-    // The clock was set back: nobody knows how long it took.
-    assert!(!is_fresh(asked, SystemTime::UNIX_EPOCH));
-}
-
-#[test]
 fn how_a_run_stands_follows_from_its_state_and_from_what_holds_it_up() {
     let limits = Limits::new(time::Duration::minutes(1), 0, None).unwrap();
     let new = Run::new(key(RUN), ItemId(1), limits);

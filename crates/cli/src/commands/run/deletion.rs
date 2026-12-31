@@ -12,8 +12,8 @@ use yw_client::private_file;
 use yw_domain::commit::CommitSha;
 use yw_domain::run::deletion::WorkDeletion;
 
-use super::super::lock::{release, take_within};
 use super::Journal;
+use crate::commands::lock::{release, take_within};
 
 const DELETION: &str = "deletion.json";
 const LOCK: &str = "deletion.lock";

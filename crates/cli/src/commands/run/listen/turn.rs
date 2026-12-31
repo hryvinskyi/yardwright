@@ -6,7 +6,7 @@ use std::io::{self, Read as _, Write as _};
 use yw_client::state::StateDir;
 use yw_domain::session::CheckoutToken;
 
-use super::super::lock::release_named;
+use crate::commands::lock::release_named;
 use crate::failure::Failure;
 
 /// The turn to listen in a checkout, which one process has.

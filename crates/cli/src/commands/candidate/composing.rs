@@ -14,8 +14,8 @@ use yw_client::git_dirs::GitDirs;
 use yw_domain::commit::CommitSha;
 use yw_domain::item::ItemKey;
 use yw_run_local::{
-    Environment, FoundBase, ListedChange, Listing, PlacingError, ReleaseScenario, Trees,
-    named_changes, place_changes, title_of,
+    Environment, FoundBase, ListedChange, Listing, PlacingError, ReleaseScenario, SourceError,
+    Trees, named_changes, place_changes, title_of,
 };
 
 use super::checkout::{checkout_around, git_failed};
@@ -210,7 +210,36 @@ fn listed_by(
     changes
         .list(checkout, &environment, stop)
         .and_then(Listing::whole)
-        .map_err(|error| Failure::config("changes_not_listed", sentence(&error.to_string())))
+        .map_err(|error| not_listed(&error))
+}
+
+/// That it is not known which changes are to go out. What the command printed is told here alone.
+fn not_listed(error: &SourceError) -> Failure {
+    let told = match error {
+        SourceError::NoAnswer(why) => {
+            format!("The command that lists the changes did not answer: {why}.")
+        }
+        SourceError::Failed { status, .. } => {
+            format!("The command that lists the changes failed ({status}).")
+        }
+        SourceError::Unreadable(_) => {
+            "The command that lists the changes printed no list of them.".to_owned()
+        }
+        SourceError::Entry { .. } => {
+            "One of the changes that the command lists cannot be read.".to_owned()
+        }
+        SourceError::Name { .. } => {
+            "One of the changes that the command lists has a name that none may have.".to_owned()
+        }
+        SourceError::Revision { .. } => {
+            "One of the changes that the command lists names no commit.".to_owned()
+        }
+        SourceError::Item { .. } => {
+            "One of the changes that the command lists is for an item that cannot be read."
+                .to_owned()
+        }
+    };
+    Failure::config("changes_not_listed", sentence(&error.to_string())).telling(told)
 }
 
 /// `needs` with each thing needed once, and all the places from which that is known.
@@ -251,3 +280,7 @@ fn reasons<T: ToString>(what: &str, reasons: &[T]) -> String {
     let lines = reasons.iter().map(|one| format!("\n  {}", one.to_string()));
     format!("{what}:{}", lines.collect::<String>())
 }
+
+#[cfg(test)]
+#[path = "composing_tests.rs"]
+mod tests;

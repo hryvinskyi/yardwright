@@ -3,6 +3,8 @@
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::time::SystemTime;
 
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -12,7 +14,7 @@ use yw_client::git_dirs::GitDirs;
 
 use super::super::journal::{Journal, Journals};
 use super::super::testing::put;
-use super::answered;
+use super::{Heard, answered};
 use crate::context::Context;
 use crate::output::Printer;
 
@@ -44,6 +46,24 @@ impl Bench {
     /// The file of scenarios.
     pub(super) fn release_file(&self) -> PathBuf {
         self.checkout().join(".git/yw/release.toml")
+    }
+
+    /// Has the checkout be one of Git, with a remote of each of these names.
+    pub(super) fn with_remotes(&self, names: &[&str]) {
+        let git = |args: &[&str]| {
+            let mut git = Command::new("git");
+            let done = git.arg("-C").arg(self.checkout()).args(args).output();
+            assert!(done.unwrap().status.success(), "{args:?}");
+        };
+        git(&["init", "-q"]);
+        for name in names {
+            git(&[
+                "remote",
+                "add",
+                name,
+                "https://example.com/acme/widgets.git",
+            ]);
+        }
     }
 
     /// What a listener has that works at the top of `checkout`, where `more` variables are set.
@@ -105,10 +125,24 @@ pub(super) fn here(mut told: Value) -> Value {
     told["here"].take()
 }
 
-/// What a machine answers to `want`, as it goes to the server.
+/// What a machine answers to `want`, as it goes to the server. A process that is begun for it does nothing.
 pub(super) fn answer(want: Value, ctx: &Context) -> Value {
-    let answer = answered(&serde_json::from_value(want).unwrap(), ctx);
-    serde_json::to_value(answer).unwrap()
+    answer_by("true", want, SystemTime::now(), ctx)
+}
+
+/// The same, where the server was asked for `want` at `asked_at` and `program` stands in place of yw. It has
+/// ended by then. There is `null` for no answer.
+pub(super) fn answer_by(program: &str, want: Value, asked_at: SystemTime, ctx: &Context) -> Value {
+    let heard = Heard {
+        want: serde_json::from_value(want).unwrap(),
+        asked_at,
+        program: program.into(),
+    };
+    let outcome = answered(&heard, ctx);
+    if let Some(mut begun) = outcome.begun {
+        begun.wait().unwrap();
+    }
+    serde_json::to_value(outcome.answer).unwrap()
 }
 
 /// The record of the candidate called by `digit`, with what `more` says of it.

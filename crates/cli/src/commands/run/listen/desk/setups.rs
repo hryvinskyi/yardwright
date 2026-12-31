@@ -1,7 +1,7 @@
 //! What members ask of the checkout: how the runs of this repository work here, what they need and whether
 //! it is there, the names of its files, and to listen no more.
 
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use tokio::sync::watch;
 use yw_domain::run::commands::{CommandsAnswer, CommandsClosed, CommandsWant};
@@ -38,6 +38,8 @@ pub(in super::super) struct AtHand<'a> {
     pub ctx: &'a Context,
     /// Told when it is to end.
     pub stop: &'a watch::Receiver<bool>,
+    /// When the server was asked for what the member asks.
+    pub asked_at: SystemTime,
 }
 
 impl Desk {
@@ -52,7 +54,12 @@ impl Desk {
         sealed_asks: Option<&mut SealedAsks>,
         at_hand: AtHand<'_>,
     ) -> Told<Option<SetupAnswer>> {
-        let AtHand { here, ctx, .. } = at_hand;
+        let AtHand {
+            here,
+            ctx,
+            asked_at,
+            ..
+        } = at_hand;
         let closed = SetupAnswer::Closed(SetupClosed::NoFile).into();
         let told = match want {
             SetupWant::Read => {
@@ -79,7 +86,9 @@ impl Desk {
             SetupWant::Starts { search } => self
                 .starts(search.as_ref(), ctx)
                 .map(|starts| SetupAnswer::Starts(Box::new(starts)).into()),
-            SetupWant::Candidates { candidates } => self.candidates(candidates, ctx).await,
+            SetupWant::Candidates { candidates } => {
+                return self.candidates(candidates, asked_at, ctx).await;
+            }
             SetupWant::End => Some(Told {
                 answer: SetupAnswer::Ends,
                 news: Some("You asked in the browser to stop listening.".to_owned()),
@@ -101,6 +110,7 @@ impl Desk {
             connection,
             ctx,
             stop,
+            asked_at: _,
         } = at_hand;
         let (number, ask) = match asks.open(sealed, Instant::now()) {
             Opened::New(number, ask) => (number, ask),

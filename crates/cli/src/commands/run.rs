@@ -27,8 +27,6 @@ mod lease_tests;
 #[cfg(unix)]
 mod listen;
 #[cfg(unix)]
-mod lock;
-#[cfg(unix)]
 mod order;
 #[cfg(unix)]
 mod patience;
@@ -67,7 +65,7 @@ mod work;
 pub(super) use self::{
     agents::run_variable,
     pipelines::Descriptions,
-    settings::run_file,
+    settings::{NONE_YET, run_file},
     setup::{COMPARES, NotPut, Place, Surveyed, price_for},
     wording::cause,
     work::attempt,

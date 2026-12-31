@@ -11,8 +11,8 @@ use serde::{Deserialize, Serialize};
 use yw_client::private_file;
 use yw_domain::commit::CommitSha;
 
-use super::super::lock::{release, take_within};
 use super::Journal;
+use crate::commands::lock::{release, take_within};
 
 const OPENED: &str = "opened.json";
 const LOCK: &str = "opened.lock";

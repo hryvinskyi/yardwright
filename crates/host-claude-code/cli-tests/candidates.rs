@@ -7,14 +7,14 @@ use super::setups::answer;
 use super::*;
 
 /// Fails where both changes are there.
-const NOT_BOTH: &str =
+pub(super) const NOT_BOTH: &str =
     "if test -e totals.txt && test -e taxes.txt; then echo the sums differ; exit 1; fi";
 
 /// What a variable of the listener holds.
 const TOKEN: &str = "example-value";
 
 /// A branch from `main` with one commit.
-fn change(lab: &Lab, branch: &str) {
+pub(super) fn change(lab: &Lab, branch: &str) {
     git(&lab.api, &["checkout", "-q", "-b", branch, "main"]);
     write(&lab.api, &format!("{branch}.txt"), "new\n");
     git(&lab.api, &["add", "--all"]);
@@ -26,7 +26,7 @@ fn change(lab: &Lab, branch: &str) {
 }
 
 /// What the machine answers to an ask about its candidates.
-fn asked(browser: &Browser, want: &Value) -> Value {
+pub(super) fn asked(browser: &Browser, want: &Value) -> Value {
     answer(browser, &json!({"want": "candidates", "candidates": want}))["candidates"].take()
 }
 

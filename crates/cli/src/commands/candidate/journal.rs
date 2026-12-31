@@ -84,6 +84,11 @@ impl Journals {
         })
     }
 
+    /// The directory of what was begun from the browser, each by its key.
+    pub(super) fn asked(&self) -> PathBuf {
+        self.dir.join("asked")
+    }
+
     /// What is kept of the candidate called `id`, if anything is.
     pub(super) fn journal(&self, id: &CandidateId) -> Journal {
         Journal {
@@ -222,9 +227,16 @@ impl Journal {
             ),
             Unread::Broken { .. } => unreadable(format!(
                 "What is kept of candidate {id} is lost: {unread}. yw candidate remove {id} deletes it, and then the candidate can be checked again."
-            )),
+            ))
+            .telling(broken(&self.id)),
         }
     }
+}
+
+/// What is told elsewhere of a record that is not what yw writes. It quotes nothing of it.
+pub(super) fn broken(id: &CandidateId) -> String {
+    let id = id.short();
+    format!("What is kept of candidate {id} cannot be read. yw candidate report {id} says why.")
 }
 
 /// That a record says what no yw would have written, as `message` tells.

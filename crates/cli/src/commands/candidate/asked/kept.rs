@@ -23,13 +23,25 @@ pub(super) struct Kept {
     pub(super) has_more: bool,
 }
 
+/// The candidate that is being checked.
+#[derive(Clone, Copy)]
+pub(super) enum Checked<'a> {
+    /// There is none.
+    Nothing,
+    /// This one; `None` while its changes are being put together.
+    Named(Option<&'a CandidateDigest>),
+    /// The one with a tree whose record was written last. A check that was killed leaves a tree in its record
+    /// too, and the one at work wrote its own later.
+    LastWithTree,
+}
+
 /// Those of `journals` that were written last, and the one that is `named`. `file` says which can be published,
-/// and `is_busy` whether a process has the records for itself.
+/// and `checked` which is being checked.
 pub(super) fn kept(
     journals: &Journals,
     named: Option<&CandidateDigest>,
     file: Option<&ReleaseFile>,
-    is_busy: bool,
+    checked: Checked<'_>,
 ) -> Kept {
     let mut chosen = journals.last_written_first();
     let mut others = chosen.split_off(NEWEST.min(chosen.len()));
@@ -38,8 +50,7 @@ pub(super) fn kept(
         chosen.push(others.remove(at));
     }
     let (mut read, mut unread) = (Vec::new(), Vec::new());
-    // A check that was killed leaves a tree in its record too. The one at work wrote its own later.
-    let mut may_be_checked = is_busy;
+    let mut has_checked = false;
     for journal in &chosen {
         // One that was just removed is none of them any more.
         let (Some(record), Ok(candidate)) = (journal.read(), digest_of(journal.id())) else {
@@ -47,8 +58,12 @@ pub(super) fn kept(
         };
         match record {
             Ok(record) => {
-                let is_checked = may_be_checked && record.tree.is_some();
-                may_be_checked &= !is_checked;
+                let is_checked = match checked {
+                    Checked::Nothing => false,
+                    Checked::Named(one) => one == Some(&candidate),
+                    Checked::LastWithTree => !has_checked && record.tree.is_some(),
+                };
+                has_checked |= is_checked;
                 read.push((record.began_at, told(candidate, &record, file, is_checked)));
             }
             Err(why) => unread.push(KeptCandidate::Unreadable {

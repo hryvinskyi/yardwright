@@ -20,5 +20,6 @@ pub(super) fn git_failed(error: &TreeError) -> Failure {
             "The remote did not give the commits in time.",
         );
     }
-    Failure::config("git_failed", format!("Git could not do its part: {error}."))
+    let failed = |why: &str| format!("Git could not do its part: {why}.");
+    Failure::config("git_failed", failed(&error.to_string())).telling(failed(&error.diagnostic()))
 }

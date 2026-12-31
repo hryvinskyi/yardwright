@@ -7,7 +7,6 @@
 //! ask again; a run begun twice cannot be taken back.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::time::{Duration, SystemTime};
 
 use yw_client::api::{GivenRunOrder, RunOrderWork, RunOrdersGiven};
 use yw_domain::ids::RunOrderId;
@@ -151,16 +150,6 @@ pub(super) fn is_done(wanted: &Wanted, run: Option<&RunHere>) -> bool {
             Standing::Asks | Standing::Unasked | Standing::Over => true,
         },
     }
-}
-
-/// How old an answer to the taking of an order may be.
-const FRESH: Duration = Duration::from_secs(60);
-
-/// Whether a process may begin on the word that its order was taken. The times are those of the
-/// clock on the wall, as the other one may stand still while the machine sleeps: a machine that
-/// slept in between may have been given up, and the member may have begun the run elsewhere.
-pub(super) fn is_fresh(asked_at: SystemTime, now: SystemTime) -> bool {
-    now.duration_since(asked_at).is_ok_and(|age| age <= FRESH)
 }
 
 /// One thing for the listener to do.

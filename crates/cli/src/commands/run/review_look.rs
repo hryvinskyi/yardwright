@@ -4,7 +4,7 @@ use std::fs::{File, TryLockError};
 use std::io;
 
 use super::Journal;
-use crate::commands::run::lock::release;
+use crate::commands::lock::release;
 
 const LOCK: &str = "review.lock";
 

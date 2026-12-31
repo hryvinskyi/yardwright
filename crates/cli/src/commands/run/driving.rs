@@ -10,7 +10,7 @@ use yw_domain::run::output::OutputStage;
 use yw_run_local::Outputs;
 
 use super::Journal;
-use crate::commands::run::lock::release_named;
+use crate::commands::lock::release_named;
 use crate::commands::run::steps::StepLog;
 
 const DRIVER: &str = "driver";

@@ -1,5 +1,7 @@
 //! The arguments of `yw candidate`.
 
+use std::path::PathBuf;
+
 use clap::{Args, Subcommand};
 
 use yw_candidate::ChangeName;
@@ -117,6 +119,9 @@ pub struct CheckCandidateArgs {
     /// tried is not tried again.
     #[arg(long = "continue")]
     pub go_on: bool,
+    /// The directory of what was asked for in the browser, which this process carries out.
+    #[arg(long, hide = true, value_name = "DIRECTORY")]
+    pub asked: Option<PathBuf>,
 }
 
 /// `yw candidate report`.

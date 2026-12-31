@@ -38,6 +38,7 @@ mod starts;
 mod tidying;
 
 use begin::begins;
+use candidates::Begun;
 use conflicts::Reckonings;
 use orders::Orders;
 use reports::{Due, Reports};
@@ -82,6 +83,8 @@ pub(super) struct Desk {
     over: BTreeSet<RunKey>,
     reports: Reports,
     tidying: Tidying,
+    /// The processes of candidates.
+    begun: Begun,
 }
 
 impl Desk {
@@ -120,6 +123,7 @@ impl Desk {
             over: BTreeSet::new(),
             reports: Reports::default(),
             tidying: Tidying::default(),
+            begun: Begun::default(),
         }
     }
 
@@ -130,6 +134,7 @@ impl Desk {
 
     /// The orders and the runs as they are now.
     pub fn look(&mut self) -> Here {
+        self.begun.look();
         let (orders, elsewhere) = self.orders.look();
         let asking = self.attendants.of(Aim::Ask);
         let answering = self.attendants.of(Aim::Answer);

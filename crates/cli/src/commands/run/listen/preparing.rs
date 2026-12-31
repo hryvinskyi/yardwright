@@ -12,6 +12,7 @@ use super::super::order::{OUTPUT, output_in};
 use super::super::setup::{Lender, is_ready};
 use super::attendants::last_words;
 use super::runs::Runs;
+use crate::commands::work_dir::program_in;
 use crate::commands::worktree::prepare::BACKGROUND_PREPARE;
 
 /// The preparations a listener begins.
@@ -101,7 +102,7 @@ impl Preparing {
     /// Begins a process. What there is to tell when that could not be.
     fn next(&mut self, runs: &Runs) -> Option<String> {
         let begun = output_in(&self.dir)
-            .and_then(|output| runs.yw(&self.lender.checkout, output))
+            .and_then(|output| program_in(runs.program(), &self.lender.checkout, output))
             .and_then(|mut command| {
                 command.args(["worktree", "prepare", "--all"]);
                 command.env(BACKGROUND_PREPARE, "1").spawn()

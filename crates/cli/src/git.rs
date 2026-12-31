@@ -32,6 +32,19 @@ impl Git {
         RemoteUrl::parse(String::from_utf8_lossy(&url).trim()).ok()
     }
 
+    /// The remote to ask for what no name leads to: `origin`, or else the only one there is.
+    #[cfg(unix)]
+    pub fn usual_remote(&self) -> Option<String> {
+        let listed = self.run(&["remote"]).ok()?;
+        let listed = String::from_utf8_lossy(&listed);
+        let mut names = listed.lines();
+        if names.clone().any(|name| name == "origin") {
+            return Some("origin".to_owned());
+        }
+        let only = names.next()?;
+        names.next().is_none().then(|| only.to_owned())
+    }
+
     /// The name git signs this checkout's commits with; none when it has none.
     pub fn person(&self) -> Option<String> {
         let name = self.run(&["config", "user.name"]).ok()?;

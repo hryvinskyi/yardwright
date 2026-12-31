@@ -2,10 +2,11 @@
 
 use std::fmt::{self, Write as _};
 use std::fs::{self, File, OpenOptions};
-use std::io;
+use std::io::{self, Write as _};
 use std::os::unix::ffi::OsStrExt as _;
 use std::os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _};
 use std::path::{Path, PathBuf};
+use std::process;
 use std::thread;
 use std::time::Duration;
 
@@ -14,6 +15,8 @@ use serde::de::DeserializeOwned;
 use sha2::{Digest as _, Sha256};
 
 use yw_client::private_file::{self, Principal};
+
+use super::lock::release_named;
 
 /// How many bytes of the digest of a place name what is kept of it.
 const DIGITS: usize = 12;
@@ -83,13 +86,13 @@ impl Alone {
     const PAUSE: Duration = Duration::from_millis(20);
 
     /// Has this process be the only one in `dir`, which is made if it is not there; none when
-    /// another one is.
+    /// another one is. The lock names it from then on.
     ///
     /// # Errors
     /// Nothing can be written there.
     pub(super) fn in_dir(dir: &Path) -> io::Result<Option<Self>> {
         private_dir(dir)?;
-        let file = OpenOptions::new()
+        let mut file = OpenOptions::new()
             .write(true)
             .create(true)
             .truncate(false)
@@ -97,7 +100,11 @@ impl Alone {
             .open(dir.join(Self::LOCK))?;
         for _ in 0..Self::TRIES {
             match file.try_lock() {
-                Ok(()) => return Ok(Some(Self(file))),
+                Ok(()) => {
+                    file.set_len(0)?;
+                    writeln!(file, "{}", process::id())?;
+                    return Ok(Some(Self(file)));
+                }
                 Err(fs::TryLockError::WouldBlock) => thread::sleep(Self::PAUSE),
                 Err(fs::TryLockError::Error(error)) => return Err(error),
             }
@@ -110,13 +117,21 @@ impl Alone {
         let lock = File::open(dir.join(Self::LOCK));
         lock.is_ok_and(|lock| matches!(lock.try_lock_shared(), Err(fs::TryLockError::WouldBlock)))
     }
+
+    /// The id of the process that is the only one in `dir` now; none when no process is, and for the
+    /// moment until it has named itself.
+    pub(super) fn holder(dir: &Path) -> Option<i32> {
+        if !Self::is_held(dir) {
+            return None;
+        }
+        let named = fs::read_to_string(dir.join(Self::LOCK)).ok()?;
+        named.trim().parse().ok().filter(|process| *process > 0)
+    }
 }
 
 impl Drop for Alone {
     fn drop(&mut self) {
-        if let Err(error) = self.0.unlock() {
-            tracing::debug!(%error, "a lock could not be let go");
-        }
+        release_named(&self.0);
     }
 }
 

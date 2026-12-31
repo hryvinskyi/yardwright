@@ -2285,7 +2285,7 @@ The answer is `{ "answer": { "candidates": … } }` with one of these:
 | `{ "here": … }` | `look` | What is there. |
 | `{ "report": … }` | `report` | What came of the check. |
 | `"began"` | `check`, `again`, `propose`, `publish`, `tell`, `remove` | It is at work, or was begun under this `key` before. Another `look` tells how it goes. |
-| `"stops"`, `"over"` | `stop` | The check is ending, or was at its end already. |
+| `"stops"`, `"over"` | `stop` | The check is told to end, or no check is at work under this `key`: it is over, was never begun, or the `key` is that of other work. |
 | `{ "refused": … }` | see below | Nothing was begun, or nothing can be told. |
 
 ```json

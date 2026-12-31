@@ -216,6 +216,26 @@ fn while_the_records_are_in_use_the_one_written_last_with_a_tree_is_being_checke
 }
 
 #[test]
+fn a_check_from_the_browser_is_of_the_candidate_that_it_names_whichever_was_written_last() {
+    let bench = Bench::new();
+    let scenario = "[[candidates]]\nname = \"release\"\nbase = \"main\"\nrecipient = \"production\"\n\
+                    [[candidates.checks]]\nname = \"tests\"\ncommand = \"make test\"\n";
+    fs::write(bench.release_file(), scenario).unwrap();
+    written_at(&bench.keep(record('a', &json!({}))), 1);
+    let last = bench.keep(record('b', &json!({"tree": "/srv/bob/candidate-b"})));
+    written_at(&last, 2);
+    let candidate = "a".repeat(64);
+    let again = json!({"do": "again", "key": "one-key", "candidate": candidate, "how": "go_on"});
+    assert_eq!(bench.answer(again), "began");
+    let _alone = Alone::in_dir(last.dir().parent().unwrap()).unwrap();
+    let told = bench.look();
+    assert_eq!(told["processes"][0]["candidate"], candidate, "{told}");
+    let stands = [('a', json!("checking")), ('b', json!("open"))];
+    assert_eq!(said(&told, "standing"), stands);
+    assert_eq!(told["is_busy_in_terminal"], false);
+}
+
+#[test]
 fn a_worktree_shares_the_place_of_the_records_with_its_repository_and_a_clone_does_not() {
     let bench = Bench::new();
     bench.keep(record('a', &json!({})));
@@ -263,14 +283,6 @@ fn what_is_only_done_in_the_terminal_is_answered_with_the_way_to_do_it() {
                command in its terminal.";
     let refused = json!({"refused": {"not_started": why}});
     for (want, answered) in [
-        (
-            json!({"do": "check", "scenario": "release", "changes": "listed"}),
-            &refused,
-        ),
-        (
-            json!({"do": "again", "candidate": candidate, "how": "go_on"}),
-            &refused,
-        ),
         (json!({"do": "propose", "candidate": candidate}), &refused),
         (
             json!({"do": "publish", "candidate": candidate, "proposal": 7}),

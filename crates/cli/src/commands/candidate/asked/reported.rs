@@ -1,6 +1,6 @@
 //! What came of checking one candidate, as its report in the browser says it.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use yw_candidate::{
     CandidateId, ChangeName, Failure, Outcome, Purpose, Removal, Revision, StepEnd, StepRan,
@@ -20,12 +20,13 @@ use yw_domain::run::foreign_line::ForeignLine;
 use super::super::composing::LeftOut;
 use super::super::findings::failing;
 use super::super::items::BlockersRead;
-use super::super::journal::Journal;
+use super::super::journal::{Journal, broken};
 use super::super::printed::end_of;
 use super::super::record::Record;
 use super::super::reproducing::by_git;
 use super::super::shown::ShownChange;
 use crate::commands::kept::Unread;
+use crate::commands::said::{places, without_paths};
 use crate::context::Context;
 
 /// How many bytes of what a command printed are looked at for the end that is told: twice as many as that can
@@ -54,14 +55,13 @@ impl From<Unread> for Untold {
 impl Untold {
     /// What is said of it for the candidate `id`. It quotes nothing of the record.
     pub(super) fn words(&self, id: &CandidateId) -> String {
+        let broken = broken(id);
         let id = id.short();
         match self {
             Self::Newer => format!(
                 "Candidate {id} was checked by a newer yw. Update yw to read what came of it."
             ),
-            Self::Broken => format!(
-                "What is kept of candidate {id} cannot be read. yw candidate report {id} says why."
-            ),
+            Self::Broken => broken,
             Self::TooManyChanges => {
                 let most = ReportedCandidate::MAX_CHANGES;
                 format!(
@@ -84,7 +84,10 @@ pub(super) fn reported(
     if shown.changes.len() > ReportedCandidate::MAX_CHANGES {
         return Err(Untold::TooManyChanges);
     }
-    let places = Places(&shown.changes);
+    let places = Places {
+        changes: &shown.changes,
+        hidden: places(ctx),
+    };
     let earlier = record
         .trials
         .len()
@@ -139,12 +142,19 @@ pub(super) fn reported(
     CandidateReport::new(told).map_err(|_| Untold::Broken)
 }
 
-/// The changes of a candidate, each named by its place among them.
-struct Places<'a>(&'a [ShownChange]);
+/// What the parts of a report are told by: a change by its place in the candidate, and a file of the machine by
+/// its name alone.
+struct Places<'a> {
+    changes: &'a [ShownChange],
+    hidden: Vec<PathBuf>,
+}
 
 impl Places<'_> {
     fn find(&self, name: &ChangeName) -> Option<u16> {
-        let place = self.0.iter().position(|change| change.name == *name)?;
+        let place = self
+            .changes
+            .iter()
+            .position(|change| change.name == *name)?;
         u16::try_from(place).ok()
     }
 
@@ -169,7 +179,7 @@ impl Places<'_> {
     /// Which of them cannot be joined without another. What the base holds already is no change of the
     /// candidate, so nothing is said of a change that needs it.
     fn needs(&self) -> impl Iterator<Item = ReportedNeed> {
-        self.0.iter().flat_map(|change| {
+        self.changes.iter().flat_map(|change| {
             change.needs.iter().filter_map(|need| {
                 Some(ReportedNeed {
                     change: self.find(&change.name)?,
@@ -235,7 +245,7 @@ impl Places<'_> {
                 files: names(files),
             },
             Outcome::NoAnswer { why } => TrialOutcome::NoAnswer {
-                why: ShortLine::of(why),
+                why: ShortLine::of(&without_paths(why, &self.hidden)),
             },
         })
     }
@@ -244,7 +254,7 @@ impl Places<'_> {
         Ok(match verdict {
             Verdict::Passed => ReportedVerdict::Passed,
             Verdict::NoAnswer { why } => ReportedVerdict::NoAnswer {
-                why: ForeignLine::of(why),
+                why: ForeignLine::of(&without_paths(why, &self.hidden)),
             },
             Verdict::Unsteady { failure, changes } => ReportedVerdict::Unsteady {
                 failure: self.failure(failure)?,

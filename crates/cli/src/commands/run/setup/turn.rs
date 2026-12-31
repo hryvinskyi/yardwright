@@ -9,7 +9,7 @@ use std::os::unix::fs::OpenOptionsExt as _;
 use std::path::Path;
 use std::time::Duration;
 
-use super::super::lock::{release, take_within};
+use crate::commands::lock::{release, take_within};
 
 /// The file by which processes take turns. It lies beside the settings.
 const LOCK: &str = "run.toml.lock";

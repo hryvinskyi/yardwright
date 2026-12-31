@@ -3,7 +3,7 @@
 use std::fs::File;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Command;
 
 use yw_client::private_file::Principal;
 use yw_run::RunKey;
@@ -11,6 +11,7 @@ use yw_run::RunKey;
 use super::super::journal::Journal;
 use super::super::journal::record::Record;
 use super::decide::Standing;
+use crate::commands::work_dir::program_in;
 
 /// The project's runs on this machine.
 #[derive(Debug, Clone)]
@@ -45,30 +46,18 @@ impl Runs {
         written(&self.journal(run))
     }
 
-    /// `yw run`, begun as [`Self::yw`] is.
+    /// The program that works on them.
+    pub fn program(&self) -> &Path {
+        &self.program
+    }
+
+    /// `yw run`, begun as [`program_in`] begins it.
     ///
     /// # Errors
     /// The file system's failure.
     pub fn command(&self, from: &Path, output: File) -> io::Result<Command> {
-        let mut command = self.yw(from, output)?;
+        let mut command = program_in(&self.program, from, output)?;
         command.arg("run");
-        Ok(command)
-    }
-
-    /// The program without what it is to do, begun in `from` in a process group of its own, so that it
-    /// goes on when the listener ends. Nothing is asked of it, and what it prints goes to `output`.
-    ///
-    /// # Errors
-    /// The file system's failure.
-    pub fn yw(&self, from: &Path, output: File) -> io::Result<Command> {
-        use std::os::unix::process::CommandExt as _;
-        let mut command = Command::new(&self.program);
-        command
-            .current_dir(from)
-            .stdin(Stdio::null())
-            .stderr(output.try_clone()?)
-            .stdout(output)
-            .process_group(0);
         Ok(command)
     }
 }

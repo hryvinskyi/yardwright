@@ -16,6 +16,7 @@ use yw_run_local::{
     Bounds, Environment, GaveUp, TreeError, TreeTrials, Trees, git_version, remakes_merges,
 };
 
+use super::asked::carried::carry_out;
 use super::checkout::{checkout_around, git_failed};
 use super::composing::{Composed, compose_until};
 use super::following::Keeping;
@@ -39,18 +40,36 @@ const OUTPUTS: [&str; 2] = ["trials-1", "trials-2"];
 /// # Errors
 /// A [`Failure`] when it does not pass, or could not be checked.
 pub(super) async fn check(args: CheckCandidateArgs, ctx: &Context) -> Result<(), Failure> {
+    if let Some(asked) = args.asked.clone() {
+        return carry_out(&asked, ctx, async |stop, carrying| {
+            check_until(stop, args, |id| carrying.is_about(id), ctx).await
+        })
+        .await;
+    }
+    let (stop, _heard) = signals();
+    check_until(&stop, args, |_| {}, ctx).await
+}
+
+/// As [`check`], until it is told to `stop`. `is_known` gets the id of the candidate once its changes are put
+/// together.
+async fn check_until(
+    stop: &Arc<AtomicBool>,
+    args: CheckCandidateArgs,
+    is_known: impl FnOnce(&CandidateId),
+    ctx: &Context,
+) -> Result<(), Failure> {
     let machine = this_machine()?;
     let dirs = checkout_around(ctx)?;
     let journals = Journals::of(&dirs, ctx)?;
     let _only = journals.only_check()?;
-    let (stop, _heard) = signals();
     clear_broken_off(&journals, &dirs, ctx);
     let named = args.compose.changes.clone();
-    let composed = compose_until(&stop, args.compose, &dirs, ctx).await;
+    let composed = compose_until(stop, args.compose, &dirs, ctx).await;
     if stop.load(Ordering::SeqCst) {
         return Err(stopped());
     }
     let composed = composed?;
+    is_known(&composed.id);
     let journal = journals.journal(&composed.id);
     let kept = journal.read().transpose();
     let kept = kept.map_err(|unread| journal.unread(&unread))?;
@@ -97,7 +116,12 @@ pub(super) async fn check(args: CheckCandidateArgs, ctx: &Context) -> Result<(),
         deadline: Instant::now() + composed.scenario.time,
         printer: ctx.printer,
     };
-    try_all(&composed, &mut keeping, (&dirs, tree, stop), ctx)?;
+    try_all(
+        &composed,
+        &mut keeping,
+        (&dirs, tree, Arc::clone(stop)),
+        ctx,
+    )?;
     let report = Report::of(&keeping.record, &journal);
     ctx.printer.show(&report, || report.text());
     keeping.record.verdict.as_ref().map_or(Ok(()), ended)
