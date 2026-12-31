@@ -125,7 +125,11 @@ impl<'a> Describing<'a> {
         let declared = field.ident.as_ref().map(|name| name.unraw().to_string());
         let declared = declared.unwrap_or_default();
         let key = said.name.unwrap_or_else(|| declared.clone());
-        let full = format!("{at}.{key}");
+        let full = if at.is_empty() {
+            key.clone()
+        } else {
+            format!("{at}.{key}")
+        };
         let mut place = full.clone();
         let (one, is_option) = peeled(&field.ty, &mut place);
         let one = name_of(one).unwrap_or_default();
@@ -184,10 +188,12 @@ fn is_text(name: &str) -> bool {
     known.contains(&name)
 }
 
-/// The line that begins the table at `at`.
+/// The line that begins the table at `at`; none for the keys above all tables.
 fn header(at: &str) -> String {
     let way = at.replace("[]", "");
-    if at.ends_with("[]") {
+    if at.is_empty() {
+        String::new()
+    } else if at.ends_with("[]") {
         format!("[[{way}]]")
     } else {
         format!("[{way}]")
@@ -211,7 +217,11 @@ fn documentation(attrs: &[Attribute]) -> Option<String> {
 
 impl Section {
     fn rendered(&self) -> String {
-        let places: Vec<String> = self.places.iter().map(|at| format!("`{at}`")).collect();
+        let place = |at: &String| match at.as_str() {
+            "" => "Above all tables".to_owned(),
+            at => format!("`{at}`"),
+        };
+        let places: Vec<String> = self.places.iter().map(place).collect();
         let mut text = format!(
             "\n## {}\n\n{}\n\n| Key | Takes | What it says |\n|---|---|---|\n",
             places.join(", "),
@@ -309,6 +319,55 @@ An agent.
 | Key | Takes | What it says |
 |---|---|---|
 | `asks` | the table `[run.agents.asks]` | What it asks first. |
+"
+        );
+    }
+
+    #[test]
+    fn the_keys_above_all_tables_are_told_without_a_name_before_them() {
+        let text = "
+            /// A file.
+            #[derive(Deserialize)] struct File {
+                /// What it is about.
+                title: String,
+                /// What it holds.
+                parts: Vec<Part>,
+            }
+            /// A part.
+            #[derive(Deserialize)] struct Part {
+                /// What it is called.
+                name: String,
+            }
+        ";
+        let page = Page {
+            file: "keys.md",
+            of: "file.toml",
+            introduction: "",
+            tables: &[Within {
+                at: "",
+                named: "File",
+            }],
+            taken: &[],
+        };
+        assert_eq!(
+            page.rendered(&Source::of(text)).unwrap(),
+            "
+## Above all tables
+
+A file.
+
+| Key | Takes | What it says |
+|---|---|---|
+| `title` | a text, required | What it is about. |
+| `parts` | tables, each `[[parts]]`, required | What it holds. |
+
+## `[[parts]]`
+
+A part.
+
+| Key | Takes | What it says |
+|---|---|---|
+| `name` | a text, required | What it is called. |
 "
         );
     }

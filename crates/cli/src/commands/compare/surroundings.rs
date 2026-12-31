@@ -2,13 +2,12 @@
 //! and a state directory that nothing else uses.
 
 use std::collections::HashMap;
-use std::fs;
-use std::os::unix::fs::DirBuilderExt as _;
 use std::path::Path;
 
 use yw_client::checkout::{FILE_NAME, OLDER_FILE_NAME};
 use yw_run_local::{ProjectFile, RunSettings, WorktreeMode};
 
+use crate::commands::kept::private_dir;
 use crate::context::Context;
 use crate::failure::Failure;
 use crate::hosts::OPTED_IN_BY;
@@ -76,17 +75,6 @@ pub(super) fn in_an_attempt(settings: &RunSettings) -> RunSettings {
     settings.worktree = WorktreeMode::Standalone;
     settings.variables.retain(|name| !is_of_yw(name));
     settings
-}
-
-/// Makes the directory `dir`, which only its owner can read.
-///
-/// # Errors
-/// What the system says.
-pub(super) fn private_dir(dir: &Path) -> std::io::Result<()> {
-    fs::DirBuilder::new()
-        .recursive(true)
-        .mode(0o700)
-        .create(dir)
 }
 
 #[cfg(test)]

@@ -77,7 +77,7 @@ pub enum ComparisonError {
     Plan(#[from] PlanError),
 }
 
-/// The file without the number of its rules.
+/// What is compared, how often and for how much.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct File {
@@ -155,16 +155,27 @@ struct AcceptTable {
     /// A folder whose files are laid over the finished work before it is judged, like hidden tests.
     files: Option<Place>,
     /// The files and folders that are judged as they were before the work, whatever the agent made
-    /// of them.
+    /// of them, by their paths from the top of the project. What it added there is taken out. 50 at
+    /// most, and no patterns.
     #[serde(default)]
     keep: CopiedPaths,
     /// How long all checks of the task may take together. `10m` when not set.
     #[serde(default)]
     time: Patience,
-    /// The commands that judge it, each run by `sh` at the top of the tree. All of them have to
-    /// pass. One at least.
+    /// The commands that judge it. All of them have to pass. One at least.
     #[serde(default)]
-    checks: Vec<CheckCommand>,
+    checks: Vec<AcceptCheckTable>,
+}
+
+/// A command that judges a task.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AcceptCheckTable {
+    /// What a person calls it. No two checks of a task have the same name.
+    name: String,
+    /// The command, run by `sh` at the top of the tree. The work passes when it exits with status
+    /// 0. Status 75 says that something other than the work made it fail.
+    command: String,
 }
 
 /// A path that says something.
@@ -399,6 +410,12 @@ impl ConfigurationTable {
     }
 }
 
+impl From<AcceptCheckTable> for CheckCommand {
+    fn from(AcceptCheckTable { name, command }: AcceptCheckTable) -> Self {
+        Self { name, command }
+    }
+}
+
 impl TaskTable {
     /// The task, with its paths going from `folder`.
     fn read(self, folder: &Path) -> Result<KnownTask, ComparisonError> {
@@ -427,7 +444,7 @@ impl TaskTable {
                 files: accept.files.map(|files| files.within(folder)),
                 keep: accept.keep,
                 time: accept.time.0,
-                checks: accept.checks,
+                checks: accept.checks.into_iter().map(CheckCommand::from).collect(),
             },
         })
     }

@@ -6,8 +6,8 @@
 //! - `layers` fails, naming both crates, when a crate of the workspace is built from another than
 //!   `xtask/layers.toml` says;
 //! - `surface` renders `docs/surface.txt`, the keys, routes and codes that others rely on, and
-//!   `docs/run-settings.md` and `docs/release-settings.md`, what each key of `run.toml` and
-//!   `release.toml` says;
+//!   `docs/run-settings.md`, `docs/release-settings.md` and `docs/comparison-settings.md`, what each
+//!   key of `run.toml`, `release.toml` and `comparison.toml` says;
 //! - `surface --check` fails, naming the lines, when the code says otherwise than these files;
 //! - `release-notes` prints what `CHANGELOG.md` says of the workspace's version, and fails when it says
 //!   nothing.

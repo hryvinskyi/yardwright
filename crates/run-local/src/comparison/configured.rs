@@ -8,7 +8,7 @@ use toml::Table;
 
 use yw_comparison::Name;
 use yw_domain::run::pipeline::PipelineName;
-use yw_run::{AgentKind, Does, Pipeline};
+use yw_run::{AgentKind, Does, Money, Pipeline};
 
 use super::overlay::{differing, laid_over};
 use super::sums::Sum;
@@ -189,7 +189,7 @@ impl Said {
 
 impl Laid {
     /// What one of its attempts may cost; none where nothing limits it.
-    pub(super) const fn limit(&self) -> Option<yw_run::Money> {
+    pub(super) const fn limit(&self) -> Option<Money> {
         self.run.settings.limits.budget()
     }
 

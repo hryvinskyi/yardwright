@@ -33,7 +33,7 @@ use crate::failure::Failure;
 
 pub(super) use begin::{may_begin, may_begin_beside, may_go_on_beside, may_go_on_in};
 pub(super) use carrying::{Carrying, carry_out};
-pub(super) use dir::{OUTPUT, OrderDir, clear_old, output_in, private_dir};
+pub(super) use dir::{OUTPUT, OrderDir, clear_old, output_in};
 pub(super) use said::{Refusal, SAID_THERE, as_programs_name, places, without_folders};
 
 /// What is to be done, and the run it is done to or begins.

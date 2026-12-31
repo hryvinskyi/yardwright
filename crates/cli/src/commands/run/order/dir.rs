@@ -1,8 +1,8 @@
 //! Where an order is kept, and what is done to its files.
 
-use std::fs::{self, DirBuilder, File, OpenOptions, TryLockError};
+use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io;
-use std::os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _};
+use std::os::unix::fs::OpenOptionsExt as _;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
@@ -11,6 +11,7 @@ use yw_domain::ids::RunOrderId;
 
 use super::super::lock::release;
 use super::{Kept, Word};
+use crate::commands::kept::private_dir;
 
 const ORDER: &str = "order.json";
 const STARTED: &str = "started";
@@ -189,14 +190,6 @@ pub(in super::super) fn clear_old(orders: &Path, now: SystemTime) {
 
 fn private(options: &mut OpenOptions) -> &mut OpenOptions {
     options.mode(0o600)
-}
-
-/// Makes the directory `path`, and those above it that are missing, for its owner alone.
-///
-/// # Errors
-/// The file system's failure.
-pub(in super::super) fn private_dir(path: &Path) -> io::Result<()> {
-    DirBuilder::new().recursive(true).mode(0o700).create(path)
 }
 
 /// Makes the names in a directory survive a power cut.

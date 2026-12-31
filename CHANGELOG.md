@@ -43,6 +43,9 @@ takes its description from here.
 - **Changes that go out together.** `yw candidate check` joins the changes of a release or a test build, runs your
   checks on the result, and finds the changes that break each other. `yw candidate tell` writes that on their work
   items. yw merges and publishes nothing.
+- **Agents held against each other.** `yw compare` has configurations of agents do tasks again that your team solved
+  before, within a budget, and judges the work by checks that the agents do not see. The report names what each broke,
+  its time and its cost. It pushes nothing.
 - **`yw doctor --reset-state`** clears what yw remembers of a project on this computer, and *Forget it…* in the settings
   of the pages what the browser keeps.
 - **Your editor, wherever the files are.** VS Code, Cursor and Zed open the files of a run on another computer over SSH,

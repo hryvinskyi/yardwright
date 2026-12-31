@@ -89,3 +89,49 @@ pub const RELEASE: Page = Page {
         ("StepTable", "settings", "nothing"),
     ],
 };
+
+/// What the page of `comparison.toml` begins with.
+const COMPARISON_INTRODUCTION: &str = "\
+# The keys of `comparison.toml`
+
+Every key of the file that says what is compared, table by table. [Compare agents on tasks you know the outcome
+of](comparisons.md) tells how to write one and what yw does with it.
+
+The file begins with `contract = 1`, which says by which rules it is written. Every path in it goes from the folder that
+it lies in, but for those of `keep`, which go from the top of the project. A table in two pairs of brackets, such as
+`[[tasks]]`, stands in the file once for each thing it describes, and `[tasks.accept]` below the `[[tasks]]` that it
+belongs to. A duration is made of whole numbers followed by `d`, `h`, `m` or `s`, with no spaces, like `1h30m`. When it
+is not set, a key that takes `true` or `false` is `false`, and a list is empty.
+
+yw refuses a file with a key that is not here or a value that breaks a rule. `yw compare check` says what is wrong with
+the file and starts no agent.
+
+This page is rendered from the code by `cargo xtask surface` and is not edited by hand.
+";
+
+/// The keys of `comparison.toml`.
+pub const COMPARISON: Page = Page {
+    file: "docs/comparison-settings.md",
+    of: "comparison.toml",
+    introduction: COMPARISON_INTRODUCTION,
+    tables: &[Within {
+        at: "",
+        named: "File",
+    }],
+    taken: &[
+        ("File", "title", "a text"),
+        ("File", "settings", "a text"),
+        ("ConfigurationTable", "name", "a text"),
+        ("ConfigurationTable", "run", "a table with keys of `[run]`"),
+        ("ConfigurationTable", "files", "a text"),
+        ("TaskTable", "name", "a text"),
+        ("TaskTable", "at", "a text"),
+        ("TaskTable", "title", "a text"),
+        ("TaskTable", "text", "a text"),
+        ("TaskTable", "known", "a text"),
+        ("TaskTable", "solved_by", "a text"),
+        ("AcceptTable", "files", "a text"),
+        ("AcceptTable", "keep", "a list of texts"),
+        ("AcceptTable", "time", "a text"),
+    ],
+};

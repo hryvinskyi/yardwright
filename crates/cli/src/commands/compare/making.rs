@@ -2,6 +2,7 @@
 
 use std::collections::BTreeMap;
 use std::fs;
+use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -9,12 +10,12 @@ use std::time::Duration;
 
 use time::OffsetDateTime;
 
-use yw_comparison::{Attempt, Comparison, End, Ended, Fitness, Name, Next, Price};
+use yw_comparison::{Attempt, Comparison, End, Ended, Fitness, Money, Name, Next, Price};
 use yw_domain::commit::CommitSha;
 use yw_domain::ids::ItemId;
 use yw_run::{ItemBrief, RunKey};
 use yw_run_local::{
-    Agents, Beginning, Checker, Environment, Judge, Owner, RepositoryError, Room, ToJudge,
+    Agents, Beginning, Checker, Environment, Judge, Judged, Owner, RepositoryError, Room, ToJudge,
     write_patch,
 };
 
@@ -64,7 +65,7 @@ impl Rooms {
     }
 }
 
-fn no_room(room: &Path, error: &std::io::Error) -> Failure {
+fn no_room(room: &Path, error: &io::Error) -> Failure {
     let message = format!("{} cannot be emptied: {error}.", room.display());
     Failure::config("comparison_impossible", message)
 }
@@ -232,7 +233,7 @@ impl Maker<'_> {
                 made.attempt.ended = Some(Ended {
                     end: End::Stopped,
                     took: Duration::ZERO,
-                    price: Price::Known(yw_comparison::Money::default()),
+                    price: Price::Known(Money::default()),
                 });
                 journal.write_made(&made)?;
                 return Err(if self.is_stopped() {
@@ -348,7 +349,7 @@ impl Maker<'_> {
         task: &Task,
         room: &Path,
         folder: &Path,
-    ) -> Result<yw_run_local::Judged, Failure> {
+    ) -> Result<Judged, Failure> {
         // The agents could write into their own.
         let surrounded = surroundings(self.ctx, work.repository, folder)?;
         let records = folder.join("outputs");

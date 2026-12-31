@@ -1,6 +1,7 @@
 //! An attempt at a task that is being compared: the work of a run in a repository of its own, up to
 //! where the run would publish it. Nobody follows it, and nobody says anything to it.
 
+use std::env::home_dir;
 use std::ffi::OsString;
 use std::fs;
 use std::path::Path;
@@ -342,7 +343,7 @@ impl Attempt<'_> {
             began_at: None,
             shown: None,
             pull_there: None,
-            home: &std::env::home_dir().unwrap_or_default(),
+            home: &home_dir().unwrap_or_default(),
         };
         let progress = record.progress.clone();
         let mut write_down = |progress: &Progress, stage: Option<StageEvent>| {

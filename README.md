@@ -13,7 +13,8 @@ To find a symbol's callers or check which tests a change might affect, run `yw e
 `yw impact` inside a Git checkout. The [local code graph](docs/code-graph.md) works without a server or a sign-in.
 So does `yw ratchet`, which [keeps a count from growing](docs/ratchet.md): silenced warnings, the entries of a baseline.
 Before a release, `yw candidate` [checks changes that go out together](docs/releases.md) and finds the ones that break
-each other.
+each other. To choose a model or an instruction, `yw compare` [has agents do tasks again](docs/comparisons.md) that your
+team solved before, and shows what each got right, what it broke and what it cost.
 
 > Status: early development. The interfaces may still change before a first stable release.
 

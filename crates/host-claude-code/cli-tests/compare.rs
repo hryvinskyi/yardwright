@@ -2,6 +2,9 @@
 
 use super::*;
 
+#[path = "compare/languages.rs"]
+mod languages;
+
 /// How the lab's agent works when it is given the model `example-model`: it does what the task asks
 /// for and keeps the rest.
 const GOOD: &str = "echo 'fn refund() { skip_zero(); charge() }' > refund.rs";
@@ -10,15 +13,32 @@ const GOOD: &str = "echo 'fn refund() { skip_zero(); charge() }' > refund.rs";
 /// checks of the run do not see that.
 const BAD: &str = "echo 'fn refund() { skip_zero() }' > refund.rs";
 
-const SHARED: &str = "
-[run]
-implementer = 'claude-code'
-reviewer = 'claude-code'
-budget_usd = 1
-[[run.checks]]
-name = 'tests'
-command = 'grep -q skip_zero refund.rs'
-";
+/// A project with one task that was solved once.
+struct Project<'a> {
+    /// The files that the lab's checkout does not have, each with its path.
+    begins: &'a [(&'a str, &'a str)],
+    /// The file that the task is about, and what solved it.
+    solved: (&'a str, &'a str),
+    /// The project's own check.
+    check: &'a str,
+    /// The hidden file of the task, and the command that judges by it.
+    accept: (&'a str, &'a str),
+    judged_by: &'a str,
+}
+
+const REFUNDS: Project<'static> = Project {
+    begins: &[],
+    solved: (
+        "refund.rs",
+        "fn refund() { if zero() { skip_zero() } charge() }\n",
+    ),
+    check: "grep -q skip_zero refund.rs",
+    accept: (
+        "accept.sh",
+        "grep skip_zero refund.rs && grep charge refund.rs\n",
+    ),
+    judged_by: "sh accept.sh",
+};
 
 /// A checkout with one task that was solved once, and two models to compare on it.
 struct Bench {
@@ -30,6 +50,11 @@ struct Bench {
 impl Bench {
     /// `rest` stands in the comparison before its configurations.
     fn new(rest: &str) -> Self {
+        Self::of(&REFUNDS, rest)
+    }
+
+    /// The same with the task of `project`.
+    fn of(project: &Project<'_>, rest: &str) -> Self {
         let version = "if [ \"$1\" = --version ]; then echo '1.2.3 (Some Agent)'; exit 0; fi\n";
         let by_model = "as=\"$here/as-$(echo \"$*\" | sed -n 's/.*--model \\([^ ]*\\).*/\\1/p')\"\n\
                         if [ -f \"$as\" ]; then cp \"$as\" \"$here/does-$n\"; fi\n";
@@ -50,12 +75,16 @@ impl Bench {
         );
         fs::write(lab.bin.join("as-example-model"), GOOD).unwrap();
         fs::write(lab.bin.join("as-example-quick"), BAD).unwrap();
+        if !project.begins.is_empty() {
+            for (path, text) in project.begins {
+                write(&lab.api, path, text);
+            }
+            git(&lab.api, &["add", "--all"]);
+            git(&lab.api, &["commit", "-qm", "Charge a fee"]);
+        }
         let begins_at = git(&lab.api, &["rev-parse", "HEAD"]);
-        write(
-            &lab.api,
-            "refund.rs",
-            "fn refund() { if zero() { skip_zero() } charge() }\n",
-        );
+        let (path, solution) = project.solved;
+        write(&lab.api, path, solution);
         git(&lab.api, &["commit", "-qam", "Skip refunds of zero"]);
         let solved_by = git(&lab.api, &["rev-parse", "HEAD"]);
         let folder = lab.api.join(".git/yw/comparisons/models");
@@ -78,23 +107,33 @@ text = 'zero.md'
 solved_by = '{}'
 [tasks.accept]
 files = 'hidden'
-checks = [{{ name = 'behaviour', command = 'sh accept.sh' }}]
+checks = [{{ name = 'behaviour', command = '{}' }}]
 ",
             begins_at.trim(),
-            solved_by.trim()
+            solved_by.trim(),
+            project.judged_by
+        );
+        let shared = format!(
+            "
+[run]
+implementer = 'claude-code'
+reviewer = 'claude-code'
+budget_usd = 1
+[[run.checks]]
+name = 'tests'
+command = '{}'
+",
+            project.check
         );
         write(&folder, "comparison.toml", &comparison);
-        write(&folder, "shared.toml", SHARED);
+        write(&folder, "shared.toml", &shared);
         write(
             &folder,
             "zero.md",
             "A refund of zero is not charged a fee.\n",
         );
-        write(
-            &folder,
-            "hidden/accept.sh",
-            "grep skip_zero refund.rs && grep charge refund.rs\n",
-        );
+        let (hidden, text) = project.accept;
+        write(&folder.join("hidden"), hidden, text);
         Self { lab, folder }
     }
 

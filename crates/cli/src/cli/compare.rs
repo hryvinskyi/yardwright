@@ -14,12 +14,13 @@ pub enum CompareCommand {
     /// given, and asks.
     Run(RunComparisonArgs),
     /// Go on with a comparison that was stopped or broken off. What has ended is not done again.
+    /// Begins without asking, and can spend what is left of the budget.
     Resume(OneComparisonArgs),
     /// Show what came of a comparison.
     Show(OneComparisonArgs),
     /// List the comparisons that were made on this machine.
     List,
-    /// Delete all that is kept of a comparison.
+    /// Delete all that is kept of a comparison. Runs none of its commands of `clean_up`.
     Delete(OneComparisonArgs),
 }
 

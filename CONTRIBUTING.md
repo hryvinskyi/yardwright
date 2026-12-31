@@ -75,16 +75,17 @@ npm --prefix web run e2e
   into every integration, matches its source. Change the source and run `cargo xtask integrations`.
 - `cargo xtask layers` holds each crate to its row in `xtask/layers.toml`, which names the crates of the workspace it is
   built from. A new edge between two crates is a new name in a row, so it is seen in the review.
-- `cargo xtask surface --check` compares the code with `docs/surface.txt`: the keys of `run.toml`, of `release.toml` and
-  of a pipeline's file, what a command that lists changes prints, the manifest of an extension and what one is asked and
-  answers, the routes of the API with the keys each takes, the keys of its answers and the codes of its refusals, the
-  tools of agents with their inputs, and the exit statuses of `yw`. When it fails, read the lines it names. A line that
-  goes away, a key that becomes required, or a key of an answer that may now be absent or null, breaks a file or a
-  program somebody has. Then run `cargo xtask surface` and commit the file with the change. An answer of a route is a
-  type that derives `Serialize`: the check refuses `json!` in the routes, whose keys it cannot read. The same command
-  renders `docs/run-settings.md` and `docs/release-settings.md`, the pages of every key of `run.toml` and
-  `release.toml`, from the doc comments of the types each file is read into. Say there what a person has to know to
-  write the key, its bounds and what holds without it: a key without a doc comment is refused.
+- `cargo xtask surface --check` compares the code with `docs/surface.txt`: the keys of `run.toml`, of `release.toml`, of
+  `comparison.toml` and of a pipeline's file, what a command that lists changes prints, the manifest of an extension and
+  what one is asked and answers, the routes of the API with the keys each takes, the keys of its answers and the codes
+  of its refusals, the tools of agents with their inputs, and the exit statuses of `yw`. When it fails, read the lines
+  it names. A line that goes away, a key that becomes required, or a key of an answer that may now be absent or null,
+  breaks a file or a program somebody has. Then run `cargo xtask surface` and commit the file with the change. An answer
+  of a route is a type that derives `Serialize`: the check refuses `json!` in the routes, whose keys it cannot read. The
+  same command renders `docs/run-settings.md`, `docs/release-settings.md` and `docs/comparison-settings.md`, the pages
+  of every key of `run.toml`, `release.toml` and `comparison.toml`, from the doc comments of the types each file is read
+  into. Say there what a person has to know to write the key, its bounds and what holds without it: a key without a doc
+  comment is refused.
 - `cargo xtask release-notes` prints what [the changelog](#the-changelog) says of the workspace's version, and fails
   when it says nothing.
 - `yw ratchet` refuses a change that raises a count of `.yw-ratchet.toml`, by the rules of the commit the change starts

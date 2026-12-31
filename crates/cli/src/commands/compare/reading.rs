@@ -3,6 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::env::consts::{ARCH, OS};
+use std::fmt::Display;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -13,8 +14,8 @@ use yw_comparison::{Name, Plan};
 use yw_domain::item::Title;
 use yw_run::Pipeline;
 use yw_run_local::{
-    ComparisonFile, ConfiguredRun, Environment, KnownTask, NotLaid, Programs, RepositoryError,
-    RunSettings, Sum, TaskSource, git_version, version_of,
+    ComparisonFile, ConfigurationFault, ConfiguredRun, Environment, KnownTask, NotLaid, Programs,
+    RepositoryError, RunSettings, Sum, TaskSource, git_version, version_of,
 };
 
 use super::inputs::{Inputs, RULES};
@@ -106,7 +107,7 @@ impl Prepared {
         let checkout = dirs.work_tree().to_owned();
         let own_folder = file.parent().unwrap_or(&file);
         let text = text_of(&file)?;
-        let unfit = |error: &dyn std::fmt::Display| {
+        let unfit = |error: &dyn Display| {
             let message = format!("{} is not valid: {error}", file.display());
             Failure::config("invalid_comparison", sentence(&message))
         };
@@ -206,7 +207,7 @@ impl Way {
         descriptions: &Descriptions,
         ctx: &Context,
     ) -> Result<Self, Failure> {
-        let unfit = |error: yw_run_local::ConfigurationFault| {
+        let unfit = |error: ConfigurationFault| {
             Failure::config("invalid_comparison", sentence(&error.to_string()))
         };
         let pipeline = descriptions.named(&configured.pipeline)?;

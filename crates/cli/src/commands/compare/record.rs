@@ -9,7 +9,7 @@ use time::OffsetDateTime;
 use yw_comparison::{Attempt, Configuration, Fitness, Money, Name, Plan, PlanError};
 use yw_domain::commit::CommitSha;
 use yw_domain::item::Title;
-use yw_run_local::Stage;
+use yw_run_local::{Difference, Stage};
 
 use super::inputs::Inputs;
 use super::journal::Key;
@@ -141,9 +141,7 @@ impl Compared {
         let differences = way.configured.differences.iter();
         let (conditions, differences): (Vec<_>, Vec<_>) =
             differences.partition(|difference| difference.is_a_condition());
-        let keys = |of: Vec<&yw_run_local::Difference>| {
-            of.into_iter().map(|one| one.key().to_owned()).collect()
-        };
+        let keys = |of: Vec<&Difference>| of.into_iter().map(|one| one.key().to_owned()).collect();
         let not_run = way.settings.before_push.iter();
         Self {
             name: planned.name.clone(),

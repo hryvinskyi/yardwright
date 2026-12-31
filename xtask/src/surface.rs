@@ -32,7 +32,7 @@ use source::Source;
 /// The rendered file, relative to the repository's root.
 pub const FILE: &str = "docs/surface.txt";
 /// The pages of the keys.
-pub const PAGES: [Page; 2] = [pages::RUN, pages::RELEASE];
+pub const PAGES: [Page; 3] = [pages::RUN, pages::RELEASE, pages::COMPARISON];
 
 const HEADER: &str = "\
 What people and programs outside this repository rely on. It is rendered from the code by
@@ -42,8 +42,8 @@ of an answer that may now be absent or null, breaks a file or a program somebody
 
 /// The names of all files that are rendered.
 pub fn files() -> String {
-    let pages = PAGES.map(|page| page.file);
-    format!("{FILE}, {}", pages.join(" and "))
+    let [first @ .., last] = PAGES.map(|page| page.file);
+    format!("{FILE}, {} and {last}", first.join(", "))
 }
 
 /// Why the surface could not be read out of the code.
@@ -159,10 +159,16 @@ fn compare(root: &Path) -> Result<Compared, SurfaceError> {
         ],
     )?;
     let release = Source::read(root, &["crates/run-local/src/candidate/scenario.rs"])?;
-    let surface = render(&read(root, &run, &release)?);
+    let comparison = Source::read(root, &["crates/run-local/src/comparison/file.rs"])?;
+    let written = Written {
+        run: &run,
+        release: &release,
+        comparison: &comparison,
+    };
+    let surface = render(&read(root, &written)?);
     let mut changes = between(&held(root, FILE)?, &surface);
     let mut files = vec![(FILE, surface)];
-    for (page, source) in PAGES.iter().zip([&run, &release]) {
+    for (page, source) in PAGES.iter().zip([&run, &release, &comparison]) {
         let rendered = page.rendered(source)?;
         if held(root, page.file)? != rendered {
             changes.push(Change::Page {
@@ -185,7 +191,14 @@ fn held(root: &Path, file: &str) -> Result<String, SurfaceError> {
     }
 }
 
-fn read(root: &Path, settings: &Source, release: &Source) -> Result<Vec<Part>, SurfaceError> {
+/// The declarations of the files that have pages.
+struct Written<'a> {
+    run: &'a Source,
+    release: &'a Source,
+    comparison: &'a Source,
+}
+
+fn read(root: &Path, written: &Written<'_>) -> Result<Vec<Part>, SurfaceError> {
     let pipelines = Source::read(
         root,
         &[
@@ -237,13 +250,17 @@ fn read(root: &Path, settings: &Source, release: &Source) -> Result<Vec<Part>, S
     let contract = extension.number_named("CONTRACT")?;
     manifest.insert(format!("contract = {contract} (required)"));
 
+    let mut comparison = keys::keys(written.comparison, &[Form::new("", "File")], &Words::new())?;
+    let contract = written.comparison.number_of("ComparisonFile", "CONTRACT")?;
+    comparison.insert(format!("contract = {contract} (required)"));
+
     let mut codes = refusals::codes(&refused, &["AppError", "SearchError"])?;
     codes.extend(refusals::codes_of_answers(&server)?);
     Ok(vec![
         Part {
             title: "run.toml",
             lines: keys::keys(
-                settings,
+                written.run,
                 &[
                     Form::new("", "File"),
                     Form::new("run.pipelines[].", "LabelledPipeline"),
@@ -253,7 +270,11 @@ fn read(root: &Path, settings: &Source, release: &Source) -> Result<Vec<Part>, S
         },
         Part {
             title: "release.toml",
-            lines: keys::keys(release, &[Form::new("", "File")], &Words::new())?,
+            lines: keys::keys(written.release, &[Form::new("", "File")], &Words::new())?,
+        },
+        Part {
+            title: "comparison.toml",
+            lines: comparison,
         },
         Part {
             title: "what the command prints that lists changes",

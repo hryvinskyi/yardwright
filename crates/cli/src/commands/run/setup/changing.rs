@@ -8,10 +8,10 @@ use std::path::Path;
 use yw_client::private_file;
 use yw_run::RunKey;
 
-use super::super::order::private_dir;
 use super::made::Made;
 use super::turn::SettingsTurn;
 use super::{Setups, Unread, is_link};
+use crate::commands::kept::private_dir;
 use crate::failure::sentence;
 
 /// What whoever asked is told, and what is said on this machine's terminal of it.

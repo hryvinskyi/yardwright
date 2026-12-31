@@ -127,6 +127,34 @@ candidates[].timeout
 candidates[].trials
 candidates[].variables[]
 
+[comparison.toml]
+attempts (required)
+budget_usd (required)
+configurations[]
+configurations[].allow_outside[]
+configurations[].files
+configurations[].name (required)
+configurations[].pipeline
+configurations[].run
+configurations[].unpriced
+contract = 1 (required)
+settings (required)
+tasks[]
+tasks[].accept (required)
+tasks[].accept.checks[]
+tasks[].accept.checks[].command (required)
+tasks[].accept.checks[].name (required)
+tasks[].accept.files
+tasks[].accept.keep
+tasks[].accept.time
+tasks[].at (required)
+tasks[].known
+tasks[].name (required)
+tasks[].solved_by
+tasks[].text (required)
+tasks[].title (required)
+title (required)
+
 [what the command prints that lists changes]
 changes[] (required)
 changes[].id (required)

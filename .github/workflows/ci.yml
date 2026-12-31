@@ -44,6 +44,8 @@ jobs:
             done
             sha256sum -c "$GITHUB_WORKSPACE/deploy/embed-model.sha256"
           fi
+      - name: PHP, which one of the projects that the tests compare agents in is written in
+        run: command -v php || (sudo apt-get update && sudo apt-get install -y php-cli)
       - run: cargo test --workspace --exclude yw-e2e
         env:
           YW_TEST_EMBED_MODEL_DIR: ${{ runner.temp }}/embed-model
