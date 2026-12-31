@@ -42,6 +42,8 @@ pub enum SetupWant {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         search: Option<SoughtPull>,
     },
+    /// To listen no more, and to end. The runs at work there go on.
+    End,
 }
 
 /// One thing a member asks of a checkout of theirs that listens.
@@ -74,6 +76,8 @@ pub enum SetupAnswer {
     Files(TreeFiles),
     /// What a run can begin from.
     Starts(Box<Starts>),
+    /// It takes nothing more to do, and ends.
+    Ends,
 }
 
 impl SetupWant {
@@ -83,33 +87,49 @@ impl SetupWant {
             SetupAnswer::Stands(_)
             | SetupAnswer::Closed(SetupClosed::NoFile | SetupClosed::Unusable) => match self {
                 Self::Read | Self::Change { .. } => true,
-                Self::Sealed { .. } | Self::Files { .. } | Self::Starts { .. } => false,
+                Self::Sealed { .. } | Self::Files { .. } | Self::Starts { .. } | Self::End => false,
             },
             SetupAnswer::Refused(_) => match self {
                 Self::Change { .. } => true,
-                Self::Read | Self::Sealed { .. } | Self::Files { .. } | Self::Starts { .. } => {
-                    false
-                }
+                Self::Read
+                | Self::Sealed { .. }
+                | Self::Files { .. }
+                | Self::Starts { .. }
+                | Self::End => false,
             },
             SetupAnswer::Closed(SetupClosed::Commands)
             | SetupAnswer::Sealed(_)
             | SetupAnswer::NotOpened => match self {
                 Self::Sealed { .. } => true,
-                Self::Read | Self::Change { .. } | Self::Files { .. } | Self::Starts { .. } => {
-                    false
-                }
+                Self::Read
+                | Self::Change { .. }
+                | Self::Files { .. }
+                | Self::Starts { .. }
+                | Self::End => false,
             },
             SetupAnswer::Files(_) => match self {
                 Self::Files { .. } => true,
-                Self::Read | Self::Change { .. } | Self::Sealed { .. } | Self::Starts { .. } => {
-                    false
-                }
+                Self::Read
+                | Self::Change { .. }
+                | Self::Sealed { .. }
+                | Self::Starts { .. }
+                | Self::End => false,
             },
             SetupAnswer::Starts(_) => match self {
                 Self::Starts { .. } => true,
-                Self::Read | Self::Change { .. } | Self::Sealed { .. } | Self::Files { .. } => {
-                    false
-                }
+                Self::Read
+                | Self::Change { .. }
+                | Self::Sealed { .. }
+                | Self::Files { .. }
+                | Self::End => false,
+            },
+            SetupAnswer::Ends => match self {
+                Self::End => true,
+                Self::Read
+                | Self::Change { .. }
+                | Self::Sealed { .. }
+                | Self::Files { .. }
+                | Self::Starts { .. } => false,
             },
         }
     }

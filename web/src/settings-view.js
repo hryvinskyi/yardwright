@@ -42,6 +42,8 @@ import { tr, trOf } from './translate.js';
  * @property {import('./machine-commands-desk.js').CommandsDesk} commands
  * @property {import('./machine-pool-desk.js').PoolDesk} pools
  * @property {import('./machine-tools-desk.js').ToolsDesk} tools
+ * @property {import('./machine-check-desk.js').CheckDesk} checks
+ * @property {import('./machine-end-desk.js').EndDesk} ends
  * @property {Pick<import('./release-news.js').ReleaseNews, 'release' | 'isNew'>} releases
  * @property {() => void} showHelp
  */
@@ -154,6 +156,6 @@ export const SettingsView = ({ ports, account, known, commandKey }) => [
     h(Problems, { report: ports.report }),
     h(SavedTexts, { desk: ports.texts }),
     h(Labels, { desk: ports.labels }),
-    h(Machines, { known, desks: ports, places: ports.places }),
+    h(Machines, { known, account, desks: ports, places: ports.places }),
   ),
 ];

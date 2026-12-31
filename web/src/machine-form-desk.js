@@ -65,7 +65,23 @@ import { SESSION_ENDED } from './kanban-outcomes.js';
  */
 
 /** What the server refuses an ask with. @type {Readonly<Record<string, Unheard>>} */
-const UNHEARD = Object.freeze({ nobody_listens: 'nobody', run_setup_unsupported: 'old' });
+const UNHEARD = Object.freeze({ nobody_listens: 'nobody', run_setup_unsupported: 'old', end_unsupported: 'old' });
+
+/**
+ * Why a machine told nothing, by what came of an ask that it did not answer.
+ * @param {Exclude<import('./machine-ask.js').Heard<never>, { kind: 'answered' | 'given-up' }>} heard
+ * @returns {Unheard}
+ */
+export const unheardOf = (heard) => {
+  switch (heard.kind) {
+    case 'refused':
+      return UNHEARD[heard.code] ?? 'failed';
+    case 'silent':
+      return 'silent';
+    default:
+      return 'failed';
+  }
+};
 
 /**
  * Whether nothing can be typed into a form: it is on its way, or nobody knows yet whether what it says was
@@ -158,15 +174,11 @@ export function formDesk({ ask, rules, newKey, onChange, onSaved, onSignedOut })
         return null;
       case 'answered':
         return heard.answer.kind === 'refused' ? { kind: 'unheard', why: 'failed' } : heard.answer;
-      case 'refused':
-        return { kind: 'unheard', why: UNHEARD[heard.code] ?? 'failed' };
-      case 'silent':
-        return { kind: 'unheard', why: 'silent' };
       case 'signed-out':
         onSignedOut();
-        return { kind: 'unheard', why: 'failed' };
+        return { kind: 'unheard', why: unheardOf(heard) };
       default:
-        return { kind: 'unheard', why: 'failed' };
+        return { kind: 'unheard', why: unheardOf(heard) };
     }
   };
 

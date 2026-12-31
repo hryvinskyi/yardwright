@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 use axum::Json;
 use axum::extract::rejection::{JsonRejection, PathRejection};
 use axum::extract::{Path, State};
-use axum::http::StatusCode;
+use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -15,6 +15,7 @@ use yw_app::use_cases::{ListenInput, ListenerOrders};
 use yw_domain::area::QualifiedArea;
 use yw_domain::commit::CommitSha;
 use yw_domain::ids::{ItemId, RunAskId, RunOrderId, SetupAskId};
+use yw_domain::program::ProgramVersion;
 use yw_domain::radar::BranchName;
 use yw_domain::repo::RepoId;
 use yw_domain::run::RunKey;
@@ -33,6 +34,7 @@ use crate::fields::{
     MachineBody, checkout_in_path, made_run, parse, parse_required, required, shaped,
 };
 use crate::http::AppState;
+use crate::versions::named_version;
 use crate::views::{Done, reply};
 
 /// What a machine says of the agents of its runs.
@@ -59,10 +61,17 @@ pub struct ListenBody {
     names_files: bool,
     #[serde(default)]
     begins_from: bool,
+    #[serde(default)]
+    ends_and_checks: bool,
 }
 
 impl ListenBody {
-    fn input(self, checkout: CheckoutToken) -> Result<ListenInput, ApiError> {
+    /// What the `checkout` says of itself, whose client is of this `version`.
+    fn input(
+        self,
+        checkout: CheckoutToken,
+        version: Option<ProgramVersion>,
+    ) -> Result<ListenInput, ApiError> {
         let resting = required("resting", self.resting)?
             .iter()
             .map(|run| parse("resting", run, made_run))
@@ -95,6 +104,8 @@ impl ListenBody {
             takes_commands: self.takes_commands,
             names_files: self.names_files,
             begins_from: self.begins_from,
+            ends_and_checks: self.ends_and_checks,
+            version,
         })
     }
 }
@@ -321,13 +332,14 @@ pub async fn listen(
     State(state): State<AppState>,
     Authed(actor): Authed,
     path: Result<Path<String>, PathRejection>,
+    headers: HeaderMap,
     body: Result<Json<ListenBody>, JsonRejection>,
 ) -> Result<Response, ApiError> {
     actor.require_person()?;
     let Path(segment) = path?;
     let checkout = checkout_in_path(&segment)?;
     let Json(body) = body?;
-    let input = body.input(checkout)?;
+    let input = body.input(checkout, named_version(&headers))?;
     let orders = state.app.run_listeners.listen(&actor, input).await?;
     Ok(reply(StatusCode::OK, &ListenerAnswer::of(orders)))
 }

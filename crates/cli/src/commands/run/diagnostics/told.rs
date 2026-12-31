@@ -1,0 +1,66 @@
+//! What a report says to a person who looks at this machine from the browser.
+
+use yw_domain::run::agents::ProfileName;
+use yw_domain::run::machine_check::{CheckedPart, MachinePart, PartStanding};
+use yw_domain::run::tools::AgentPlace;
+
+use super::{Finding, Report, Roles, Status};
+
+impl Finding {
+    /// This, found of `part`.
+    fn of(&self, part: MachinePart) -> CheckedPart {
+        let standing = match self.status {
+            Status::Verified => PartStanding::Fit,
+            Status::Blocked => PartStanding::Amiss,
+            Status::LiveOnly => PartStanding::Unseen,
+        };
+        CheckedPart {
+            why: self.why.clone(),
+            ..CheckedPart::of(part, standing)
+        }
+    }
+}
+
+/// The programs among what a run depends on; how the rest stands the checkout knows better, or only a run
+/// shows it.
+const PROGRAMS: [&str; 3] = ["git", "gh", "sh"];
+
+/// How the agents of `profile` stand.
+fn agents(profile: Option<&ProfileName>, roles: &Roles) -> Vec<CheckedPart> {
+    let roles = roles.iter().map(|(role, found)| {
+        let agent = AgentPlace {
+            profile: profile.cloned(),
+            role: *role,
+        };
+        let program = found.host.map(str::to_owned);
+        found.profile.of(MachinePart::Agent { agent, program })
+    });
+    roles.collect()
+}
+
+impl Report {
+    /// What was found of a run here. Of settings that cannot be used it says that alone, and nothing of what
+    /// they would have named.
+    pub(in crate::commands) fn parts(&self) -> Vec<CheckedPart> {
+        let mut parts = vec![self.settings.of(MachinePart::Settings)];
+        parts.extend(PROGRAMS.into_iter().filter_map(|name| {
+            let program = MachinePart::Program {
+                name: name.to_owned(),
+            };
+            Some(self.dependencies.get(name)?.of(program))
+        }));
+        if !matches!(self.settings.status, Status::Verified) {
+            return parts;
+        }
+        parts.extend(agents(None, &self.profiles));
+        for (name, roles) in &self.named_profiles {
+            parts.extend(agents(Some(name), roles));
+        }
+        parts.push(self.pool.use_for_run.of(MachinePart::Pool));
+        let count = self.checks.required;
+        for part in [MachinePart::Checks { count }, MachinePart::AgentsAtWork] {
+            parts.push(CheckedPart::of(part, PartStanding::Unseen));
+        }
+        parts
+    }
+}

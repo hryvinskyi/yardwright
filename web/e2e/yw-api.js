@@ -82,12 +82,13 @@ function textUnder(body, key, field) {
  * @param {string} path
  * @param {unknown} payload `undefined` for a request without a body
  * @param {number} expected the status a success answers
+ * @param {string | null} [program] the program that says it sends this
  * @returns {Promise<unknown>} the parsed body
  */
-async function send(baseUrl, token, method, path, payload, expected) {
+async function send(baseUrl, token, method, path, payload, expected, program = null) {
   const response = await fetch(`${baseUrl}${path}`, {
     method,
-    headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+    headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json', ...(program === null ? {} : { 'user-agent': program }) },
     body: JSON.stringify(payload),
     signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
   });
@@ -634,8 +635,8 @@ export async function askFromRun(baseUrl, token, item, run, text) {
 
 /**
  * What a member asks of a checkout: how its runs work, to have that changed, something only the machine can open,
- * the names of its files, or what a run can begin from there.
- * @typedef {{ id: number, want: 'read' } | { id: number, want: 'change', key: string, seen: string, wanted: Record<string, any> } | { id: number, want: 'sealed', sealed: string } | { id: number, want: 'files', sought?: string } | { id: number, want: 'starts', search?: string }} SetupAsk
+ * the names of its files, what a run can begin from there, or to listen no more.
+ * @typedef {{ id: number, want: 'read' } | { id: number, want: 'change', key: string, seen: string, wanted: Record<string, any> } | { id: number, want: 'sealed', sealed: string } | { id: number, want: 'files', sought?: string } | { id: number, want: 'starts', search?: string } | { id: number, want: 'end' }} SetupAsk
  */
 
 /**
@@ -645,13 +646,14 @@ export async function askFromRun(baseUrl, token, item, run, text) {
  * @param {string} token the member's token
  * @param {string} checkout
  * @param {Machine} machine
- * @param {{ room?: number, resting?: string[], repository?: string, lacks?: string[], agents?: Record<string, unknown>, pipelines?: Record<string, unknown>, shows_setup?: boolean, takes_commands?: boolean, names_files?: boolean, begins_from?: boolean }} [over]
+ * @param {{ room?: number, resting?: string[], repository?: string, lacks?: string[], agents?: Record<string, unknown>, pipelines?: Record<string, unknown>, shows_setup?: boolean, takes_commands?: boolean, names_files?: boolean, begins_from?: boolean, ends_and_checks?: boolean }} [over]
+ * @param {string | null} [program] the yw that listens, as it names itself
  * @returns {Promise<{ waiting: Order[], asks: RunAsk[], setupAsks: SetupAsk[] }>} what waits for that checkout, what
  *   is asked of the runs of that machine, and what of how its runs work
  */
-export async function hearAll(baseUrl, token, checkout, machine, over = {}) {
+export async function hearAll(baseUrl, token, checkout, machine, over = {}, program = null) {
   const says = { machine, repository: 'api', room: 2, resting: [], ...over };
-  const body = await send(baseUrl, token, 'PUT', `/v1/run-listeners/${checkout}`, says, 200);
+  const body = await send(baseUrl, token, 'PUT', `/v1/run-listeners/${checkout}`, says, 200, program);
   if (!isRecord(body) || !Array.isArray(body.waiting) || !Array.isArray(body.asks) || !Array.isArray(body.setup_asks)) {
     throw new Error('the answer says nothing of what waits');
   }
@@ -664,6 +666,17 @@ export async function hearAll(baseUrl, token, checkout, machine, over = {}) {
  * @returns {Promise<Order[]>}
  */
 export const listenForRuns = async (...says) => (await hearAll(...says)).waiting;
+
+/**
+ * Says that a checkout listens no more, as it does when it ends.
+ * @param {string} baseUrl
+ * @param {string} token
+ * @param {string} checkout
+ * @returns {Promise<void>}
+ */
+export async function leaves(baseUrl, token, checkout) {
+  await send(baseUrl, token, 'DELETE', `/v1/run-listeners/${checkout}`, undefined, 200);
+}
 
 /**
  * Answers what a member asked of a run, as its machine does.

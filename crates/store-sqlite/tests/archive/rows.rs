@@ -143,7 +143,8 @@ INSERT INTO run_marks VALUES
 INSERT INTO run_listeners VALUES
     ({p}, ~11, '0123456789abcdef0123456789abcdef', 'fedcba9876543210fedcba9876543210', 'desktop',
         'default', 3, '["r-0123456789ab"]', 1107, '["forge_tool"]',
-        '{"usual":{"unready":"None is installed"},"profiles":{}}', '{"plan":"unfit"}', 1, 1, 1, 1);
+        '{"usual":{"unready":"None is installed"},"profiles":{}}', '{"plan":"unfit"}', 1, 1, 1, 1, 1,
+        '0.9.1');
 INSERT INTO run_orders VALUES
     (~1, {p}, ~11, '0123456789abcdef0123456789abcdef', 'desktop', 'stop', NULL, 'r-0123456789ab',
         '[]', NULL, 1108, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,

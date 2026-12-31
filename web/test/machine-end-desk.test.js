@@ -1,0 +1,146 @@
+// @ts-check
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+
+import { endDesk } from '../src/machine-end-desk.js';
+import { item, known, machine, order } from './kanban-sample.js';
+
+/** @typedef {import('../src/kanban-gateway.js').ChangeOutcome} ChangeOutcome */
+/** @typedef {import('../src/kanban-control.js').Known} Known */
+
+const RESTING = 'r-ba9876543210';
+const MACHINE = machine({ resting: [RESTING] });
+const LISTENER = MACHINE.listener;
+
+/** One request waits for the machine, one was taken, and one is another checkout's. */
+const FIRST = known([MACHINE], [order({ id: 6 }), order({ id: 8, standing: 'taken' }), order({ id: 9, listener: 'b0b00000b0b00000b0b00000b0b00000' })]);
+
+/** A run in the list, as far as the desk reads it. @param {string} run @returns {import('../src/run-list.js').ListedRun} */
+const listed = (run) => ({
+  run,
+  holder: { handle: 'alice', initials: 'AL', colour: 1, href: '/ui/people/alice' },
+  mine: true,
+  name: null,
+  standing: { state: 'implementing', heldUp: false, round: 1, checks: null, place: null },
+  item: null,
+  moreItems: 0,
+  started: new Date('2026-03-01T09:30:00Z'),
+  changed: new Date('2026-03-01T09:30:00Z'),
+  marks: null,
+});
+
+/** @param {string} code @returns {ChangeOutcome} */
+const refused = (code) => ({ kind: 'refused', code, message: 'It cannot be.', details: {} });
+
+/**
+ * A desk over a server that a case plays.
+ * @param {{ made?: ChangeOutcome, answer?: () => Promise<'ends' | null>, looks?: readonly Known[], now?: Known }} [given] `made` is
+ *   what comes of every change, `answer` what the machine says to the ask, `now` what is known at first, and `looks`
+ *   what each look finds, one after the other
+ */
+function desk({ made = { kind: 'ok', body: { ask: 1 } }, answer = async () => 'ends', looks = [], now = FIRST } = {}) {
+  /** @type {import('../src/kanban-gateway.js').Change[]} */
+  const sent = [];
+  const seen = { looks: 0, signedOut: 0 };
+  const one = endDesk({
+    gateway: {
+      send: async (change) => {
+        sent.push(change);
+        return made;
+      },
+      ending: async () => ({ kind: 'ok', value: await answer() }),
+      item: async (id) => ({ kind: 'ok', value: { ...item(), id } }),
+      runs: async ({ place }) => ({
+        kind: 'ok',
+        value: { writable: true, runs: place.machine === MACHINE.id && place.show === 'works' ? ['r-1', 'r-2', RESTING].map(listed) : [], more: false, unseen: 0, machine: null },
+      }),
+    },
+    known: () => now,
+    look: async () => {
+      now = looks[seen.looks] ?? now;
+      seen.looks += 1;
+    },
+    timer: { set: (run) => queueMicrotask(run), clear: () => {} },
+    onChange: () => {},
+    onSignedOut: () => {
+      seen.signedOut += 1;
+    },
+  });
+  return { one, sent, seen, card: () => one.opened()[0]?.card };
+}
+
+test('before the person agrees they see the runs at work without those that rest, and what waits for this checkout', async () => {
+  const at = desk();
+  await at.one.open(MACHINE);
+  assert.deepEqual(at.card(), { atWork: 2, items: new Map([[7, { ticket: '#7', title: 'Round the totals' }]]), isAsked: false, unheard: null, kept: null });
+  assert.deepEqual(at.one.waiting(MACHINE).map(({ id }) => id), [6]);
+  assert.deepEqual(at.sent, []);
+});
+
+test('beside another checkout of the machine only a start waits for this one: the other takes what is asked of a run', () => {
+  const orders = [order({ id: 6 }), order({ id: 7, kind: 'stop' })];
+  const other = machine({ listener: 'b0b00000b0b00000b0b00000b0b00000' });
+  const waiting = (/** @type {readonly import('../src/kanban-control.js').Machine[]} */ machines) => desk({ now: known(machines, orders) }).one.waiting(MACHINE).map(({ id }) => id);
+  assert.deepEqual(waiting([MACHINE]), [6, 7]);
+  assert.deepEqual(waiting([MACHINE, other]), [6]);
+});
+
+test('a machine that says it ends listens no more, and one that a service started is said to be back', async () => {
+  const at = desk({ looks: [known([]), known([MACHINE])] });
+  await at.one.open(MACHINE);
+  await at.one.agree(LISTENER);
+  assert.deepEqual(at.sent, [{ method: 'POST', path: `/run-listeners/${LISTENER}/asks`, body: { want: 'end' } }]);
+  assert.deepEqual([at.one.opened(), at.one.ended()], [[], [{ machine: MACHINE, isBack: false }]]);
+
+  const back = desk({ looks: [known([MACHINE])] });
+  await back.one.open(MACHINE);
+  await back.one.agree(LISTENER);
+  assert.deepEqual(back.one.ended(), [{ machine: MACHINE, isBack: true }]);
+});
+
+test('a machine that was asked is waited for though its window is closed, and is not asked twice', async () => {
+  /** @type {(answer: 'ends') => void} */
+  let says = () => {};
+  const at = desk({ answer: () => new Promise((resolve) => { says = resolve; }), looks: [known([])] });
+  await at.one.open(MACHINE);
+  const asked = at.one.agree(LISTENER);
+  at.one.close(LISTENER);
+  await at.one.open(MACHINE);
+  assert.equal(at.card()?.isAsked, true);
+  await at.one.agree(LISTENER);
+  assert.equal(at.sent.length, 1);
+  at.one.close(LISTENER);
+  await new Promise((resolve) => setImmediate(resolve));
+  says('ends');
+  await asked;
+  assert.deepEqual(at.one.ended(), [{ machine: MACHINE, isBack: false }]);
+});
+
+test('why a machine was not asked is said in its window, which stays', async () => {
+  for (const [made, why] of /** @type {const} */ ([
+    [refused('nobody_listens'), 'nobody'],
+    [refused('end_unsupported'), 'old'],
+    [{ kind: 'unknown' }, 'failed'],
+  ])) {
+    const at = desk({ made });
+    await at.one.open(MACHINE);
+    await at.one.agree(LISTENER);
+    const card = at.card();
+    assert.deepEqual([card?.isAsked, card?.unheard, at.one.ended()], [false, why, []]);
+  }
+});
+
+test('a request that waits is taken back there, and one that was not says why', async () => {
+  const [request] = desk().one.waiting(MACHINE);
+  assert.ok(request !== undefined);
+  const at = desk({ looks: [known([MACHINE])] });
+  await at.one.open(MACHINE);
+  await at.one.withdraw(LISTENER, request);
+  assert.deepEqual(at.sent, [{ method: 'DELETE', path: '/run-orders/6' }]);
+  assert.deepEqual([at.one.waiting(MACHINE), at.card()?.kept], [[], null]);
+
+  const late = desk({ made: refused('run_order_taken') });
+  await late.one.open(MACHINE);
+  await late.one.withdraw(LISTENER, request);
+  assert.equal(late.card()?.kept, 'It cannot be.');
+});

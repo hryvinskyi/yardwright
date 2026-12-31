@@ -3,10 +3,13 @@
 //! `/v1/run-orders`): an order goes from the browser to the checkout it is for and what became of
 //! it comes back, nobody but its member meets it, and a field that breaks a rule is named.
 
-use axum::http::{Method, StatusCode};
+use axum::http::{Method, StatusCode, header};
+use semver::Version;
 use serde_json::{Value, json};
 
 use yw_domain::member::Role;
+use yw_server::http::HttpOptions;
+use yw_server::versions::ClientVersions;
 
 use crate::support::{Answer, PEER, Person, World, assert_error, request};
 use crate::ui_support::{Browser, sign_in};
@@ -125,6 +128,7 @@ fn listening() -> Value {
         },
         "pipelines": {"plan": {"fit": "A plan first"}, "broken": "unfit"},
         "takes_commands": true, "names_files": true, "begins_from": true,
+        "ends_and_checks": true,
     })
 }
 
@@ -175,6 +179,7 @@ async fn a_start_asked_in_the_browser_reaches_its_checkout_and_why_it_failed_com
         "listener": CHECKOUT, "machine": MACHINE, "host": "alice-mac", "repository": "web",
         "room": 2, "resting": [RESTING], "lacks": ["forge_sign_in"], "shows_setup": false,
         "takes_commands": true, "names_files": true, "begins_from": true,
+        "ends_and_checks": true, "version": null, "newer_version": null,
         "agents": [
             {
                 "profile": null, "implementer": agent("example-1"),
@@ -278,6 +283,46 @@ async fn a_machine_that_names_no_pipelines_is_shown_with_none_and_is_asked_for_n
     let given = hears().await["waiting"][0].clone();
     assert_eq!(given["item"], json!(item));
     assert_eq!(given.get("pipeline"), None);
+}
+
+#[tokio::test]
+async fn an_older_machine_is_shown_with_its_version_and_is_not_asked_to_end() {
+    let latest = Some(Version::new(0, 10, 0));
+    let world = World::with_options(HttpOptions {
+        versions: ClientVersions::new(None, latest).unwrap(),
+        ..HttpOptions::default()
+    })
+    .await;
+    let alice = world.project("acme", "alice").await;
+    let browser = sign_in(&world, &alice).await;
+    let hears = async |agent: &str, ends: bool| {
+        let mut says = listening();
+        if !ends {
+            says.as_object_mut().unwrap().remove("ends_and_checks");
+        }
+        let path = format!("/v1/run-listeners/{CHECKOUT}");
+        let body = Some(says.to_string());
+        let mut told = request(Method::PUT, &path, Some(&alice.token), body);
+        let agent = agent.parse().unwrap();
+        told.headers_mut().insert(header::USER_AGENT, agent);
+        let told = world.send(told, PEER).await;
+        assert_eq!(told.status, StatusCode::OK, "{}", told.body);
+        let shown = browser.script(&world, Method::GET, CONTROL, None).await;
+        shown.body["listeners"][0].clone()
+    };
+    let shown = hears("yw/0.9.0 (aarch64-apple-darwin)", false).await;
+    assert_eq!(shown["version"], "0.9.0", "{shown}");
+    assert_eq!(shown["newer_version"], "0.10.0", "{shown}");
+    assert_eq!(shown["ends_and_checks"], false, "{shown}");
+    let asks = format!("/ui/api/run-listeners/{CHECKOUT}/asks");
+    let end = Some(json!({"want": "end"}));
+    let refused = browser.script(&world, Method::POST, &asks, end).await;
+    assert_error(&refused, StatusCode::CONFLICT, "end_unsupported");
+
+    let shown = hears("yw/0.10.0", true).await;
+    assert_eq!(shown["version"], "0.10.0", "{shown}");
+    assert_eq!(shown["newer_version"], Value::Null, "{shown}");
+    assert_eq!(shown["ends_and_checks"], true, "{shown}");
 }
 
 #[tokio::test]

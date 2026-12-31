@@ -1214,6 +1214,11 @@ start here with the agents of `[run]` or of any profile, and otherwise says why 
   beside it does the same for the [pool of worktrees](docs/operations.md#change-the-worktree-pool-from-the-browser), and
   *Agent tools…* for the [variables and tool servers of
   agents](docs/operations.md#change-what-agents-are-given-from-the-browser).
+- **Check the machine** with *Check this machine…*, in the same place and with the same code. It shows what `yw doctor`
+  and `yw run preflight` find there: first what stops its runs, then what only a run shows.
+- **Have it listen no more** with *Stop listening…*, in the same place. It shows what goes on and what waits before the
+  machine stops, and does what Ctrl-C does in its terminal. Only the machine starts the listening again. [A
+  service](docs/operations.md#keep-a-machine-listening-with-a-service) can do that when you sign in to the computer.
 - **Resume** with *Have it go on…*, for a run its machine holds up and for one that nothing works on, as after a restart
   of the machine. It does what `yw run resume` does.
 - **What a run took** stands above its steps: the time of its work, the cost, the tokens and the fix rounds, each with its
@@ -1346,10 +1351,10 @@ the story of the change (`story`), events and stage results. Unknown costs and m
 Status can update claims. Use the log to inspect one run without settling it. `yw run` exits 0 once the run has ended,
 whatever the end: its last line says how. It exits 2 when the run cannot start (no checkout, no `run.toml`, an invalid
 one, no agent program it may start), 1 when the run is at work in another process or `yw run answer` names a run that
-asks nothing, and 3 when the server cannot be reached. `yw run listen` exits 0 when a signal ended it, 1 when the
-checkout listens already, 2 when no run could start in the checkout, your token was revoked or `--commands-from-browser`
-has no terminal to show its code in, and 3 when the server is too old for it or cannot be reached as it starts. Once it
-listens, it waits out a server that does not answer.
+asks nothing, and 3 when the server cannot be reached. `yw run listen` exits 0 when a signal or *Stop listening…* ended
+it, 1 when the checkout listens already, 2 when no run could start in the checkout, your token was revoked or
+`--commands-from-browser` has no terminal to show its code in, and 3 when the server is too old for it or cannot be
+reached as it starts. Once it listens, it waits out a server that does not answer.
 
 A summary, which is also the `run` of the log, tells of the last review that you asked for in `review_on_request`.
 `ended` is `approve`, `revise`, `stopped` or what kept the reviewer from a decision, such as `time_limit` or
@@ -1961,7 +1966,9 @@ drawn in one frame:
   and with a code from the machine's terminal *Commands…*
   [what they execute](docs/operations.md#change-the-commands-of-runs-from-the-browser), *Worktrees…*
   [the pool they work in](docs/operations.md#change-the-worktree-pool-from-the-browser) and *Agent tools…*
-  [what their agents are given](docs/operations.md#change-what-agents-are-given-from-the-browser).
+  [what their agents are given](docs/operations.md#change-what-agents-are-given-from-the-browser). *Check this
+  machine…* says what it lacks for a run, and *Stop listening…* has it listen no more. Each machine shows its version of
+  yw. *A computer was lost or stolen…* says how to cut it off.
 - **What is new** (`/ui/new`): what each release of yw brought, from 0.9.0 on, and what to do when you upgrade. The
   same text is in [`CHANGELOG.md`](CHANGELOG.md). *Settings*, under *Release*, says which one your server runs.
 - **Help** (`/ui/help`): six short pages on how to do things here, with pictures in the colours you see the pages in. They

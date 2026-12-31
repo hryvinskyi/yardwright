@@ -1,23 +1,31 @@
-//! What members ask of the checkout: how the runs of this repository work here, and the names of its files.
+//! What members ask of the checkout: how the runs of this repository work here, what they need and whether
+//! it is there, the names of its files, and to listen no more.
 
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use yw_domain::run::commands::{CommandsAnswer, CommandsClosed, CommandsWant};
 use yw_domain::run::machine_ask::{MachineAnswer, MachineAsk};
+use yw_domain::run::machine_check::MachineCheck;
 use yw_domain::run::setup::{SealedText, SetupAnswer, SetupClosed, SetupWant};
 use yw_domain::run::tools::{ToolsAnswer, ToolsClosed, ToolsWant};
 
 use super::super::super::setup::{Setups, Told};
 use super::super::decide::Here;
+use super::super::equipment::Equipment;
 use super::super::sealed_asks::{Opened, SealedAsks};
 use super::Desk;
 use super::project_runs::ProjectRuns;
+use crate::commands::doctor::machine_check;
 use crate::context::{Connection, Context};
 
+/// How long this machine may look itself over: a listener that is silent for longer is taken for gone.
+const LOOKS_FOR: Duration = Duration::from_secs(20);
+
 impl Desk {
-    /// Tells how runs work here, has them work in another way from now on, or names the files of the
-    /// checkout. There is no answer when nothing can be said now, and still there can be news of what was
-    /// done. What is sealed is for `sealed_asks`, which a listener has that takes commands.
+    /// Tells how runs work here, has them work in another way from now on, names the files of the
+    /// checkout, or says that it ends, which is left to the listener. There is no answer when nothing can
+    /// be said now, and still there can be news of what was done. What is sealed is for `sealed_asks`,
+    /// which a listener has that takes commands.
     pub async fn setup(
         &mut self,
         want: SetupWant,
@@ -54,6 +62,10 @@ impl Desk {
             SetupWant::Starts { search } => self
                 .starts(search.as_ref(), ctx)
                 .map(|starts| SetupAnswer::Starts(Box::new(starts)).into()),
+            SetupWant::End => Some(Told {
+                answer: SetupAnswer::Ends,
+                news: Some("You asked in the browser to stop listening.".to_owned()),
+            }),
         };
         told.map_or_else(|| None.into(), |told| told.map(Some))
     }
@@ -90,6 +102,12 @@ impl Desk {
                     return None.into();
                 };
                 told.map(MachineAnswer::Tools)
+            }
+            Some(MachineAsk::Check) => {
+                let Some(found) = looked_over(ctx).await else {
+                    return None.into();
+                };
+                MachineAnswer::Check(found).into()
             }
             None => MachineAnswer::NotUnderstood.into(),
         };
@@ -180,4 +198,22 @@ impl Desk {
         done.inspect_err(|error| tracing::debug!(%error, "how runs work here was not told"))
             .ok()
     }
+}
+
+/// What this machine has for runs and for sessions; `None` when that took too long to find out.
+async fn looked_over(ctx: &Context) -> Option<MachineCheck> {
+    let mut equipment = Equipment::of(ctx.cwd.clone());
+    let look = async {
+        equipment.look().await;
+        let signed_in = equipment.signed_in();
+        let (cwd, env) = (ctx.cwd.clone(), ctx.env().clone());
+        // It reads files, and may wait for the store of the system that holds the token.
+        tokio::task::spawn_blocking(move || machine_check(&cwd, &env, signed_in)).await
+    };
+    tokio::time::timeout(LOOKS_FOR, look)
+        .await
+        .inspect_err(|error| tracing::debug!(%error, "this machine was not looked over"))
+        .ok()?
+        .inspect_err(|error| tracing::debug!(%error, "this machine was not looked over"))
+        .ok()
 }

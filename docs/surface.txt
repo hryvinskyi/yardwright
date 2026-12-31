@@ -761,6 +761,7 @@ PUT /v1/labels name
 PUT /v1/me/notify/{kind} address
 PUT /v1/run-listeners/{checkout} agents
 PUT /v1/run-listeners/{checkout} begins_from
+PUT /v1/run-listeners/{checkout} ends_and_checks
 PUT /v1/run-listeners/{checkout} lacks[]
 PUT /v1/run-listeners/{checkout} machine
 PUT /v1/run-listeners/{checkout} names_files
@@ -2015,6 +2016,7 @@ setup::StandingSetup.pipelines
 setup::StandingSetup.programs[]: setup::OfferedProgram
 setup::StandingSetup.setup: setup::RunSetup
 setup_ask::SetupAnswer.closed = no_file | unusable | commands
+setup_ask::SetupAnswer.ends
 setup_ask::SetupAnswer.files: tree_files::TreeFiles
 setup_ask::SetupAnswer.not_opened
 setup_ask::SetupAnswer.refused: setup::SetupRefusal
@@ -2024,11 +2026,13 @@ setup_ask::SetupAnswer.starts: starts::Starts
 setup_ask::SetupWant(change).key
 setup_ask::SetupWant(change).seen
 setup_ask::SetupWant(change).wanted
+setup_ask::SetupWant(end)
 setup_ask::SetupWant(files).sought (may be absent)
 setup_ask::SetupWant(read)
 setup_ask::SetupWant(sealed).sealed
 setup_ask::SetupWant(starts).search (may be absent)
 setup_ask::SetupWant.want = change
+setup_ask::SetupWant.want = end
 setup_ask::SetupWant.want = files
 setup_ask::SetupWant.want = read
 setup_ask::SetupWant.want = sealed
@@ -2540,6 +2544,7 @@ delivered
 dependency_cycle
 duplicate_ref
 embedding_failed
+end_unsupported
 evidence_not_accepted
 file_gone
 file_too_large

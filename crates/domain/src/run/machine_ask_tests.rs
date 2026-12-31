@@ -2,11 +2,41 @@
 
 use serde_json::{json, to_value};
 
+use super::agents::ProfileName;
 use super::commands::{CommandsAnswer, CommandsClosed, CommandsWant};
 use super::machine_ask::{MachineAnswer, MachineAsk};
-use super::tools::{ToolsAnswer, ToolsClosed};
+use super::machine_check::{CheckedPart, MachineCheck, MachinePart, PartStanding};
+use super::setup::RunRole;
+use super::tools::{AgentPlace, ToolsAnswer, ToolsClosed};
 use crate::item::SendingKey;
 use crate::worktree::settings::{PoolAnswer, PoolClosed};
+
+/// What a machine finds whose settings do not fit, with parts of each shape.
+fn looked_over() -> MachineCheck {
+    let agent = MachinePart::Agent {
+        agent: AgentPlace {
+            profile: Some(ProfileName::parse("quick").unwrap()),
+            role: RunRole::Reviewer,
+        },
+        program: Some("Some Agent".to_owned()),
+    };
+    let git = MachinePart::Program {
+        name: "git".to_owned(),
+    };
+    let settings = CheckedPart {
+        why: Some("Name a check.".to_owned()),
+        ..CheckedPart::of(MachinePart::Settings, PartStanding::Amiss)
+    };
+    let checks = MachinePart::Checks { count: 2 };
+    MachineCheck {
+        parts: vec![
+            settings,
+            CheckedPart::of(git, PartStanding::Fit),
+            CheckedPart::of(agent, PartStanding::Fit),
+            CheckedPart::of(checks, PartStanding::Unseen),
+        ],
+    }
+}
 
 #[test]
 fn an_ask_names_what_it_is_about_beside_what_is_wanted_of_it() {
@@ -14,6 +44,12 @@ fn an_ask_names_what_it_is_about_beside_what_is_wanted_of_it() {
     let told = json!({ "about": "commands", "want": "read" });
     assert_eq!(to_value(&read).unwrap(), told);
     assert_eq!(serde_json::from_value::<MachineAsk>(told).unwrap(), read);
+    let check = json!({ "about": "check" });
+    assert_eq!(to_value(MachineAsk::Check).unwrap(), check);
+    assert_eq!(
+        serde_json::from_value::<MachineAsk>(check).unwrap(),
+        MachineAsk::Check
+    );
     for unread in [
         json!({ "about": "weather", "want": "read" }),
         json!({ "want": "read" }),
@@ -39,6 +75,18 @@ fn an_answer_names_what_it_is_about_or_says_that_the_ask_was_not_understood() {
         (
             MachineAnswer::Tools(ToolsAnswer::Closed(ToolsClosed::NoFile)),
             json!({ "tools": { "closed": "no_file" } }),
+        ),
+        (
+            MachineAnswer::Check(looked_over()),
+            json!({ "check": { "parts": [
+                { "part": "settings", "standing": "amiss", "why": "Name a check." },
+                { "part": "program", "name": "git", "standing": "fit" },
+                {
+                    "part": "agent", "agent": { "profile": "quick", "role": "reviewer" },
+                    "program": "Some Agent", "standing": "fit",
+                },
+                { "part": "checks", "count": 2, "standing": "unseen" },
+            ] } }),
         ),
         (MachineAnswer::NotUnderstood, json!("not_understood")),
     ] {

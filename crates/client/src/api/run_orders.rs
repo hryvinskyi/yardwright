@@ -53,6 +53,9 @@ pub struct ListenRequest {
     /// pull request that waits, and tells and deletes what a run left.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub begins_from: bool,
+    /// Whether it ends when its member asks it to, and looks its machine over for them.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub ends_and_checks: bool,
 }
 
 /// What a listening checkout is told. An order or an ask this client cannot read is left out of it,

@@ -7,6 +7,7 @@ use std::sync::Arc;
 use yw_domain::first_steps::FirstStep;
 use yw_domain::hot_rule::HotRuleRegistry;
 use yw_domain::ids::RunOrderId;
+use yw_domain::program::ProgramVersion;
 use yw_domain::repo::RepoId;
 use yw_domain::run::agents::MachineAgents;
 use yw_domain::run::ask::RunAsk;
@@ -57,6 +58,10 @@ pub struct ListenInput {
     /// Whether it begins a run from elsewhere than its base, and does the rest that
     /// [`RunListener::begins_from`] names.
     pub begins_from: bool,
+    /// Whether it ends when its member asks it to, and looks its machine over for them.
+    pub ends_and_checks: bool,
+    /// The version of its `yw`; `None` when it named none.
+    pub version: Option<ProgramVersion>,
 }
 
 /// What a listening checkout is told.
@@ -128,6 +133,8 @@ impl RunListeners {
             takes_commands: input.takes_commands,
             names_files: input.names_files,
             begins_from: input.begins_from,
+            ends_and_checks: input.ends_and_checks,
+            version: input.version,
             seen_at: now,
         };
         let mut work = Work::begin_reading_for(&*self.store, actor).await?;

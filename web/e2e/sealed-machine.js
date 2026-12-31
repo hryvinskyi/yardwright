@@ -2,7 +2,8 @@
 /**
  * A machine that takes commands from its member's browser while a case runs: it opens what was sealed with
  * the code its terminal shows, and seals what it answers. A case says what its files hold, of the commands, of
- * the pool of worktrees and of what its agents are given, and what comes of a change.
+ * the pool of worktrees and of what its agents are given, what comes of a change, and what it finds when it
+ * looks itself over.
  */
 
 import { sealing } from '../src/machine-seal.js';
@@ -104,6 +105,7 @@ function answerOf(played, ask) {
  * @property {CommandsAsk[]} asked the changes, in order, each as often as the machine was told of it
  * @property {Played<WantedPool>} pool
  * @property {Played<WantedTools>} tools
+ * @property {readonly Record<string, unknown>[]} parts what it finds when it looks itself over
  * @property {() => Promise<void>} stop
  */
 
@@ -125,6 +127,7 @@ export async function takesCommands(baseUrl, token) {
     asked: [],
     pool: { read: { stands: poolStands() }, change: () => machine.pool.read, asked: [] },
     tools: { read: { stands: toolsStand() }, change: () => machine.tools.read, asked: [] },
+    parts: [],
     stop: async () => stop(),
   };
   const stop = await keepsAsking(async () => {
@@ -155,6 +158,10 @@ export async function takesCommands(baseUrl, token) {
       }
       if (about === 'tools') {
         await tell({ tools: answerOf(machine.tools, JSON.parse(text)) });
+        continue;
+      }
+      if (about === 'check') {
+        await tell({ check: { parts: machine.parts } });
         continue;
       }
       /** @type {CommandsAsk} */

@@ -57,6 +57,8 @@ fn says(digit: char, host: &str) -> ListenInput {
         takes_commands: false,
         names_files: false,
         begins_from: false,
+        ends_and_checks: false,
+        version: None,
     }
 }
 
@@ -807,6 +809,8 @@ async fn what_was_asked_with_a_token_taken_out_of_use_is_given_to_nobody() {
         ] {
             let able = ListenInput {
                 begins_from: true,
+                ends_and_checks: false,
+                version: None,
                 ..says(digit, host)
             };
             scene.listeners.listen(&who.actor, able).await.unwrap();

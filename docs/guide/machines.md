@@ -43,6 +43,44 @@ that only the computer shows.
 3. Type the code from the terminal, and press **Open**.
 4. Make the change, and press **Save**.
 
+## Find out what a machine lacks
+
+Look here when runs do not start on a machine, or before the first one.
+
+1. Have the machine listen with a code, as in [Change what runs execute](machines.md#change-what-runs-execute).
+2. In **Settings**, press **Check this machine…** at that machine.
+3. If the page asks for the code, type it from the terminal, and press **Open**.
+4. Read **This stops its runs** first. Put each thing right on that computer, and press **Check again**.
+
+When nothing is left there, the page says **Nothing that was found stops a run there.** What stands under **Only a run
+shows this** cannot be known before a run. When the button is not there, see [A button of a machine is
+missing](trouble.md#a-button-of-a-machine-is-missing).
+
+## Stop a machine listening
+
+1. In **Settings**, press **Stop listening…** at that machine. The page says which runs go on, and which of your
+   requests wait for it.
+2. Press **Withdraw** at each request that you do not want carried out.
+3. Press **Stop listening**.
+
+The page says that the machine listens no more, and shows the command that has it listen again. Run that on the computer
+itself, in the folder with the code. When the button is not there, see [A button of a machine is
+missing](trouble.md#a-button-of-a-machine-is-missing).
+
+## Cut off a computer that was lost or stolen
+
+All your computers are signed in with one token. A new one for you cuts off the lost computer, and signs you out
+everywhere else too.
+
+1. In **Settings**, under **My machines**, press **A computer was lost or stolen…**, and read what else goes with the
+   old token.
+2. Get the new token. If you are an admin, run the command that the page shows, on a computer you still have, in the
+   folder with the code. It shows the token once, so copy it. If you are not, ask an admin of your project for one.
+3. Sign in with the new token in your browser, and with `yw login` on each computer you still have.
+
+The code on the lost computer stays there, and so do the sign-ins of other programs. Cut those off where you made them,
+GitHub first.
+
 ## Suit the pages to yourself
 
 All of it is in **Settings**, and acts at once:

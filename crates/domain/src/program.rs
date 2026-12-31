@@ -6,6 +6,10 @@
 //! which is the only name the program ever creates. An older file or directory is never moved,
 //! renamed or deleted.
 
+mod version;
+
+pub use version::{ProgramVersion, ProgramVersionError};
+
 /// The program's name.
 pub const NAME: &str = "yw";
 

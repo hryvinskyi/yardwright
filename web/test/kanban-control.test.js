@@ -29,6 +29,9 @@ const LISTENER = {
   takes_commands: false,
   names_files: true,
   begins_from: true,
+  ends_and_checks: true,
+  version: '1.3.2',
+  newer_version: '1.4.0',
 };
 const PLACED = {
   id: 6, kind: 'start', item: 5, run: null, listener: LISTENER.listener, host: 'alice-mac', standing: 'waiting', why: null, placed_at: '2026-03-02T09:00:00Z',
@@ -58,6 +61,9 @@ test('what the server says of the machines and of what they were asked is read, 
       takesCommands: false,
       namesFiles: true,
       beginsFrom: true,
+      endsAndChecks: true,
+      version: '1.3.2',
+      newerVersion: '1.4.0',
     }],
     orders: [{
       id: 6, kind: 'start', item: 5, run: null, listener: LISTENER.listener, host: 'alice-mac', standing: 'waiting', why: null, asked: null,

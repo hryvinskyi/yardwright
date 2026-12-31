@@ -1,5 +1,5 @@
 // @ts-check
-/** The desk of a sealed form for the tests of one, whose asks reach a machine that a case plays. */
+/** A desk that asks with a code, for the tests of one: its asks reach a machine that a case plays. */
 
 import { kanbanGateway } from '../src/kanban-gateway.js';
 import { machineCodes } from '../src/machine-codes.js';
@@ -36,12 +36,10 @@ const refusal = (code) => ({ error: { code, message: 'It cannot be.', details: {
 /**
  * A desk whose asks reach a machine that takes them with its code, and come to these, one after the other. What
  * does not open there is no turn: the machine says so.
- * @template F
- * @template C
- * @template U
+ * @template {{ kind: string }} C
  * @template D
  * @param {(deps: import('../src/machine-sealed-desk.js').SealedDeskDeps<void>) => D & Pick<import('../src/machine-sealed-desk.js').SealedActs, 'code' | 'typeCode' | 'again'> & {
- *   opened: () => readonly { card: import('../src/machine-form-desk.js').Card<F, C, U> }[],
+ *   opened: () => readonly { card: C }[],
  * }} make
  * @param {readonly Turn[]} turns
  */
@@ -99,7 +97,7 @@ export function playedDesk(make, turns) {
     if (now?.kind !== 'form') {
       throw new Error(`no form is open: ${JSON.stringify(now)}`);
     }
-    return now;
+    return /** @type {Extract<C, { kind: 'form' }>} */ (now);
   };
   /** Has the person type a code and send it. @param {string} code */
   const enters = async (code) => {

@@ -33,6 +33,8 @@ fn says() -> ListenInput {
         takes_commands: false,
         names_files: false,
         begins_from: false,
+        ends_and_checks: false,
+        version: None,
     }
 }
 

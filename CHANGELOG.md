@@ -24,6 +24,9 @@ takes its description from here.
 - **A plan first.** Every machine has a pipeline in which a person approves the plan before the work begins.
 - **More of a machine from the browser.** With a code of its terminal you change its commands, its pool of worktrees,
   and the variables and tool servers its agents are given. The models of an agent are offered from those it knows.
+- **A machine looked after from the browser.** *Check this machine…* says what stops its runs and what to do about it.
+  *Stop listening…* shows what goes on and what waits before the machine listens no more. The settings show which yw
+  each machine has, and what to do when a computer was lost.
 - **What git does not keep.** A run copies private files into its worktree and cleans up after itself, as `copy` and
   `[[run.clean_up]]` in `run.toml` say.
 - **Marks in what you write.** Bold, italic, code and lists have buttons and keys, and a description is looked at before

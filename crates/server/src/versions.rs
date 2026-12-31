@@ -15,12 +15,12 @@ mod reads;
 use std::sync::Arc;
 
 use axum::extract::{Request, State};
-use axum::http::{StatusCode, header};
+use axum::http::{HeaderMap, StatusCode, header};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use semver::Version;
 
-use yw_domain::program;
+use yw_domain::program::{self, ProgramVersion};
 
 use crate::error::ApiError;
 use crate::incoming::let_go_by;
@@ -83,6 +83,12 @@ impl ClientVersions {
         self.latest.as_ref()
     }
 
+    /// The client version one of this `version` is told to update to, when that is a newer one.
+    pub fn newer_than(&self, version: &ProgramVersion) -> Option<&Version> {
+        let version = Version::parse(version.as_str()).ok()?;
+        self.latest().filter(|latest| **latest > version)
+    }
+
     /// The refusal for a request with this `User-Agent`, when it comes from a client older than the
     /// oldest one served.
     pub fn refusal(&self, user_agent: Option<&str>) -> Option<ApiError> {
@@ -126,6 +132,12 @@ pub fn client_version(user_agent: &str) -> Option<Client> {
     })?;
     let version = Version::parse(rest.split_whitespace().next()?).ok()?;
     Some(Client { program, version })
+}
+
+/// The version of the client that sent `headers`, when it is a `yw` that names one.
+pub fn named_version(headers: &HeaderMap) -> Option<ProgramVersion> {
+    let client = client_version(headers.get(header::USER_AGENT)?.to_str().ok()?)?;
+    ProgramVersion::parse(&client.version.to_string()).ok()
 }
 
 /// Answers an API request from a client older than the oldest one served with the refusal, and
@@ -222,6 +234,25 @@ mod tests {
                 .is_none(),
             "without a minimum every client is served"
         );
+    }
+
+    #[test]
+    fn only_a_version_older_than_the_latest_is_told_to_update() {
+        let told = |versions: &ClientVersions, version: &str| {
+            let version = ProgramVersion::parse(version).unwrap();
+            versions.newer_than(&version).map(ToString::to_string)
+        };
+        let gate = versions(None, Some("0.10.0"));
+        for (version, newer) in [
+            ("0.9.1", Some("0.10.0")),
+            ("0.10.0-rc.1", Some("0.10.0")),
+            ("0.10.0", None),
+            ("0.11.0", None),
+            ("9", None),
+        ] {
+            assert_eq!(told(&gate, version).as_deref(), newer, "{version}");
+        }
+        assert_eq!(told(&versions(Some("0.4.0"), None), "0.9.1"), None);
     }
 
     #[test]

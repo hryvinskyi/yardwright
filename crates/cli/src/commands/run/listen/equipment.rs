@@ -24,6 +24,8 @@ const COUNTS_AMISS: Duration = Duration::from_secs(5);
 pub(super) struct Equipment {
     checkout: PathBuf,
     lacks: BTreeSet<MachineLack>,
+    /// Whether it was ever told what it lacks.
+    is_known: bool,
     looked: Option<Instant>,
 }
 
@@ -32,6 +34,7 @@ impl Equipment {
         Self {
             checkout,
             lacks: BTreeSet::new(),
+            is_known: false,
             looked: None,
         }
     }
@@ -52,9 +55,17 @@ impl Equipment {
         let news = found.is_some_and(|found| {
             let news = found != self.lacks;
             self.lacks = found;
+            self.is_known = true;
             news
         });
         (self.lacks.clone(), news)
+    }
+
+    /// Whether `gh` is signed in, as it was last looked at; `None` when that is not known, or `gh` is not
+    /// there.
+    pub(super) fn signed_in(&self) -> Option<bool> {
+        let is_there = self.is_known && !self.lacks.contains(&MachineLack::ForgeTool);
+        is_there.then(|| !self.lacks.contains(&MachineLack::ForgeSignIn))
     }
 
     /// Asks `gh` whether it has a token for the forge, which it answers without asking the forge.

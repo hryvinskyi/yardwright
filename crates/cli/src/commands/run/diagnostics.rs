@@ -11,6 +11,7 @@ use yw_client::git_dirs::GitDirs;
 use yw_client::locations::Locations;
 use yw_client::private_file::Principal;
 use yw_domain::run::agents::ProfileName;
+use yw_domain::run::setup::RunRole;
 use yw_run::{AgentKind, AgentProfile, Spent};
 use yw_run_local::{
     AgentEnvironments, Environment, ProgramError, RunFile, RunSettings, WorktreeMode,
@@ -24,6 +25,7 @@ use crate::failure::Failure;
 
 mod pool;
 mod printed;
+mod told;
 
 use pool::{PoolLocal, observe_pool};
 
@@ -95,7 +97,7 @@ type Selected = Result<&'static dyn AgentKind, ProgramError>;
 /// The agent of `role`, which works in `program` by the `options` of the profile `named`, or of every
 /// run when none is.
 fn profile(
-    role: &'static str,
+    role: RunRole,
     program: Selected,
     options: &AgentProfile,
     named: Option<&ProfileName>,
@@ -107,7 +109,7 @@ fn profile(
                 Err(error) => {
                     let why = Unusable::Options {
                         program: program.name(),
-                        role,
+                        role: role.as_str(),
                         profile: named.cloned(),
                         error,
                     };
@@ -171,7 +173,7 @@ struct PoolReport {
 }
 
 /// The agents of a run, by their roles.
-type Roles = BTreeMap<&'static str, Profile>;
+type Roles = BTreeMap<RunRole, Profile>;
 
 /// The agents of a run by `settings`, which are of `file`.
 fn roles(file: &RunFile, settings: &RunSettings, lookup: &dyn Fn(&str) -> Option<String>) -> Roles {
@@ -191,7 +193,7 @@ fn roles(file: &RunFile, settings: &RunSettings, lookup: &dyn Fn(&str) -> Option
     let passed = Environment::new(&own, &settings.variables);
     let named = settings.profile.as_ref();
     let options = &settings.implementer_profile;
-    let mut implementer = profile("implementer", implementer, options, named);
+    let mut implementer = profile(RunRole::Implementer, implementer, options, named);
     // The agent that reviews is given no tool servers, and an agent by this file has what it says.
     // A header is only sent once the options of the agent are valid, so what is wrong with them stays.
     if !matches!(implementer.profile.status, Status::Blocked)
@@ -202,8 +204,11 @@ fn roles(file: &RunFile, settings: &RunSettings, lookup: &dyn Fn(&str) -> Option
     }
     let options = &settings.reviewer_profile;
     BTreeMap::from([
-        ("implementer", implementer),
-        ("reviewer", profile("reviewer", reviewer, options, named)),
+        (RunRole::Implementer, implementer),
+        (
+            RunRole::Reviewer,
+            profile(RunRole::Reviewer, reviewer, options, named),
+        ),
     ])
 }
 
@@ -214,7 +219,7 @@ pub(in crate::commands) struct Report {
     dependencies: BTreeMap<&'static str, Finding>,
     profiles: Roles,
     /// The agents of each profile a run can be started with, by the profile's name.
-    named_profiles: BTreeMap<String, Roles>,
+    named_profiles: BTreeMap<ProfileName, Roles>,
     limits: Option<Limits>,
     checks: Checks,
     pool: PoolReport,
@@ -263,7 +268,7 @@ pub(in crate::commands) fn inspect(cwd: &Path, env: &HashMap<String, String>) ->
     let named = |file: &RunFile| {
         let named = file.profiles().filter_map(|name| {
             let settings = file.with(name)?;
-            Some((name.to_string(), roles(file, &settings, &lookup)))
+            Some((name.clone(), roles(file, &settings, &lookup)))
         });
         named.collect()
     };

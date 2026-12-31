@@ -8,6 +8,7 @@ use super::agents::{AgentChoice, MachineAgents, Profiles};
 use super::listener::{MachineLack, RestingRuns, RestingRunsError, RunListener, RunMachine};
 use super::pipeline::{MachinePipelines, PipelineChoice, PipelineName, PipelineTitle};
 use super::{RunKey, RunReason};
+use crate::program::ProgramVersion;
 use crate::repo::RepoId;
 use crate::report::MachineId;
 use crate::session::{CheckoutToken, HostName};
@@ -51,6 +52,8 @@ fn listener() -> RunListener {
         takes_commands: false,
         names_files: false,
         begins_from: false,
+        ends_and_checks: false,
+        version: None,
         seen_at: at(0),
     }
 }
@@ -75,7 +78,7 @@ fn what_a_listener_says_is_news_when_it_differs_or_the_last_word_kept_is_old() {
     };
     assert!(!said(15, |_| {}));
     assert!(said(16, |_| {}));
-    let differs: [fn(&mut RunListener); 11] = [
+    let differs: [fn(&mut RunListener); 13] = [
         |now| now.machine.host = HostName::parse("alice-air").unwrap(),
         |now| now.repository = RepoId::parse("api").unwrap(),
         |now| now.room = 0,
@@ -92,6 +95,8 @@ fn what_a_listener_says_is_news_when_it_differs_or_the_last_word_kept_is_old() {
         |now| now.takes_commands = true,
         |now| now.names_files = true,
         |now| now.begins_from = true,
+        |now| now.ends_and_checks = true,
+        |now| now.version = Some(ProgramVersion::parse("0.9.1").unwrap()),
     ];
     for (index, change) in differs.into_iter().enumerate() {
         assert!(said(1, change), "{index}");

@@ -13,6 +13,7 @@ import { parseLabels } from './kanban-labels.js';
 import { parseAnswer } from './kanban-machine-answer.js';
 import { parseStarts } from './kanban-starts.js';
 import { parseSteps } from './kanban-steps.js';
+import { parseEndAnswer } from './machine-end.js';
 import { parseNamed } from './machine-files.js';
 import { parseSealedAnswer } from './machine-sealed.js';
 import { parseSetupAnswer } from './machine-setup.js';
@@ -46,6 +47,8 @@ const FILE_TIMEOUT_MS = 130_000;
  *   what a checkout that listens answered of how its runs work; `null` while it did not
  * @property {(listener: string, ask: number, signal: AbortSignal) => Promise<ReadOutcome<import('./machine-sealed.js').SealedAnswer | null>>} sealed
  *   what it answered to what only it can open; `null` while it did not
+ * @property {(listener: string, ask: number, signal: AbortSignal) => Promise<ReadOutcome<'ends' | null>>} ending
+ *   that it listens no more, as it was asked to; `null` while it did not say so
  * @property {(asks: string, ask: number, signal: AbortSignal) => Promise<ReadOutcome<import('./machine-files.js').Named | null>>} files
  *   the files a machine named to a question of a run or of a checkout, whose questions are at `asks`; `null`
  *   while it did not
@@ -94,6 +97,7 @@ export function kanbanGateway({ fileTimeoutMs = FILE_TIMEOUT_MS, ...door }) {
     answer: (run, ask, signal) => read(`/runs/${encodeURIComponent(run)}/asks/${ask}`, parseAnswer, signal),
     setup: (listener, ask, signal) => read(`/run-listeners/${encodeURIComponent(listener)}/asks/${ask}`, parseSetupAnswer, signal),
     sealed: (listener, ask, signal) => read(`/run-listeners/${encodeURIComponent(listener)}/asks/${ask}`, parseSealedAnswer, signal),
+    ending: (listener, ask, signal) => read(`/run-listeners/${encodeURIComponent(listener)}/asks/${ask}`, parseEndAnswer, signal),
     files: (asks, ask, signal) => read(`${asks}/${ask}`, parseNamed, signal),
     starts: (listener, ask, signal) => read(`/run-listeners/${encodeURIComponent(listener)}/asks/${ask}`, parseStarts, signal),
     savedTexts: (signal) => read('/texts', parseTexts, signal),

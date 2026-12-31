@@ -918,18 +918,18 @@ Rotate on an event: someone leaves, a token leaks, a laptop is lost. Tokens have
 docker compose exec yw /yw-server admin token rotate widgets bob
 ```
 
-This revokes every token of the member, ends the browser sessions those tokens opened, unlinks the member's
-notification channels, forgets what was asked of the member's machines on the Kanban screen, withdraws the invitations
-they made that nobody used yet, and prints one new token. An admin does the same for another member with *New token…* on
-the project's page, and with `yw admin token rotate`.
-The member signs in again with `yw login`, confirms each channel again with `yw notify` and starts `yw run listen` again.
-The channels go because whoever held an old token could have linked a chat of their own, and a linked chat can answer the
-member's questions. The invitations go because whoever held an admin's token could have made themself another way in.
-The requests go because whoever held it could have asked for a run that no machine took yet. A run
-that began already goes on: the member stops it with `yw run stop`. A change that a machine made to its `run.toml` stays
-too: the member reads that file and `pull_request.md` beside it on every machine that listened, and takes back what they
-did not ask for. Revoking one token by its prefix does the same to the channels, the invitations and the requests of its
-member.
+This revokes every token of the member, ends the browser sessions those tokens opened, unlinks the member's notification
+channels, forgets what was asked of the member's machines on the Kanban screen, withdraws the invitations they made that
+nobody used yet, and prints one new token. An admin does the same for another member with *New token…* on the project's
+page, and with `yw admin token rotate`. The member signs in again with `yw login`, confirms each channel again with `yw
+notify` and starts `yw run listen` again. The channels go because whoever held an old token could have linked a chat of
+their own, and a linked chat can answer the member's questions. The invitations go because whoever held an admin's token
+could have made themself another way in. The requests go because whoever held it could have asked for a run that no
+machine took yet. A run that began already goes on: the member stops it with `yw run stop`. A change that a machine made
+to its `run.toml` stays too: the member reads that file and `pull_request.md` beside it on every machine that listened,
+and takes back what they did not ask for. A member whose computer was lost reads the same under *A computer was lost or
+stolen…* in the web *Settings*, with the command for them. Revoking one token by its prefix does the same to the
+channels, the invitations and the requests of its member.
 
 ## Projects
 
@@ -1247,6 +1247,13 @@ to the machine.
 
 - **When it counts as listening.** From its first answer until it ends, or until the server has heard nothing of it for
   45 seconds.
+- **When it ends.** With Ctrl-C, on a signal of the system, or when you press *Stop listening…* at the machine in the
+  web *Settings*. It finishes the request it is carrying out, tells the server that it listens no more, and exits with
+  status 0. Runs at work go on. What waits for it can still be taken for 12 hours after it was asked for, once it
+  listens again, and the page offers to withdraw it. Only the machine starts it again: in a terminal, or with [a
+  service](#keep-a-machine-listening-with-a-service).
+- **Which yw it is.** The settings show the version of yw that listens, as its requests name it. When
+  [`YW_LATEST_CLIENT`](#client-versions) is newer, they show that too, with `yw self-update`.
 - **One request, one process.** A request begins one process at most, also when the listener or the machine goes down in
   between. The next listener says how a request went that the last one left. When it cannot tell, it refuses the request
   and begins nothing: ask again.
@@ -1283,8 +1290,11 @@ to the machine.
   whoever types the code of its terminal into the web *Settings* (see [Change the commands of runs from the
   browser](#change-the-commands-of-runs-from-the-browser), [Change what agents are given from the
   browser](#change-what-agents-are-given-from-the-browser) and [Change the worktree pool from the
-  browser](#change-the-worktree-pool-from-the-browser)). Both the ask and the answer pass through the server sealed with
-  that code, and it cannot open them.
+  browser](#change-the-worktree-pool-from-the-browser)). With *Check this machine…* it looks at what `yw doctor` and `yw
+  run preflight` look at, for 20 seconds at most, changes nothing, and tells what it found: whether yw and `gh` are
+  signed in, which programs are missing, and why an agent of your settings cannot work, with the names and the paths
+  that such a reason holds. Both the ask and the answer pass through the server sealed with that code, and it cannot
+  open them.
 - **What it reads out while you look.** While a page of yours shows the output of a run or where its files are, the
   server passes on what you ask of the run's machine: the list of what its programs printed, up to 256 KiB of one of
   them at a time, the paths of the run's worktrees, and that a worktree be opened for you or removed. The listener
@@ -1331,6 +1341,98 @@ to the machine.
   something with a picture to a run whose yw takes no pictures, the words wait and the page says why. After the update,
   the next `yw run answer <run>` or `yw run resume <run>` hears them. For a new session, another agent, a review or a
   return to an earlier turn, see [When what you ask of a run has to wait](#when-what-you-ask-of-a-run-has-to-wait).
+
+#### Keep a machine listening with a service
+
+`yw run listen` needs no terminal, so a service of your own account can start it when you sign in to the computer, and
+again when it fails. In a service it takes no `--commands-from-browser`, because its code is shown in a terminal alone.
+
+Before you make the service, run `yw run preflight` in the checkout. Sign in with `yw login`, without `--keychain`: a
+service can start before the credential store is open. The service has an environment of its own. Its `PATH` has to name
+the directories of `yw`, `git`, `gh` and the programs of your agents, and a variable that `run.toml` passes on has to be
+set in the service too.
+
+On Linux with systemd, write `~/.config/systemd/user/yw-listen.service`, with the paths of your computer:
+
+```ini
+[Unit]
+Description=yw takes runs from the browser
+
+[Service]
+WorkingDirectory=%h/src/widgets
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=%h/.local/bin/yw run listen
+KillMode=process
+Restart=on-failure
+RestartSec=10
+RestartPreventExitStatus=1 2
+
+[Install]
+WantedBy=default.target
+```
+
+`KillMode=process` is needed: without it systemd ends the runs at work together with the listener. `Restart=on-failure`
+starts the listener again when it failed, and leaves it alone after *Stop listening…*, which ends it with status 0.
+With status 1 the checkout listens already, and with status 2 no run could start there or your token was revoked:
+starting the listener again mends neither. Then:
+
+```sh
+systemctl --user daemon-reload
+systemctl --user enable --now yw-listen
+journalctl --user --unit yw-listen --follow
+```
+
+The last command shows what a terminal would show. To have the service run while you are not signed in to the computer,
+run `loginctl enable-linger`.
+
+On macOS, write `~/Library/LaunchAgents/com.example.yw-listen.plist`. A path in it is written out, without `~`:
+
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.example.yw-listen</string>
+  <key>WorkingDirectory</key>
+  <string>/Users/alice/src/widgets</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/Users/alice/.local/bin/yw</string>
+    <string>run</string>
+    <string>listen</string>
+  </array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key>
+    <string>/Users/alice/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin</string>
+  </dict>
+  <key>KeepAlive</key>
+  <dict>
+    <key>SuccessfulExit</key>
+    <false/>
+  </dict>
+  <key>ProcessType</key>
+  <string>Interactive</string>
+  <key>StandardOutPath</key>
+  <string>/Users/alice/Library/Logs/yw-listen.log</string>
+  <key>StandardErrorPath</key>
+  <string>/Users/alice/Library/Logs/yw-listen.log</string>
+</dict>
+</plist>
+```
+
+`SuccessfulExit` with `false` starts the listener again after any failure, and leaves it alone after *Stop listening…*.
+Without `ProcessType`, macOS slows the runs down as work in the background. To start the service, and to take it away:
+
+```sh
+launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.example.yw-listen.plist
+launchctl bootout gui/$(id -u)/com.example.yw-listen
+```
+
+After *Stop listening…*, `systemctl --user start yw-listen` or `launchctl kickstart gui/$(id -u)/com.example.yw-listen`
+has the machine listen again, and so does the next time you sign in to the computer. After `yw self-update`, restart
+the service: a listener stays on the version it was started with.
 
 #### Change how runs work from the browser
 
@@ -1695,13 +1797,13 @@ them when you save, but `yw worktree upkeep` does. To remove one, in the checkou
 #### Who can start a run on your machine
 
 While `yw run listen` runs, whoever is signed in to the web pages as you can start, stop and resume runs in that
-checkout. They can have a run bring its base in, [publish the work it left, give its pull request another base, or go on
-from commits that others pushed](#settle-a-run-and-its-pull-request-that-went-apart). They can [delete the work of a
-run](#delete-the-work-of-a-run) that is over, also commits that are nowhere else. They can read all that the programs of
-your runs printed, the names of the files in the checkout and in the worktrees of your runs, the pictures you sent to
-their agents, and the open pull requests and the branches of the repository. They can have a worktree opened for a run
-and removed again, which copies the files of `copy` and runs the commands of `[[run.prepare]]` and `[[run.clean_up]]`.
-They can read and change the settings that [the form *Change…*
+checkout, and have it listen no more. They can have a run bring its base in, [publish the work it left, give its pull
+request another base, or go on from commits that others pushed](#settle-a-run-and-its-pull-request-that-went-apart).
+They can [delete the work of a run](#delete-the-work-of-a-run) that is over, also commits that are nowhere else. They
+can read all that the programs of your runs printed, the names of the files in the checkout and in the worktrees of your
+runs, the pictures you sent to their agents, and the open pull requests and the branches of the repository. They can
+have a worktree opened for a run and removed again, which copies the files of `copy` and runs the commands of
+`[[run.prepare]]` and `[[run.clean_up]]`. They can read and change the settings that [the form *Change…*
 shows](#change-how-runs-work-from-the-browser), and such a change holds for every run you start after it, in a terminal
 too. To open the forms that show and change the commands of `run.toml`, the variables and tool servers of agents, and
 the worktree pool, they need the code of the machine's terminal as well (see [What the code of the terminal
@@ -1775,7 +1877,7 @@ To limit what can happen:
 - run `yw run listen` only while you want runs from the browser, with `--at-once` as low as you need: it counts the runs
   of one project, so listeners of two projects allow twice as many;
 - give the listener `--commands-from-browser` only while you want to change commands, what agents are given or the
-  worktree pool from the browser;
+  worktree pool from the browser, or have the machine checked there;
 - keep `time` and `budget_usd` in `run.toml` at what one run may cost you: they hold for each run, not for all of them;
 - read the terminal: every request the machine took has a line there, and so has every change of `run.toml` and
   `worktrees.toml`;
@@ -1786,11 +1888,11 @@ To limit what can happen:
 
 #### What the code of the terminal protects
 
-The code of `yw run listen --commands-from-browser` keeps the forms *Commands…*, *Agent tools…* and *Worktrees…* from
-whoever has your token and nothing more: somebody who got the token elsewhere, or a program of an agent that reads files
-and uses the network but writes nothing outside its tree. Without the code they can neither make a change of their own
-nor read what the forms show. What passes between the page and the machine is sealed, and shows only its time and its
-length.
+The code of `yw run listen --commands-from-browser` keeps the forms *Commands…*, *Agent tools…* and *Worktrees…*, and
+what *Check this machine…* finds, from whoever has your token and nothing more: somebody who got the token elsewhere, or
+a program of an agent that reads files and uses the network but writes nothing outside its tree. Without the code they
+can neither make a change of their own nor read what the forms show. What passes between the page and the machine is
+sealed, and shows only its time and its length.
 
 Whoever has both your sign-in and the code reads the value of every variable that `run.toml` gives an agent, passwords
 too. A password that stays in the terminal and is only named in `variables` is in no form.
@@ -4664,6 +4766,9 @@ the repository.
 | Members linking Telegram never get an answer from the bot | The bot has a webhook set, or another program reads its messages: remove the webhook (`deleteWebhook`) and give yw a bot of its own. Or the message was sent 15 minutes or more before the server read it (the server was down): the member sets the channel again and sends the new code. |
 | A member's channel shows `broken` | The channel answered that the address is gone. The member sets it again with `yw notify`. |
 | A client reports a `429` with `too_many_attempts` | Ten failed sign-ins from one address within a minute. If every client shares one address, the proxy's, `YW_TRUST_PROXY` and `YW_TRUSTED_PROXIES` are not set as above. |
+| On one computer, `yw` or a hook goes on telling of a claim or a message that the web pages do not show | What it remembers of the project there is out of date, for example after a [restore](#restoring). In a checkout of the project there, run `yw doctor --reset-state` (see [What yw remembers](../README.md#configuring-a-client)). |
+| *Stop listening…* is not at a machine in the web *Settings* | The yw that listens there is too old: `yw self-update`, then start `yw run listen` again. *Check this machine…*, *Commands…*, *Worktrees…* and *Agent tools…* need `--commands-from-browser` as well. |
+| A machine listens again right after *Stop listening…* | A service starts it whatever its exit status: see [Keep a machine listening with a service](#keep-a-machine-listening-with-a-service). |
 | A client reports `503` with `too_many_streams` | A member holds 8 event streams open, or the server 128. |
 | A member reads that the project's files hold as much as they may (`files_full`) | Files were removed too seldom, or the limit is too low: remove some, or raise `YW_FILES_LIMIT` and restart the server (see [Files](#files)). |
 | Under a field in which a person types `@`, the page says *No files: … could not list them* | Git did not list the files of that checkout within 5 seconds, or failed. Run `git status` there: it names what is wrong, or shows that Git is slow in this repository. |

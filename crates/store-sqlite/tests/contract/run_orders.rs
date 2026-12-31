@@ -4,6 +4,7 @@
 use super::*;
 
 use yw_domain::ids::RunOrderId;
+use yw_domain::program::ProgramVersion;
 use yw_domain::report::MachineId;
 use yw_domain::retention::RunOrdersPast;
 use yw_domain::review::PrRef;
@@ -98,6 +99,8 @@ fn listener(member: MemberId, digit: &str, seen: i64) -> RunListener {
         takes_commands: true,
         names_files: false,
         begins_from: true,
+        ends_and_checks: true,
+        version: Some(ProgramVersion::parse("0.9.1").unwrap()),
         seen_at: at(seen),
     }
 }
@@ -268,6 +271,8 @@ async fn a_listener_is_one_per_checkout_of_a_member_and_is_replaced_whole(store:
         takes_commands: false,
         names_files: true,
         begins_from: false,
+        ends_and_checks: false,
+        version: None,
         seen_at: at(30),
         ..first.clone()
     };

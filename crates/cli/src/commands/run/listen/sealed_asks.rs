@@ -142,7 +142,8 @@ impl SealedAsks {
     }
 }
 
-/// What says of the file that `answer` tells of that it cannot be used.
+/// What says of the file that `answer` tells of that it cannot be used, and of a check what was found
+/// without the reasons.
 fn unusable(answer: &MachineAnswer) -> MachineAnswer {
     match answer {
         MachineAnswer::Commands(_) => {
@@ -150,6 +151,7 @@ fn unusable(answer: &MachineAnswer) -> MachineAnswer {
         }
         MachineAnswer::Pool(_) => MachineAnswer::Pool(PoolAnswer::Closed(PoolClosed::Unusable)),
         MachineAnswer::Tools(_) => MachineAnswer::Tools(ToolsAnswer::Closed(ToolsClosed::Unusable)),
+        MachineAnswer::Check(check) => MachineAnswer::Check(check.without_reasons()),
         MachineAnswer::NotUnderstood => MachineAnswer::NotUnderstood,
     }
 }

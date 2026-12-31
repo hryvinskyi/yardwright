@@ -238,6 +238,8 @@ fn listener(digit: &str, id: u128) -> RunListener {
         takes_commands: false,
         names_files: false,
         begins_from: false,
+        ends_and_checks: false,
+        version: None,
         seen_at: PLACED,
     }
 }
@@ -250,6 +252,8 @@ fn what_is_asked_of_a_run_passes_to_another_checkout_of_its_machine_once_its_own
     let (there, elsewhere) = (listener("b", 1), listener("b", 2));
     let newer = RunListener {
         begins_from: true,
+        ends_and_checks: false,
+        version: None,
         ..there.clone()
     };
     let waiting = || OrderState::Waiting;

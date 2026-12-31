@@ -1,6 +1,6 @@
 //! How the runs of a member's machine work, asked for and changed while the member looks at their
 //! settings, the names of the files of a checkout, asked for while they write, and what a run can begin
-//! from there, asked for while they start one. The member asks a checkout that listens in the browser
+//! from there, asked for while they start one; and that the checkout is to listen no more. The member asks a checkout that listens in the browser
 //! (`/ui/api/run-listeners/{checkout}/asks`) and reads the answer there, which the checkout gives with
 //! `PUT /v1/run-listeners/{checkout}/asks/{ask}`. What is sealed is passed on both ways as it is: nothing
 //! here opens it, and no refusal and no log repeats it.
@@ -30,13 +30,13 @@ use crate::views::{Done, reply};
 pub const ASK_BODY_LIMIT: usize = 768 * 1024;
 
 /// What can be asked.
-const WANTS: &str = "it is 'read', 'change', 'sealed', 'files' or 'starts'";
+const WANTS: &str = "it is 'read', 'change', 'sealed', 'files', 'starts' or 'end'";
 
 /// What is wanted of a setup.
 const WANTED: &str = "it has 'implementer', 'reviewer', 'profiles', 'pipeline', 'base', 'branch_prefix' and 'pull_request', and nothing else";
 
 /// What a machine answers.
-const ANSWER: &str = "it is 'stands' with the setup, its 'digest', what can be chosen and the changes 'made', 'closed' with 'no_file', 'unusable' or 'commands', 'refused' with why, 'sealed' with a sealed text, 'not_opened', 'files' with the 'names' of 5000 at most, 262144 bytes together, each a path inside the repository, and whether that is the 'whole' list, or 'starts' with the 'pulls' that were sought, 'listed' or 'unread' with why, the 'branches' and the 'runs' another can begin from, and whether 'all_branches' and 'all_runs' are told";
+const ANSWER: &str = "it is 'stands' with the setup, its 'digest', what can be chosen and the changes 'made', 'closed' with 'no_file', 'unusable' or 'commands', 'refused' with why, 'sealed' with a sealed text, 'not_opened', 'files' with the 'names' of 5000 at most, 262144 bytes together, each a path inside the repository, and whether that is the 'whole' list, or 'starts' with the 'pulls' that were sought, 'listed' or 'unread' with why, the 'branches' and the 'runs' another can begin from, and whether 'all_branches' and 'all_runs' are told, or 'ends'";
 
 /// The body of `POST /ui/api/run-listeners/{checkout}/asks`.
 #[derive(Deserialize)]
@@ -64,6 +64,7 @@ enum Kind {
     Sealed,
     Files,
     Starts,
+    End,
 }
 
 impl AskBody {
@@ -74,6 +75,7 @@ impl AskBody {
             "sealed" => Ok(Kind::Sealed),
             "files" => Ok(Kind::Files),
             "starts" => Ok(Kind::Starts),
+            "end" => Ok(Kind::End),
             _ => Err(WANTS),
         })?;
         if self.search.is_some() && !matches!(kind, Kind::Starts) {
@@ -114,6 +116,12 @@ impl AskBody {
                 let search = search.map(|search| parse("search", search, SoughtPull::parse));
                 let search = search.transpose()?;
                 Ok(SetupWant::Starts { search })
+            }
+            Kind::End => {
+                self.has_nothing_of_a_change()?;
+                self.has_nothing_sealed()?;
+                self.has_nothing_sought()?;
+                Ok(SetupWant::End)
             }
         }
     }
@@ -180,8 +188,8 @@ struct Read {
 }
 
 /// Asks a checkout of the viewer's that listens how its runs work, to have them work otherwise, for
-/// something that only the checkout can open, for the names of its files, or for what a run can begin from
-/// in it.
+/// something that only the checkout can open, for the names of its files, for what a run can begin from
+/// in it, or to listen no more.
 ///
 /// # Errors
 /// `invalid_request` for a segment that is no checkout token and for a field that breaks its rule;

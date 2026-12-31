@@ -11,6 +11,8 @@ use super::*;
 
 #[path = "sealed_changes.rs"]
 mod sealed_changes;
+#[path = "sealed_checks.rs"]
+mod sealed_checks;
 #[path = "sealed_pools.rs"]
 mod sealed_pools;
 #[path = "sealed_tools.rs"]

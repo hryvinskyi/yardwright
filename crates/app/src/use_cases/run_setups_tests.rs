@@ -73,7 +73,7 @@ async fn a_checkout_of_another_member_is_refused_as_one_there_is_not() {
 }
 
 #[tokio::test]
-async fn a_machine_whose_yw_shows_no_setup_is_named_as_too_old() {
+async fn a_machine_whose_yw_shows_no_setup_or_does_not_end_when_asked_is_named_as_too_old() {
     let scene = Scene::new().await;
     let alice = &scene.env.alice;
     let older = ListenInput {
@@ -83,9 +83,17 @@ async fn a_machine_whose_yw_shows_no_setup_is_named_as_too_old() {
     scene.env.advance(Duration::seconds(1));
     let heard = scene.listeners.listen(&alice.actor, older).await;
     heard.unwrap();
-    let (code, said) = refusal(scene.asks_setup(alice, 'a').await);
-    assert_eq!(code, "run_setup_unsupported");
-    assert!(said.contains("alice-mac"), "{said}");
+    let end = scene
+        .setups
+        .ask(&alice.actor, checkout('a'), SetupWant::End);
+    for (asked, why) in [
+        (scene.asks_setup(alice, 'a').await, "run_setup_unsupported"),
+        (end.await, "end_unsupported"),
+    ] {
+        let (code, said) = refusal(asked);
+        assert_eq!(code, why);
+        assert!(said.contains("alice-mac"), "{said}");
+    }
 }
 
 #[tokio::test]

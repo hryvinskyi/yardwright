@@ -128,6 +128,7 @@ export function harness({ href = 'https://yw.example.com/ui/kanban', change = { 
       answer: () => new Promise(() => {}),
       setup: () => new Promise(() => {}),
       sealed: () => new Promise(() => {}),
+      ending: () => new Promise(() => {}),
       files: () => new Promise(() => {}),
       starts: () => new Promise(() => {}),
       send: async (one) => {

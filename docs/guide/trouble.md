@@ -17,7 +17,14 @@ missing, and run `gh auth login`. The page offers the machine within seconds.
 
 1. On that computer, run `yw self-update`.
 2. End the listening with Ctrl-C.
-3. Run `yw run listen` again.
+3. Run `yw run listen` again, with `--commands-from-browser` if it had that before.
+
+## A button of a machine is missing
+
+- **Commands…**, **Worktrees…**, **Agent tools…** and **Check this machine…** are there while the machine listens with a
+  code. See [Change what runs execute](machines.md#change-what-runs-execute).
+- When it does, or when **Stop listening…** is missing, [its yw is too
+  old](trouble.md#the-yw-on-a-machine-is-too-old-for-this). **Settings** shows the version at each machine.
 
 ## A run does not start
 

@@ -146,6 +146,7 @@ pub(super) fn status_of(error: &AppError) -> StatusCode {
             | RunOrderRefused::SetupUnsupported { .. }
             | RunOrderRefused::FilesUnsupported { .. }
             | RunOrderRefused::StartsUnsupported { .. }
+            | RunOrderRefused::EndUnsupported { .. }
             | RunOrderRefused::ProfileUnknown { .. }
             | RunOrderRefused::PipelineUnknown { .. }
             | RunOrderRefused::Open { .. }

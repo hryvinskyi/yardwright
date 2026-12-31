@@ -49,40 +49,45 @@ fn a_machine_answers_what_it_was_asked() {
         SetupWant::Sealed { sealed: sealed() },
         SetupWant::Files { sought: None },
         SetupWant::Starts { search: None },
+        SetupWant::End,
     ];
     for (answer, answers) in [
-        (standing(), [true, true, false, false, false]),
+        (standing(), [true, true, false, false, false, false]),
         (
             SetupAnswer::Closed(SetupClosed::NoFile),
-            [true, true, false, false, false],
+            [true, true, false, false, false, false],
         ),
         (
             SetupAnswer::Closed(SetupClosed::Unusable),
-            [true, true, false, false, false],
+            [true, true, false, false, false, false],
         ),
         (
             SetupAnswer::Closed(SetupClosed::Commands),
-            [false, false, true, false, false],
+            [false, false, true, false, false, false],
         ),
         (
             SetupAnswer::Refused(SetupRefusal::Linked),
-            [false, true, false, false, false],
+            [false, true, false, false, false, false],
         ),
         (
             SetupAnswer::Sealed(sealed()),
-            [false, false, true, false, false],
+            [false, false, true, false, false, false],
         ),
-        (SetupAnswer::NotOpened, [false, false, true, false, false]),
+        (
+            SetupAnswer::NotOpened,
+            [false, false, true, false, false, false],
+        ),
         (
             SetupAnswer::Files(files),
-            [false, false, false, true, false],
+            [false, false, false, true, false, false],
         ),
-        (starts, [false, false, false, false, true]),
+        (starts, [false, false, false, false, true, false]),
+        (SetupAnswer::Ends, [false, false, false, false, false, true]),
     ] {
         let taken = asked.each_ref().map(|want| want.is_answered_by(&answer));
         assert_eq!(
             taken, answers,
-            "{answer:?} to a read, a change, a sealed, files, starts"
+            "{answer:?} to a read, a change, a sealed, files, starts, an end"
         );
     }
 }

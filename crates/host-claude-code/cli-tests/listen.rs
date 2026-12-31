@@ -25,6 +25,8 @@ use yw_test_server::Browser;
 use super::checks::append;
 use super::*;
 
+#[path = "asked_to_end.rs"]
+mod asked_to_end;
 #[path = "named_files.rs"]
 mod named_files;
 #[path = "opened_trees.rs"]
@@ -323,6 +325,7 @@ fn said_to_listen(lab: &Lab, browser: &Browser, machine: RunMachine) -> RunOrder
         takes_commands: true,
         names_files: true,
         begins_from: true,
+        ends_and_checks: true,
     };
     let checkout = control(browser)["listeners"][0]["listener"].clone();
     let checkout = CheckoutToken::parse(checkout.as_str().unwrap()).unwrap();

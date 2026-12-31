@@ -29,6 +29,8 @@ fn says_of(repository: &str, begins_from: bool) -> ListenInput {
     ListenInput {
         repository: RepoId::parse(repository).unwrap(),
         begins_from,
+        ends_and_checks: false,
+        version: None,
         ..says('a', "alice-mac")
     }
 }

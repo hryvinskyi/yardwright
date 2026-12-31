@@ -20,9 +20,10 @@ const ISSUES = 'https://github.com/hryvinskyi/yardwright/issues/new';
  * @param {string} about.release the release of yw the server is
  * @param {string} about.browser what the browser says it is
  * @param {string | undefined} about.support where the operator takes reports, when they do
+ * @param {readonly string[]} about.versions of yw on the machines of the person that listen
  * @returns {ProblemReport}
  */
-export function problemReport({ release, browser, support }) {
+export function problemReport({ release, browser, support, versions }) {
   const text = [
     'What I did:',
     '',
@@ -32,7 +33,9 @@ export function problemReport({ release, browser, support }) {
     '',
     `Server: yw ${release}`,
     `Browser: ${browser}`,
-    'yw on my computer (what `yw --version` says), when a run or the terminal is part of it:',
+    versions.length === 0
+      ? 'yw on my computer (what `yw --version` says), when a run or the terminal is part of it:'
+      : `yw on my computers: ${[...new Set(versions)].sort().join(', ')}`,
   ].join('\n');
   return support === undefined
     ? { text, taker: 'makers', address: `${ISSUES}?${new URLSearchParams({ body: text })}` }

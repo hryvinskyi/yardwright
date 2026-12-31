@@ -16,6 +16,7 @@ import { tr } from './translate.js';
 /** @typedef {import('./machine-form-desk.js').Unheard} Unheard */
 /** @typedef {import('./machine-codes.js').CodeRefused} CodeRefused */
 /** @typedef {import('./machine-sealed-desk.js').SealedActs} SealedActs */
+/** @typedef {import('./machine-with-code.js').CodeActs} CodeActs */
 /** @typedef {import('./machine-sealed-desk.js').Locked} Locked */
 /** @typedef {import('./machine-sealed-desk.js').RunsInTheWay} RunsInTheWay */
 
@@ -73,7 +74,7 @@ const CODE_REFUSED = Object.freeze({
 
 /**
  * The code of a machine. What is typed goes into the field alone, where no copy of the page has it.
- * @param {{ id: string, listener: string, desk: SealedActs }} props
+ * @param {{ id: string, listener: string, desk: Pick<CodeActs, 'code' | 'typeCode'> }} props
  */
 function CodeField({ id, listener, desk }) {
   const { typed, refused } = desk.code(listener);
@@ -110,7 +111,7 @@ function CodeField({ id, listener, desk }) {
   });
 }
 
-/** What a person does before a machine shows what it has. @param {{ id: string, listener: string, desk: SealedActs }} props */
+/** What a person does before a machine shows what it has. @param {{ id: string, listener: string, desk: CodeActs }} props */
 const CodeStep = ({ id, listener, desk }) => h(
   'form',
   {
@@ -252,7 +253,7 @@ export const SealedForm = ({ listener, desk, card, ...form }) => h(MachineForm, 
  * @param {{
  *   id: string,
  *   listener: string,
- *   desk: SealedActs,
+ *   desk: CodeActs,
  *   card: { kind: 'reading' } | { kind: 'unheard' | 'closed', why: string },
  *   obstacle: Obstacle | null,
  *   waits: string,

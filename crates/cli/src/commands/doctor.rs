@@ -3,6 +3,8 @@
 //! sign-in of the current directory, the switch, and how long hooks took today.
 
 mod reset;
+#[cfg(unix)]
+mod told;
 
 use std::collections::{BTreeMap, HashMap};
 use std::fmt::Write as _;
@@ -24,6 +26,8 @@ use crate::guard::{OFF_VAR, switched_off, timing};
 use crate::hosts;
 use crate::output::Printer;
 pub use reset::reset_state;
+#[cfg(unix)]
+pub use told::machine_check;
 
 #[derive(Serialize)]
 struct Report {
@@ -85,24 +89,33 @@ struct ProbeReport {
 pub fn doctor(env: &HashMap<String, String>, printer: Printer) -> Result<(), Failure> {
     let cwd = std::env::current_dir()
         .map_err(|_| Failure::config("no_directory", "The current directory cannot be read."))?;
-    let lookup = |name: &str| env.get(name).cloned();
-    let locations = Locations::from_env(&lookup).ok();
-    let checkout = Checkout::discover(&cwd)
-        .map_err(|error| Failure::config("invalid_checkout", sentence(&error.to_string())))?;
+    let checkout = checkout_at(&cwd)?;
     if let Some(ignored) = checkout.as_ref().and_then(Checkout::ignored_tables) {
         printer.warn(&ignored);
     }
+    let report = report(&cwd, checkout.as_ref(), env);
+    printer.show(&report, || text(&report));
+    Ok(())
+}
+
+fn checkout_at(cwd: &Path) -> Result<Option<Checkout>, Failure> {
+    Checkout::discover(cwd)
+        .map_err(|error| Failure::config("invalid_checkout", sentence(&error.to_string())))
+}
+
+/// What there is here for a session in `cwd`, which `checkout` governs, with the variables `env`.
+fn report(cwd: &Path, checkout: Option<&Checkout>, env: &HashMap<String, String>) -> Report {
+    let lookup = |name: &str| env.get(name).cloned();
+    let locations = Locations::from_env(&lookup).ok();
     let registry = hosts::registry();
     let today = OffsetDateTime::now_utc().date();
-    let report = Report {
+    Report {
         #[cfg(unix)]
-        run: super::run::diagnostics::inspect(&cwd, env),
+        run: super::run::diagnostics::inspect(cwd, env),
         version: env!("CARGO_PKG_VERSION"),
         state_dir: locations.as_ref().map(|l| l.state_dir().to_path_buf()),
         switched_off: switched_off(env.get(OFF_VAR).map(String::as_str)),
-        checkout: checkout
-            .as_ref()
-            .map(|checkout| checkout_report(checkout, locations.as_ref(), &lookup)),
+        checkout: checkout.map(|checkout| checkout_report(checkout, locations.as_ref(), &lookup)),
         hosts: registry
             .adapters()
             .map(|adapter| host_report(adapter, env))
@@ -117,9 +130,7 @@ pub fn doctor(env: &HashMap<String, String>, printer: Printer) -> Result<(), Fai
                 })
             })
             .unwrap_or_default(),
-    };
-    printer.show(&report, || text(&report));
-    Ok(())
+    }
 }
 
 fn checkout_report(

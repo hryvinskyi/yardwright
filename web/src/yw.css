@@ -1318,7 +1318,7 @@ button.ln:focus-visible { outline-offset: -2px; }
 /* What the focus scrolls to comes out from under the heading of the page, with its label. */
 .setup :is(input, select, textarea, button, summary, [tabindex]) { scroll-margin-top: 88px; }
 .setup__group { gap: 12px; }
-.setup__group h4 { margin: 4px 0 0; font-size: 14px; font-weight: 600; }
+.setup__group h4, .ending h4 { margin: 4px 0 0; font-size: 14px; font-weight: 600; }
 .setup__group > h4 + .hint { margin-top: -8px; }
 .setup__role { gap: 8px; }
 .setup__does { font-weight: 600; color: var(--text-2); }
@@ -1344,6 +1344,18 @@ button.ln:focus-visible { outline-offset: -2px; }
 .setup__code.input { max-width: 260px; font-size: 13px; }
 .setup__part { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; min-width: 0; margin: 0; padding: 0; border: 0; }
 .setup__part:focus-visible { outline-offset: 6px; border-radius: 4px; }
+.checked { gap: 16px; }
+.checked .setup__group { gap: 8px; }
+.checked__sum { font-size: 14px; font-weight: 600; }
+.checked__parts { display: grid; gap: 6px; }
+.checked__parts li { position: relative; display: grid; gap: 2px; padding-left: 18px; }
+.checked__parts li::before { content: ""; position: absolute; top: .5em; left: 2px; width: 8px; height: 8px; border-radius: 50%; background: var(--text-3); }
+.checked__parts--amiss li::before { background: var(--danger); }
+.checked__parts--fit li::before { background: var(--ok); }
+.checked__why { white-space: pre-line; color: var(--text-2); }
+.ending { gap: 12px; }
+.ending__waits { display: grid; gap: 6px; }
+.ending__waits li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
 .setup__part legend { padding: 0; font-size: 14px; font-weight: 600; }
 .setup__part > legend + .hint { margin-top: 2px; }
 .setup__closed { font-size: 13px; }

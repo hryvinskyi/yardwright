@@ -4,6 +4,7 @@
 
 use std::collections::BTreeSet;
 
+use serde_json::Value;
 use yw_client::ClientError;
 use yw_client::api::{
     EndRunOrder, GivenRunAsk, GivenRunOrder, GivenSetupAsk, ListenRequest, RunOrderWork,
@@ -47,6 +48,7 @@ fn listening() -> ListenRequest {
         takes_commands: true,
         names_files: true,
         begins_from: false,
+        ends_and_checks: false,
     }
 }
 
@@ -292,20 +294,32 @@ fn a_run_is_given_to_begin_from_elsewhere_and_to_work_at_its_pull_request() {
     assert_eq!(heard.waiting, given);
 }
 
+/// A field of the request, and what makes a listener say it.
+type Said = (&'static str, fn(&mut ListenRequest));
+
 #[test]
 fn a_listener_says_what_an_older_server_does_not_know_only_when_it_does_it() {
-    let said = |takes_commands, names_files, begins_from| {
-        let listening = ListenRequest {
-            takes_commands,
-            names_files,
-            begins_from,
+    let does: [Said; 4] = [
+        ("takes_commands", |listening| {
+            listening.takes_commands = true
+        }),
+        ("names_files", |listening| listening.names_files = true),
+        ("begins_from", |listening| listening.begins_from = true),
+        ("ends_and_checks", |listening| {
+            listening.ends_and_checks = true;
+        }),
+    ];
+    for (done, change) in does {
+        let mut listening = ListenRequest {
+            takes_commands: false,
+            names_files: false,
             ..listening()
         };
+        change(&mut listening);
         let said = serde_json::to_value(listening).unwrap();
-        ["takes_commands", "names_files", "begins_from"].map(|what| said.get(what).cloned())
-    };
-    let yes = Some(true.into());
-    assert_eq!(said(true, false, false), [yes.clone(), None, None]);
-    assert_eq!(said(false, true, false), [None, yes.clone(), None]);
-    assert_eq!(said(false, false, true), [None, None, yes]);
+        for (what, _) in does {
+            let yes = (what == done).then_some(&Value::Bool(true));
+            assert_eq!(said.get(what), yes, "{what} of one that does {done}");
+        }
+    }
 }

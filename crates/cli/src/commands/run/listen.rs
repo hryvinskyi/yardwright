@@ -35,6 +35,7 @@ use yw_domain::ids::RunOrderId;
 use yw_domain::repo::RepoId;
 use yw_domain::run::RunReason;
 use yw_domain::run::listener::RunMachine;
+use yw_domain::run::setup::SetupWant;
 use yw_run::RunKey;
 
 use attendants::Aim;
@@ -62,9 +63,9 @@ const GRACE: Duration = Duration::from_secs(5);
 /// Why an order that was taken has no run when the listener that took it ended.
 const NOT_BEGUN: &str = "yw run listen ended before it started it.";
 
-/// Listens in this checkout until a signal ends it, with at most `at_once` runs of its project at
-/// work on this machine. The runs at work then go on. With `takes_commands` it shows a code, and what
-/// is sealed with that in the browser reads the commands that runs execute here.
+/// Listens in this checkout until a signal or its member in the browser ends it, with at most `at_once`
+/// runs of its project at work on this machine. The runs at work then go on. With `takes_commands` it
+/// shows a code, and what is sealed with that in the browser reads the commands that runs execute here.
 ///
 /// # Errors
 /// A [`Failure`] when no run could start here, whatever its agents, when another process listens in
@@ -79,7 +80,8 @@ pub async fn listen(at_once: u32, takes_commands: bool, ctx: &Context) -> Result
     ctx.cwd.clone_from(&checkout);
     let ctx = &ctx;
     // From here on a signal ends the listening in good order.
-    let stop = stop_on_signals()?;
+    let (stops, stop) = watch::channel(false);
+    stop_on_signals(&stops)?;
     let connection = ctx.connect().await?.forgetful();
     let seat = Seat::of(&connection, checkout, ctx)?;
     let _turn = Turn::take(&connection.state, &seat.place.token)?;
@@ -100,6 +102,7 @@ pub async fn listen(at_once: u32, takes_commands: bool, ctx: &Context) -> Result
         equipment,
         crews: Crews::default(),
         sealed_asks,
+        stops,
         stop,
         asked: false,
         listens: false,
@@ -173,6 +176,8 @@ struct Listener<'a> {
     crews: Crews,
     /// What it is asked about its commands; `None` when it takes none from the browser.
     sealed_asks: Option<SealedAsks>,
+    /// Ends it, as a signal does.
+    stops: watch::Sender<bool>,
     stop: watch::Receiver<bool>,
     /// Whether the server may know that this checkout listens.
     asked: bool,
@@ -246,6 +251,7 @@ impl Listener<'_> {
             takes_commands: self.sealed_asks.is_some(),
             names_files: true,
             begins_from: true,
+            ends_and_checks: true,
         };
         self.asked = true;
         let asked = self
@@ -272,6 +278,13 @@ impl Listener<'_> {
         }
         // Much may have happened here while the server was asked.
         let here = self.desk.look();
+        let is_end = |ask: &GivenSetupAsk| ask.want == SetupWant::End;
+        if let Some(ask) = given.setup_asks.iter().position(is_end) {
+            // Nothing else is begun, and it ends whether or not the browser hears of it.
+            let told = self.set_up(given.setup_asks.swap_remove(ask), &here).await;
+            self.stops.send_replace(true);
+            return told;
+        }
         for (run, news) in self.desk.news() {
             self.say_news(&run, &news);
         }
@@ -338,7 +351,8 @@ impl Listener<'_> {
     }
 
     /// Answers what the member asks of this checkout: how runs work here, to have them work in another way,
-    /// or the names of its files. Asked for again as the answer was lost, a change is made once.
+    /// the names of its files, or to listen no more. Asked for again as the answer was lost, a change is made
+    /// once.
     async fn set_up(&mut self, ask: GivenSetupAsk, here: &Here) -> Result<(), Failure> {
         let asks = self.sealed_asks.as_mut();
         let told = self
@@ -514,9 +528,8 @@ fn is_decided(failure: &Failure) -> bool {
     failure.kind == Kind::Refused && passing(failure.clone()).is_err()
 }
 
-/// Set once SIGINT, SIGTERM or SIGHUP arrives.
-fn stop_on_signals() -> Result<watch::Receiver<bool>, Failure> {
-    let (stop, stopped) = watch::channel(false);
+/// Sets `stop` once SIGINT, SIGTERM or SIGHUP arrives.
+fn stop_on_signals(stop: &watch::Sender<bool>) -> Result<(), Failure> {
     for kind in [
         SignalKind::interrupt(),
         SignalKind::terminate(),
@@ -536,7 +549,7 @@ fn stop_on_signals() -> Result<watch::Receiver<bool>, Failure> {
             stop.send_replace(true);
         });
     }
-    Ok(stopped)
+    Ok(())
 }
 
 /// The end of `work`; none when the listener was told to stop and `work` took longer than a moment

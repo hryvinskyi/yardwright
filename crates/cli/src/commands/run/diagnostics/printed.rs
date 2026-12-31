@@ -37,7 +37,8 @@ fn write_roles(out: &mut String, indent: &str, roles: &Roles) {
     for (role, profile) in roles {
         let _ = writeln!(
             out,
-            "{indent}{role} {} ({}), hooks {} ({})",
+            "{indent}{} {} ({}), hooks {} ({})",
+            role.as_str(),
             profile.host.unwrap_or("unavailable"),
             standing(&profile.profile),
             word(profile.hooks.status),

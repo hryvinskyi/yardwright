@@ -43,7 +43,7 @@ impl Desk {
         let mut listening = json!({
             "machine": {"id": "00000000000000000000000000000a11", "host": "alice-mac"},
             "repository": "web", "room": 2, "resting": [], "names_files": true,
-            "begins_from": true,
+            "begins_from": true, "ends_and_checks": true,
         });
         if shows_setup {
             listening["shows_setup"] = json!(true);
@@ -175,6 +175,9 @@ async fn a_field_that_breaks_a_rule_is_named_by_the_way_that_leads_to_it() {
         (json!({"want": "starts", "key": "c-1"}), "key"),
         (json!({"want": "starts", "sealed": SEALED}), "sealed"),
         (json!({"want": "files", "search": "round"}), "search"),
+        (json!({"want": "end", "key": "c-1"}), "key"),
+        (json!({"want": "end", "sealed": SEALED}), "sealed"),
+        (json!({"want": "end", "sought": "ask"}), "sought"),
         (change(|body| body["sealed"] = json!(SEALED)), "sealed"),
         (json!({"want": "sealed"}), "sealed"),
         (
@@ -258,6 +261,19 @@ async fn what_a_run_can_begin_from_is_told_by_the_checkout_it_is_to_work_in() {
     let taken = desk.answers(ask, starts.clone()).await;
     assert_eq!(taken.status, StatusCode::OK, "{}", taken.body);
     assert_eq!(desk.reads(ask).await.body, json!({ "answer": starts }));
+}
+
+#[tokio::test]
+async fn a_checkout_is_asked_to_listen_no_more_and_says_that_it_ends() {
+    let desk = Desk::new().await;
+    let asked = desk.asks(json!({"want": "end"})).await;
+    assert_eq!(asked.status, StatusCode::CREATED, "{}", asked.body);
+    let ask = &asked.body["ask"];
+    let given = json!([{"id": ask, "want": "end"}]);
+    assert_eq!(desk.listens(true).await, given);
+    let taken = desk.answers(ask, json!("ends")).await;
+    assert_eq!(taken.status, StatusCode::OK, "{}", taken.body);
+    assert_eq!(desk.reads(ask).await.body, json!({"answer": "ends"}));
 }
 
 #[tokio::test]

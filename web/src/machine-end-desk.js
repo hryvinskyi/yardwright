@@ -1,0 +1,179 @@
+// @ts-check
+/**
+ * Having a machine listen no more. Before the person agrees they see what goes on there and what waits. Which
+ * machines listen is asked once one has said that it ends: one that a service starts is there again.
+ */
+
+import { FIRST } from './agents-place.js';
+import { SESSION_ENDED, refusalText } from './kanban-outcomes.js';
+import { plain } from './kanban-references.js';
+import { askMachine, pause } from './machine-ask.js';
+import { unheardOf } from './machine-form-desk.js';
+import { MOST } from './run-list.js';
+import { tr } from './translate.js';
+
+/** @typedef {import('./kanban-control.js').Machine} Machine */
+/** @typedef {import('./kanban-control.js').Order} Order */
+
+/** How long a machine that said it ends has to tell the server that it left, in milliseconds. */
+const LEAVES_MS = 1000;
+
+/**
+ * What a card is at: how many runs are at work on the machine, `null` while or where that is not known; whether
+ * it is asked to end; why it said nothing to that; why a request was not withdrawn; and what the items of the
+ * requests are called, as far as that is known.
+ * @typedef {{ atWork: number | null, items: ReadonlyMap<number, { ticket: string, title: string }>, isAsked: boolean, unheard: import('./machine-form-desk.js').Unheard | null, kept: string | null }} Card
+ */
+
+/** @typedef {ReturnType<typeof endDesk>} EndDesk */
+
+/**
+ * @template H
+ * @param {object} deps
+ * @param {Pick<import('./kanban-gateway.js').KanbanGateway, 'send' | 'ending' | 'runs' | 'item'>} deps.gateway
+ * @param {() => import('./kanban-control.js').Known} deps.known which machines listen, and what they are asked
+ * @param {() => Promise<void>} deps.look reads that again
+ * @param {import('./coalesce.js').Timer<H>} deps.timer
+ * @param {() => void} deps.onChange
+ * @param {() => void} deps.onSignedOut
+ */
+export function endDesk({ gateway, known, look, timer, onChange, onSignedOut }) {
+  /** What is open, by the checkout. @type {Map<string, { machine: Machine, card: Card, asking: AbortController }>} */
+  const opened = new Map();
+  /** The checkouts that were asked to end and said nothing yet. @type {Set<string>} */
+  const asked = new Set();
+  /** The machines that said they end. @type {Map<string, Machine>} */
+  const ended = new Map();
+  /** Ends every wait once the page is left. */
+  const leaving = new AbortController();
+
+  /** @param {string} listener @param {Partial<Card>} change */
+  const set = (listener, change) => {
+    const open = opened.get(listener);
+    if (open !== undefined) {
+      opened.set(listener, { ...open, card: { ...open.card, ...change } });
+      onChange();
+    }
+  };
+
+  /** A machine that was asked to end is still waited for. @param {string} listener */
+  const close = (listener) => {
+    opened.get(listener)?.asking.abort();
+    opened.delete(listener);
+    onChange();
+  };
+
+  /** How many runs a process carries on a machine; `null` when that cannot be told. @param {Machine} machine @param {AbortSignal} signal */
+  const countAtWork = async ({ id, resting }, signal) => {
+    const read = await gateway.runs({ place: { ...FIRST, view: 'runs', machine: id, show: 'works' }, limit: MOST }, signal);
+    return read.kind === 'ok' ? read.value.runs.filter(({ run }) => !resting.includes(run)).length : null;
+  };
+
+  /** The other checkouts of the same machine that listen. @param {Machine} machine */
+  const beside = ({ id, listener }) => known().machines.filter((other) => other.id === id && other.listener !== listener);
+
+  /**
+   * What waits for this checkout and for no other: a request about a run goes to the next one that listens on its
+   * machine, and a start waits for the one that was chosen.
+   * @param {Machine} machine
+   */
+  const waiting = (machine) => {
+    const isAlone = beside(machine).length === 0;
+    return known().orders.filter(({ listener, standing, kind }) => listener === machine.listener && standing === 'waiting' && (isAlone || kind === 'start'));
+  };
+
+  /** What the items of the requests that wait are called. @param {Machine} machine @param {AbortSignal} signal */
+  const nameItems = async (machine, signal) => {
+    const ids = [...new Set(waiting(machine).map(({ item }) => item))];
+    const read = await Promise.all(ids.map((id) => gateway.item(id, signal)));
+    return new Map(read.flatMap((one) => (one.kind === 'ok'
+      ? [/** @type {const} */ ([one.value.id, { ticket: one.value.ticket.label, title: plain(one.value.title) }])]
+      : [])));
+  };
+
+  return {
+    /** What is open, in the order it was opened. @returns {readonly { machine: Machine, card: Card }[]} */
+    opened: () => [...opened.values()],
+
+    /** The machines that said they end, each with whether it listens again. */
+    ended: () => [...ended.values()].map((machine) => ({ machine, isBack: known().machines.some(({ listener }) => listener === machine.listener) })),
+
+    waiting,
+
+    beside,
+
+    /** @param {Machine} machine */
+    async open(machine) {
+      const { listener } = machine;
+      if (opened.has(listener)) {
+        return;
+      }
+      const asking = new AbortController();
+      ended.delete(listener);
+      opened.set(listener, { machine, card: { atWork: null, items: new Map(), isAsked: asked.has(listener), unheard: null, kept: null }, asking });
+      onChange();
+      const [atWork, items] = await Promise.all([countAtWork(machine, asking.signal), nameItems(machine, asking.signal)]);
+      if (!asking.signal.aborted) {
+        set(listener, { atWork, items });
+      }
+    },
+
+    /** Has a machine listen no more. @param {string} listener */
+    async agree(listener) {
+      const machine = opened.get(listener)?.machine;
+      if (machine === undefined || asked.has(listener)) {
+        return;
+      }
+      const { signal } = leaving;
+      asked.add(listener);
+      set(listener, { isAsked: true, unheard: null });
+      const heard = await askMachine({
+        make: () => gateway.send({ method: 'POST', path: `/run-listeners/${listener}/asks`, body: { want: 'end' } }),
+        read: (ask) => gateway.ending(listener, ask, signal),
+        timer,
+        leaves: () => false,
+      }, signal);
+      asked.delete(listener);
+      if (heard.kind === 'given-up') {
+        return;
+      }
+      if (heard.kind !== 'answered') {
+        set(listener, { isAsked: false, unheard: unheardOf(heard) });
+        await (heard.kind === 'signed-out' ? onSignedOut() : look());
+        return;
+      }
+      await pause(timer, LEAVES_MS, signal);
+      if (!signal.aborted) {
+        await look();
+        ended.set(listener, machine);
+        close(listener);
+      }
+    },
+
+    /** Takes back a request that waits for a machine. @param {string} listener @param {Order} order */
+    async withdraw(listener, { id }) {
+      set(listener, { kept: null });
+      const outcome = await gateway.send({ method: 'DELETE', path: `/run-orders/${id}` });
+      if (outcome.kind === 'signed-out') {
+        onSignedOut();
+        set(listener, { kept: SESSION_ENDED });
+        return;
+      }
+      await look();
+      if (outcome.kind !== 'ok') {
+        set(listener, { kept: outcome.kind === 'refused' ? refusalText(outcome) : tr('No answer came. If the request still stands here, withdraw it again.') });
+      }
+    },
+
+    close,
+
+    /** Asks nothing more. */
+    stop() {
+      leaving.abort();
+      for (const { asking } of opened.values()) {
+        asking.abort();
+      }
+      opened.clear();
+    },
+  };
+}

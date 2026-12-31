@@ -16,6 +16,7 @@ use time::OffsetDateTime;
 use yw_app::use_cases::{RunControl, RunOrderAsk, ShownOrder};
 use yw_domain::commit::CommitSha;
 use yw_domain::ids::{ItemId, RunOrderId};
+use yw_domain::program::ProgramVersion;
 use yw_domain::radar::BranchName;
 use yw_domain::repo::RepoId;
 use yw_domain::report::MachineId;
@@ -35,6 +36,7 @@ use crate::auth::Authed;
 use crate::error::{ApiError, sentence};
 use crate::fields::{item_in_body, made_run, parse, run_order_in_path, shaped};
 use crate::http::AppState;
+use crate::versions::ClientVersions;
 use crate::views::{Done, reply};
 
 /// Why no run can follow a pipeline, for the member whose machine named it.
@@ -86,6 +88,13 @@ struct ListenerView {
     /// Whether it begins a run from a pull request or another run, names its branch and says how it opens
     /// its pull request, and does what else came with that. Without it such an order or ask is refused.
     begins_from: bool,
+    /// Whether it ends when the member asks it to, and looks its machine over for them.
+    ends_and_checks: bool,
+    /// The version of its `yw`; `None` when it named none.
+    version: Option<ProgramVersion>,
+    /// The version it is told to update to; `None` when it is not older than that, and when this server
+    /// recommends none.
+    newer_version: Option<String>,
 }
 
 /// Agents a run can be started with.
@@ -208,7 +217,9 @@ impl PipelineView {
 }
 
 impl ListenerView {
-    fn of(listener: RunListener) -> Self {
+    fn of(listener: RunListener, versions: &ClientVersions) -> Self {
+        let version = listener.version.as_ref();
+        let newer_version = version.and_then(|version| versions.newer_than(version));
         Self {
             listener: listener.checkout,
             machine: listener.machine.id,
@@ -223,6 +234,9 @@ impl ListenerView {
             takes_commands: listener.takes_commands,
             names_files: listener.names_files,
             begins_from: listener.begins_from,
+            ends_and_checks: listener.ends_and_checks,
+            newer_version: newer_version.map(ToString::to_string),
+            version: listener.version,
         }
     }
 }
@@ -282,12 +296,12 @@ impl OrderView {
 }
 
 impl ControlView {
-    fn of(control: RunControl) -> Self {
+    fn of(control: RunControl, versions: &ClientVersions) -> Self {
         Self {
             listeners: control
                 .listeners
                 .into_iter()
-                .map(ListenerView::of)
+                .map(|listener| ListenerView::of(listener, versions))
                 .collect(),
             orders: control.orders.into_iter().map(OrderView::of).collect(),
         }
@@ -449,7 +463,10 @@ pub async fn control(
     Authed(actor): Authed,
 ) -> Result<Response, ApiError> {
     let control = state.app.run_orders.shown(&actor).await?;
-    Ok(reply(StatusCode::OK, &ControlView::of(control)))
+    Ok(reply(
+        StatusCode::OK,
+        &ControlView::of(control, &state.versions),
+    ))
 }
 
 /// `POST /ui/api/run-orders`: asks a machine of the member's to start a run, to stop one, to have one

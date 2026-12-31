@@ -11,6 +11,7 @@ use super::agents::{MachineAgents, ProfileName};
 use super::order::Wanted;
 use super::pipeline::{MachinePipelines, PipelineChoice, PipelineName};
 use crate::ids::MemberId;
+use crate::program::ProgramVersion;
 use crate::repo::RepoId;
 use crate::report::MachineId;
 use crate::session::{CheckoutToken, HostName};
@@ -137,6 +138,11 @@ pub struct RunListener {
     /// Whether it begins a run from elsewhere than its base, opens its pull request as asked, changes a
     /// pull request that waits, and tells and deletes what a run left. An older `yw` does not.
     pub begins_from: bool,
+    /// Whether it ends when its member asks it to, and looks its machine over for them. An older `yw` does
+    /// neither.
+    pub ends_and_checks: bool,
+    /// The version of its `yw`; `None` when it named none.
+    pub version: Option<ProgramVersion>,
     /// When it was last heard.
     pub seen_at: OffsetDateTime,
 }
@@ -189,6 +195,8 @@ impl RunListener {
                 || self.takes_commands != kept.takes_commands
                 || self.names_files != kept.names_files
                 || self.begins_from != kept.begins_from
+                || self.ends_and_checks != kept.ends_and_checks
+                || self.version != kept.version
                 || self.seen_at - kept.seen_at > Self::TOLD_EVERY
         })
     }
