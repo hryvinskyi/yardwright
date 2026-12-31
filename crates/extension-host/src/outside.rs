@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use sha2::{Digest as _, Sha256};
 use thiserror::Error;
 
-/// Folders where work is done. Nothing in them may judge it.
+/// Folders where work is done. Nothing in them may judge or publish it.
 #[derive(Debug, Clone, Default)]
 pub struct Barred(Vec<Folder>);
 

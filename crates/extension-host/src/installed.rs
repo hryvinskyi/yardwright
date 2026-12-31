@@ -85,12 +85,16 @@ fn listed(numbers: &[u32]) -> String {
 }
 
 impl Installed {
-    /// The program of the manifest at `path`, which does the `operation`, when both files lie outside the
-    /// `barred` folders. It is not started.
+    /// The program of the manifest at `path`, which does each of the `operations`, when both files lie outside
+    /// the `barred` folders. It is not started.
     ///
     /// # Errors
-    /// [`NotInstalled`] with what is in the way.
-    pub fn find(path: &Path, operation: Operation, barred: &Barred) -> Result<Self, NotInstalled> {
+    /// [`NotInstalled`] with what is in the way. When it lacks several operations, the first of them is named.
+    pub fn find(
+        path: &Path,
+        operations: &[Operation],
+        barred: &Barred,
+    ) -> Result<Self, NotInstalled> {
         if !path.is_absolute() {
             return Err(NotInstalled::NotAFullPath);
         }
@@ -101,8 +105,9 @@ impl Installed {
         }
         let text = String::from_utf8(text).map_err(|_| NotInstalled::NotText)?;
         let manifest = Manifest::parse(&text)?;
-        if !manifest.does(operation) {
-            return Err(NotInstalled::DoesNot(operation));
+        let mut operations = operations.iter().copied();
+        if let Some(lacking) = operations.find(|operation| !manifest.does(*operation)) {
+            return Err(NotInstalled::DoesNot(lacking));
         }
         let other = || NotInstalled::OtherProtocol {
             understood: manifest.protocols().iter().copied().collect(),

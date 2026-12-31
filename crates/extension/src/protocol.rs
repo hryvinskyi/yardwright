@@ -33,6 +33,10 @@ impl Protocol {
 pub enum Operation {
     /// To judge work that lies in a folder.
     Check,
+    /// To publish changes that were joined.
+    Publish,
+    /// To tell what became of a publication.
+    Published,
 }
 
 impl Operation {
@@ -40,6 +44,8 @@ impl Operation {
     pub const fn name(self) -> &'static str {
         match self {
             Self::Check => "check",
+            Self::Publish => "publish",
+            Self::Published => "published",
         }
     }
 }
@@ -73,30 +79,42 @@ pub enum AnswerError {
     Rule(&'static str),
 }
 
+/// What a program is asked, by one of its operations. The parameters of the request are what it is written
+/// as.
+pub trait Asking: Serialize {
+    /// What the program is asked to do.
+    const OPERATION: Operation;
+
+    /// What it answers.
+    type Answer;
+
+    /// The request with this `id`, on a line of its own.
+    ///
+    /// # Errors
+    /// It cannot be written as JSON.
+    fn line(&self, id: &str) -> Result<String, serde_json::Error> {
+        let request = Request {
+            jsonrpc: "2.0",
+            id,
+            method: Self::OPERATION.name(),
+            params: self,
+        };
+        serde_json::to_string(&request).map(|line| line + "\n")
+    }
+
+    /// The answer to the request with this `id` in what a program `printed`.
+    ///
+    /// # Errors
+    /// [`AnswerError`] when that is anything but one answer by the contract.
+    fn read(id: &str, printed: &[u8]) -> Result<Self::Answer, AnswerError>;
+}
+
 #[derive(Serialize)]
-struct Request<'a, P> {
+struct Request<'a, P: ?Sized> {
     jsonrpc: &'static str,
     id: &'a str,
     method: &'static str,
-    params: P,
-}
-
-/// The request with this `id` to do the `operation`, on a line of its own.
-///
-/// # Errors
-/// What is asked cannot be written as JSON.
-pub(crate) fn request(
-    id: &str,
-    operation: Operation,
-    params: impl Serialize,
-) -> Result<String, serde_json::Error> {
-    let request = Request {
-        jsonrpc: "2.0",
-        id,
-        method: operation.name(),
-        params,
-    };
-    serde_json::to_string(&request).map(|line| line + "\n")
+    params: &'a P,
 }
 
 #[derive(Deserialize)]
@@ -133,4 +151,10 @@ pub(crate) fn answer<R: for<'a> Deserialize<'a>>(
         (Some(_), Some(result), None) => serde_json::from_value(result).map_err(|_| form()),
         (_, Some(_), _) | (_, None, None) => Err(form()),
     }
+}
+
+/// The `text` that an answer owes, when it is there and not blank; else the `rule` is broken.
+pub(crate) fn owed(text: Option<String>, rule: &'static str) -> Result<String, AnswerError> {
+    text.filter(|words| !words.trim().is_empty())
+        .ok_or(AnswerError::Rule(rule))
 }

@@ -50,7 +50,7 @@ pub(super) struct ByExtension<'c> {
 
 /// What became of a call, and where all of it is.
 struct Told {
-    called: Called,
+    called: Called<CheckAnswer>,
     answer: PathBuf,
     errors: PathBuf,
     number: OutputNumber,
@@ -157,7 +157,7 @@ impl ByExtension<'_> {
             context: self.work.context,
         };
         let environment = self.commands.environment();
-        let called = ready.installed.check(
+        let called = ready.installed.ask(
             &number.get().to_string(),
             &asked,
             Call {
@@ -209,7 +209,7 @@ impl ByExtension<'_> {
 }
 
 /// How the program ended, for those who read what it printed.
-const fn end_of(called: &Called) -> OutputEnd {
+const fn end_of(called: &Called<CheckAnswer>) -> OutputEnd {
     match called {
         Called::Answered(CheckAnswer { verdict }) => match verdict {
             Verdict::Passed(_) => OutputEnd::Passed,

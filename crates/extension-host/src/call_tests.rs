@@ -6,7 +6,9 @@ use std::sync::atomic::Ordering;
 use std::time::Instant;
 
 use tempfile::TempDir;
-use yw_extension::{Operation, Settings, Verdict};
+use yw_extension::{
+    CheckAnswer, CheckRequest, Protocol, PublishAnswer, PublishRequest, Settings, Verdict,
+};
 
 use super::*;
 
@@ -32,7 +34,7 @@ impl Plugged {
             fs::create_dir_all(root.path().join(folder)).unwrap();
         }
         let manifest = "contract = 1\nid = \"example.licences\"\nversion = \"1\"\nprotocols = [1]\n\
-                        program = \"judge\"\narguments = [\"--serve\"]\noperations = [\"check\"]\n";
+                        program = \"judge\"\narguments = [\"--serve\"]\noperations = [\"check\", \"publish\"]\n";
         fs::write(root.path().join("plugged/extension.toml"), manifest).unwrap();
         let program = root.path().join("plugged/judge");
         fs::write(&program, format!("{first}\n{script}\n")).unwrap();
@@ -48,17 +50,32 @@ impl Plugged {
         self.root.path().join(path)
     }
 
-    fn called_for(&self, time: Duration) -> Called {
+    /// Has it do what is in the `request`.
+    fn ask<R: Asking>(&self, request: &R, time: Duration) -> Called<R::Answer> {
         let barred = Barred::of([self.at("work")]).unwrap();
         let manifest = self.at("plugged/extension.toml");
-        let installed = Installed::find(&manifest, Operation::Check, &barred).unwrap();
-        let [request, answer, errors] =
+        let installed = Installed::find(&manifest, &[R::OPERATION], &barred).unwrap();
+        let [asked, answer, errors] =
             ["request", "answer", "errors"].map(|name| self.at("records").join(name));
-        for file in [&request, &answer, &errors] {
+        for file in [&asked, &answer, &errors] {
             File::create(file).unwrap();
         }
-        let asked = CheckRequest {
-            protocol: installed.protocol(),
+        let call = Call {
+            environment: &self.environment,
+            barred: &barred,
+            request: &asked,
+            answer: &answer,
+            errors: &errors,
+            time,
+            grace: Duration::from_millis(200),
+            stop: &self.stop,
+        };
+        installed.ask(ID, request, call)
+    }
+
+    fn called_for(&self, time: Duration) -> Called<CheckAnswer> {
+        let request = CheckRequest {
+            protocol: Protocol::SPOKEN[0],
             check: "licences",
             tree: "/work",
             commit: "0c3b287",
@@ -66,20 +83,10 @@ impl Plugged {
             seconds_left: 90,
             context: &BTreeMap::new(),
         };
-        let call = Call {
-            environment: &self.environment,
-            barred: &barred,
-            request: &request,
-            answer: &answer,
-            errors: &errors,
-            time,
-            grace: Duration::from_millis(200),
-            stop: &self.stop,
-        };
-        installed.check(ID, &asked, call)
+        self.ask(&request, time)
     }
 
-    fn called(&self) -> Called {
+    fn called(&self) -> Called<CheckAnswer> {
         self.called_for(Duration::from_secs(30))
     }
 
@@ -88,7 +95,7 @@ impl Plugged {
     }
 }
 
-fn is_passed(called: &Called) -> bool {
+fn is_passed(called: &Called<CheckAnswer>) -> bool {
     matches!(called, Called::Answered(answer) if matches!(answer.verdict, Verdict::Passed(_)))
 }
 
@@ -140,6 +147,36 @@ fn a_program_reads_its_request_in_its_own_folder_and_is_given_no_more_than_was_s
     let tools = plugged.at("tools");
     let path = format!("PATH={}:/usr/bin:/bin", tools.display());
     assert_eq!(given, ["LICENCES_TOKEN=abc", &path]);
+}
+
+#[test]
+fn a_program_that_is_asked_for_another_operation_answers_in_the_words_of_that_one() {
+    let plugged = Plugged::new(
+        r#"cat > ../records/seen
+echo '{"jsonrpc":"2.0","id":"r-1:checks:1","result":{"outcome":"taken","reference":"deploys/41"}}'"#,
+    );
+    let request = PublishRequest {
+        protocol: Protocol::SPOKEN[0],
+        key: "4f1c09ab77de-12",
+        recipient: "production",
+        candidate: "4f1c09ab77de",
+        commit: "0c3b287d1f0a4e5b6c7d8e9f0a1b2c3d4e5f6a7b",
+        base: "9e8d7c6b",
+        changes: &[],
+        repository: "/work/.git",
+        settings: &Settings::new(),
+        seconds_left: 90,
+    };
+    let called = plugged.ask(&request, Duration::from_secs(30));
+    assert!(
+        matches!(
+            &called,
+            Called::Answered(PublishAnswer::Taken { reference }) if reference == "deploys/41"
+        ),
+        "{called:?}"
+    );
+    let seen: serde_json::Value = serde_json::from_str(&plugged.wrote("records/seen")).unwrap();
+    assert_eq!(seen["method"], "publish");
 }
 
 #[test]

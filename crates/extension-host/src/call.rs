@@ -14,7 +14,7 @@ use nix::errno::Errno;
 use nix::sys::signal::{Signal, killpg};
 use nix::unistd::Pid;
 use thiserror::Error;
-use yw_extension::{AnswerError, CheckAnswer, CheckRequest};
+use yw_extension::{AnswerError, Asking};
 use yw_supervise::{Ended, follow};
 
 use crate::installed::Installed;
@@ -47,11 +47,11 @@ pub struct Call<'a> {
     pub stop: &'a AtomicBool,
 }
 
-/// How a call ended.
+/// How a call ended. `A` is what the program answers when it does.
 #[derive(Debug)]
-pub enum Called {
+pub enum Called<A> {
     /// With an answer by the contract.
-    Answered(CheckAnswer),
+    Answered(A),
     /// Without one, through a failure of the program.
     Failed(Fault),
     /// Its time was up. It was ended with everything it started.
@@ -81,8 +81,9 @@ pub enum Fault {
 }
 
 impl Installed {
-    /// Has the program judge what is in the `request`, which is known by `id`.
-    pub fn check(&self, id: &str, request: &CheckRequest<'_>, call: Call<'_>) -> Called {
+    /// Has the program do what is in the `request`, which is known by `id`. The operation is one of those that
+    /// the program was found for.
+    pub fn ask<R: Asking>(&self, id: &str, request: &R, call: Call<'_>) -> Called<R::Answer> {
         if call.stop.load(Ordering::Relaxed) {
             return Called::Stopped;
         }
@@ -95,7 +96,7 @@ impl Installed {
             .and_then(|line| self.follow(&line, call));
         match ended {
             Ok(Ended::Exited(status)) if status.success() => {
-                read(call.answer, id).map_or_else(Called::Failed, Called::Answered)
+                read::<R>(call.answer, id).map_or_else(Called::Failed, Called::Answered)
             }
             Ok(Ended::Exited(status)) => Called::Failed(Fault::Status(status)),
             Ok(Ended::OutOfTime) => Called::OutOfTime,
@@ -139,13 +140,13 @@ impl Installed {
 }
 
 /// The answer to the request known by `id` in the file at `path`.
-fn read(path: &Path, id: &str) -> Result<CheckAnswer, Fault> {
+fn read<R: Asking>(path: &Path, id: &str) -> Result<R::Answer, Fault> {
     let printed = File::open(path).and_then(|file| beginning(file, LONGEST));
     let printed = printed.map_err(Fault::Files)?;
     if printed.len() > LONGEST {
         return Err(Fault::TooLong);
     }
-    Ok(CheckAnswer::read(id, &printed)?)
+    Ok(R::read(id, &printed)?)
 }
 
 #[cfg(test)]

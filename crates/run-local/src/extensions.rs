@@ -275,7 +275,7 @@ fn unknown(check: &ExtensionCheck) -> ExtensionRefused {
 
 /// The program of the `manifest`, outside the `barred` folders.
 fn find(manifest: &Path, barred: &Barred) -> Result<Installed, ExtensionRefused> {
-    Installed::find(manifest, Operation::Check, barred).map_err(|why| ExtensionRefused::Unfit {
+    Installed::find(manifest, &[Operation::Check], barred).map_err(|why| ExtensionRefused::Unfit {
         manifest: manifest.to_owned(),
         why,
     })

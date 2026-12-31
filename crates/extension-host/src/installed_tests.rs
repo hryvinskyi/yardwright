@@ -40,8 +40,16 @@ impl Machine {
     }
 
     fn find(&self, manifest: &str) -> Result<Installed, NotInstalled> {
+        self.find_for(manifest, &[Operation::Check])
+    }
+
+    fn find_for(
+        &self,
+        manifest: &str,
+        operations: &[Operation],
+    ) -> Result<Installed, NotInstalled> {
         let barred = Barred::of([self.at("work"), self.at("not-made-yet")]).unwrap();
-        Installed::find(&self.at(manifest), Operation::Check, &barred)
+        Installed::find(&self.at(manifest), operations, &barred)
     }
 }
 
@@ -120,7 +128,7 @@ fn a_program_that_the_work_could_change_is_refused_whatever_path_leads_to_it() {
 fn a_program_that_could_not_be_called_is_told_before_it_is() {
     let machine = Machine::new();
     let barred = Barred::default();
-    let beside = Installed::find(Path::new("extension.toml"), Operation::Check, &barred);
+    let beside = Installed::find(Path::new("extension.toml"), &[Operation::Check], &barred);
     assert!(
         matches!(beside, Err(NotInstalled::NotAFullPath)),
         "{beside:?}"
@@ -183,4 +191,20 @@ fn a_program_that_could_not_be_called_is_told_before_it_is() {
         matches!(text, NotInstalled::Program(FileRefused::NotExecutable(_))),
         "{text}"
     );
+}
+
+#[test]
+fn a_program_that_lacks_one_of_the_operations_it_is_wanted_for_is_told_with_the_first_it_lacks() {
+    let machine = Machine::new();
+    for (does, lacks) in [("check", "publish"), ("publish", "published")] {
+        machine.manifest("plugged/extension.toml", "bin/licences", does, 1);
+        let wanted = [Operation::Publish, Operation::Published];
+        let refused = machine.find_for("plugged/extension.toml", &wanted);
+        let refused = refused.map(|found| found.pin()).unwrap_err();
+        assert!(
+            matches!(&refused, NotInstalled::DoesNot(operation) if operation.name() == lacks),
+            "{does}: {refused:?}"
+        );
+        assert!(refused.to_string().contains(&format!("'{lacks}'")));
+    }
 }

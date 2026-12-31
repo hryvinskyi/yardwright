@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use crate::path::lies_below;
-use crate::protocol::{AnswerError, Operation, Protocol, answer, request};
+use crate::protocol::{AnswerError, Asking, Operation, Protocol, answer, owed};
 use crate::settings::Settings;
 
 /// What a program is asked to judge.
@@ -73,38 +73,27 @@ pub struct CheckAnswer {
     pub verdict: Verdict,
 }
 
-impl CheckRequest<'_> {
-    /// The request with this `id`, on a line of its own.
-    ///
-    /// # Errors
-    /// It cannot be written as JSON.
-    pub fn line(&self, id: &str) -> Result<String, serde_json::Error> {
-        request(id, Operation::Check, self)
-    }
-}
+impl Asking for CheckRequest<'_> {
+    const OPERATION: Operation = Operation::Check;
+    type Answer = CheckAnswer;
 
-impl CheckAnswer {
-    /// The answer to the request with this `id` in what a program `printed`.
-    ///
-    /// # Errors
-    /// [`AnswerError`] when that is anything but one answer by the contract.
-    pub fn read(id: &str, printed: &[u8]) -> Result<Self, AnswerError> {
-        let said: Said = answer(id, Operation::Check, printed)?;
+    fn read(id: &str, printed: &[u8]) -> Result<CheckAnswer, AnswerError> {
+        let said: Said = answer(id, Self::OPERATION, printed)?;
         let findings = said.findings;
         if !findings.is_empty() && !matches!(said.outcome, Outcome::Violated) {
             return Err(AnswerError::Rule(
                 "it tells of broken rules, and its outcome is not 'violated'",
             ));
         }
-        let covered = said.covered.filter(|words| !words.trim().is_empty());
-        let covered = covered.map(Coverage).ok_or(AnswerError::Rule(
+        let covered = owed(
+            said.covered,
             "it judges the work and does not say what it covered",
-        ));
-        let reason = said.reason.filter(|words| !words.trim().is_empty());
-        let reason = reason.ok_or(AnswerError::Rule(
+        )
+        .map(Coverage);
+        let reason = owed(
+            said.reason,
             "it does not judge the work and gives no reason",
-        ));
-        let question = said.question.filter(|words| !words.trim().is_empty());
+        );
         let verdict = match said.outcome {
             Outcome::Passed => Verdict::Passed(covered?),
             Outcome::Violated if findings.is_empty() => {
@@ -118,11 +107,12 @@ impl CheckAnswer {
             }
             Outcome::Incomplete => Verdict::Incomplete(reason?),
             Outcome::Broken => Verdict::Broken(reason?),
-            Outcome::Asks => Verdict::Asks(
-                question.ok_or(AnswerError::Rule("it asks a person and gives no question"))?,
-            ),
+            Outcome::Asks => Verdict::Asks(owed(
+                said.question,
+                "it asks a person and gives no question",
+            )?),
         };
-        Ok(Self { verdict })
+        Ok(CheckAnswer { verdict })
     }
 }
 

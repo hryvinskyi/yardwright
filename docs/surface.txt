@@ -168,6 +168,27 @@ check::CheckRequest.protocol
 check::CheckRequest.seconds_left
 check::CheckRequest.settings
 check::CheckRequest.tree
+publication::ChangeSent.name
+publication::ChangeSent.revision
+publication::ChangeSent.title
+publication::PublishRequest.base
+publication::PublishRequest.candidate
+publication::PublishRequest.changes[]: publication::ChangeSent
+publication::PublishRequest.commit
+publication::PublishRequest.key
+publication::PublishRequest.protocol
+publication::PublishRequest.recipient
+publication::PublishRequest.repository
+publication::PublishRequest.seconds_left
+publication::PublishRequest.settings
+publication::PublishedRequest.candidate
+publication::PublishedRequest.commit
+publication::PublishedRequest.key
+publication::PublishedRequest.protocol
+publication::PublishedRequest.recipient
+publication::PublishedRequest.repository
+publication::PublishedRequest.seconds_left
+publication::PublishedRequest.settings
 
 [what an extension answers]
 covered
@@ -177,6 +198,14 @@ findings[].line
 findings[].rule (required)
 findings[].text (required)
 outcome = passed | violated | incomplete | broken | asks (required)
+publish::outcome = taken | refused | broken (required)
+publish::reason
+publish::reference
+published::commit
+published::outcome = absent | begun | taken | live | failed | broken (required)
+published::reason
+published::reference
+published::version
 question
 reason
 

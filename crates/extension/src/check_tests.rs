@@ -4,7 +4,7 @@ const ID: &str = "r-1:checks:1";
 
 fn read(result: &str) -> Result<Verdict, AnswerError> {
     let printed = format!(r#"{{"jsonrpc":"2.0","id":"{ID}","result":{result}}}"#);
-    CheckAnswer::read(ID, printed.as_bytes()).map(|answer| answer.verdict)
+    CheckRequest::read(ID, printed.as_bytes()).map(|answer| answer.verdict)
 }
 
 fn found(file: &str, line: Option<u32>) -> Finding {
@@ -136,7 +136,7 @@ fn what_is_not_one_answer_to_this_request_is_none() {
     let passed = r#""result":{"outcome":"passed","covered":"all"}"#;
     let mine = format!(r#"{{"jsonrpc":"2.0","id":"{ID}",{passed}}}"#);
     let form = AnswerError::OtherForm(Operation::Check);
-    assert!(CheckAnswer::read(ID, format!("\n{mine}\n\n").as_bytes()).is_ok());
+    assert!(CheckRequest::read(ID, format!("\n{mine}\n\n").as_bytes()).is_ok());
     for (printed, error) in [
         (String::new(), AnswerError::Unreadable),
         ("Checking…\n".to_owned(), AnswerError::Unreadable),
@@ -176,10 +176,13 @@ fn what_is_not_one_answer_to_this_request_is_none() {
         ),
     ] {
         assert_eq!(
-            CheckAnswer::read(ID, printed.as_bytes()),
+            CheckRequest::read(ID, printed.as_bytes()),
             Err(error),
             "{printed}"
         );
     }
-    assert_eq!(CheckAnswer::read(ID, b"\xff"), Err(AnswerError::Unreadable));
+    assert_eq!(
+        CheckRequest::read(ID, b"\xff"),
+        Err(AnswerError::Unreadable)
+    );
 }

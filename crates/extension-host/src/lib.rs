@@ -2,9 +2,9 @@
 //! same, and a call of it, held to its time. For macOS and Linux, as what ends such a program is; the
 //! crate is empty elsewhere.
 //!
-//! A program that judges work must not be changed by that work. So it and its manifest lie outside the
-//! folders where the work is done, by their real paths, and it is started outside them too. That holds back
-//! nothing that runs as the same person: a file that such a program changes is told by its digest.
+//! A program that judges or publishes work must not be changed by that work. So it and its manifest lie
+//! outside the folders where the work is done, by their real paths, and it is started outside them too. That
+//! holds back nothing that runs as the same person: a file that such a program changes is told by its digest.
 
 #![cfg_attr(
     not(test),

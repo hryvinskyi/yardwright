@@ -19,9 +19,13 @@ mod check;
 mod manifest;
 mod path;
 mod protocol;
+mod publication;
 mod settings;
 
 pub use check::{CheckAnswer, CheckRequest, Coverage, Finding, Verdict};
 pub use manifest::{ExtensionId, ExtensionVersion, Manifest, ManifestError};
-pub use protocol::{AnswerError, Operation, Protocol};
+pub use protocol::{AnswerError, Asking, Operation, Protocol};
+pub use publication::{
+    ChangeSent, PublishAnswer, PublishRequest, PublishedAnswer, PublishedRequest,
+};
 pub use settings::{Setting, SettingKind, SettingRule, Settings, SettingsRefused, SettingsSchema};

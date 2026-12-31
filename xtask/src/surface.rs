@@ -269,11 +269,22 @@ fn read(root: &Path, settings: &Source, release: &Source) -> Result<Vec<Part>, S
         },
         Part {
             title: "what an extension is asked",
-            lines: answers::answers(&extension, &[&["extension", "check"]])?,
+            lines: answers::answers(
+                &extension,
+                &[&["extension", "check"], &["extension", "publication"]],
+            )?,
         },
         Part {
             title: "what an extension answers",
-            lines: keys::keys(&extension, &[Form::new("", "Said")], &Words::new())?,
+            lines: keys::keys(
+                &extension,
+                &[
+                    Form::new("", "Said"),
+                    Form::new("publish::", "PublishSaid"),
+                    Form::new("published::", "PublishedSaid"),
+                ],
+                &Words::new(),
+            )?,
         },
         Part {
             title: "the routes of the API",
