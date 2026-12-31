@@ -1,0 +1,153 @@
+//! One call of a program that is plugged in: one process, which reads one request and prints one answer.
+
+use std::borrow::Cow;
+use std::ffi::OsString;
+use std::fs::{self, File, OpenOptions};
+use std::io;
+use std::os::unix::process::CommandExt as _;
+use std::path::Path;
+use std::process::{Command, ExitStatus};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
+
+use nix::errno::Errno;
+use nix::sys::signal::{Signal, killpg};
+use nix::unistd::Pid;
+use thiserror::Error;
+use yw_extension::{AnswerError, CheckAnswer, CheckRequest};
+use yw_supervise::{Ended, follow};
+
+use crate::installed::Installed;
+use crate::outside::{Barred, beginning};
+
+/// The longest answer that is read, in bytes.
+const LONGEST: usize = 1024 * 1024;
+
+/// What a call needs beside its request.
+///
+/// What the program reads and prints goes through files, which are there already. So somebody can follow it
+/// while it works, and a process that it leaves behind cannot hold up its answer.
+#[derive(Debug, Clone, Copy)]
+pub struct Call<'a> {
+    /// The whole environment of the program. In its `PATH` only the folders outside the `barred` ones stay.
+    pub environment: &'a [(String, OsString)],
+    /// The folders where the work is done.
+    pub barred: &'a Barred,
+    /// The file that the request is written to.
+    pub request: &'a Path,
+    /// The file for the answer, which is its standard output.
+    pub answer: &'a Path,
+    /// The file for what it prints beside that, which is its standard error.
+    pub errors: &'a Path,
+    /// How long it may work.
+    pub time: Duration,
+    /// How long it has to end by itself when that is over, or when it is stopped.
+    pub grace: Duration,
+    /// Raised when a person stops it.
+    pub stop: &'a AtomicBool,
+}
+
+/// How a call ended.
+#[derive(Debug)]
+pub enum Called {
+    /// With an answer by the contract.
+    Answered(CheckAnswer),
+    /// Without one, through a failure of the program.
+    Failed(Fault),
+    /// Its time was up. It was ended with everything it started.
+    OutOfTime,
+    /// A person stopped it. It was ended with everything it started.
+    Stopped,
+}
+
+/// How a program failed. The words tell nothing of what it printed.
+#[derive(Debug, Error)]
+pub enum Fault {
+    /// What it reads or prints could not be kept.
+    #[error("the files of the call could not be used: {0}")]
+    Files(#[source] io::Error),
+    /// It could not be started or followed.
+    #[error("it could not be run: {0}")]
+    NotRun(#[source] io::Error),
+    /// It ended as a program does that failed.
+    #[error("it ended with a failure ({0})")]
+    Status(ExitStatus),
+    /// Its answer is longer than one is.
+    #[error("its answer is longer than {} KiB", LONGEST / 1024)]
+    TooLong,
+    /// Its answer is none.
+    #[error(transparent)]
+    Answer(#[from] AnswerError),
+}
+
+impl Installed {
+    /// Has the program judge what is in the `request`, which is known by `id`.
+    pub fn check(&self, id: &str, request: &CheckRequest<'_>, call: Call<'_>) -> Called {
+        if call.stop.load(Ordering::Relaxed) {
+            return Called::Stopped;
+        }
+        if call.time.is_zero() {
+            return Called::OutOfTime;
+        }
+        let line = request.line(id).map_err(io::Error::from);
+        let ended = line
+            .map_err(Fault::Files)
+            .and_then(|line| self.follow(&line, call));
+        match ended {
+            Ok(Ended::Exited(status)) if status.success() => {
+                read(call.answer, id).map_or_else(Called::Failed, Called::Answered)
+            }
+            Ok(Ended::Exited(status)) => Called::Failed(Fault::Status(status)),
+            Ok(Ended::OutOfTime) => Called::OutOfTime,
+            Ok(Ended::Stopped) => Called::Stopped,
+            Err(fault) => Called::Failed(fault),
+        }
+    }
+
+    /// Starts the program on the request in this `line`, and waits until it ended.
+    fn follow(&self, line: &str, call: Call<'_>) -> Result<Ended, Fault> {
+        fs::write(call.request, line).map_err(Fault::Files)?;
+        let writes = |path: &Path| OpenOptions::new().append(true).open(path);
+        let environment = call.environment.iter().map(|(name, value)| {
+            if name == "PATH" {
+                (name, Cow::Owned(call.barred.left_of(value)))
+            } else {
+                (name, Cow::Borrowed(value.as_os_str()))
+            }
+        });
+        let mut command = Command::new(self.program().path());
+        command
+            .args(self.manifest().arguments())
+            .current_dir(self.folder())
+            .env_clear()
+            .envs(environment)
+            .stdin(File::open(call.request).map_err(Fault::Files)?)
+            .stdout(writes(call.answer).map_err(Fault::Files)?)
+            .stderr(writes(call.errors).map_err(Fault::Files)?)
+            .process_group(0);
+        let mut child = command.spawn().map_err(Fault::NotRun)?;
+        let ended = follow(&mut child, call.time, call.grace, call.stop);
+        // The program is a group of its own, which outlives it when it left something behind.
+        if let Ok(group) = i32::try_from(child.id())
+            && let Err(error) = killpg(Pid::from_raw(group), Signal::SIGKILL)
+            && error != Errno::ESRCH
+        {
+            tracing::debug!(%error, "what a program left behind took no signal");
+        }
+        ended.map_err(Fault::NotRun)
+    }
+}
+
+/// The answer to the request known by `id` in the file at `path`.
+fn read(path: &Path, id: &str) -> Result<CheckAnswer, Fault> {
+    let printed = File::open(path).and_then(|file| beginning(file, LONGEST));
+    let printed = printed.map_err(Fault::Files)?;
+    if printed.len() > LONGEST {
+        return Err(Fault::TooLong);
+    }
+    Ok(CheckAnswer::read(id, &printed)?)
+}
+
+#[cfg(test)]
+#[path = "call_tests.rs"]
+mod tests;

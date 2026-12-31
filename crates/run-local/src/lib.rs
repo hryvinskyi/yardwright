@@ -83,7 +83,9 @@ pub use trees::{
     NotCopied, Obstacle, OnlyHere, Remotes, Saved, Standing, StartBranch, TreeError, TreeStart,
     Trees, Unfit, branch_at, named_files, remakes_merges,
 };
-pub use verification::{LabelFacts, VerificationError, run_label_verifier, verify_label_proof};
+pub use verification::{
+    LabelFacts, VerificationError, run_label_verifier, trusted_verifier, verify_label_proof,
+};
 pub use views::{Pictures, Side, ViewFiles};
 pub use way_back::{NoWayBack, going_back, going_on_back, in_the_way, way_back, way_back_at};
 pub use word_pictures::WordPictureFiles;

@@ -11,6 +11,7 @@ yw-run = ["yw-domain"]
 # Blocks that know nothing of yw.
 yw-code-graph = []
 yw-extension = []
+yw-extension-host = ["yw-extension", "yw-supervise"]
 yw-ratchet = []
 yw-settings-text = []
 yw-supervise = []
@@ -28,7 +29,7 @@ yw-agent-host = ["yw-domain"]
 yw-client = ["yw-domain", "yw-settings-text"]
 yw-host-claude-code = ["yw-agent-host", "yw-run"]
 yw-host-codex = ["yw-agent-host", "yw-run"]
-yw-run-local = ["yw-domain", "yw-run", "yw-settings-text", "yw-supervise"]
+yw-run-local = ["yw-domain", "yw-extension-host", "yw-run", "yw-settings-text", "yw-supervise"]
 
 # The secrets of a person's own machine, which stand by themselves.
 yw-secret = []

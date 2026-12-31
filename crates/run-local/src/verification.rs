@@ -6,7 +6,7 @@ use std::net::Shutdown;
 use std::os::fd::OwnedFd;
 use std::os::unix::net::UnixStream;
 use std::os::unix::process::CommandExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
@@ -18,7 +18,10 @@ use yw_domain::commit::CommitSha;
 use yw_domain::ids::ItemId;
 use yw_domain::review::PrRef;
 use yw_domain::tracker::{IssueNumber, LabelEvent, LabelEventRef, LabelRun, TrackerRepo};
+use yw_extension_host::{Barred, FileRefused, OutsideFile};
 use yw_supervise::{Ended, NEVER, follow, stream};
+
+use crate::settings::LabelVerifier;
 
 const RESPONSE_LIMIT: usize = 8192;
 
@@ -60,6 +63,15 @@ struct Verified {
 /// Why a verifier could not supply evidence for the label.
 #[derive(Debug, Error)]
 pub enum VerificationError {
+    /// The folders where the work is done could not be looked at.
+    #[error("the folders of the run could not be looked at: {0}")]
+    Folders(#[source] io::Error),
+    /// The verifier's file cannot be taken.
+    #[error("the issue label verifier cannot be used: {0}")]
+    Program(#[from] FileRefused),
+    /// The verifier's file is another than the one in the settings.
+    #[error("the issue label verifier is not the file that the run settings name by its sha256")]
+    OtherProgram,
     /// The verifier could not be started or followed.
     #[error("the issue label verifier could not be run")]
     NotRun,
@@ -109,7 +121,24 @@ pub fn verify_label_proof(
     Ok(verified.event_ref)
 }
 
-/// Runs a verifier whose caller checked the executable's path and identity. The executable's
+/// The file of a `verifier`, by its real path, when it lies outside the `folders` where the work is done and
+/// is the one that the settings name.
+///
+/// # Errors
+/// [`VerificationError`] when it is not to be trusted.
+pub fn trusted_verifier<P: AsRef<Path>>(
+    verifier: &LabelVerifier,
+    folders: impl IntoIterator<Item = P>,
+) -> Result<PathBuf, VerificationError> {
+    let barred = Barred::of(folders).map_err(VerificationError::Folders)?;
+    let file = OutsideFile::program(&verifier.program, &barred)?;
+    if file.sha256() != verifier.sha256.as_str() {
+        return Err(VerificationError::OtherProgram);
+    }
+    Ok(file.path().to_owned())
+}
+
+/// Runs a verifier that [`trusted_verifier`] found. The executable's
 /// directory is the working directory. Arguments, inherited credentials and diagnostics are
 /// excluded from the protocol.
 ///

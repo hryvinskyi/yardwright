@@ -74,7 +74,7 @@ jobs:
         shell: bash
         run: >-
           cargo test -p yw-domain -p yw-client -p yw-agent-host -p 'yw-host-*' -p yw -p yw-run -p yw-run-local
-          -p yw-settings-text -p yw-extension -p yw-secret -p yw-secret-host -p yw-ratchet
+          -p yw-settings-text -p yw-extension -p yw-extension-host -p yw-secret -p yw-secret-host -p yw-ratchet
 
   secret-host:
     name: host process of yw secret (macOS 27)

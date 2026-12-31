@@ -1,7 +1,11 @@
 #![cfg(unix)]
 
+use std::path::Path;
+
 use serde_json::{Value, json};
-use yw_run_local::{LabelFacts, VerificationError, verify_label_proof};
+use yw_run_local::{
+    LabelFacts, LabelVerifier, VerificationError, trusted_verifier, verify_label_proof,
+};
 
 fn facts() -> Value {
     json!({
@@ -128,4 +132,36 @@ fn a_fast_verifier_can_exit_with_more_than_one_buffer_of_unread_output() {
     let event =
         yw_run_local::run_label_verifier(&script, &expected, Duration::from_secs(3)).unwrap();
     assert_eq!(event.as_str(), "event-7");
+}
+
+#[test]
+fn a_verifier_is_trusted_as_the_file_of_the_settings_outside_the_work() {
+    use std::fs;
+    use std::os::unix::fs::PermissionsExt;
+
+    // The digest of an empty file.
+    let sha256 = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
+    let dir = tempfile::tempdir().unwrap();
+    let work = dir.path().join("work");
+    fs::create_dir(&work).unwrap();
+    let trusted = |program: &Path| {
+        fs::write(program, "").unwrap();
+        fs::set_permissions(program, fs::Permissions::from_mode(0o700)).unwrap();
+        let settings = json!({ "program": program, "sha256": sha256, "timeout": "10s" });
+        let verifier: LabelVerifier = serde_json::from_value(settings).unwrap();
+        let work = work.clone();
+        move || trusted_verifier(&verifier, [&work])
+    };
+
+    let outside = dir.path().join("verify");
+    let look = trusted(&outside);
+    assert_eq!(look().unwrap(), outside.canonicalize().unwrap());
+    fs::write(&outside, "exit 0").unwrap();
+    assert!(matches!(look(), Err(VerificationError::OtherProgram)));
+
+    let inside = dir.path().join("work/verify");
+    assert!(matches!(
+        trusted(&inside)(),
+        Err(VerificationError::Program(_))
+    ));
 }

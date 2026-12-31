@@ -24,6 +24,7 @@ toml_edit = "0.25.21"
 tracing = "0.1.44"
 unicode-normalization = "0.1.26"
 yw-domain = { path = "../domain" }
+yw-extension-host = { path = "../extension-host" }
 yw-run = { path = "../run" }
 yw-settings-text = { path = "../settings-text" }
 yw-supervise = { path = "../supervise" }

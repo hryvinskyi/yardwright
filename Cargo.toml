@@ -9,6 +9,7 @@ members = [
     "crates/search",
     "crates/code-graph",
     "crates/extension",
+    "crates/extension-host",
     "crates/ratchet",
     "crates/run",
     "crates/run-local",
