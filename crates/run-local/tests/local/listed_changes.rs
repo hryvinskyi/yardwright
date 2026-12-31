@@ -19,7 +19,8 @@ fn listed(command: &str, checkout: &Path) -> Result<Vec<ListedChange>, SourceErr
         variables: vec!["LIST_TOKEN".to_owned()],
     };
     let environment = Environment::new(&own, &changes.variables);
-    changes.list(checkout, &environment, &AtomicBool::new(false))
+    let listing = changes.list(checkout, &environment, &AtomicBool::new(false))?;
+    listing.whole()
 }
 
 #[test]

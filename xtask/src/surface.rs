@@ -284,7 +284,11 @@ fn read(root: &Path, written: &Written<'_>) -> Result<Vec<Part>, SurfaceError> {
         },
         Part {
             title: "what the command prints that lists changes",
-            lines: keys::keys(&listed, &[Form::new("", "Answer")], &Words::new())?,
+            lines: keys::keys(
+                &listed,
+                &[Form::new("", "Answer"), Form::new("changes[].", "Row")],
+                &Words::new(),
+            )?,
         },
         Part {
             title: "the file of a pipeline",

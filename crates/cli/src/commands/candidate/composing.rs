@@ -17,8 +17,8 @@ use yw_client::paths::{own_dir, plain};
 use yw_domain::commit::CommitSha;
 use yw_domain::item::ItemKey;
 use yw_run_local::{
-    Environment, FoundBase, ListedChange, PlacingError, ReleaseFile, ReleaseScenario, TreeError,
-    Trees, named_changes, place_changes, title_of,
+    Environment, FoundBase, ListedChange, Listing, PlacingError, ReleaseFile, ReleaseScenario,
+    TreeError, Trees, named_changes, place_changes, title_of,
 };
 
 use super::items::{BlockersRead, needs_of_items};
@@ -252,6 +252,7 @@ fn listed_by(
     let environment = Environment::new(&own, &changes.variables);
     changes
         .list(checkout, &environment, stop)
+        .and_then(Listing::whole)
         .map_err(|error| Failure::config("changes_not_listed", sentence(&error.to_string())))
 }
 

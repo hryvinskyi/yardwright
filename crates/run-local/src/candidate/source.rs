@@ -6,6 +6,7 @@ use std::sync::atomic::AtomicBool;
 use std::time::{Duration, Instant};
 
 use serde::Deserialize;
+use serde_json::Value;
 use thiserror::Error;
 
 use yw_candidate::{ChangeName, NotAName, NotARevision, Revision};
@@ -57,6 +58,14 @@ pub enum SourceError {
     /// It printed something else.
     #[error("the command that lists the changes printed no list of them: {0}")]
     Unreadable(#[from] serde_json::Error),
+    /// One of its entries is no change.
+    #[error("the list of changes: '{}' cannot be read: {why}", plain_line(id))]
+    Entry {
+        /// What it is called; nothing when it does not say that.
+        id: String,
+        /// What is wrong.
+        why: serde_json::Error,
+    },
     /// A change has a name that none may have.
     #[error("the list of changes: '{}' is no name: {why}", plain_line(name))]
     Name {
@@ -96,8 +105,9 @@ pub enum SourceError {
 /// What the command prints.
 #[derive(Deserialize)]
 struct Answer {
-    /// The changes, in the order in which they are joined where nothing else decides.
-    changes: Vec<Row>,
+    /// The changes, in the order in which they are joined where nothing else decides. Each is a [`Row`], read
+    /// by itself: one that is none says nothing of the others.
+    changes: Vec<Value>,
 }
 
 /// One change of the list.
@@ -116,6 +126,53 @@ struct Row {
     title: Option<String>,
 }
 
+/// The changes that a project lists, also those that cannot be used.
+#[derive(Debug)]
+pub struct Listing(Vec<Entry>);
+
+/// What stands in the list for one change.
+#[derive(Debug)]
+struct Entry {
+    /// What it is called there.
+    id: String,
+    change: Result<ListedChange, SourceError>,
+}
+
+impl Listing {
+    /// All of them.
+    ///
+    /// # Errors
+    /// Why the first that cannot be used is none.
+    pub fn whole(self) -> Result<Vec<ListedChange>, SourceError> {
+        self.0.into_iter().map(|entry| entry.change).collect()
+    }
+
+    /// Those that can be used.
+    pub fn usable(&self) -> impl Iterator<Item = &ListedChange> {
+        self.0.iter().filter_map(|entry| entry.change.as_ref().ok())
+    }
+
+    /// Those called `name`.
+    pub(super) fn called<'a>(
+        &'a self,
+        name: &'a ChangeName,
+    ) -> impl Iterator<Item = &'a Result<ListedChange, SourceError>> {
+        let entries = self.0.iter();
+        let entries = entries.filter(move |entry| entry.id == name.as_str());
+        entries.map(|entry| &entry.change)
+    }
+}
+
+impl From<Vec<ListedChange>> for Listing {
+    fn from(changes: Vec<ListedChange>) -> Self {
+        let entries = changes.into_iter().map(|change| Entry {
+            id: change.name.as_str().to_owned(),
+            change: Ok(change),
+        });
+        Self(entries.collect())
+    }
+}
+
 impl ChangesCommand {
     /// Asks the command, at the top of `checkout`, which changes are to go out. It gets `environment` and
     /// may sign in to a remote.
@@ -127,7 +184,7 @@ impl ChangesCommand {
         checkout: &Path,
         environment: &Environment<'_>,
         stop: &AtomicBool,
-    ) -> Result<Vec<ListedChange>, SourceError> {
+    ) -> Result<Listing, SourceError> {
         let mut command = Command::new("sh");
         command
             .args(["-c", &self.command])
@@ -154,9 +211,19 @@ impl ChangesCommand {
 }
 
 /// The changes that the command `printed`.
-fn listed(printed: &[u8]) -> Result<Vec<ListedChange>, SourceError> {
+fn listed(printed: &[u8]) -> Result<Listing, SourceError> {
     let answer: Answer = serde_json::from_slice(printed)?;
-    answer.changes.into_iter().map(Row::parse).collect()
+    let entries = answer.changes.into_iter().map(|entry| {
+        let id = entry.get("id").and_then(Value::as_str);
+        let id = id.unwrap_or_default().to_owned();
+        let row = serde_json::from_value(entry).map_err(|why| {
+            let id = id.clone();
+            SourceError::Entry { id, why }
+        });
+        let change = row.and_then(Row::parse);
+        Entry { id, change }
+    });
+    Ok(Listing(entries.collect()))
 }
 
 impl Row {

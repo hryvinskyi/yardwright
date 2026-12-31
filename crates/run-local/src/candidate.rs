@@ -5,6 +5,7 @@ mod calls;
 mod placing;
 mod program;
 mod publication;
+mod same;
 mod scenario;
 mod source;
 mod trials;
@@ -16,8 +17,9 @@ pub use placing::{
 };
 pub use program::{ReleaseProgram, ReleaseProgramRefused, Untold};
 pub use publication::{DoneByHand, ReleasePublication};
+pub use same::{CheckedCandidate, SaidNow, still_same};
 pub use scenario::{
     CandidateFault, ChangesCommand, ReleaseBase, ReleaseError, ReleaseFile, ReleaseScenario,
 };
-pub use source::{ListedChange, SourceError};
+pub use source::{ListedChange, Listing, SourceError};
 pub use trials::{Bounds, Follows, GaveUp, TreeTrials};

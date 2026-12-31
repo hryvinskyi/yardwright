@@ -24,7 +24,7 @@ fn a_list_may_say_more_than_is_read_of_it() {
         title: title.map(str::to_owned),
     };
     let item = ItemKey::parse("gh:acme/widgets#42").unwrap();
-    let listed = listed(printed.as_bytes()).unwrap();
+    let listed = listed(printed.as_bytes()).unwrap().whole().unwrap();
     assert_eq!(listed[0], change("#12", Vec::new(), None, None));
     assert_eq!(listed[2], change("#14", Vec::new(), None, None));
     // It goes to a terminal and into notes, so it is one line and holds nothing that a reader does not see.
@@ -47,7 +47,10 @@ fn a_list_may_say_more_than_is_read_of_it() {
 #[test]
 fn a_list_that_names_no_commit_or_item_is_refused_with_the_change() {
     for (row, why) in [
-        (r##""id": "#12""##.to_owned(), "missing field `revision`"),
+        (
+            r##""id": "#12""##.to_owned(),
+            "'#12' cannot be read: missing field `revision`",
+        ),
         (format!(r#""id": "", "revision": "{AT}""#), "'' is no name"),
         (
             r##""id": "#12", "revision": "main""##.to_owned(),
@@ -63,7 +66,8 @@ fn a_list_that_names_no_commit_or_item_is_refused_with_the_change() {
         ),
     ] {
         let printed = format!(r#"{{"changes": [{{{row}}}]}}"#);
-        let refused = listed(printed.as_bytes()).unwrap_err().to_string();
+        let refused = listed(printed.as_bytes()).unwrap().whole();
+        let refused = refused.unwrap_err().to_string();
         assert!(refused.contains(why), "{refused}");
     }
 }

@@ -76,6 +76,9 @@ mod release_programs;
 mod rounds;
 #[cfg(test)]
 #[cfg(unix)]
+mod same_candidates;
+#[cfg(test)]
+#[cfg(unix)]
 mod started_trees;
 #[cfg(test)]
 #[cfg(unix)]

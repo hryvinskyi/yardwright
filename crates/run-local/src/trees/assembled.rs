@@ -92,6 +92,14 @@ impl Trees {
         }
     }
 
+    /// Whether the checkout has `commit`. No remote is asked.
+    ///
+    /// # Errors
+    /// [`TreeError`] when git could not be run.
+    pub(crate) fn is_here(&self, commit: &CommitSha) -> Result<bool, TreeError> {
+        Ok(has_commit(self.checkout(), commit)?)
+    }
+
     /// The nearest tag that matches `pattern` and that all of `commits` come after, with its commit.
     ///
     /// # Errors
