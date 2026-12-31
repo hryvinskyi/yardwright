@@ -184,9 +184,7 @@ async fn answer_to(
     connection: &Connection,
 ) -> Result<Option<RemoteAnswer>, Failure> {
     let run = &record.progress.run;
-    if let Some(saved) = &record.remote_answer
-        && saved.turn == run.asked()
-    {
+    if let Some(saved) = record.saved_answer() {
         return Ok(Some(saved.clone()));
     }
     let list = connection

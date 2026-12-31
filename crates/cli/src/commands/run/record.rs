@@ -110,7 +110,7 @@ pub struct Record {
     /// a person lifts it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub answered_hold: Option<HoldId>,
-    /// A remote answer saved before resuming the run or lifting its question hold.
+    /// An answer that the run has yet to go on with, saved before the hold of its question is lifted.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub remote_answer: Option<RemoteAnswer>,
     /// The related items' existing claims, in order of selection.
@@ -217,6 +217,15 @@ impl Record {
     /// The item the run is an attempt at.
     pub const fn item(&self) -> ItemId {
         self.progress.run.item()
+    }
+
+    /// The answer to what the run asks now, where it has one and has yet to go on with it.
+    pub fn saved_answer(&self) -> Option<&RemoteAnswer> {
+        let run = &self.progress.run;
+        let asks = matches!(run.state(), State::WaitingForAnswer(_));
+        self.remote_answer
+            .as_ref()
+            .filter(|answer| asks && answer.turn == run.asked())
     }
 
     /// The story of the work the run's pull request holds: that of the latest publication, or of the

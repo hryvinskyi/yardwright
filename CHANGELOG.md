@@ -73,6 +73,9 @@ takes its description from here.
   answer. A closing comment is not written twice when GitHub puts the close off.
 - A run that starts a refused check again waits for its new result also when GitHub's answer to that request is lost.
   It sent the agent to work on the old one.
+- An answer typed with `yw run answer` is not lost when the command fails or is cut off after the answer became a note.
+  `yw run resume` goes on with it. The question was off the board, and the run went on waiting.
+- A run that fails after its commit reached GitHub, and before its pull request is there, says which branch it left.
 
 ### Upgrading
 

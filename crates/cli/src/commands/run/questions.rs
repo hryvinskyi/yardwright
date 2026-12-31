@@ -7,7 +7,7 @@ use yw_domain::item::NoteText;
 use yw_run::{Questions, Run, RunKey, Spent, State, Step};
 
 use super::super::journal::Journal;
-use super::super::journal::record::Record;
+use super::super::journal::record::{Record, RemoteAnswer};
 use super::answer_note::put_answer;
 use super::caller::Caller;
 use super::claims::{begin_claim, claim, remember_claim};
@@ -19,12 +19,13 @@ use super::policy::{
     check_recorded_worktree, pin_policy, require_recorded_worktree, saved_settings,
 };
 use super::refusals::unwritable;
+use super::resume::Aim;
 use super::saved::{checkpoint, lock_run, principal, read};
 use super::stepping::{broken, limit_reached, settle};
 use super::stop::stop_on_signals;
 use super::tree::confirm_slot;
 use crate::context::{Connection, Context};
-use crate::failure::{Failure, Kind};
+use crate::failure::{Failure, Kind, sentence};
 
 #[path = "questions/wording.rs"]
 mod wording;
@@ -145,18 +146,50 @@ pub(super) async fn answer_record(
         )
         .await
         .map_err(|error| connection.failed(error))?;
-    lift_question(connection, journal, &mut record, "was answered").await?;
-    let step = if ends {
-        Step::Answered(answer)
-    } else {
-        claimed_again(connection, journal, &mut record, answer).await?
-    };
+    // Nobody is asked again once the hold is lifted, so the answer has to outlive this process. Until its
+    // note was taken, another one could still be given on the board.
+    record.remote_answer = Some(RemoteAnswer {
+        turn: record.progress.run.asked(),
+        text: answer.clone(),
+    });
+    checkpoint(journal, &record)?;
+    let step = taken(connection, journal, &mut record, answer, ends)
+        .await
+        .map_err(|failure| kept(&key, failure))?;
     record.remote_answer = None;
     record.progress.run = settle(&record.progress.run, step);
     record.told = false;
     checkpoint(journal, &record)?;
     let team = Team::new(settings, crew);
     drive(connection, journal, record, team, ctx, caller).await
+}
+
+/// The step that `answer` makes once its note is on the item and it is saved: the question is taken off the
+/// item, and the item is claimed again unless the run `ends` with it.
+async fn taken(
+    connection: &Connection,
+    journal: &Journal,
+    record: &mut Record,
+    answer: String,
+    ends: bool,
+) -> Result<Step, Failure> {
+    lift_question(connection, journal, record, "was answered").await?;
+    if ends {
+        return Ok(Step::Answered(answer));
+    }
+    claimed_again(connection, journal, record, answer).await
+}
+
+/// The `failure` of run `key` after its answer was saved, with the command that goes on with it.
+fn kept(key: &RunKey, failure: Failure) -> Failure {
+    let again = Aim::GoOn.command(key);
+    Failure {
+        message: format!(
+            "{} The answer is saved: {again} goes on with it.",
+            sentence(&failure.message)
+        ),
+        ..failure
+    }
 }
 
 /// Whether `run` is over with `answer`, as its person's consent to the last thing it said is.
@@ -168,8 +201,7 @@ pub(super) fn is_the_end(run: &Run, answer: &str) -> bool {
 /// The step that takes `answer` to the agent of the run, once the item is claimed for its work again.
 ///
 /// # Errors
-/// The failure of a server that gave no decision. The run goes on waiting, so the same answer can be
-/// given again once the server is back, and a watcher gives the one it saved.
+/// The failure of a server that gave no decision. The run goes on waiting.
 async fn claimed_again(
     connection: &Connection,
     journal: &Journal,

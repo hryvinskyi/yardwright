@@ -3,7 +3,7 @@
 use yw_domain::commit::CommitSha;
 use yw_domain::radar::BranchName;
 use yw_domain::review::PrRef;
-use yw_run::{ForgeError, PublicationTarget, PullRequests as _, RetargetError, Spent};
+use yw_run::{ForgeError, PublicationTarget, PullRequests as _, RetargetError};
 use yw_run_local::{CheckedPrStatus, GhForge};
 
 use super::super::super::journal::Journal;
@@ -87,7 +87,7 @@ pub(super) fn takes_update(
             return Ok(false);
         }
     };
-    stop_publication(journal, record, broken(why), Spent::default())?;
+    stop_publication(journal, record, broken(why), None)?;
     Ok(false)
 }
 
@@ -174,7 +174,7 @@ pub(super) fn taken_over(
         Err(ForgeError::Retargeted { .. }) => OTHER_BRANCHES.to_owned(),
         Err(error) => return pending_forge(journal, record, error),
     };
-    stop_publication(journal, record, broken(why), Spent::default())
+    stop_publication(journal, record, broken(why), None)
 }
 
 /// Gives `pull`, which shows the accepted work, the base that it is to get, and finishes the publication by

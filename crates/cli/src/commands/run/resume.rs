@@ -19,7 +19,7 @@ use super::open_pull::Taking;
 use super::policy::{
     check_recorded_worktree, pin_policy, require_recorded_worktree, saved_settings, wait_as_now,
 };
-use super::questions::what_is_asked;
+use super::questions::{answer_record, what_is_asked};
 use super::reviewed::reconcile_review;
 use super::saved::{checkpoint, lock_run, principal, read};
 use super::stop::stop_on_signals;
@@ -213,6 +213,12 @@ pub async fn resume(
         reconcile_review(&connection, &journal, &mut record, &pull).await?;
         println!("{}", line(&record));
         return Ok(());
+    }
+    if let Some(answer) = record.saved_answer().map(|saved| saved.text.clone()) {
+        let (stop, _signals) = stop_on_signals(&journal);
+        driving.stops_by(&stop);
+        let caller = Caller { stop, order };
+        return answer_record(&connection, &journal, record, answer, ctx, &caller).await;
     }
     let state = record.progress.run.state().clone();
     if !state.is_open() && record.told && !record.cleanup_pending && !ended_on_standing(&record) {

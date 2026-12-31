@@ -209,12 +209,8 @@ impl Desk {
             .iter()
             .filter(|(_, run)| run.standing == Standing::Asks);
         asks.filter(|(run, _)| {
-            self.runs.record(run).is_some_and(|record| {
-                let asked = record.progress.run.asked();
-                record
-                    .remote_answer
-                    .is_some_and(|answer| answer.turn == asked)
-            })
+            let record = self.runs.record(run);
+            record.is_some_and(|record| record.saved_answer().is_some())
         })
         .map(|(run, _)| run.clone())
         .collect()

@@ -1255,9 +1255,12 @@ sign-in, prove that hooks fired, reserve a worktree or confirm remote write perm
 
 Upgrade the server before using the new run client. The client needs support for run notes,
 conditional release and pull request settlement even when labels are off. An older server may
-reject a handoff after the agent has worked. Keep the journal and resume after upgrading. If an
-answer was recorded but the hold could not be lifted, retry the same answer with `yw run answer`.
-A different answer for the same turn is refused.
+reject a handoff after the agent has worked. Keep the journal and resume after upgrading.
+
+An answer that is a note on the item is kept, whatever fails after it. When the server cannot be reached then, or the
+process is cut off, use `yw run resume <run>`: the run goes on with that answer. If the process was cut off before it
+heard that the note was made, the run says that it still waits. Type the same answer again then: no second note is
+made. A different answer to the same question is refused.
 
 For browser replies, upgrade the server and the local runner together. Run
 `yw run --wait-for-answers <item>` on the machine that owns the checkout. The signed-in
@@ -1988,6 +1991,10 @@ and `YW_CHECKED_SHA`. Have it consult trusted records for that exact run and com
 a required result is absent, stale or unsuccessful. A successful command is only as reliable as its
 verifier. An independent process review, a documentation check and a journal entry each need their
 own evidence if required by the project.
+
+The last stage can repeat as well. A run that was cut off before its pull request was there asks again when you resume
+it. The commit can be on GitHub by then. If the stage refuses it, the run fails without a pull request, and its reason
+names the branch that stays on GitHub. yw does not delete that branch: do it there, if nobody needs it.
 
 ### Have a program judge the work
 

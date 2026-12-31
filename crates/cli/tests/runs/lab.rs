@@ -111,7 +111,8 @@ case "$method $endpoint" in
   goes_into=$(cat "$here/retargeted" 2>/dev/null || cut -d' ' -f1 "$here/opened" 2>/dev/null)
   printf 'HTTP/2 200 OK\r\n\r\n'
   if [ -f "$file" ] && [ "${goes_into:-$base}" = "$base" ]; then
-    n=$(cut -d' ' -f1 "$file"); sha=$(cut -d' ' -f2 "$file")
+    n=$(cut -d' ' -f1 "$file")
+    sha=$(at_remote rev-parse --verify --quiet "refs/heads/$head" || cut -d' ' -f2 "$file")
     case "$endpoint" in *state=all*) load_state ;; esac
     printf '['; reply; printf ']'
   else echo '[]'; fi ;;

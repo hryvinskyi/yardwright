@@ -90,6 +90,33 @@ fn an_answer_is_recorded_before_lifting_the_hold() {
     assert_eq!(lab.calls("implement"), 2);
 }
 
+/// The question leaves the board as it is answered, so nobody can answer it there any more.
+#[test]
+fn a_typed_answer_is_kept_when_what_follows_it_fails() {
+    let lab = lab(true);
+    let (item, key) = waiting(&lab, 85);
+    let detail = lab.item_json(&item);
+    let id = detail["item"]["id"].as_u64().unwrap();
+    let hold = detail["context"]["holds"][0]["id"].as_u64().unwrap();
+    lab.server
+        .refuse_response_once("DELETE", &format!("/v1/items/{id}/holds/{hold}"));
+    let cut_off = lab.yw(&["run", "answer", &key, "Use a zero rate."]);
+    assert!(!cut_off.status.success());
+    let goes_on = format!("yw run resume {key}");
+    assert!(
+        text(&cut_off.stderr).contains(&goes_on),
+        "{}",
+        text(&cut_off.stderr)
+    );
+    assert_eq!(lab.item_json(&item)["context"]["holds"], json!([]));
+    assert_eq!(lab.calls("implement"), 1);
+
+    let resumed = succeeded(lab.yw(&["run", "resume", &key]));
+    assert_eq!(lab.calls("implement"), 2, "{}", text(&resumed.stdout));
+    let prompt = fs::read_to_string(lab.bin.join("implement-prompt-2")).unwrap();
+    assert!(prompt.contains("Use a zero rate."), "{prompt}");
+}
+
 #[test]
 fn a_first_question_is_posted_despite_truncated_item_notes() {
     let lab = lab(true);

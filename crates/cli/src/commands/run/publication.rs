@@ -21,7 +21,7 @@ use super::claims::verify_claims;
 use super::resume::Aim;
 use super::saved::{begin_stage, checkpoint};
 use super::start::may_take_its_base;
-use super::stepping::{broken, limit_reached, settle, stepped};
+use super::stepping::{broken, limit_reached, settle};
 use crate::context::Connection;
 use crate::failure::{Failure, sentence};
 
@@ -382,16 +382,17 @@ async fn advance_once(
         Ok(None) => {}
         Err(error) => return pending_forge(journal, record, error),
     }
+    let needs_push = remote.is_none() || unpushed_update;
+    let at_remote = (!needs_push).then_some(target);
     if attempt.phase == PublicationPhase::Create {
         return pending(journal, record, "creation is uncertain and no matching pull request is visible; check the forge and resume".to_owned());
     }
     if let Some(limit) = record.progress.run.limit_before_work() {
-        return stop_publication(journal, record, limit_reached(limit), Spent::default());
+        return stop_publication(journal, record, limit_reached(limit), at_remote);
     }
     if let Err(failure) = clock.account(has_its_claims(connection, record).await, record) {
         return pending(journal, record, failure.message);
     }
-    let needs_push = remote.is_none() || unpushed_update;
     if needs_push && attempt.phase == PublicationPhase::RetryCreate {
         return pending(
             journal,
@@ -401,14 +402,14 @@ async fn advance_once(
     }
     // A matching remote head can have arrived independently of this run.
     // Only an already identified PR takes the reconciliation path above.
-    if !verify_before_push(journal, record, work, needs_push, clock)? {
+    if !verify_before_push(journal, record, work, at_remote, clock)? {
         return Ok(());
     }
     if let Err(failure) = clock.account(has_its_claims(connection, record).await, record) {
         return pending(journal, record, failure.message);
     }
     if let Some(limit) = record.progress.run.limit_before_work() {
-        return stop_publication(journal, record, limit_reached(limit), Spent::default());
+        return stop_publication(journal, record, limit_reached(limit), at_remote);
     }
     let (stage, started) = begin_stage(journal, record, Stage::Publishing)?;
     dispatch(journal, record, work, &place, target, needs_push, clock)?;
@@ -428,7 +429,7 @@ fn verify_before_push(
     journal: &Journal,
     record: &mut Record,
     work: &Advance<'_>,
-    needs_push: bool,
+    at_remote: Option<&PublicationTarget>,
     clock: &PublicationClock,
 ) -> Result<bool, Failure> {
     let (stage, started) = begin_stage(journal, record, Stage::BeforePush)?;
@@ -456,14 +457,14 @@ fn verify_before_push(
     match result {
         Ok(_) => {
             if let Some(limit) = record.progress.run.limit_before_work() {
-                stop_publication(journal, record, limit_reached(limit), Spent::default())?;
+                stop_publication(journal, record, limit_reached(limit), at_remote)?;
                 return Ok(false);
             }
             checkpoint(journal, record)?;
             Ok(true)
         }
         Err(stopped) => {
-            not_accepted(record, stopped.0, needs_push);
+            not_accepted(journal, record, stopped.0, at_remote);
             checkpoint(journal, record)?;
             Ok(false)
         }
@@ -472,12 +473,44 @@ fn verify_before_push(
 
 /// Settles a run whose commands before the push did not accept its work. Held up once the forge has
 /// the commit, the run keeps its attempt: nothing else says that the branch there is its own.
-fn not_accepted(record: &mut Record, step: Step, needs_push: bool) {
+fn not_accepted(
+    journal: &Journal,
+    record: &mut Record,
+    step: Step,
+    at_remote: Option<&PublicationTarget>,
+) {
+    let step = with_what_is_left(journal, record, step, at_remote);
     record.progress.run = settle(&record.progress.run, step);
     record.pending = None;
-    if needs_push || record.progress.run.held_up().is_none() {
+    if at_remote.is_none() || record.progress.run.held_up().is_none() {
         record.publication = None;
     }
+}
+
+/// The `step` that ends a run, with the branch that stays `at_remote` where no pull request shows it: in the
+/// words of the step where it has some, and else in the terminal.
+fn with_what_is_left(
+    journal: &Journal,
+    record: &Record,
+    mut step: Step,
+    at_remote: Option<&PublicationTarget>,
+) -> Step {
+    let next = settle(&record.progress.run, step.clone());
+    let is_left = !next.state().is_open() && updated(record).is_none();
+    let Some(target) = at_remote.filter(|_| is_left) else {
+        return step;
+    };
+    let left = format!(
+        "its branch {} is at the remote with commit {}, and no pull request shows it",
+        target.branch, target.head
+    );
+    journal.note(&left);
+    if let Step::Failed(RunFailure::Broken(why) | RunFailure::WorkChanged(why)) = &mut step {
+        *why = format!("{why}; {left}");
+    } else {
+        println!("Run {}: {left}.", record.progress.run.key());
+    }
+    step
 }
 
 fn dispatch(
@@ -498,14 +531,14 @@ fn dispatch(
     } = work;
     if needs_push {
         if let Some(limit) = record.progress.run.limit_before_work() {
-            return stop_publication(journal, record, limit_reached(limit), Spent::default());
+            return stop_publication(journal, record, limit_reached(limit), None);
         }
         if !takes_update(journal, record, forge, clock)? {
             return Ok(());
         }
         if let Err(refused) = may_take_its_base(record, journal) {
             let step = broken(refused.message);
-            return stop_publication(journal, record, step, Spent::default());
+            return stop_publication(journal, record, step, None);
         }
         match clock.account(
             publisher.push_checked(
@@ -530,11 +563,11 @@ fn dispatch(
                     journal,
                     record,
                     Step::Failed(RunFailure::WorkChanged(why)),
-                    Spent::default(),
+                    None,
                 );
             }
             Err(error) if is_refused_before_it_is_sent(&error) => {
-                return stop_publication(journal, record, not_prepared(error), Spent::default());
+                return stop_publication(journal, record, not_prepared(error), None);
             }
             Err(error) => {
                 tracing::debug!(error = %error, "the publication push could not be confirmed");
@@ -563,7 +596,7 @@ fn dispatch(
     match clock.account(trees.publication_heads(&settings.base, target), record) {
         Ok((Some(base), Some(head)))
             if head == target.head && (base == place.base || may_be_behind) => {}
-        Ok((Some(base), _)) if base != place.base && !may_be_behind => {
+        Ok((Some(base), head)) if base != place.base && !may_be_behind => {
             return stop_publication(
                 journal,
                 record,
@@ -571,7 +604,7 @@ fn dispatch(
                     "the remote base changed after the push; start a new run for fresh checks and review"
                         .to_owned(),
                 )),
-                Spent::default(),
+                head.is_some_and(|head| head == target.head).then_some(target),
             );
         }
         Ok((Some(_), _)) => {
@@ -593,7 +626,7 @@ fn dispatch(
         return gets_its_base(journal, record, forge, pull, clock);
     }
     if let Some(limit) = record.progress.run.limit_before_work() {
-        return stop_publication(journal, record, limit_reached(limit), Spent::default());
+        return stop_publication(journal, record, limit_reached(limit), Some(target));
     }
     if let Some(attempt) = &mut record.publication {
         attempt.phase = PublicationPhase::Create;
@@ -633,9 +666,10 @@ fn stop_publication(
     journal: &Journal,
     record: &mut Record,
     step: Step,
-    spent: Spent,
+    at_remote: Option<&PublicationTarget>,
 ) -> Result<(), Failure> {
-    record.progress.run = stepped(&record.progress.run, step, spent);
+    let step = with_what_is_left(journal, record, step, at_remote);
+    record.progress.run = settle(&record.progress.run, step);
     record.publication = None;
     record.pending = None;
     checkpoint(journal, record)
@@ -701,42 +735,87 @@ mod accounting {
 
 #[cfg(test)]
 mod before_push {
+    use std::path::Path;
+
     use super::*;
+    use yw_client::private_file::Principal;
     use yw_domain::commit::CommitSha;
     use yw_domain::ids::ItemId;
 
-    #[test]
-    fn only_a_run_held_up_after_its_push_goes_on_with_the_same_publication() {
-        let sha = CommitSha::parse("0000000000000000000000000000000000000001").unwrap();
+    /// A run that is about to open its pull request.
+    fn publishing(dir: &Path) -> (Journal, Record, PublicationTarget) {
         let mut record = super::super::start::initial_journal::initial()
             .persist(|_| Ok(()))
             .unwrap();
+        let run = record.progress.run.key().clone();
+        let journal = Journal::of(dir, &run, Principal::from_env(&|_| None));
+        let target = PublicationTarget {
+            run,
+            repository: "acme/api".to_owned(),
+            base: BranchName::parse("release").unwrap(),
+            branch: BranchName::parse("alice/work").unwrap(),
+            head: CommitSha::parse("0000000000000000000000000000000000000001").unwrap(),
+            items: vec![ItemId(1)],
+            issues: Vec::new(),
+            checks: 1,
+            unreviewed: false,
+            account: None,
+            story: None,
+        };
         record.publication = Some(PublicationAttempt {
-            target: PublicationTarget {
-                run: record.progress.run.key().clone(),
-                repository: "acme/api".to_owned(),
-                base: BranchName::parse("release").unwrap(),
-                branch: BranchName::parse("alice/work").unwrap(),
-                head: sha,
-                items: vec![ItemId(1)],
-                issues: Vec::new(),
-                checks: 1,
-                unreviewed: false,
-                account: None,
-                story: None,
-            },
+            target: target.clone(),
             phase: PublicationPhase::RetryCreate,
         });
+        (journal, record, target)
+    }
+
+    #[test]
+    fn only_a_run_held_up_after_its_push_goes_on_with_the_same_publication() {
+        let dir = tempfile::tempdir().unwrap();
+        let (journal, record, target) = publishing(dir.path());
         let held_up = || Step::HeldUp("no memory".to_owned());
-        for (step, needs_push, kept) in [
-            (held_up(), false, true),
-            (held_up(), true, false),
-            (Step::Stopped, false, false),
+        for (step, is_at_remote, kept) in [
+            (held_up(), true, true),
+            (held_up(), false, false),
+            (Step::Stopped, true, false),
         ] {
             let mut record = record.clone();
-            let told = format!("{step:?}, needs_push {needs_push}");
-            not_accepted(&mut record, step, needs_push);
+            let told = format!("{step:?}, at the remote: {is_at_remote}");
+            not_accepted(&journal, &mut record, step, is_at_remote.then_some(&target));
             assert_eq!(record.publication.is_some(), kept, "{told}");
+        }
+    }
+
+    #[test]
+    fn a_failed_run_names_the_branch_that_only_the_remote_shows() {
+        let dir = tempfile::tempdir().unwrap();
+        let (journal, record, target) = publishing(dir.path());
+        let in_a_pull = Record {
+            standing: Some(PublicationAttempt {
+                target: target.clone(),
+                phase: PublicationPhase::Found {
+                    pull: PrRef::parse("acme/api#7").unwrap(),
+                    created: true,
+                },
+            }),
+            ..record.clone()
+        };
+        for (record, at_remote, is_named) in [
+            (&record, Some(&target), true),
+            (&record, None, false),
+            (&in_a_pull, Some(&target), false),
+        ] {
+            let mut record = record.clone();
+            not_accepted(
+                &journal,
+                &mut record,
+                broken("no proof".to_owned()),
+                at_remote,
+            );
+            let State::Failed(RunFailure::Broken(why)) = record.progress.run.state() else {
+                panic!("{:?}", record.progress.run.state());
+            };
+            assert_eq!(why.contains("alice/work"), is_named, "{why}");
         }
     }
 }
