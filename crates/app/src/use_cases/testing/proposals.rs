@@ -1,5 +1,7 @@
 //! A candidate to put before those who may approve it.
 
+use std::collections::BTreeMap;
+
 use yw_domain::commit::CommitSha;
 use yw_domain::item::ExternalRef;
 use yw_domain::proposal::{
@@ -40,6 +42,8 @@ pub(crate) fn candidate(digit: char) -> ProposedCandidate {
         way: WayToPublish {
             program: name("deploy"),
             version: name("1.0.0"),
+            settings: BTreeMap::new(),
+            variables: Vec::new(),
             digest: WayDigest::parse(&"d".repeat(64)).unwrap(),
         },
         way_back: None,

@@ -97,6 +97,8 @@ fn candidate() -> ProposedCandidate {
         way: WayToPublish {
             program: name("deploy"),
             version: name("1.0.0"),
+            settings: [(name("service"), ProposedSetting::parse("\"shop\"").unwrap())].into(),
+            variables: vec![name("SHOP_TOKEN")],
             digest: way('d'),
         },
         way_back: Some(words("deploy the version before it")),
@@ -310,7 +312,7 @@ fn a_candidate_is_proposed_once_while_nothing_that_was_shown_of_it_changed() {
     for changed in same {
         assert_eq!(but(changed), Ok(()));
     }
-    let another: [(ProposedPart, Changed); 8] = [
+    let another: [(ProposedPart, Changed); 9] = [
         (ProposedPart::Candidate, |other| {
             other.candidate = CandidateDigest::parse(&"f".repeat(64)).unwrap();
         }),
@@ -324,6 +326,7 @@ fn a_candidate_is_proposed_once_while_nothing_that_was_shown_of_it_changed() {
         }),
         (ProposedPart::Commit, |other| other.commit = commit('e')),
         (ProposedPart::Way, |other| other.way.digest = way('e')),
+        (ProposedPart::Way, |other| other.way.settings.clear()),
         (ProposedPart::WayBack, |other| other.by_hand.clear()),
     ];
     for (part, changed) in another {
@@ -339,7 +342,7 @@ fn a_proposal_holds_what_there_is_to_approve_and_no_more_than_it_may() {
         changed(&mut proposed);
         Proposal::new(ProposalId(7), proposed, ALICE, at(0)).err()
     };
-    let rows: [(Option<NotAProposal>, Changed); 10] = [
+    let rows: [(Option<NotAProposal>, Changed); 12] = [
         (Some(NotAProposal::NoChanges), |one| one.changes.clear()),
         (None, |one| one.changes = vec![change("12", '1'); 500]),
         (Some(NotAProposal::TooManyChanges), |one| {
@@ -349,6 +352,12 @@ fn a_proposal_holds_what_there_is_to_approve_and_no_more_than_it_may() {
         (None, |one| one.check.by = vec![one.name.clone(); 100]),
         (Some(NotAProposal::TooManyChecks), |one| {
             one.check.by = vec![one.name.clone(); 101];
+        }),
+        (None, |one| {
+            one.way.variables = vec![one.name.clone(); 99];
+        }),
+        (Some(NotAProposal::TooManySettings), |one| {
+            one.way.variables = vec![one.name.clone(); 100];
         }),
         (None, |one| one.by_hand = vec![by_hand(50); 2]),
         (Some(NotAProposal::TooMuchByHand), |one| {
@@ -617,7 +626,7 @@ fn one_candidate_at_a_time_goes_to_a_recipient() {
     assert!(running.is_some());
     let around = Around {
         running,
-        last_live: None,
+        last_end: None,
     };
     let refused = project.begin_in(&mut project.approved(), CAROL, &around, at(11));
     assert_eq!(led_by(refused).map(|one| one.member), Some(ALICE));
@@ -640,21 +649,53 @@ fn a_recipient_is_kept_by_a_live_process_and_by_a_request_whose_end_is_not_known
 }
 
 #[test]
-fn what_was_approved_before_another_candidate_went_out_is_proposed_again() {
+fn what_was_approved_before_another_publication_ended_there_is_proposed_again() {
     let project = Project::new(bob_approves());
-    let since = |minutes| Around {
-        running: None,
-        last_live: Some(LastLive {
-            version: called("1.3.0"),
+    let ends = |end, minutes| {
+        let last_end = LastEnd::of(&Closing {
+            by: CAROL,
             at: at(minutes),
-        }),
+            approval: None,
+            taken: None,
+            end,
+        });
+        Around {
+            running: None,
+            last_end,
+        }
     };
-    let moved = project.begin_in(&mut project.approved(), ALICE, &since(5), at(10));
-    let refused = ProposalRefused::RecipientMoved {
+    let went_out = || ProposalEnd::Published {
         version: called("1.3.0"),
-        at: at(5),
+        names_commit: true,
     };
-    assert_eq!(moved, Err(refused));
+    let failed = |fault| ProposalEnd::Failed { fault };
+    let why = words("nobody knows");
+    let other = PublicationFault::OtherCommit {
+        version: called("1.3.0"),
+        commit: commit('9'),
+    };
+    for (end, version) in [
+        (went_out(), Some(called("1.3.0"))),
+        (failed(other), Some(called("1.3.0"))),
+        (failed(PublicationFault::Told { why: why.clone() }), None),
+        (
+            failed(PublicationFault::NotKnown { why: why.clone() }),
+            None,
+        ),
+    ] {
+        let around = ends(end, 5);
+        let moved = project.begin_in(&mut project.approved(), ALICE, &around, at(10));
+        let refused = ProposalRefused::RecipientMoved { version, at: at(5) };
+        assert_eq!(moved, Err(refused));
+    }
+    for nothing in [
+        ProposalEnd::Declined { why },
+        ProposalEnd::Withdrawn { why: None },
+    ] {
+        assert_eq!(ends(nothing, 5).last_end, None);
+    }
+
+    let since = |minutes| ends(went_out(), minutes);
 
     let before = project.begin_in(&mut project.approved(), ALICE, &since(-5), at(10));
     assert_eq!(before, Ok(Standing::Unasked));
@@ -801,6 +842,25 @@ fn an_end_is_told_twice_and_no_other_end_after_it() {
 }
 
 #[test]
+fn a_process_that_was_replaced_hears_that_it_is_over_and_may_tell_the_same_end() {
+    let project = Project::new(bob_approves());
+    let mut proposal = project.asked();
+    project.begin(&mut proposal, CAROL, at(22)).unwrap();
+    record(&mut proposal, CAROL, live(), at(23)).unwrap();
+    let closed = proposal.state.clone();
+
+    assert_eq!(record(&mut proposal, ALICE, live(), at(24)), Ok(()));
+    let failed = PublicationFact::Failed {
+        why: words("the health check failed"),
+    };
+    let over = Err(ProposalRefused::IsClosed);
+    assert_eq!(record(&mut proposal, ALICE, failed, at(24)), over);
+    let signed = proposal.sign(&hand(ALICE), ALICE, at(24));
+    assert_eq!(signed.map(|_| ()), over);
+    assert_eq!(proposal.state, closed);
+}
+
+#[test]
 fn a_proposal_is_taken_back_by_whoever_made_it_or_may_approve_it() {
     let project = Project::new(bob_approves());
     for (by, taken_back) in [
@@ -870,6 +930,32 @@ fn a_member_who_is_gone_leads_nothing_and_the_program_they_asked_may_still_work(
 
     let goes_on = project.begin(&mut proposal, CAROL, at(11));
     assert_eq!(goes_on, Ok(Standing::Asked { seconds_left: 300 }));
+}
+
+#[test]
+fn what_whoever_approves_reads_holds_nothing_that_is_not_shown_or_changes_the_rest() {
+    for hidden in ["\u{202e}", "\u{200b}", "\u{2028}", "\u{1b}"] {
+        let text = format!("1.4{hidden}.0");
+        assert_eq!(ProposedName::parse(&text), Err(NotAProposedName));
+        assert_eq!(WhatItIsCalled::parse(&text), Err(NotWhatItIsCalled));
+        assert_eq!(ProposedSetting::parse(&text), Err(NotASetting));
+    }
+    let said = "1.4\u{202e}.0";
+    assert_eq!(WhatItIsCalled::of(said), Some(called("1.4.0")));
+    assert_eq!(ProposalWords::of(said), Some(words("1.4.0")));
+}
+
+#[test]
+fn a_setting_is_told_with_the_number_of_what_would_not_be_seen() {
+    let told = |json: &str| ProposedSetting::of(json).map(|one| one.as_str().to_owned());
+    for (json, seen) in [
+        ("[\"a\",\"é\"]", "[\"a\",\"é\"]"),
+        ("\"a\u{202e}b\u{7f}\"", "\"a\\u202eb\\u007f\""),
+        ("\"\u{e0041}\"", "\"\\udb40\\udc41\""),
+    ] {
+        assert_eq!(told(json), Ok(seen.to_owned()));
+    }
+    assert_eq!(told(&"1".repeat(2001)), Err(NotASetting));
 }
 
 #[test]

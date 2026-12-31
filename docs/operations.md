@@ -1082,7 +1082,7 @@ checkpointed.
 | A commit status the forge wrote | while its commit is the head of an open pull request the forge has read; once a new commit is pushed or the pull request ends, nothing writes on that commit again |
 | A browser session | 12 hours after it was last used |
 | An invitation | 30 days after somebody joined with it, it was withdrawn or its 7 days ran out. The address it was mailed to goes as soon as it is used or withdrawn, and at the first pass after its 7 days. In a project that moved to another server too |
-| A proposal of a candidate | 180 days after it closed; the last one published to each recipient stays, since it tells what works there. An open one is never removed |
+| A proposal of a candidate | 180 days after it closed; the last one published to each recipient and the last one that failed there stay, since they tell what works there. An open one is never removed |
 | A project that is to be deleted | 7 days, and then until the next pass, which erases it (see [Delete a project](#delete-a-project)) |
 | A snapshot | the newest `YW_SNAPSHOT_KEEP`, and of those none older than 30 days, but the newest always |
 | A notification still waiting to be sent | withdrawn by the first pass a day or more after it was made, in every project served here, whether or not a channel is left to send it on |

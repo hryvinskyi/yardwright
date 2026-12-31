@@ -20,7 +20,7 @@ pub(super) struct PublicationTable {
     /// and its worktrees.
     manifest: PathBuf,
     /// What the program is set to, by the names that its manifest gives. An approval holds for these
-    /// settings only.
+    /// settings only. The proposal shows them to the whole project: a secret belongs in a variable.
     #[serde(default)]
     settings: Settings,
     /// The names of the variables of your terminal that the program gets: the same ones that its manifest

@@ -1,14 +1,11 @@
-//! Commits joined onto one another without a tree: what several changes make together, and where in the
-//! history each of them stands.
+//! Commits joined onto one another without a tree: what several changes make together.
 
-use std::collections::BTreeSet;
 use std::process::Stdio;
 
 use yw_domain::commit::CommitSha;
 
 use super::apart::Apart;
-use super::git::{answered, git, has_commit, run};
-use super::kept_out::{in_words, listed};
+use super::git::answered;
 use super::remade_merges::{Made, merging_as_the_forge_does};
 use super::{TreeError, Trees};
 
@@ -46,129 +43,6 @@ impl Trees {
             trees: self,
             apart: self.apart()?,
         })
-    }
-
-    /// The commit that `name` stands for, as git understands it; none when it stands for nothing. The
-    /// branch of a remote that it is or begins with is brought up to date first.
-    ///
-    /// # Errors
-    /// [`TreeError`] when the remote does not answer or git could not be run.
-    pub fn commit_named(&self, name: &str) -> Result<Option<CommitSha>, TreeError> {
-        let branch = ["~", "^", ":", "@{"].iter().fold(name, |branch, way_on| {
-            branch
-                .split_once(way_on)
-                .map_or(branch, |(branch, _)| branch)
-        });
-        self.refresh(branch)?;
-        let commit = format!("{name}^{{commit}}");
-        let look = [
-            "rev-parse",
-            "--verify",
-            "--quiet",
-            "--end-of-options",
-            &commit,
-        ];
-        let found = run(self.checkout(), look)?;
-        if !found.status.success() {
-            return Ok(None);
-        }
-        let found = String::from_utf8_lossy(&found.stdout);
-        Ok(Some(CommitSha::parse(found.trim_end())?))
-    }
-
-    /// Whether the checkout has `commit`, once it was asked for at the remote where work against `base`
-    /// goes. No ref changes for that.
-    ///
-    /// # Errors
-    /// [`TreeError`] when git could not be run, or the time was up.
-    pub fn obtain(&self, commit: &CommitSha, base: &str) -> Result<bool, TreeError> {
-        if has_commit(self.checkout(), commit)? {
-            return Ok(true);
-        }
-        match self.fetch(self.checkout(), &self.remote_of(base)?, commit.as_str()) {
-            Ok(()) => Ok(has_commit(self.checkout(), commit)?),
-            Err(TreeError::Refused { .. }) => Ok(false),
-            Err(error) => Err(error),
-        }
-    }
-
-    /// Whether the checkout has `commit`. No remote is asked.
-    ///
-    /// # Errors
-    /// [`TreeError`] when git could not be run.
-    pub fn is_here(&self, commit: &CommitSha) -> Result<bool, TreeError> {
-        Ok(has_commit(self.checkout(), commit)?)
-    }
-
-    /// Whether the two commits have one in common that both come after. In a shallow clone it may not be
-    /// known.
-    ///
-    /// # Errors
-    /// [`TreeError`] when git could not be run.
-    pub fn are_related(&self, one: &CommitSha, other: &CommitSha) -> Result<bool, TreeError> {
-        let look = ["merge-base", one.as_str(), other.as_str()];
-        Ok(run(self.checkout(), look)?.status.success())
-    }
-
-    /// `commit` and all before it that `base` does not hold; nothing when `base` holds it.
-    ///
-    /// # Errors
-    /// [`TreeError`] when git cannot say.
-    pub fn beyond(
-        &self,
-        base: &CommitSha,
-        commit: &CommitSha,
-    ) -> Result<BTreeSet<CommitSha>, TreeError> {
-        let without = format!("^{base}");
-        let listed = git(self.checkout(), ["rev-list", commit.as_str(), &without])?;
-        let commits = listed.lines().map(CommitSha::parse);
-        Ok(commits.collect::<Result<_, _>>()?)
-    }
-
-    /// The paths at which the two commits differ. A file that moved has both its paths.
-    ///
-    /// # Errors
-    /// [`TreeError`] when git cannot say.
-    pub(crate) fn differing(
-        &self,
-        one: &CommitSha,
-        other: &CommitSha,
-    ) -> Result<BTreeSet<String>, TreeError> {
-        let compare = ["diff", "--name-only", "-z", "--no-renames", "--no-ext-diff"];
-        let commits = [one.as_str(), other.as_str(), "--"];
-        let files = listed(self.checkout(), "diff", &[&compare[..], &commits].concat())?;
-        Ok(files.iter().map(|file| in_words(file)).collect())
-    }
-
-    /// The first line of what the author of `commit` wrote.
-    ///
-    /// # Errors
-    /// [`TreeError`] when git cannot say.
-    pub fn subject_of(&self, commit: &CommitSha) -> Result<String, TreeError> {
-        let look = ["show", "--no-patch", "--no-show-signature", "--format=%s"];
-        git(self.checkout(), look.into_iter().chain([commit.as_str()]))
-    }
-
-    /// Keeps `commit` by the ref `name`, so that git does not clear it away.
-    ///
-    /// # Errors
-    /// [`TreeError`] when git cannot.
-    pub fn hold(&self, name: &str, commit: &CommitSha) -> Result<(), TreeError> {
-        git(self.checkout(), ["update-ref", name, commit.as_str()]).map(drop)
-    }
-
-    /// Takes away every ref under `folder`, which ends with a slash.
-    ///
-    /// # Errors
-    /// [`TreeError`] when git cannot.
-    pub fn let_go_under(&self, folder: &str) -> Result<(), TreeError> {
-        for name in self.kept_under(folder)? {
-            git(
-                self.checkout(),
-                ["update-ref", "-d", &format!("{folder}{name}")],
-            )?;
-        }
-        Ok(())
     }
 }
 

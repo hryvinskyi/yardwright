@@ -119,11 +119,11 @@ pub async fn find(
     Ok(reply(StatusCode::OK, &answer))
 }
 
-/// Approves a proposal and answers it; approved by the caller before, it stays as it is.
+/// Approves a proposal and answers it. One with an approval that still counts stays as it is, whoever gave that.
 ///
 /// # Errors
 /// `forbidden` for an integration; `not_found`; `unknown_recipient`; `not_an_approver`, `own_proposal`
-/// (`403`); `proposal_approved`, `proposal_closed` (`409`).
+/// (`403`); `proposal_closed` (`409`).
 pub async fn approve(
     State(state): State<AppState>,
     Authed(actor): Authed,

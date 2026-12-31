@@ -21,6 +21,9 @@ pub fn not_done(refused: &CandidateRefused) -> String {
                 listed.join(", ")
             )
         }
+        CandidateRefused::WrittenOtherwise { name, known } => format!(
+            "кандидати цього проєкту йдуть одержувачу «{known}», а «{name}» — це лише інше написання; напишіть «{known}» або назвіть одержувача в налаштуваннях проєкту, у [[recipients]]"
+        ),
         CandidateRefused::Ambiguous { start, candidates } => {
             let short: Vec<&str> = candidates.iter().map(CandidateDigest::short).collect();
             format!(
@@ -44,6 +47,10 @@ fn unfit(refused: NotAProposal) -> String {
         NotAProposal::TooManyChecks => format!(
             "перевірок у пропозиції більше, ніж може бути: {}",
             ProposedCandidate::MOST_CHECKS
+        ),
+        NotAProposal::TooManySettings => format!(
+            "налаштувань і змінних у програми, що публікує, більше, ніж може бути: {}",
+            ProposedCandidate::MOST_SETTINGS
         ),
         NotAProposal::TooMuchByHand => format!(
             "для шляху назад пропозиція називає більше файлів, ніж може бути ({}), або більше ручних дій ({})",
@@ -91,9 +98,21 @@ fn unproposed(refusal: &ProposalRefusal) -> String {
             );
         }
         ProposalRefused::RecipientMoved { version, at } => {
+            let at = utc_minute(*at);
+            let happened = version.as_ref().map_or_else(
+                || {
+                    format!(
+                        "після подання цієї пропозиції публікація іншого кандидата цьому одержувачу не вдалася ({at}), і що там тепер працює, невідомо"
+                    )
+                },
+                |version| {
+                    format!(
+                        "після подання цієї пропозиції одержувач отримав іншого кандидата: з {at} там працює версія «{version}»"
+                    )
+                },
+            );
             return format!(
-                "після подання цієї пропозиції одержувач отримав іншого кандидата: з {} там працює версія «{version}»; відкличте пропозицію й подайте знову, щоб шлях назад був правильним",
-                utc_minute(*at)
+                "{happened}; відкличте пропозицію й подайте знову, щоб шлях назад був правильним"
             );
         }
         ProposalRefused::Runs(running) => return runs(running, refusal.candidate.as_ref(), who),

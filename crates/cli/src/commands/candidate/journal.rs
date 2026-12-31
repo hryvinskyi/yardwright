@@ -75,7 +75,19 @@ impl Journals {
     /// `proposal`. It stays when the candidate is removed.
     pub(super) fn publication(&self, id: &CandidateId, proposal: ProposalId) -> PathBuf {
         let name = format!("{}-{proposal}", id.short());
-        self.dir.join("publications").join(name)
+        self.publications().join(name)
+    }
+
+    /// Whether the program that publishes was asked something of the candidate `id` here.
+    pub(super) fn was_published_from_here(&self, id: &CandidateId) -> bool {
+        let start = format!("{}-", id.short());
+        let entries = fs::read_dir(self.publications()).into_iter().flatten();
+        let mut names = entries.filter_map(|entry| entry.ok()?.file_name().into_string().ok());
+        names.any(|name| name.starts_with(&start))
+    }
+
+    fn publications(&self) -> PathBuf {
+        self.dir.join("publications")
     }
 
     /// Everything that is kept, by the candidates' names.

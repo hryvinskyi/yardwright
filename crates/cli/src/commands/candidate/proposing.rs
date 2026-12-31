@@ -14,15 +14,18 @@ use yw_domain::proposal::{
 };
 use yw_domain::recipient::RecipientName;
 use yw_domain::run::foreign_line::ForeignLine;
+use yw_domain::run::story::plain_line;
 use yw_domain::session::HostName;
 use yw_run_local::{CANDIDATE_VAR, ReleaseProgram, ReleasePublication, Trees, done_by_hand};
 
-use super::composing::{checkout_around, git_failed, scenario_called};
+use super::checkout::{checkout_around, git_failed};
 use super::deciding::{not_done, not_within};
 use super::journal::Journals;
 use super::proposed::text;
 use super::record::Record;
+use super::release_file::scenario_called;
 use super::shown::ShownChange;
+use crate::built_in::finder;
 use crate::commands::trees_root::runs_root;
 use crate::context::Context;
 use crate::failure::{Failure, sentence};
@@ -87,7 +90,7 @@ pub(super) fn publishable(
         )
     })?;
     let terminal = |name: &str| ctx.var(name).map(OsString::from);
-    let program = ReleaseProgram::find(&publication, trees, &terminal)
+    let program = ReleaseProgram::find(&publication, trees, &finder(), &terminal)
         .map_err(|why| Failure::config("publication_unusable", sentence(&why.to_string())))?;
     let by_hand = by_hand(&publication, record, trees)?;
     let changes = candidate.changes.iter().map(change);
@@ -205,7 +208,7 @@ fn named(text: &str) -> Result<ProposedName, Failure> {
 /// What `read` makes of `text`.
 fn said<T, E: Display>(text: &str, read: impl Fn(&str) -> Result<T, E>) -> Result<T, Failure> {
     read(text).map_err(|why| {
-        let message = format!("'{text}' cannot stand in a proposal: {why}.");
+        let message = format!("'{}' cannot stand in a proposal: {why}.", plain_line(text));
         Failure::config("candidate_not_proposable", message)
     })
 }

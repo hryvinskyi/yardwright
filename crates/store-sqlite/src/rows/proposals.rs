@@ -240,17 +240,51 @@ impl ProposalRows for SqliteTx {
         row.as_ref().map(proposal).transpose()
     }
 
-    async fn proposals_starting_with(
+    async fn latest_proposal_of(
+        &mut self,
+        project: ProjectId,
+        candidate: &CandidateDigest,
+    ) -> StoreResult<Option<Proposal>> {
+        let statement = sqlx::query(proposals_where!(
+            "candidate = ?2 ORDER BY closed_at IS NULL DESC, id DESC LIMIT 1"
+        ))
+        .bind(int(project.get())?)
+        .bind(candidate.as_str().to_owned());
+        let row = self.optional(statement).await?;
+        row.as_ref().map(proposal).transpose()
+    }
+
+    async fn candidates_starting_with(
         &mut self,
         project: ProjectId,
         start: &CandidateStart,
-    ) -> StoreResult<Vec<Proposal>> {
-        let statement = sqlx::query(proposals_where!(
-            "substr(candidate, 1, length(?2)) = ?2 ORDER BY id DESC"
-        ))
+        most: u32,
+    ) -> StoreResult<Vec<CandidateDigest>> {
+        let statement = sqlx::query(
+            "SELECT DISTINCT candidate FROM candidate_proposals WHERE project_id = ?1 \
+             AND substr(candidate, 1, length(?2)) = ?2 ORDER BY candidate LIMIT ?3",
+        )
         .bind(int(project.get())?)
-        .bind(start.as_str().to_owned());
-        self.all(statement).await?.iter().map(proposal).collect()
+        .bind(start.as_str().to_owned())
+        .bind(i64::from(most));
+        let rows = self.all(statement).await?;
+        let candidate = |row: &SqliteRow| {
+            Fields::of(row, "candidate_proposals").parse("candidate", CandidateDigest::parse)
+        };
+        rows.iter().map(candidate).collect()
+    }
+
+    async fn recipients_in_use(&mut self, project: ProjectId) -> StoreResult<Vec<RecipientName>> {
+        let statement = sqlx::query(
+            "SELECT DISTINCT recipient FROM candidate_proposals WHERE project_id = ?1 \
+             AND state NOT IN ('declined', 'withdrawn') ORDER BY recipient",
+        )
+        .bind(int(project.get())?);
+        let rows = self.all(statement).await?;
+        let recipient = |row: &SqliteRow| {
+            Fields::of(row, "candidate_proposals").parse("recipient", RecipientName::parse)
+        };
+        rows.iter().map(recipient).collect()
     }
 
     async fn open_proposals_to(
@@ -325,10 +359,11 @@ impl ProposalRows for SqliteTx {
     ) -> StoreResult<u64> {
         let statement = sqlx::query(
             "DELETE FROM candidate_proposals AS old \
-             WHERE project_id = ?1 AND closed_at < ?2 AND NOT (state = 'published' AND NOT EXISTS ( \
+             WHERE project_id = ?1 AND closed_at < ?2 \
+             AND NOT (state IN ('published', 'failed') AND NOT EXISTS ( \
                  SELECT 1 FROM candidate_proposals AS later \
                  WHERE later.project_id = old.project_id AND later.recipient = old.recipient \
-                 AND later.state = 'published' \
+                 AND later.state = old.state \
                  AND (later.closed_at, later.id) > (old.closed_at, old.id)))",
         )
         .bind(int(project.get())?)

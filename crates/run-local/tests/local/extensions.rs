@@ -119,7 +119,8 @@ fn a_program_that_cannot_judge_the_work_is_refused_and_the_refusal_says_what_is_
             let token = token.filter(|_| name == "LICENCES_TOKEN");
             token.map(OsString::from)
         };
-        let refused = Extensions::find(&settings, &bench.trees, &finder("1"), &[], &terminal).unwrap_err();
+        let refused =
+            Extensions::find(&settings, &bench.trees, &finder("1"), &[], &terminal).unwrap_err();
         assert!(refused.to_string().contains(why), "{refused}");
         let leaves = refused.diagnostic();
         let place = bench.dir.path().display().to_string();
@@ -146,7 +147,8 @@ fn a_program_among_the_work_does_not_judge_it() {
     for folder in [&*bench.checkout, runs, &*elsewhere] {
         let manifest = plugged_in(&folder.join("tools"), "", "");
         let settings = licences("example.licences", "", &[&manifest], "");
-        let refused = Extensions::find(&settings, &bench.trees, &finder("1"), &[], &|_| None).unwrap_err();
+        let refused =
+            Extensions::find(&settings, &bench.trees, &finder("1"), &[], &|_| None).unwrap_err();
         let refused = refused.to_string();
         let place = manifest.display().to_string();
         assert!(refused.contains(&place), "{refused}");

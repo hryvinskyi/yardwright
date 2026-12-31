@@ -1239,6 +1239,8 @@ content::ProposedCheck.by[]
 content::ProposedCheck.host
 content::WayToPublish.digest
 content::WayToPublish.program
+content::WayToPublish.settings.<name>
+content::WayToPublish.variables[]
 content::WayToPublish.version
 conversations::AckView.at
 conversations::AckView.member
@@ -2915,6 +2917,7 @@ publication_taken
 qa_not_accepted
 ranks_out_of_order
 recipient_moved
+recipient_written_otherwise
 repo_unreadable
 repository_differs_from_ref
 reserved

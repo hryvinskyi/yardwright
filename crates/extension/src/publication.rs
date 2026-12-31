@@ -99,7 +99,8 @@ pub enum PublishedAnswer {
     /// Nothing is done for the key, and that is certain.
     Absent,
     /// Something is done and not all of it. Nothing works on it any more, and to be asked to publish by the
-    /// same key once more brings it to its end.
+    /// same key once more brings it to its end. After [`Taken`](Self::Taken) nobody asks once more: what was
+    /// accepted and stopped halfway has [`Failed`](Self::Failed).
     Begun {
         /// What is left to do.
         reason: String,

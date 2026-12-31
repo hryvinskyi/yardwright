@@ -7,9 +7,8 @@ use std::sync::atomic::AtomicBool;
 use std::time::{Duration, Instant};
 
 use yw_domain::commit::CommitSha;
-use yw_domain::radar::BranchName;
 use yw_domain::run::copied::CopiedPath;
-use yw_run::{Bringing, PublicationTarget, Workplace};
+use yw_run::Workplace;
 
 mod apart;
 mod as_it_stands;
@@ -19,6 +18,7 @@ mod brought_in;
 mod came_in;
 mod checkout;
 mod cleared;
+mod commits;
 mod compared;
 mod conflicting;
 mod copied;
@@ -29,6 +29,7 @@ mod error;
 mod found_before;
 mod git;
 mod gone_back;
+mod held;
 mod kept_out;
 mod known_to_git;
 mod let_go;
@@ -37,6 +38,7 @@ mod obstacles;
 mod opened;
 mod placed;
 mod published;
+mod rebased;
 mod released;
 mod remade_merges;
 #[cfg(test)]
@@ -49,13 +51,13 @@ mod taken_along;
 mod taken_back;
 mod turned;
 
+pub(crate) use as_it_stands::AsItStands;
 pub use assembled::{Assembled, Assembly};
 pub use brought_back::{Standing, branch_at};
 pub use came_in::Known;
 pub use conflicting::Conflicts;
 pub use copied::{CopyError, NotCopied, Unfit};
 pub use error::TreeError;
-pub(crate) use as_it_stands::AsItStands;
 pub(crate) use error::without_names;
 pub(crate) use git::{by_entry, git_command};
 use git::{common_dir, git, has_commit, run};
@@ -64,6 +66,7 @@ pub use let_go::{LetGo, OnlyHere};
 pub use names::named_files;
 pub use obstacles::Obstacle;
 pub use opened::Closed;
+pub use released::ReleaseNotKnown;
 pub use remade_merges::{git_version, remakes_merges};
 pub use remotes::{Bases, BranchPlace, NotBeside, Remotes};
 pub use started::{StartBranch, TreeStart};
@@ -149,132 +152,6 @@ impl Trees {
         let paths = listed.split('\0');
         let paths = paths.filter_map(|line| line.strip_prefix("worktree "));
         Ok(paths.map(PathBuf::from).collect())
-    }
-
-    /// Fetches `base` when it is a remote's branch.
-    fn refresh(&self, base: &str) -> Result<(), TreeError> {
-        if let (Some(remote), branch) = self.split(base)? {
-            self.git_remote(
-                &self.checkout,
-                "fetch",
-                ["fetch", "--quiet", &remote, branch],
-            )?;
-        }
-        Ok(())
-    }
-
-    /// Brings what `wanted` names at `destination` into `dir`'s repository, and changes no ref.
-    fn fetch(&self, dir: &Path, destination: &str, wanted: &str) -> Result<(), TreeError> {
-        self.git_remote(
-            dir,
-            "fetch",
-            [
-                "fetch",
-                "--quiet",
-                "--no-tags",
-                "--no-write-fetch-head",
-                "--",
-                destination,
-                wanted,
-            ],
-        )
-        .map(drop)
-    }
-
-    /// Puts the work of `tree` on top of `base` as it is now, or brings that into work which holds a
-    /// merge or began from commits of others. Answers the commit it went onto when that moved the work,
-    /// and none when the work was on top of it already. On a conflict the tree is left as it was before.
-    ///
-    /// # Errors
-    /// [`TreeError::Conflict`] naming the files, or [`TreeError`] when git cannot do it.
-    pub(crate) fn rebase(
-        &self,
-        place: &Workplace,
-        head: &CommitSha,
-        base: &str,
-    ) -> Result<Option<CommitSha>, TreeError> {
-        self.refresh(base)?;
-        let onto = CommitSha::parse(&git(
-            &place.tree,
-            ["rev-parse", "--verify", &format!("{base}^{{commit}}")],
-        )?)?;
-        self.rebase_onto(place, head, onto, &[])
-    }
-
-    /// Does the same with `base` as the remote has it now, for a push to the `target`. A commit
-    /// made for that refers to `issues`.
-    ///
-    /// # Errors
-    /// [`TreeError::Conflict`] naming the files, or [`TreeError`] when git cannot do it.
-    pub(crate) fn rebase_for_push(
-        &self,
-        place: &Workplace,
-        head: &CommitSha,
-        base: &str,
-        target: Option<&PublicationTarget>,
-        issues: &[u64],
-    ) -> Result<Option<CommitSha>, TreeError> {
-        let branch = BranchName::parse(self.forge_branch(base)?)?;
-        let destination = match target {
-            Some(target) => self.checked_destination(base, target)?,
-            None => self.push_destination(base)?,
-        };
-        let onto = self
-            .remote_ref(&destination, &branch)?
-            .ok_or(TreeError::WorkChanged(
-                "the remote base branch is unavailable",
-            ))?;
-        if onto != place.base && !has_commit(&place.tree, &onto)? {
-            if let Some(target) = target {
-                Self::require_read_destination(&place.tree, &destination, target)?;
-            }
-            self.fetch(&place.tree, &destination, onto.as_str())?;
-        }
-        self.rebase_onto(place, head, onto, issues)
-    }
-
-    fn rebase_onto(
-        &self,
-        place: &Workplace,
-        head: &CommitSha,
-        onto: CommitSha,
-        issues: &[u64],
-    ) -> Result<Option<CommitSha>, TreeError> {
-        self.require_at(place, head)?;
-        let tree = &place.tree;
-        if onto == place.base {
-            return Ok(None);
-        }
-        if git(tree, ["merge-base", place.base.as_str(), onto.as_str()])? != place.base.as_str() {
-            return Err(TreeError::WorkChanged(
-                "the remote base no longer descends from the recorded base",
-            ));
-        }
-        if git(tree, ["merge-base", head.as_str(), onto.as_str()])? == onto.as_str() {
-            return Ok(Some(onto));
-        }
-        // A rebase writes the commits of others anew with those of the run, and leaves a merge out, and
-        // what was settled in it with it.
-        let its_own = format!("{onto}..{head}");
-        let merges = ["rev-list", "--merges", "--max-count=1", &its_own];
-        if place.from.is_some() || !git(tree, merges)?.is_empty() {
-            let conflicts = self.bring_in(place, &Bringing::of_base(onto.clone()), issues)?;
-            if conflicts.is_empty() {
-                return Ok(Some(onto));
-            }
-            self.undo_merge(place)?;
-            let files = conflicts.into_iter().map(|conflict| conflict.file);
-            return Err(TreeError::Conflict(files.collect()));
-        }
-        let rebased = run(tree, ["rebase", "--quiet", onto.as_str()])?;
-        if !rebased.status.success() {
-            let files = git(tree, ["diff", "--name-only", "--diff-filter=U"])?;
-            git(tree, ["rebase", "--abort"])?;
-            return Err(TreeError::Conflict(
-                files.lines().map(str::to_owned).collect(),
-            ));
-        }
-        Ok(Some(onto))
     }
 
     /// Commits everything in `tree` that is not committed yet, but for what was copied there and the new

@@ -17,6 +17,7 @@ use yw_extension::{
 use yw_extension_host::Called;
 use yw_run::output::{OutputEnd, OutputStage};
 
+use super::on_the_wall::{Ended, WallClock, ended_by};
 use super::program::ReleaseProgram;
 use crate::environment::Environment;
 use crate::extensions::recorded::{Means, ask_recorded};
@@ -42,11 +43,12 @@ impl Leave {
         self.0.set(Some(asked_at));
     }
 
-    /// Whether the program may be called at `now`. The leave is used up.
-    fn is_used(&self, now: SystemTime) -> bool {
-        let asked_at = self.0.take();
-        let since = asked_at.and_then(|asked_at| now.duration_since(asked_at).ok());
-        since.is_some_and(|since| since <= LEAVE_HOLDS)
+    /// Until when a program that is called at `now` may work; `None` when it may not be called. The leave is
+    /// used up.
+    fn used_at(&self, now: SystemTime) -> Option<SystemTime> {
+        let asked_at = self.0.take()?;
+        let since = now.duration_since(asked_at).ok()?;
+        (since <= LEAVE_HOLDS).then(|| asked_at + LEAVE_HOLDS + LONGEST_CALL.unsigned_abs())
     }
 }
 
@@ -62,6 +64,7 @@ pub struct ReleaseCalls<'a> {
     repository: String,
     records: StageRecords,
     leave: &'a Leave,
+    clock: WallClock<'a>,
     stop: Arc<AtomicBool>,
 }
 
@@ -75,6 +78,8 @@ pub struct Calling<'a> {
     pub records: &'a Path,
     /// The leave to have it publish.
     pub leave: &'a Leave,
+    /// The clock by which the leave is given.
+    pub clock: WallClock<'a>,
     /// Raised when a person stops the publication.
     pub stop: Arc<AtomicBool>,
 }
@@ -84,6 +89,8 @@ pub struct Calling<'a> {
 struct Kind {
     files: [&'static str; 2],
     time: time::Duration,
+    /// When it has to be over by the clock on the wall.
+    until: Option<SystemTime>,
 }
 
 impl<'a> ReleaseCalls<'a> {
@@ -109,6 +116,7 @@ impl<'a> ReleaseCalls<'a> {
             repository: repository.ok_or_else(not_utf_8)?.to_owned(),
             records: StageRecords::make(calling.records, name, OutputStage::Publishing, 1)?,
             leave: calling.leave,
+            clock: calling.clock,
             stop: calling.stop,
         })
     }
@@ -124,21 +132,33 @@ impl<'a> ReleaseCalls<'a> {
             .program
             .ready(self.trees)
             .map_err(|why| why.to_string())?;
-        let environment = Environment::new(self.terminal, self.program.variables());
-        let means = Means {
-            records: &self.records,
-            name: installed.id().as_str(),
-            files: kind.files,
-            environment: &environment.of_source(),
-            barred: &barred,
-            time: kind.time.unsigned_abs(),
-            grace: Agents::GRACE,
-            stop: &self.stop,
-        };
+        let environment = Environment::new(self.terminal, self.program.variables()).of_source();
         let request = request(installed.protocol());
-        let told = ask_recorded(&installed, &request, &means, end_of).map_err(|error| {
+        let call = |stop: &AtomicBool| {
+            let means = Means {
+                records: &self.records,
+                name: installed.id().as_str(),
+                files: kind.files,
+                environment: &environment,
+                barred: &barred,
+                time: kind.time.unsigned_abs(),
+                grace: Agents::GRACE,
+                stop,
+            };
+            ask_recorded(&installed, &request, &means, end_of)
+        };
+        let ended = match kind.until {
+            Some(until) => ended_by(until, self.clock, &self.stop, call),
+            None => Ok(Ended {
+                answer: call(&self.stop),
+                is_late: false,
+            }),
+        };
+        let unprepared = |error: io::Error| {
             format!("the call of the program that publishes could not be prepared: {error}")
-        })?;
+        };
+        let Ended { answer, is_late } = ended.map_err(unprepared)?;
+        let told = answer.map_err(unprepared)?;
         let printed = format!(
             "What it printed is in {} and {}",
             told.answer.display(),
@@ -153,6 +173,10 @@ impl<'a> ReleaseCalls<'a> {
                 "the program that publishes did not end within {}. {printed}",
                 format_duration(kind.time)
             )),
+            Called::Stopped if is_late => Err(format!(
+                "the program that publishes was stopped: the computer slept while it worked, or its clock was \
+                 set, and by now another one may ask. {printed}"
+            )),
             Called::Stopped => Err("the program that publishes was stopped".to_owned()),
         }
     }
@@ -160,13 +184,13 @@ impl<'a> ReleaseCalls<'a> {
 
 impl Outside for ReleaseCalls<'_> {
     fn publish(&mut self) -> Requested {
-        if !self.leave.is_used(SystemTime::now()) {
+        let Some(until) = self.leave.used_at((self.clock)()) else {
             return Requested::Unknown {
                 why: "the program that publishes was not called: the computer slept, or was too slow, after \
                       the server let it"
                     .to_owned(),
             };
-        }
+        };
         let approved = self.approved;
         let changes = approved.changes.iter().map(|change| ChangeSent {
             name: change.name.as_str(),
@@ -177,6 +201,7 @@ impl Outside for ReleaseCalls<'_> {
         let kind = Kind {
             files: ["publish", "publish-errors"],
             time: LONGEST_CALL,
+            until: Some(until),
         };
         let answer = self.ask(kind, |protocol| PublishRequest {
             protocol,
@@ -210,6 +235,7 @@ impl Outside for ReleaseCalls<'_> {
         let kind = Kind {
             files: ["published", "published-errors"],
             time: LONGEST_LOOK,
+            until: None,
         };
         let answer = self.ask(kind, |protocol| PublishedRequest {
             protocol,

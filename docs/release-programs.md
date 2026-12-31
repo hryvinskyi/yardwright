@@ -108,7 +108,8 @@ the next call safe.
 2. **Say `absent` and `refused` only when nothing was done for sure.** After either of them yw may ask for the
    publication again. When you cannot tell, answer `broken`.
 3. **Say `begun` only when nothing works on it any more,** and `publish` with the same key would finish it. While
-   something still works on it, the answer is `taken`.
+   something still works on it, the answer is `taken`. After `taken` yw never calls `publish` again: when what was
+   accepted stopped halfway, the answer is `failed`.
 4. **End within `seconds_left`.** yw ends the program after that. When yw itself was killed, nobody does, and yw counts
    on the program being over a minute later.
 
@@ -139,7 +140,7 @@ Finds out what became of the publication with this key. It changes nothing and h
 | Outcome | Say it when | What yw does |
 |---|---|---|
 | `absent` | Nothing was done for this key. | Has the program publish it, once no earlier call can still work. After `taken` it only looks again: something accepted does not vanish. |
-| `begun`, with a `reason` | It was done in part, and nothing works on it any more. | Calls `publish` with the same key, once no earlier call can still work. |
+| `begun`, with a `reason` | It was done in part, and nothing works on it any more. | Calls `publish` with the same key, once no earlier call can still work. After `taken` it only looks again: something that was accepted is brought to its end where it was accepted, or the answer is `failed`. |
 | `taken`, with a `reference` | It was accepted, and the version does not work yet. | Looks again, after 10, 20 and 40 seconds and then every minute, for the `timeout` of the project. |
 | `live`, with a `version` and the `commit` | The version works at the recipient. `commit` is the full id of the commit it is made of. | Compares the commit with the approved one. The same: published. Another one: failed. Left out: published, and everybody is told that the program named no commit. |
 | `failed`, with a `reason` | It ended, and the version does not work. | Closes the publication as failed. To try again takes a new proposal, with a new key. |
@@ -189,8 +190,11 @@ checkout and its worktrees stay.
 
 A token has to be named twice: in `variables` of the manifest, and in `variables` of `[candidates.publication]`. It must
 have a value in the terminal of whoever proposes the candidate and of whoever publishes it. `propose` does not start the
-program and compares no value, so whoever only proposes can export any text in place of the token. Settings are no place
-for a secret: they stand in a file and in the records of the calls.
+program and compares no value, so whoever only proposes can export any text in place of the token.
+
+Settings are no place for a secret: they stand in a file, in the records of the calls and in the proposal, where every
+member of the project reads them. A proposal holds up to 100 settings and variables together, each value up to 2000
+characters long when it is written as JSON.
 
 Raise `version` with every change of the program. An approval holds for the manifest and the program file as they were,
 so a changed program takes a new proposal. A publication that began can be finished only by the program that began it:

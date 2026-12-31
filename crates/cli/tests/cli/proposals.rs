@@ -241,6 +241,10 @@ fn whoever_approves_a_candidate_sees_all_of_it_first_and_it_is_theirs_to_say() {
     let once_more = shop.alice(&approve);
     assert_eq!(status(&once_more), 0, "{}", text(&once_more.stderr));
     assert_eq!(answer(&once_more)["changed"], false);
+    let by_another = shop.bob(&approve[..3]);
+    let told = text(&by_another.stdout);
+    let before = format!("Candidate {id} was approved by alice before. ");
+    assert!(told.starts_with(&before), "{told}");
 }
 
 #[test]
@@ -373,6 +377,9 @@ esac"#,
     assert_eq!(under_way["proposal"]["state"], "publishing");
     assert_eq!(under_way["outside"]["taken"], "deploys/41");
 
+    let remove = || shop.bob(&["candidate", "remove", &id, "--json"]);
+    assert_eq!(refusal(&remove()), refused("publication_under_way"));
+
     shop.put("works");
     let published = shop.bob(&["candidate", "publish", &id]);
     assert_eq!(status(&published), 0, "{}", text(&published.stderr));
@@ -389,6 +396,7 @@ esac"#,
         shop.deploys(),
         [shop.proposal(&id)["key"].as_str().unwrap()]
     );
+    assert_eq!(status(&remove()), 0, "nothing needs it any more");
 }
 
 #[test]
@@ -536,7 +544,7 @@ esac"#,
     let still_asked = (1, "publication_still_asked".to_owned());
     assert_eq!(refusal(&bare(&agreed)), still_asked);
     shop.setup.server.advance(time::Duration::minutes(6));
-    let without_words = (1, "withdrawal_needs_words".to_owned());
+    let without_words = (2, "withdrawal_needs_words".to_owned());
     assert_eq!(refusal(&bare(&[])), without_words);
     let unasked = bare(&words);
     assert_eq!(refusal(&unasked), (2, "not_a_terminal".to_owned()));

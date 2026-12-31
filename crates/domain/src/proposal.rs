@@ -27,11 +27,12 @@ pub use content::{
 };
 pub use hand::{Hand, HandHeld, Leader, NotAHand, Running};
 pub use publishing::{
-    ASKED_FOR, Around, Asking, Caller, LONGEST_CALL, LastLive, PublicationFact, Standing,
+    ASKED_FOR, Around, Asking, Caller, LONGEST_CALL, LastEnd, PublicationFact, Standing,
 };
 pub use words::{
-    CandidateDigest, CandidateStart, NotADigest, NotAProposedName, NotAStart, NotProposalWords,
-    NotWhatItIsCalled, ProposalWords, ProposedName, WayDigest, WhatItIsCalled,
+    CandidateDigest, CandidateStart, NotADigest, NotAProposedName, NotASetting, NotAStart,
+    NotProposalWords, NotWhatItIsCalled, ProposalWords, ProposedName, ProposedSetting, WayDigest,
+    WhatItIsCalled,
 };
 
 /// A candidate put before those who may approve it.
@@ -230,15 +231,15 @@ pub enum ProposalRefused {
          those back, or withdraw the proposal and propose again"
     )]
     AnotherWay,
-    /// Another candidate went to the recipient after this one was proposed.
+    /// The publication of another candidate came to its end at the recipient after this one was proposed.
     #[error(
-        "another candidate went to this recipient after this one was proposed: withdraw it and propose \
-         again, so that the way back is the right one"
+        "another candidate was published to this recipient, or failed there, after this one was proposed: \
+         withdraw it and propose again, so that the way back is the right one"
     )]
     RecipientMoved {
-        /// What the version is called that works there since.
-        version: WhatItIsCalled,
-        /// Since when.
+        /// What the version is called that works there since; `None` when that is not known.
+        version: Option<WhatItIsCalled>,
+        /// When it ended.
         at: OffsetDateTime,
     },
     /// Something is published to the recipient already.

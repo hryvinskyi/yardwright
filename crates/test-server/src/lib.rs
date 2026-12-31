@@ -315,6 +315,9 @@ fn refusal_answer(status: StatusCode) -> Response {
     if status == StatusCode::NOT_FOUND {
         return yw_server::error::ApiError::no_route().into_response();
     }
+    if status == StatusCode::TOO_MANY_REQUESTS {
+        return yw_server::error::ApiError::too_many_attempts(1).into_response();
+    }
     (
         status,
         axum::Json(
@@ -682,6 +685,11 @@ impl TestServer {
             path,
             Fault::Refused(StatusCode::SERVICE_UNAVAILABLE),
         );
+    }
+
+    /// Answers once that the caller asks too often, without applying the request.
+    pub fn turn_away_once(&self, method: &str, path: &str) {
+        self.fail_once(method, path, Fault::Refused(StatusCode::TOO_MANY_REQUESTS));
     }
 
     /// Applies the named request once but replaces its successful answer with a temporary error.

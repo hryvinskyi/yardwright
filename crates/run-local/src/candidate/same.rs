@@ -75,12 +75,13 @@ pub fn still_same(trees: &Trees, checked: &CheckedCandidate<'_>, now: &SaidNow<'
     }
 }
 
-/// Whether a remote that does not answer can be the reason.
+/// Whether it says that a remote was not read, and nothing of the project.
 const fn is_from_a_remote(wrong: &Misplaced) -> bool {
     match wrong {
-        Misplaced::NotFetched(_) | Misplaced::TagsNotRead(_) | Misplaced::NoSuchRevision { .. } => {
-            true
-        }
+        Misplaced::NotFetched(_)
+        | Misplaced::TagsNotRead(_)
+        | Misplaced::NoRemoteOfTags { .. }
+        | Misplaced::NoSuchRevision { .. } => true,
         Misplaced::NoSuchChange(_)
         | Misplaced::NoBase(_)
         | Misplaced::NoTag(_)

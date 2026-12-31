@@ -12,7 +12,7 @@ use yw_domain::run::story::plain_line;
 use super::scenario::ReleaseBase;
 use super::source::ListedChange;
 use super::trials::{commit_of, revision_of};
-use crate::trees::{TreeError, Trees};
+use crate::trees::{ReleaseNotKnown, TreeError, Trees};
 
 /// How a person is told that a change needs one whose commits it holds.
 const BY_HISTORY: &str = "git: its history holds the other";
@@ -68,6 +68,17 @@ pub enum Misplaced {
         "the tags like {0} could not be read: the remote does not answer, or does not let you read it"
     )]
     TagsNotRead(String),
+    /// Nothing says which remote has the tags.
+    #[error(
+        "the tags like {pattern} could not be read: none of the remotes {} is called origin",
+        .remotes.join(", ")
+    )]
+    NoRemoteOfTags {
+        /// What the tags are like.
+        pattern: String,
+        /// The remotes.
+        remotes: Vec<String>,
+    },
     /// A change has nothing in common with the base.
     #[error(
         "{change} and {base} have no commit in common here; a shallow clone may not show the one they have"
@@ -210,8 +221,14 @@ fn found(trees: &Trees, base: &ReleaseBase) -> Result<(String, CommitSha), Placi
         }
         ReleaseBase::Tag(pattern) => match trees.last_release(pattern) {
             Ok(found) => (found, Misplaced::NoTag(pattern.clone())),
-            Err(TreeError::Refused { .. }) => (None, Misplaced::TagsNotRead(pattern.clone())),
-            Err(error) => return Err(error.into()),
+            Err(ReleaseNotKnown::NoRemote(remotes)) => {
+                let pattern = pattern.clone();
+                (None, Misplaced::NoRemoteOfTags { pattern, remotes })
+            }
+            Err(ReleaseNotKnown::Git(TreeError::Refused { .. })) => {
+                (None, Misplaced::TagsNotRead(pattern.clone()))
+            }
+            Err(ReleaseNotKnown::Git(error)) => return Err(error.into()),
         },
     };
     found.ok_or_else(|| PlacingError::Misplaced(vec![wrong]))

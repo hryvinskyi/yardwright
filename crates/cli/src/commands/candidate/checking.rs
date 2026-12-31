@@ -16,7 +16,8 @@ use yw_run_local::{
     Bounds, Environment, GaveUp, TreeError, TreeTrials, Trees, git_version, remakes_merges,
 };
 
-use super::composing::{Composed, checkout_around, compose_until, git_failed};
+use super::checkout::{checkout_around, git_failed};
+use super::composing::{Composed, compose_until};
 use super::following::Keeping;
 use super::journal::{Journals, not_kept};
 use super::record::{Machine, Record, VERSION};

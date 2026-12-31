@@ -9,6 +9,9 @@ use yw_run::Workplace;
 use super::kept_out::{in_words, listed, untracked};
 use super::{TreeError, Trees};
 
+/// Asks git for the paths that differ. A file that moved has both its paths.
+const NAMED: [&str; 5] = ["diff", "--name-only", "-z", "--no-renames", "--no-ext-diff"];
+
 /// What one state has at a path: a mode and an id, both zeros where it has nothing.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Held {
@@ -84,8 +87,7 @@ impl Trees {
         until: Option<&CommitSha>,
     ) -> Result<Vec<String>, TreeError> {
         let since = |commit: &CommitSha| {
-            let named = ["diff", "--name-only", "-z", "--no-renames", "--no-ext-diff"];
-            let mut compare = named.to_vec();
+            let mut compare = NAMED.to_vec();
             compare.push(commit.as_str());
             compare.extend(until.map(CommitSha::as_str));
             compare.push("--");
@@ -99,6 +101,20 @@ impl Trees {
         if until.is_none() {
             files.extend(untracked(&place.tree, &[])?);
         }
+        Ok(files.iter().map(|file| in_words(file)).collect())
+    }
+
+    /// The paths at which the two commits differ. A file that moved has both its paths.
+    ///
+    /// # Errors
+    /// [`TreeError`] when git cannot say.
+    pub(crate) fn differing(
+        &self,
+        one: &CommitSha,
+        other: &CommitSha,
+    ) -> Result<BTreeSet<String>, TreeError> {
+        let commits = [one.as_str(), other.as_str(), "--"];
+        let files = listed(self.checkout(), "diff", &[&NAMED[..], &commits].concat())?;
         Ok(files.iter().map(|file| in_words(file)).collect())
     }
 }

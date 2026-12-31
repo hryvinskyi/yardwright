@@ -8,16 +8,19 @@ use serde_json::json;
 
 use yw_client::api::{
     ChangeNoteRequest, CreateOutcome, EditRequest, HistoryEvent, HoldRecorded, HoldRequest,
-    HoldUntil, ItemFile, ItemFilter, ItemsQuery, NewFile, NewItem, NewProject, NoteRequest,
-    PageRequest, PostMessage, Recipients, SaveLabelRequest, StartThread, UnlinkRequest,
+    HoldUntil, ItemFile, ItemFilter, ItemsQuery, LeadRequest, NewFile, NewItem, NewProject,
+    NoteRequest, PageRequest, PostMessage, Recipients, SaveLabelRequest, StartThread,
+    UnlinkRequest,
 };
 use yw_client::server_url::ServerUrl;
 use yw_client::token::Token;
 use yw_client::{Client, ClientError, ClientOptions};
-use yw_domain::ids::{EventId, FileId, ItemId, NoteId};
+use yw_domain::ids::{EventId, FileId, ItemId, NoteId, ProposalId};
 use yw_domain::item::{ExternalRef, LinkKind, Reaction, SendingKey};
 use yw_domain::label::{LabelFilter, LabelName};
 use yw_domain::message::Importance;
+use yw_domain::proposal::{CandidateStart, Hand, ProposalWords, PublicationFact, WayDigest};
+use yw_domain::session::HostName;
 use yw_fake_endpoints::{FakeHttp, HttpAnswer};
 
 use crate::support::{World, client, run};
@@ -730,6 +733,50 @@ fn a_server_before_files_is_named_too_old_by_each_call_about_one() {
         let plain = note(Vec::new(), None);
         let plain = old.note(item, &plain).await.unwrap_err();
         assert_eq!(plain.code(), "invalid_json", "{plain:?}");
+    });
+}
+
+#[test]
+fn a_server_before_proposals_is_named_too_old_by_each_call_about_one() {
+    let old = routeless();
+    let id = ProposalId(12);
+    let hand = Hand::parse("process-1").unwrap();
+    let why = ProposalWords::parse("Not on a Friday").unwrap();
+    let lead = LeadRequest {
+        hand: hand.clone(),
+        way: WayDigest::parse(&"d".repeat(64)).unwrap(),
+    };
+    let host = HostName::parse("alice-mac").unwrap();
+    let start = CandidateStart::parse("0a1b").unwrap();
+    let proposed = serde_json::from_value(json!({
+        "candidate": "a".repeat(64), "name": "release", "recipient": "production",
+        "base": {"name": "main", "commit": "b".repeat(40)}, "commit": "c".repeat(40), "changes": [],
+        "check": {"by": ["tests"], "at": "2026-03-02T08:00:00Z", "host": "alice-mac"},
+        "way": {"program": "deploy", "version": "1.0.0", "settings": {}, "variables": [],
+                "digest": "d".repeat(64)},
+        "way_back": null, "by_hand": [],
+    }));
+    let proposed = proposed.unwrap();
+    run(async {
+        let old = client(&old, "yw_token");
+        let refused = [
+            old.proposals(true).await.unwrap_err(),
+            old.proposal_of(&start).await.unwrap_err(),
+            old.propose(&proposed).await.unwrap_err(),
+            old.approve_proposal(id).await.unwrap_err(),
+            old.decline_proposal(id, &why).await.unwrap_err(),
+            old.withdraw_proposal(id, None).await.unwrap_err(),
+            old.begin_publication(id, &lead, &host).await.unwrap_err(),
+            old.beat_publication(id, &hand).await.unwrap_err(),
+            old.ask_to_publish(id, &lead).await.unwrap_err(),
+            old.record_publication(id, &hand, &PublicationFact::Absent)
+                .await
+                .unwrap_err(),
+            old.let_go_of_publication(id, &hand).await.unwrap_err(),
+        ];
+        for error in refused {
+            assert_eq!(error.code(), "server_too_old", "{error:?}");
+        }
     });
 }
 

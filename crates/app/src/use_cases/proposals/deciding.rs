@@ -19,8 +19,9 @@ impl Proposals {
     ///
     /// # Errors
     /// [`AppError::Forbidden`] for an integration; [`AppError::Candidate`] when the project's settings do
-    /// not name the recipient, when the candidate is proposed with something else about it, and when that is
-    /// more than a proposal holds or not enough; [`AppError::Store`] when the store fails.
+    /// not name the recipient, when they name none and this one is only another spelling of one in use, when
+    /// the candidate is proposed with something else about it, and when that is more than a proposal holds or
+    /// not enough; [`AppError::Store`] when the store fails.
     pub async fn propose(
         &self,
         actor: &Actor,
@@ -41,6 +42,8 @@ impl Proposals {
             let decided = Decided::Before;
             return Ok(DecidedProposal { shown, decided });
         }
+        let in_use = work.recipients_in_use(actor.project).await?;
+        people.is_written_as_before(&proposed.recipient, &in_use)?;
         let id = ProposalId(self.ids.next());
         let mut proposal =
             Proposal::new(id, proposed, actor.member, now).map_err(CandidateRefused::from)?;

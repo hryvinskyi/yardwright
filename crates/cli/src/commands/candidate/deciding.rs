@@ -11,15 +11,17 @@ use crate::context::{Connection, Context};
 use crate::failure::{Failure, Kind};
 
 /// What the server refuses because the command names what is not there, or cannot be sent.
-const ASKED_WRONGLY: [&str; 4] = [
+const ASKED_WRONGLY: [&str; 6] = [
     "ambiguous_candidate",
     "unknown_recipient",
+    "recipient_written_otherwise",
     "proposal_incomplete",
     "proposal_too_large",
+    "withdrawal_needs_words",
 ];
 
 /// Approves the candidate whose name begins with `start`, once the person has seen all of it and agreed;
-/// `is_agreed` says that they did so before.
+/// `is_agreed` says that they did so before. One that somebody approved already stays as it is.
 ///
 /// # Errors
 /// A [`Failure`] when they do not agree, or the server refuses it.
@@ -31,23 +33,29 @@ pub(super) async fn approve(
     not_within(&[RUN_VAR, CANDIDATE_VAR], ctx)?;
     let connection = ctx.connect().await?;
     let shown = found(&connection, start).await?;
-    let proposal = &shown.proposal;
-    if is_open(proposal.state) && !shown.approval_stands {
-        let question = format!(
-            "{}\n\nWhoever approves this lets exactly these commits be published to {} in this way.",
-            text(&shown),
-            proposal.recipient
-        );
-        agreed(&question, is_agreed, ctx)?;
-    }
-    let decided = connection.client.approve_proposal(proposal.id).await;
+    let is_open = is_open(shown.proposal.state);
+    let decided = if is_open && shown.approval_stands {
+        let changed = false;
+        Ok(DecidedProposal { shown, changed })
+    } else {
+        if is_open {
+            let question = format!(
+                "{}\n\nWhoever approves this lets exactly these commits be published to {} in this way.",
+                text(&shown),
+                shown.proposal.recipient
+            );
+            agreed(&question, is_agreed, ctx)?;
+        }
+        connection.client.approve_proposal(shown.proposal.id).await
+    };
     told(&connection, decided, ctx, |decided| {
-        let id = decided.shown.proposal.candidate.short();
-        let is_done = if decided.changed {
-            "is approved"
-        } else {
-            "was approved before"
-        };
+        let proposal = &decided.shown.proposal;
+        let id = proposal.candidate.short();
+        let before = proposal.approved.as_ref().filter(|_| !decided.changed);
+        let is_done = before.map_or_else(
+            || "is approved".to_owned(),
+            |approved| format!("was approved by {} before", approved.by),
+        );
         format!("Candidate {id} {is_done}. To publish it: yw candidate publish {id}")
     })
 }
@@ -71,7 +79,7 @@ pub(super) async fn decline(
     told(&connection, decided, ctx, |decided| {
         let id = decided.shown.proposal.candidate.short();
         if decided.changed {
-            format!("Candidate {id} is declined, and whoever proposed it is told why.")
+            format!("Candidate {id} is declined.")
         } else {
             format!("You declined candidate {id} before.")
         }

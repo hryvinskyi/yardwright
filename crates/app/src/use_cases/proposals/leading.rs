@@ -4,8 +4,8 @@ use time::OffsetDateTime;
 
 use yw_domain::ids::{MemberId, ProposalId};
 use yw_domain::proposal::{
-    Around, Asking, Caller, Hand, LastLive, Proposal, ProposalEnd, ProposalRefused,
-    PublicationFact, Standing, WayDigest,
+    Around, Asking, Caller, Hand, LastEnd, Proposal, ProposalRefused, PublicationFact, Standing,
+    WayDigest,
 };
 use yw_domain::session::HostName;
 
@@ -55,7 +55,7 @@ impl Proposals {
             .find_map(|one| one.running(now).map(|running| (one, running)));
         let around = Around {
             running: in_the_way.as_ref().map(|(_, running)| running.clone()),
-            last_live: last_live(&mut work, &proposal).await?,
+            last_end: last_end(&mut work, &proposal).await?,
         };
         let caller = Caller {
             hand: &leads.hand,
@@ -197,21 +197,16 @@ impl Proposals {
     }
 }
 
-/// The version that was the last to work at the recipient of the proposal.
-async fn last_live(work: &mut Work, proposal: &Proposal) -> Result<Option<LastLive>, AppError> {
+/// The last publication that came to its end at the recipient of the proposal.
+async fn last_end(work: &mut Work, proposal: &Proposal) -> Result<Option<LastEnd>, AppError> {
     let project = work.project_id();
     let recipient = &proposal.proposed.recipient;
-    let last = work
-        .last_ended_at(project, recipient, PublicationEnd::Published, None)
-        .await?;
-    let last = last.as_ref().and_then(Proposal::closing);
-    Ok(last.and_then(|closing| match &closing.end {
-        ProposalEnd::Published { version, .. } => Some(LastLive {
-            version: version.clone(),
-            at: closing.at,
-        }),
-        ProposalEnd::Declined { .. }
-        | ProposalEnd::Withdrawn { .. }
-        | ProposalEnd::Failed { .. } => None,
-    }))
+    let mut last: Option<LastEnd> = None;
+    for end in [PublicationEnd::Published, PublicationEnd::Failed] {
+        let ended = work.last_ended_at(project, recipient, end, None).await?;
+        let ended = ended.as_ref().and_then(Proposal::closing);
+        let ended = ended.and_then(LastEnd::of);
+        last = last.into_iter().chain(ended).max_by_key(|one| one.at);
+    }
+    Ok(last)
 }

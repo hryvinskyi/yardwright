@@ -111,6 +111,14 @@ pub fn plain_line(text: &str) -> String {
     one_line(&without_hidden(text), usize::MAX).unwrap_or_default()
 }
 
+/// `text` without the characters that a reader would not see, or that do something to the place where it is
+/// shown. Its line breaks and tabs stay; a line or paragraph separator is a line break.
+pub fn seen_text(text: &str) -> String {
+    let text = without_hidden(text).replace(['\u{2028}', '\u{2029}'], "\n");
+    let is_seen = |c: &char| !c.is_control() || matches!(c, '\n' | '\t');
+    text.chars().filter(is_seen).collect()
+}
+
 /// `text` as it is compared with another that may be written in another way: its capital letters are
 /// small ones, a letter and the mark after it are the one sign they are written as, where there is
 /// one, and blank space inside it is one space. So texts that read the same are the same.

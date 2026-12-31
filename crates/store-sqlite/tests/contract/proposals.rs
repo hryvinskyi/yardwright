@@ -1,6 +1,6 @@
 //! The contract of the candidates put before those who may approve them: each is kept whole however far it
 //! came, a candidate is proposed once at a time and a recipient has one publication under way, and of
-//! those that closed long ago the last that was published to a recipient stays.
+//! those that closed long ago the last that went out to a recipient and the last that failed there stay.
 
 use super::*;
 
@@ -9,8 +9,8 @@ use yw_domain::ids::ProposalId;
 use yw_domain::proposal::{
     Approval, ByHand, ByHandFile, CandidateDigest, CandidateStart, Closing, Hand, HandHeld,
     Proposal, ProposalEnd, ProposalState, ProposalWords, ProposedBase, ProposedCandidate,
-    ProposedChange, ProposedCheck, ProposedName, PublicationFault, WayDigest, WayToPublish,
-    WhatItIsCalled,
+    ProposedChange, ProposedCheck, ProposedName, ProposedSetting, PublicationFault, WayDigest,
+    WayToPublish, WhatItIsCalled,
 };
 use yw_domain::recipient::RecipientName;
 use yw_domain::run::foreign_line::ForeignLine;
@@ -20,8 +20,9 @@ contract!(
     a_candidate_is_proposed_once_at_a_time,
     one_publication_at_a_time_may_have_done_something_at_a_recipient,
     proposals_are_found_by_what_is_asked_of_them,
+    a_candidate_is_found_by_its_beginning_with_its_open_proposal_or_the_newest,
     the_last_end_at_a_recipient_is_told_as_of_a_moment,
-    of_the_proposals_closed_long_ago_the_last_published_to_a_recipient_stays,
+    of_the_proposals_closed_long_ago_the_last_that_went_out_and_the_last_that_failed_stay,
     a_proposal_naming_a_missing_member_fails_the_commit,
 );
 
@@ -69,6 +70,8 @@ fn candidate(digit: char, to: &str) -> ProposedCandidate {
         way: WayToPublish {
             program: name("deploy"),
             version: name("1.0.0"),
+            settings: [(name("service"), ProposedSetting::parse("\"shop\"").unwrap())].into(),
+            variables: vec![name("SHOP_TOKEN")],
             digest: WayDigest::parse(&"d".repeat(64)).unwrap(),
         },
         way_back: Some(words("deploy the version before it")),
@@ -269,11 +272,6 @@ async fn proposals_are_found_by_what_is_asked_of_them(store: Arc<dyn Store>) {
     assert_eq!(numbers(&led_by.unwrap()), [1]);
     let of = tx.open_proposal_of(A, &digest('2')).await.unwrap();
     assert_eq!(of, None, "it closed");
-    for (start, expected) in [("3", vec![3]), ("33333", vec![3]), ("32", vec![])] {
-        let start = CandidateStart::parse(start).unwrap();
-        let found = tx.proposals_starting_with(A, &start).await.unwrap();
-        assert_eq!(numbers(&found), expected, "{start}");
-    }
     for (listed, most, expected) in [
         (ProposalsListed::All, 9, vec![4, 3, 2, 1]),
         (ProposalsListed::Open, 9, vec![4, 3, 1]),
@@ -282,6 +280,46 @@ async fn proposals_are_found_by_what_is_asked_of_them(store: Arc<dyn Store>) {
         let found = tx.proposals(A, listed, most).await.unwrap();
         assert_eq!(numbers(&found), expected, "{listed:?}, {most} at most");
     }
+}
+
+async fn a_candidate_is_found_by_its_beginning_with_its_open_proposal_or_the_newest(
+    store: Arc<dyn Store>,
+) {
+    seed(&store).await;
+    let taken_back = || ProposalEnd::Withdrawn { why: None };
+    let mut similar = waits(6, '1', "staging");
+    let digest_of_similar = format!("11{}", "2".repeat(62));
+    similar.proposed.candidate = CandidateDigest::parse(&digest_of_similar).unwrap();
+    let proposals = [
+        closes(waits(1, '1', "production"), taken_back(), 50),
+        // Numbers need not grow with time.
+        waits(2, '1', "production"),
+        closes(waits(3, '1', "production"), failed(), 60),
+        closes(waits(4, '2', "shop"), taken_back(), 70),
+        closes(waits(5, '2', "shop"), taken_back(), 40),
+        similar.clone(),
+    ];
+    keep(&store, A, &proposals).await;
+
+    let mut tx = store.read().await.unwrap();
+    let similar = similar.proposed.candidate;
+    for (start, most, expected) in [
+        ("1", 9, vec![digest('1'), similar.clone()]),
+        ("1", 1, vec![digest('1')]),
+        ("112", 9, vec![similar]),
+        ("2222", 9, vec![digest('2')]),
+        ("21", 9, vec![]),
+    ] {
+        let start = CandidateStart::parse(start).unwrap();
+        let found = tx.candidates_starting_with(A, &start, most).await.unwrap();
+        assert_eq!(found, expected, "{start}, {most} at most");
+    }
+    for (candidate, expected) in [('1', Some(2)), ('2', Some(5)), ('3', None)] {
+        let latest = tx.latest_proposal_of(A, &digest(candidate)).await.unwrap();
+        assert_eq!(latest.map(|one| one.id.get()), expected, "{candidate}");
+    }
+    let in_use = tx.recipients_in_use(A).await.unwrap();
+    assert_eq!(in_use, [recipient("production"), recipient("staging")]);
 }
 
 async fn the_last_end_at_a_recipient_is_told_as_of_a_moment(store: Arc<dyn Store>) {
@@ -312,7 +350,7 @@ async fn the_last_end_at_a_recipient_is_told_as_of_a_moment(store: Arc<dyn Store
     }
 }
 
-async fn of_the_proposals_closed_long_ago_the_last_published_to_a_recipient_stays(
+async fn of_the_proposals_closed_long_ago_the_last_that_went_out_and_the_last_that_failed_stay(
     store: Arc<dyn Store>,
 ) {
     seed(&store).await;
@@ -323,6 +361,7 @@ async fn of_the_proposals_closed_long_ago_the_last_published_to_a_recipient_stay
         closes(waits(4, '4', "staging"), published(), 40),
         closes(waits(5, '5', "staging"), failed(), 100),
         waits(6, '6', "staging"),
+        closes(waits(7, '7', "production"), failed(), 55),
     ];
     keep(&store, A, &proposals).await;
     let daves = Proposal {
@@ -343,7 +382,7 @@ async fn of_the_proposals_closed_long_ago_the_last_published_to_a_recipient_stay
     tx.commit().await.unwrap();
     let mut tx = store.read().await.unwrap();
     let left = tx.proposals(A, ProposalsListed::All, 9).await.unwrap();
-    assert_eq!(numbers(&left), [6, 5, 4, 1]);
+    assert_eq!(numbers(&left), [6, 5, 4, 3, 1]);
     let theirs = tx.proposals(B, ProposalsListed::All, 9).await.unwrap();
     assert_eq!(numbers(&theirs), [2]);
 }

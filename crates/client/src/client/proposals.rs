@@ -76,11 +76,11 @@ impl Client {
         self.newer_route(self.send_repeatable(request.json(&body)).await)
     }
 
-    /// `POST /v1/proposals/{id}/approve`.
+    /// `POST /v1/proposals/{id}/approve`. A proposal with an approval that still counts stays as it is,
+    /// whoever gave that.
     ///
     /// # Errors
-    /// `not_an_approver`, `own_proposal`, `unknown_recipient`, `proposal_approved` and `proposal_closed`;
-    /// [`ClientError`].
+    /// `not_an_approver`, `own_proposal`, `unknown_recipient` and `proposal_closed`; [`ClientError`].
     pub async fn approve_proposal(&self, id: ProposalId) -> Result<DecidedProposal, ClientError> {
         self.step(id, "approve", &Empty {}).await
     }
@@ -181,7 +181,8 @@ impl Client {
         answer.map(|Empty {}| ())
     }
 
-    /// Says something to a proposal. The server answers it the same when it hears it twice.
+    /// Says something to a proposal. The server answers it the same when it hears it twice; one that went back
+    /// to a version without proposals is named too old.
     async fn step<T: DeserializeOwned>(
         &self,
         id: ProposalId,
@@ -189,6 +190,6 @@ impl Client {
         body: &impl Serialize,
     ) -> Result<T, ClientError> {
         let request = self.request(Method::POST, &format!("/v1/proposals/{id}/{step}"));
-        self.send_repeatable(request.json(body)).await
+        self.newer_route(self.send_repeatable(request.json(body)).await)
     }
 }

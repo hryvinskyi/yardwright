@@ -2,6 +2,7 @@
 //! that order live in `yw-candidate`, and the work with git and the project's commands in `yw-run-local`.
 
 mod checking;
+mod checkout;
 mod composing;
 mod deciding;
 mod following;
@@ -13,10 +14,13 @@ mod proposed;
 mod proposing;
 mod publishing;
 mod record;
+mod release_file;
 mod removing;
 mod report;
 mod shown;
 mod telling;
+#[cfg(test)]
+mod testing;
 mod words;
 
 use crate::cli::CandidateCommand;
@@ -59,7 +63,7 @@ pub async fn run(command: CandidateCommand, ctx: &Context) -> Result<(), Failure
             let journal = journals(ctx)?.beginning_with(&args.id)?;
             telling::tell(&journal.record()?, ctx).await
         }
-        CandidateCommand::Remove(args) => removing::remove(&args.id, ctx),
+        CandidateCommand::Remove(args) => removing::remove(&args.id, ctx).await,
         CandidateCommand::Propose(args) => proposing::propose(&args.id, ctx).await,
         CandidateCommand::Proposals(args) => proposed::list(args.all, ctx).await,
         CandidateCommand::Proposal(args) => proposed::show(&args.id, ctx).await,
@@ -78,5 +82,5 @@ pub async fn run(command: CandidateCommand, ctx: &Context) -> Result<(), Failure
 
 /// What is kept of the candidates of the repository that the command was given in.
 fn journals(ctx: &Context) -> Result<journal::Journals, Failure> {
-    journal::Journals::of(&composing::checkout_around(ctx)?, ctx)
+    journal::Journals::of(&checkout::checkout_around(ctx)?, ctx)
 }

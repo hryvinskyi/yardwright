@@ -120,6 +120,29 @@ fn a_change_that_began_before_the_last_release_goes_onto_that_release() {
 }
 
 #[test]
+fn the_last_release_is_asked_of_the_only_remote_whatever_it_is_called() {
+    let bench = bench();
+    let one = change(&bench, "one", "main", "one.txt", "one\n");
+    let list = [listed("#1", one.as_str(), &[])];
+    git(&bench.checkout, &["remote", "rename", "origin", "upstream"]);
+    git(
+        &bench.checkout,
+        &["update-ref", "refs/tags/v9", "upstream/main~1"],
+    );
+    git(&bench.remote, &["update-ref", "refs/tags/v10", "main"]);
+    let placed = place(&bench, "tag v*", &list).unwrap();
+    assert_eq!(placed.base.name, "v10");
+
+    let there = bench.remote.to_str().unwrap();
+    git(&bench.checkout, &["remote", "add", "fork", there]);
+    let nobody_says = Misplaced::NoRemoteOfTags {
+        pattern: "v*".to_owned(),
+        remotes: vec!["fork".to_owned(), "upstream".to_owned()],
+    };
+    assert_eq!(place(&bench, "tag v*", &list).unwrap_err(), [nobody_says]);
+}
+
+#[test]
 fn all_changes_that_are_nowhere_are_named_at_once() {
     let bench = bench();
     let gone = "0123456789abcdef0123456789abcdef01234567";

@@ -32,6 +32,7 @@ pub(super) const fn candidate_status(refused: &CandidateRefused) -> StatusCode {
         },
         CandidateRefused::NotAProposal(_)
         | CandidateRefused::UnknownRecipient(_)
+        | CandidateRefused::WrittenOtherwise { .. }
         | CandidateRefused::Ambiguous { .. } => StatusCode::UNPROCESSABLE_ENTITY,
     }
 }
@@ -44,6 +45,10 @@ pub(super) fn candidate_details(refused: &CandidateRefused, details: &mut Detail
         CandidateRefused::UnknownRecipient(unknown) => {
             details.put("recipient", &unknown.name);
             details.put("recipients", &unknown.listed);
+        }
+        CandidateRefused::WrittenOtherwise { name, known } => {
+            details.put("recipient", name);
+            details.put("recipients", [known]);
         }
         CandidateRefused::Ambiguous { candidates, .. } => {
             let candidates: Vec<&str> = candidates.iter().map(CandidateDigest::as_str).collect();
@@ -71,7 +76,9 @@ fn proposal_details(refusal: &ProposalRefusal, details: &mut Details) {
     match reason {
         ProposalRefused::Differs { parts } => details.put("parts", parts),
         ProposalRefused::RecipientMoved { version, at } => {
-            details.put("version", version);
+            if let Some(version) = version {
+                details.put("version", version);
+            }
             details.time("at", *at);
         }
         ProposalRefused::Runs(running) => {

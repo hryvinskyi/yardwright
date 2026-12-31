@@ -2,38 +2,74 @@
 
 use std::cmp::Ordering;
 use std::collections::BTreeMap;
+use std::iter;
+
+use thiserror::Error;
 
 use yw_domain::commit::CommitSha;
 
 use super::git::git;
+use super::remotes::published_to;
 use super::{TreeError, Trees};
 
 /// What a tag that git shows by the commit behind it ends with.
 const PEELED: &str = "^{}";
+
+/// Why the last release of a project is not known.
+#[derive(Debug, Error)]
+pub enum ReleaseNotKnown {
+    /// The checkout has these remotes, and nothing says which of them has the tags.
+    #[error("none of the remotes {} is called origin", .0.join(", "))]
+    NoRemote(Vec<String>),
+    /// Git could not say.
+    #[error(transparent)]
+    Git(#[from] TreeError),
+}
 
 impl Trees {
     /// The tag like `pattern` with the highest version, and its commit. The remote says which tags there
     /// are, and one that only the checkout has counts too. No ref changes for that.
     ///
     /// # Errors
-    /// [`TreeError`] when the remote does not answer or does not give the commit, or git could not be run.
-    pub fn last_release(&self, pattern: &str) -> Result<Option<(String, CommitSha)>, TreeError> {
+    /// [`ReleaseNotKnown`] when it is not known which remote to ask, when that one does not answer or does
+    /// not give the commit, and when git could not be run.
+    pub fn last_release(
+        &self,
+        pattern: &str,
+    ) -> Result<Option<(String, CommitSha)>, ReleaseNotKnown> {
         let mut tags = self.tags_here(pattern)?;
-        tags.extend(self.tags_there(pattern)?);
+        if let Some(remote) = self.remote_of_tags()? {
+            tags.extend(self.tags_there(&remote, pattern)?);
+        }
         let last = tags
             .into_iter()
             .max_by(|(one, _), (other, _)| by_version(one, other));
         let Some((name, at)) = last else {
             return Ok(None);
         };
-        let at = CommitSha::parse(&at)?;
+        let at = CommitSha::parse(&at).map_err(TreeError::from)?;
         if self.obtain(&at, pattern)? {
             return Ok(Some((name, at)));
         }
-        Err(TreeError::Refused {
+        Err(ReleaseNotKnown::Git(TreeError::Refused {
             command: "fetch".to_owned(),
             said: format!("the commit of the tag {name} is not here"),
-        })
+        }))
+    }
+
+    /// The remote that has the tags of the project: the one that work goes to when nothing names another,
+    /// or else the only one. `None` where the checkout has none.
+    fn remote_of_tags(&self) -> Result<Option<String>, ReleaseNotKnown> {
+        let listed = git(self.checkout(), ["remote"])?;
+        let mut remotes: Vec<String> = listed.lines().map(str::to_owned).collect();
+        let usual = published_to(None);
+        if remotes.contains(&usual) {
+            Ok(Some(usual))
+        } else if remotes.len() > 1 {
+            Err(ReleaseNotKnown::NoRemote(remotes))
+        } else {
+            Ok(remotes.pop())
+        }
     }
 
     /// The tags like `pattern` that the checkout has, each with what it stands for.
@@ -43,16 +79,15 @@ impl Trees {
         Ok(tags_of(&listed))
     }
 
-    /// Those that the remote has; none where the checkout has no remote.
-    fn tags_there(&self, pattern: &str) -> Result<BTreeMap<String, String>, TreeError> {
-        let remote = self.remote_of(pattern)?;
-        let known = git(self.checkout(), ["remote"])?;
-        if !known.lines().any(|one| one == remote) {
-            return Ok(BTreeMap::new());
-        }
+    /// Those that the `remote` has.
+    fn tags_there(
+        &self,
+        remote: &str,
+        pattern: &str,
+    ) -> Result<BTreeMap<String, String>, TreeError> {
         let wanted = format!("refs/tags/{pattern}");
         let behind = format!("{wanted}{PEELED}");
-        let list = ["ls-remote", "--tags", "--", &remote, &wanted, &behind];
+        let list = ["ls-remote", "--tags", "--", remote, &wanted, &behind];
         Ok(tags_of(&self.git_remote(
             self.checkout(),
             "ls-remote",
@@ -74,41 +109,106 @@ fn tags_of(listed: &str) -> BTreeMap<String, String> {
         .collect()
 }
 
-/// Orders tags by the version they tell: `v1.10` comes after `v1.9`, and `v2.0-rc.1` before `v2.0`.
+/// Orders tags by the version they tell: `v1.10` comes after `v1.9`, `v2.0-rc.1` and `v2.0rc1` before `v2.0`,
+/// and `v2.0-p1` after it and before `v2.0.1`.
 fn by_version(one: &str, other: &str) -> Ordering {
-    let (mut ones, mut others) = (one.split('-'), other.split('-'));
-    loop {
-        let order = match (ones.next(), others.next()) {
-            (Some(one), Some(other)) => parts(one).cmp(parts(other)),
-            (None, Some(_)) => Ordering::Greater,
-            (Some(_), None) => Ordering::Less,
-            (None, None) => return Ordering::Equal,
-        };
-        if order.is_ne() {
-            return order;
-        }
+    parts(one).cmp(&parts(other))
+}
+
+/// What a version is made of, in the order in which two of them go on from where they are the same.
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+enum Part {
+    /// It is only tried out before its release, at this stage.
+    Trial(Stage),
+    /// Nothing more.
+    End,
+    /// Something is added to the version.
+    Added,
+    /// Letters, in small ones.
+    Word(String),
+    /// A number without its zeros in front. One with more digits is the greater one.
+    Number(usize, String),
+}
+
+/// How near a version is to its release.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Stage {
+    Development,
+    Alpha,
+    Beta,
+    Preview,
+    Release,
+}
+
+/// The stage that `word` means. A single letter means one only with a number behind it: `1.1a` can be what
+/// comes after `1.1`.
+fn stage_of(word: &str, is_numbered: bool) -> Option<Stage> {
+    match word {
+        "dev" | "nightly" | "snapshot" | "canary" => Some(Stage::Development),
+        "alpha" => Some(Stage::Alpha),
+        "a" if is_numbered => Some(Stage::Alpha),
+        "beta" => Some(Stage::Beta),
+        "b" if is_numbered => Some(Stage::Beta),
+        "pre" | "preview" => Some(Stage::Preview),
+        "rc" => Some(Stage::Release),
+        _ => None,
     }
 }
 
-/// A run of digits or of other letters in a version. A number with more digits is the greater one.
-#[derive(PartialEq, Eq, PartialOrd, Ord)]
-enum Part<'a> {
-    Text(&'a [u8]),
-    Number(usize, &'a [u8]),
+/// What a character is to a version.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Sign {
+    Digit,
+    Letter,
+    /// It begins what is added.
+    Plus,
+    /// It only parts what stands around it.
+    Point,
 }
 
-fn parts(text: &str) -> impl Iterator<Item = Part<'_>> {
-    let runs = text
-        .as_bytes()
-        .chunk_by(|one, next| one.is_ascii_digit() == next.is_ascii_digit());
-    runs.map(|run| {
-        if !run.first().is_some_and(u8::is_ascii_digit) {
-            return Part::Text(run);
+const fn sign(one: char) -> Sign {
+    match one {
+        '0'..='9' => Sign::Digit,
+        '-' | '_' | '+' => Sign::Plus,
+        '.' | '/' => Sign::Point,
+        _ => Sign::Letter,
+    }
+}
+
+fn parts(tag: &str) -> Vec<Part> {
+    let signs: Vec<char> = tag.chars().collect();
+    let runs = signs.chunk_by(|one, next| sign(*one) == sign(*next));
+    let runs = runs.map(|run| (run.first().map_or(Sign::Point, |one| sign(*one)), run));
+    let runs: Vec<(Sign, String)> = runs
+        .map(|(sign, run)| (sign, run.iter().collect()))
+        .collect();
+    let mut parts = Vec::with_capacity(runs.len() + 1);
+    let next = runs.iter().skip(1).map(Some).chain(iter::once(None));
+    for ((sign, run), next) in runs.iter().zip(next) {
+        match sign {
+            Sign::Point => {}
+            Sign::Plus => parts.push(Part::Added),
+            Sign::Digit => {
+                let digits = run.trim_start_matches('0');
+                parts.push(Part::Number(digits.len(), digits.to_owned()));
+            }
+            Sign::Letter => {
+                let word = run.to_lowercase();
+                let is_numbered = next.is_some_and(|(sign, _)| *sign == Sign::Digit);
+                let Some(stage) = stage_of(&word, is_numbered) else {
+                    parts.push(Part::Word(word));
+                    continue;
+                };
+                // `2.0-rc1` and `2.0rc1` are the same.
+                if matches!(parts.last(), Some(Part::Added)) {
+                    parts.pop();
+                }
+                parts.push(Part::Trial(stage));
+            }
         }
-        let zeros = run.iter().take_while(|digit| **digit == b'0').count();
-        let digits = run.get(zeros..).unwrap_or_default();
-        Part::Number(digits.len(), digits)
-    })
+    }
+    parts.push(Part::End);
+    parts
 }
 
 #[cfg(test)]

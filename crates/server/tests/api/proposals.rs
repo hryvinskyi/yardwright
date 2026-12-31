@@ -26,7 +26,13 @@ fn candidate(digit: char, changes: usize) -> Value {
         "commit": "c".repeat(40),
         "changes": changes,
         "check": {"by": ["tests"], "at": "2026-03-02T08:50:00Z", "host": "bob-mac"},
-        "way": {"program": "deploy", "version": "1.0.0", "digest": "d".repeat(64)},
+        "way": {
+            "program": "deploy",
+            "version": "1.0.0",
+            "settings": {"service": "\"shop\""},
+            "variables": ["SHOP_TOKEN"],
+            "digest": "d".repeat(64),
+        },
         "way_back": "Deploy the version before it.",
         "by_hand": [{
             "what": "Restore the snapshot.", "files": [{"path": "migrations/7.sql", "change": "0"}],

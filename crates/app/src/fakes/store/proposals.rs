@@ -114,17 +114,43 @@ impl ProposalRows for MemoryTx {
         Ok(self.open_proposals(project, is_of).next().cloned())
     }
 
-    async fn proposals_starting_with(
+    async fn latest_proposal_of(
+        &mut self,
+        project: ProjectId,
+        candidate: &CandidateDigest,
+    ) -> StoreResult<Option<Proposal>> {
+        let of = self.proposals_of(project);
+        let of = of.filter(|proposal| proposal.proposed.candidate == *candidate);
+        let latest = of.max_by_key(|proposal| (proposal.is_open(), proposal.id));
+        Ok(latest.cloned())
+    }
+
+    async fn candidates_starting_with(
         &mut self,
         project: ProjectId,
         start: &CandidateStart,
-    ) -> StoreResult<Vec<Proposal>> {
-        let newest = self.proposals_of(project).rev();
-        let meant = newest.filter(|proposal| {
-            let candidate = proposal.proposed.candidate.as_str();
-            candidate.starts_with(start.as_str())
-        });
-        Ok(meant.cloned().collect())
+        most: u32,
+    ) -> StoreResult<Vec<CandidateDigest>> {
+        let candidates = self
+            .proposals_of(project)
+            .map(|one| &one.proposed.candidate);
+        let meant = candidates.filter(|one| one.as_str().starts_with(start.as_str()));
+        let meant: BTreeSet<&CandidateDigest> = meant.collect();
+        let most = usize::try_from(most).unwrap_or(usize::MAX);
+        Ok(meant.into_iter().take(most).cloned().collect())
+    }
+
+    async fn recipients_in_use(&mut self, project: ProjectId) -> StoreResult<Vec<RecipientName>> {
+        let counts = |proposal: &&Proposal| {
+            proposal.is_open()
+                || ended_at(proposal, PublicationEnd::Published).is_some()
+                || ended_at(proposal, PublicationEnd::Failed).is_some()
+        };
+        let counting = self.proposals_of(project).filter(counts);
+        let recipients: BTreeSet<&RecipientName> = counting
+            .map(|proposal| &proposal.proposed.recipient)
+            .collect();
+        Ok(recipients.into_iter().cloned().collect())
     }
 
     async fn open_proposals_to(
@@ -183,15 +209,18 @@ impl ProposalRows for MemoryTx {
         project: ProjectId,
         closed_before: OffsetDateTime,
     ) -> StoreResult<u64> {
-        let mut last: BTreeMap<&RecipientName, (OffsetDateTime, ProposalId)> = BTreeMap::new();
-        for proposal in self.proposals_of(project) {
-            if let Some(at) = ended_at(proposal, PublicationEnd::Published) {
-                let kept = last.entry(&proposal.proposed.recipient);
-                let kept = kept.or_insert((at, proposal.id));
-                *kept = (*kept).max((at, proposal.id));
+        let mut last: BTreeSet<ProposalId> = BTreeSet::new();
+        for end in [PublicationEnd::Published, PublicationEnd::Failed] {
+            let mut there: BTreeMap<&RecipientName, (OffsetDateTime, ProposalId)> = BTreeMap::new();
+            for proposal in self.proposals_of(project) {
+                if let Some(at) = ended_at(proposal, end) {
+                    let kept = there.entry(&proposal.proposed.recipient);
+                    let kept = kept.or_insert((at, proposal.id));
+                    *kept = (*kept).max((at, proposal.id));
+                }
             }
+            last.extend(there.into_values().map(|(_, id)| id));
         }
-        let last: BTreeSet<ProposalId> = last.into_values().map(|(_, id)| id).collect();
         let before = self.work.proposals.len();
         self.work.proposals.retain(|(of, id), proposal| {
             let is_old = proposal

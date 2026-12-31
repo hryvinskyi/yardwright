@@ -56,8 +56,9 @@ publishes also needs the checkout in which the candidate was checked.
    `name` is the `recipient` of `release.toml`, in the same letters. `publishers` can be left out: any person of the
    project publishes then. With `second_person`, nobody approves what they proposed.
 
-   Without any `[[recipients]]`, every admin approves and every person publishes. Once there is one, a candidate for a
-   recipient that is not named cannot be proposed, so name them all.
+   Without any `[[recipients]]`, every admin approves and every person publishes, and yw knows a recipient by what was
+   proposed for it before: the same name in other letters is refused. Once there is one, a candidate for a recipient
+   that is not named cannot be proposed, so name them all.
 
 ## Publish a candidate
 
@@ -84,6 +85,7 @@ Whoever publishes works in the checkout, on the machine where the candidate pass
    2. origin/totals at 48299d5dae24 (adds 1 commit): Keep the total of each order
    Passed on bob-mac, 2026-03-02 09:12 UTC: tests
    Published by example.release 1.0.0
+     address = "https://shop.example.com/version.json"
    Who may approve it: alice
    The way back:
      yw knows of no version that worked there before
@@ -141,6 +143,9 @@ your inbox names the candidate, and `yw candidate proposals` lists all that wait
    yw candidate proposal <id>
    ```
 
+   Below `Published by` stand the settings of the program and the variables that it gets. They say where it publishes:
+   the same program with another address deploys to another place.
+
    Read `The way back` before you decide. It names the last version that yw knows to have worked there, what your
    project says to do, and the files of this candidate that an older version does not take back. It also says when a
    later publication failed: something else may work there by now.
@@ -152,7 +157,8 @@ your inbox names the candidate, and `yw candidate proposals` lists all that wait
    yw candidate decline <id> "The tax rates are those of last year."
    ```
 
-   `approve` shows all of it again and asks. Whoever proposed the candidate reads your words when you decline.
+   `approve` shows all of it again and asks. When somebody approved it before you, it says who and changes nothing.
+   Whoever proposed the candidate reads your words when you decline.
 
 An approval holds for this candidate, this recipient and this way to publish: the same commits, the same program, its
 settings and the names of its variables. Before the publication begins, `yw candidate withdraw <id>` closes the
@@ -170,6 +176,8 @@ refused.
   candidate does not need is no reason.
 - **Rights count at the moment they are used.** Whoever approved must still be allowed to when the program is asked, and
   so must whoever publishes.
+- **What the approver read of the way back still holds.** When the publication of another candidate ended at the
+  recipient after this one was proposed, whether it went out or failed, this one is proposed and approved again.
 - **One publication at a time to each recipient.** Another person is told who publishes, on which machine and since
   when. A process that was silent for 2 minutes can be replaced by the same command elsewhere.
 - **A request whose answer was lost is not made again blindly.** While the program of a killed command may still work,
@@ -234,8 +242,10 @@ when the server cannot be reached. With `--json` each prints its answer as JSON,
 | `Candidate … is not what the project would let out now, …` | A line for each thing that moved stands below. Check the changes again, and propose what they make. |
 | `The program, its settings or the names of its variables are not those that were approved: …` | Put them back. When the new ones are right, have the proposal withdrawn and propose the candidate again. |
 | `… approved it and may not do that any more: somebody else has to approve it; who may: …` | Ask one of those it names. |
-| `Another candidate went to this recipient after this one was proposed: …` | Have the proposal withdrawn and propose the candidate again, so that whoever approves sees the way back as it is. |
+| `Candidates of this project go to 'production', and 'Production' is only another way to write that: …` | Write `recipient` in `release.toml` as it is written there and check the candidate again. When the other name is the right one, an admin names it under `[[recipients]]`. |
+| `Another candidate was published to this recipient, or failed there, after this one was proposed: …` | Have the proposal withdrawn and propose the candidate again, so that whoever approves sees the way back as it is. |
 | `Candidate … was not checked on this machine, …` | Publish from the machine that checked it, or [check it here](#set-up-releases-that-stay-approved). |
+| `The publication of candidate … is under way, …` | `yw candidate remove` leaves alone what a publication needs. Publish the candidate to its end first, or [give it up](#give-a-publication-up). |
 | `What was approved is not what this machine checked as candidate …` | The record on this machine and the proposal disagree. Have the proposal withdrawn, check the candidate again and propose it from here. |
 | `… publishes candidate … to this recipient, on …, since …` | Wait for that person, or ask them. When it is your own command that crashed, give it again after 2 minutes. |
 | `Candidate … began to be published to this recipient, and its end is not known: …` | Publish the candidate that it names to its end, or [give it up](#give-a-publication-up). |

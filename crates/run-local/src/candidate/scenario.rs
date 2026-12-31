@@ -130,7 +130,8 @@ struct CandidateTable {
     /// What the changes are joined to, like `origin/main`. Either this or `base_tag`.
     base: Option<String>,
     /// A pattern for tags, like `v*`: the changes are joined to the last release, which is the tag of that
-    /// kind with the highest version.
+    /// kind with the highest version. A version that is tried out before its release, like `v2.0-rc.1` or
+    /// `v2.0b1`, is lower than `v2.0`; one with anything else added to it, like `v2.0-p1`, is higher.
     base_tag: Option<String>,
     /// Who gets the result, in a word of the project's own: a shared test build, a release.
     recipient: String,
@@ -192,7 +193,7 @@ struct StepTable {
 pub enum ReleaseBase {
     /// What this ref is at.
     Ref(String),
-    /// The nearest tag that fits this pattern and that all changes come from.
+    /// The tag that fits this pattern and has the highest version.
     Tag(String),
 }
 

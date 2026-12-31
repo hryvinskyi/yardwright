@@ -4,9 +4,10 @@ use yw_domain::ids::ThreadId;
 use yw_domain::member::Role;
 use yw_domain::message::{Author, Importance, Recipients};
 use yw_domain::proposal::{
-    Asking, Hand, ProposalWords, ProposedCandidate, PublicationFact, Standing, WayDigest,
-    WhatItIsCalled,
+    Asking, CandidateDigest, Hand, ProposalWords, ProposedCandidate, PublicationFact, Standing,
+    WayDigest, WhatItIsCalled,
 };
+use yw_domain::recipient::RecipientName;
 use yw_domain::session::HostName;
 
 use super::*;
@@ -275,7 +276,7 @@ async fn the_settings_say_who_decides_and_a_refusal_tells_who_that_is() {
     assert!(text.ends_with("; who may: bob"), "{text}");
 
     let staging = ProposedCandidate {
-        recipient: yw_domain::recipient::RecipientName::parse("staging").unwrap(),
+        recipient: RecipientName::parse("staging").unwrap(),
         ..candidate('2')
     };
     let (code, text) = refused(proposals.propose(bob, staging).await);
@@ -283,6 +284,27 @@ async fn the_settings_say_who_decides_and_a_refusal_tells_who_that_is() {
     assert!(text.contains("'production'"), "{text}");
     let (code, _) = refused(proposals.propose(&env.importer, candidate('3')).await);
     assert_eq!(code, "forbidden");
+}
+
+#[tokio::test]
+async fn a_recipient_is_written_as_it_was_before_until_the_settings_name_it() {
+    let env = Env::new().await;
+    let bob = &env.bob.actor;
+    let proposals = Proposals::new(&env.deps);
+    let to = |digit, name: &str| ProposedCandidate {
+        recipient: RecipientName::parse(name).unwrap(),
+        ..candidate(digit)
+    };
+    let mistyped = proposed(&env, bob, to('1', "Production")).await.id;
+    proposals.withdraw(bob, mistyped, None).await.unwrap();
+    proposed(&env, bob, to('2', "production")).await;
+    let (code, text) = refused(proposals.propose(bob, to('3', "Production")).await);
+    assert_eq!(code, "recipient_written_otherwise");
+    assert!(text.contains("write it as 'production'"), "{text}");
+
+    let named = r#"{"recipients": [{"name": "Production", "approvers": ["alice"]}]}"#;
+    applies(&env, named).await;
+    proposed(&env, bob, to('3', "Production")).await;
 }
 
 #[tokio::test]
@@ -374,6 +396,22 @@ async fn one_process_at_a_time_publishes_to_a_recipient() {
 }
 
 #[tokio::test]
+async fn what_was_approved_before_a_publication_failed_there_is_not_published() {
+    let env = Env::new().await;
+    let proposals = Proposals::new(&env.deps);
+    let first = approved(&env, candidate('1')).await;
+    let second = approved(&env, candidate('2')).await;
+    env.advance(Duration::minutes(1));
+    let why = words("It did not start");
+    publishes(&env, first, PublicationFact::Failed { why }).await;
+    let leads = process("one");
+    let begun = proposals
+        .begin(&env.bob.actor, second, &leads, host())
+        .await;
+    assert_eq!(refused(begun).0, "recipient_moved");
+}
+
+#[tokio::test]
 async fn a_process_that_ends_by_itself_leaves_the_publication_to_others_at_once() {
     let env = Env::new().await;
     let (alice, bob) = (&env.alice.actor, &env.bob.actor);
@@ -450,7 +488,7 @@ async fn a_beginning_that_several_candidates_share_names_none_of_them() {
     let proposals = Proposals::new(&env.deps);
     let mut similar = candidate('1');
     let digest = format!("1111{}", "2".repeat(60));
-    similar.candidate = yw_domain::proposal::CandidateDigest::parse(&digest).unwrap();
+    similar.candidate = CandidateDigest::parse(&digest).unwrap();
     proposed(&env, bob, candidate('1')).await;
     proposed(&env, bob, similar).await;
     let find = async |start: &str| {

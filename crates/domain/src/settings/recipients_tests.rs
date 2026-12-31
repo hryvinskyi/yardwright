@@ -60,6 +60,21 @@ fn a_named_recipient_is_for_those_its_rule_names_whatever_their_role() {
 }
 
 #[test]
+fn a_recipient_in_use_is_told_from_another_spelling_of_it_while_the_project_names_none() {
+    let in_use = [name("Production"), name("test shop")];
+    let known = |json: &str, text: &str| {
+        let settings = settings(json);
+        let recipients = settings.recipients();
+        recipients.written_otherwise(&name(text), &in_use).cloned()
+    };
+    assert_eq!(known("{}", "production"), Some(name("Production")));
+    assert_eq!(known("{}", "Production"), None);
+    assert_eq!(known("{}", "staging"), None);
+    let named = r#"{"recipients":[{"name":"production","approvers":["alice"]}]}"#;
+    assert_eq!(known(named, "production"), None);
+}
+
+#[test]
 fn a_recipient_that_is_not_named_is_not_served_once_one_is() {
     let settings = settings(
         r#"{"recipients":[{"name":"production","approvers":["alice"]},

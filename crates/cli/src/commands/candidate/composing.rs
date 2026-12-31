@@ -1,9 +1,7 @@
-//! Which changes make a candidate: the file that says how, the list of them, and what each needs.
+//! Which changes make a candidate: the list of them, what each needs, and the order in which they are joined.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsString;
-use std::fs;
-use std::io::ErrorKind;
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -13,15 +11,16 @@ use serde::{Deserialize, Serialize};
 
 use yw_candidate::{Candidate, CandidateId, Change, ChangeName, Need, Problem, arrange};
 use yw_client::git_dirs::GitDirs;
-use yw_client::paths::{own_dir, plain};
 use yw_domain::commit::CommitSha;
 use yw_domain::item::ItemKey;
 use yw_run_local::{
-    Environment, FoundBase, ListedChange, Listing, PlacingError, ReleaseFile, ReleaseScenario,
-    TreeError, Trees, named_changes, place_changes, title_of,
+    Environment, FoundBase, ListedChange, Listing, PlacingError, ReleaseScenario, Trees,
+    named_changes, place_changes, title_of,
 };
 
+use super::checkout::{checkout_around, git_failed};
 use super::items::{BlockersRead, needs_of_items};
+use super::release_file::scenario_called;
 use crate::cli::ComposeArgs;
 use crate::commands::stop_signals::{signals, stopped};
 use crate::commands::trees_root::runs_root;
@@ -88,12 +87,6 @@ pub(super) async fn compose(args: ComposeArgs, ctx: &Context) -> Result<Composed
         return Err(stopped());
     }
     composed
-}
-
-/// The checkout that the command was given in.
-pub(super) fn checkout_around(ctx: &Context) -> Result<GitDirs, Failure> {
-    GitDirs::around(&ctx.cwd)
-        .ok_or_else(|| Failure::config("no_checkout", "No git checkout was found."))
 }
 
 /// As [`compose`], in the checkout of `dirs`. What it waits for is ended by `stop`.
@@ -196,42 +189,6 @@ fn still_in(
     }
 }
 
-/// What the file of the repository says of the candidate called `name`.
-pub(super) fn scenario_called(name: &str, dirs: &GitDirs) -> Result<ReleaseScenario, Failure> {
-    let path = own_dir(&plain(dirs.common_dir())).join(ReleaseFile::NAME);
-    let shown = path.display();
-    let text = fs::read_to_string(&path).map_err(|error| {
-        if error.kind() == ErrorKind::NotFound {
-            return Failure::config(
-                "no_release_file",
-                format!(
-                    "There is no {shown}. It says what changes are joined to and which commands check them."
-                ),
-            );
-        }
-        Failure::config(
-            "release_file_unreadable",
-            format!("{shown} cannot be read: {error}."),
-        )
-    })?;
-    let file = ReleaseFile::parse(&text).map_err(|error| {
-        Failure::config(
-            "invalid_release_file",
-            format!("{shown} is not valid: {error}"),
-        )
-    })?;
-    file.named(name).cloned().ok_or_else(|| {
-        let names: Vec<&str> = file.names().collect();
-        Failure::config(
-            "no_such_candidate",
-            format!(
-                "{shown} has no candidate {name}. It has: {}.",
-                names.join(", ")
-            ),
-        )
-    })
-}
-
 /// The changes that the project's command lists for `scenario`, asked at the top of `checkout`.
 fn listed_by(
     scenario: &ReleaseScenario,
@@ -287,16 +244,6 @@ fn not_placed(error: &PlacingError) -> Failure {
         ),
         PlacingError::Git(error) => git_failed(error),
     }
-}
-
-pub(super) fn git_failed(error: &TreeError) -> Failure {
-    if matches!(error, TreeError::RemoteOutOfTime) {
-        return Failure::unreachable(
-            "remote_out_of_time",
-            "The remote did not give the commits in time.",
-        );
-    }
-    Failure::config("git_failed", format!("Git could not do its part: {error}."))
 }
 
 /// `what` with a line for each of the reasons.

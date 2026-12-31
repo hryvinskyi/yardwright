@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use time::{Duration, OffsetDateTime};
 
 use super::{
-    ActingMember, Hand, HandHeld, Proposal, ProposalEnd, ProposalRefused, ProposalState,
+    ActingMember, Closing, Hand, HandHeld, Proposal, ProposalEnd, ProposalRefused, ProposalState,
     ProposalWords, PublicationFault, Rights, Running, WayDigest, WhatItIsCalled, seconds_left,
 };
 use crate::commit::CommitSha;
@@ -35,17 +35,37 @@ pub struct Caller<'a> {
 pub struct Around {
     /// The publication of another candidate that runs there.
     pub running: Option<Running>,
-    /// The version that was the last to work there.
-    pub last_live: Option<LastLive>,
+    /// The last publication that came to its end there.
+    pub last_end: Option<LastEnd>,
 }
 
-/// A version that works at a recipient.
+/// What a publication left at a recipient.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct LastLive {
-    /// What it is called there.
-    pub version: WhatItIsCalled,
-    /// Since when, as far as is known.
+pub struct LastEnd {
+    /// What the version is called that works there since; `None` when that is not known.
+    pub version: Option<WhatItIsCalled>,
+    /// When it ended.
     pub at: OffsetDateTime,
+}
+
+impl LastEnd {
+    /// What the publication of a proposal left that closed in this way; `None` when nothing was published.
+    pub fn of(closing: &Closing) -> Option<Self> {
+        let version = match &closing.end {
+            ProposalEnd::Declined { .. } | ProposalEnd::Withdrawn { .. } => return None,
+            ProposalEnd::Published { version, .. }
+            | ProposalEnd::Failed {
+                fault: PublicationFault::OtherCommit { version, .. },
+            } => Some(version.clone()),
+            ProposalEnd::Failed {
+                fault: PublicationFault::Told { .. } | PublicationFault::NotKnown { .. },
+            } => None,
+        };
+        Some(Self {
+            version,
+            at: closing.at,
+        })
+    }
 }
 
 /// How far a publication is when a process begins to lead it.
@@ -150,12 +170,12 @@ impl Proposal {
         }
         let is_begun = matches!(self.state, ProposalState::Publishing { .. });
         if !is_begun
-            && let Some(live) = &around.last_live
-            && live.at > self.at
+            && let Some(last) = &around.last_end
+            && last.at > self.at
         {
             return Err(ProposalRefused::RecipientMoved {
-                version: live.version.clone(),
-                at: live.at,
+                version: last.version.clone(),
+                at: last.at,
             });
         }
         self.hand = Some(HandHeld {
@@ -171,16 +191,17 @@ impl Proposal {
     /// Hears that the process that leads the publication still works, and tells it how far that is.
     ///
     /// # Errors
-    /// [`ProposalRefused::HandLost`] when it does not lead, and [`ProposalRefused::IsClosed`] when there is
-    /// nothing left to lead.
+    /// [`ProposalRefused::IsClosed`] when there is nothing left to lead, and
+    /// [`ProposalRefused::HandLost`] when it does not lead.
     pub fn sign(
         &mut self,
         hand: &Hand,
         by: MemberId,
         now: OffsetDateTime,
     ) -> Result<Standing, ProposalRefused> {
+        let standing = self.how_far(now)?;
         self.led_by(hand, by)?.seen_at = now;
-        self.how_far(now)
+        Ok(standing)
     }
 
     /// Lets the process that leads the publication ask the program to publish, once.
@@ -223,11 +244,13 @@ impl Proposal {
         Ok(Asking::Allowed)
     }
 
-    /// Records what the process that leads the publication found out. Saying it twice changes nothing, also when
-    /// it closed the proposal. It takes no approval: what happened outside happened.
+    /// Records what the process that leads the publication found out. Saying it twice changes nothing. Once the
+    /// proposal is closed, that is so for every process: one that was replaced may see the same end. It takes no
+    /// approval: what happened outside happened.
     ///
     /// # Errors
-    /// [`ProposalRefused::HandLost`] when the process does not lead. When nothing is said to have been done,
+    /// [`ProposalRefused::IsClosed`] when it closed in another way, and [`ProposalRefused::HandLost`] when
+    /// the process does not lead. When nothing is said to have been done,
     /// [`ProposalRefused::StillAsked`] while a program may still do it, and
     /// [`ProposalRefused::WasTaken`] when the request was accepted before.
     pub fn record(
@@ -237,9 +260,8 @@ impl Proposal {
         fact: PublicationFact,
         now: OffsetDateTime,
     ) -> Result<(), ProposalRefused> {
-        self.led_by(hand, by)?.seen_at = now;
         let still_asked = self.still_asked(now);
-        let (approval, asked_until, taken) = match &mut self.state {
+        let (approval, asked_until, taken) = match &self.state {
             ProposalState::Waiting => return Err(ProposalRefused::NotApproved),
             ProposalState::Closed(closing) => {
                 let is_said = fact.is_told_by(&closing.end);
@@ -253,6 +275,7 @@ impl Proposal {
                 ..
             } => (*approval, *asked_until, taken.clone()),
         };
+        self.led_by(hand, by)?.seen_at = now;
         let state = match fact {
             PublicationFact::Absent | PublicationFact::Refused { .. } if taken.is_some() => {
                 return Err(ProposalRefused::WasTaken);

@@ -13,6 +13,7 @@ use std::panic::resume_unwind;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::thread;
+use std::time::SystemTime;
 
 use rand::RngExt as _;
 use tokio::runtime::{Builder, Runtime};
@@ -29,7 +30,7 @@ use self::comparing::Comparing;
 use self::ending::ended;
 use self::ledger::ServerLedger;
 use self::waiting::Waiting;
-use super::composing::{checkout_around, git_failed};
+use super::checkout::{checkout_around, git_failed};
 use super::deciding::{found, not_within};
 use super::journal::{Journal, Journals};
 use super::proposed::{stands, with_way_back};
@@ -128,6 +129,7 @@ impl Leads<'_> {
                 .journals
                 .publication(self.journal.id(), shown.proposal.id),
             leave: &leave,
+            clock: &SystemTime::now,
             stop: Arc::clone(&stop),
         };
         let calls = ReleaseCalls::new(&here.program, (&shown.key, &shown.proposed), calling);
@@ -230,9 +232,11 @@ fn checked_here(journal: &Journal, shown: &ShownProposal) -> Result<Record, Fail
 }
 
 /// Refuses a proposal that says something else of the candidate than this machine, on which it is `checked`.
-/// The way to publish is not compared here: the server knows which one was approved. Nor is the way back,
-/// which nothing that is done here rests on.
+/// Whether this machine publishes in the way that was approved is the server's to say, by the digest of the way;
+/// here it only has to be the one that was shown under that digest. The way back is not compared, for nothing
+/// that is done here rests on it.
 fn is_as_checked(shown: &ShownProposal, checked: &ProposedCandidate) -> Result<(), Failure> {
+    let is_same_digest = shown.proposed.way.digest == checked.way.digest;
     let parts = shown.proposed.differs_from(checked).into_iter();
     let parts = parts.filter(|part| match part {
         ProposedPart::Candidate
@@ -240,7 +244,8 @@ fn is_as_checked(shown: &ShownProposal, checked: &ProposedCandidate) -> Result<(
         | ProposedPart::Base
         | ProposedPart::Changes
         | ProposedPart::Commit => true,
-        ProposedPart::Way | ProposedPart::WayBack => false,
+        ProposedPart::Way => is_same_digest,
+        ProposedPart::WayBack => false,
     });
     let parts: Vec<&str> = parts.map(ProposedPart::name).collect();
     if parts.is_empty() {
@@ -270,3 +275,7 @@ fn unusable(why: &str) -> Failure {
         format!("The server's proposal cannot be read: {why}."),
     )
 }
+
+#[cfg(test)]
+#[path = "publishing_tests.rs"]
+mod tests;

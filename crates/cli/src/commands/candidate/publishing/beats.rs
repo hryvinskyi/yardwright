@@ -14,11 +14,14 @@ use yw_domain::proposal::Hand;
 
 /// The time between two signs. The server takes a process for gone after two minutes without one.
 pub(super) const EVERY: Duration = Duration::from_secs(30);
+/// What the server refuses a sign for when there is nothing more to lead for this process.
+const OVER: [&str; 2] = ["publication_led_elsewhere", "proposal_closed"];
 /// The next try after a sign that the server did not hear.
 const AGAIN: Duration = Duration::from_secs(5);
 const LIMIT: Duration = Duration::from_secs(5);
 
-/// Gives the signs until it is dropped, or the server says that another process leads.
+/// Gives the signs until it is dropped, or the server says that another process leads or that the proposal is
+/// closed. Any other refusal may pass while the program still works.
 pub(super) struct Beats {
     done: Sender<()>,
     thread: Option<JoinHandle<()>>,
@@ -70,9 +73,13 @@ fn beat(
         let heard = runtime.block_on(async { tokio::time::timeout(LIMIT, sign).await });
         next = match heard {
             Ok(Ok(_)) => every,
-            Ok(Err(error)) if !error.is_unavailable() => {
+            Ok(Err(error)) if OVER.contains(&error.code()) => {
                 tracing::debug!(%error, "the publication is not led by this process any more");
                 return;
+            }
+            Ok(Err(error)) if !error.is_unavailable() => {
+                tracing::debug!(%error, "the server refused a sign of life");
+                every
             }
             Ok(Err(_)) | Err(_) => AGAIN.min(every),
         };

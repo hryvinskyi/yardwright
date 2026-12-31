@@ -50,12 +50,22 @@ pub trait ProposalRows: Send {
         project: ProjectId,
         candidate: &CandidateDigest,
     ) -> StoreResult<Option<Proposal>>;
-    /// The proposals of the candidates that begin in this way, the newest first.
-    async fn proposals_starting_with(
+    /// The proposal of this candidate that is open, or else the newest one.
+    async fn latest_proposal_of(
+        &mut self,
+        project: ProjectId,
+        candidate: &CandidateDigest,
+    ) -> StoreResult<Option<Proposal>>;
+    /// The proposed candidates that begin in this way, `most` at most, each once and in order.
+    async fn candidates_starting_with(
         &mut self,
         project: ProjectId,
         start: &CandidateStart,
-    ) -> StoreResult<Vec<Proposal>>;
+        most: u32,
+    ) -> StoreResult<Vec<CandidateDigest>>;
+    /// The recipients to which something may go or was published, or for which that failed, each once and in
+    /// order. A proposal that was declined or taken back does not count.
+    async fn recipients_in_use(&mut self, project: ProjectId) -> StoreResult<Vec<RecipientName>>;
     /// The open proposals for this recipient, by their numbers.
     async fn open_proposals_to(
         &mut self,
@@ -84,7 +94,7 @@ pub trait ProposalRows: Send {
         before: Option<OffsetDateTime>,
     ) -> StoreResult<Option<Proposal>>;
     /// Deletes the proposals that closed before `closed_before`, but for the last one of each recipient that
-    /// was published: it tells what works there. Answers how many went.
+    /// was published and the last one that failed there: they tell what works there. Answers how many went.
     async fn delete_old_proposals(
         &mut self,
         project: ProjectId,

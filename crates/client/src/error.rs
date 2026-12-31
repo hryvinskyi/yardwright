@@ -121,6 +121,12 @@ impl ClientError {
         }
     }
 
+    /// Whether the same request may be decided on a moment later: the server gave no decision, or takes no
+    /// more requests from this address for now.
+    pub fn may_pass(&self) -> bool {
+        self.is_unavailable() || self.code() == "too_many_attempts"
+    }
+
     /// What the refusal names, when it is one.
     pub fn details(&self) -> Option<&ErrorDetails> {
         match self {

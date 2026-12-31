@@ -7,7 +7,9 @@ use yw_domain::commit::CommitSha;
 use yw_domain::handle::Handle;
 use yw_domain::proposal::{
     ByHand, CandidateStart, ProposalEnd, ProposalWords, ProposedChange, PublicationFault,
+    WayToPublish,
 };
+use yw_domain::run::story::{plain_line, seen_text};
 
 use super::deciding::{found, not_done};
 use super::shown::counted;
@@ -180,18 +182,33 @@ pub(super) fn text(shown: &ShownProposal) -> String {
     let by: Vec<&str> = check.by.iter().map(|name| name.as_str()).collect();
     let _ = write!(
         text,
-        "\nPassed on {}, {}: {}\nPublished by {} {}",
+        "\nPassed on {}, {}: {}",
         check.host,
         moment(check.at),
-        by.join(", "),
-        proposed.way.program,
-        proposed.way.version
+        by.join(", ")
     );
+    published_by(&mut text, &proposed.way);
     if !matches!(proposal.state, ProposalStage::Closed) {
         let _ = write!(text, "\n{}", who_may(shown.approvers.as_deref()));
     }
     way_back(&mut text, shown);
     text
+}
+
+/// The program that publishes a candidate, with what decides where it does that.
+fn published_by(text: &mut String, way: &WayToPublish) {
+    let _ = write!(text, "\nPublished by {} {}", way.program, way.version);
+    for (name, value) in &way.settings {
+        let _ = write!(text, "\n  {name} = {value}");
+    }
+    if !way.variables.is_empty() {
+        let names: Vec<&str> = way.variables.iter().map(|name| name.as_str()).collect();
+        let names = names.join(", ");
+        let _ = write!(
+            text,
+            "\n  with {names} from the terminal of whoever publishes"
+        );
+    }
 }
 
 /// What is happening to an open proposal, or happened to it last.
@@ -248,8 +265,9 @@ fn change_line(change: &ProposedChange) -> String {
         change.name,
         short(&change.revision)
     );
-    if !change.title.as_str().is_empty() {
-        let _ = write!(line, ": {}", change.title);
+    let title = plain_line(change.title.as_str());
+    if !title.is_empty() {
+        let _ = write!(line, ": {title}");
     }
     if let Some(item) = &change.item {
         let _ = write!(line, " (item {item})");
@@ -304,7 +322,8 @@ fn way_back(text: &mut String, shown: &ShownProposal) {
 fn by_hand(text: &mut String, work: &ByHand) {
     indent(text, work.what.as_str(), "    ");
     for file in &work.files {
-        let _ = write!(text, "\n    - {} ({})", file.path, file.change);
+        let path = plain_line(file.path.as_str());
+        let _ = write!(text, "\n    - {path} ({})", file.change);
     }
     if work.more > 0 {
         let files = counted(u64::from(work.more), "file");
@@ -312,9 +331,9 @@ fn by_hand(text: &mut String, work: &ByHand) {
     }
 }
 
-/// Adds the lines of `words`, each behind `margin`.
+/// Adds the lines of `words`, each behind `margin`, without what a reader would not see.
 fn indent(text: &mut String, words: &str, margin: &str) {
-    for line in words.lines() {
+    for line in seen_text(words).lines() {
         let _ = write!(text, "\n{margin}{line}");
     }
 }
@@ -326,116 +345,5 @@ fn short(commit: &CommitSha) -> &str {
 }
 
 #[cfg(test)]
-mod tests {
-    use serde_json::{Value, json};
-
-    use super::*;
-
-    const APPROVED: &str = "2026-03-02T10:00:00Z";
-
-    /// A proposal in a list, with what `more` says of it.
-    fn proposal(digit: char, more: Value) -> Value {
-        let mut proposal = json!({
-            "id": 12,
-            "candidate": digit.to_string().repeat(64),
-            "name": "release",
-            "recipient": "production",
-            "commit": digit.to_string().repeat(40),
-            "changes": 1,
-            "by": "bob",
-            "at": "2026-03-02T09:00:00Z",
-            "state": "closed",
-            "approved": {"by": "alice", "at": APPROVED},
-            "led": null,
-            "closed": {"by": "carol", "at": "2026-03-02T11:00:00Z"},
-            "end": null,
-        });
-        for (key, value) in more.as_object().unwrap() {
-            proposal[key] = value.clone();
-        }
-        proposal
-    }
-
-    /// Candidate `a`, whose publication began, with what `more` says of it.
-    fn shown(more: Value) -> String {
-        let commit = "a".repeat(40);
-        let open = json!({"state": "publishing", "closed": null});
-        let mut shown = json!({
-            "proposal": proposal('a', open),
-            "proposed": {
-                "candidate": "a".repeat(64),
-                "name": "release",
-                "recipient": "production",
-                "base": {"name": "main", "commit": "b".repeat(40)},
-                "commit": commit,
-                "changes": [{"name": "#12", "revision": commit, "title": "", "item": null, "adds": 2}],
-                "check": {"by": ["tests"], "at": "2026-03-02T08:00:00Z", "host": "bob-mac"},
-                "way": {"program": "example.deploy", "version": "2.1.0", "digest": "c".repeat(64)},
-                "way_back": null,
-                "by_hand": [],
-            },
-            "key": "aaaaaaaaaaaa-12",
-            "thread_id": null,
-            "refused": null,
-            "outside": null,
-            "approval_stands": true,
-            "approvers": ["alice"],
-            "last_live": null,
-            "failed_since": null,
-        });
-        for (key, value) in more.as_object().unwrap() {
-            shown[key] = value.clone();
-        }
-        text(&serde_json::from_value(shown).unwrap())
-    }
-
-    #[test]
-    fn whoever_decides_is_told_what_works_there_and_what_may_be_there_instead() {
-        let live = json!({"kind": "published", "version": "1.4.2", "names_commit": false});
-        let other = json!({"kind": "other_commit", "version": "1.5.0", "commit": "f".repeat(40)});
-        let failed = json!({"kind": "failed", "fault": other});
-        let told = shown(json!({
-            "last_live": proposal('d', json!({"end": live})),
-            "failed_since": proposal('e', json!({"end": failed})),
-        }));
-        let way_back = "\nThe way back:\n  \
-            The last version known to work there before this one is candidate dddddddddddd at dddddddddddd, \
-            published as 1.4.2; the program does not say of which commit that version is (carol, \
-            2026-03-02 11:00 UTC)\n  \
-            Something else may be there: after that came candidate eeeeeeeeeeee, its publication failed: \
-            1.5.0 works there, and that is another commit, ffffffffffff (carol, 2026-03-02 11:00 UTC)";
-        assert!(told.ends_with(way_back), "{told}");
-    }
-
-    #[test]
-    fn a_publication_that_began_is_told_with_what_is_known_of_it() {
-        let until = "2026-03-02T10:06:00Z";
-        let outside = |begun: Option<&str>, taken: Option<&str>| {
-            shown(json!({
-                "outside": {"asked_until": until, "begun": begun, "taken": taken},
-            }))
-        };
-        for (told, line) in [
-            (
-                outside(None, None),
-                "The program was let publish it, and may work until 2026-03-02 10:06 UTC",
-            ),
-            (
-                outside(Some("one of\ntwo servers"), None),
-                "The program began and did not finish:\n  one of\n  two servers",
-            ),
-            (
-                outside(Some("one of two servers"), Some("job 7")),
-                "The request to publish it was accepted as job 7",
-            ),
-            (
-                shown(json!({"approval_stands": false, "approvers": []})),
-                "alice may not approve it any more: somebody else has to",
-            ),
-        ] {
-            let head = "Candidate aaaaaaaaaaaa (release) for production: approved by alice, its publication began";
-            let start = format!("{head}\n{line}\nProposed by bob, 2026-03-02 09:00 UTC; key ");
-            assert!(told.starts_with(&start), "{told}");
-        }
-    }
-}
+#[path = "proposed_tests.rs"]
+mod tests;

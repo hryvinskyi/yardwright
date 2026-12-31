@@ -21,7 +21,7 @@ One way to join changes and check them.
 |---|---|---|
 | `name` | a text, required | What a person calls it. No two candidates have the same name. |
 | `base` | a text | What the changes are joined to, like `origin/main`. Either this or `base_tag`. |
-| `base_tag` | a text | A pattern for tags, like `v*`: the changes are joined to the last release, which is the tag of that kind with the highest version. |
+| `base_tag` | a text | A pattern for tags, like `v*`: the changes are joined to the last release, which is the tag of that kind with the highest version. A version that is tried out before its release, like `v2.0-rc.1` or `v2.0b1`, is lower than `v2.0`; one with anything else added to it, like `v2.0-p1`, is higher. |
 | `recipient` | a text, required | Who gets the result, in a word of the project's own: a shared test build, a release. |
 | `trials` | a whole number | How many trials with commands one check may make. 25 when not set. |
 | `timeout` | a text | How long all trials of one check may take together, like `6h`. `2h` when not set. |
@@ -60,7 +60,7 @@ The program that publishes a candidate once it is approved, and what a person is
 | Key | Takes | What it says |
 |---|---|---|
 | `manifest` | a text, required | The full path of the manifest of the program. The manifest and the program lie outside the checkout and its worktrees. |
-| `settings` | a table of texts, lists of texts, whole numbers and `true` or `false` | What the program is set to, by the names that its manifest gives. An approval holds for these settings only. |
+| `settings` | a table of texts, lists of texts, whole numbers and `true` or `false` | What the program is set to, by the names that its manifest gives. An approval holds for these settings only. The proposal shows them to the whole project: a secret belongs in a variable. |
 | `variables` | a list of texts | The names of the variables of your terminal that the program gets: the same ones that its manifest asks for. Whoever proposes the candidate or publishes it has them in the terminal. |
 | `timeout` | a text | How long yw waits for the version to work after the request to publish it was accepted, like `1h`. `30m` when not set. The same command waits on after that. |
 | `way_back` | a text | How the version before it is brought back, in up to 2000 characters. Whoever approves the candidate reads it, and yw runs none of it. |

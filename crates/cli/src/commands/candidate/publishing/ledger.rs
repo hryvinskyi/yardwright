@@ -16,7 +16,7 @@ use yw_run_local::Leave;
 use super::super::deciding::not_done;
 use super::beats::{self, Beats};
 use crate::context::{Connection, Context};
-use crate::failure::{Failure, sentence};
+use crate::failure::{Failure, Kind, sentence};
 use crate::output::took;
 
 /// Speaks for one process about one proposal, and tells the person at the terminal what is waited for.
@@ -57,10 +57,13 @@ impl ServerLedger<'_> {
     }
 
     fn missed(&self, error: ClientError) -> LedgerError<Failure> {
-        let is_silent = error.is_unavailable();
+        let may_pass = error.may_pass();
         let failure = not_done(self.connection, error);
-        if is_silent {
-            LedgerError::Silent(failure)
+        if may_pass {
+            LedgerError::Silent(Failure {
+                kind: Kind::Unreachable,
+                ..failure
+            })
         } else {
             LedgerError::Refused(failure)
         }

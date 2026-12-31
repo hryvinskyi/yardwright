@@ -2,6 +2,7 @@
 
 mod by_hand;
 mod calls;
+mod on_the_wall;
 mod placing;
 mod program;
 mod publication;

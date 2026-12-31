@@ -5,20 +5,21 @@ use std::ffi::OsString;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::{Duration, SystemTime};
 
 use serde_json::json;
 
 use yw_candidate::{Outside as _, Requested, Revision, Seen};
 use yw_domain::commit::CommitSha;
-use yw_domain::proposal::ProposedCandidate;
+use yw_domain::proposal::{ProposedCandidate, ProposedName};
 use yw_run_local::{
     Calling, Leave, ReleaseCalls, ReleaseFile, ReleaseProgram, ReleaseProgramRefused,
     ReleasePublication,
 };
 
 use crate::assembled_commits::commit;
+use crate::extensions::finder;
 use crate::programs::write_program;
 use crate::trees::{Bench, git};
 
@@ -68,7 +69,7 @@ fn find(
     publication: &ReleasePublication,
     token: Option<&'static str>,
 ) -> Result<ReleaseProgram, ReleaseProgramRefused> {
-    ReleaseProgram::find(publication, &bench.trees, &terminal(token))
+    ReleaseProgram::find(publication, &bench.trees, &finder("1"), &terminal(token))
 }
 
 fn approved(commit: &CommitSha, base: &CommitSha) -> ProposedCandidate {
@@ -82,7 +83,13 @@ fn approved(commit: &CommitSha, base: &CommitSha) -> ProposedCandidate {
             { "name": "#7", "revision": commit, "title": "Tax rates", "item": null, "adds": 1 },
         ],
         "check": { "by": ["tests"], "at": "2026-03-02T09:00:00Z", "host": "alice-mac" },
-        "way": { "program": "example.deploy", "version": "2.1.0", "digest": "d".repeat(64) },
+        "way": {
+            "program": "example.deploy",
+            "version": "2.1.0",
+            "settings": {},
+            "variables": [],
+            "digest": "d".repeat(64),
+        },
         "way_back": null,
         "by_hand": [],
     });
@@ -114,6 +121,15 @@ impl Lab {
 
     /// What `calls` make of the program, for the last commit of the checkout.
     fn calling<T>(&self, calls: impl FnOnce(&mut ReleaseCalls<'_>) -> T) -> T {
+        self.calling_by(&SystemTime::now, calls)
+    }
+
+    /// The same by another `clock` on the wall.
+    fn calling_by<T>(
+        &self,
+        clock: &(dyn Fn() -> SystemTime + Sync),
+        calls: impl FnOnce(&mut ReleaseCalls<'_>) -> T,
+    ) -> T {
         let head = commit(&self.bench.checkout, "HEAD");
         let approved = approved(&head, &head);
         let calling = Calling {
@@ -121,6 +137,7 @@ impl Lab {
             terminal: &terminal(Some("t-1")),
             records: &self.records(),
             leave: &self.leave,
+            clock,
             stop: Arc::new(AtomicBool::new(false)),
         };
         calls(&mut ReleaseCalls::new(&self.program, (KEY, &approved), calling).unwrap())
@@ -145,10 +162,14 @@ fn what_cannot_publish_is_refused_and_the_refusal_says_what_is_in_the_way() {
     let usual = at("usual", BOTH);
     let asking = at("asking", &asks);
     let among = plugged_in(&bench.checkout.join("tools"), BOTH, "");
+    let as_own = at("as-own", BOTH);
+    let known = fs::read_to_string(&as_own).unwrap();
+    fs::write(&as_own, known.replace("example.deploy", "host.deploy")).unwrap();
     let given = "variables = [\"SHOP_TOKEN\"]\n";
     for (manifest, more, token, why) in [
         (&half, "", None, "does not do a 'published'"),
         (&among, "", None, "where the work is done"),
+        (&as_own, "", None, "only what is built in"),
         (
             &usual,
             "settings = { service = \"shop\" }\n",
@@ -186,6 +207,13 @@ fn an_approval_is_of_one_program_and_of_what_it_is_set_to() {
     let approved = way("shop", "t-1");
     let told = (approved.program.as_str(), approved.version.as_str());
     assert_eq!(told, ("example.deploy", "2.1.0"));
+    let settings = approved.settings.iter();
+    let settings: Vec<_> = settings
+        .map(|(name, to)| (name.as_str(), to.as_str()))
+        .collect();
+    assert_eq!(settings, [("service", "\"shop\"")]);
+    let variables = approved.variables.iter().map(ProposedName::as_str);
+    assert_eq!(variables.collect::<Vec<_>>(), ["SHOP_TOKEN"]);
     assert_eq!(way("shop", "t-2"), approved);
     assert_ne!(way("billing", "t-1").digest, approved.digest);
     plugged_in(&folder, &more, "exit 0");
@@ -287,6 +315,32 @@ answer '{"outcome":"taken","reference":"deploys/41"}'"#;
     lab.leave.given(SystemTime::now());
     assert!(is_called());
     assert!(!is_called());
+}
+
+#[test]
+fn a_program_that_still_works_when_the_computer_wakes_is_stopped_before_it_publishes() {
+    let script = r#"until [ -e "$(dirname "$0")/awake" ]; do sleep 0.1; done
+sleep 2
+touch "$(dirname "$0")/called"
+answer '{"outcome":"taken","reference":"deploys/41"}'"#;
+    let lab = Lab::new(BOTH, "", script);
+    let awake = lab.bench.dir.path().join("tools/awake");
+    let fell_asleep = SystemTime::now();
+    lab.leave.given(fell_asleep);
+    let looks = AtomicUsize::new(0);
+    // It is read when the call begins, once more while the program works, and then after a night.
+    let clock = || match looks.fetch_add(1, Ordering::Relaxed) {
+        0 | 1 => fell_asleep,
+        _ => {
+            fs::write(&awake, "").unwrap();
+            fell_asleep + Duration::from_secs(8 * 3600)
+        }
+    };
+    let Requested::Unknown { why } = lab.calling_by(&clock, |calls| calls.publish()) else {
+        panic!("it published");
+    };
+    assert!(why.contains("the computer slept"), "{why}");
+    assert!(!mark(&lab.bench).exists());
 }
 
 #[test]

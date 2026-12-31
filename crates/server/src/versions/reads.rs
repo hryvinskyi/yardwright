@@ -310,6 +310,7 @@ mod tests {
     use yw_domain::event::{
         AuthoredNote, ClaimOwner, ClaimPassed, HandledFile, ItemChanged, QaTold, Unlinked,
     };
+    use yw_domain::hot_rule::HotRuleRegistry;
     use yw_domain::ids::{FileId, ItemId, MemberId, NoteId};
     use yw_domain::item::{ChangeReason, FieldChange, FileName, LinkKind, QaResult, QaSummary};
     use yw_domain::run::RunKey;
@@ -433,9 +434,7 @@ mod tests {
                 "hot":[{"paths":["**/*.lock"],"kind":"regenerate","recipe":"make lock"}]}"#,
         )
         .unwrap();
-        let settings =
-            ProjectSettings::parse(&document, &yw_domain::hot_rule::HotRuleRegistry::standard())
-                .unwrap();
+        let settings = ProjectSettings::parse(&document, &HotRuleRegistry::standard()).unwrap();
         let endings = |agent: Option<&str>| {
             let document = ClientReads::of(agent).settings(&settings);
             (
@@ -477,9 +476,7 @@ mod tests {
             r#"{"arbiters":["bob"],"recipients":[{"name":"production","approvers":["alice"]}]}"#,
         )
         .unwrap();
-        let settings =
-            ProjectSettings::parse(&document, &yw_domain::hot_rule::HotRuleRegistry::standard())
-                .unwrap();
+        let settings = ProjectSettings::parse(&document, &HotRuleRegistry::standard()).unwrap();
         let named = |agent: Option<&str>| {
             let served = ClientReads::of(agent).settings(&settings);
             assert_eq!(served.arbiters, ["bob"], "{agent:?}");

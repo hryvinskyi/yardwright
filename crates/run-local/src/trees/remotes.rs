@@ -96,7 +96,7 @@ fn leads_to(on_the_way: &str, name: &str) -> bool {
 }
 
 /// The remote that work against a base is pushed to: the one the base is a branch of, else `origin`.
-fn published_to(remote: Option<String>) -> String {
+pub(super) fn published_to(remote: Option<String>) -> String {
     remote.unwrap_or_else(|| "origin".to_owned())
 }
 

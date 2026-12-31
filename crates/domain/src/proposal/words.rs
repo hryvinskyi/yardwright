@@ -1,9 +1,13 @@
 //! The texts of a proposal: digests, names and what somebody says.
 
+use std::fmt::Write as _;
+
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-use crate::text::{has_control, is_sha256, one_line, string_value, written};
+use crate::text::{
+    has_control, hides_or_breaks, is_sha256, one_line, string_value, without_hidden, written,
+};
 
 /// How much of a digest a person is shown and types.
 const SHORT: usize = 12;
@@ -81,15 +85,27 @@ string_value!(CandidateDigest, NotADigest);
 string_value!(CandidateStart, NotAStart);
 string_value!(WayDigest, NotADigest);
 
+/// Whether `text` is one line of 1 to `most` characters, all of them to be seen, without blank space at the
+/// ends.
+fn is_seen_whole(text: &str, most: usize) -> bool {
+    !text.is_empty()
+        && text.trim() == text
+        && text.chars().count() <= most
+        && !has_control(text)
+        && !text.chars().any(hides_or_breaks)
+}
+
 /// What a project calls a part of a candidate, such as a change, a check or the base: one line of 1 to 300
-/// characters, without blank space at the ends.
+/// characters, all of them to be seen, without blank space at the ends.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(try_from = "String", into = "String")]
 pub struct ProposedName(String);
 
 /// The text is no such name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
-#[error("a name in a proposal is one line of 1 to 300 characters, without blank space at the ends")]
+#[error(
+    "a name in a proposal is one line of 1 to 300 characters, none of them hidden, without blank space at the ends"
+)]
 pub struct NotAProposedName;
 
 impl ProposedName {
@@ -101,11 +117,7 @@ impl ProposedName {
     /// # Errors
     /// [`NotAProposedName`] when the text breaks the rules above.
     pub fn parse(text: &str) -> Result<Self, NotAProposedName> {
-        let is_name = !text.is_empty()
-            && text.trim() == text
-            && text.chars().count() <= Self::MAX_CHARS
-            && !has_control(text);
-        is_name
+        is_seen_whole(text, Self::MAX_CHARS)
             .then(|| Self(text.to_owned()))
             .ok_or(NotAProposedName)
     }
@@ -113,8 +125,57 @@ impl ProposedName {
 
 string_value!(ProposedName, NotAProposedName);
 
+/// What a setting of the program that publishes is set to, as JSON: one line of 1 to 2000 characters, all of
+/// them to be seen, without blank space at the ends.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub struct ProposedSetting(String);
+
+/// The text is no such value.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+#[error(
+    "a setting in a proposal is one line of 1 to 2000 characters of JSON, none of them hidden, without blank space at the ends"
+)]
+pub struct NotASetting;
+
+impl ProposedSetting {
+    /// The longest value, in characters.
+    pub const MAX_CHARS: usize = 2000;
+
+    /// Parses a value.
+    ///
+    /// # Errors
+    /// [`NotASetting`] when the text breaks the rules above.
+    pub fn parse(text: &str) -> Result<Self, NotASetting> {
+        is_seen_whole(text, Self::MAX_CHARS)
+            .then(|| Self(text.to_owned()))
+            .ok_or(NotASetting)
+    }
+
+    /// The value that `json` holds. A character that a reader would not see is written by its number, as JSON
+    /// can write each.
+    ///
+    /// # Errors
+    /// [`NotASetting`] when it is longer than a value may be.
+    pub fn of(json: &str) -> Result<Self, NotASetting> {
+        let mut seen = String::with_capacity(json.len());
+        for sign in json.chars() {
+            if sign.is_control() || hides_or_breaks(sign) {
+                for unit in sign.encode_utf16(&mut [0; 2]) {
+                    let _ = write!(seen, "\\u{unit:04x}");
+                }
+            } else {
+                seen.push(sign);
+            }
+        }
+        Self::parse(&seen)
+    }
+}
+
+string_value!(ProposedSetting, NotASetting);
+
 /// What a version or an accepted request is called where something is published: one line of 1 to 500
-/// characters, without blank space at the ends.
+/// characters, all of them to be seen, without blank space at the ends.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "String", into = "String")]
 pub struct WhatItIsCalled(String);
@@ -122,7 +183,7 @@ pub struct WhatItIsCalled(String);
 /// The text is no such name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
 #[error(
-    "what a version or a request is called is one line of 1 to 500 characters, without blank space at the ends"
+    "what a version or a request is called is one line of 1 to 500 characters, none of them hidden, without blank space at the ends"
 )]
 pub struct NotWhatItIsCalled;
 
@@ -135,18 +196,15 @@ impl WhatItIsCalled {
     /// # Errors
     /// [`NotWhatItIsCalled`] when the text breaks the rules above.
     pub fn parse(text: &str) -> Result<Self, NotWhatItIsCalled> {
-        let is_name = !text.is_empty()
-            && text.trim() == text
-            && text.chars().count() <= Self::MAX_CHARS
-            && !has_control(text);
-        is_name
+        is_seen_whole(text, Self::MAX_CHARS)
             .then(|| Self(text.to_owned()))
             .ok_or(NotWhatItIsCalled)
     }
 
-    /// The name that a program gives, on one line and cut to the longest one; `None` when it says nothing.
+    /// The name that a program gives, on one line, without hidden characters and cut to the longest one;
+    /// `None` when it says nothing.
     pub fn of(text: &str) -> Option<Self> {
-        one_line(text, Self::MAX_CHARS).map(Self)
+        one_line(&without_hidden(text), Self::MAX_CHARS).map(Self)
     }
 }
 
@@ -179,11 +237,11 @@ impl ProposalWords {
             .ok_or(NotProposalWords)
     }
 
-    /// What a program says, without the characters that are not allowed and cut to the most; `None` when it
-    /// says nothing.
+    /// What a program says, without the characters that are hidden or not allowed and cut to the most; `None`
+    /// when it says nothing.
     pub fn of(text: &str) -> Option<Self> {
         let is_kept = |c: &char| !c.is_control() || matches!(c, '\n' | '\t');
-        let kept: String = text.chars().filter(is_kept).collect();
+        let kept: String = without_hidden(text).chars().filter(is_kept).collect();
         let cut: String = kept.trim().chars().take(Self::MAX_CHARS).collect();
         Self::parse(&cut).ok()
     }

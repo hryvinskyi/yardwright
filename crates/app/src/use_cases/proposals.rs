@@ -24,6 +24,9 @@ use people::People;
 /// The most proposals a list holds.
 pub const MOST_PROPOSALS_LISTED: u32 = 200;
 
+/// The most candidates that are named to whoever says too little of one.
+const MOST_ALIKE: u32 = 10;
+
 /// A proposal with the handles of the members it names.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NamedProposal {
@@ -115,20 +118,20 @@ impl Proposals {
     ) -> Result<ShownProposal, AppError> {
         actor.require_person()?;
         let mut work = Work::begin_reading_for(&*self.store, actor).await?;
-        let found = work.proposals_starting_with(actor.project, start).await?;
-        let mut candidates: Vec<_> = found.iter().map(|one| &one.proposed.candidate).collect();
-        candidates.sort_unstable();
-        candidates.dedup();
-        if candidates.len() > 1 {
-            let candidates = candidates.into_iter().cloned().collect();
-            let start = start.clone();
-            return Err(CandidateRefused::Ambiguous { start, candidates }.into());
-        }
-        let open = found.iter().position(Proposal::is_open).unwrap_or(0);
-        let proposal = found
-            .into_iter()
-            .nth(open)
-            .ok_or_else(|| AppError::NotFound(Missing::Candidate(start.clone())))?;
+        let missing = || AppError::NotFound(Missing::Candidate(start.clone()));
+        let candidates = work
+            .candidates_starting_with(actor.project, start, MOST_ALIKE)
+            .await?;
+        let candidate = match candidates.as_slice() {
+            [] => return Err(missing()),
+            [only] => only,
+            [_, _, ..] => {
+                let start = start.clone();
+                return Err(CandidateRefused::Ambiguous { start, candidates }.into());
+            }
+        };
+        let proposal = work.latest_proposal_of(actor.project, candidate).await?;
+        let proposal = proposal.ok_or_else(missing)?;
         let people = People::load(&mut work, &self.hot_rules).await?;
         shown(&mut work, &people, proposal).await
     }

@@ -8,6 +8,7 @@ use yw_domain::handle::Handle;
 use yw_domain::proposal::{
     CandidateDigest, CandidateStart, NotAProposal, ProposalRefused, Running,
 };
+use yw_domain::recipient::RecipientName;
 use yw_domain::settings::UnknownRecipient;
 
 use crate::utc_text::utc_minute;
@@ -24,6 +25,17 @@ pub enum CandidateRefused {
     /// The project's settings do not name its recipient.
     #[error(transparent)]
     UnknownRecipient(#[from] UnknownRecipient),
+    /// The project's settings name no recipient, and this one is another spelling of one that is in use.
+    #[error(
+        "candidates of this project go to '{known}', and '{name}' is only another way to write that: write it \
+         as '{known}', or name the recipient in the project's settings, under [[recipients]]"
+    )]
+    WrittenOtherwise {
+        /// As it is written here.
+        name: RecipientName,
+        /// As it is written in the proposals before.
+        known: RecipientName,
+    },
     /// Several candidates begin in this way.
     #[error("several candidates begin with {start}: {}; say more of it", in_a_row(.candidates))]
     Ambiguous {
@@ -71,37 +83,55 @@ impl fmt::Display for ProposalRefusal {
 
 impl ProposalRefusal {
     fn write_reason(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let Some(by) = &self.member else {
-            if let (ProposalRefused::Runs(_), Some(candidate)) = (&self.reason, &self.candidate) {
-                return write!(
+        match (&self.reason, &self.member) {
+            (ProposalRefused::IsApproved { .. }, Some(by)) => {
+                write!(f, "{by} approved it already: withdraw it to take that back")
+            }
+            (ProposalRefused::ApprovalLapsed { .. }, Some(by)) => write!(
+                f,
+                "{by} approved it and may not do that any more: somebody else has to approve it"
+            ),
+            (
+                ProposalRefused::Runs(Running {
+                    led_by: Some(leader),
+                    ..
+                }),
+                Some(by),
+            ) => {
+                write!(f, "{by} publishes")?;
+                if let Some(candidate) = &self.candidate {
+                    write!(f, " candidate {}", candidate.short())?;
+                }
+                let since = utc_minute(leader.since);
+                write!(f, " to this recipient, on {}, since {since}", leader.host)
+            }
+            (ProposalRefused::Runs(_), _) => match &self.candidate {
+                Some(candidate) => write!(
                     f,
                     "candidate {} began to be published to this recipient, and its end is not known: go on \
                      with it, or let somebody who may approve it withdraw it",
                     candidate.short()
-                );
-            }
-            return write!(f, "{}", self.reason);
-        };
-        if let ProposalRefused::IsApproved { .. } = self.reason {
-            write!(f, "{by} approved it already: withdraw it to take that back")
-        } else if let ProposalRefused::ApprovalLapsed { .. } = self.reason {
-            write!(
-                f,
-                "{by} approved it and may not do that any more: somebody else has to approve it"
-            )
-        } else if let ProposalRefused::Runs(Running {
-            led_by: Some(leader),
-            ..
-        }) = &self.reason
-        {
-            write!(f, "{by} publishes")?;
-            if let Some(candidate) = &self.candidate {
-                write!(f, " candidate {}", candidate.short())?;
-            }
-            let since = utc_minute(leader.since);
-            write!(f, " to this recipient, on {}, since {since}", leader.host)
-        } else {
-            write!(f, "{}", self.reason)
+                ),
+                None => write!(f, "{}", self.reason),
+            },
+            (
+                ProposalRefused::Differs { .. }
+                | ProposalRefused::NotAnApprover
+                | ProposalRefused::OwnProposal
+                | ProposalRefused::NotToWithdraw
+                | ProposalRefused::NotAPublisher
+                | ProposalRefused::NotApproved
+                | ProposalRefused::IsApproved { .. }
+                | ProposalRefused::ApprovalLapsed { .. }
+                | ProposalRefused::AnotherWay
+                | ProposalRefused::RecipientMoved { .. }
+                | ProposalRefused::HandLost
+                | ProposalRefused::StillAsked { .. }
+                | ProposalRefused::WasTaken
+                | ProposalRefused::NoWords
+                | ProposalRefused::IsClosed,
+                _,
+            ) => write!(f, "{}", self.reason),
         }
     }
 }
@@ -132,9 +162,11 @@ impl CandidateRefused {
                 NotAProposal::NoChanges | NotAProposal::NoChecks => "proposal_incomplete",
                 NotAProposal::TooManyChanges
                 | NotAProposal::TooManyChecks
+                | NotAProposal::TooManySettings
                 | NotAProposal::TooMuchByHand => "proposal_too_large",
             },
             Self::UnknownRecipient(_) => "unknown_recipient",
+            Self::WrittenOtherwise { .. } => "recipient_written_otherwise",
             Self::Ambiguous { .. } => "ambiguous_candidate",
         }
     }

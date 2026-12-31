@@ -7,9 +7,12 @@ use std::path::{Path, PathBuf};
 use serde::Serialize;
 use thiserror::Error;
 
-use yw_domain::proposal::{NotADigest, NotAProposedName, ProposedName, WayDigest, WayToPublish};
+use yw_domain::proposal::{
+    NotADigest, NotAProposedName, NotASetting, ProposedName, ProposedSetting, WayDigest,
+    WayToPublish,
+};
 use yw_extension::{Operation, Settings, SettingsRefused};
-use yw_extension_host::{Barred, Installed, NotInstalled, Pin};
+use yw_extension_host::{Barred, Finder, Installed, NotInstalled, Pin};
 use yw_settings_text::sha256_of;
 
 use super::publication::ReleasePublication;
@@ -19,6 +22,7 @@ use crate::trees::{TreeError, Trees};
 /// Such a program, with what it is set to. It is the one that was found, or it is not called.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReleaseProgram {
+    finder: Finder,
     manifest: PathBuf,
     pin: Pin,
     settings: Settings,
@@ -80,6 +84,15 @@ pub enum Untold {
     /// It has no name for a person.
     #[error(transparent)]
     Name(#[from] NotAProposedName),
+    /// What one of its settings holds has no place in a proposal.
+    #[error("{name}: {why}")]
+    Setting {
+        /// The setting.
+        name: String,
+        /// What is wrong with it.
+        #[source]
+        why: NotASetting,
+    },
     /// It is not written as text.
     #[error(transparent)]
     Written(#[from] serde_json::Error),
@@ -107,23 +120,25 @@ struct Way<'a> {
 }
 
 impl ReleaseProgram {
-    /// The program of the `publication`, for candidates among the commits of `trees`. It gets its variables
-    /// of the `terminal`. It is not started.
+    /// The program of the `publication` as the `finder` finds it, for candidates among the commits of
+    /// `trees`. It gets its variables of the `terminal`. It is not started.
     ///
     /// # Errors
     /// [`ReleaseProgramRefused`] with the first thing that is in the way.
     pub fn find(
         publication: &ReleasePublication,
         trees: &Trees,
+        finder: &Finder,
         terminal: &dyn Fn(&str) -> Option<OsString>,
     ) -> Result<Self, ReleaseProgramRefused> {
-        let (installed, _) = found(&publication.manifest, trees)?;
+        let (installed, _) = found(finder, &publication.manifest, trees)?;
         let settings = &publication.settings;
         installed.settings().accept(settings)?;
         let variables = variables_of(&installed, &publication.variables, terminal)?;
         let pin = installed.pin();
         let way = way(&pin, settings, &variables)?;
         Ok(Self {
+            finder: finder.clone(),
             manifest: publication.manifest.clone(),
             pin,
             settings: settings.clone(),
@@ -155,7 +170,7 @@ impl ReleaseProgram {
         &self,
         trees: &Trees,
     ) -> Result<(Installed, Barred), ReleaseProgramRefused> {
-        let (installed, barred) = found(&self.manifest, trees)?;
+        let (installed, barred) = found(&self.finder, &self.manifest, trees)?;
         if installed.pin() == self.pin {
             Ok((installed, barred))
         } else {
@@ -165,14 +180,17 @@ impl ReleaseProgram {
 }
 
 /// The program of the `manifest`, outside the folders where work of `trees` is done, and those folders.
-fn found(manifest: &Path, trees: &Trees) -> Result<(Installed, Barred), ReleaseProgramRefused> {
+fn found(
+    finder: &Finder,
+    manifest: &Path,
+    trees: &Trees,
+) -> Result<(Installed, Barred), ReleaseProgramRefused> {
     let barred = Barred::of(trees.places_of_work()?)?;
     let operations = [Operation::Publish, Operation::Published];
-    let installed = Installed::find(manifest, &operations, &barred).map_err(|why| {
-        ReleaseProgramRefused::Unfit {
-            manifest: manifest.to_owned(),
-            why,
-        }
+    let installed = finder.find(manifest, &operations, &barred);
+    let installed = installed.map_err(|why| ReleaseProgramRefused::Unfit {
+        manifest: manifest.to_owned(),
+        why,
     })?;
     Ok((installed, barred))
 }
@@ -183,9 +201,20 @@ fn way(pin: &Pin, settings: &Settings, variables: &[String]) -> Result<WayToPubl
         settings,
         variables,
     })?;
+    let told = settings.iter().map(|(name, value)| {
+        let value = ProposedSetting::of(&serde_json::to_string(value)?);
+        let value = value.map_err(|why| Untold::Setting {
+            name: name.clone(),
+            why,
+        })?;
+        Ok((ProposedName::parse(name)?, value))
+    });
+    let names = variables.iter().map(|name| ProposedName::parse(name));
     Ok(WayToPublish {
         program: ProposedName::parse(&pin.id.to_string())?,
         version: ProposedName::parse(&pin.version.to_string())?,
+        settings: told.collect::<Result<_, Untold>>()?,
+        variables: names.collect::<Result<_, _>>()?,
         digest: WayDigest::parse(&digest)?,
     })
 }

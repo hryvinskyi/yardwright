@@ -1,10 +1,12 @@
 //! What is proposed: the candidate as it was checked, the way it is published, and the way back.
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use time::OffsetDateTime;
 
-use super::words::{CandidateDigest, ProposalWords, ProposedName, WayDigest};
+use super::words::{CandidateDigest, ProposalWords, ProposedName, ProposedSetting, WayDigest};
 use crate::commit::CommitSha;
 use crate::item::ExternalRef;
 use crate::paths::RelPath;
@@ -83,6 +85,10 @@ pub struct WayToPublish {
     pub program: ProposedName,
     /// Its version.
     pub version: ProposedName,
+    /// What it is set to, by the names of its settings.
+    pub settings: BTreeMap<ProposedName, ProposedSetting>,
+    /// The variables that it gets from the terminal of whoever publishes, without their values.
+    pub variables: Vec<ProposedName>,
     /// What tells it, with its settings and the names of its variables, from every other.
     pub digest: WayDigest,
 }
@@ -122,6 +128,12 @@ pub enum NotAProposal {
     /// It names too many checks.
     #[error("it names more than {} checks", ProposedCandidate::MOST_CHECKS)]
     TooManyChecks,
+    /// The program that publishes it takes too much.
+    #[error(
+        "the program that publishes it takes more than {} settings and variables",
+        ProposedCandidate::MOST_SETTINGS
+    )]
+    TooManySettings,
     /// It names too much that is done by hand.
     #[error(
         "it names more than {} files, or more than {} things to do, for the way back",
@@ -171,6 +183,8 @@ impl ProposedCandidate {
     pub const MOST_CHANGES: usize = 500;
     /// The most checks that are named.
     pub const MOST_CHECKS: usize = 100;
+    /// The most settings and variables of the program that publishes it, together.
+    pub const MOST_SETTINGS: usize = 100;
     /// The most things to do by hand.
     pub const MOST_BY_HAND: usize = 20;
     /// The most files that are named for them.
@@ -187,6 +201,8 @@ impl ProposedCandidate {
             Err(NotAProposal::NoChecks)
         } else if self.check.by.len() > Self::MOST_CHECKS {
             Err(NotAProposal::TooManyChecks)
+        } else if self.way.settings.len() + self.way.variables.len() > Self::MOST_SETTINGS {
+            Err(NotAProposal::TooManySettings)
         } else if self.by_hand.len() > Self::MOST_BY_HAND || files > Self::MOST_FILES {
             Err(NotAProposal::TooMuchByHand)
         } else {
@@ -208,7 +224,7 @@ impl ProposedCandidate {
             (ProposedPart::Base, self.base.commit == other.base.commit),
             (ProposedPart::Changes, joined(self) == joined(other)),
             (ProposedPart::Commit, self.commit == other.commit),
-            (ProposedPart::Way, self.way.digest == other.way.digest),
+            (ProposedPart::Way, self.way == other.way),
             (
                 ProposedPart::WayBack,
                 self.way_back == other.way_back && self.by_hand == other.by_hand,
