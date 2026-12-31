@@ -1395,9 +1395,10 @@ Linux. While it looks, it changes nothing and starts no program but `git` and th
 
 **What is taken.** `yw init` takes the commands marked `[x]`. Beside the commands of a workflow in `.github/workflows`
 it knows the scripts and the usual checks of Cargo, Composer and npm, with pnpm, Yarn and Bun. A command marked `[ ]`
-may need more than the code, such as a browser, or is one that yw is not sure of. `[?]` stands where the project does
-not decide, because it has the lock files of two package managers for example. You decide with these options, each of
-which you can give several times:
+may need more than the code, such as a browser, or is one that yw is not sure of. A script that changes the work or
+never ends, such as `eslint . --fix` or `jest --watch`, is marked so too. `[?]` stands where the project does not
+decide, because it has the lock files of two package managers for example. You decide with these options, each of which
+you can give several times:
 
 | Option | What it does |
 |---|---|
