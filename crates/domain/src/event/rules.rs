@@ -9,8 +9,9 @@ impl EventKind {
     /// moves, evidence, publication and dependencies, the lifecycle of the claims on it, and every
     /// event its pull requests are read from, so that a pull request reads the same after the
     /// retention as before. What became of a label is kept with it, as that history goes on naming a
-    /// label the way it was called then. Heartbeat-like kinds (a renewal, slots, footprints, reports) and a
-    /// reaction to a note are not.
+    /// label the way it was called then. Heartbeat-like kinds (a renewal, slots, footprints, reports), a
+    /// reaction to a note, and where a proposal of a candidate stands, which the proposal says itself, are
+    /// not.
     pub const fn kept(&self) -> bool {
         match self {
             Self::ItemCreated(_)
@@ -100,6 +101,7 @@ impl EventKind {
             | Self::WorktreeTaken(_)
             | Self::WorktreeReleased(_)
             | Self::RunMoved(_)
+            | Self::CandidateMoved(_)
             | Self::NoteReacted(_) => false,
         }
     }
@@ -113,6 +115,7 @@ impl EventKind {
             Self::WorktreeTaken(_)
             | Self::WorktreeReleased(_)
             | Self::RunMoved(_)
+            | Self::CandidateMoved(_)
             | Self::ItemCreated(_)
             | Self::Claimed(_)
             | Self::Renewed(_)

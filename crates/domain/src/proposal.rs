@@ -20,6 +20,7 @@ mod deciding;
 mod hand;
 mod left_out;
 mod publishing;
+mod standing;
 mod words;
 
 pub use content::{
@@ -31,6 +32,7 @@ pub use left_out::{HowLeft, LeftBase, LeftChange, LeftOut};
 pub use publishing::{
     ASKED_FOR, Around, Asking, Caller, LONGEST_CALL, LastEnd, PublicationFact, Standing,
 };
+pub use standing::{ProposalPlace, ProposalStands};
 pub use words::{
     CandidateDigest, CandidateStart, NotADigest, NotAProposedName, NotASetting, NotAStart,
     NotProposalWords, NotWhatItIsCalled, ProposalWords, ProposedName, ProposedSetting, WayDigest,

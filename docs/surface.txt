@@ -1108,6 +1108,11 @@ branches::OverlapOrdered has the keys of OverlapOrder
 branches::OverlapOrdered.changed
 branches::OverlapOrdered.items[]
 branches::OverlapOrdered.kind = same_file | contract | main_moved
+candidates::CandidateMoved.by
+candidates::CandidateMoved.candidate
+candidates::CandidateMoved.proposal
+candidates::CandidateMoved.recipient
+candidates::CandidateMoved.to = waiting | approved | publishing | taken | published | failed | declined | withdrawn
 claims::AnnouncedView.acked_by_dibs = holder | untouched | in_review | idle | waited (may be null)
 claims::AnnouncedView.areas[]
 claims::AnnouncedView.message_id
@@ -1425,6 +1430,7 @@ event::EventKind(area_handed_over).payload: areas::AreaPassing
 event::EventKind(areas_handed_on).payload: areas::AreasHandedOn
 event::EventKind(areas_returned).payload: areas::AreasReturned
 event::EventKind(branch_recorded).payload: branches::BranchRecorded
+event::EventKind(candidate_moved).payload: candidates::CandidateMoved
 event::EventKind(claim_narrowed).payload: claims::ClaimNarrowed
 event::EventKind(claim_passed).payload: claims::ClaimPassed
 event::EventKind(claimed).payload: claims::Claimed
@@ -1513,6 +1519,7 @@ event::EventKind.kind = area_handed_over
 event::EventKind.kind = areas_handed_on
 event::EventKind.kind = areas_returned
 event::EventKind.kind = branch_recorded
+event::EventKind.kind = candidate_moved
 event::EventKind.kind = claim_narrowed
 event::EventKind.kind = claim_passed
 event::EventKind.kind = claimed

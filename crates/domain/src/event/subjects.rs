@@ -113,6 +113,7 @@ impl EventKind {
             | Self::WorktreeTaken(_)
             | Self::WorktreeReleased(_)
             | Self::RunMoved(_)
+            | Self::CandidateMoved(_)
             | Self::NoteReacted(_) => Vec::new(),
         };
         let mut items = Vec::with_capacity(named.len());
@@ -197,6 +198,7 @@ impl EventKind {
             Self::WorktreeTaken(e) => vec![Some(e.member)],
             Self::WorktreeReleased(e) => vec![Some(e.member), e.by],
             Self::RunMoved(e) => vec![Some(e.member)],
+            Self::CandidateMoved(e) => vec![Some(e.by)],
             Self::ItemChanged(e) => vec![Some(e.by)],
             Self::ItemMoved(e) => vec![Some(e.by)],
             Self::HoldSet(e) => vec![Some(e.by)],
@@ -290,6 +292,7 @@ impl EventKind {
             | Self::WorktreeTaken(_)
             | Self::WorktreeReleased(_)
             | Self::RunMoved(_)
+            | Self::CandidateMoved(_)
             | Self::ItemChanged(_)
             | Self::ItemMoved(_)
             | Self::HoldSet(_)
@@ -390,6 +393,7 @@ impl EventKind {
             | Self::WorktreeTaken(_)
             | Self::WorktreeReleased(_)
             | Self::RunMoved(_)
+            | Self::CandidateMoved(_)
             | Self::ItemChanged(_)
             | Self::ItemMoved(_)
             | Self::HoldSet(_)
@@ -483,6 +487,7 @@ impl EventKind {
             | Self::WorktreeTaken(_)
             | Self::WorktreeReleased(_)
             | Self::RunMoved(_)
+            | Self::CandidateMoved(_)
             | Self::ItemChanged(_)
             | Self::ItemMoved(_)
             | Self::HoldSet(_)

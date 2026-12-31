@@ -6,6 +6,7 @@
 
 mod areas;
 mod branches;
+mod candidates;
 mod claims;
 mod items;
 mod machines;
@@ -28,6 +29,7 @@ pub use areas::{
     WaitWithdrawn, WideClaimed, WideGrantedByAck,
 };
 pub use branches::{BranchRecorded, FootprintChanged, OverlapFound, OverlapOrdered};
+pub use candidates::CandidateMoved;
 pub use claims::{
     ClaimNarrowed, ClaimOwner, ClaimPassed, Claimed, Completed, CompletedByClose, CompletedByMerge,
     ForceReleased, ItemReopened, Released, ReleasedStale, Renewed, TakenOver,
@@ -235,6 +237,8 @@ pub enum EventKind {
     /// pull request went apart from it. Seen by every member, as every member's board shows where the
     /// run stands and how much it changed.
     RunMoved(RunMoved),
+    /// A candidate was proposed, or its proposal stands elsewhere than before.
+    CandidateMoved(CandidateMoved),
     /// An item's fields changed, each with its value before and after.
     ItemChanged(ItemChanged),
     /// An item moved in the queue.
@@ -347,6 +351,7 @@ impl EventKind {
             Self::WorktreeTaken(_) => "worktree_taken",
             Self::WorktreeReleased(_) => "worktree_released",
             Self::RunMoved(_) => "run_moved",
+            Self::CandidateMoved(_) => "candidate_moved",
             Self::ItemChanged(_) => "item_changed",
             Self::ItemMoved(_) => "item_moved",
             Self::HoldSet(_) => "hold_set",
@@ -442,6 +447,7 @@ impl EventKind {
             | Self::WorktreeTaken(_)
             | Self::WorktreeReleased(_)
             | Self::RunMoved(_)
+            | Self::CandidateMoved(_)
             | Self::ItemChanged(_)
             | Self::ItemMoved(_)
             | Self::HoldSet(_)

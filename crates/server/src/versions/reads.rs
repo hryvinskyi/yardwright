@@ -244,6 +244,7 @@ impl ClientReads {
             | EventKind::WorktreeTaken(_)
             | EventKind::WorktreeReleased(_)
             | EventKind::RunMoved(_)
+            | EventKind::CandidateMoved(_)
             | EventKind::ItemMoved(_)
             | EventKind::HoldSet(_)
             | EventKind::HoldLifted(_)

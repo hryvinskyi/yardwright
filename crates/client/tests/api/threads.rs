@@ -1,5 +1,7 @@
 //! Conversations, the event log, and the event stream as it grows.
 
+use std::io::{Read, Write};
+use std::net::TcpListener;
 use std::time::Duration;
 
 use futures_util::{Stream, StreamExt};
@@ -10,9 +12,10 @@ use yw_client::api::{
     StartThread, UnreadConversations,
 };
 use yw_domain::event::EventKind;
+use yw_domain::ids::EventId;
 use yw_domain::message::Importance;
 
-use crate::support::{World, run};
+use crate::support::{World, client, run};
 
 fn start(to: Recipients, body: &str) -> StartThread {
     StartThread {
@@ -303,6 +306,36 @@ fn a_stream_with_no_event_to_go_on_from_says_that_it_begins_here_each_time_it_op
         });
         assert_eq!(next(&mut stream).await, Followed::FromHere);
     });
+}
+
+#[test]
+fn a_stream_passes_over_an_event_of_a_newer_server_and_goes_on() {
+    let events = [
+        r#"{"id":7,"at":"2026-03-02T09:00:00Z","kind":"told_by_a_newer_server","payload":{"to":"new"},"members":{}}"#,
+        r#"{"id":8,"at":"2026-03-02T09:00:00Z","kind":"message_posted","payload":{"thread":4,"message":5,"author":7},"members":{}}"#,
+    ];
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let server = std::thread::spawn(move || {
+        let (mut connection, _) = listener.accept().unwrap();
+        let mut asked = [0_u8; 4096];
+        assert_ne!(connection.read(&mut asked).unwrap(), 0);
+        let head = "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\n\r\n";
+        let told = events.map(|event| format!("data: {event}\n\n")).concat();
+        connection
+            .write_all(format!("{head}{told}").as_bytes())
+            .unwrap();
+        connection
+    });
+    run(async {
+        let mut stream = Box::pin(client(&url, "yw_token").events_stream(Some(EventId(6))));
+        let Followed::Event(event) = next(&mut stream).await else {
+            panic!("a stream with an event to go on from begins there");
+        };
+        assert_eq!(event.id, EventId(8));
+        assert!(matches!(event.kind, EventKind::MessagePosted(_)));
+    });
+    drop(server.join().unwrap());
 }
 
 #[test]

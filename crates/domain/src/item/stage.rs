@@ -187,7 +187,8 @@ const fn row(kind: &EventKind) -> Move {
         | EventKind::PrHeadChanged(_)
         | EventKind::WorktreeTaken(_)
         | EventKind::WorktreeReleased(_)
-        | EventKind::RunMoved(_) => Move::Stays,
+        | EventKind::RunMoved(_)
+        | EventKind::CandidateMoved(_) => Move::Stays,
     }
 }
 

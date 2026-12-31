@@ -2,16 +2,29 @@
 
 use time::OffsetDateTime;
 
-use yw_domain::ids::ProposalId;
+use yw_domain::ids::{MemberId, ProposalId};
 use yw_domain::message::Importance;
-use yw_domain::proposal::{Decided, Proposal, ProposalEnd, ProposalWords, ProposedCandidate};
+use yw_domain::proposal::{
+    Decided, Proposal, ProposalEnd, ProposalStands, ProposalWords, ProposedCandidate,
+};
 
 use super::people::People;
 use super::telling::{Told, tell_of, tell_who_approve};
-use super::{DecidedProposal, Proposals, existing, shown};
+use super::{DecidedProposal, Proposals, existing, keep, log_move, shown};
 use crate::actor::Actor;
 use crate::error::{AppError, CandidateRefused};
 use crate::work::Work;
+
+/// What somebody decided on a proposal.
+struct Decision {
+    by: MemberId,
+    at: OffsetDateTime,
+    /// How the proposal stood.
+    before: ProposalStands,
+    decided: Decided,
+    /// What its conversation is told.
+    told: Told,
+}
 
 impl Proposals {
     /// Proposes a candidate, and tells those who may approve it in a conversation. Nobody is told when
@@ -57,6 +70,7 @@ impl Proposals {
         proposal.thread =
             tell_who_approve(&mut work, &*self.ids, &people, &proposal, &to, now).await?;
         work.insert_proposal(actor.project, &proposal).await?;
+        log_move(&mut work, None, &proposal, actor.member, now).await?;
         let shown = shown(&mut work, &people, proposal).await?;
         work.commit(&*self.notifier).await?;
         let decided = Decided::Now;
@@ -82,6 +96,7 @@ impl Proposals {
         let rule = people.rule_for(&proposal.proposed.recipient)?;
         let member = people.asking(actor)?;
         let rights = people.rights(&proposal, rule);
+        let before = proposal.stands();
         let decided = proposal
             .approve(&member, &rights, now)
             .map_err(|reason| people.refusal(reason, &proposal, rule))?;
@@ -94,8 +109,14 @@ impl Proposals {
             quoted: None,
             importance: Importance::Normal,
         };
-        self.decided(work, &people, proposal, decided, told, now)
-            .await
+        let decision = Decision {
+            by: actor.member,
+            at: now,
+            before,
+            decided,
+            told,
+        };
+        self.decided(work, &people, proposal, decision).await
     }
 
     /// Declines the proposal, which closes it.
@@ -117,6 +138,7 @@ impl Proposals {
         let people = People::load(&mut work, &self.hot_rules).await?;
         let rule = people.closing_rule_for(&proposal.proposed.recipient);
         let member = people.asking(actor)?;
+        let before = proposal.stands();
         let decided = proposal
             .decline(&member, rule, why.clone(), now)
             .map_err(|reason| people.refusal(reason, &proposal, rule))?;
@@ -125,8 +147,14 @@ impl Proposals {
             quoted: Some(("Why", why.as_str().to_owned())),
             importance: Importance::Normal,
         };
-        self.decided(work, &people, proposal, decided, told, now)
-            .await
+        let decision = Decision {
+            by: actor.member,
+            at: now,
+            before,
+            decided,
+            told,
+        };
+        self.decided(work, &people, proposal, decision).await
     }
 
     /// Takes the proposal back, which closes it. When its publication began, it closes as one whose end is not
@@ -149,6 +177,7 @@ impl Proposals {
         let people = People::load(&mut work, &self.hot_rules).await?;
         let rule = people.closing_rule_for(&proposal.proposed.recipient);
         let member = people.asking(actor)?;
+        let before = proposal.stands();
         let decided = proposal
             .withdraw(&member, rule, why.clone(), now)
             .map_err(|reason| people.refusal(reason, &proposal, rule))?;
@@ -171,8 +200,14 @@ impl Proposals {
             quoted: why.map(|why| ("Why", why.as_str().to_owned())),
             importance: Importance::Normal,
         };
-        self.decided(work, &people, proposal, decided, told, now)
-            .await
+        let decision = Decision {
+            by: actor.member,
+            at: now,
+            before,
+            decided,
+            told,
+        };
+        self.decided(work, &people, proposal, decision).await
     }
 
     /// Stores the proposal, tells its conversation and answers it, unless nothing changed.
@@ -181,18 +216,22 @@ impl Proposals {
         mut work: Work,
         people: &People,
         proposal: Proposal,
-        decided: Decided,
-        told: Told,
-        now: OffsetDateTime,
+        decision: Decision,
     ) -> Result<DecidedProposal, AppError> {
+        let Decision {
+            by,
+            at,
+            before,
+            decided,
+            told,
+        } = decision;
         let is_new = match decided {
             Decided::Now => true,
             Decided::Before => false,
         };
         if is_new {
-            let project = work.project_id();
-            work.update_proposal(project, &proposal).await?;
-            tell_of(&mut work, &*self.ids, &proposal, told, now).await?;
+            keep(&mut work, before, &proposal, by, at).await?;
+            tell_of(&mut work, &*self.ids, &proposal, told, at).await?;
         }
         let shown = shown(&mut work, people, proposal).await?;
         if is_new {

@@ -95,6 +95,7 @@ impl EventKind {
             | Self::WorktreeTaken(_)
             | Self::WorktreeReleased(_)
             | Self::RunMoved(_)
+            | Self::CandidateMoved(_)
             | Self::ItemMoved(_)
             | Self::NoteChanged(_)
             | Self::NoteRemoved(_)
@@ -131,6 +132,7 @@ impl EventKind {
             Self::FeedbackGiven(e) => Some(e.member),
             Self::WorktreeTaken(e) => Some(e.member),
             Self::RunMoved(e) => Some(e.member),
+            Self::CandidateMoved(e) => Some(e.by),
             Self::ItemCreated(e) => Some(e.by),
             Self::ItemReopened(e) => Some(e.by),
             Self::SettingsChanged(e) => Some(e.by),

@@ -180,6 +180,7 @@ pub fn pull_requests(events: &[EventKind]) -> Vec<ReportedPr> {
             | EventKind::WorktreeTaken(_)
             | EventKind::WorktreeReleased(_)
             | EventKind::RunMoved(_)
+            | EventKind::CandidateMoved(_)
             | EventKind::ItemChanged(_)
             | EventKind::ItemMoved(_)
             | EventKind::HoldSet(_)

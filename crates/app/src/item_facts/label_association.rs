@@ -94,6 +94,7 @@ pub(crate) fn label_association(event: &EventKind, pr: &PrRef) -> Option<LabelAs
         | EventKind::WorktreeTaken(_)
         | EventKind::WorktreeReleased(_)
         | EventKind::RunMoved(_)
+        | EventKind::CandidateMoved(_)
         | EventKind::ItemChanged(_)
         | EventKind::ItemMoved(_)
         | EventKind::HoldSet(_)

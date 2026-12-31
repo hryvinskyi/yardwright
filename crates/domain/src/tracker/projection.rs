@@ -194,6 +194,7 @@ fn asks(event: &EventKind, stage_now: Stage, tracker: &TrackerSettings) -> Asks 
         | EventKind::WorktreeTaken(_)
         | EventKind::WorktreeReleased(_)
         | EventKind::RunMoved(_)
+        | EventKind::CandidateMoved(_)
         | EventKind::ItemMoved(_)
         | EventKind::HoldSet(_)
         | EventKind::HoldLifted(_)

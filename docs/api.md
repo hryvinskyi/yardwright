@@ -3740,6 +3740,7 @@ payload to handles. An event carries ids and handles, never a subject or the tex
 | `worktree_taken` | `member` (whose pool), `host`, `worktree`, `holder` (`session`, `agent`), `purpose` |
 | `worktree_released` | as `worktree_taken`, and `cause` (`released`, `silent`, `session_ended`, `member_removed`), `by` (the admin who ended another member's hold or removed the member; else `null`) |
 | `run_moved` | `run`, `member` (who runs it), `items` (the one it was started for first), `state`, `held_up` |
+| `candidate_moved` | `proposal`, `candidate`, `recipient`, `by` (whose doing it is), `to`, where the [proposal](#proposals-of-candidates) stands now: `waiting`, `approved`, `publishing` (something may have been done outside), `taken` (the request was accepted there), `published`, `failed`, `declined` or `withdrawn` |
 
 The `slot_*` events and their payloads are described under [Slots](#slots).
 
@@ -3755,6 +3756,10 @@ another reason, when it tells its member something else of its sessions than how
 were shortened, and when its open pull request differs from what the run knows of it in another way (`drift`); read the
 board for the step and the numbers, and the item for the story. `run_moved`, `note_reacted` and `label_changed` are in
 no item's history, and `run_moved` holds neither why a run stopped, nor its story, nor the step of its pipeline.
+`candidate_moved` is appended when a candidate is proposed, when its proposal comes to another of these places, and when
+another approval takes the place of one that does not count any more. `approved` after `publishing` means that nothing
+was done outside. It holds nobody's words and neither the changes nor the commits of the candidate: an integration,
+which may not read proposals, sees it too.
 Removing a member appends a `force_released` for each claim of theirs and a `slot_force_released` (cause
 `member_removed`) for each hold, place and offer, a `worktree_released` (cause `member_removed`) for each worktree hold,
 then `member_removed`. `hook_reported` and `feedback_given` are seen only by the member they name and by admins, on the

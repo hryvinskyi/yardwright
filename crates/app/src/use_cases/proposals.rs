@@ -7,10 +7,13 @@ mod telling;
 
 use std::sync::Arc;
 
+use time::OffsetDateTime;
+
+use yw_domain::event::{CandidateMoved, EventKind};
 use yw_domain::handle::Handle;
 use yw_domain::hot_rule::HotRuleRegistry;
-use yw_domain::ids::ProposalId;
-use yw_domain::proposal::{CandidateStart, Decided, Proposal};
+use yw_domain::ids::{MemberId, ProposalId};
+use yw_domain::proposal::{CandidateStart, Decided, Proposal, ProposalStands};
 
 use crate::actor::Actor;
 use crate::dependencies::Dependencies;
@@ -142,6 +145,33 @@ async fn existing(work: &mut Work, id: ProposalId) -> Result<Proposal, AppError>
     let project = work.project_id();
     let proposal = work.proposal(project, id).await?;
     proposal.ok_or(AppError::NotFound(Missing::Proposal(id)))
+}
+
+/// Stores the proposal after `by` did something with it that stood as `before`.
+async fn keep(
+    work: &mut Work,
+    before: ProposalStands,
+    proposal: &Proposal,
+    by: MemberId,
+    now: OffsetDateTime,
+) -> Result<(), AppError> {
+    let project = work.project_id();
+    work.update_proposal(project, proposal).await?;
+    log_move(work, Some(before), proposal, by, now).await
+}
+
+/// Tells the project's log where the proposal stands, unless it stands as `before`.
+async fn log_move(
+    work: &mut Work,
+    before: Option<ProposalStands>,
+    proposal: &Proposal,
+    by: MemberId,
+    now: OffsetDateTime,
+) -> Result<(), AppError> {
+    if let Some(moved) = CandidateMoved::since(before, proposal, by) {
+        work.record(now, EventKind::CandidateMoved(moved)).await?;
+    }
+    Ok(())
 }
 
 /// The proposal with what is known around it.

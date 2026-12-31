@@ -104,6 +104,7 @@ pub fn notices_owed(events: &[EventKind]) -> Vec<SlotNotice> {
                 | EventKind::WorktreeTaken(_)
                 | EventKind::WorktreeReleased(_)
                 | EventKind::RunMoved(_)
+                | EventKind::CandidateMoved(_)
                 | EventKind::ItemChanged(_)
                 | EventKind::ItemMoved(_)
                 | EventKind::HoldSet(_)

@@ -130,10 +130,10 @@ struct CandidateTable {
     /// What the changes are joined to, like `origin/main`. Either this or `base_tag`.
     base: Option<String>,
     /// A pattern for tags, like `v*`: the changes are joined to the last release, which is the tag of that
-    /// kind with the highest version. A version with a word added to it is one that is tried out
-    /// before its release, and lower: `v2.0-rc.1`, `v2.0b1` and `v2.0-next.3` are lower than `v2.0`. Higher is
-    /// one with a word for what comes after a release, like `v2.0-p1` or `v2.0-hotfix1`, with a number, like
-    /// `v2.0-1`, or with anything behind a `+`.
+    /// kind with the highest version. A word that means a version is only tried out makes it lower:
+    /// `v2.0-rc.1`, `v2.0b1` and `v2.0-next.3` are lower than `v2.0`. Higher is one with a word for what comes
+    /// after a release, like `v2.0-p1` or `v2.0-hotfix1`, with a number, like `v2.0-1`, or with anything behind
+    /// a `+`. With a word that is not known, the later tag is the one that holds the commit of the other.
     base_tag: Option<String>,
     /// Who gets the result, in a word of the project's own: a shared test build, a release.
     recipient: String,

@@ -1,6 +1,6 @@
 use time::Duration;
 
-use yw_domain::ids::ThreadId;
+use yw_domain::ids::{MemberId, ThreadId};
 use yw_domain::member::Role;
 use yw_domain::message::{Author, Importance, Recipients};
 use yw_domain::proposal::{
@@ -14,6 +14,8 @@ use super::*;
 use crate::use_cases::testing::proposals::candidate;
 use crate::use_cases::testing::{Env, document};
 use crate::use_cases::{ApplySettings, DeleteThread, ListThreads, ReadThread, RemoveMember};
+
+mod moves;
 
 const ONE_APPROVER: &str = r#"{"recipients": [
     {"name": "production", "approvers": ["carol"], "publishers": ["bob"]}

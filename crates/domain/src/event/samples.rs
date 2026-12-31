@@ -10,7 +10,7 @@ use crate::commit::CommitSha;
 use crate::escalation::EscalationSubject;
 use crate::grant::GrantDecision;
 use crate::handover::WithdrawReason;
-use crate::ids::{FileId, GrantId, HoldId, MessageId, NoteId, SessionId, ThreadId};
+use crate::ids::{FileId, GrantId, HoldId, MessageId, NoteId, ProposalId, SessionId, ThreadId};
 use crate::item::{
     ChangeReason, EvidenceDigest, ExternalRef, FieldChange, FileName, HoldKind, HoldText,
     ItemField, ItemMilestone, LiftReason, LinkKind, QaResult, QaSummary, Rank, Reaction,
@@ -20,7 +20,9 @@ use crate::label::{LabelChange, LabelName};
 use crate::member::{PersonRole, Role};
 use crate::paths::RepoPath;
 use crate::project::ProjectName;
+use crate::proposal::{CandidateDigest, ProposalPlace};
 use crate::radar::{BranchName, BranchSourceKind, OrderRule, OverlapKind, OverlapOrder};
+use crate::recipient::RecipientName;
 use crate::repo::RepoId;
 use crate::report::{DayCounts, Feedback, FeedbackReason, ReportDay};
 use crate::review::PrRef;
@@ -409,6 +411,13 @@ pub(crate) fn one_of_each() -> Vec<EventKind> {
             items: vec![ITEM, OTHER],
             state: RunState::Checking,
             held_up: false,
+        }),
+        EventKind::CandidateMoved(CandidateMoved {
+            proposal: ProposalId(7),
+            candidate: CandidateDigest::parse(&"c".repeat(64)).unwrap(),
+            recipient: RecipientName::parse("production").unwrap(),
+            by: BOB,
+            to: ProposalPlace::Approved,
         }),
         EventKind::ItemChanged(ItemChanged {
             item: ITEM,

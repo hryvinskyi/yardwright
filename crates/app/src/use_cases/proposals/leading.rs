@@ -11,7 +11,7 @@ use yw_domain::session::HostName;
 
 use super::people::People;
 use super::telling::{ended, tell_of};
-use super::{NamedProposal, Proposals, existing};
+use super::{NamedProposal, Proposals, existing, keep};
 use crate::actor::Actor;
 use crate::error::AppError;
 use crate::ports::PublicationEnd;
@@ -125,10 +125,11 @@ impl Proposals {
             way: &leads.way,
         };
         let rights = people.rights(&proposal, rule);
+        let before = proposal.stands();
         let asking = proposal
             .ask(&caller, &rights, now)
             .map_err(|reason| people.refusal(reason, &proposal, rule))?;
-        work.update_proposal(actor.project, &proposal).await?;
+        keep(&mut work, before, &proposal, actor.member, now).await?;
         work.commit(&*self.notifier).await?;
         Ok(asking)
     }
@@ -184,11 +185,12 @@ impl Proposals {
         let mut proposal = existing(&mut work, id).await?;
         let people = People::load(&mut work, &self.hot_rules).await?;
         let was_open = proposal.is_open();
+        let before = proposal.stands();
         let answer = done(&mut proposal, actor.member, now).map_err(|reason| {
             let rule = people.closing_rule_for(&proposal.proposed.recipient);
             people.refusal(reason, &proposal, rule)
         })?;
-        work.update_proposal(actor.project, &proposal).await?;
+        keep(&mut work, before, &proposal, actor.member, now).await?;
         if was_open && let Some(told) = ended(&proposal, people.asking(actor)?.handle.as_str()) {
             tell_of(&mut work, &*self.ids, &proposal, told, now).await?;
         }
