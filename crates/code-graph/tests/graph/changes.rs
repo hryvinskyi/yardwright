@@ -364,9 +364,104 @@ fn a_use_is_not_broken_where_a_manifest_on_its_way_cannot_be_read() {
     ]);
 }
 
+/// A text with so much behind it that the file is not read.
+fn large(text: &str) -> String {
+    format!("{text}{}", " ".repeat(2 * 1024 * 1024))
+}
+
+const QUEUE_USER: (&str, &str) = (
+    "src/user.rs",
+    "use crate::queue::Queue;\npub fn go(q: &Queue) { q.run(); }\n",
+);
+const QUEUE_LIB: (&str, &str) = ("src/lib.rs", "mod queue;\nmod user;\nmod ways;\n");
+const QUEUE_BLOCK: &str = "impl Queue { pub fn run(&self) {} }\n";
+
+#[test]
+fn a_use_is_not_broken_where_a_block_may_stand_in_a_file_that_was_not_read() {
+    let queue = format!("pub struct Queue;\n{QUEUE_BLOCK}");
+    let blocks = large(&format!("use crate::queue::Queue;\n{QUEUE_BLOCK}"));
+    let others = large("use crate::queue::Queue;\n");
+    let before = |ways| {
+        [
+            CARGO,
+            QUEUE_LIB,
+            QUEUE_USER,
+            ("src/queue.rs", queue.as_str()),
+            ("src/ways.rs", ways),
+        ]
+    };
+    let after = [
+        ("src/queue.rs", "pub struct Queue;\n"),
+        ("src/ways.rs", blocks.as_str()),
+    ];
+    let calls = ["before src/user.rs#go calls src/queue.rs#Queue::run"];
+    let gap = (GapReason::FileTooLarge, "src/ways.rs");
+    // Of the second one neither state knows more than that it is too large.
+    let (read, unread) = (before(""), before(&others));
+    are_left_open(&[
+        (&read, &after, "src/queue.rs", &calls, gap),
+        (&unread, &after, "src/queue.rs", &calls, gap),
+    ]);
+}
+
+#[test]
+fn a_file_that_is_as_it_was_and_too_large_to_be_read_keeps_no_use_open() {
+    let queue = format!("pub struct Queue;\n{QUEUE_BLOCK}");
+    let checkout = Checkout::of(&[
+        CARGO,
+        QUEUE_LIB,
+        QUEUE_USER,
+        ("src/queue.rs", &queue),
+        ("src/ways.rs", &large("use crate::queue::Queue;\n")),
+    ]);
+    checkout.commit();
+    checkout.write("src/queue.rs", "pub struct Queue;\n");
+    let mut told = consumers(&checkout.impact("HEAD", &View::Working, WIDE));
+    told.retain(|one| one.contains(" calls "));
+    assert_eq!(
+        told,
+        ["broken before src/user.rs#go calls src/queue.rs#Queue::run"]
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_use_is_not_broken_where_a_directory_that_may_not_be_opened_may_hold_what_it_names() {
+    use std::fs::{Permissions, set_permissions};
+    use std::os::unix::fs::PermissionsExt;
+
+    use yw_code_graph::Asking;
+
+    use crate::support::gaps;
+
+    let api = "<?php\nfunction send() {}\n";
+    let checkout = Checkout::of(&[
+        ("api.php", api),
+        ("user.php", "<?php\nfunction run() { send(); }\n"),
+    ]);
+    checkout.commit();
+    checkout.remove("api.php");
+    // Git does not know the new file, so that only its directory can be named. Files with such an ending
+    // hold no code, and a directory is none of them.
+    checkout.write("fresh.sql/api.php", api);
+    let fresh = checkout.root.join("fresh.sql");
+    set_permissions(&fresh, Permissions::from_mode(0o000)).unwrap();
+    let asking = Asking::default();
+    let answer = checkout.graph.impact("HEAD", &View::Working, &asking);
+    // A directory that nobody may open could not be deleted after the test.
+    set_permissions(&fresh, Permissions::from_mode(0o755)).unwrap();
+    let answer = answer.unwrap();
+    assert_eq!(
+        (consumers(&answer), gaps(&answer)),
+        (
+            vec!["before user.php#run calls api.php#send".to_owned()],
+            vec!["GrammarError fresh.sql".to_owned()]
+        )
+    );
+}
+
 #[test]
 fn a_use_is_not_broken_where_the_file_that_it_names_now_is_too_large_to_be_read() {
-    let large = |text: &str| format!("{text}{}", " ".repeat(2 * 1024 * 1024));
     let home = "export function home() {}\n";
     let large_home = large(home);
     let large_mail =

@@ -7,6 +7,7 @@
 mod places;
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::iter;
 use std::time::{Duration, Instant};
 
 use yw_code_engine::EngineError;
@@ -18,11 +19,11 @@ use yw_code_model::names::{AdapterId, Language, RelativePath};
 use yw_code_model::place::Site;
 use yw_code_model::reader::{BindingSource, BindingTarget, Budget, FileRow, GraphReader};
 use yw_code_model::snapshot::Revision;
-use yw_code_store::{Bound, BoundPair, Reader, SeenFiles, StoreError};
+use yw_code_store::{BoundPair, Reader, Report, Witness};
 
 use crate::asking::Asking;
 use crate::error::{Error, Result};
-use crate::graph::{Graph, MOST_TRIES};
+use crate::graph::Graph;
 use crate::ports::{AskedAt, Program, Sees};
 use crate::programs::{Seen, nobody};
 use crate::source::Files;
@@ -71,6 +72,13 @@ struct Sight {
     on_disk: bool,
 }
 
+/// What was said of a view before a question, and still has to be known when it is answered.
+#[derive(Default)]
+struct Spoken {
+    witnesses: Vec<Witness>,
+    reports: Vec<Report>,
+}
+
 /// What each program said of where names lead.
 type Words = BTreeMap<AdapterId, (BindingSource, Vec<BoundPair>)>;
 
@@ -115,6 +123,28 @@ enum Spent {
     Time,
     /// The caller ended it.
     Ended,
+}
+
+impl Spoken {
+    /// Whether something of it is missing by now.
+    fn is_missing_in(&self, now: &Self) -> bool {
+        let is_there = |one: &Witness| {
+            now.witnesses.iter().any(|other| {
+                other.source == one.source
+                    && other.revision == one.revision
+                    && other.pairs >= one.pairs
+                    && other.files >= one.files
+            })
+        };
+        let is_seen = |one: &Report| {
+            now.reports.iter().any(|other| {
+                other.digest == one.digest
+                    && other.revision == one.revision
+                    && other.runs >= one.runs
+            })
+        };
+        !(self.witnesses.iter().all(is_there) && self.reports.iter().all(is_seen))
+    }
 }
 
 impl Allowance<'_> {
@@ -200,8 +230,9 @@ impl Graph {
     }
 
     /// Asks the programs about what an answer to these files leaves open, for as long as the question says,
-    /// and keeps what they say. The other views of the question stay kept meanwhile, with what was said of
-    /// them.
+    /// and keeps what they say. When a view is brought in again for it, it takes the place of none of the
+    /// other views of the question. Another process may give up any of them all the same. That what was
+    /// said of one went with it is a gap.
     pub(crate) fn verify(
         &self,
         view: &Fixed,
@@ -211,16 +242,52 @@ impl Graph {
         asking: &Asking<'_>,
     ) -> Result<Heard> {
         let sight = self.sight(view, files, others)?;
+        let views: Vec<&Fixed> = iter::once(&sight.kept)
+            .chain(others.iter().copied())
+            .collect();
+        let before = self.spoken_of(&views)?;
+        let mut heard = self.hear(view, files, open, others, asking, &sight)?;
+        let now = self.spoken_of(&views)?;
+        let mut both = before.iter().zip(&now);
+        if both.any(|(before, now)| before.is_missing_in(now)) {
+            heard.gaps.push(given_up());
+        }
+        Ok(heard)
+    }
+
+    /// What is known of each view by the word of builds, programs and reports.
+    fn spoken_of(&self, views: &[&Fixed]) -> Result<Vec<Spoken>> {
+        let store = self.cache().store()?;
+        let spoken = views.iter().map(|view| {
+            let status = store.status(&self.key(view));
+            let status = status.map_err(|error| self.cache().failed(error))?;
+            Ok(status.map_or_else(Spoken::default, |status| Spoken {
+                witnesses: status.witnesses,
+                reports: status.reports,
+            }))
+        });
+        spoken.collect()
+    }
+
+    fn hear(
+        &self,
+        view: &Fixed,
+        files: &Files<'_>,
+        open: &Open,
+        others: &[&Fixed],
+        asking: &Asking<'_>,
+        sight: &Sight,
+    ) -> Result<Heard> {
         // Before anything is asked: what is kept when the answers come may be of other files by then.
-        let seen = self.reader(&sight.kept)?.seen_files();
+        let seen = self.reader_for(&sight.kept, others)?.seen_files();
         let seen = seen.map_err(EngineError::from)?;
-        let reader = self.reader(view)?;
+        let reader = self.reader_for(view, others)?;
         let round = Round {
             graph: self,
             reader: &reader,
             texts: Texts::of(files),
             seen: Seen::of(files),
-            sight: &sight,
+            sight,
             allowance: Allowance {
                 asked: 0,
                 within: asking.answers_within,
@@ -249,36 +316,15 @@ impl Graph {
         if words.is_empty() {
             return Ok(heard);
         }
-        match self.add(&sight, &seen, &words) {
+        let bound = self.write_to(&sight.kept, others, |store, key| {
+            store.add_bindings(key, &seen, &sight.revision, &words)
+        });
+        match bound {
             Ok(bound) => heard.is_new = bound.iter().any(|one| one.pairs > 0),
             Err(Error::Moved) => return Ok(moved()),
             Err(error) => return Err(error),
         }
         Ok(heard)
-    }
-
-    /// Keeps what programs said of these files. When others gave the view up while the programs worked, it
-    /// is brought in once more for it.
-    fn add(
-        &self,
-        sight: &Sight,
-        seen: &SeenFiles,
-        words: &[(BindingSource, Vec<BoundPair>)],
-    ) -> Result<Vec<Bound>> {
-        let key = self.key(&sight.kept);
-        let store = self.cache().store()?;
-        let add = || store.add_bindings(&key, seen, &sight.revision, words);
-        let mut added = add();
-        for _ in 1..MOST_TRIES {
-            match added {
-                Err(StoreError::NoView) => {
-                    drop(self.reader(&sight.kept)?);
-                    added = add();
-                }
-                other => return other.map_err(|error| self.cache().failed(error)),
-            }
-        }
-        added.map_err(|error| self.cache().failed(error))
     }
 
     /// Which files a program sees when it is asked about a view.
@@ -325,6 +371,16 @@ fn timed<T>(taken: &mut Duration, work: impl FnOnce() -> T) -> T {
     let done = work();
     *taken += began.elapsed();
     done
+}
+
+/// What is told when something that was said of the code is known no longer.
+fn given_up() -> Gap {
+    let detail = "while programs were asked, another process gave up or replaced what builds, programs \
+                  or reports had said of the code";
+    Gap {
+        detail: Some(detail.to_owned()),
+        ..Gap::new(GapReason::AdapterFailed)
+    }
 }
 
 /// What is told when files changed meanwhile.

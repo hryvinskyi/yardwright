@@ -205,9 +205,36 @@ fn a_manifest_that_leads_its_names_elsewhere_reaches_the_packages_that_import_th
     ]);
     python.commit();
     python.write("kit/src/other.py", "def other():\n    pass\n");
+
+    // Only the package that is taken in has another name. The manifest that takes it in is as it was.
+    let renamed = Checkout::of(&[
+        (
+            "Cargo.toml",
+            "[workspace]\nmembers = [\"desk\", \"store\"]\n",
+        ),
+        (
+            "desk/Cargo.toml",
+            "[package]\nname = \"desk\"\nversion = \"0.1.0\"\n\n\
+             [dependencies]\nstore = { path = \"../store\" }\n",
+        ),
+        (
+            "store/Cargo.toml",
+            "[package]\nname = \"store\"\nversion = \"0.1.0\"\n",
+        ),
+        (
+            "desk/src/lib.rs",
+            "use store::keep;\npub fn go() { keep(); }\n",
+        ),
+        ("store/src/lib.rs", "pub fn keep() {}\n"),
+    ]);
+    renamed.commit();
+    renamed.write(
+        "store/Cargo.toml",
+        "[package]\nname = \"depot\"\nversion = \"0.1.0\"\n",
+    );
     let user = "broken before packages/app/user.ts#<file> depends on packages/kit/package.json#kit";
     assert_eq!(
-        [&closed, &turned, &python].map(|checkout| {
+        [&closed, &turned, &python, &renamed].map(|checkout| {
             let mut told = told(checkout);
             told.sort();
             told
@@ -219,6 +246,7 @@ fn a_manifest_that_leads_its_names_elsewhere_reaches_the_packages_that_import_th
                 user,
             ],
             vec!["broken before app/app/user.py#<file> depends on kit/pyproject.toml#kit"],
+            vec!["broken before desk/src/lib.rs#<file> depends on store/Cargo.toml#store"],
         ]
     );
 }

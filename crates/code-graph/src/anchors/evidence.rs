@@ -12,7 +12,7 @@ use super::citations::{Citations, Part};
 use crate::asking::Unlimited;
 use crate::error::Result;
 use crate::extractor::unread_part;
-use crate::selection::{Left, Selection};
+use crate::selection::Left;
 use crate::source::Files;
 
 /// What stands in one view for a citation.
@@ -93,12 +93,8 @@ fn read(
     path: &RelativePath,
 ) -> Result<std::result::Result<FileFacts, Evidence>> {
     let uncertain = |reason| Ok(Err(Evidence::Uncertain { reason }));
-    let Selection {
-        files: chosen,
-        left,
-        ..
-    } = files.selection();
-    match left.get(path) {
+    let selection = files.selection();
+    match selection.left.get(path) {
         Some(Left::Excluded(_)) => return uncertain("excluded_file"),
         Some(Left::TooLarge(_)) => return uncertain("too_large"),
         Some(Left::Closed) => return uncertain("closed_file"),
@@ -108,7 +104,10 @@ fn read(
     let Some(adapter) = languages.of(path) else {
         return uncertain("unsupported_language");
     };
-    if !chosen.contains_key(path) {
+    if selection.closed_around(path).is_some() {
+        return uncertain("closed_file");
+    }
+    if !selection.files.contains_key(path) {
         return Ok(Err(Evidence::Missing {
             reason: "file_not_in_view",
         }));

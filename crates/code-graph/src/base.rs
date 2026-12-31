@@ -101,6 +101,20 @@ pub(crate) fn levels(reader: &Reader, base: Option<&Base>) -> Result<Vec<Covered
     Ok(levels)
 }
 
+/// Whether a file has the same text in two views. It has not when one of them cannot tell its text.
+pub(crate) fn have_same_text(
+    (one, other): (&Files<'_>, &Files<'_>),
+    path: &RelativePath,
+) -> Result<bool> {
+    let selections = (one.selection(), other.selection());
+    let large = (selections.0.large.get(path), selections.1.large.get(path));
+    if let (Some(old), Some(new)) = large {
+        return Ok(old.size == new.size && one.large_text(path)? == other.large_text(path)?);
+    }
+    let are_read = selections.0.files.contains_key(path) && selections.1.files.contains_key(path);
+    Ok(are_read && one.text(path)? == other.text(path)?)
+}
+
 /// What is other in the files of a view than in those of the commit, and stands in no graph.
 fn unheld(before: &Files<'_>, now: &Files<'_>) -> Result<Unheld> {
     let mut unheld = Unheld::default();
@@ -118,17 +132,11 @@ fn unheld(before: &Files<'_>, now: &Files<'_>) -> Result<Unheld> {
         if unheld.manifests {
             break;
         }
-        unheld.manifests = before.text(path)? != now.text(path)?;
+        unheld.manifests = !have_same_text((before, now), path)?;
     }
     let paths: BTreeSet<&RelativePath> = old.large.keys().chain(new.large.keys()).collect();
     for path in paths {
-        let is_same = match (old.large.get(path), new.large.get(path)) {
-            (Some(one), Some(other)) => {
-                one.size == other.size && before.large_text(path)? == now.large_text(path)?
-            }
-            _ => false,
-        };
-        if is_same {
+        if have_same_text((before, now), path)? {
             continue;
         }
         let limits = [old, new].map(|files| files.large.get(path).map(|large| large.limit));

@@ -16,7 +16,7 @@ use yw_code_model::reader::{Budget, GraphReader};
 use yw_code_store::Reader;
 
 use crate::asking::Asking;
-use crate::base::{Base, over};
+use crate::base::{Base, have_same_text, over};
 use crate::error::{Error, Result};
 use crate::graph::Graph;
 use crate::selection::Selection;
@@ -168,6 +168,8 @@ impl Graph {
         let [before, after] = self.readers([old, new])?;
         let mut delta = Delta::between(&before, &after)?;
         let unread = set_unread_apart(&mut delta, (files_before, files), renamed);
+        delta.unread = with_another_text(delta.unread, (files_before, files))?;
+        delta.closed = closed_directories(files.selection());
         for (old, new) in renamed {
             delta = delta.with_renamed(old, new);
         }
@@ -249,6 +251,27 @@ fn set_unread_apart(
         .configuration
         .retain(|manifest| is_known(of_manifest(manifest)));
     gaps
+}
+
+/// Those of some files that do not have the same text in both views, as far as it can be read.
+fn with_another_text(
+    paths: Vec<RelativePath>,
+    views: (&Files<'_>, &Files<'_>),
+) -> Result<Vec<RelativePath>> {
+    let mut others = Vec::new();
+    for path in paths {
+        if !have_same_text(views, &path)? {
+            others.push(path);
+        }
+    }
+    Ok(others)
+}
+
+/// The directories of a view that may not be opened.
+fn closed_directories(selection: &Selection) -> Vec<RelativePath> {
+    let paths = selection.gaps().filter_map(|gap| gap.path);
+    let is_closed = |path: &RelativePath| selection.closed_around(path) == Some(path);
+    paths.filter(is_closed).collect()
 }
 
 /// The definitions at these addresses, as the answer describes them.

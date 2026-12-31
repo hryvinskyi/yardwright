@@ -6,11 +6,11 @@ use std::mem;
 
 use yw_code_engine::EngineError;
 use yw_code_model::digest::Digest;
-use yw_code_model::names::{RelativePath, RepositoryId};
+use yw_code_model::names::RepositoryId;
 use yw_code_model::publication::{
     Fill, MOST_PACKS, Manifest, Pack, PackCursor, PackError, PackKind, PackRows, TextPart,
 };
-use yw_code_model::reader::GraphReader;
+use yw_code_model::reader::{GraphReader, SourceFile};
 use yw_code_model::snapshot::Revision;
 use yw_code_store::{StoreError, ViewKey};
 
@@ -90,22 +90,34 @@ impl<'g> Snapshot<'g> {
         packs.map_err(|error| self.graph.cache().failed(error))
     }
 
-    /// Those of these texts that files of the snapshot have, as Git holds them.
+    /// Those of these texts that files of the snapshot have, as Git holds them. The text of a file of
+    /// which only the words were read is none of them, because nobody knows what stands in it.
     ///
     /// # Errors
     /// [`Error`] when Git does not hold them here.
     pub fn texts(&self, asked: &[Digest]) -> Result<Vec<Pack>> {
         let reader = self.graph.reader(&self.view)?;
         let rows = reader.files(None, usize::MAX).map_err(EngineError::from)?;
-        let paths: BTreeMap<Digest, RelativePath> = rows
-            .rows
-            .iter()
-            .map(|row| (row.file.content, row.file.path.clone()))
-            .collect();
+        // Several files may have one text, and it is kept back only when nothing reads any of them.
+        let mut held: BTreeMap<Digest, Vec<&SourceFile>> = BTreeMap::new();
+        for row in &rows.rows {
+            held.entry(row.file.content).or_default().push(&row.file);
+        }
         let files = self.graph.files(&self.view)?;
         let (mut packs, mut rows, mut fill) = (Vec::new(), Vec::new(), Fill::default());
-        for path in asked.iter().filter_map(|digest| paths.get(digest)) {
-            for part in TextPart::cut(&files.text(path)?) {
+        for digest in asked {
+            let mut is_read = None;
+            for file in held.get(digest).into_iter().flatten() {
+                let facts = reader.facts(file.id).map_err(EngineError::from)?;
+                if facts.is_some_and(|facts| facts.unread.is_none()) {
+                    is_read = Some(file);
+                    break;
+                }
+            }
+            let Some(file) = is_read else {
+                continue;
+            };
+            for part in TextPart::cut(&files.text(&file.path)?) {
                 if !fill.takes(&part).map_err(unsent)? {
                     packs.push(texts(mem::take(&mut rows)));
                     fill = Fill::default();

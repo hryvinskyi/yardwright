@@ -1,17 +1,24 @@
 //! A commit that one clone publishes and another one restores under its local files.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
+use yw_code_engine::{Engine, Likely, Limits, Question};
+use yw_code_graph::ports::Program;
 use yw_code_graph::{Distrust, Order, PublishedState, RestoreError, View};
+use yw_code_model::adapter::{FetchedFile, Operation};
+use yw_code_model::answer::{Answer, Exploration, Found};
 use yw_code_model::digest::Digest;
 use yw_code_model::evidence::Confidence;
+use yw_code_model::gaps::{Gap, GapReason};
 use yw_code_model::names::RepositoryId;
 use yw_code_model::publication::{Manifest, Pack, PackKind, PackRows, Target};
 use yw_code_model::snapshot::{Layer, Revision, Shelf, Version};
 use yw_code_store::{Purpose, Store, ViewKey, ViewName};
 
 use crate::builds::{Build, DEFINITION, UTF8, document, occurrence};
-use crate::support::{Checkout, label, path};
+use crate::hosts::{Forever, Play, hosted, program, read};
+use crate::support::{Checkout, gaps, label, path};
 
 const MAIL: &str = "pub struct Mail;\nimpl Mail { pub fn send(&self) {} }\n";
 
@@ -94,6 +101,30 @@ fn clone_of(checkout: &Checkout) -> Checkout {
     clone
 }
 
+/// The view that holds a restored snapshot of a commit.
+fn base_of(revision: &str) -> ViewKey {
+    ViewKey {
+        shelf: Shelf {
+            project: "local".into(),
+            repository: RepositoryId::parse("local").unwrap(),
+        },
+        name: ViewName::Base(Revision::parse(revision).unwrap()),
+    }
+}
+
+/// What a restored snapshot itself answers, without the local files that lie on it.
+fn asked_alone(checkout: &Checkout, revision: &str, question: &str) -> Answer<Exploration> {
+    let index = checkout.cache().join("graph.sqlite3");
+    let store = Store::open(&index, Purpose::Machine).unwrap();
+    let reader = store.reader(&base_of(revision)).unwrap();
+    let question = Question::parse(question).unwrap();
+    let engine = Engine::new(&reader, &Forever);
+    let limits = Limits::new(1, 50, 60_000).unwrap();
+    engine
+        .explore(&question, Likely::Own, &limits, None)
+        .unwrap()
+}
+
 fn post() -> Checkout {
     Checkout::of(&[
         (
@@ -145,14 +176,7 @@ fn a_restored_snapshot_goes_once_another_one_took_its_place() {
     Sent::of(&publisher, &second).restored_in(&reader).unwrap();
     let index = reader.cache().join("graph.sqlite3");
     let store = Store::open(&index, Purpose::Machine).unwrap();
-    let is_kept = |revision: &str| {
-        let shelf = Shelf {
-            project: "local".into(),
-            repository: RepositoryId::parse("local").unwrap(),
-        };
-        let name = ViewName::Base(Revision::parse(revision).unwrap());
-        store.status(&ViewKey { shelf, name }).unwrap().is_some()
-    };
+    let is_kept = |revision: &str| store.status(&base_of(revision)).unwrap().is_some();
     assert_eq!([&first, &second].map(|one| is_kept(one)), [false, true]);
 }
 
@@ -220,4 +244,116 @@ fn a_snapshot_that_is_not_the_commit_of_this_clone_is_refused_whole() {
     // The one before still stands.
     let did = reader.graph.synchronise(&View::Working).unwrap().did;
     assert_eq!((did.parsed, did.from_base), (0, 3), "{did:?}");
+}
+
+#[test]
+fn no_word_of_a_file_that_nothing_reads_is_in_a_pack_of_its_snapshot() {
+    let files = [
+        ("config/queues.yaml", "refunds: refundLedger\n"),
+        ("deploy.sh", "publish --only sealCrate\n"),
+        ("src/wire.php", "<?php\n$wire = 'tallyRoom';\n"),
+    ];
+    let checkout = Checkout::of(&files);
+    // The program gives out at the file that it reads, so that only the words of it are known.
+    let gives_out = Program {
+        preferred: true,
+        ..program("reader", &[Operation::Facts])
+    };
+    let play = Play {
+        reads: Arc::new(|root, asked| {
+            Ok(FetchedFile {
+                facts: None,
+                error: Some("no such luck".to_owned()),
+                ..read(root, asked)
+            })
+        }),
+        ..Play::default()
+    };
+    let (graph, _) = hosted(&checkout, &[gives_out], &play);
+    let publisher = Checkout { graph, ..checkout };
+    let revision = publisher.commit();
+    let packs = Sent::of(&publisher, &revision).packs;
+    let kinds_with = |piece: &str| -> Vec<PackKind> {
+        let packs = packs.values().flatten();
+        let with = packs.filter(|pack| pack.encode().unwrap().contains(piece));
+        with.map(Pack::kind).collect()
+    };
+    let words = ["refundLedger", "sealCrate", "tallyRoom"];
+    for ((file, _), word) in files.into_iter().zip(words) {
+        assert!(kinds_with(file).contains(&PackKind::Files), "{file}");
+        // Here it is known, so that there is something to keep back.
+        let view = View::Revision(revision.clone());
+        let here = gaps(&publisher.explore_in(&view, word));
+        let is_named = here.iter().any(|gap| gap.ends_with(&format!(" {file}")));
+        assert!(is_named, "{word}: {here:?}");
+    }
+    assert_eq!(words.map(kinds_with), [const { Vec::new() }; 3]);
+}
+
+#[test]
+fn a_text_is_sent_for_the_code_that_has_it_and_never_for_a_file_that_nothing_reads() {
+    // As an empty file of code and an empty marker beside it.
+    let shared = "sealCrate\n";
+    let kept_back = "refundLedger\n";
+    let publisher = Checkout::of(&[
+        ("a.notes", shared),
+        ("b.py", shared),
+        ("c.notes", shared),
+        ("d.notes", kept_back),
+    ]);
+    let revision = Revision::parse(&publisher.commit()).unwrap();
+    let view = View::Revision(revision.to_string());
+    publisher.graph.synchronise(&view).unwrap();
+    let widgets = RepositoryId::parse("widgets").unwrap();
+    let snapshot = publisher.graph.snapshot(&revision, &widgets, true).unwrap();
+    let asked = [shared, kept_back].map(|text| Digest::of(text.as_bytes()));
+    let packs = snapshot.texts(&asked).unwrap().into_iter();
+    let sent = packs.flat_map(|pack| match pack.rows {
+        PackRows::Texts(parts) => parts,
+        other => panic!("{other:?}"),
+    });
+    let sent: Vec<Digest> = sent.map(|part| part.content).collect();
+    assert_eq!(sent, asked[..1]);
+}
+
+#[test]
+fn a_restored_snapshot_says_of_how_many_files_the_words_are_not_known() {
+    let publisher = post();
+    publisher.write("config/queues.yaml", "refunds: refundLedger\n");
+    publisher.write("deploy.sh", "publish --only sealCrate\n");
+    let revision = publisher.commit();
+    let reader = clone_of(&publisher);
+    Sent::of(&publisher, &revision)
+        .restored_in(&reader)
+        .unwrap();
+    let absent = asked_alone(&reader, &revision, "refundLedger");
+    assert_eq!(
+        (absent.found(), gaps(&absent)),
+        (Found::Incomplete, vec!["TextUnavailable -".to_owned()])
+    );
+    let of_words = |answer: &Answer<Exploration>| -> Vec<Gap> {
+        let gaps = answer.gaps().iter();
+        let gaps = gaps.filter(|gap| gap.reason == GapReason::TextUnavailable);
+        gaps.cloned().collect()
+    };
+    // The uses of a definition may stand in one of them.
+    let send = asked_alone(&reader, &revision, "src/mail.rs#Mail::send");
+    assert_eq!(send.found(), Found::Yes);
+    assert_eq!(of_words(&send), of_words(&absent));
+    let detail = of_words(&absent).remove(0).detail.unwrap_or_default();
+    assert!(detail.contains("2 files"), "{detail}");
+
+    // The local files are read here, whatever was restored under them.
+    let here = reader.explore("refundLedger");
+    assert_eq!(gaps(&here), ["UnknownLanguage config/queues.yaml"]);
+
+    // Where there is no such file, nothing is said of one.
+    let publisher = post();
+    let revision = publisher.commit();
+    let reader = clone_of(&publisher);
+    Sent::of(&publisher, &revision)
+        .restored_in(&reader)
+        .unwrap();
+    let absent = asked_alone(&reader, &revision, "refundLedger");
+    assert_eq!((absent.found(), gaps(&absent)), (Found::No, Vec::new()));
 }

@@ -11,7 +11,7 @@ fn a_file_is_left_out_for_the_first_rule_that_its_path_breaks() {
     const SECRET: Option<Exclusion> = Some(Exclusion::Secret);
     const DIRECTORY: Option<Exclusion> = Some(Exclusion::Directory);
     const NAME: Option<Exclusion> = Some(Exclusion::Name);
-    for (text, is_source, expected) in [
+    let cases = [
         ("src/lib.rs", true, None),
         ("notes.zig", false, None),
         // Each directory that holds what was not written here, wherever it stands.
@@ -49,10 +49,21 @@ fn a_file_is_left_out_for_the_first_rule_that_its_path_breaks() {
         ("mail.keystore", false, SECRET),
         ("mail.kdbx", false, SECRET),
         ("mail.ppk", false, SECRET),
+        // A template or a copy of such a file holds what the file holds.
+        ("config/secrets.yml.erb", false, SECRET),
+        ("credentials.yml.j2", false, SECRET),
+        ("id_rsa.pub.bak", false, SECRET),
+        ("server.pem.bak", false, SECRET),
+        ("auth.json.bak", false, SECRET),
+        // A page or a schema is no program that could be named after what it does.
+        ("credentials.html", false, SECRET),
+        ("secrets.graphql", false, SECRET),
         // Source code has these names too.
         ("src/secrets.rs", true, None),
         ("src/id_map.rs", true, None),
         ("src/credentials.php", true, None),
+        ("tools/secrets.py", true, None),
+        ("web/api.key.ts", true, None),
         // Code in a language that nothing reads is no less code.
         ("java/SecretStore.java", false, None),
         ("web/SecretBox.vue", false, None),
@@ -60,9 +71,15 @@ fn a_file_is_left_out_for_the_first_rule_that_its_path_breaks() {
         // A place in a file is written with these.
         ("src/a:b.rs", true, NAME),
         ("src\\a.rs", true, NAME),
-    ] {
-        assert_eq!(exclusion(&path(text), is_source), expected, "{text}");
+    ];
+    let mut wrong = Vec::new();
+    for (text, is_source, expected) in cases {
+        let found = exclusion(&path(text), is_source);
+        if found != expected {
+            wrong.push((text, found));
+        }
     }
+    assert_eq!(wrong, []);
 }
 
 #[test]

@@ -307,10 +307,7 @@ impl Selection {
     /// read, was left out on purpose or is known to hold no code.
     pub(crate) fn gap_of(&self, path: &RelativePath) -> Option<Gap> {
         let Some(left) = self.left.get(path) else {
-            let is_read = self.files.contains_key(path);
-            let mut closed = self.closed_directories.iter();
-            let around = closed.find(|closed| !is_read && is_below(path, closed));
-            return around.map(closed_directory);
+            return self.closed_around(path).map(closed_directory);
         };
         let (reason, detail) = left.gap()?;
         Some(Gap {
@@ -318,6 +315,16 @@ impl Selection {
             detail: detail.map(str::to_owned),
             ..Gap::new(reason)
         })
+    }
+
+    /// The directory that may not be opened and in which this file may stand without anybody knowing; none
+    /// for a file that is known.
+    pub(crate) fn closed_around(&self, path: &RelativePath) -> Option<&RelativePath> {
+        if self.files.contains_key(path) || self.left.contains_key(path) {
+            return None;
+        }
+        let mut closed = self.closed_directories.iter();
+        closed.find(|closed| is_below(path, closed))
     }
 
     /// Whether the view has a file at this path that is not read as code or as text.

@@ -83,6 +83,7 @@ impl ProgramReader {
         let lines = Lines::of(bytes).map_err(|error| AdapterFault::refused(error.to_string()))?;
         facts.lines = lines.starts().clone();
         facts.grammar = self.program.program.grammar();
+        facts.unread = facts.unread.map(|_| asked.digest);
         let checked = facts.check();
         checked.map_err(|error| AdapterFault::refused(format!("its facts are wrong: {error}")))?;
         Ok(facts)

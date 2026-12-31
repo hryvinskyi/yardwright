@@ -14,7 +14,7 @@ use yw_code_model::names::{Language, RepositoryId};
 use yw_code_model::publication::Requirements;
 use yw_code_model::reader::{CoverageLevel, GapScope, GraphReader};
 use yw_code_model::snapshot::Shelf;
-use yw_code_store::{CoveredAt, Reader, StoreError, SyncReport, ViewKey, ViewStatus};
+use yw_code_store::{CoveredAt, Reader, Store, StoreError, SyncReport, ViewKey, ViewStatus};
 
 use crate::base::{commit_under, levels};
 use crate::cache::Cache;
@@ -37,7 +37,7 @@ const LOCAL: &str = "local";
 const MOST_COMMITS: usize = 8;
 
 /// How often a kept view is looked for that others give up meanwhile.
-pub(crate) const MOST_TRIES: usize = 3;
+const MOST_TRIES: usize = 3;
 
 /// The code of one checkout: its files as Git tells of them, what was learned of them before, and the
 /// questions to it. Clones share what is kept.
@@ -420,12 +420,47 @@ impl Graph {
         }
     }
 
+    /// Writes something to a view that was read before, for a question that is about others too. Another
+    /// process may have given the view up since. It is brought in once more then, and takes the place of
+    /// none of the others.
+    ///
+    /// # Errors
+    /// Those of writing, and those of [`Graph::readers`].
+    pub(crate) fn write_to<T>(
+        &self,
+        view: &Fixed,
+        others: &[&Fixed],
+        write: impl Fn(&Store, &ViewKey) -> std::result::Result<T, StoreError>,
+    ) -> Result<T> {
+        let key = self.key(view);
+        let store = self.cache.store()?;
+        let mut written = write(store, &key);
+        for _ in 1..MOST_TRIES {
+            if !matches!(written, Err(StoreError::NoView)) {
+                break;
+            }
+            // A store in memory cannot be written while it is read.
+            drop(self.reader_for(view, others)?);
+            written = write(store, &key);
+        }
+        written.map_err(|error| self.cache.failed(error))
+    }
+
     /// The view as it is kept, whatever is written meanwhile. It has to be brought in before.
     ///
     /// # Errors
     /// As [`Graph::readers`].
     pub(crate) fn reader(&self, view: &Fixed) -> Result<Reader> {
-        let [reader] = self.readers([view])?;
+        self.reader_for(view, &[])
+    }
+
+    /// The same for a question about several views. When the view has to be brought in once more, it takes
+    /// the place of none of the others.
+    ///
+    /// # Errors
+    /// As [`Graph::readers`].
+    pub(crate) fn reader_for(&self, view: &Fixed, others: &[&Fixed]) -> Result<Reader> {
+        let [reader] = self.readers_beside([view], others)?;
         Ok(reader)
     }
 
@@ -439,10 +474,19 @@ impl Graph {
         &self,
         views: [&Fixed; VIEWS],
     ) -> Result<[Reader; VIEWS]> {
+        self.readers_beside(views, &[])
+    }
+
+    fn readers_beside<const VIEWS: usize>(
+        &self,
+        views: [&Fixed; VIEWS],
+        others: &[&Fixed],
+    ) -> Result<[Reader; VIEWS]> {
+        let asked: Vec<&Fixed> = views.iter().chain(others).copied().collect();
         for round in 0..MOST_TRIES {
             if round > 0 {
                 for view in views {
-                    self.brought_for(view, &views)?;
+                    self.brought_for(view, &asked)?;
                 }
             }
             let kept = views.iter().map(|view| self.kept_reader(view));

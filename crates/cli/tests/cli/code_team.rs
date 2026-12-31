@@ -359,6 +359,26 @@ fn a_branch_published_again_at_the_same_commit_takes_the_base_it_has_now() {
 }
 
 #[test]
+fn whether_the_server_has_the_base_of_a_branch_is_asked_once_the_commit_was_read() {
+    let team = Team::new();
+    git(&team.checkout, &["checkout", "-q", "-b", "feature"]);
+    write(&team.checkout, "a.php", "<?php\nfunction send($a) {}\n");
+    commit(&team.checkout);
+    let mut other = team.setup.process_as(&team.alice().handle, &team.checkout);
+    other
+        .env("YW_STATE_DIR", team.setup.root.path().join("other"))
+        .args(["code", "publish", "--target", "main", "--rev", &team.first]);
+    // The first catalogue that the command reads does not have the base yet.
+    team.setup.server.meanwhile("GET", "/v1/code", move || {
+        assert!(other.output().unwrap().status.success());
+    });
+    let published = team.asks(&["code", "publish", "--target", "feature"]);
+    assert_eq!(published["outcome"], "published", "{published}");
+    assert_eq!(team.main()["pointer"]["revision"], team.first.as_str());
+    assert_eq!(published["base"], Value::Null, "{published}");
+}
+
+#[test]
 fn a_job_publishes_a_rewritten_branch_only_while_the_remote_says_that_it_stands_there() {
     let team = Team::new();
     git(&team.checkout, &["checkout", "-q", "-b", "feature"]);

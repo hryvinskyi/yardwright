@@ -187,6 +187,86 @@ fn a_commit_that_is_compared_with_stays_until_it_is_read_whatever_others_ask_mea
     assert_eq!(ended, [""; 0]);
 }
 
+/// Has a file read as a pipe, and another process give up every commit after the reading began and before
+/// it can end.
+#[cfg(unix)]
+fn read_while_commits_go<T>(
+    checkout: &Checkout,
+    file: &std::path::Path,
+    read: impl FnOnce() -> yw_code_graph::Result<T>,
+) -> yw_code_graph::Result<T> {
+    use std::fs::{self, OpenOptions};
+    use std::io::Write as _;
+    use std::process::Command;
+    use std::thread;
+
+    use yw_code_graph::{Graph, Languages};
+
+    let text = fs::read(file).unwrap();
+    fs::remove_file(file).unwrap();
+    assert!(Command::new("mkfifo").arg(file).status().unwrap().success());
+    let cache = checkout.cache();
+    let others = Graph::open(&checkout.root, Some(&cache), Languages::standard()).unwrap();
+    let pipe = file.to_owned();
+    let writing = thread::spawn(move || {
+        // It is open as soon as somebody opened it for reading.
+        let mut pipe = OpenOptions::new().write(true).open(pipe).unwrap();
+        others.prune(&View::Working).unwrap();
+        pipe.write_all(&text).unwrap();
+    });
+    let read = read()?;
+    writing.join().unwrap();
+    Ok(read)
+}
+
+#[cfg(unix)]
+#[test]
+fn what_a_build_hands_over_is_kept_though_others_give_the_commit_up_while_it_is_read() {
+    use std::fs;
+
+    use serde_json::json;
+
+    use crate::builds::digest;
+
+    let api = "<?php\nfunction send() {}\n";
+    let checkout = Checkout::of(&[("api.php", api)]);
+    let commit = checkout.commit();
+    let send = occurrence(api, "send", 0, UTF8, "api/send", DEFINITION);
+    let documents = [document("api.php", UTF8, vec![send])];
+    let build = Build::new(&checkout, "debug", &commit, &documents);
+    fs::write(&build.manifest, build.said.to_string()).unwrap();
+    let index = read_while_commits_go(&checkout, &build.index, || {
+        checkout.graph.import_scip(&build.index, &build.manifest)
+    });
+    let kept = || {
+        let status = checkout.graph.status(&View::Revision(commit.clone()));
+        let kept = status.unwrap().kept;
+        kept.map(|kept| (kept.witnesses.len(), kept.reports.len()))
+    };
+    let of_the_index = (index.map(|_| ()).map_err(|error| error.to_string()), kept());
+
+    let text = "SF:api.php\nFN:2,send\nFNDA:1,send\nend_of_record\n";
+    let said = json!({
+        "revision": commit, "build": "debug", "tool": "counter", "version": "1",
+        "sha256": digest(text.as_bytes()),
+    });
+    let at = |name: &str| checkout.temp.path().join(name);
+    let (report, manifest) = (at("report.info"), at("report.json"));
+    fs::write(&report, text).unwrap();
+    fs::write(&manifest, said.to_string()).unwrap();
+    let observed = read_while_commits_go(&checkout, &report, || {
+        checkout.graph.import_coverage(&report, &manifest)
+    });
+    let runs = observed.map(|observed| observed.runs);
+    let of_the_report = (runs.map_err(|error| error.to_string()), kept());
+
+    // What the index said went with the commit, before the report was read to its end.
+    assert_eq!(
+        (of_the_index, of_the_report),
+        ((Ok(()), Some((1, 0))), (Ok(1), Some((0, 1))))
+    );
+}
+
 #[test]
 fn a_status_of_nothing_kept_makes_nothing() {
     let checkout = Checkout::of(&[("code.php", "<?php\nfunction send() {}\n")]);

@@ -111,11 +111,9 @@ impl Graph {
                 })
             })
             .collect();
-        let runs = self
-            .cache()
-            .store()?
-            .replace_observations(&self.key(&view), &manifest.sha256, &revision, &runs)
-            .map_err(|error| self.cache().failed(error))?;
+        let runs = self.write_to(&view, &[], |store, key| {
+            store.replace_observations(key, &manifest.sha256, &revision, &runs)
+        })?;
         let foreign = known.values().filter(|known| known.is_none()).count();
         Ok(Observed {
             build: manifest.build,

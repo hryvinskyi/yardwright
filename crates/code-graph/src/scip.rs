@@ -114,17 +114,9 @@ impl Graph {
             version: manifest.version.clone(),
             artifact: manifest.sha256,
         };
-        let bound = self
-            .cache()
-            .store()?
-            .replace_bindings(
-                &self.key(&view),
-                &source,
-                &revision,
-                &covered,
-                &joined.pairs,
-            )
-            .map_err(|error| self.cache().failed(error))?;
+        let bound = self.write_to(&view, &[], |store, key| {
+            store.replace_bindings(key, &source, &revision, &covered, &joined.pairs)
+        })?;
         Ok(Artifact {
             build,
             indexer: format!("{} {}", manifest.indexer, manifest.version),

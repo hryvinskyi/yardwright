@@ -33,20 +33,8 @@ const WITHOUT_CODE: [&str; 52] = [
 ];
 
 /// The endings of files in which keys and passwords are kept, whole stores of them among these.
-const OF_SECRETS: [&str; 13] = [
-    ".pem",
-    ".key",
-    ".p8",
-    ".p12",
-    ".pfx",
-    ".jks",
-    ".keystore",
-    ".kdbx",
-    ".ppk",
-    ".env",
-    ".tfvars",
-    ".tfstate",
-    ".tfstate.backup",
+const OF_SECRETS: [&str; 12] = [
+    "pem", "key", "p8", "p12", "pfx", "jks", "keystore", "kdbx", "ppk", "env", "tfvars", "tfstate",
 ];
 
 /// The beginnings of such names that source code has too, as `id_map.rs`. They count for settings, for data
@@ -116,14 +104,18 @@ fn is_apart(part: &str) -> bool {
     part.starts_with('.') || NOT_WRITTEN_HERE.contains(&part)
 }
 
-/// Whether keys or passwords are kept under this name.
+/// Whether keys or passwords are kept under this name. A copy or a template of such a file has another
+/// ending behind its own, and holds what the file holds. A program is named after what it does.
 fn is_secret(name: &str, is_source: bool) -> bool {
     let name = name.to_ascii_lowercase();
     let begins = |beginning: &&str| name.starts_with(*beginning);
-    OF_SECRETS.iter().any(|ending| name.ends_with(ending))
-        || name.starts_with(".env")
-        || name == "auth.json"
-        || !(is_source || is_program(&name)) && OF_SECRETS_OR_CODE.iter().any(begins)
+    let is_of_secrets = |ending: &str| OF_SECRETS.contains(&ending);
+    let endings = name.split_once('.').map_or("", |(_, endings)| endings);
+    let mut endings = endings.rsplit('.');
+    endings.next().is_some_and(is_of_secrets)
+        || [".env", "auth.json"].iter().any(begins)
+        || !(is_source || is_program(&name))
+            && (endings.any(is_of_secrets) || OF_SECRETS_OR_CODE.iter().any(begins))
 }
 
 /// Whether a file that nothing reads is known to hold no code, so that not even its names are told.

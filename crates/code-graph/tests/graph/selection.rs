@@ -237,6 +237,8 @@ fn a_file_that_git_forgot_in_a_directory_that_may_not_be_opened_is_not_gone() {
     use std::fs::{Permissions, set_permissions};
     use std::os::unix::fs::PermissionsExt;
 
+    use yw_code_graph::{Anchor, Evidence, Part, Verdict};
+
     let checkout = Checkout::of(&[("closed/own.py", "def lost():\n    pass\n")]);
     checkout.commit();
     checkout.git(&["rm", "-q", "--cached", "closed/own.py"]);
@@ -244,11 +246,24 @@ fn a_file_that_git_forgot_in_a_directory_that_may_not_be_opened_is_not_gone() {
     set_permissions(&closed, Permissions::from_mode(0o000)).unwrap();
     let asking = Asking::default();
     let answer = checkout.graph.impact("HEAD", &View::Working, &asking);
+    let cited = Anchor {
+        id: "Notes.md#lost".into(),
+        path: "closed/own.py".into(),
+        symbol: "lost".into(),
+        part: Part::Definition,
+    };
+    let checked = checkout
+        .graph
+        .check_anchors("HEAD", &View::Working, &[cited]);
     // A directory that nobody may open could not be deleted after the test.
     set_permissions(&closed, Permissions::from_mode(0o755)).unwrap();
     let answer = answer.unwrap();
     assert_eq!(changes(&answer), [""; 0]);
     assert_eq!(gaps(&answer), ["GrammarError closed"]);
+    let check = &checked.unwrap().checks[0];
+    let reason = "closed_file";
+    assert_eq!(check.after, Evidence::Uncertain { reason });
+    assert_eq!(check.verdict, Verdict::Uncertain);
 }
 
 #[test]

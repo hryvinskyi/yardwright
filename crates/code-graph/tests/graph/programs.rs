@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::fs;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::thread::sleep;
 use std::time::Duration;
 
@@ -13,7 +13,7 @@ use yw_code_graph::{Asking, Graph, Languages, Limits, View};
 use yw_code_model::adapter::{
     AdapterProgram, FetchedFile, Located, Operation, StatedLocation, StatedPlace,
 };
-use yw_code_model::answer::{Answer, Exploration, SaidOperation};
+use yw_code_model::answer::{Answer, Exploration, Impact, SaidOperation};
 use yw_code_model::digest::Digest;
 use yw_code_model::evidence::{Confidence, Evidence};
 use yw_code_model::gaps::{GapReason, StopReason};
@@ -746,6 +746,106 @@ fn a_program_verifies_who_uses_what_changed() {
     );
     let starts = ["start server", "definition client.php:2"].repeat(2);
     assert_eq!(*log.lock().unwrap(), starts);
+}
+
+/// What a change reaches, once a program was asked about both states of it. While it answers about one of
+/// them, others ask about eight commits, and as many are kept. Either all are later ones, so that both states
+/// go, or the first is the state before the change, so that only the one after it goes.
+struct Interrupted {
+    graph: Graph,
+    answer: Answer<Impact>,
+    states: [View; 2],
+    // The graph reads the checkout.
+    _checkout: Checkout,
+}
+
+impl Interrupted {
+    fn at(state: usize, is_first_asked: bool) -> Self {
+        const CHANGED: &str = "<?php\nfunction send() { return 1; }\n";
+        let checkout = undecided();
+        let before = checkout.commit();
+        checkout.write("one.php", CHANGED);
+        let after = View::Revision(checkout.commit());
+        let first = View::Revision(before.clone());
+        let mut asked_by_others: Vec<_> = (0..8)
+            .map(|round| {
+                checkout.write("round.txt", &round.to_string());
+                View::Revision(checkout.commit())
+            })
+            .collect();
+        if is_first_asked {
+            asked_by_others[0] = first.clone();
+        }
+        // Nobody asks about the commit at `HEAD`, which stays whatever happens.
+        checkout.write("round.txt", "last");
+        checkout.commit();
+
+        let programs = [program("server", &[Operation::Definition])];
+        let (others, _) = hosted(&checkout, &programs, &Play::default());
+        let asked = Arc::new(AtomicUsize::new(0));
+        let count = Arc::clone(&asked);
+        let play = Play {
+            // Each state has one place that is asked about, and that before the change comes first.
+            locates: Arc::new(move |_, _| {
+                let now = count.fetch_add(1, Ordering::SeqCst);
+                if now == state {
+                    for view in &asked_by_others {
+                        others.synchronise(view).unwrap();
+                    }
+                }
+                Ok(at(vec![StatedLocation {
+                    path: "one.php".to_owned(),
+                    digest: Some(Digest::of([SEND, CHANGED][now].as_bytes())),
+                    at: StatedPlace::Bytes {
+                        span: Span { start: 15, end: 19 },
+                    },
+                }]))
+            }),
+            ..Play::default()
+        };
+        let (graph, _) = hosted(&checkout, &programs, &play);
+        let asking = Asking {
+            verify: Some(&Forever),
+            ..Asking::default()
+        };
+        let answer = graph.impact(&before, &after, &asking).unwrap();
+        assert_eq!(asked.load(Ordering::SeqCst), 2);
+        Self {
+            graph,
+            answer,
+            states: [first, after],
+            _checkout: checkout,
+        }
+    }
+}
+
+#[test]
+fn what_programs_said_of_one_state_stays_when_the_other_one_is_brought_in_again() {
+    let names = ["the state before", "the state after"];
+    let mut lost = Vec::new();
+    for (moment, asked_meanwhile) in names.iter().enumerate() {
+        let done = Interrupted::at(moment, true);
+        assert_eq!(faults(&done.answer), []);
+        for (view, state) in done.states.iter().zip(names) {
+            let kept = done.graph.explore(view, "one.php#send", &Asking::default());
+            if words(&kept.unwrap()) != proven_by(&["code", "server 1.2"]) {
+                lost.push(format!(
+                    "of {state}, given up while asked about {asked_meanwhile}"
+                ));
+            }
+        }
+    }
+    assert_eq!(lost, [""; 0]);
+}
+
+#[test]
+fn what_programs_said_of_one_state_is_a_gap_when_others_gave_it_up_before_the_answer() {
+    let done = Interrupted::at(1, false);
+    let told = faults(&done.answer);
+    let [(GapReason::AdapterFailed, detail)] = told.as_slice() else {
+        panic!("{told:?}");
+    };
+    assert!(detail.contains("another process gave up"), "{detail}");
 }
 
 #[test]

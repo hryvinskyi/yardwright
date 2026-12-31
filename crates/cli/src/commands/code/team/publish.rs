@@ -240,11 +240,11 @@ impl Job<'_> {
             Line::Tip | Line::Confirmed | Line::Passed => self.base(ours)?,
         };
         let went = match &base {
-            Some(base) if !self.has(ours, base) => match self.publish_base(ours, base)? {
-                Attempt::Done(went) => Some(went),
+            Some(base) => match self.provide(base)? {
+                Attempt::Done(went) => went,
                 Attempt::Moved => return Ok(Attempt::Moved),
             },
-            Some(_) | None => None,
+            None => None,
         };
         let step = Step {
             target,
@@ -353,6 +353,24 @@ impl Job<'_> {
             ));
         }
         Ok(base)
+    }
+
+    /// Publishes the commit at which the branch left the default one, unless the server has it. Gives what
+    /// went.
+    ///
+    /// The catalogue is read for it once more. Reading a commit can take minutes, and the server may have
+    /// deleted the base since the command began. It holds the base as soon as the publication of the branch
+    /// has begun, so that only the short time until then is left in which it could go. The branch itself is
+    /// published where the first catalogue had it, for that is what was compared.
+    fn provide(&self, base: &Revision) -> Result<Attempt<Option<Went>>, Failure> {
+        let now = self.team.ours()?;
+        if self.has(&now, base) {
+            return Ok(Attempt::Done(None));
+        }
+        Ok(match self.publish_base(&now, base)? {
+            Attempt::Done(went) => Attempt::Done(Some(went)),
+            Attempt::Moved => Attempt::Moved,
+        })
     }
 
     /// Whether the server finds a snapshot of the commit at which the branch left the default one, for all
