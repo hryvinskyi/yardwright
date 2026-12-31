@@ -772,7 +772,9 @@ fn a_token_kept_in_the_os_store_that_cannot_be_read_is_no_decision_and_one_warni
     let answer = reply(&out);
     assert_eq!(answer["decision"], "no_objection", "{answer}");
     let notice = answer["notice"].as_str().unwrap_or_default();
-    assert!(notice.contains("yw login"), "{answer}");
+    // Some machines have a store without this token, and one without a desktop has no store at all.
+    let says_why = notice.contains("yw login") || notice.contains("credential store");
+    assert!(says_why, "{answer}");
     assert!(
         started.elapsed() < StdDuration::from_secs(10),
         "the hook never waits on the OS store"
