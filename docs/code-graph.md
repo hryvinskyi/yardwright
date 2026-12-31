@@ -125,8 +125,12 @@ is told once for each import, with all of its requirements and locked versions.
 - **A definition counts as changed though its text did not** when an import or a module gives a name in it another
   meaning. For a type that it states this is `signature changed`, for a name inside it `body changed`. The answer names
   the first such name: "Order leads elsewhere now". A name that is imported by another way and still means the same
-  definition does not count. For a package that is not in the repository, that is the same name in the same module. A
-  name that stands for a whole module counts when the module has moved.
+  definition does not count. For a package that is not in the repository, and for the standard library of Rust, that is
+  the same name in the same module. A name that stands for a whole module counts when it leads to another module. A
+  module whose file was renamed is the same one when the import follows it. In a file that moved, a name counts when
+  what it led to stayed behind and the name does not lead there any more.
+- **When the header of an `impl` block changed**, or its type or trait leads elsewhere, those who use its members depend
+  on the block.
 - **A use leads nowhere** only when nothing that was not read or is not known could still hold its target. Otherwise the
   use is listed without that, and "Not known" names the reason with its place. These count:
   - a file that is new or has another text and was not read whole, wherever it stands, when it may hold code of the
@@ -135,7 +139,7 @@ is told once for each import, with all of its requirements and locked versions.
   - a directory that yw may not open;
   - a macro that is called outside of functions, when the file with the call or the one that declares the macro is new
     or has another text. The macro has to be given the name of the target or of its type, also under another name that
-    an import gives the type;
+    an import, or a type alias in a new or changed file, gives the type;
   - for a method of a Rust type, an attribute or a `derive` that neither the type nor the block had before. One of the
     standard library, such as `derive(Clone)`, counts only for the methods of its own trait. An attribute that stood
     there before does not count, also when its arguments or the code of its macro changed;
@@ -150,8 +154,9 @@ is told once for each import, with all of its requirements and locked versions.
   This holds for a renamed file too, when Git reports the rename.
 
 An empty answer has two forms. "There is no such definition" means that everything was looked at. "No such definition
-was found, and not everything is known" means that a part named under "Not known" may hide one. Neither is a failure:
-the exit status is 0.
+was found, and not everything is known" means that a part named under "Not known" may hide one, or that the time ended
+first. For changes the two are "Nothing changed that the graph knows of" and "No change was found, and not everything is
+known". None of these is a failure: the exit status is 0.
 
 A test in the answer is a candidate for review. Unless a report of coverage saw it run, nothing shows that it covers
 the change. The graph never changes a work item, claim or required check.
@@ -233,12 +238,12 @@ A use is proven when the code leaves nothing else that could run there. In these
 | PHP | The nearest member of the name is private or protected, and the code may not name it there. What a class further up has is not told |
 | PHP | `static::` names a private member, and a class below has one of the same name. Both are told |
 | Python | A value of a tuple is taken after a star, or with a number that is not written out. It may be any of the values. Otherwise a part of a tuple has the type of its place. A tuple type with a star in it, as `tuple[A, *tuple[B, ...]]`, tells no place apart |
-| Python | A name is given by `from x import *` under a condition, or only under a condition after such an import. Without a condition, a later `from x import *` replaces a name that the module had before, but not one that a function gives it. When the module behind the star has the name only under a condition, what the file had before stays possible too. Where the module also gives the name another value, the name stays possible |
+| Python | A name is given by `from x import *` under a condition, or only under a condition after such an import. Without a condition, a later `from x import *` replaces a name that the module had before, but not one that a function gives it. A name that it surely brings into a package also stands before a file of the package with that name. When the module behind the star has the name only under a condition, what the file had before stays possible too. Where the module also gives the name another value, the name stays possible |
 | Python | A name is imported and then given another value, by an assignment, a loop, `del`, or a function with `global`, which may also import or declare it. `None` under a condition, as after `except ImportError`, does not count |
-| Python | A method checks an attribute of its object, as in `if isinstance(self.store, Shelf)`. From there on the attribute may be a `Shelf`, or whatever its class gives it, and so may what the method assigns to it after a check. When the class itself says that it is a `Shelf` and nothing else, the use stays proven. `if self.store` and `if self.store is not None` change nothing. A local variable keeps what the check says |
-| Python | A module defines or imports a name only under a condition, in a loop, in `try` or `except`, or in `match`, and another file uses it. In the same file a use under the same condition stays proven, and so does the use of a name that is imported this way, as under `if TYPE_CHECKING` |
-| Python | A variable or an attribute that holds a class is used as a type or as the base of a class, as in `Late = Store` and `class Special(Late)`. What such a class has may run in place of what the base has, and is told there as possible |
-| Python, TypeScript, JavaScript, PHP | A class has a base that yw could not follow for certain, and a member is found behind that base |
+| Python | A method checks an attribute of its object, as in `if isinstance(self.store, Shelf)`. From there on the attribute may be a `Shelf`, or whatever its class gives it, and so may what the method assigns to it after a check. When the method makes the next value out of the attribute itself, as in `self.store = self.store.next()`, that value is told from what the class gives and what was checked, and not from what the method assigned before. When the class itself says that it is a `Shelf` and nothing else, the use stays proven. `if self.store` and `if self.store is not None` change nothing. A local variable keeps what the check says |
+| Python | A module defines or imports a name only under a condition, in a loop, in `try`, `except` or `with`, or in `match`, and another file uses it. In the same file a use under the same condition stays proven, and so does the use of a name that is imported this way, as under `if TYPE_CHECKING` |
+| Python | A variable or an attribute that holds a class is used as a type or as the base of a class, as in `Late = Store` and `class Special(Late)`. What such a class has may run in place of what the base has, and is told there as possible. Another name that is stated as a type, as in `Late: TypeAlias = Store`, is the class itself, and the use stays proven |
+| Python, TypeScript, JavaScript, PHP | A class has a base that yw could not follow for certain, and a member is found behind that base. This also holds when the base is one of several classes, as after `try` and `except ImportError`, and one of them has no such member |
 | TypeScript, JavaScript | A member of an object is written before something that is spread in the object, which may replace it. This also holds for a whole module that is spread |
 | TypeScript, JavaScript | A value is taken by its place from a list that is written out, as in `const [a, b] = [...given, new Store()]`, and an empty place or a list that is spread stands before it. It may be any of the values |
 | JavaScript | A file passes a default on with `Object.assign(exports, require(…))` or `...require(…)` |
@@ -249,14 +254,21 @@ A use is proven when the code leaves nothing else that could run there. In these
 path of a file. The aliases of a `tsconfig.json` hold only for the files of its own package. Of several entries or
 aliases, only the one that says the most of a name counts, also when nothing stands where it points. Names of a pattern
 that takes a name apart, such as `./*-icon`, lead nowhere, and "Not known" says so. An entry with an ending, such as
-`./icons/*.js`, speaks only of names that are written with it. When another entry leads the same names without the
-ending to another place, they lead nowhere. `export *` does not pass on `default`.
+`./icons/*.js`, speaks only of names that are written with it. yw knows the names of modules without their endings. When
+a manifest leads one name to different places, depending on the ending that it is written with, the name leads nowhere.
+So it is too when one of the entries for just that name points to nothing, or when an entry for one name, such as
+`./home`, stands beside a pattern, such as `./*.js`, that leads to another file. `export *` does not pass on `default`.
 
 **Types inside another type.** The type of a value may stand in a namespace, a class or an enum of another file, as in
 `options: Api.Options` after `import { Api } from './api'`. The type is found. The members of the value are not, and
 "Not known" says so. A name that such a namespace gives, as in `import Order = Api.Order`, leads nowhere, and that is
-told too. `import('./api').Order[]` and `import('./api').Page<Order>` cannot be read. The rest of the file is then told
-as not read.
+told too.
+
+What stands behind the type of an import cannot be read: the brackets in `import('./api').Order[]` and in
+`import('./api').Order['total']`, and `<Order>` in `import('./api').Page<Order>`. "Not known" says so where the
+definition around it is asked for. A name there is told as no use, but a question for it, such as `total`, names the
+file. In the type of a parameter, a result or a field, `Order` itself is no use either. After `<…>` in the type of a
+parameter, that function and those behind it may be missing. Otherwise the rest of the file is read.
 
 The name of a Rust package means its library. A `main.rs` beside `lib.rs` is not reached by that name, from a test or
 from another package. When a manifest puts the library into a file of another name, such as `src/engine.rs`, the name of
@@ -624,7 +636,8 @@ Files whose names keys and passwords are kept under are never read, such as `.en
 file, as `server.pem.bak` and `secrets.yml.erb`: endings such as `bak`, `old`, `dist`, `example`, `tmpl`, `j2` and `erb`
 are taken off first, and the name in front of them decides. A program, a page, a template of pages, a style or a schema
 is not left out because its name begins with `secret`, `credentials`, `id_` or `auth.json`, as `SecretStore.java`,
-`credentials.html` and `auth.json.ts` do.
+`credentials.html` and `auth.json.ts` do. A file with settings that is filled in by the means of a page is no page:
+`secrets.yml.mustache` and `production.env.hbs` are not read.
 
 A directory that yw may not open is named as a gap, because new files in it are not known. A directory that is left out
 anyway, such as `vendor`, is not named.
