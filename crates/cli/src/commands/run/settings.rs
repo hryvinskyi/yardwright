@@ -102,7 +102,7 @@ pub(super) fn run_file(dirs: &GitDirs) -> Result<RunFile, Failure> {
                 "no_run_settings",
                 format!(
                     "{} does not exist. Name at least the check that says whether the work holds:\n\n\
-                     [[run.checks]]\nname = \"tests\"\ncommand = \"cargo test\"",
+                     [[run.checks]]\nname = \"tests\"\ncommand = \"<what tests this project>\"",
                     path.display()
                 ),
             )
