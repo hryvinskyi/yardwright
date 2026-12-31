@@ -8,8 +8,8 @@ use yw_domain::proposal::{CandidateDigest, ProposalRefused};
 use super::Details;
 
 /// The HTTP status of a refused proposal, decision or step of a publication: what another member may do is
-/// forbidden, a proposal that can never be made of what was sent cannot be processed, and all else
-/// conflicts with where the proposal, its recipient or the settings stand.
+/// forbidden, what names nothing or too much, or lacks something, cannot be processed, and all else conflicts
+/// with where the proposal and its recipient stand.
 pub(super) const fn candidate_status(refused: &CandidateRefused) -> StatusCode {
     match refused {
         CandidateRefused::Proposal(refusal) => match &refusal.reason {
@@ -30,10 +30,9 @@ pub(super) const fn candidate_status(refused: &CandidateRefused) -> StatusCode {
             | ProposalRefused::WasTaken
             | ProposalRefused::IsClosed => StatusCode::CONFLICT,
         },
-        CandidateRefused::NotAProposal(_) => StatusCode::UNPROCESSABLE_ENTITY,
-        CandidateRefused::UnknownRecipient(_) | CandidateRefused::Ambiguous { .. } => {
-            StatusCode::CONFLICT
-        }
+        CandidateRefused::NotAProposal(_)
+        | CandidateRefused::UnknownRecipient(_)
+        | CandidateRefused::Ambiguous { .. } => StatusCode::UNPROCESSABLE_ENTITY,
     }
 }
 

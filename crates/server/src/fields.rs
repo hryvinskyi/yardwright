@@ -14,8 +14,8 @@ use yw_app::AppError;
 use yw_app::error::Missing;
 use yw_app::use_cases::EventCursor;
 use yw_domain::ids::{
-    ActionId, EventId, FileId, GrantId, HoldId, InvitationId, ItemId, MessageId, NoteId, RunAskId,
-    RunOrderId, SessionId, SetupAskId, ThreadId,
+    ActionId, EventId, FileId, GrantId, HoldId, InvitationId, ItemId, MessageId, NoteId,
+    ProposalId, RunAskId, RunOrderId, SessionId, SetupAskId, ThreadId,
 };
 use yw_domain::label::LabelName;
 use yw_domain::member::{PersonRole, Role};
@@ -159,6 +159,14 @@ pub fn parse_person_role(text: &str) -> Result<PersonRole, &'static str> {
 /// The not-found refusal for text that is not an id.
 pub fn invitation_in_path(text: &str) -> Result<InvitationId, ApiError> {
     record_in_path(text, InvitationId, "invitation")
+}
+
+/// The proposal a path segment names. Text that is not an id names no proposal.
+///
+/// # Errors
+/// The not-found refusal for text that is not an id.
+pub fn proposal_in_path(text: &str) -> Result<ProposalId, ApiError> {
+    record_in_path(text, ProposalId, "proposal of a candidate")
 }
 
 /// The item a path segment names. Text that is not an id names no item.

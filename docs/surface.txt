@@ -255,6 +255,7 @@ reason
 /v1/admin/tracker/actions/{id}/cancel POST
 /v1/admin/tracker/actions/{id}/retry POST
 /v1/admin/worktrees/force-release POST
+/v1/candidates/{start}/proposal GET
 /v1/claims GET
 /v1/edit-check POST
 /v1/escalations POST
@@ -315,6 +316,15 @@ reason
 /v1/project/items.csv GET
 /v1/project/items.json GET
 /v1/projects POST
+/v1/proposals GET POST
+/v1/proposals/{id}/approve POST
+/v1/proposals/{id}/decline POST
+/v1/proposals/{id}/publication/ask POST
+/v1/proposals/{id}/publication/beat POST
+/v1/proposals/{id}/publication/begin POST
+/v1/proposals/{id}/publication/let-go POST
+/v1/proposals/{id}/publication/record POST
+/v1/proposals/{id}/withdraw POST
 /v1/prs/closed POST
 /v1/prs/merged POST
 /v1/prs/state POST
@@ -403,6 +413,7 @@ GET /v1/items/{id}/run-question-hold ?turn (required)
 GET /v1/news ?unread
 GET /v1/pr-status ?base
 GET /v1/pr-status ?repo
+GET /v1/proposals ?all
 GET /v1/ready ?cursor
 GET /v1/ready ?limit
 GET /v1/runs/{run}/words ?pictures
@@ -594,6 +605,18 @@ POST /v1/projects colour
 POST /v1/projects key
 POST /v1/projects name
 POST /v1/projects slug
+POST /v1/proposals proposed
+POST /v1/proposals/{id}/decline why
+POST /v1/proposals/{id}/publication/ask hand
+POST /v1/proposals/{id}/publication/ask way
+POST /v1/proposals/{id}/publication/beat hand
+POST /v1/proposals/{id}/publication/begin hand
+POST /v1/proposals/{id}/publication/begin host
+POST /v1/proposals/{id}/publication/begin way
+POST /v1/proposals/{id}/publication/let-go hand
+POST /v1/proposals/{id}/publication/record fact
+POST /v1/proposals/{id}/publication/record hand
+POST /v1/proposals/{id}/withdraw why
 POST /v1/prs/closed pr
 POST /v1/prs/merged base
 POST /v1/prs/merged files[]
@@ -1140,6 +1163,34 @@ conflicts::BaseConflicts.standing = none
 conflicts::BaseConflicts.standing = reckoning
 conflicts::BaseConflicts.standing = unknown
 conflicts::BaseConflicts.standing = unnamed
+content::ByHand.files[]: content::ByHandFile
+content::ByHand.more
+content::ByHand.what
+content::ByHandFile.change
+content::ByHandFile.path
+content::ProposedBase.commit
+content::ProposedBase.name
+content::ProposedCandidate.base: content::ProposedBase
+content::ProposedCandidate.by_hand[]: content::ByHand
+content::ProposedCandidate.candidate
+content::ProposedCandidate.changes[]: content::ProposedChange
+content::ProposedCandidate.check: content::ProposedCheck
+content::ProposedCandidate.commit
+content::ProposedCandidate.name
+content::ProposedCandidate.recipient
+content::ProposedCandidate.way: content::WayToPublish
+content::ProposedCandidate.way_back (may be null)
+content::ProposedChange.adds
+content::ProposedChange.item (may be null)
+content::ProposedChange.name
+content::ProposedChange.revision
+content::ProposedChange.title
+content::ProposedCheck.at
+content::ProposedCheck.by[]
+content::ProposedCheck.host
+content::WayToPublish.digest
+content::WayToPublish.program
+content::WayToPublish.version
 deletion::LostCommit.commit
 deletion::LostCommit.title
 deletion::WorkDeletion(deleted)
@@ -1908,6 +1959,57 @@ project_items::ItemOf.changed_at (may be null)
 project_items::ItemOf.completed_at (may be null)
 project_items::ProjectOf.name (may be null)
 project_items::ProjectOf.slug
+proposal::ProposalEnd(declined).why
+proposal::ProposalEnd(failed).fault: proposal::PublicationFault
+proposal::ProposalEnd(published).names_commit
+proposal::ProposalEnd(published).version
+proposal::ProposalEnd(withdrawn).why (may be null)
+proposal::ProposalEnd.kind = declined
+proposal::ProposalEnd.kind = failed
+proposal::ProposalEnd.kind = published
+proposal::ProposalEnd.kind = withdrawn
+proposal::PublicationFault(not_known).why
+proposal::PublicationFault(other_commit).commit
+proposal::PublicationFault(other_commit).version
+proposal::PublicationFault(told).why
+proposal::PublicationFault.kind = not_known
+proposal::PublicationFault.kind = other_commit
+proposal::PublicationFault.kind = told
+proposals::DecidedView has the keys of proposals::ShownView
+proposals::DecidedView.changed
+proposals::DoneView.at
+proposals::DoneView.by
+proposals::LeaderView.by
+proposals::LeaderView.host
+proposals::LeaderView.since
+proposals::ListAnswer.proposals[]: proposals::ProposalView
+proposals::OutsideView.asked_until (may be null)
+proposals::OutsideView.begun (may be null)
+proposals::OutsideView.taken (may be null)
+proposals::ProposalView.approved: proposals::DoneView (may be null)
+proposals::ProposalView.at
+proposals::ProposalView.by
+proposals::ProposalView.candidate
+proposals::ProposalView.changes
+proposals::ProposalView.closed: proposals::DoneView (may be null)
+proposals::ProposalView.commit
+proposals::ProposalView.end: proposal::ProposalEnd (may be null)
+proposals::ProposalView.id
+proposals::ProposalView.led: proposals::LeaderView (may be null)
+proposals::ProposalView.name
+proposals::ProposalView.recipient
+proposals::ProposalView.state = waiting | approved | publishing | closed
+proposals::RecordedAnswer.proposal: proposals::ProposalView
+proposals::ShownView.approval_stands
+proposals::ShownView.approvers[] (may be null)
+proposals::ShownView.failed_since: proposals::ProposalView (may be null)
+proposals::ShownView.key
+proposals::ShownView.last_live: proposals::ProposalView (may be null)
+proposals::ShownView.outside: proposals::OutsideView (may be null)
+proposals::ShownView.proposal: proposals::ProposalView
+proposals::ShownView.proposed: content::ProposedCandidate
+proposals::ShownView.refused (may be null)
+proposals::ShownView.thread_id (may be null)
 radar::ClaimsAnswer.claims[]: radar::LiveClaimView
 radar::FootprintAnswer.changed (may be absent)
 radar::FootprintAnswer.reason (may be absent)

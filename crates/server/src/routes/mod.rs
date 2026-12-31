@@ -25,6 +25,7 @@ pub mod notify;
 pub mod pages;
 pub mod project;
 pub mod project_items;
+pub mod proposals;
 pub mod radar;
 pub mod ready;
 pub mod reports;

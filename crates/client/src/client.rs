@@ -29,6 +29,7 @@ mod news;
 mod notes;
 mod notify;
 mod project;
+mod proposals;
 mod repeat;
 mod run_asks;
 mod run_changes;

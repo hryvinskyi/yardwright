@@ -60,6 +60,8 @@ mod project;
 #[cfg(test)]
 mod project_items;
 #[cfg(test)]
+mod proposals;
+#[cfg(test)]
 mod radar;
 #[cfg(test)]
 mod ready;

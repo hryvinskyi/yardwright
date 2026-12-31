@@ -1,6 +1,7 @@
 //! The publication of an approved proposal: who may lead it, when the program may be asked, and what is
 //! recorded of it.
 
+use serde::{Deserialize, Serialize};
 use time::{Duration, OffsetDateTime};
 
 use super::{
@@ -48,7 +49,8 @@ pub struct LastLive {
 }
 
 /// How far a publication is when a process begins to lead it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "standing", rename_all = "snake_case")]
 pub enum Standing {
     /// Nothing was asked for that may have done something.
     Unasked,
@@ -62,7 +64,8 @@ pub enum Standing {
 }
 
 /// What a process is told that wants to ask the program to publish.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "asking", rename_all = "snake_case")]
 pub enum Asking {
     /// It may, once.
     Allowed,
@@ -74,7 +77,8 @@ pub enum Asking {
 }
 
 /// What a process found out about a publication that it leads.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
 pub enum PublicationFact {
     /// Nothing was done outside.
     Absent,
@@ -105,6 +109,7 @@ pub enum PublicationFact {
         /// What that version is called.
         version: WhatItIsCalled,
         /// The commit.
+        #[serde(deserialize_with = "crate::commit::read_full")]
         commit: CommitSha,
     },
     /// It failed.

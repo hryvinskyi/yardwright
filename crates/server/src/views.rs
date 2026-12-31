@@ -45,6 +45,7 @@ pub mod files;
 pub mod items;
 pub mod labels;
 pub mod notify;
+pub mod proposals;
 pub mod slots;
 pub mod tracker;
 pub mod worktrees;

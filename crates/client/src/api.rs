@@ -24,6 +24,7 @@ mod news;
 mod notes;
 mod notify;
 mod project;
+mod proposals;
 mod run_orders;
 mod run_words;
 mod runs;
@@ -87,6 +88,10 @@ pub use notify::{
 pub use project::{
     ChangeLook, KeptProject, Look, MadeProject, Me, NewProject, ProjectClosed, ProjectRef, RepoRef,
     SettingsApplied, Versions,
+};
+pub use proposals::{
+    CandidateProposal, CandidateProposals, DecidedProposal, DoneBy, DoneOutside, FactRecorded,
+    LeadRequest, ProposalStage, PublicationLeader, RecordFactRequest, ShownProposal,
 };
 pub use run_orders::{
     EndRunOrder, GivenRunAsk, GivenRunOrder, GivenSetupAsk, ListenRequest, RunOrderWork,
