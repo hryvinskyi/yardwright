@@ -124,6 +124,14 @@ pub trait UiSessionRows: Send {
         hash: &TokenHash,
         expires_at: OffsetDateTime,
     ) -> StoreResult<()>;
+    /// Moves a browser session's end because its person proved again at `proved_at` who they are.
+    async fn renew_ui_session(
+        &mut self,
+        project: ProjectId,
+        hash: &TokenHash,
+        proved_at: OffsetDateTime,
+        expires_at: OffsetDateTime,
+    ) -> StoreResult<()>;
     /// Removes a browser session.
     async fn delete_ui_session(&mut self, project: ProjectId, hash: &TokenHash) -> StoreResult<()>;
     /// Removes every browser session of a member; answers how many.

@@ -4,7 +4,7 @@ use async_trait::async_trait;
 use time::OffsetDateTime;
 
 use yw_domain::ids::{HoldId, MemberId, NotificationId, ProjectId};
-use yw_domain::notify::{ChannelKind, NotifySubject};
+use yw_domain::notify::{ChannelKind, MailAddress, NotifySubject};
 
 use super::store::StoreResult;
 use crate::records::{
@@ -52,6 +52,14 @@ pub trait NotifyRows: Send {
         project: ProjectId,
         member: MemberId,
     ) -> StoreResult<Vec<ChannelRecord>>;
+
+    /// The mail channels of every project whose member lets a link sent to this mailbox sign them in,
+    /// whatever the case of its letters, ordered by project and member. A project that moved to another
+    /// server is left out; one that waits for its deletion is not.
+    async fn channels_signing_in(
+        &mut self,
+        mailbox: &MailAddress,
+    ) -> StoreResult<Vec<InProject<ChannelRecord>>>;
 
     /// Removes the member's channel of this kind; answers whether there was one.
     async fn delete_channel(

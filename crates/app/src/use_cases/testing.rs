@@ -299,6 +299,7 @@ impl Env {
             state: ChannelState::Confirmed {
                 address: ChannelAddress::parse(ChannelKind::Telegram, "4242").unwrap(),
                 at,
+                signs_in: false,
             },
             created_at: at,
         };

@@ -31,7 +31,7 @@ use yw_domain::item::{
 use yw_domain::label::LabelName;
 use yw_domain::member::{ExternalLogin, PersonRole};
 use yw_domain::message::{Ack, Importance, Recipients, SessionLabel, speaks_for};
-use yw_domain::notify::{ChannelKind, NotifySubject};
+use yw_domain::notify::{ChannelAddress, ChannelKind, MailAddress, NotifySubject};
 use yw_domain::paths::{RelPath, RepoPath};
 use yw_domain::radar::{Footprint, FootprintDigest, FootprintEntry, Overlap, OverlapKey};
 use yw_domain::repo::RepoId;
@@ -412,6 +412,24 @@ fn dangling(what: &str) -> StoreError {
     StoreError::Backend(Box::new(std::io::Error::other(format!(
         "{what} refers to a record that does not exist"
     ))))
+}
+
+/// What makes a channel the link a member asked for: a change of any of it withdraws what they allowed
+/// it to carry.
+fn link_of(
+    channel: &ChannelRecord,
+) -> (
+    &'static str,
+    Option<&ChannelAddress>,
+    Option<OffsetDateTime>,
+    OffsetDateTime,
+) {
+    let (state, address, at) = match &channel.state {
+        ChannelState::Pending { address, .. } => ("pending", address.as_ref(), None),
+        ChannelState::Confirmed { address, at, .. } => ("confirmed", Some(address), Some(*at)),
+        ChannelState::Broken { address, at, .. } => ("broken", Some(address), Some(*at)),
+    };
+    (state, address, at, channel.created_at)
 }
 
 impl State {
@@ -3273,7 +3291,7 @@ impl NotifyRows for MemoryTx {
             .work
             .channels
             .get(&key)
-            .is_some_and(|previous| previous != channel)
+            .is_some_and(|previous| link_of(previous) != link_of(channel))
         {
             self.work
                 .remove_question_opt_in(project, channel.member, channel.kind);
@@ -3296,6 +3314,32 @@ impl NotifyRows for MemoryTx {
             .collect();
         found.sort_by_key(|c| c.kind.key());
         Ok(found)
+    }
+
+    async fn channels_signing_in(
+        &mut self,
+        mailbox: &MailAddress,
+    ) -> StoreResult<Vec<InProject<ChannelRecord>>> {
+        let is_theirs = |state: &ChannelState| {
+            matches!(state, ChannelState::Confirmed { address, signs_in: true, .. }
+                if MailAddress::parse(address.as_str()).is_ok_and(|a| a.is_same_mailbox(mailbox)))
+        };
+        let moved = |project: &ProjectId| {
+            self.work
+                .projects
+                .get(project)
+                .is_some_and(|p| p.moved.is_some())
+        };
+        Ok(self
+            .work
+            .channels
+            .iter()
+            .filter(|((project, _, _), channel)| is_theirs(&channel.state) && !moved(project))
+            .map(|((project, _, _), channel)| InProject {
+                project: *project,
+                record: channel.clone(),
+            })
+            .collect())
     }
 
     async fn delete_channel(
@@ -4191,6 +4235,22 @@ impl UiSessionRows for MemoryTx {
         if let Some(session) = self.work.ui_sessions.get_mut(hash)
             && session.project == project
         {
+            session.record.expires_at = expires_at;
+        }
+        Ok(())
+    }
+
+    async fn renew_ui_session(
+        &mut self,
+        project: ProjectId,
+        hash: &TokenHash,
+        proved_at: OffsetDateTime,
+        expires_at: OffsetDateTime,
+    ) -> StoreResult<()> {
+        if let Some(session) = self.work.ui_sessions.get_mut(hash)
+            && session.project == project
+        {
+            session.record.proved_at = proved_at;
             session.record.expires_at = expires_at;
         }
         Ok(())

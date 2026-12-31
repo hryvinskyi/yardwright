@@ -87,7 +87,7 @@ async fn destination(
         .into_iter()
         .find(|c| c.kind == kind)
         .and_then(|c| match c.state {
-            ChannelState::Confirmed { address, at } => Some((address, at)),
+            ChannelState::Confirmed { address, at, .. } => Some((address, at)),
             ChannelState::Pending { .. } | ChannelState::Broken { .. } => None,
         }))
 }

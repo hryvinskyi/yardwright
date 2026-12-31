@@ -196,6 +196,7 @@ async fn busy() -> (Env, Dependencies) {
         state: ChannelState::Confirmed {
             address: ChannelAddress::parse(ChannelKind::Slack, "U0ALICE01").unwrap(),
             at: env.now(),
+            signs_in: false,
         },
         created_at: env.now(),
     };

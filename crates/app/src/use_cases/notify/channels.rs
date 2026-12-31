@@ -54,6 +54,8 @@ pub enum ChannelStanding {
         address: ChannelAddress,
         /// When it was confirmed.
         at: OffsetDateTime,
+        /// Whether a link sent there signs a browser in as them.
+        signs_in: bool,
     },
     /// The channel said the address is gone; nothing goes there until it is set again.
     Broken {
@@ -458,6 +460,7 @@ impl ManageChannels {
                 state: ChannelState::Confirmed {
                     address: matched.address.clone(),
                     at: now,
+                    signs_in: false,
                 },
                 ..matched.record.clone()
             };
@@ -547,9 +550,14 @@ fn standing(state: &ChannelState) -> ChannelStanding {
             address: address.clone(),
             expires_at: *expires_at,
         },
-        ChannelState::Confirmed { address, at } => ChannelStanding::Confirmed {
+        ChannelState::Confirmed {
+            address,
+            at,
+            signs_in,
+        } => ChannelStanding::Confirmed {
             address: address.clone(),
             at: *at,
+            signs_in: *signs_in,
         },
         ChannelState::Broken {
             address,

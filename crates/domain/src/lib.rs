@@ -59,6 +59,7 @@ pub mod run;
 pub mod saved_text;
 pub mod session;
 pub mod settings;
+pub mod sign_in;
 pub mod slot;
 mod text;
 pub mod text_refs;

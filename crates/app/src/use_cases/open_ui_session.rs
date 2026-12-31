@@ -85,7 +85,7 @@ impl OpenUiSession {
         let expires_at = now + UI_SESSION_LIFETIME;
         let secret = match self.held(&mut work, held).await? {
             Some((kept, found)) if found.record.token == actor.token => {
-                work.extend_ui_session(actor.project, &found.record.hash, expires_at)
+                work.renew_ui_session(actor.project, &found.record.hash, now, expires_at)
                     .await?;
                 kept
             }
@@ -94,7 +94,7 @@ impl OpenUiSession {
                     work.delete_ui_session(found.project, &found.record.hash)
                         .await?;
                 }
-                self.opened(&mut work, &actor, expires_at).await?
+                self.opened(&mut work, &actor, now, expires_at).await?
             }
         };
         work.commit_despite_move().await?;
@@ -110,6 +110,7 @@ impl OpenUiSession {
         &self,
         work: &mut Work,
         actor: &Actor,
+        proved_at: OffsetDateTime,
         expires_at: OffsetDateTime,
     ) -> Result<SecretToken, AppError> {
         let secret = self.tokens.generate();
@@ -117,6 +118,7 @@ impl OpenUiSession {
             hash: self.hasher.hash(&secret),
             member: actor.member,
             token: actor.token.clone(),
+            proved_at,
             expires_at,
         };
         work.insert_ui_session(actor.project, &record).await?;

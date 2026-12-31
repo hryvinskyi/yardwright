@@ -230,6 +230,7 @@ async fn replacing_the_channel_invalidates_old_replies_and_requires_a_new_opt_in
         state: ChannelState::Confirmed {
             address: ChannelAddress::parse(TELEGRAM, "67890").unwrap(),
             at: stamp(3),
+            signs_in: false,
         },
         created_at: stamp(2),
         ..before

@@ -144,6 +144,12 @@ impl MailAddress {
         email(text)?;
         Ok(Self(text.to_owned()))
     }
+
+    /// Whether both name one mailbox: they differ at most in the case of Latin letters, which no mail
+    /// server in use tells apart.
+    pub fn is_same_mailbox(&self, other: &Self) -> bool {
+        self.0.eq_ignore_ascii_case(&other.0)
+    }
 }
 
 string_value!(MailAddress, AddressError);

@@ -15,7 +15,7 @@ use yw_app::records::{
 };
 use yw_app::token::TokenHash;
 use yw_domain::ids::{BatchId, HoldId, MemberId, NotificationId, ProjectId, ThreadId};
-use yw_domain::notify::{ChannelAddress, ChannelKind, NotifySubject};
+use yw_domain::notify::{ChannelAddress, ChannelKind, MailAddress, NotifySubject};
 
 use super::threads::{message, message_columns, thread_fields};
 use crate::SqliteTx;
@@ -25,7 +25,7 @@ use crate::codec::{Fields, int, name, nanos};
 macro_rules! channel_cols {
     () => {
         "c.member_id, c.kind, c.state, c.address, c.code_hash, c.expires_at, c.tries_used, c.at, \
-         c.reason, c.created_at"
+         c.reason, c.created_at, c.signs_in"
     };
 }
 
@@ -74,6 +74,7 @@ struct ChannelColumns<'a> {
     tries_used: Option<i64>,
     at: Option<i64>,
     reason: Option<&'a str>,
+    signs_in: bool,
 }
 
 fn channel_columns(state: &ChannelState) -> StoreResult<ChannelColumns<'_>> {
@@ -91,8 +92,13 @@ fn channel_columns(state: &ChannelState) -> StoreResult<ChannelColumns<'_>> {
             tries_used: Some(i64::from(*tries_used)),
             at: None,
             reason: None,
+            signs_in: false,
         },
-        ChannelState::Confirmed { address, at } => ChannelColumns {
+        ChannelState::Confirmed {
+            address,
+            at,
+            signs_in,
+        } => ChannelColumns {
             state: "confirmed",
             address: Some(address.as_str()),
             code: None,
@@ -100,6 +106,7 @@ fn channel_columns(state: &ChannelState) -> StoreResult<ChannelColumns<'_>> {
             tries_used: None,
             at: Some(nanos(*at)?),
             reason: None,
+            signs_in: *signs_in,
         },
         ChannelState::Broken {
             address,
@@ -113,6 +120,7 @@ fn channel_columns(state: &ChannelState) -> StoreResult<ChannelColumns<'_>> {
             tries_used: None,
             at: Some(nanos(*at)?),
             reason: Some(reason.as_str()),
+            signs_in: false,
         },
     })
 }
@@ -131,6 +139,7 @@ fn channel(row: &SqliteRow) -> StoreResult<ChannelRecord> {
         "confirmed" => ChannelState::Confirmed {
             address: f.parse("address", address)?,
             at: f.time("at")?,
+            signs_in: f.flag("signs_in")?,
         },
         "broken" => ChannelState::Broken {
             address: f.parse("address", address)?,
@@ -144,6 +153,14 @@ fn channel(row: &SqliteRow) -> StoreResult<ChannelRecord> {
         kind,
         state,
         created_at: f.time("created_at")?,
+    })
+}
+
+/// A channel whose row names its project too.
+fn channel_in_project(row: &SqliteRow) -> StoreResult<InProject<ChannelRecord>> {
+    Ok(InProject {
+        project: ProjectId(Fields::of(row, "notify_channels").number("project_id")?),
+        record: channel(row)?,
     })
 }
 
@@ -336,12 +353,13 @@ impl NotifyRows for SqliteTx {
         let columns = channel_columns(&record.state)?;
         let statement = sqlx::query(
             "INSERT INTO notify_channels (project_id, member_id, kind, state, address, code_hash, \
-             expires_at, tries_used, at, reason, created_at) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11) \
+             expires_at, tries_used, at, reason, created_at, signs_in) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12) \
              ON CONFLICT (project_id, member_id, kind) DO UPDATE SET state = excluded.state, \
              address = excluded.address, code_hash = excluded.code_hash, \
              expires_at = excluded.expires_at, tries_used = excluded.tries_used, \
-             at = excluded.at, reason = excluded.reason, created_at = excluded.created_at",
+             at = excluded.at, reason = excluded.reason, created_at = excluded.created_at, \
+             signs_in = excluded.signs_in",
         )
         .bind(int(project.get())?)
         .bind(int(record.member.get())?)
@@ -353,9 +371,30 @@ impl NotifyRows for SqliteTx {
         .bind(columns.tries_used)
         .bind(columns.at)
         .bind(columns.reason)
-        .bind(nanos(record.created_at)?);
+        .bind(nanos(record.created_at)?)
+        .bind(columns.signs_in);
         self.run(statement).await?;
         Ok(())
+    }
+
+    async fn channels_signing_in(
+        &mut self,
+        mailbox: &MailAddress,
+    ) -> StoreResult<Vec<InProject<ChannelRecord>>> {
+        let statement = sqlx::query(concat!(
+            "SELECT c.project_id, ",
+            channel_cols!(),
+            " FROM notify_channels c \
+             WHERE c.signs_in = 1 AND c.address = ?1 COLLATE NOCASE \
+             AND c.project_id NOT IN (SELECT id FROM projects WHERE moved_at IS NOT NULL) \
+             ORDER BY c.project_id, c.member_id"
+        ))
+        .bind(mailbox.as_str().to_owned());
+        self.all(statement)
+            .await?
+            .iter()
+            .map(channel_in_project)
+            .collect()
     }
 
     async fn channels_of(
@@ -495,12 +534,7 @@ impl NotifyRows for SqliteTx {
         self.optional(statement)
             .await?
             .as_ref()
-            .map(|row| {
-                Ok(InProject {
-                    project: ProjectId(Fields::of(row, "notify_channels").number("project_id")?),
-                    record: channel(row)?,
-                })
-            })
+            .map(channel_in_project)
             .transpose()
     }
 

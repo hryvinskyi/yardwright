@@ -197,9 +197,9 @@ INSERT INTO item_text (project_id, item_id, title, summary, notes) VALUES
     ({p}, ~51, 'Sort the results', 'By date.', 'Seen on two pages');
 INSERT INTO item_vectors VALUES ({p}, ~51, 'a-model', '1', X'00000000');
 INSERT INTO search_cursors VALUES ({p}, ~2);
-INSERT INTO ui_sessions VALUES ('ui-{p}', {p}, ~11, 'hash-{p}-a', 9000);
+INSERT INTO ui_sessions VALUES ('ui-{p}', {p}, ~11, 'hash-{p}-a', 9000, 8000);
 INSERT INTO notify_channels VALUES
-    ({p}, ~11, 'email', 'confirmed', 'alice@example.com', NULL, NULL, NULL, 1140, NULL, 1141);
+    ({p}, ~11, 'email', 'confirmed', 'alice@example.com', NULL, NULL, NULL, 1140, NULL, 1141, 1);
 INSERT INTO notify_code_clock VALUES ({p}, ~11, 'email', 1142);
 INSERT INTO run_question_opt_ins VALUES ({p}, ~11, 'email');
 INSERT INTO run_question_deliveries VALUES ({p}, ~11, ~63, 'email', 1140, 1, 1143, 1, NULL, NULL);

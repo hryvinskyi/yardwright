@@ -217,6 +217,7 @@ mod contract {
     mod item_index;
     mod item_reads;
     mod labels;
+    mod mail_sign_in;
     mod news;
     mod notes;
     mod run_list;
@@ -2554,6 +2555,7 @@ mod contract {
             hash: TokenHash::new(hash.to_owned()),
             member,
             token: TokenHash::new(token.to_owned()),
+            proved_at: at(1),
             expires_at: at(ends),
         };
         let mut tx = store.begin().await.unwrap();
@@ -3709,6 +3711,7 @@ mod contract {
             hash: TokenHash::new("ui:borrowed".to_owned()),
             member: ALICE,
             token: TokenHash::new("hash:dave".to_owned()),
+            proved_at: at(1),
             expires_at: at(100),
         };
         tx.insert_ui_session(A, &browser).await.unwrap();
@@ -5068,6 +5071,7 @@ mod contract {
             hash: TokenHash::new(hash.to_owned()),
             member,
             token: TokenHash::new(token.to_owned()),
+            proved_at: at(1),
             expires_at: at(500),
         };
         let mut tx = store.begin().await.unwrap();
@@ -5363,6 +5367,7 @@ mod contract {
             state: ChannelState::Confirmed {
                 address: address(kind, text),
                 at: at(seconds),
+                signs_in: false,
             },
             created_at: at(seconds - 1),
         }

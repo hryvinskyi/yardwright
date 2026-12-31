@@ -691,7 +691,10 @@ mod archive {
         source.export(&file).await.unwrap();
         run(
             &file,
-            "DROP TABLE invitations; \
+            "DROP INDEX notify_channels_signing_in; \
+             ALTER TABLE notify_channels DROP COLUMN signs_in; \
+             ALTER TABLE ui_sessions DROP COLUMN proved_at; \
+             DROP TABLE invitations; \
              DROP INDEX ui_sessions_by_member; \
              ALTER TABLE tokens DROP COLUMN again_key; \
              ALTER TABLE projects DROP COLUMN erasing_since; \

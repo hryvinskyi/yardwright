@@ -304,6 +304,7 @@ impl TakeChannelLinks {
             state: ChannelState::Confirmed {
                 address: update.chat.clone(),
                 at: now,
+                signs_in: false,
             },
             ..channel
         };

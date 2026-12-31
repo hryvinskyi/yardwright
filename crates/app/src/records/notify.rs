@@ -45,6 +45,9 @@ pub enum ChannelState {
         address: ChannelAddress,
         /// When it was confirmed.
         at: OffsetDateTime,
+        /// Whether the member lets a link sent there sign a browser in as them; for a mail address
+        /// alone.
+        signs_in: bool,
     },
     /// The channel answered that the address is gone: nothing more goes there until the member
     /// sets it again.

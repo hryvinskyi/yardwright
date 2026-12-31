@@ -69,6 +69,8 @@ pub struct UiSessionRecord {
     pub member: MemberId,
     /// The hash of the token that opened it.
     pub token: TokenHash,
+    /// When the person of this browser last proved who they are; using the session proves nothing.
+    pub proved_at: OffsetDateTime,
     /// When it ends unless it is used before then.
     pub expires_at: OffsetDateTime,
 }
