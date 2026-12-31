@@ -47,6 +47,9 @@ mod gone_back_trees;
 mod launch;
 #[cfg(test)]
 #[cfg(unix)]
+mod left_by_hand;
+#[cfg(test)]
+#[cfg(unix)]
 mod let_go_branches;
 #[cfg(test)]
 #[cfg(unix)]
@@ -65,6 +68,9 @@ mod programs;
 #[cfg(test)]
 #[cfg(unix)]
 mod publish;
+#[cfg(test)]
+#[cfg(unix)]
+mod release_programs;
 #[cfg(test)]
 #[cfg(unix)]
 mod rounds;

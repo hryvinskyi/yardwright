@@ -8,12 +8,15 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use thiserror::Error;
-use yw_domain::run::tools::VariableName;
 use yw_extension::{ExtensionId, Operation, SettingsRefused};
 use yw_extension_host::{Barred, Installed, NotInstalled, Pin};
 
-use crate::settings::{ExtensionCheck, ExtensionSource, ProjectCheck, RunSettings};
+use self::variables::{VariableRefused, variables_of};
+use crate::settings::{ExtensionCheck, ProjectCheck, RunSettings};
 use crate::trees::{TreeError, Trees};
+
+pub(crate) mod recorded;
+pub(crate) mod variables;
 
 /// Those that the checks of a run name.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -123,6 +126,15 @@ pub enum ExtensionRefused {
 }
 
 impl ExtensionRefused {
+    fn of_a_variable(id: &ExtensionId, why: VariableRefused) -> Self {
+        let id = id.clone();
+        match why {
+            VariableRefused::Withheld(variable) => Self::NotGiven { id, variable },
+            VariableRefused::Unasked(variable) => Self::NotAsked { id, variable },
+            VariableRefused::Missing(variable) => Self::NotExported { id, variable },
+        }
+    }
+
     /// The reason as it may leave this machine: without paths, and without what the run settings and the
     /// manifests hold, but for the identifier and the version of a program that a run works with.
     pub fn diagnostic(&self) -> Cow<'static, str> {
@@ -218,10 +230,12 @@ impl Extensions {
                 id: id.clone(),
                 why,
             })?;
+            let variables = variables_of(one, &source.variables, terminal)
+                .map_err(|why| ExtensionRefused::of_a_variable(id, why))?;
             let found = Found {
                 manifest: source.manifest.clone(),
                 pin: one.pin(),
-                variables: variables(source, one, terminal)?,
+                variables,
             };
             extensions.insert(id.clone(), found);
         }
@@ -279,40 +293,4 @@ fn find(manifest: &Path, barred: &Barred) -> Result<Installed, ExtensionRefused>
         manifest: manifest.to_owned(),
         why,
     })
-}
-
-/// The names of the variables that `one` asks for, when its `source` gives it those and no other, and the
-/// `terminal` has them.
-fn variables(
-    source: &ExtensionSource,
-    one: &Installed,
-    terminal: &dyn Fn(&str) -> Option<OsString>,
-) -> Result<Vec<String>, ExtensionRefused> {
-    let id = || one.manifest().id().clone();
-    let asked = one.manifest().variables();
-    let mut given = source.variables.iter().map(VariableName::as_str);
-    if let Some(beside) = given.find(|name| !asked.contains(*name)) {
-        return Err(ExtensionRefused::NotAsked {
-            id: id(),
-            variable: beside.to_owned(),
-        });
-    }
-    asked
-        .iter()
-        .map(|name| {
-            if !source.variables.iter().any(|given| given.as_str() == name) {
-                return Err(ExtensionRefused::NotGiven {
-                    id: id(),
-                    variable: name.clone(),
-                });
-            }
-            if terminal(name).is_none_or(|value| value.is_empty()) {
-                return Err(ExtensionRefused::NotExported {
-                    id: id(),
-                    variable: name.clone(),
-                });
-            }
-            Ok(name.clone())
-        })
-        .collect()
 }

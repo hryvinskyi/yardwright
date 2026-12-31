@@ -126,6 +126,11 @@ impl Trees {
         Ok(())
     }
 
+    /// The git folder with the commits of the checkout, which all its worktrees share.
+    pub(crate) fn shared_folder(&self) -> Result<PathBuf, TreeError> {
+        common_dir(&self.checkout)
+    }
+
     /// The folders where the work of this checkout is done: the checkout, its git directory, all its
     /// worktrees and the folder of the trees of its runs.
     pub(crate) fn places_of_work(&self) -> Result<Vec<PathBuf>, TreeError> {

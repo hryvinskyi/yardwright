@@ -9,8 +9,12 @@ use serde::Deserialize;
 use thiserror::Error;
 
 use yw_candidate::{Scenario, ScenarioError, Step};
+use yw_domain::paths::PathGlobError;
+use yw_domain::proposal::{NotProposalWords, ProposedCandidate};
 use yw_domain::run::tools::{ToolsFault, VariableName};
 use yw_domain::settings::parse_duration;
+
+use super::publication::{PublicationTable, ReleasePublication};
 
 /// Why the file cannot be used.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
@@ -80,6 +84,31 @@ pub enum CandidateFault {
         /// The rule for one.
         why: ToolsFault,
     },
+    /// A text for a person is none.
+    #[error("{key}: {why}")]
+    Words {
+        /// The key.
+        key: &'static str,
+        /// The rule for one.
+        why: NotProposalWords,
+    },
+    /// A pattern for files is none.
+    #[error("the files '{glob}' of by_hand: {why}")]
+    Files {
+        /// What stands there.
+        glob: String,
+        /// The rule for one.
+        why: PathGlobError,
+    },
+    /// Work is left to a person for no file.
+    #[error("every by_hand names files")]
+    NoFiles,
+    /// More work is left to a person than a proposal holds.
+    #[error(
+        "by_hand stands there more than {} times",
+        ProposedCandidate::MOST_BY_HAND
+    )]
+    TooMuchByHand,
     /// The commands make no scenario.
     #[error(transparent)]
     Scenario(#[from] ScenarioError),
@@ -125,6 +154,9 @@ struct CandidateTable {
     /// What judges the changes, in this order. One at least.
     #[serde(default)]
     checks: Vec<StepTable>,
+    /// What publishes the candidate once it is approved. Without this table it is checked and not
+    /// published.
+    publication: Option<PublicationTable>,
 }
 
 /// The command that lists the changes.
@@ -190,6 +222,8 @@ pub struct ReleaseScenario {
     pub changes: Option<ChangesCommand>,
     /// What checks them.
     pub checked_by: Scenario,
+    /// How they are published; none where that is not yw's to do.
+    pub publication: Option<ReleasePublication>,
 }
 
 /// The file.
@@ -267,11 +301,12 @@ impl CandidateTable {
             return Err(CandidateFault::NoTrials);
         }
         let time = self.timeout.map(|text| time("timeout", text)).transpose()?;
+        let names = variables(self.variables)?;
         let checked_by = Scenario::new(
             steps(self.prepare)?,
             steps(self.checks)?,
             self.clean,
-            variables(self.variables)?.into_iter().collect(),
+            names.iter().map(ToString::to_string).collect(),
         )?;
         Ok(ReleaseScenario {
             name: self.name,
@@ -281,6 +316,7 @@ impl CandidateTable {
             time: time.unwrap_or(Self::TIME),
             changes: self.changes.map(ChangesTable::parse).transpose()?,
             checked_by,
+            publication: self.publication.map(PublicationTable::parse).transpose()?,
         })
     }
 }
@@ -290,9 +326,10 @@ impl ChangesTable {
         if self.command.trim().is_empty() {
             return Err(CandidateFault::EmptyCommand);
         }
+        let names = variables(self.variables)?;
         Ok(ChangesCommand {
             command: self.command,
-            variables: variables(self.variables)?,
+            variables: names.iter().map(ToString::to_string).collect(),
         })
     }
 }
@@ -320,18 +357,15 @@ fn steps(tables: Vec<StepTable>) -> Result<Vec<Step>, CandidateFault> {
     tables.into_iter().map(StepTable::parse).collect()
 }
 
-fn variables(names: Vec<String>) -> Result<Vec<String>, CandidateFault> {
-    let checked = names
-        .into_iter()
-        .map(|name| match VariableName::parse(&name) {
-            Ok(_) => Ok(name),
-            Err(why) => Err(CandidateFault::Variable { name, why }),
-        });
-    checked.collect()
+pub(super) fn variables(names: Vec<String>) -> Result<Vec<VariableName>, CandidateFault> {
+    let parsed = names.into_iter().map(|name| {
+        VariableName::parse(&name).map_err(|why| CandidateFault::Variable { name, why })
+    });
+    parsed.collect()
 }
 
 /// The time that `text` says `what` has.
-fn time(what: &str, text: String) -> Result<Duration, CandidateFault> {
+pub(super) fn time(what: &str, text: String) -> Result<Duration, CandidateFault> {
     let time = parse_duration(&text).ok();
     let time = time.and_then(|time| Duration::try_from(time).ok());
     let time = time.filter(|time| !time.is_zero());

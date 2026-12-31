@@ -8,6 +8,7 @@ use yw_domain::commit::CommitSha;
 
 use super::apart::Apart;
 use super::git::{answered, git, has_commit, run};
+use super::kept_out::{in_words, listed};
 use super::remade_merges::{Made, merging_as_the_forge_does};
 use super::{TreeError, Trees};
 
@@ -140,6 +141,21 @@ impl Trees {
         let listed = git(self.checkout(), ["rev-list", commit.as_str(), &without])?;
         let commits = listed.lines().map(CommitSha::parse);
         Ok(commits.collect::<Result<_, _>>()?)
+    }
+
+    /// The paths at which the two commits differ. A file that moved has both its paths.
+    ///
+    /// # Errors
+    /// [`TreeError`] when git cannot say.
+    pub(crate) fn differing(
+        &self,
+        one: &CommitSha,
+        other: &CommitSha,
+    ) -> Result<BTreeSet<String>, TreeError> {
+        let compare = ["diff", "--name-only", "-z", "--no-renames", "--no-ext-diff"];
+        let commits = [one.as_str(), other.as_str(), "--"];
+        let files = listed(self.checkout(), "diff", &[&compare[..], &commits].concat())?;
+        Ok(files.iter().map(|file| in_words(file)).collect())
     }
 
     /// The first line of what the author of `commit` wrote.

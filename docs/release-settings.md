@@ -29,6 +29,7 @@ One way to join changes and check them.
 | `changes` | the table `[candidates.changes]` | What lists the changes. Without this table they are named when the check starts. |
 | `prepare` | tables, each `[[candidates.prepare]]` | What makes the tree ready before the checks, in this order. |
 | `checks` | tables, each `[[candidates.checks]]` | What judges the changes, in this order. One at least. |
+| `publication` | the table `[candidates.publication]` | What publishes the candidate once it is approved. Without this table it is checked and not published. |
 
 ## `[candidates.changes]`
 
@@ -50,3 +51,25 @@ A command on what the changes make together.
 | `timeout` | a text | How long it may take, like `40m`. One that takes longer has failed. Only the time of all trials bounds it when not set. |
 | `extension` | nothing | Refused here. A program that is plugged in judges the work of a run, and no candidate. |
 | `settings` | nothing | Refused here, as `extension` is. |
+
+## `[candidates.publication]`
+
+The program that publishes a candidate once it is approved, and what a person is told of the way back.
+
+| Key | Takes | What it says |
+|---|---|---|
+| `manifest` | a text, required | The full path of the manifest of the program. The manifest and the program lie outside the checkout and its worktrees. |
+| `settings` | a table of texts, lists of texts, whole numbers and `true` or `false` | What the program is set to, by the names that its manifest gives. An approval holds for these settings only. |
+| `variables` | a list of texts | The names of the variables of your terminal that the program gets: the same ones that its manifest asks for. Whoever proposes the candidate or publishes it has them in the terminal. |
+| `timeout` | a text | How long yw waits for the version to work after the request to publish it was accepted, like `1h`. `30m` when not set. The same command waits on after that. |
+| `way_back` | a text | How the version before it is brought back, in up to 2000 characters. Whoever approves the candidate reads it, and yw runs none of it. |
+| `by_hand` | tables, each `[[candidates.publication.by_hand]]` | What does not come back with the version before it. |
+
+## `[[candidates.publication.by_hand]]`
+
+Files whose change an older version does not take back, such as the migrations of a database. When a candidate changes one of them, whoever approves it is told so. A file holds 20 of these tables at most for each candidate.
+
+| Key | Takes | What it says |
+|---|---|---|
+| `files` | a list of texts, required | Patterns for the files, from the top of the repository, like `migrations/**`. One at least. |
+| `what` | a text, required | What a person has to do then, in up to 2000 characters. |

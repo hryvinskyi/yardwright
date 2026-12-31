@@ -2,19 +2,18 @@
 
 use std::collections::BTreeMap;
 use std::io;
-use std::path::PathBuf;
 
 use yw_domain::commit::CommitSha;
 use yw_domain::run::story::{cut_at_word, plain_line};
 use yw_extension::{CheckAnswer, CheckRequest, Finding, Verdict};
-use yw_extension_host::{Call, Called};
-use yw_run::output::{OutputEnd, OutputNumber, OutputStream};
+use yw_extension_host::Called;
+use yw_run::output::{OutputEnd, OutputNumber};
 use yw_run::{Check, Expect, JudgedBy};
 
 use super::{CheckedOutcome, Judge, KEPT_BYTES, Said, Sitting};
 use crate::commands::{Commands, Unfinished};
+use crate::extensions::recorded::{Means, Recorded, ask_recorded};
 use crate::extensions::{Extensions, Ready};
-use crate::launch::private_record;
 use crate::settings::ExtensionCheck;
 use crate::trees::Trees;
 
@@ -46,14 +45,6 @@ pub(super) struct ByExtension<'c> {
     pub(super) check: &'c ExtensionCheck,
     /// The work.
     pub(super) work: Work<'c>,
-}
-
-/// What became of a call, and where all of it is.
-struct Told {
-    called: Called<CheckAnswer>,
-    answer: PathBuf,
-    errors: PathBuf,
-    number: OutputNumber,
 }
 
 impl Judge for ByExtension<'_> {
@@ -132,21 +123,12 @@ impl Judge for ByExtension<'_> {
 
 impl ByExtension<'_> {
     /// Has the program judge the work once.
-    fn call(&self, ready: &Ready<'_>, sitting: &Sitting<'_>) -> io::Result<Told> {
+    fn call(&self, ready: &Ready<'_>, sitting: &Sitting<'_>) -> io::Result<Recorded<CheckAnswer>> {
         let place = sitting.place;
         let tree = place
             .tree
             .to_str()
             .ok_or_else(|| io::Error::other("the path of the tree is not UTF-8"))?;
-        let begin = |stream, kind| place.records.begin(&self.check.name, stream, kind);
-        let answer = begin(OutputStream::Out, ANSWER)?;
-        let errors = begin(OutputStream::Err, ERRORS)?;
-        let number = answer.number();
-        let request = place
-            .records
-            .dir()
-            .join(format!("request-{}", number.get()));
-        private_record(&request)?;
         let asked = CheckRequest {
             protocol: ready.installed.protocol(),
             check: &self.check.name,
@@ -157,30 +139,17 @@ impl ByExtension<'_> {
             context: self.work.context,
         };
         let environment = self.commands.environment();
-        let called = ready.installed.ask(
-            &number.get().to_string(),
-            &asked,
-            Call {
-                environment: &environment.of_extension(place.owner, ready.variables),
-                barred: &ready.barred,
-                request: &request,
-                answer: answer.path(),
-                errors: errors.path(),
-                time: sitting.left,
-                grace: self.commands.grace(),
-                stop: self.commands.stop(),
-            },
-        );
-        let (answered, printed) = (answer.path().to_owned(), errors.path().to_owned());
-        for recording in [answer, errors] {
-            recording.end(end_of(&called));
-        }
-        Ok(Told {
-            called,
-            answer: answered,
-            errors: printed,
-            number,
-        })
+        let means = Means {
+            records: place.records,
+            name: &self.check.name,
+            files: [ANSWER, ERRORS],
+            environment: &environment.of_extension(place.owner, ready.variables),
+            barred: &ready.barred,
+            time: sitting.left,
+            grace: self.commands.grace(),
+            stop: self.commands.stop(),
+        };
+        ask_recorded(&ready.installed, &asked, &means, end_of)
     }
 
     fn judged(

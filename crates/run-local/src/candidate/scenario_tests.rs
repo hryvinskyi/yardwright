@@ -1,4 +1,9 @@
+use yw_domain::paths::PathGlob;
+use yw_domain::proposal::ProposalWords;
+use yw_extension::{Setting, Settings};
+
 use super::*;
+use crate::candidate::publication::DoneByHand;
 
 const LEAST: &str = "[[candidates]]\nname = \"release\"\nbase_tag = \"v*\"\nrecipient = \"release\"\n\
                      [[candidates.checks]]\nname = \"tests\"\ncommand = \"make test\"\n";
@@ -11,6 +16,10 @@ fn step(name: &str, command: &str, minutes: Option<u64>) -> Step {
     }
 }
 
+fn words(text: &str) -> ProposalWords {
+    ProposalWords::parse(text).unwrap()
+}
+
 #[test]
 fn a_candidate_has_what_the_file_says_and_a_bound_where_it_says_nothing() {
     let whole = "\
@@ -18,7 +27,11 @@ fn a_candidate_has_what_the_file_says_and_a_bound_where_it_says_nothing() {
         timeout = \"6h\"\nvariables = [\"CACHE_DIR\"]\nclean = true\n\
         [candidates.changes]\ncommand = \"./tools/approved\"\nvariables = [\"LIST_TOKEN\"]\n\
         [[candidates.prepare]]\nname = \"install\"\ncommand = \"make deps\"\n\
-        [[candidates.checks]]\nname = \"tests\"\ncommand = \"make test\"\ntimeout = \"40m\"\n";
+        [[candidates.checks]]\nname = \"tests\"\ncommand = \"make test\"\ntimeout = \"40m\"\n\
+        [candidates.publication]\nmanifest = \"/opt/deploy/extension.toml\"\n\
+        settings = { service = \"shop\" }\nvariables = [\"SHOP_TOKEN\"]\ntimeout = \"1h\"\n\
+        way_back = \"Deploy the version before.\"\n\
+        [[candidates.publication.by_hand]]\nfiles = [\"migrations/**\"]\nwhat = \"Restore it.\"\n";
     let file = ReleaseFile::parse(&format!("{whole}{LEAST}")).unwrap();
     assert_eq!(file.names().collect::<Vec<_>>(), ["test", "release"]);
     let variables = BTreeSet::from(["CACHE_DIR".to_owned()]);
@@ -37,6 +50,17 @@ fn a_candidate_has_what_the_file_says_and_a_bound_where_it_says_nothing() {
                 variables: vec!["LIST_TOKEN".to_owned()],
             }),
             checked_by: Scenario::new(prepare, checks, true, variables).unwrap(),
+            publication: Some(ReleasePublication {
+                manifest: "/opt/deploy/extension.toml".into(),
+                settings: Settings::from([("service".to_owned(), Setting::Text("shop".into()))]),
+                variables: vec![VariableName::parse("SHOP_TOKEN").unwrap()],
+                time: Duration::from_secs(60 * 60),
+                way_back: Some(words("Deploy the version before.")),
+                by_hand: vec![DoneByHand {
+                    files: vec![PathGlob::parse("migrations/**").unwrap()],
+                    what: words("Restore it."),
+                }],
+            }),
         })
     );
     let checks = vec![step("tests", "make test", None)];
@@ -50,6 +74,7 @@ fn a_candidate_has_what_the_file_says_and_a_bound_where_it_says_nothing() {
             time: Duration::from_secs(2 * 60 * 60),
             changes: None,
             checked_by: Scenario::new(Vec::new(), checks, false, BTreeSet::new()).unwrap(),
+            publication: None,
         })
     );
     assert_eq!(file.named("tests"), None);
@@ -60,6 +85,12 @@ fn a_file_that_nothing_can_be_checked_by_is_refused_with_the_rule() {
     let with = |old: &str, new: &str| {
         assert!(LEAST.contains(old), "{old}");
         LEAST.replacen(old, new, 1)
+    };
+    let published = |more: &str| {
+        format!("{LEAST}[candidates.publication]\nmanifest = \"/opt/deploy.toml\"\n{more}\n")
+    };
+    let by_hand = |files: &str, what: &str| {
+        format!("[[candidates.publication.by_hand]]\nfiles = {files}\nwhat = \"{what}\"\n")
     };
     for (text, rule) in [
         (String::new(), "candidates is required"),
@@ -122,6 +153,25 @@ fn a_file_that_nothing_can_be_checked_by_is_refused_with_the_rule() {
         (
             with("[[candidates.checks]]", "[[candidates.prepare]]"),
             "no check is named",
+        ),
+        (
+            published("timeout = \"0s\""),
+            "the timeout of the publication '0s'",
+        ),
+        (published("variables = [\"A-B\"]"), "the variable 'A-B'"),
+        (published("way_back = \" \""), "way_back: what is said"),
+        (
+            published(&by_hand("[]", "Restore.")),
+            "every by_hand names files",
+        ),
+        (
+            published(&by_hand("[\"/etc/**\"]", "Restore.")),
+            "the files '/etc/**' of by_hand",
+        ),
+        (published(&by_hand("[\"a\"]", "")), "what: what is said"),
+        (
+            published(&by_hand("[\"a\"]", "Restore.").repeat(21)),
+            "more than 20 times",
         ),
     ] {
         let refused = ReleaseFile::parse(&text).unwrap_err().to_string();

@@ -158,7 +158,13 @@ fn compare(root: &Path) -> Result<Compared, SurfaceError> {
             "crates/run-local/src/settings",
         ],
     )?;
-    let release = Source::read(root, &["crates/run-local/src/candidate/scenario.rs"])?;
+    let release = Source::read(
+        root,
+        &[
+            "crates/run-local/src/candidate/scenario.rs",
+            "crates/run-local/src/candidate/publication.rs",
+        ],
+    )?;
     let comparison = Source::read(root, &["crates/run-local/src/comparison/file.rs"])?;
     let written = Written {
         run: &run,

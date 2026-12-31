@@ -1,13 +1,21 @@
 //! Changes that go out together, on the machine that checks them.
 
+mod by_hand;
+mod calls;
 mod placing;
+mod program;
+mod publication;
 mod scenario;
 mod source;
 mod trials;
 
+pub use by_hand::done_by_hand;
+pub use calls::{Calling, Leave, ReleaseCalls};
 pub use placing::{
     FoundBase, Misplaced, PlacedChanges, PlacingError, named_changes, place_changes, title_of,
 };
+pub use program::{ReleaseProgram, ReleaseProgramRefused, Untold};
+pub use publication::{DoneByHand, ReleasePublication};
 pub use scenario::{
     CandidateFault, ChangesCommand, ReleaseBase, ReleaseError, ReleaseFile, ReleaseScenario,
 };

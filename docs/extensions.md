@@ -258,7 +258,7 @@ the network or from other files of that person.
 |---|---|
 | `… is not there`, `… is no regular file` | Correct the path in `[[run.extensions]]`, or `program` in the manifest. |
 | `… is not executable` | `chmod +x` the program. |
-| `… lies in …, with the work that it is to judge: put it in a folder outside` | Move the program and its manifest out of the checkout and its worktrees. A link into them does not help. |
+| `… lies in …, where the work is done: put it in a folder outside` | Move the program and its manifest out of the checkout and its worktrees. A link into them does not help. |
 | `the program is a link; …` | Name the file itself. When the program needs the link, as the interpreter of a virtual environment does, name a script that starts it. |
 | `it understands the protocols …, and only 1 is spoken here` | Name `1` in `protocols` and speak it. |
 | `The check '…' names the extension '…', and no manifest in run.extensions is of it` | Compare `extension` in the check with `id` in the manifest. |

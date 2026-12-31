@@ -42,7 +42,7 @@ pub enum FileRefused {
     NotExecutable(PathBuf),
     /// It lies where the work is done.
     #[error(
-        "{} lies in {}, with the work that it is to judge: put it in a folder outside",
+        "{} lies in {}, where the work is done: put it in a folder outside",
         file.display(),
         folder.display()
     )]

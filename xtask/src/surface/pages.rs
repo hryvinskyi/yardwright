@@ -87,6 +87,11 @@ pub const RELEASE: Page = Page {
         ("StepTable", "command", "a text, required"),
         ("StepTable", "extension", "nothing"),
         ("StepTable", "settings", "nothing"),
+        (
+            "PublicationTable",
+            "settings",
+            "a table of texts, lists of texts, whole numbers and `true` or `false`",
+        ),
     ],
 };
 

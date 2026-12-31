@@ -122,6 +122,15 @@ candidates[].prepare[].extension
 candidates[].prepare[].name (required)
 candidates[].prepare[].settings
 candidates[].prepare[].timeout
+candidates[].publication
+candidates[].publication.by_hand[]
+candidates[].publication.by_hand[].files[] (required)
+candidates[].publication.by_hand[].what (required)
+candidates[].publication.manifest (required)
+candidates[].publication.settings
+candidates[].publication.timeout
+candidates[].publication.variables[]
+candidates[].publication.way_back
 candidates[].recipient (required)
 candidates[].timeout
 candidates[].trials
