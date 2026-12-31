@@ -129,6 +129,7 @@ fn packages_of_two_kinds_in_one_folder_have_commands_of_different_names() {
     let php = r#"{
         "name": "acme/widgets",
         "repositories": [{ "type": "path", "url": "packages/*" }, { "type": "vcs", "url": "sites/*" }],
+        "require-dev": { "phpunit/phpunit": "^12.0", "phpstan/phpstan": "^2.1" },
         "scripts": { "test": ["@php vendor/bin/phpunit", "@lint"], "post-install-cmd": "true" }
     }"#;
     let mut sample = Sample::of(&[
@@ -179,7 +180,84 @@ fn packages_of_two_kinds_in_one_folder_have_commands_of_different_names() {
         more: 0,
     };
     assert_eq!(test.runs, [runs]);
-    assert_eq!(said_by(test), ["composer.json:4"]);
+    assert_eq!(said_by(test), ["composer.json:5"]);
+}
+
+#[test]
+fn a_tool_is_proposed_where_the_package_installs_it_and_no_proposed_script_runs_it() {
+    let proposed = |manifest: &str| {
+        let files = [("composer.json", manifest), ("phpunit.xml", "")];
+        let found = Sample::of(&files).found();
+        let ids = found.proposals.iter().map(|one| one.id.clone());
+        ids.collect::<Vec<_>>()
+    };
+    let (ready, tool) = ("prepare:.:composer", "check:.:composer:phpunit");
+    let installed = r#"{ "require-dev": { "phpunit/phpunit": "^12.0" }, "scripts": {
+        "coverage": "phpunit --coverage-text" } }"#;
+    assert_eq!(proposed(installed), [ready, tool]);
+    for (manifest, others) in [
+        (
+            r#"{ "require-dev": { "phpunit/phpunit": "^12.0" }, "scripts": { "test": "phpunit" } }"#,
+            vec![ready, "check:.:composer:test"],
+        ),
+        (
+            r#"{ "require-dev": { "symfony/phpunit-bridge": "^7.0" } }"#,
+            vec![ready],
+        ),
+        (
+            r#"{ "require-dev": { "phpunit/phpunit": "^12.0" }, "config": { "bin-dir": "bin" } }"#,
+            vec![ready],
+        ),
+    ] {
+        assert_eq!(proposed(manifest), others, "{manifest}");
+    }
+}
+
+#[test]
+fn a_command_that_judges_nothing_is_no_check_though_its_program_judges() {
+    let files = [
+        ("Cargo.toml", "[package]\nname = \"widgets\""),
+        ("composer.json", r#"{ "scripts": { "test": "phpunit" } }"#),
+        ("package.json", r#"{ "scripts": { "lint": "eslint ." } }"#),
+        ("package-lock.json", ""),
+    ];
+    let nothing = [
+        "cargo clippy --version",
+        "cargo clippy --fix --allow-dirty",
+        "cargo test --no-run",
+        "cargo test -- --list",
+        "cargo audit fix",
+        "composer audit --help",
+        "composer test -- --list-tests",
+        "vendor/bin/phpunit --version",
+        "vendor/bin/phpstan clear-result-cache",
+        "vendor/bin/phpstan analyse --generate-baseline",
+        "vendor/bin/phpstan analyse -b",
+        "vendor/bin/psalm --alter --issues=all",
+        "vendor/bin/psalm --set-baseline=known.xml",
+        "vendor/bin/deptrac init",
+        "vendor/bin/phpcs --config-set colors 1",
+        "npm run lint -- --fix",
+        "npm run lint -- --watch",
+    ];
+    let alone = Sample::of(&files).found().proposals;
+    let found = Sample::of(&files).run_by_ci(&nothing).found();
+    assert_eq!(found.proposals, alone);
+    assert_eq!(
+        found.not_looked_at.commands,
+        [(CI.to_owned(), nothing.len())]
+    );
+
+    let judging = [
+        "cargo test --release",
+        "vendor/bin/phpstan analyse --no-progress",
+        "vendor/bin/deptrac --no-cache",
+        "npm run lint -- --watch=false",
+        "npm run lint -w web",
+    ];
+    let found = Sample::of(&files).run_by_ci(&judging).found();
+    let run = found.proposals.iter().filter(|one| one.in_workflow);
+    assert_eq!(run.map(commands).collect::<Vec<_>>(), judging);
 }
 
 #[test]
@@ -263,6 +341,94 @@ fn a_package_that_two_programs_may_install_leaves_the_choice_to_a_person() {
     ];
     assert_eq!(proposals(&found), expected);
     assert_eq!(found.questions, []);
+}
+
+#[test]
+fn a_file_that_another_program_left_behind_decides_nothing_and_is_not_named() {
+    let manifest = r#"{ "packageManager": "yarn@4.1.0", "dependencies": {} }"#;
+    let files = [("package.json", manifest), ("package-lock.json", "")];
+    let found = Sample::of(&files).found();
+    assert_eq!(said_by(&found.proposals[0]), ["package.json"]);
+}
+
+#[test]
+fn a_package_that_names_no_program_has_the_one_of_its_owner_or_else_of_a_workflow() {
+    let test = r#"{ "scripts": { "test": "node --test" }, "dependencies": {} }"#;
+    let workspace = [
+        ("package.json", "{}"),
+        ("pnpm-lock.yaml", ""),
+        ("pnpm-workspace.yaml", "packages: [packages/*]"),
+        ("packages/a/package.json", test),
+    ];
+    let run_by = |files: &[(&str, &str)], commands: &[&str]| {
+        let found = Sample::of(files).run_by_ci(commands).found();
+        let not_understood = found.not_looked_at.commands.first();
+        (
+            proposals(&found),
+            not_understood.map_or(0, |(_, others)| *others),
+        )
+    };
+    let ready = "* prepare:.:npm = pnpm install --frozen-lockfile".to_owned();
+    let expected = [
+        ready.clone(),
+        "* check:packages/a:npm:test = cd packages/a && pnpm run test".to_owned(),
+    ];
+    let commands = [
+        "pnpm --dir packages/a install",
+        "pnpm --dir packages/a test",
+    ];
+    assert_eq!(run_by(&workspace, &commands), (expected.to_vec(), 0));
+    // The project decides against what the workflow runs here.
+    let commands = ["npm --prefix packages/a ci", "npm --prefix packages/a test"];
+    assert_eq!(run_by(&workspace, &commands), (vec![ready], 2));
+
+    let expected = [
+        "* prepare:.:npm = bun install --no-save".to_owned(),
+        "* check:.:npm:test = bun run test".to_owned(),
+    ];
+    let commands = [
+        "yarn add example",
+        "bun install",
+        "bun run test",
+        "npm test",
+    ];
+    assert_eq!(
+        run_by(&[("package.json", test)], &commands),
+        (expected.to_vec(), 2)
+    );
+}
+
+#[test]
+fn only_what_installs_the_packages_of_a_folder_makes_that_folder_ready() {
+    let files = [
+        ("package.json", "{}"),
+        ("package-lock.json", ""),
+        ("web/package.json", "{}"),
+        ("web/package-lock.json", ""),
+        ("composer.json", "{}"),
+        ("tools/x/composer.json", "{}"),
+    ];
+    let ready = |command: &str| {
+        let found = Sample::of(&files).run_by_ci(&[command]).found();
+        let mut run = found.proposals.iter().filter(|one| one.in_workflow);
+        run.next().map(|one| one.id.clone())
+    };
+    for (command, id) in [
+        ("npm ci --no-audit", Some("prepare:.:npm")),
+        ("npm ci --prefix web", Some("prepare:web:npm")),
+        ("npm install -g", None),
+        ("npm install --save-dev example", None),
+        (
+            "composer install --working-dir=tools/x",
+            Some("prepare:tools/x:composer"),
+        ),
+        (
+            "composer install -d tools/x",
+            Some("prepare:tools/x:composer"),
+        ),
+    ] {
+        assert_eq!(ready(command).as_deref(), id, "{command}");
+    }
 }
 
 #[test]
@@ -475,9 +641,12 @@ fn a_command_that_cannot_be_shown_as_it_is_is_no_proposal() {
     let found = sample.found();
     assert_eq!(
         proposals(&found),
-        [r"* check:it's a:npm:test = cd 'it'\''s a' && npm run test"]
+        [
+            "* check:-a:npm:test = cd ./-a && npm run test",
+            r"* check:it's a:npm:test = cd 'it'\''s a' && npm run test"
+        ]
     );
-    assert_eq!(found.not_looked_at.unfit, 3);
+    assert_eq!(found.not_looked_at.unfit, 2);
 }
 
 #[test]
@@ -504,6 +673,8 @@ fn what_could_not_be_read_is_told_and_stops_nothing() {
         (CI, "jobs: ["),
         ("Makefile", ""),
         ("b/composer.json", "{}"),
+        ("c/package.json", "{}"),
+        ("c/pnpm-workspace.yaml", "packages: ["),
     ];
     let found = Sample::of(&files).found();
     let told: Vec<_> = found
@@ -512,8 +683,15 @@ fn what_could_not_be_read_is_told_and_stops_nothing() {
         .iter()
         .map(|(name, _)| &**name)
         .collect();
-    assert_eq!(told, ["Cargo.toml", "a/package.json", CI, "Makefile"]);
-    assert_eq!(components(&found).len(), 3);
+    let expected = [
+        CI,
+        "Cargo.toml",
+        "a/package.json",
+        "c/pnpm-workspace.yaml",
+        "Makefile",
+    ];
+    assert_eq!(told, expected);
+    assert_eq!(components(&found).len(), 4);
     assert_eq!(found.proposals.len(), 1);
 }
 
@@ -564,7 +742,7 @@ fn told_component(root: &str, kind: &str, file: &str) -> ToldComponent {
         name: None,
         file: file.to_owned(),
         packages: 1,
-        covers: vec!["zig".to_owned()],
+        covers: vec!["zig".to_owned(), "html.tt".to_owned()],
     }
 }
 
@@ -578,6 +756,8 @@ fn what_another_reader_tells_stands_by_its_name_and_is_no_first_answer() {
         ("package-lock.json", ""),
         ("build.zig", ""),
         ("engine/main.zig", ""),
+        ("engine/page.html.TT", ""),
+        ("engine/page.tt", ""),
         ("go.mod", ""),
         ("other/tool.sh", ""),
     ]);
@@ -622,7 +802,7 @@ fn what_another_reader_tells_stands_by_its_name_and_is_no_first_answer() {
     assert_eq!(rows, ["npm", "test", "test-zig", "engine-test"]);
     assert_eq!(found.proposals[3].certainty, Certainty::Unclear);
     let uncovered: Vec<_> = found.uncovered.iter().map(|one| &*one.extension).collect();
-    assert_eq!(uncovered, ["sh"]);
+    assert_eq!(uncovered, ["sh", "tt"]);
 }
 
 #[test]

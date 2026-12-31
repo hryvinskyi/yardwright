@@ -1,7 +1,7 @@
 {
   "$defs": {
     "CommandCertainty": {
-      "description": "How a command is known.",
+      "description": "How a command is known. Another value comes only with another version of the calls.",
       "oneOf": [
         {
           "const": "named",
@@ -16,7 +16,7 @@
       ]
     },
     "CommandStage": {
-      "description": "When a command is run.",
+      "description": "When a command is run. Another value comes only with another version of the calls.",
       "oneOf": [
         {
           "const": "prepare",
@@ -31,7 +31,7 @@
       ]
     },
     "DiscoverAnswer": {
-      "description": "What a project consists of.",
+      "description": "What a project consists of. A key without a value is left out: `null` is none.",
       "properties": {
         "commands": {
           "description": "The commands that make it ready for work and that judge the work, 200 at most.",
@@ -60,7 +60,7 @@
           "description": "How the command is known."
         },
         "commands": {
-          "description": "The command line for a shell, started in the folder `root`. Several when the project does not decide between them: a person does then.",
+          "description": "The command line for a shell, started in the folder `root`. Several when the project does not decide between them: a person does then. Each has 900 bytes at most, those of `root` counted with it.",
           "items": {
             "type": "string"
           },
@@ -72,7 +72,8 @@
           "type": "string"
         },
         "kind": {
-          "description": "What the component is one of.",
+          "description": "What the component is one of, in the same one word.",
+          "pattern": "^[A-Za-z0-9_./:@+][A-Za-z0-9_./:@+-]*$",
           "type": "string"
         },
         "line": {
@@ -82,7 +83,8 @@
           "type": "integer"
         },
         "name": {
-          "description": "What it does, in one word such as `test`: letters, digits and `_-./:@+`. One that makes a component ready may have none.",
+          "description": "What it does, such as `test`: one word with the same signs as `kind`. One that makes a component ready may have none.",
+          "pattern": "^([A-Za-z0-9_./:@+][A-Za-z0-9_./:@+-]*)?$",
           "type": "string"
         },
         "root": {
@@ -107,7 +109,7 @@
       "description": "A part of the project that is built and judged by itself.",
       "properties": {
         "covers": {
-          "description": "The ends of the names of the files that are its own, each without the dot before it. Files below its folder that end so are no longer told as files that nothing knows.",
+          "description": "The ends of the names of the files that are its own, each without the dot before it, such as `zig` or `html.twig`. Files below its folder that end so are no longer told as files that nothing knows.",
           "items": {
             "type": "string"
           },
@@ -118,7 +120,8 @@
           "type": "string"
         },
         "kind": {
-          "description": "What it is one of, in one word, such as the name of its language or of what builds it.",
+          "description": "What it is one of, such as the name of its language or of what builds it. It is one word of letters from `a` to `z`, large or small, digits and `_-./:@+`, and does not begin with `-`: `csharp`, not `c#`.",
+          "pattern": "^[A-Za-z0-9_./:@+][A-Za-z0-9_./:@+-]*$",
           "type": "string"
         },
         "name": {

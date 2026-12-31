@@ -663,23 +663,40 @@ extension with the operation `discover` tells of its parts and of the commands t
 
 The request has the form of [the other one](#the-request) with `discover` as its `method`. `params` holds `protocol`,
 `tree`, `files` and `seconds_left`, which is 30 at most. The folder is the one that the person works in. New files are
-in the list, and what git ignores is not. A file of the list can be gone or be a link, so look before you open it.
+in the list. A file of the list can be gone. It can also be a link that leads out of the project, so look before you
+open it.
+
+These files are not in the list, and nothing in the request says so:
+
+- what git ignores, and the files of a repository within the repository
+- a file whose name is not UTF-8, and every file after the first 200,000
+- in a folder that is no git repository: links, hidden folders, and folders with the name `node_modules`, `target` or
+  `vendor`
 
 `result` holds two lists, `components` and `commands`, with 200 entries at most in each. The
 [schema](schemas/discover-answer.schema.json) names every key. Keep to these rules:
 
 - Paths go from the top of the project. `root` is empty for the top itself.
+- `kind`, and `name` of a command, are one word each, because a person types them. A word has the letters `a` to `z`,
+  large or small, digits and `_-./:@+`, and does not begin with `-`. Write `csharp`, not `c#`.
 - A command is started in its `root`. Name several in `commands` when the project does not decide between them: the
-  person does then.
+  person does then. A command has 900 bytes at most, and those of its `root` are counted with it.
 - `stage` is `prepare` for what makes a tree ready, and `check` for what judges the work.
 - `certainty` is `named` when the project names the command, and `usual` when such projects usually have it.
-- `covers` holds the ends of the names of the files that belong to the component. yw no longer tells them as files that
-  it does not know.
+- `covers` holds the ends of the names of the files that belong to the component, such as `zig` or `html.twig`. yw no
+  longer tells them as files that it does not know.
+- Leave out a key that has no value. `null` is not a value here.
 
-yw leaves out what names a file that is not there or a text that cannot be shown as it is, and says how much that was.
-It takes no command of an extension unless the person asks for it with `--take`. When a program cannot look, it prints
-the reason on standard error, and `yw init` goes on without it. In Rust, `serve_look` of the kit does the reading and
-the printing for a function that gets the `Project` and gives a `DiscoverAnswer`.
+An answer with a path, a word, a length or a value that these rules do not allow is refused as a whole, and `yw init`
+says why. `stage` and `certainty` get another value only with another version of the protocol.
+
+yw leaves out what names a file that is not in the list or a text that cannot be shown as it is, and says how much that
+was. It takes no command of an extension unless the person asks for it with `--take`. When a program cannot look, it
+prints the reason on standard error, and `yw init` goes on without it.
+
+In Rust, `serve_look` of the kit does the reading and the printing for a function that gets the `Project` and gives a
+`DiscoverAnswer`. `open` of a file follows no link: for a link, and for a file that is gone, it gives an error, with
+which the look ends when the function hands it on with `?`.
 
 ## Variables and secrets
 
@@ -688,9 +705,14 @@ A program gets few variables of the terminal that yw was started in: `HOME`, `PA
 that keep `git` from signing in to a remote. In `PATH` only the folders outside the checkout and its worktrees stay. A
 module gets none of these.
 
-A token or another variable has to be named twice: in `variables` of the manifest by you, and in `variables` of
-`[[run.extensions]]` by whoever runs yw. When it is named in one of them only, or the terminal has no value, no run
-that changes the code begins.
+For a check, a token or another variable has to be named twice: in `variables` of the manifest by you, and in
+`variables` of `[[run.extensions]]` by whoever runs yw. When it is named in one of them only, or the terminal has no
+value, no run that changes the code begins.
+
+`yw init --extension` and `yw extension call` read no run settings for this. The person names the manifest there, and
+the program gets every variable that the manifest names. When the terminal has no value for one of them, the extension
+is not started.
+
 Settings are no place for a secret: yw keeps them with the run.
 
 ## Treat the work as something a stranger wrote
@@ -701,8 +723,8 @@ the network or from other files of that person.
 - Read the files of the work. Do not run them, and do not load a configuration from the work that can run code.
 - `git` reads the configuration of the repository, which can name programs. When you call it there, turn off what you
   do not need, such as `-c core.fsmonitor=false`.
-- A name in the folder can be a link that leads out of it. The names in `files` are none. Look where any other leads
-  before you follow it.
+- A name in the folder can be a link that leads out of it. For `check`, no name in `files` is a link. For `discover`,
+  one can be. Look where a link leads before you follow it.
 
 ## Release a new version
 

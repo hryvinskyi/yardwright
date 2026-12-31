@@ -75,7 +75,9 @@ impl<'a> Project<'a> {
         self.request
     }
 
-    /// Its files, new ones with them.
+    /// Its files, new ones with them. One of them can be gone, and one can be a link:
+    /// [`WorkFile::open`] answers [`Unjudged::Incomplete`] for both, and a program that can do
+    /// without such a file passes over it then.
     pub fn files(&self) -> impl Iterator<Item = WorkFile<'_>> {
         self.listed.files()
     }
@@ -147,20 +149,31 @@ impl WorkFile<'_> {
         })
     }
 
-    /// The file, to be read from its beginning.
+    /// The file, to be read from its beginning. A link is not followed, because it can lead out of
+    /// the folder.
     ///
     /// # Errors
-    /// [`Unjudged::Incomplete`] when it is not in the folder, as in a sparse checkout, or its name
-    /// is not UTF-8. [`Unjudged::Broken`] when it cannot be opened.
+    /// [`Unjudged::Incomplete`] when it is not in the folder, as in a sparse checkout, when it is a
+    /// link or lies behind one, or when its name is not UTF-8. [`Unjudged::Broken`] when it cannot
+    /// be opened.
     pub fn open(&self) -> Result<File, Unjudged> {
         let name = self.name()?;
-        File::open(self.tree.join(name)).map_err(|error| {
+        let unopened = |error: io::Error| {
             if error.kind() == io::ErrorKind::NotFound {
                 Unjudged::Incomplete(format!("The file '{name}' is not in the folder."))
             } else {
                 Unjudged::Broken(format!("The file '{name}' is unreadable: {error}."))
             }
-        })
+        };
+        let mut path = self.tree.to_owned();
+        for part in Path::new(name) {
+            path.push(part);
+            if fs::symlink_metadata(&path).map_err(unopened)?.is_symlink() {
+                let why = format!("The file '{name}' is a link, or lies behind one.");
+                return Err(Unjudged::Incomplete(why));
+            }
+        }
+        File::open(path).map_err(unopened)
     }
 
     /// All that is in it.

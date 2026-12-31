@@ -46,7 +46,7 @@ pub(crate) fn all() -> Vec<Box<dyn Ecosystem>> {
 }
 
 /// Whether a look opens a file of this `name`. No other file is ever asked for.
-pub fn is_opened(name: &str) -> bool {
+pub(crate) fn is_opened(name: &str) -> bool {
     let (_, file) = parted(name);
     workflows::is_one(name) || all().iter().any(|kind| kind.opens().contains(&file))
 }
@@ -58,6 +58,15 @@ pub(crate) struct Place<'a> {
     pub(crate) manifest: &'a str,
     pub(crate) tree: &'a Tree,
     pub(crate) opened: &'a Opened<'a>,
+    /// What workflows start for the package, as far as that can decide something.
+    pub(crate) used: &'a [Used],
+}
+
+/// A program that a workflow starts for a package.
+pub(crate) struct Used {
+    pub(crate) program: String,
+    /// The script that it runs; none when it makes the package ready.
+    pub(crate) script: Option<String>,
 }
 
 impl Place<'_> {
@@ -76,6 +85,11 @@ impl Place<'_> {
         self.has(name)
             .then(|| self.opened.read_or_tell(&within(self.folder, name)))
             .flatten()
+    }
+
+    /// Has the answer of the look say why the file `name` beside the manifest was not read.
+    pub(crate) fn tell(&self, name: &str, why: NotRead) {
+        self.opened.tell(self.folder, name, why);
     }
 
     /// The file `name` beside the manifest as what says something.
@@ -97,6 +111,8 @@ pub(crate) struct Package {
     pub(crate) strangers: Vec<String>,
     /// What stands before the name of a script to run it; several where the project does not decide.
     pub(crate) runners: Vec<String>,
+    /// Whether nothing says which program is its own, so that it has the usual one.
+    pub(crate) is_undecided: bool,
     pub(crate) scripts: Vec<Script>,
     /// What can be run beside the scripts.
     pub(crate) offers: Vec<Offer>,
@@ -140,4 +156,15 @@ pub(crate) enum Meant<'a> {
     },
     /// It judges the package in `folder` by a program that knows how.
     Judged { folder: &'a str, name: &'a str },
+}
+
+impl<'a> Meant<'a> {
+    /// The folder of the package, from where the command is run.
+    pub(crate) fn folder(&self) -> &'a str {
+        match self {
+            Self::Ready { folder } | Self::Script { folder, .. } | Self::Judged { folder, .. } => {
+                folder
+            }
+        }
+    }
 }

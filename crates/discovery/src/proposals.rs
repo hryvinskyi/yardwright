@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::check_words::{Judges, judges};
+use crate::check_words::{Judges, is_no_check, judges};
 use crate::ecosystem::{Meant, Offer, Package, Script};
 use crate::found::{Certainty, Proposal, Source, Stage};
 use crate::look::{Opened, Project};
@@ -76,7 +76,6 @@ impl Draft {
             .chain(self.said_by.iter().map(|source| &source.file))
             .chain([root]);
         texts.all(|text| project.shows(text))
-            && !root.starts_with('-')
             && (name.is_empty() || is_plain_name(name))
             && commands
                 .map(String::len)
@@ -139,7 +138,7 @@ impl Drafts {
         tree: &Tree,
         opened: &Opened<'_>,
     ) -> bool {
-        let words: Vec<&str> = step.words.iter().map(String::as_str).collect();
+        let words = step.words();
         let kinds = packages.kinds.iter().enumerate();
         let mut meant = kinds.filter_map(|(kind, known)| Some((kind, known.meant(&words)?)));
         meant.next().is_some_and(|(kind, meant)| {
@@ -157,23 +156,25 @@ impl Drafts {
         tree: &Tree,
         opened: &Opened<'_>,
     ) -> Option<()> {
-        let folder = match meant {
-            Meant::Ready { folder }
-            | Meant::Script { folder, .. }
-            | Meant::Judged { folder, .. } => led_to(&step.folder, folder)?,
-        };
-        let own = packages
-            .roots
-            .iter()
-            .find(|root| root.kind == kind && root.folder == folder);
+        let folder = led_to(&step.folder, meant.folder())?;
         let member;
-        let package = match own {
-            Some(root) => root.package.as_ref()?,
+        let (folder, package) = match packages.root(kind, &folder) {
+            Some(root) => (folder, root.package.as_ref()?),
             None => {
                 member = packages.member(kind, &folder, tree, opened)?;
-                &member
+                let is_ready = matches!(meant, Meant::Ready { .. });
+                match &member.owner.package {
+                    // It is made ready with what it belongs to.
+                    Some(owner) if is_ready && member.package.is_undecided => {
+                        (member.owner.folder.clone(), owner)
+                    }
+                    Some(_) | None => (folder, &member.package),
+                }
             }
         };
+        let words = step.words();
+        let program = words.first().copied()?;
+        let is_run_so = |command: &String| command.split(' ').next() == Some(program);
         let offer = match meant {
             Meant::Ready { .. } => {
                 let ready = package
@@ -184,15 +185,21 @@ impl Drafts {
                 let Some(ready) = ready else {
                     return Some(());
                 };
-                ready.clone()
+                ready
+                    .commands
+                    .iter()
+                    .any(is_run_so)
+                    .then(|| ready.clone())?
             }
             Meant::Script { name, rest, .. } => {
                 let script = package.scripts.iter().find(|script| script.name == *name)?;
-                let program = step.words.first()?;
-                let is_run_so = |runner: &String| runner.split(' ').next() == Some(program);
-                let is_one = judges(name) != Judges::Never
-                    // What stands after the name means something else to another program.
-                    && (rest.is_empty() || package.runners.iter().all(is_run_so));
+                // What stands after the name means something else to another program.
+                let is_known = if rest.is_empty() {
+                    package.runners.iter().any(is_run_so)
+                } else {
+                    package.runners.iter().all(is_run_so)
+                };
+                let is_one = is_known && judges(name) != Judges::Never && !is_no_check(rest);
                 is_one.then(|| offer_of(package, script, rest))?
             }
             Meant::Judged { name, .. } => {
@@ -214,7 +221,7 @@ impl Drafts {
                 stage: Stage::Check,
                 name: name.to_owned(),
             },
-            commands: vec![placed(&step.folder, &step.words.join(" "))],
+            commands: vec![placed(&step.folder, &step.words().join(" "))],
             does: Vec::new(),
             said_by: Vec::new(),
             certainty: Certainty::Named,

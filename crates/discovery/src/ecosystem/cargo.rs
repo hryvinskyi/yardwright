@@ -3,7 +3,7 @@
 use toml::{Table, Value};
 
 use super::{Ecosystem, Meant, Offer, Package, Place};
-use crate::check_words::Judges;
+use crate::check_words::{Judges, is_no_check};
 use crate::found::{Certainty, NotRead, Stage};
 use crate::tree::parted;
 
@@ -80,12 +80,11 @@ impl Ecosystem for Cargo {
         };
         let has = |option: &str| options.contains(&option);
         let judges = match *name {
-            "test" => !has("--no-run"),
-            "clippy" => !has("--fix"),
+            "test" | "clippy" | "check" => true,
+            "audit" => !has("fix"),
             "fmt" => has("--check"),
             "deny" => has("check"),
-            "nextest" => has("run") && !has("--no-run"),
-            "check" | "audit" => true,
+            "nextest" => has("run"),
             _ => false,
         };
         let folder = match options
@@ -98,7 +97,7 @@ impl Ecosystem for Cargo {
                 .find_map(|option| option.strip_prefix("--manifest-path="))
                 .unwrap_or_default(),
         };
-        judges.then_some(Meant::Judged {
+        (judges && !is_no_check(options)).then_some(Meant::Judged {
             folder: parted(folder).0,
             name,
         })

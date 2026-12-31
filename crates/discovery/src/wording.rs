@@ -1,5 +1,7 @@
 //! How texts of the project get into commands and before a person.
 
+use std::collections::BTreeMap;
+
 use crate::found::{Command, Runs};
 
 /// How much of a script is shown.
@@ -20,12 +22,16 @@ pub(crate) fn placed(root: &str, command: &str) -> String {
     if root.is_empty() {
         return command.to_owned();
     }
-    format!("cd {} && {command}", quoted(root))
+    // A shell takes a word that begins so for an option.
+    let here = if root.starts_with('-') { "./" } else { "" };
+    format!("cd {here}{} && {command}", quoted(root))
 }
 
 /// The command line `text`, with the program that it starts.
 pub(crate) fn command(text: String) -> Command {
-    let own = text.split_once(" && ").map_or(&*text, |(_, own)| own);
+    let in_folder = text.strip_prefix("cd ");
+    let own = in_folder.and_then(|text| text.split_once(" && "));
+    let own = own.map_or(&*text, |(_, own)| own);
     let is_plain = !own.contains([';', '|', '&', '<', '>', '(', '`', '$']);
     let first = own.split(' ').next().unwrap_or_default();
     let is_a_name = |word: &str| {
@@ -57,17 +63,19 @@ pub(crate) fn beginning(script: &str) -> Runs {
     }
 }
 
-/// The line, counted from one, where `key` stands after the `section` in this JSON `text`.
-pub(crate) fn line_of(text: &str, section: &str, key: &str) -> Option<usize> {
-    let (section, key) = (format!("\"{section}\""), format!("\"{key}\""));
-    let stands = |line: &str, word: &str| {
-        let after = line.split_once(word).map(|(_, after)| after.trim_start());
-        after.is_some_and(|after| after.starts_with(':'))
-    };
-    let mut lines = (1..)
-        .zip(text.lines())
-        .skip_while(|(_, line)| !stands(line, &section));
-    lines.find(|(_, line)| stands(line, &key)).map(|(at, _)| at)
+/// The line, counted from one, where each key stands first from the `section` on in this JSON `text`.
+pub(crate) fn lines_of<'t>(text: &'t str, section: &str) -> BTreeMap<&'t str, usize> {
+    let mut lines = BTreeMap::new();
+    for (at, line) in (1..).zip(text.lines()) {
+        let parts: Vec<&str> = line.split('"').collect();
+        for (key, after) in parts.iter().zip(parts.iter().skip(1)) {
+            let is_key = after.trim_start().starts_with(':');
+            if is_key && (*key == section || !lines.is_empty()) {
+                lines.entry(*key).or_insert(at);
+            }
+        }
+    }
+    lines
 }
 
 #[cfg(test)]
@@ -84,6 +92,7 @@ mod tests {
             ("vendor/bin/phpstan analyse", None),
             ("./gradlew test", None),
             ("CI=1 make test", None),
+            (". tools/activate && make test", None),
             ("set -e; make test", None),
             ("cd web && $RUNNER test", None),
         ] {

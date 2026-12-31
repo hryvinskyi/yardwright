@@ -155,10 +155,6 @@ fn what_is_not_one_answer_to_this_request_is_none() {
             format!(
                 r#"{{"jsonrpc":"2.0","id":"{ID}",{passed},"error":{{"code":1,"message":"No"}}}}"#
             ),
-            form.clone(),
-        ),
-        (
-            format!(r#"{{"jsonrpc":"2.0","id":"{ID}","result":{{"outcome":"fine"}}}}"#),
             form,
         ),
         (

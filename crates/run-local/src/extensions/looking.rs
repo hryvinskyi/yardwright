@@ -133,6 +133,7 @@ fn told(by: &str, answer: DiscoverAnswer) -> Told {
     let DiscoverAnswer {
         components,
         commands,
+        ..
     } = answer;
     Told {
         by: by.to_owned(),
@@ -149,6 +150,7 @@ fn component(found: FoundComponent) -> ToldComponent {
         file,
         packages,
         covers,
+        ..
     } = found;
     ToldComponent {
         root,
@@ -170,6 +172,7 @@ fn command(found: FoundCommand) -> ToldCommand {
         file,
         line,
         certainty,
+        ..
     } = found;
     ToldCommand {
         stage: match stage {

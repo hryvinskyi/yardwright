@@ -87,24 +87,14 @@ pub fn look(names: impl IntoIterator<Item = String>, project: &Project<'_>) -> F
         files: project.files,
         not_read: RefCell::default(),
     };
-    let packages = Packages::of(&tree, &opened);
+    let workflows = workflows::all(&tree, &opened);
+    let packages = Packages::of(&tree, &opened, &workflows);
     let mut drafts = Drafts::of(&packages);
     let mut left = NotLookedAt {
         passed_over: packages.passed_over,
         ..NotLookedAt::default()
     };
-    for name in tree.names().filter(|name| workflows::is_one(name)) {
-        let steps = opened
-            .read_or_tell(name)
-            .map(|text| workflows::steps(name, &text, &tree));
-        let steps = match steps {
-            Some(Ok(steps)) => steps,
-            Some(Err(why)) => {
-                opened.tell("", name, why);
-                continue;
-            }
-            None => continue,
-        };
+    for (name, steps) in workflows {
         let taken = steps
             .plain
             .iter()

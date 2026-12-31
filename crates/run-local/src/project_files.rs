@@ -123,12 +123,15 @@ impl ProjectFiles {
             },
             told,
         };
+        let files = self.names.files.len();
+        let mut found = yw_discovery::look(self.names.files, &project);
+        found.not_looked_at.files.extend(self.names.closed);
         ProjectLook {
-            files: self.names.files.len(),
+            found,
+            files,
             left_out: self.names.left_out,
             repositories: self.names.repositories.into_iter().collect(),
             told_by: told.iter().map(|one| one.by.clone()).collect(),
-            found: yw_discovery::look(self.names.files, &project),
         }
     }
 }
@@ -139,6 +142,8 @@ struct Names {
     files: BTreeSet<String>,
     left_out: usize,
     repositories: BTreeSet<String>,
+    /// The folders that could not be read, and why.
+    closed: Vec<(String, NotRead)>,
 }
 
 impl Names {
@@ -176,8 +181,19 @@ impl Names {
     }
 
     fn of_folder(&mut self, top: &Path, deadline: Instant) -> Result<(), NoLook> {
-        let mut folders = vec![(PathBuf::new(), fs::read_dir(top)?)];
-        while let Some((folder, entries)) = folders.pop() {
+        let mut folders = vec![PathBuf::new()];
+        // One is opened after another, because a process can have only so many open.
+        while let Some(folder) = folders.pop() {
+            let entries = match fs::read_dir(top.join(&folder)) {
+                Ok(entries) => entries,
+                Err(error) if folder.as_os_str().is_empty() => return Err(error.into()),
+                Err(error) => {
+                    let folder = folder.to_string_lossy().into_owned();
+                    let why = NotRead::Failed(error.to_string());
+                    self.closed.push((folder, why));
+                    continue;
+                }
+            };
             for entry in entries {
                 if Instant::now() > deadline {
                     return Err(NoLook::OutOfTime);
@@ -188,10 +204,7 @@ impl Names {
                 if kind.is_file() {
                     self.take(path.as_os_str().as_bytes(), false);
                 } else if kind.is_dir() && !is_left_out(&entry.file_name()) {
-                    // What is not open to the person is none of the project.
-                    if let Ok(inside) = fs::read_dir(entry.path()) {
-                        folders.push((path, inside));
-                    }
+                    folders.push(path);
                 }
             }
         }

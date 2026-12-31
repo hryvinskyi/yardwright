@@ -4,32 +4,44 @@ use serde_json::{Map, Value};
 
 use super::npm::led_elsewhere;
 use super::{Ecosystem, Meant, Offer, Package, Place, Script};
-use crate::check_words::Judges;
+use crate::check_words::{Judges, is_no_check, judges};
 use crate::found::{Certainty, NotRead, Stage};
-use crate::wording::line_of;
+use crate::wording::lines_of;
 
 pub(super) struct Composer;
 
 const MANIFEST: &str = "composer.json";
 const LOCK: &str = "composer.lock";
 
-/// Programs that a package installs and that judge it, each with how it is run and the files that set it up.
-const TOOLS: [(&str, &str, &[&str]); 3] = [
-    (
-        "phpunit",
-        "vendor/bin/phpunit",
-        &["phpunit.xml", "phpunit.xml.dist", "phpunit.dist.xml"],
-    ),
-    (
-        "phpstan",
-        "vendor/bin/phpstan analyse",
-        &["phpstan.neon", "phpstan.neon.dist", "phpstan.dist.neon"],
-    ),
-    (
-        "psalm",
-        "vendor/bin/psalm",
-        &["psalm.xml", "psalm.xml.dist"],
-    ),
+/// A program that judges the package which installs it.
+struct Tool {
+    name: &'static str,
+    /// The package that brings it along.
+    package: &'static str,
+    command: &'static str,
+    /// The files that set it up.
+    files: &'static [&'static str],
+}
+
+const TOOLS: [Tool; 3] = [
+    Tool {
+        name: "phpunit",
+        package: "phpunit/phpunit",
+        command: "vendor/bin/phpunit",
+        files: &["phpunit.xml", "phpunit.xml.dist", "phpunit.dist.xml"],
+    },
+    Tool {
+        name: "phpstan",
+        package: "phpstan/phpstan",
+        command: "vendor/bin/phpstan analyse",
+        files: &["phpstan.neon", "phpstan.neon.dist", "phpstan.dist.neon"],
+    },
+    Tool {
+        name: "psalm",
+        package: "vimeo/psalm",
+        command: "vendor/bin/psalm",
+        files: &["psalm.xml", "psalm.xml.dist"],
+    },
 ];
 
 /// More such programs that a workflow may run.
@@ -65,14 +77,15 @@ impl Ecosystem for Composer {
             lock,
             at,
         )];
-        for (name, command, files) in TOOLS {
-            let is_in_a_script = scripts
-                .iter()
-                .flat_map(|script| &script.does)
-                .any(|does| does.contains(name));
-            let file = files.iter().find(|file| at.has(file));
+        let proposed = scripts
+            .iter()
+            .filter(|script| matches!(judges(&script.name), Judges::Surely | Judges::Perhaps));
+        let proposed: Vec<&String> = proposed.flat_map(|script| &script.does).collect();
+        for tool in TOOLS.iter().filter(|tool| installs(&manifest, tool)) {
+            let is_in_a_script = proposed.iter().any(|does| does.contains(tool.name));
+            let file = tool.files.iter().find(|file| at.has(file));
             if let (Some(file), false) = (file, is_in_a_script) {
-                offers.push(offer(Stage::Check, name, command, file, at));
+                offers.push(offer(Stage::Check, tool.name, tool.command, file, at));
             }
         }
         let name = manifest.get("name").and_then(Value::as_str);
@@ -90,8 +103,7 @@ impl Ecosystem for Composer {
         let judged = |name| Some(Meant::Judged { folder: "", name });
         match words {
             ["composer", rest @ ..] => {
-                let rest = without_quiet(rest);
-                let (folder, rest) = led_elsewhere(rest, &["--working-dir", "-d"]);
+                let (folder, rest) = led_elsewhere(rest, &["--working-dir", "-d"], |_| true);
                 let script = |name: &'a str, rest: &[&'a str]| {
                     Some(Meant::Script {
                         folder,
@@ -99,26 +111,54 @@ impl Ecosystem for Composer {
                         rest: rest.to_vec(),
                     })
                 };
-                match without_quiet(rest) {
+                match without_quiet(&rest) {
                     ["install" | "i", ..] => Some(Meant::Ready { folder }),
-                    [name @ ("validate" | "audit"), ..] => Some(Meant::Judged { folder, name }),
+                    [name @ ("validate" | "audit"), rest @ ..] => {
+                        (!is_no_check(rest)).then_some(Meant::Judged { folder, name })
+                    }
                     ["run" | "run-script", name, rest @ ..] => script(name, rest),
                     [name, rest @ ..] => script(name, rest),
                     [] => None,
                 }
             }
-            ["php", program, ..] | [program, ..] => {
+            ["php", program, rest @ ..] | [program, rest @ ..] => {
                 let name = program.strip_prefix("./").unwrap_or(program);
                 let name = name.strip_prefix("vendor/bin/")?;
-                let known = TOOLS.iter().map(|(name, ..)| *name).chain(MORE_TOOLS);
-                known
-                    .into_iter()
-                    .any(|known| known == name)
+                let mut known = TOOLS.iter().map(|tool| tool.name).chain(MORE_TOOLS);
+                (known.any(|known| known == name) && is_judging(name, rest))
                     .then(|| judged(name))?
             }
             [] => None,
         }
     }
+}
+
+/// Whether the package installs the `tool`, and where programs are usually installed.
+fn installs(manifest: &Map<String, Value>, tool: &Tool) -> bool {
+    let is_moved = manifest.get("config").is_some_and(|config| {
+        let mut folders = ["bin-dir", "vendor-dir"].into_iter();
+        folders.any(|folder| config.get(folder).is_some())
+    });
+    let mut lists = ["require", "require-dev"]
+        .into_iter()
+        .filter_map(|list| manifest.get(list));
+    !is_moved && lists.any(|list| list.get(tool.package).is_some())
+}
+
+/// Whether the program `name` judges something when it is given these `words`.
+fn is_judging(name: &str, words: &[&str]) -> bool {
+    let is_analysis = |word: &&str| matches!(*word, "analyse" | "analyze");
+    let does = match name {
+        "phpstan" => words.iter().any(is_analysis) && !words.contains(&"-b"),
+        "deptrac" => words
+            .first()
+            .is_none_or(|first| first.starts_with('-') || is_analysis(first)),
+        "phpcs" => !words
+            .iter()
+            .any(|word| *word == "-i" || word.starts_with("--config-")),
+        _ => true,
+    };
+    does && !is_no_check(words)
 }
 
 /// The `words` after options that change nothing of what the program does.
@@ -158,6 +198,7 @@ fn members(manifest: &Map<String, Value>) -> Vec<String> {
 }
 
 fn scripts(manifest: &Map<String, Value>, text: &str, at: &Place<'_>) -> Vec<Script> {
+    let lines = lines_of(text, "scripts");
     let scripts = manifest.get("scripts").and_then(Value::as_object);
     let named = scripts.into_iter().flatten().filter_map(|(name, does)| {
         let does = match does.as_array() {
@@ -170,7 +211,7 @@ fn scripts(manifest: &Map<String, Value>, text: &str, at: &Place<'_>) -> Vec<Scr
         Some(Script {
             name: name.clone(),
             does: vec![does],
-            said_by: at.source(MANIFEST, line_of(text, "scripts", name)),
+            said_by: at.source(MANIFEST, lines.get(name.as_str()).copied()),
         })
     });
     named.collect()

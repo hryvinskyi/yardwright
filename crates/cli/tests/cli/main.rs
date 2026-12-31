@@ -38,6 +38,9 @@ mod hook;
 #[cfg(unix)]
 mod init;
 #[cfg(test)]
+#[cfg(unix)]
+mod init_readers;
+#[cfg(test)]
 mod invitations;
 #[cfg(test)]
 mod labels;

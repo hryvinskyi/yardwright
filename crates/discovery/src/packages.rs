@@ -4,9 +4,10 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use globset::{GlobBuilder, GlobSet, GlobSetBuilder};
 
-use crate::ecosystem::{self, Ecosystem, Package, Place};
+use crate::ecosystem::{self, Ecosystem, Meant, Package, Place, Used};
 use crate::look::Opened;
 use crate::tree::{Tree, around, depth, is_passed_over, led_to, parted};
+use crate::workflows::{Step, Steps};
 
 /// The most patterns of folders that a package is heard on.
 const MOST_PATTERNS: usize = 2000;
@@ -26,20 +27,38 @@ pub(crate) struct Root {
     pub(crate) packages: usize,
 }
 
+/// Where a package lies that belongs to another.
+struct Lying {
+    manifest: String,
+    /// The folder of the other.
+    owner: String,
+}
+
+/// A package that belongs to another.
+pub(crate) struct Member<'a> {
+    pub(crate) package: Package,
+    pub(crate) owner: &'a Root,
+}
+
 /// All packages.
 pub(crate) struct Packages {
     pub(crate) kinds: Vec<Box<dyn Ecosystem>>,
     pub(crate) roots: Vec<Root>,
-    /// What the manifest of each package is called that belongs to another, by its kind and folder.
-    members: BTreeMap<(usize, String), String>,
+    /// Those that belong to another, by their kinds and folders.
+    members: BTreeMap<(usize, String), Lying>,
+    /// What workflows start for the packages, by the kinds and folders of these.
+    used: BTreeMap<(usize, String), Vec<Used>>,
     /// How many lie in folders that are passed over.
     pub(crate) passed_over: usize,
 }
 
 impl Packages {
-    pub(crate) fn of(tree: &Tree, opened: &Opened<'_>) -> Self {
+    pub(crate) fn of(tree: &Tree, opened: &Opened<'_>, workflows: &[(&str, Steps)]) -> Self {
+        let kinds = ecosystem::all();
+        let steps = workflows.iter().flat_map(|(_, steps)| &steps.plain);
         let mut packages = Self {
-            kinds: ecosystem::all(),
+            used: used(&kinds, steps),
+            kinds,
             roots: Vec::new(),
             members: BTreeMap::new(),
             passed_over: 0,
@@ -68,10 +87,19 @@ impl Packages {
             let owner = around(&folder).find(has).map(str::to_owned);
             if let Some((owner, _)) = owner.and_then(|owner| roots.get_mut(&owner)) {
                 owner.packages += 1;
-                self.members.insert((kind, folder), manifest);
+                let owner = owner.folder.clone();
+                self.members
+                    .insert((kind, folder), Lying { manifest, owner });
                 continue;
             }
-            let package = self.read(kind, &folder, &manifest, tree, opened);
+            let place = Place {
+                folder: &folder,
+                manifest: &manifest,
+                tree,
+                opened,
+                used: self.used_for(kind, &folder),
+            };
+            let package = self.read(kind, &place);
             let belonging = package.as_ref().map(Belonging::of).unwrap_or_default();
             let root = Root {
                 folder: folder.clone(),
@@ -85,36 +113,51 @@ impl Packages {
         self.roots.extend(roots.into_values().map(|(root, _)| root));
     }
 
-    fn read(
-        &self,
-        kind: usize,
-        folder: &str,
-        manifest: &str,
-        tree: &Tree,
-        opened: &Opened<'_>,
-    ) -> Option<Package> {
-        let place = Place {
-            folder,
-            manifest,
-            tree,
-            opened,
-        };
-        let package = self.kinds[kind].package(&place);
-        package
-            .map_err(|why| opened.tell(folder, manifest, why))
-            .ok()
+    fn read(&self, kind: usize, place: &Place<'_>) -> Option<Package> {
+        let package = self.kinds[kind].package(place);
+        package.map_err(|why| place.tell(place.manifest, why)).ok()
     }
 
-    /// The package of the `kind` that belongs to another and lies in the `folder`.
+    fn used_for(&self, kind: usize, folder: &str) -> &[Used] {
+        let used = self.used.get(&(kind, folder.to_owned()));
+        used.map(Vec::as_slice).unwrap_or_default()
+    }
+
+    /// The package of the `kind` that belongs to no other and lies in the `folder`.
+    pub(crate) fn root(&self, kind: usize, folder: &str) -> Option<&Root> {
+        let mut roots = self.roots.iter();
+        roots.find(|root| root.kind == kind && root.folder == folder)
+    }
+
+    /// The package of the `kind` that belongs to another and lies in the `folder`. One that does not say
+    /// itself which program is its own has that of the other.
     pub(crate) fn member(
         &self,
         kind: usize,
         folder: &str,
         tree: &Tree,
         opened: &Opened<'_>,
-    ) -> Option<Package> {
-        let manifest = self.members.get(&(kind, folder.to_owned()))?;
-        self.read(kind, folder, manifest, tree, opened)
+    ) -> Option<Member<'_>> {
+        let lying = self.members.get(&(kind, folder.to_owned()))?;
+        let owner = self.root(kind, &lying.owner)?;
+        let decided = owner.package.as_ref().filter(|owner| !owner.is_undecided);
+        let mut package = self.read(
+            kind,
+            &Place {
+                folder,
+                manifest: &lying.manifest,
+                tree,
+                opened,
+                used: match decided {
+                    Some(_) => &[],
+                    None => self.used_for(kind, folder),
+                },
+            },
+        )?;
+        if let Some(decided) = decided.filter(|_| package.is_undecided) {
+            package.runners.clone_from(&decided.runners);
+        }
+        Some(Member { package, owner })
     }
 
     /// Whether `folder` is that of a package which belongs to another, or lies in one.
@@ -124,6 +167,33 @@ impl Packages {
         };
         is_one(folder) || around(folder).any(is_one)
     }
+}
+
+/// What the `steps` start for packages of the `kinds`, by the kinds and folders of these.
+fn used<'s>(
+    kinds: &[Box<dyn Ecosystem>],
+    steps: impl Iterator<Item = &'s Step>,
+) -> BTreeMap<(usize, String), Vec<Used>> {
+    let mut all: BTreeMap<_, Vec<Used>> = BTreeMap::new();
+    for step in steps {
+        let words = step.words();
+        let mut meant = kinds.iter().map(|kind| kind.meant(&words)).enumerate();
+        let Some((kind, meant)) = meant.find_map(|(at, meant)| Some((at, meant?))) else {
+            continue;
+        };
+        let script = match &meant {
+            Meant::Ready { .. } => None,
+            Meant::Script { name, .. } => Some((*name).to_owned()),
+            Meant::Judged { .. } => continue,
+        };
+        if let (Some(folder), Some(program)) = (led_to(&step.folder, meant.folder()), words.first())
+        {
+            let program = (*program).to_owned();
+            let used = all.entry((kind, folder)).or_default();
+            used.push(Used { program, script });
+        }
+    }
+    all
 }
 
 /// The manifests of a kind, by their folders, and how many folders with one are passed over.
