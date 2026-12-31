@@ -90,8 +90,8 @@ pub use project::{
     SettingsApplied, Versions,
 };
 pub use proposals::{
-    CandidateProposal, CandidateProposals, DecidedProposal, DoneBy, DoneOutside, FactRecorded,
-    LeadRequest, ProposalStage, PublicationLeader, RecordFactRequest, ShownProposal,
+    CandidateProposal, CandidateProposals, DecidedProposal, DoneBy, FactRecorded, LeadRequest,
+    LiveVersion, Overtaken, ProposalStage, PublicationLeader, RecordFactRequest, ShownProposal,
 };
 pub use run_orders::{
     EndRunOrder, GivenRunAsk, GivenRunOrder, GivenSetupAsk, ListenRequest, RunOrderWork,

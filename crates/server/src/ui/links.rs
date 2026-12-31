@@ -278,13 +278,14 @@ impl TicketView {
         }
     }
 
-    /// The ticket that this reference names, whether or not the project has an item of it.
+    /// The ticket that this reference names, whether or not the project has an item of it. Its label is the whole
+    /// reference: nobody checked that it is a ticket of this project.
     pub fn named(external: &ExternalRef, context: &LinkContext) -> Self {
         let title = external.to_string();
         let main = context.ticket(external);
         let tracker = || context.tracker(external);
         Self {
-            label: short_label(external, &context.schemes).unwrap_or_else(|| title.clone()),
+            label: title.clone(),
             title,
             out: (!main.outside).then(tracker).flatten(),
             main,

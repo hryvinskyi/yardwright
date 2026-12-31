@@ -1,13 +1,14 @@
 // @ts-check
 /**
  * The candidates in a real browser: one is approved on the way from Now, words typed to decline one stay
- * while the page reads itself anew, and a page that nobody types on shows what somebody else decided.
+ * while the page reads itself anew, and a page that nobody types on shows what somebody else decided, and
+ * what no event tells of.
  */
 
+import { approveCandidate, declineCandidate, leadPublication, letGoOfPublication, proposeCandidate } from './candidates-api.js';
 import { expect, test } from './fixtures.js';
 import { expectSameDocument, markDocument } from './same-document.js';
 import { signIn } from './sign-in.js';
-import { declineCandidate, proposeCandidate } from './yw-api.js';
 
 /**
  * The inspector, which holds the candidate that is open.
@@ -51,4 +52,40 @@ test('a page that nobody types on shows that somebody else declined the candidat
   await expect(inspector(page).getByText('The invoices have to wait.')).toBeVisible();
   await expect(inspector(page).getByRole('button', { name: 'Approve' })).toHaveCount(0);
   await expectSameDocument(page);
+});
+
+test('a page that nobody types on shows that the process that published the candidate is gone', async ({ page, yw }) => {
+  const id = await proposeCandidate(yw.url, yw.memberToken, '1');
+  await approveCandidate(yw.url, yw.adminToken, id);
+  await leadPublication(yw.url, yw.memberToken, id);
+  await page.clock.install();
+  await signIn(page, yw.url, yw.adminToken);
+  await page.goto(`${yw.url}/ui/candidates/${id}`);
+  await expect(inspector(page).getByText('Being published by')).toBeVisible();
+  await letGoOfPublication(yw.url, yw.memberToken, id);
+  await page.clock.fastForward(20_000);
+  await expect(inspector(page).getByText('Being published by')).toHaveCount(0);
+  await expect(inspector(page).getByText('Take it back')).toBeVisible();
+});
+
+test('a page on which somebody types is not read again when nothing tells of a change', async ({ page, yw }) => {
+  const id = await proposeCandidate(yw.url, yw.memberToken, '1');
+  await approveCandidate(yw.url, yw.adminToken, id);
+  await page.clock.install();
+  await signIn(page, yw.url, yw.adminToken);
+  await page.goto(`${yw.url}/ui/candidates/${id}`);
+  await inspector(page).getByText('Take it back').click();
+  const why = inspector(page).getByRole('textbox', { name: 'Why, if you want to say it' });
+  await why.fill('The invoices have to wait.');
+  let read = 0;
+  page.on('request', (request) => {
+    read += new URL(request.url()).pathname === `/ui/candidates/${id}` ? 1 : 0;
+  });
+  await page.clock.fastForward(20_000);
+  await page.clock.runFor(2000);
+  expect(read).toBe(0);
+  await why.fill('');
+  await why.blur();
+  await page.clock.fastForward(20_000);
+  await expect.poll(() => read).toBeGreaterThan(0);
 });

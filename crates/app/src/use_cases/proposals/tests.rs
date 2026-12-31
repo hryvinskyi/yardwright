@@ -26,12 +26,9 @@ fn words(text: &str) -> ProposalWords {
     ProposalWords::parse(text).unwrap()
 }
 
-/// Takes a proposal back, whatever became of it.
+/// Takes a proposal back whose publication did not begin.
 fn taking_back(why: Option<ProposalWords>) -> Withdrawal {
-    Withdrawal {
-        why,
-        also_begun: true,
-    }
+    Withdrawal { why, outside: None }
 }
 
 fn called(text: &str) -> WhatItIsCalled {
@@ -196,9 +193,13 @@ async fn words_on_a_proposal_reach_its_conversation() {
     let begun = words("Half of it is there");
     publishes(&env, given_up, PublicationFact::Begun { why: begun }).await;
     env.advance(Duration::minutes(6));
-    let why = Some(words("The server is gone"));
+    let known = proposals.show(alice, given_up).await.unwrap();
+    let withdrawal = Withdrawal {
+        outside: known.named.proposal.done_outside(),
+        ..taking_back(Some(words("The server is gone")))
+    };
     let given_up = proposals
-        .withdraw(alice, given_up, taking_back(why))
+        .withdraw(alice, given_up, withdrawal)
         .await
         .unwrap();
 
@@ -513,6 +514,9 @@ async fn a_proposal_shows_what_worked_at_its_recipient_before_it() {
     proposed(&env, bob, candidate('4')).await;
     assert_eq!(way_back("4").await, (digest('2'), digest('3')));
     assert_eq!(way_back("2").await, (None, digest('1')), "as it was then");
+    let to = candidate('2').recipient;
+    let last = proposals.last_live(bob, &to).await.unwrap();
+    assert_eq!(last, Some(candidate('2')));
 }
 
 #[tokio::test]

@@ -5,13 +5,9 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use yw_client::ClientError;
-use yw_client::api::{CandidateProposal, ShownProposal};
+use yw_client::api::ShownProposal;
 use yw_domain::commit::CommitSha;
-use yw_domain::proposal::{
-    CandidateStart, HowLeft, LeftOut, ProposalEnd, ProposedCandidate, ProposedName,
-};
-use yw_domain::recipient::RecipientName;
+use yw_domain::proposal::{HowLeft, LeftOut, ProposedCandidate, ProposedName};
 use yw_domain::run::story::plain_line;
 use yw_run_local::{Trees, left_out};
 
@@ -36,7 +32,7 @@ pub(super) async fn compared(
             "What this candidate lacks of the last version at {recipient} is not known: {why}."
         ));
     };
-    let last = match last_published(recipient, connection).await {
+    let last = match connection.client.last_live(recipient).await {
         Ok(last) => last?,
         Err(error) => {
             not_known(error.to_string());
@@ -54,26 +50,6 @@ pub(super) async fn compared(
         .ok()
 }
 
-/// The version that was published to `recipient` last, when the server still lists it.
-async fn last_published(
-    recipient: &RecipientName,
-    connection: &Connection,
-) -> Result<Option<ProposedCandidate>, ClientError> {
-    let listed = connection.client.proposals(true).await?.proposals;
-    let published = listed
-        .iter()
-        .filter(|one| one.recipient == *recipient && is_published(one));
-    let last = published.max_by_key(|one| one.closed.as_ref().map(|closed| closed.at));
-    let Some(Ok(last)) = last.map(|one| CandidateStart::parse(one.candidate.as_str())) else {
-        return Ok(None);
-    };
-    Ok(Some(connection.client.proposal_of(&last).await?.proposed))
-}
-
-fn is_published(proposal: &CandidateProposal) -> bool {
-    matches!(proposal.end, Some(ProposalEnd::Published { .. }))
-}
-
 /// Tells whoever decides on a proposal what the candidate lacks of the version before it, or that this is
 /// not known.
 pub(super) fn tell(text: &mut String, shown: &ShownProposal) {
@@ -87,7 +63,7 @@ pub(super) fn tell(text: &mut String, shown: &ShownProposal) {
         return;
     };
     let since = left.since.short();
-    if live != Some(&left.since) {
+    if live.is_some_and(|live| *live != left.since) {
         let _ = write!(
             text,
             "\nIt was compared with candidate {since}, which is not the last version there"
@@ -97,7 +73,14 @@ pub(super) fn tell(text: &mut String, shown: &ShownProposal) {
         let _ = write!(text, "\nIt holds all that candidate {since} brought");
         return;
     }
-    let _ = write!(text, "\nNot all that candidate {since} brought is in it:");
+    let _ = if left.is_only_unclear() {
+        write!(
+            text,
+            "\nIt is not known whether all that candidate {since} brought is in it:"
+        )
+    } else {
+        write!(text, "\nNot all that candidate {since} brought is in it:")
+    };
     if let Some(base) = &left.base {
         let (name, commit) = (&base.name, base.commit.short());
         let how = told(base.how, None);

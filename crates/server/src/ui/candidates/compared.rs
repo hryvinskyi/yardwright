@@ -21,8 +21,10 @@ pub enum Compared {
 pub struct Comparison {
     /// The beginning of the other one's id.
     pub since: String,
-    /// Whether that is the last version there.
-    pub is_with_last: bool,
+    /// Whether another version is known to have worked there after that one.
+    pub is_outdated: bool,
+    /// Whether nothing of it is known to be missing, only not known to be here.
+    pub is_only_unclear: bool,
     /// What of it is not here, or not surely.
     pub left: Vec<LeftView>,
 }
@@ -75,13 +77,14 @@ impl Comparison {
         });
         Self {
             since: left.since.short().to_owned(),
-            is_with_last: last == Some(&left.since),
+            is_outdated: last.is_some_and(|last| *last != left.since),
+            is_only_unclear: left.is_only_unclear(),
             left: base.chain(changes).collect(),
         }
     }
 
     /// Whether whoever decides has to look at it.
     pub fn is_to_look_at(&self) -> bool {
-        !self.is_with_last || !self.left.is_empty()
+        self.is_outdated || !self.left.is_empty()
     }
 }

@@ -58,6 +58,7 @@ pub(super) fn shown(more: &Value) -> ShownProposal {
         "refused": null,
         "outside": null,
         "approval_stands": true,
+        "overtaken": null,
         "approvers": ["alice"],
         "last_live": null,
         "failed_since": null,

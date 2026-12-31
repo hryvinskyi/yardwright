@@ -21,29 +21,31 @@ pub struct PlaceView {
     pub tone: &'static str,
 }
 
+/// The class of the mark of one that somebody has to do something about.
+const TO_LOOK_AT: &str = "tag tag--warn";
+const UNDER_WAY: &str = "tag tag--review";
+
 impl PlaceView {
-    /// The mark of `proposal`, whose approval still counts when `is_approval_standing`.
-    pub fn of(proposal: &Proposal, is_approval_standing: bool) -> Self {
-        let place = proposal.stands().place;
-        let words = match place {
-            ProposalPlace::Waiting => tr!("waits for approval"),
-            ProposalPlace::Approved if is_approval_standing => tr!("approved"),
-            ProposalPlace::Approved => tr!("needs another approval"),
-            ProposalPlace::Publishing => tr!("being published"),
-            ProposalPlace::Taken => tr!("accepted, not live yet"),
-            ProposalPlace::Published => tr!("published"),
-            ProposalPlace::Failed => tr_of!("a candidate", "failed"),
-            ProposalPlace::Declined => tr!("declined"),
-            ProposalPlace::Withdrawn => tr!("taken back"),
-        };
-        let tone = match place {
-            ProposalPlace::Waiting => "tag tag--warn",
-            ProposalPlace::Approved if !is_approval_standing => "tag tag--warn",
-            ProposalPlace::Approved | ProposalPlace::Publishing | ProposalPlace::Taken => {
-                "tag tag--review"
+    /// The mark of `proposal`, whose approval still counts when `is_approval_standing`, and whose publication
+    /// cannot begin any more when it `is_overtaken` by another one.
+    pub fn of(proposal: &Proposal, is_approval_standing: bool, is_overtaken: bool) -> Self {
+        let (words, tone) = match proposal.stands().place {
+            ProposalPlace::Waiting | ProposalPlace::Approved if is_overtaken => {
+                (tr!("needs to be proposed anew"), TO_LOOK_AT)
             }
-            ProposalPlace::Failed => "tag tag--bad",
-            ProposalPlace::Published | ProposalPlace::Declined | ProposalPlace::Withdrawn => "tag",
+            ProposalPlace::Waiting => (tr!("waits for approval"), TO_LOOK_AT),
+            ProposalPlace::Approved | ProposalPlace::Publishing | ProposalPlace::Taken
+                if !is_approval_standing =>
+            {
+                (tr!("needs another approval"), TO_LOOK_AT)
+            }
+            ProposalPlace::Approved => (tr!("approved"), UNDER_WAY),
+            ProposalPlace::Publishing => (tr!("being published"), UNDER_WAY),
+            ProposalPlace::Taken => (tr!("accepted, not live yet"), UNDER_WAY),
+            ProposalPlace::Published => (tr!("published"), "tag"),
+            ProposalPlace::Failed => (tr_of!("a candidate", "failed"), "tag tag--bad"),
+            ProposalPlace::Declined => (tr!("declined"), "tag"),
+            ProposalPlace::Withdrawn => (tr!("taken back"), "tag"),
         };
         Self { words, tone }
     }

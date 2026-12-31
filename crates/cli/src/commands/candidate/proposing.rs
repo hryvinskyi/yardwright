@@ -5,12 +5,13 @@ use std::fmt::Display;
 use std::time::Duration;
 
 use yw_candidate::{Revision, Verdict};
+use yw_client::api::{DecidedProposal, ProposalStage};
 use yw_client::git_dirs::GitDirs;
 use yw_domain::commit::CommitSha;
 use yw_domain::item::{ExternalRef, ItemKey};
 use yw_domain::proposal::{
-    ByHand, CandidateDigest, ProposedBase, ProposedCandidate, ProposedChange, ProposedCheck,
-    ProposedName,
+    ByHand, CandidateDigest, LeftOut, ProposedBase, ProposedCandidate, ProposedChange,
+    ProposedCheck, ProposedName,
 };
 use yw_domain::recipient::RecipientName;
 use yw_domain::run::foreign_line::ForeignLine;
@@ -49,20 +50,31 @@ pub(super) async fn propose(start: &str, ctx: &Context) -> Result<(), Failure> {
     let decided = connection.client.propose(&proposed).await;
     let decided = decided.map_err(|error| not_done(&connection, error))?;
     ctx.printer.show(&decided, || {
-        let id = proposed.candidate.short();
-        let is_told = decided.shown.proposed.leaves_out == proposed.leaves_out;
-        let next = if decided.changed {
-            format!("It is proposed. To approve it: yw candidate approve {id}")
-        } else if is_told {
-            "It was proposed before, and that proposal stands.".to_owned()
-        } else {
-            format!(
-                "It was proposed before, and that proposal stands with what it was compared to then. To propose it anew, take it back first: yw candidate withdraw {id}"
-            )
-        };
+        let next = next_step(&decided, proposed.leaves_out.as_ref());
         format!("{}\n\n{next}", text(&decided.shown))
     });
     Ok(())
+}
+
+/// How it goes on with a candidate that was `decided` to be proposed, and was `compared` with the version
+/// before it for that.
+fn next_step(decided: &DecidedProposal, compared: Option<&LeftOut>) -> String {
+    let shown = &decided.shown;
+    let id = shown.proposal.candidate.short();
+    if decided.changed {
+        return format!("It is proposed. To approve it: yw candidate approve {id}");
+    }
+    let is_begun = match shown.proposal.state {
+        ProposalStage::Waiting | ProposalStage::Approved => false,
+        ProposalStage::Publishing | ProposalStage::Closed => true,
+    };
+    let is_new = compared.is_some() && compared != shown.proposed.leaves_out.as_ref();
+    if is_begun || !is_new {
+        return "It was proposed before, and that proposal stands.".to_owned();
+    }
+    format!(
+        "It was proposed before, and that proposal stands with what it was compared to then. To propose it with the comparison of now, take it back first, and an approval that it has goes with it: yw candidate withdraw {id}"
+    )
 }
 
 /// A candidate that was checked here, with what publishes it as the project says now.
@@ -226,7 +238,32 @@ fn said<T, E: Display>(text: &str, read: impl Fn(&str) -> Result<T, E>) -> Resul
 mod tests {
     use serde_json::json;
 
+    use super::super::testing::{proposal, shown};
     use super::*;
+
+    #[test]
+    fn whoever_proposes_it_again_is_advised_to_take_it_back_only_for_a_new_comparison() {
+        let since = |digit: char| json!({"since": digit.to_string().repeat(64), "base": null, "changes": []});
+        let stands = |state: &str, compared: Option<&LeftOut>| {
+            let shown = shown(&json!({
+                "proposal": proposal('1', &json!({"state": state})),
+                "proposed": {"leaves_out": since('b')},
+            }));
+            let changed = false;
+            next_step(&DecidedProposal { shown, changed }, compared)
+        };
+        let then: LeftOut = serde_json::from_value(since('b')).unwrap();
+        let now: LeftOut = serde_json::from_value(since('d')).unwrap();
+        let again = "It was proposed before, and that proposal stands.";
+        assert_eq!(stands("waiting", Some(&then)), again);
+        assert_eq!(stands("waiting", None), again);
+        assert_eq!(stands("publishing", Some(&now)), again);
+        for state in ["waiting", "approved"] {
+            let told = stands(state, Some(&now));
+            let advice = "an approval that it has goes with it: yw candidate withdraw 111111111111";
+            assert!(told.ends_with(advice), "{told}");
+        }
+    }
 
     #[test]
     fn whoever_proposes_is_told_of_the_item_that_holds_what_nobody_sees() {

@@ -224,6 +224,7 @@ add anything. This takes up to 2 minutes, and a proposal is made whatever comes 
 | `not here, or not all of it` | The change would add something. It was left out on purpose, or forgotten. |
 | `here at another commit, …` | A change of the same name is in the candidate, and it does not hold this commit: it was rebased, or something was taken out of it. Look at what differs. |
 | `not known whether it is here` | The two change the same lines in different ways, or the commit is gone. That is so for a change that was merged as one commit and worked on since. |
+| `It is not known whether all that candidate … brought is in it` | Nothing is known to be missing, and the rows below could not be told. Look at each one where you review code. |
 | `It was compared with candidate …, which is not the last version there` | Another version went out after the two were compared. Have the candidate proposed again. |
 | `Whether it holds all of that version is not known: the two were not compared` | The person who proposed it was told why. Have it proposed again when you need to know. |
 
@@ -254,7 +255,8 @@ yw candidate withdraw <id> "The deploy server was replaced; 1.4.1 works there."
 
 The page of the candidate has the form **Give the publication up** for this.
 
-yw refuses this while a process leads the publication or a program may still work. A new proposal of the candidate gets
+yw refuses this while a process leads the publication or a program may still work, and when the publication went on
+after you looked at it: then look again. A new proposal of the candidate gets
 a new key, so your program does not recognise what was begun under the old one, and can do it a second time.
 
 ## Exit status

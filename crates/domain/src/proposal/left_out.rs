@@ -64,6 +64,13 @@ impl LeftOut {
         self.base.is_none() && self.changes.is_empty()
     }
 
+    /// Whether something is not known to be there, and nothing is known to be missing.
+    pub fn is_only_unclear(&self) -> bool {
+        let base = self.base.iter().map(|base| base.how);
+        let mut parts = base.chain(self.changes.iter().map(|change| change.how));
+        !self.is_nothing() && parts.all(|how| how == HowLeft::Unclear)
+    }
+
     /// Whether it names more changes than a candidate has.
     pub(super) fn is_too_much(&self) -> bool {
         self.changes.len() > ProposedCandidate::MOST_CHANGES

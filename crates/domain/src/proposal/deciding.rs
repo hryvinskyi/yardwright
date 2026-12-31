@@ -3,8 +3,8 @@
 use time::OffsetDateTime;
 
 use super::{
-    ActingMember, Approval, Closing, Decided, Proposal, ProposalEnd, ProposalRefused,
-    ProposalState, ProposalWords, PublicationFault, Rights,
+    ActingMember, Approval, Closing, Decided, DoneOutside, LastEnd, Proposal, ProposalEnd,
+    ProposalRefused, ProposalState, ProposalWords, PublicationFault, Rights,
 };
 use crate::ids::MemberId;
 use crate::settings::RecipientRule;
@@ -14,8 +14,9 @@ use crate::settings::RecipientRule;
 pub struct Withdrawal {
     /// Why, in their words.
     pub why: Option<ProposalWords>,
-    /// Whether they mean it also when its publication began, which closes it as failed.
-    pub also_begun: bool,
+    /// What they know was done outside. Once a publication began, it is given up only by somebody who knows
+    /// how far it is.
+    pub outside: Option<DoneOutside>,
 }
 
 impl Proposal {
@@ -25,20 +26,25 @@ impl Proposal {
     }
 
     /// Approves it in the name of `member`. An approval that lapsed is replaced, also when the publication began:
-    /// what was approved is the same.
+    /// what was approved is the same. `last_end` is the last publication that came to its end at the recipient.
     ///
     /// # Errors
-    /// [`ProposalRefused::NotAnApprover`], [`ProposalRefused::OwnProposal`] and
-    /// [`ProposalRefused::IsClosed`].
+    /// [`ProposalRefused::NotAnApprover`], [`ProposalRefused::OwnProposal`],
+    /// [`ProposalRefused::IsClosed`], and [`ProposalRefused::RecipientMoved`] when an approval would lead to
+    /// no publication.
     pub fn approve(
         &mut self,
         member: &ActingMember<'_>,
         rights: &Rights<'_>,
+        last_end: Option<&LastEnd>,
         now: OffsetDateTime,
     ) -> Result<Decided, ProposalRefused> {
         let sought = self.approval_sought();
         sought.may_come_from(member, rights.rule)?;
-        let is_standing = self.is_approval_standing(rights);
+        let is_standing = sought.is_standing(rights);
+        if !is_standing && let Some(last) = self.overtaken_by(last_end) {
+            return Err(last.clone().into());
+        }
         let given = Approval {
             by: member.member,
             at: now,
@@ -115,10 +121,11 @@ impl Proposal {
     /// known, and the recipient is free for another candidate.
     ///
     /// # Errors
-    /// [`ProposalRefused::HasBegun`] when only a proposal is meant whose publication did not begin;
     /// [`ProposalRefused::NotToWithdraw`] and [`ProposalRefused::IsClosed`]; [`ProposalRefused::Runs`]
-    /// while a process leads the publication, [`ProposalRefused::StillAsked`] while the program that was
-    /// allowed to ask may still work, and [`ProposalRefused::NoWords`].
+    /// while a process leads the publication, and [`ProposalRefused::StillAsked`] while the program that was
+    /// allowed to ask may still work; [`ProposalRefused::HasBegun`] when they know of no publication and one
+    /// began, and [`ProposalRefused::HasGoneOn`] when they know something else of it;
+    /// [`ProposalRefused::NoWords`].
     pub fn withdraw(
         &mut self,
         member: &ActingMember<'_>,
@@ -126,17 +133,21 @@ impl Proposal {
         withdrawal: Withdrawal,
         now: OffsetDateTime,
     ) -> Result<Decided, ProposalRefused> {
-        let Withdrawal { why, also_begun } = withdrawal;
+        let Withdrawal { why, outside } = withdrawal;
         let is_repeated = self
             .closing()
             .is_some_and(|closing| closing.by == member.member && closing.end.is_taken_back());
         if is_repeated {
             return Ok(Decided::Before);
         }
-        if !also_begun && matches!(self.state, ProposalState::Publishing { .. }) {
-            return Err(ProposalRefused::HasBegun);
+        let is_begun = self.may_be_taken_back_by(member, rule, now)?;
+        if outside != self.done_outside() {
+            return Err(match outside {
+                None => ProposalRefused::HasBegun,
+                Some(_) => ProposalRefused::HasGoneOn,
+            });
         }
-        let end = if self.may_be_taken_back_by(member, rule, now)? {
+        let end = if is_begun {
             let why = why.ok_or(ProposalRefused::NoWords)?;
             let fault = PublicationFault::NotKnown { why };
             ProposalEnd::Failed { fault }

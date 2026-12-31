@@ -5,8 +5,8 @@
 //! The forms beside it are posted to the addresses of [`deciding`].
 //!
 //! The number is that of the proposal. What it proposes never changes, so whoever decides on a page decides
-//! on what that page showed. A segment that reads as no number, or names no proposal of the project, answers
-//! `404` with the list and an inspector that says so.
+//! on what that page showed. A segment that is no number, or names no proposal of the project, answers `404`
+//! with the list and an inspector that says so.
 //!
 //! The list shows the last of those that closed; `all=1` shows as many as the server lists.
 
@@ -27,6 +27,7 @@ use yw_app::error::AppError;
 use yw_domain::ids::ProposalId;
 
 use crate::error::ApiError;
+use crate::fields::proposal_in_path;
 use crate::http::AppState;
 use crate::ui::candidates::inspector::InspectorView;
 use crate::ui::candidates::list::{ListView, Showing};
@@ -61,7 +62,7 @@ enum Inspector {
 enum Selected {
     Nothing,
     Proposal(ProposalId),
-    /// A segment that reads as no number.
+    /// A segment that is no number of a proposal.
     Unreadable,
 }
 
@@ -97,10 +98,8 @@ pub async fn inspect(
 ) -> Result<Response, ApiError> {
     let selected = path
         .ok()
-        .and_then(|Path(segment)| segment.parse().ok())
-        .map_or(Selected::Unreadable, |number| {
-            Selected::Proposal(ProposalId(number))
-        });
+        .and_then(|Path(segment)| proposal_in_path(&segment).ok())
+        .map_or(Selected::Unreadable, Selected::Proposal);
     render(&state, &session, &here, shows_all(query), selected).await
 }
 
@@ -121,12 +120,13 @@ async fn render(
     let actor = session.actor();
     actor.require_person()?;
     let (shell, loaded, links) = shell::load(state, session, Screen::Candidates, here).await?;
+    let showing = |current| Showing { is_all, current };
     let (inspector, status, current) = match selected {
         Selected::Nothing => (Inspector::Hint, StatusCode::OK, None),
         Selected::Unreadable => (Inspector::Gone, StatusCode::NOT_FOUND, None),
         Selected::Proposal(id) => match state.app.proposals.show(actor, id).await {
             Ok(shown) => {
-                let view = InspectorView::of(shown, &links, loaded.now);
+                let view = InspectorView::of(shown, &links, showing(Some(id)), loaded.now);
                 let view = Inspector::Proposal(Box::new(view));
                 (view, StatusCode::OK, Some(id))
             }
@@ -134,7 +134,7 @@ async fn render(
             Err(error) => return Err(error.into()),
         },
     };
-    let showing = Showing { is_all, current };
+    let showing = showing(current);
     let overview = (state.app.proposals)
         .overview(actor, showing.most_closed())
         .await?;

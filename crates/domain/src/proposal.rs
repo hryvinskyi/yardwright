@@ -20,6 +20,7 @@ mod content;
 mod deciding;
 mod hand;
 mod left_out;
+mod outside;
 mod publishing;
 mod standing;
 mod words;
@@ -32,6 +33,7 @@ pub use content::{
 pub use deciding::Withdrawal;
 pub use hand::{Hand, HandHeld, Leader, NotAHand, Running};
 pub use left_out::{HowLeft, LeftBase, LeftChange, LeftOut};
+pub use outside::DoneOutside;
 pub use publishing::{
     ASKED_FOR, Around, Asking, Caller, LONGEST_CALL, LastEnd, PublicationFact, Standing,
 };
@@ -269,6 +271,9 @@ pub enum ProposalRefused {
     /// Its publication began, and whoever takes it back does not say that they know.
     #[error("its publication began in the meantime: look at it again before you give it up")]
     HasBegun,
+    /// Something else is known of its publication than whoever gives it up says.
+    #[error("its publication went on in the meantime: look at it again before you give it up")]
+    HasGoneOn,
     /// To close a publication that began takes words.
     #[error("the publication began: say what is known of it")]
     NoWords,

@@ -1796,17 +1796,18 @@ drawn in one frame:
   to, who waits for it, its note and how long a hold may last. Each worktree held shows its holder, the host it is held
   on, its purpose and its ticket. On a wide screen the button beside the project's name folds the rail, on every page
   and until you unfold it.
-- **The list and the inspector**: the screen's list, and beside it, on four screens, an inspector for the object you
+- **The list and the inspector**: the screen's list, and beside it, on five screens, an inspector for the object you
   select, with *Copy link*. A click on a row opens it in place; `Escape` closes it.
 - **Now** (`/ui/`): what waits for a person's look, as cards that show only while they have something: unread
   conversations from people, grant requests yw leaves to you because a revoke of yours stands, disagreements waiting
-  for an arbiter, claims that touch the same code, claims whose ticket is already finished, claims gone silent, claims
-  held for more than a week, claims on a branch named after another ticket, and a silent integration. Below them,
-  every claim by who holds it and for how long, and what happened today. Until a run of yours has reached a pull
-  request, the card *Get started* stands above it all: sign in with `yw`, have a computer listen, have an agent ready
-  there, take a run to a pull request. Each step says what to run or where to go, and ticks itself off while the page is
-  open. *Hide* takes the card away in this browser; *Settings*, under *Appearance*, shows it again. After the server
-  was upgraded, a line leads to what the release brought, until you read it or press *Hide*.
+  for an arbiter, candidates that wait for your approval, claims that touch the same code, claims whose ticket is
+  already finished, claims gone silent, claims held for more than a week, claims on a branch named after another
+  ticket, and a silent integration. Below them, every claim by who holds it and for how long, and what happened today.
+  Until a run of yours has reached a pull request, the card *Get started* stands above it all: sign in with `yw`, have
+  a computer listen, have an agent ready there, take a run to a pull request. Each step says what to run or where to
+  go, and ticks itself off while the page is open. *Hide* takes the card away in this browser; *Settings*, under
+  *Appearance*, shows it again. After the server was upgraded, a line leads to what the release brought, until you read
+  it or press *Hide*.
 - **Kanban** (`/ui/kanban`): every open item as a card, in the column of how far its work got: *Ready*, *Working*,
   *Checks* (the checks of a managed run are at work), *Review* (a pull request in review, or a run whose work another
   agent reviews), *Needs you* (work that waits for a person: a decision, an answer to an agent, the review of a run's

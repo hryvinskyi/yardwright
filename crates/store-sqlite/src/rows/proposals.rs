@@ -1,5 +1,7 @@
 //! Candidates put before those who may approve them.
 
+use std::collections::BTreeMap;
+
 use async_trait::async_trait;
 use sqlx::sqlite::SqliteRow;
 use time::OffsetDateTime;
@@ -16,6 +18,9 @@ use yw_domain::session::HostName;
 use super::Statement;
 use crate::SqliteTx;
 use crate::codec::{Fields, int, json, nanos, opt_nanos};
+
+/// What the rows are read from, as a fault of one names it.
+const TABLE: &str = "candidate_proposals";
 
 const WAITING: &str = "waiting";
 const APPROVED: &str = "approved";
@@ -38,7 +43,7 @@ macro_rules! proposals_where {
 }
 
 fn proposal(row: &SqliteRow) -> StoreResult<Proposal> {
-    let f = Fields::of(row, "candidate_proposals");
+    let f = Fields::of(row, TABLE);
     Ok(Proposal {
         id: ProposalId(f.number("id")?),
         proposed: f.json("proposed")?,
@@ -57,15 +62,16 @@ fn approval(f: &Fields<'_>) -> StoreResult<Option<Approval>> {
 }
 
 fn open_in_brief(row: &SqliteRow) -> StoreResult<OpenProposal> {
-    let f = Fields::of(row, "candidate_proposals");
+    let f = Fields::of(row, TABLE);
     Ok(OpenProposal {
         id: ProposalId(f.number("id")?),
         candidate: f.parse("candidate", CandidateDigest::parse)?,
         recipient: f.parse("recipient", RecipientName::parse)?,
-        at: f.time("made_at")?,
         sought: ApprovalSought {
             by: MemberId(f.number("made_by")?),
+            at: f.time("made_at")?,
             approval: approval(&f)?,
+            has_begun: f.text("state")? == PUBLISHING,
         },
     })
 }
@@ -286,9 +292,8 @@ impl ProposalRows for SqliteTx {
         .bind(start.as_str().to_owned())
         .bind(i64::from(most));
         let rows = self.all(statement).await?;
-        let candidate = |row: &SqliteRow| {
-            Fields::of(row, "candidate_proposals").parse("candidate", CandidateDigest::parse)
-        };
+        let candidate =
+            |row: &SqliteRow| Fields::of(row, TABLE).parse("candidate", CandidateDigest::parse);
         rows.iter().map(candidate).collect()
     }
 
@@ -299,9 +304,8 @@ impl ProposalRows for SqliteTx {
         )
         .bind(int(project.get())?);
         let rows = self.all(statement).await?;
-        let recipient = |row: &SqliteRow| {
-            Fields::of(row, "candidate_proposals").parse("recipient", RecipientName::parse)
-        };
+        let recipient =
+            |row: &SqliteRow| Fields::of(row, TABLE).parse("recipient", RecipientName::parse);
         rows.iter().map(recipient).collect()
     }
 
@@ -355,7 +359,7 @@ impl ProposalRows for SqliteTx {
         project: ProjectId,
     ) -> StoreResult<Vec<OpenProposal>> {
         let statement = sqlx::query(
-            "SELECT id, candidate, recipient, made_by, made_at, approved_by, approved_at \
+            "SELECT id, candidate, recipient, made_by, made_at, state, approved_by, approved_at \
              FROM candidate_proposals WHERE project_id = ?1 AND closed_at IS NULL ORDER BY id",
         )
         .bind(int(project.get())?);
@@ -391,6 +395,27 @@ impl ProposalRows for SqliteTx {
         .bind(opt_nanos(before)?);
         let row = self.optional(statement).await?;
         row.as_ref().map(proposal).transpose()
+    }
+
+    async fn last_ends(
+        &mut self,
+        project: ProjectId,
+    ) -> StoreResult<BTreeMap<RecipientName, OffsetDateTime>> {
+        let statement = sqlx::query(
+            "SELECT recipient, MAX(closed_at) AS closed_at FROM candidate_proposals \
+             WHERE project_id = ?1 AND closed_at IS NOT NULL AND state IN ('published', 'failed') \
+             GROUP BY recipient",
+        )
+        .bind(int(project.get())?);
+        let rows = self.all(statement).await?;
+        let end = |row: &SqliteRow| {
+            let f = Fields::of(row, TABLE);
+            Ok((
+                f.parse("recipient", RecipientName::parse)?,
+                f.time("closed_at")?,
+            ))
+        };
+        rows.iter().map(end).collect()
     }
 
     async fn delete_old_proposals(

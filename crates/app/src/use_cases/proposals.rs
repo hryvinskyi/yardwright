@@ -14,7 +14,10 @@ use yw_domain::event::{CandidateMoved, EventKind};
 use yw_domain::handle::Handle;
 use yw_domain::hot_rule::HotRuleRegistry;
 use yw_domain::ids::{MemberId, ProposalId};
-use yw_domain::proposal::{CandidateStart, Choices, Decided, Proposal, ProposalStands};
+use yw_domain::proposal::{
+    CandidateStart, Choices, Decided, LastEnd, Proposal, ProposalStands, ProposedCandidate,
+};
+use yw_domain::recipient::RecipientName;
 
 use crate::actor::Actor;
 use crate::dependencies::Dependencies;
@@ -57,6 +60,8 @@ pub struct ShownProposal {
     pub is_approval_standing: bool,
     /// Who may approve it now; `None` when the project's settings name recipients, and not this one.
     pub approvers: Option<Vec<Handle>>,
+    /// The publication that ended at its recipient since it was proposed, so that its own cannot begin.
+    pub overtaken_by: Option<LastEnd>,
     /// What whoever looks at it may decide on it.
     pub choices: Choices,
     /// The last version that worked at its recipient, before this one when this one was published.
@@ -159,6 +164,23 @@ impl Proposals {
         let people = People::load(&mut work, &self.hot_rules).await?;
         shown(&mut work, &people, proposal, actor, self.clock.now()).await
     }
+
+    /// What was proposed of the last version that worked at `recipient`; `None` when yw knows of none.
+    ///
+    /// # Errors
+    /// [`AppError::Forbidden`] for an integration; [`AppError::Store`] when the store fails.
+    pub async fn last_live(
+        &self,
+        actor: &Actor,
+        recipient: &RecipientName,
+    ) -> Result<Option<ProposedCandidate>, AppError> {
+        actor.require_person()?;
+        let mut work = Work::begin_reading_for(&*self.store, actor).await?;
+        let last = work
+            .last_ended_at(actor.project, recipient, PublicationEnd::Published, None)
+            .await?;
+        Ok(last.map(|one| one.proposed))
+    }
 }
 
 /// The proposal of this number.
@@ -195,6 +217,23 @@ async fn log_move(
     Ok(())
 }
 
+/// The last publication that came to its end at the recipient of the proposal.
+async fn last_end(work: &mut Work, proposal: &Proposal) -> Result<Option<LastEnd>, AppError> {
+    let project = work.project_id();
+    let recipient = &proposal.proposed.recipient;
+    let mut ended = Vec::new();
+    for end in [PublicationEnd::Published, PublicationEnd::Failed] {
+        ended.extend(work.last_ended_at(project, recipient, end, None).await?);
+    }
+    Ok(latest(&ended))
+}
+
+/// What the last of the publications left that `ended`.
+fn latest<'a>(ended: impl IntoIterator<Item = &'a Proposal>) -> Option<LastEnd> {
+    let ends = ended.into_iter().filter_map(Proposal::closing);
+    ends.filter_map(LastEnd::of).max_by_key(|one| one.at)
+}
+
 /// The proposal with what is known around it, as `actor` looks at it.
 async fn shown(
     work: &mut Work,
@@ -213,6 +252,9 @@ async fn shown(
     let failed = work
         .last_ended_at(project, recipient, PublicationEnd::Failed, before)
         .await?;
+    let last_end = latest(last_live.iter().chain(&failed));
+    let overtaken_by = proposal.overtaken_by(last_end.as_ref()).cloned();
+    let can_go_out = overtaken_by.is_none();
     let live_since = last_live.as_ref().and_then(closed_at);
     let failed_since = failed.filter(|one| closed_at(one) > live_since);
     let rule = people.rule_for(recipient).ok();
@@ -220,7 +262,8 @@ async fn shown(
     let rights = people.rights(proposal.approval(), people.closing_rule_for(recipient));
     Ok(ShownProposal {
         is_approval_standing: people.is_approval_standing(recipient, &proposal.approval_sought()),
-        choices: proposal.choices(&viewer, &rights, rule.is_some(), now),
+        choices: proposal.choices(&viewer, &rights, can_go_out && rule.is_some(), now),
+        overtaken_by,
         approvers: rule.map(|rule| people.approvers(&proposal, rule)),
         last_live: last_live.map(|one| people.named(one)).transpose()?,
         failed_since: failed_since.map(|one| people.named(one)).transpose()?,

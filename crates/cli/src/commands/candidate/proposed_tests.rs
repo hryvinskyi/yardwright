@@ -37,23 +37,60 @@ fn whoever_decides_is_told_what_is_missing_of_the_version_that_works_there() {
         - #12 at 222222222222 (here at another commit, aaaaaaaaaaaa): Tax rates\n  \
         - #13 at 333333333333 (not known whether it is here): Tax rates";
     let all = "\nIt holds all that candidate dddddddddddd brought";
+    let unclear = "\nIt is not known whether all that candidate dddddddddddd brought is in it:\n  \
+        - #13 at 333333333333 (not known whether it is here): Tax rates";
     let other =
         "\nIt was compared with candidate dddddddddddd, which is not the last version there";
     let live = json!({"kind": "published", "version": "1.4.2", "names_commit": true});
-    let told = |last: char, base: &Value, changes: &[Value]| {
+    let told = |last: Option<char>, base: &Value, changes: &[Value]| {
         let left = json!({"since": "d".repeat(64), "base": base, "changes": changes});
         text(&shown(&json!({
-            "last_live": proposal(last, &json!({"end": live})),
+            "last_live": last.map(|last| proposal(last, &json!({"end": live}))),
             "proposed": {"leaves_out": left},
         })))
     };
+    let (known, none) = (
+        "UTC)",
+        "\n  yw knows of no version that worked there before",
+    );
     for (told, end) in [
-        (told('d', &base, &changes), not_all.to_owned()),
-        (told('d', &Value::Null, &[]), all.to_owned()),
-        (told('e', &Value::Null, &[]), format!("{other}{all}")),
+        (
+            told(Some('d'), &base, &changes),
+            format!("{known}{not_all}"),
+        ),
+        (
+            told(Some('d'), &Value::Null, &changes[2..]),
+            format!("{known}{unclear}"),
+        ),
+        (told(Some('d'), &Value::Null, &[]), format!("{known}{all}")),
+        (
+            told(Some('e'), &Value::Null, &[]),
+            format!("{known}{other}{all}"),
+        ),
+        (told(None, &Value::Null, &[]), format!("{none}{all}")),
     ] {
-        let live = "UTC)";
-        assert!(told.ends_with(&format!("{live}{end}")), "{told}");
+        assert!(told.ends_with(&end), "{told}");
+    }
+}
+
+#[test]
+fn whoever_looks_at_a_proposal_that_another_publication_overtook_is_told_how_it_goes_on() {
+    let on = "So nobody can publish it from this proposal any more. To compare it with what is there now and \
+        propose it anew: yw candidate withdraw aaaaaaaaaaaa, then yw candidate propose aaaaaaaaaaaa";
+    for (version, happened) in [
+        (Some("1.5.0"), "1.5.0 was published to production"),
+        (
+            None,
+            "the publication of another candidate to production failed",
+        ),
+    ] {
+        let told = text(&shown(&json!({
+            "proposal": {"state": "waiting", "approved": null},
+            "overtaken": {"version": version, "at": "2026-03-02T12:00:00Z"},
+        })));
+        let line = format!("\nAfter it was proposed, {happened} (2026-03-02 12:00 UTC). {on}\n");
+        assert!(told.contains(&line), "{told}");
+        assert!(!told.contains("Who may approve it"), "{told}");
     }
 }
 
@@ -94,7 +131,7 @@ fn a_publication_that_began_is_told_with_what_is_known_of_it() {
     for (known, line) in [
         (
             outside(None, None),
-            "The program was let publish it, and may work until 2026-03-02 10:06 UTC",
+            "The program was let publish it, with time until 2026-03-02 10:06 UTC. What it did is not known yet",
         ),
         (
             outside(Some("one of\ntwo servers"), None),

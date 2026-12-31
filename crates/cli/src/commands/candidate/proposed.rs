@@ -2,7 +2,9 @@
 
 use std::fmt::Write as _;
 
-use yw_client::api::{CandidateProposal, CandidateProposals, ProposalStage, ShownProposal};
+use yw_client::api::{
+    CandidateProposal, CandidateProposals, Overtaken, ProposalStage, ShownProposal,
+};
 use yw_domain::handle::Handle;
 use yw_domain::proposal::{
     ByHand, CandidateStart, ProposalEnd, ProposalWords, ProposedChange, PublicationFault,
@@ -185,7 +187,7 @@ pub(super) fn text(shown: &ShownProposal) -> String {
         by.join(", ")
     );
     published_by(&mut text, &proposed.way);
-    if !matches!(proposal.state, ProposalStage::Closed) {
+    if !matches!(proposal.state, ProposalStage::Closed) && shown.overtaken.is_none() {
         let _ = write!(text, "\n{}", who_may(shown.approvers.as_deref()));
     }
     way_back(&mut text, shown);
@@ -227,6 +229,9 @@ fn under_way(text: &mut String, shown: &ShownProposal) {
             approved.by
         );
     }
+    if let Some(last) = &shown.overtaken {
+        overtaken_by(text, last, proposal);
+    }
     if let Some(led) = &proposal.led {
         let _ = write!(
             text,
@@ -245,7 +250,7 @@ fn under_way(text: &mut String, shown: &ShownProposal) {
         } else if let Some(until) = outside.asked_until {
             let _ = write!(
                 text,
-                "\nThe program was let publish it, and may work until {}",
+                "\nThe program was let publish it, with time until {}. What it did is not known yet",
                 moment(until)
             );
         }
@@ -254,6 +259,26 @@ fn under_way(text: &mut String, shown: &ShownProposal) {
         text.push_str("\nThe program refused to publish it:");
         indent(text, refused.as_str(), "  ");
     }
+}
+
+/// Why an open proposal cannot be published any more, and how the candidate goes on.
+fn overtaken_by(text: &mut String, last: &Overtaken, proposal: &CandidateProposal) {
+    let (recipient, at) = (&proposal.recipient, moment(last.at));
+    let _ = match &last.version {
+        Some(version) => write!(
+            text,
+            "\nAfter it was proposed, {version} was published to {recipient} ({at})"
+        ),
+        None => write!(
+            text,
+            "\nAfter it was proposed, the publication of another candidate to {recipient} failed ({at})"
+        ),
+    };
+    let id = proposal.candidate.short();
+    let _ = write!(
+        text,
+        ". So nobody can publish it from this proposal any more. To compare it with what is there now and propose it anew: yw candidate withdraw {id}, then yw candidate propose {id}"
+    );
 }
 
 fn change_line(change: &ProposedChange) -> String {

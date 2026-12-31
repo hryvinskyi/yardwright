@@ -38,7 +38,7 @@ pub(super) async fn approve(
         let changed = false;
         Ok(DecidedProposal { shown, changed })
     } else {
-        if is_open {
+        if is_open && shown.overtaken.is_none() {
             let question = format!(
                 "{}\n\nWhoever approves this lets exactly these commits be published to {} in this way.",
                 text(&shown),
@@ -110,7 +110,10 @@ pub(super) async fn withdraw(
         );
         agreed(&question, is_agreed, ctx)?;
     }
-    let decided = connection.client.withdraw_proposal(proposal.id, why).await;
+    let outside = shown.outside.as_ref();
+    let decided = (connection.client)
+        .withdraw_proposal(proposal.id, why, outside)
+        .await;
     told(&connection, decided, ctx, |decided| {
         let id = decided.shown.proposal.candidate.short();
         if !decided.changed {

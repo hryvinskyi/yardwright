@@ -8,6 +8,7 @@ pub const TEXTS: &[(&str, &str)] = &[
     ("waits for approval", "чекає на схвалення"),
     ("approved", "схвалено"),
     ("needs another approval", "потрібне інше схвалення"),
+    ("needs to be proposed anew", "треба подати знову"),
     ("being published", "публікується"),
     ("accepted, not live yet", "прийнято, ще не працює"),
     ("published", "опубліковано"),
@@ -19,6 +20,10 @@ pub const TEXTS: &[(&str, &str)] = &[
     ("Closed [candidates]", "Закриті"),
     ("{name} for {recipient}", "{name} для {recipient}"),
     ("Show more that closed", "Показати більше закритих"),
+    (
+        "Older open ones are not shown.",
+        "Давніших відкритих тут не видно.",
+    ),
     (
         "These are the last {count} that closed. Older ones are not shown.",
         "Це останні закриті, {count}. Давніших тут не видно.",
@@ -60,6 +65,18 @@ pub const TEXTS: &[(&str, &str)] = &[
     (
         "It was given up, and whether it was published is not known.",
         "Публікацію кинуто, і чи вийшла версія, невідомо.",
+    ),
+    (
+        "After this was proposed, {version} was published there, {time}.",
+        "Після подання цього кандидата там опубліковано {version}, {time}.",
+    ),
+    (
+        "After this was proposed, the publication of another candidate failed there, {time}.",
+        "Після подання цього кандидата там не вдалася публікація іншого, {time}.",
+    ),
+    (
+        "So this one cannot be published any more. Whoever proposed it takes it back and proposes it anew: then it is compared with what works there.",
+        "Тому цього вже не опублікувати. Хто його подав, має відкликати його й подати знову: тоді його порівняють із тим, що там працює.",
     ),
     (
         "The program refused to publish it.",
@@ -138,6 +155,10 @@ pub const TEXTS: &[(&str, &str)] = &[
         "У ньому є не все, що приніс кандидат {candidate}:",
     ),
     (
+        "It is not known whether all that candidate {candidate} brought is in it:",
+        "Невідомо, чи є в ньому все, що приніс кандидат {candidate}:",
+    ),
+    (
         "which that version was joined onto",
         "основа, на якій складено ту версію",
     ),
@@ -180,8 +201,8 @@ pub const TEXTS: &[(&str, &str)] = &[
     ("What is known of it", "Що про неї відомо"),
     ("Give it up", "Кинути"),
     (
-        "Something works on its publication. You can take it back at {time} at the earliest: reload this page then.",
-        "Його публікацію зараз хтось веде. Відкликати можна не раніше {time}: тоді оновіть сторінку.",
+        "Something works on its publication. You can take it back at {time} at the earliest.",
+        "Його публікацію зараз хтось веде. Відкликати можна не раніше {time}.",
     ),
     ("To publish it", "Щоб опублікувати"),
     (

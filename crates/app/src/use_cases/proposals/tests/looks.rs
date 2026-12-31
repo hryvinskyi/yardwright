@@ -1,6 +1,6 @@
 //! What the pages are told of the proposals.
 
-use yw_domain::proposal::{Choices, TakingBack};
+use yw_domain::proposal::{CandidateDigest, Choices, TakingBack};
 
 use super::*;
 
@@ -95,6 +95,61 @@ async fn proposals_stand_in_the_order_in_which_they_matter_to_whoever_looks() {
     let open: Vec<_> = seen.open.iter().map(|one| number(&one.named)).collect();
     assert_eq!(open, [ids[4], ids[3], ids[2]], "none waits for bob");
     assert_eq!((seen.closed.len(), seen.has_more_closed), (3, false));
+}
+
+#[tokio::test]
+async fn a_proposal_that_another_publication_overtook_waits_for_nobody() {
+    let env = Env::new().await;
+    let (alice, bob) = (&env.alice.actor, &env.bob.actor);
+    let proposals = Proposals::new(&env.deps);
+    let overtaken = proposed(&env, bob, candidate('1')).await.id;
+    let begun = approved(&env, candidate('2')).await;
+    env.advance(Duration::minutes(1));
+    publishes(&env, begun, live("1.4.0")).await;
+    let later = proposed(&env, bob, candidate('3')).await.id;
+
+    assert_eq!(waiting(&env, alice).await, [later]);
+    let seen = proposals.overview(alice, 0).await.unwrap().open;
+    let seen: Vec<_> = seen
+        .iter()
+        .map(|one| {
+            let id = one.named.proposal.id;
+            (id, one.is_overtaken, one.waits_for_viewer)
+        })
+        .collect();
+    assert_eq!(seen, [(later, false, true), (overtaken, true, false)]);
+
+    let shown = proposals.show(alice, overtaken).await.unwrap();
+    let version = shown.overtaken_by.and_then(|last| last.version);
+    assert_eq!(version, Some(called("1.4.0")));
+    let decides = Choices {
+        approve: false,
+        decline: true,
+        take_back: TakingBack::Withdraw,
+    };
+    assert_eq!(shown.choices, decides);
+    let approval = proposals.approve(alice, overtaken).await;
+    assert_eq!(refused(approval).0, "recipient_moved");
+}
+
+#[tokio::test]
+async fn what_waits_for_whoever_looks_is_listed_however_many_are_newer() {
+    let env = Env::new().await;
+    let (alice, bob) = (&env.alice.actor, &env.bob.actor);
+    let proposals = Proposals::new(&env.deps);
+    let first = proposed(&env, bob, candidate('1')).await.id;
+    for number in 0..MOST_PROPOSALS_LISTED {
+        let digest = CandidateDigest::parse(&format!("{number:064x}")).unwrap();
+        let one = ProposedCandidate {
+            candidate: digest,
+            ..candidate('2')
+        };
+        approved(&env, one).await;
+    }
+    let seen = proposals.overview(alice, 0).await.unwrap();
+    assert_eq!(seen.open.len(), 200);
+    assert_eq!(seen.open[0].named.proposal.id, first);
+    assert!(seen.has_more_open);
 }
 
 #[tokio::test]

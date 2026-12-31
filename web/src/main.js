@@ -32,6 +32,7 @@ import { localizeTimes, rememberZone } from './local-times.js';
 import { pageLook } from './look.js';
 import { machinePlaces } from './machine-places.js';
 import { namedFiles } from './named-files.js';
+import { followMovingRegions } from './moving-regions.js';
 import { newsReadNotice } from './news-read-notice.js';
 import { mountNewsReading } from './news-reading.js';
 import { createOffers } from './offers.js';
@@ -41,6 +42,7 @@ import { pageConnection } from './page-connection.js';
 import { mountPageKeys } from './page-keys.js';
 import { pageLanguage } from './page-language.js';
 import { pageNotices } from './page-notices.js';
+import { PAGE_TIMER } from './page-timer.js';
 import { mountPalette } from './palette.js';
 import { commandKeyOf } from './platform.js';
 import { drawFirstSteps, drawOwnScreen } from './own-screens.js';
@@ -228,6 +230,7 @@ function startScreen(app, look, language) {
       },
       onForm: newsRead.tellFromNextPage,
     });
+    followMovingRegions(app, { refresh: screen.refresh, timer: PAGE_TIMER });
   };
   const drawsItself = drawOwnScreen(app, {
     ...ofPage, clock, subscribe, look, language, releases, sends, showHelp, places: machinePlaces(window), keyHelp, commands, offerActions: actions.offer,

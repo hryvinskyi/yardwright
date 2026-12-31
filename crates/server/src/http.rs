@@ -285,6 +285,7 @@ pub fn router(
             "/v1/candidates/{start}/proposal",
             get(routes::proposals::find),
         )
+        .route("/v1/proposals/live", get(routes::proposals::live))
         .route(
             "/v1/proposals/{id}/approve",
             post(routes::proposals::approve),

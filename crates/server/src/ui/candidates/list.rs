@@ -42,6 +42,8 @@ pub enum Heading {
 pub struct Group {
     pub heading: Heading,
     pub rows: Vec<Row>,
+    /// Whether older open ones than these are not shown.
+    pub is_cut: bool,
 }
 
 /// A proposal in the list.
@@ -92,7 +94,7 @@ impl Showing {
     }
 
     /// The address of the list with `selected` beside it.
-    fn address(self, selected: Option<ProposalId>) -> String {
+    pub fn address(self, selected: Option<ProposalId>) -> String {
         let path = selected.map_or_else(|| Screen::Candidates.path().to_owned(), address_of);
         let query = if self.is_all { "?all=1" } else { "" };
         format!("{path}{query}")
@@ -104,26 +106,43 @@ impl ListView {
     pub fn of(overview: ProposalsOverview, showing: Showing, now: OffsetDateTime) -> Self {
         let (for_viewer, open): (Vec<_>, Vec<_>) =
             (overview.open.into_iter()).partition(|one| one.waits_for_viewer);
-        let row =
-            |one: &OverviewedProposal| Row::of(&one.named, one.is_approval_standing, showing, now);
+        let row = |one: &OverviewedProposal| {
+            let proposal = &one.named.proposal;
+            let place = PlaceView::of(proposal, one.is_approval_standing, one.is_overtaken);
+            Row::of(&one.named, place, showing, now)
+        };
         let rows = |some: &[OverviewedProposal]| -> Vec<Row> { some.iter().map(row).collect() };
         let closed = overview.closed.iter();
-        let closed = closed.map(|one| Row::of(one, true, showing, now));
+        let closed = closed.map(|one| {
+            let place = PlaceView::of(&one.proposal, true, false);
+            Row::of(one, place, showing, now)
+        });
         let groups = [
             (Heading::ForViewer, rows(&for_viewer)),
             (Heading::Open, rows(&open)),
             (Heading::Closed, closed.collect()),
         ];
         let groups = groups.into_iter().filter(|(_, rows)| !rows.is_empty());
+        let mut groups: Vec<Group> = groups
+            .map(|(heading, rows)| Group {
+                heading,
+                rows,
+                is_cut: false,
+            })
+            .collect();
+        if overview.has_more_open {
+            let mut open = groups.iter_mut().rev();
+            if let Some(last) = open.find(|group| group.heading != Heading::Closed) {
+                last.is_cut = true;
+            }
+        }
         let all = Showing {
             is_all: true,
             ..showing
         };
         let has_more = overview.has_more_closed;
         Self {
-            groups: groups
-                .map(|(heading, rows)| Group { heading, rows })
-                .collect(),
+            groups,
             close: showing.address(None),
             more: (has_more && !showing.is_all).then(|| all.address(showing.current)),
             cut_at: (has_more && showing.is_all).then_some(MOST_PROPOSALS_LISTED),
@@ -132,12 +151,7 @@ impl ListView {
 }
 
 impl Row {
-    fn of(
-        named: &NamedProposal,
-        is_approval_standing: bool,
-        showing: Showing,
-        now: OffsetDateTime,
-    ) -> Self {
+    fn of(named: &NamedProposal, place: PlaceView, showing: Showing, now: OffsetDateTime) -> Self {
         let proposal = &named.proposal;
         let proposed = &proposal.proposed;
         let names: Vec<&str> = (proposed.changes.iter())
@@ -153,7 +167,7 @@ impl Row {
             by: PersonView::of(&named.by),
             changes: names.len(),
             names: names.join(", "),
-            place: PlaceView::of(proposal, is_approval_standing),
+            place,
             version: published_as(proposal),
             at: moment(last, now),
         }

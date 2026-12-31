@@ -4,17 +4,15 @@ use time::OffsetDateTime;
 
 use yw_domain::ids::{MemberId, ProposalId};
 use yw_domain::proposal::{
-    Around, Asking, Caller, Hand, LastEnd, Proposal, ProposalRefused, PublicationFact, Standing,
-    WayDigest,
+    Around, Asking, Caller, Hand, Proposal, ProposalRefused, PublicationFact, Standing, WayDigest,
 };
 use yw_domain::session::HostName;
 
 use super::people::People;
 use super::telling::{ended, tell_of};
-use super::{NamedProposal, Proposals, existing, keep};
+use super::{NamedProposal, Proposals, existing, keep, last_end};
 use crate::actor::Actor;
 use crate::error::AppError;
-use crate::ports::PublicationEnd;
 use crate::work::Work;
 
 /// A process that leads a publication, or wants to.
@@ -197,18 +195,4 @@ impl Proposals {
         work.commit(&*self.notifier).await?;
         Ok((people.named(proposal)?, answer))
     }
-}
-
-/// The last publication that came to its end at the recipient of the proposal.
-async fn last_end(work: &mut Work, proposal: &Proposal) -> Result<Option<LastEnd>, AppError> {
-    let project = work.project_id();
-    let recipient = &proposal.proposed.recipient;
-    let mut last: Option<LastEnd> = None;
-    for end in [PublicationEnd::Published, PublicationEnd::Failed] {
-        let ended = work.last_ended_at(project, recipient, end, None).await?;
-        let ended = ended.as_ref().and_then(Proposal::closing);
-        let ended = ended.and_then(LastEnd::of);
-        last = last.into_iter().chain(ended).max_by_key(|one| one.at);
-    }
-    Ok(last)
 }

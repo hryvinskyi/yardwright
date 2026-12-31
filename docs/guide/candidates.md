@@ -15,8 +15,8 @@ When a candidate waits for you, **Now** has the card **Approve**. When somebody 
    - **How it is published** names the program, and its settings say where that publishes.
    - **The way back** says what worked there before, and what somebody has to do by hand to return to it.
    - **Not all that candidate … brought is in it** names what the version before has and this one lacks. Whoever uses it
-     loses that. When the page says that nobody compared the two, or that a later version went out since, ask whoever
-     proposed it.
+     loses that. When the page says that this is not known, that nobody compared the two, or that a later version went
+     out since, ask whoever proposed it.
 4. Press **Go to your decision** at the top.
 5. Press **Approve**. To say no, open **Decline it**, write why, and press **Decline**.
 
@@ -38,6 +38,9 @@ it**, in a terminal on the machine that is named there. The mark beside the cand
 - **failed**: the page says why. The candidate is closed.
 - **needs another approval**: whoever approved it may not do that any more. Press **Approve** to let it go out. To stop
   it, [take it back](candidates.md#take-a-candidate-back).
+- **needs to be proposed anew**: after this candidate was proposed, another one was published to the same place, or
+  failed there. Nobody can approve or publish this one any more. Whoever proposed it takes it back and proposes it
+  again.
 
 ## Take a candidate back
 
@@ -62,3 +65,6 @@ other candidate can go to the same place.
 
 The candidate closes as failed. When it is proposed and published again, the program may do its work a second time. Only
 somebody who may approve the candidate has this form.
+
+When the publication went on after you opened the page, yw says so and closes nothing. Read the page again, and decide
+then.

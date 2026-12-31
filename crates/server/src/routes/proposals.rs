@@ -1,5 +1,5 @@
-//! The proposals of candidates: `GET` and `POST /v1/proposals`, `GET /v1/candidates/{start}/proposal`, the
-//! decisions under `/v1/proposals/{id}`, and the steps of a publication under
+//! The proposals of candidates: `GET` and `POST /v1/proposals`, `GET /v1/proposals/live`,
+//! `GET /v1/candidates/{start}/proposal`, the decisions under `/v1/proposals/{id}`, and the steps of a publication under
 //! `/v1/proposals/{id}/publication`. Every route refuses an integration before it reads the request.
 
 use axum::Json;
@@ -14,9 +14,10 @@ use yw_app::ports::ProposalsListed;
 use yw_app::use_cases::{DecidedProposal, Leads};
 use yw_domain::ids::ProposalId;
 use yw_domain::proposal::{
-    CandidateStart, Decided, Hand, ProposalWords, ProposedCandidate, PublicationFact, WayDigest,
-    Withdrawal,
+    CandidateStart, Decided, DoneOutside, Hand, ProposalWords, ProposedCandidate, PublicationFact,
+    WayDigest, Withdrawal,
 };
+use yw_domain::recipient::RecipientName;
 use yw_domain::session::HostName;
 
 use crate::auth::Authed;
@@ -63,6 +64,39 @@ pub async fn list(
         proposals: proposals.map(|one| ProposalView::of(one, now)).collect(),
     };
     Ok(reply(StatusCode::OK, &answer))
+}
+
+/// The query of `GET /v1/proposals/live`.
+#[derive(Deserialize)]
+pub struct LiveQuery {
+    recipient: Option<String>,
+}
+
+#[derive(Serialize)]
+struct LiveAnswer {
+    /// What was proposed of the version; `null` when yw knows of none that worked there.
+    proposed: Option<ProposedCandidate>,
+}
+
+/// Answers the last version that worked at a recipient, as it was proposed.
+///
+/// # Errors
+/// `forbidden` for an integration; `invalid_query` for a malformed query string; `invalid_request` without a
+/// `recipient`, and for a text that is no name of one.
+pub async fn live(
+    State(state): State<AppState>,
+    Authed(actor): Authed,
+    query: Result<Query<LiveQuery>, QueryRejection>,
+) -> Result<Response, ApiError> {
+    actor.require_person()?;
+    let Query(query) = query?;
+    let recipient = parse_required(
+        "recipient",
+        query.recipient.as_deref(),
+        RecipientName::parse,
+    )?;
+    let proposed = state.app.proposals.last_live(&actor, &recipient).await?;
+    Ok(reply(StatusCode::OK, &LiveAnswer { proposed }))
 }
 
 /// The body of `POST /v1/proposals`.
@@ -124,7 +158,7 @@ pub async fn find(
 ///
 /// # Errors
 /// `forbidden` for an integration; `not_found`; `unknown_recipient`; `not_an_approver`, `own_proposal`
-/// (`403`); `proposal_closed` (`409`).
+/// (`403`); `recipient_moved`, `proposal_closed` (`409`).
 pub async fn approve(
     State(state): State<AppState>,
     Authed(actor): Authed,
@@ -141,9 +175,9 @@ fn proposal_of(path: Result<Path<String>, PathRejection>) -> Result<ProposalId, 
     proposal_in_path(&text)
 }
 
-/// The body of `POST /v1/proposals/{id}/decline` and `…/withdraw`.
+/// The body of `POST /v1/proposals/{id}/decline`.
 #[derive(Deserialize)]
-pub struct WhyBody {
+pub struct DeclineBody {
     why: Option<String>,
 }
 
@@ -156,7 +190,7 @@ pub async fn decline(
     State(state): State<AppState>,
     Authed(actor): Authed,
     path: Result<Path<String>, PathRejection>,
-    body: Result<Json<WhyBody>, JsonRejection>,
+    body: Result<Json<DeclineBody>, JsonRejection>,
 ) -> Result<Response, ApiError> {
     actor.require_person()?;
     let id = proposal_of(path)?;
@@ -166,27 +200,36 @@ pub async fn decline(
     Ok(decided(&state, StatusCode::OK, answer))
 }
 
+/// The body of `POST /v1/proposals/{id}/withdraw`.
+#[derive(Deserialize)]
+pub struct WithdrawBody {
+    why: Option<String>,
+    /// The `outside` of the proposal as it was read last.
+    outside: Option<Value>,
+}
+
 /// Takes a proposal back, which closes it. When its publication began, it closes as one whose end is not
 /// known.
 ///
 /// # Errors
-/// `forbidden` for an integration; `not_found`; `invalid_request` for an invalid `why`; `not_to_withdraw`,
-/// `not_an_approver` (`403`); `withdrawal_needs_words` (`422`); `publication_runs`,
-/// `publication_still_asked`, `proposal_closed` (`409`).
+/// `forbidden` for an integration; `not_found`; `invalid_request` for an invalid `why` or `outside`;
+/// `not_to_withdraw` (`403`); `withdrawal_needs_words` (`422`); `publication_runs`,
+/// `publication_still_asked`, `publication_began` when its publication began and `outside` does not say so,
+/// `publication_went_on` when that is something else now, `proposal_closed` (`409`).
 pub async fn withdraw(
     State(state): State<AppState>,
     Authed(actor): Authed,
     path: Result<Path<String>, PathRejection>,
-    body: Result<Json<WhyBody>, JsonRejection>,
+    body: Result<Json<WithdrawBody>, JsonRejection>,
 ) -> Result<Response, ApiError> {
     actor.require_person()?;
     let id = proposal_of(path)?;
     let Json(body) = body?;
     let why = parse_unless_blank("why", body.why.as_deref(), ProposalWords::parse)?;
-    let withdrawal = Withdrawal {
-        why,
-        also_begun: true,
-    };
+    let rule = "outside is that of the proposal as it was read last";
+    let outside: Option<DoneOutside> =
+        (body.outside.map(|outside| shaped("outside", outside, rule))).transpose()?;
+    let withdrawal = Withdrawal { why, outside };
     let answer = (state.app.proposals)
         .withdraw(&actor, id, withdrawal)
         .await?;

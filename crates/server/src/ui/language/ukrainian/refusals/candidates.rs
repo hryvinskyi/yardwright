@@ -144,6 +144,9 @@ fn unproposed(refusal: &ProposalRefusal) -> String {
         ProposalRefused::HasBegun => {
             "тим часом публікація почалася; перегляньте пропозицію ще раз, перш ніж кидати публікацію"
         }
+        ProposalRefused::HasGoneOn => {
+            "тим часом публікація пішла далі; перегляньте пропозицію ще раз, перш ніж кидати публікацію"
+        }
         ProposalRefused::NoWords => "публікація вже почалася; напишіть, що про неї відомо",
         ProposalRefused::IsClosed => "цю пропозицію закрито",
     };

@@ -6,13 +6,15 @@ use serde::de::DeserializeOwned;
 
 use yw_domain::ids::ProposalId;
 use yw_domain::proposal::{
-    Asking, CandidateStart, Hand, ProposalWords, ProposedCandidate, PublicationFact, Standing,
+    Asking, CandidateStart, DoneOutside, Hand, ProposalWords, ProposedCandidate, PublicationFact,
+    Standing,
 };
+use yw_domain::recipient::RecipientName;
 use yw_domain::session::HostName;
 
 use super::{Client, Empty};
 use crate::api::{
-    CandidateProposals, DecidedProposal, FactRecorded, LeadRequest, RecordFactRequest,
+    CandidateProposals, DecidedProposal, FactRecorded, LeadRequest, LiveVersion, RecordFactRequest,
     ShownProposal,
 };
 use crate::error::ClientError;
@@ -23,9 +25,16 @@ struct ProposeBody<'a> {
 }
 
 #[derive(Serialize)]
-struct WhyBody<'a> {
+struct DeclineBody<'a> {
+    why: &'a ProposalWords,
+}
+
+#[derive(Serialize)]
+struct WithdrawBody<'a> {
     #[serde(skip_serializing_if = "Option::is_none")]
     why: Option<&'a ProposalWords>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    outside: Option<&'a DoneOutside>,
 }
 
 #[derive(Serialize)]
@@ -61,6 +70,20 @@ impl Client {
         self.newer_route(self.send(request).await)
     }
 
+    /// `GET /v1/proposals/live`: the last version that worked at `recipient`, as it was proposed.
+    ///
+    /// # Errors
+    /// [`ClientError::ServerTooOld`] from a server without proposals; [`ClientError`].
+    pub async fn last_live(
+        &self,
+        recipient: &RecipientName,
+    ) -> Result<Option<ProposedCandidate>, ClientError> {
+        let request = self.request(Method::GET, "/v1/proposals/live");
+        let request = request.query(&[("recipient", recipient.as_str())]);
+        let live: LiveVersion = self.newer_route(self.send(request).await)?;
+        Ok(live.proposed)
+    }
+
     /// `POST /v1/proposals`: proposes a candidate. One that is proposed already in the same way is answered
     /// as it is.
     ///
@@ -80,7 +103,8 @@ impl Client {
     /// whoever gave that.
     ///
     /// # Errors
-    /// `not_an_approver`, `own_proposal`, `unknown_recipient` and `proposal_closed`; [`ClientError`].
+    /// `not_an_approver`, `own_proposal`, `unknown_recipient`, `recipient_moved` and `proposal_closed`;
+    /// [`ClientError`].
     pub async fn approve_proposal(&self, id: ProposalId) -> Result<DecidedProposal, ClientError> {
         self.step(id, "approve", &Empty {}).await
     }
@@ -94,20 +118,23 @@ impl Client {
         id: ProposalId,
         why: &ProposalWords,
     ) -> Result<DecidedProposal, ClientError> {
-        self.step(id, "decline", &WhyBody { why: Some(why) }).await
+        self.step(id, "decline", &DeclineBody { why }).await
     }
 
-    /// `POST /v1/proposals/{id}/withdraw`: closes the proposal; words are needed once its publication began.
+    /// `POST /v1/proposals/{id}/withdraw`: closes the proposal. Once its publication began, that takes words, and
+    /// what was known to be done `outside` when it was read.
     ///
     /// # Errors
-    /// `not_to_withdraw`, `not_an_approver`, `withdrawal_needs_words`, `publication_runs`,
-    /// `publication_still_asked` and `proposal_closed`; [`ClientError`].
+    /// `not_to_withdraw`, `withdrawal_needs_words`, `publication_runs`, `publication_still_asked`,
+    /// `publication_began`, `publication_went_on` and `proposal_closed`; [`ClientError`].
     pub async fn withdraw_proposal(
         &self,
         id: ProposalId,
         why: Option<&ProposalWords>,
+        outside: Option<&DoneOutside>,
     ) -> Result<DecidedProposal, ClientError> {
-        self.step(id, "withdraw", &WhyBody { why }).await
+        let body = WithdrawBody { why, outside };
+        self.step(id, "withdraw", &body).await
     }
 
     /// `POST /v1/proposals/{id}/publication/begin`: leads the publication from the machine `host`, and learns how

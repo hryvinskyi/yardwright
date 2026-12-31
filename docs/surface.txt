@@ -353,6 +353,7 @@ contract = 1 (required)
 /v1/project/items.json GET
 /v1/projects POST
 /v1/proposals GET POST
+/v1/proposals/live GET
 /v1/proposals/{id}/approve POST
 /v1/proposals/{id}/decline POST
 /v1/proposals/{id}/publication/ask POST
@@ -450,6 +451,7 @@ GET /v1/news ?unread
 GET /v1/pr-status ?base
 GET /v1/pr-status ?repo
 GET /v1/proposals ?all
+GET /v1/proposals/live ?recipient
 GET /v1/ready ?cursor
 GET /v1/ready ?limit
 GET /v1/runs/{run}/words ?pictures
@@ -652,6 +654,7 @@ POST /v1/proposals/{id}/publication/begin way
 POST /v1/proposals/{id}/publication/let-go hand
 POST /v1/proposals/{id}/publication/record fact
 POST /v1/proposals/{id}/publication/record hand
+POST /v1/proposals/{id}/withdraw outside
 POST /v1/proposals/{id}/withdraw why
 POST /v1/prs/closed pr
 POST /v1/prs/merged base
@@ -2085,6 +2088,9 @@ output::OutputPlace.before
 output::OutputPlace.end
 output::WantedOutput.number
 output::WantedOutput.place: output::OutputPlace
+outside::DoneOutside.asked_until (may be null)
+outside::DoneOutside.begun (may be null)
+outside::DoneOutside.taken (may be null)
 people::InvitationMade.by
 people::InvitationMade.role = admin | member
 people::InvitationWithdrawn.by
@@ -2141,9 +2147,9 @@ proposals::LeaderView.by
 proposals::LeaderView.host
 proposals::LeaderView.since
 proposals::ListAnswer.proposals[]: proposals::ProposalView
-proposals::OutsideView.asked_until (may be null)
-proposals::OutsideView.begun (may be null)
-proposals::OutsideView.taken (may be null)
+proposals::LiveAnswer.proposed: content::ProposedCandidate (may be null)
+proposals::OvertakenView.at
+proposals::OvertakenView.version (may be null)
 proposals::ProposalView.approved: proposals::DoneView (may be null)
 proposals::ProposalView.at
 proposals::ProposalView.by
@@ -2163,7 +2169,8 @@ proposals::ShownView.approvers[] (may be null)
 proposals::ShownView.failed_since: proposals::ProposalView (may be null)
 proposals::ShownView.key
 proposals::ShownView.last_live: proposals::ProposalView (may be null)
-proposals::ShownView.outside: proposals::OutsideView (may be null)
+proposals::ShownView.outside: outside::DoneOutside (may be null)
+proposals::ShownView.overtaken: proposals::OvertakenView (may be null)
 proposals::ShownView.proposal: proposals::ProposalView
 proposals::ShownView.proposed: content::ProposedCandidate
 proposals::ShownView.refused (may be null)
@@ -2956,6 +2963,7 @@ publication_led_elsewhere
 publication_runs
 publication_still_asked
 publication_taken
+publication_went_on
 qa_not_accepted
 ranks_out_of_order
 recipient_moved

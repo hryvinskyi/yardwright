@@ -8,13 +8,13 @@ use yw_app::use_cases::{NamedProposal, ShownProposal};
 use yw_domain::commit::CommitSha;
 use yw_domain::handle::Handle;
 use yw_domain::proposal::{
-    ByHand, Choices, Proposal, ProposalEnd, ProposalState, ProposalWords, ProposedChange,
-    PublicationFault, TakingBack, WayToPublish,
+    ByHand, Choices, DoneOutside, Proposal, ProposalEnd, ProposalState, ProposalWords,
+    ProposedChange, PublicationFault, TakingBack, WayToPublish,
 };
 use yw_domain::run::story::{plain_line, seen_text};
 
 use super::compared::Compared;
-use super::list::address_of;
+use super::list::{Showing, address_of};
 use super::place::{PlaceView, published_as};
 use crate::ui::links::{LinkContext, PersonView, TicketView};
 use crate::ui::moments::{Moment, moment};
@@ -32,6 +32,8 @@ pub struct InspectorView {
     pub closed: Option<Closed>,
     pub led: Option<Led>,
     pub outside: Option<Outside>,
+    /// The publication because of which its own cannot begin any more.
+    pub overtaken: Option<Overtaken>,
     /// Why the program refused last, when it did after the approval.
     pub refused: Option<String>,
     /// What the changes were joined onto.
@@ -47,13 +49,20 @@ pub struct InspectorView {
     pub way: WayView,
     /// By what the program tells a request made again from a new one.
     pub key: String,
-    /// Who may approve it; `None` once it closed.
+    /// Who may approve it; `None` once nobody can.
     pub approvers: Option<Approvers>,
     pub way_back: WayBack,
     pub compared: Compared,
     /// The address of the proposal, under which its forms are sent.
     pub address: String,
+    /// Whether the list beside it shows as many of those that closed as the server lists.
+    pub is_all: bool,
     pub choices: ChoicesView,
+    /// What was done outside as the page shows it, for the form that gives the publication up.
+    pub read_outside: Option<String>,
+    /// Whether it changes without an event: a process that publishes it goes silent, or the time of a program
+    /// is over.
+    pub is_moving: bool,
     /// The command that publishes it, once it may be and while nobody does.
     pub publish: Option<String>,
 }
@@ -115,6 +124,13 @@ pub enum Outside {
     Asked(Moment),
     /// The program was let publish it, its time is over, and nothing is known of it.
     Unheard,
+}
+
+/// A publication that ended at the recipient of an open proposal after that was made.
+pub struct Overtaken {
+    /// What the version is called that works there since; `None` when that is not known.
+    pub version: Option<String>,
+    pub at: Moment,
 }
 
 /// A commit as a page names it.
@@ -188,8 +204,13 @@ pub struct ByHandView {
 }
 
 impl InspectorView {
-    /// The proposal as it stands at `now`.
-    pub fn of(shown: ShownProposal, links: &LinkContext, now: OffsetDateTime) -> Self {
+    /// The proposal as it stands at `now`, beside a list that is `showing` so much.
+    pub fn of(
+        shown: ShownProposal,
+        links: &LinkContext,
+        showing: Showing,
+        now: OffsetDateTime,
+    ) -> Self {
         let last_live = shown.last_live.as_ref();
         let last = last_live.map(|one| &one.proposal.proposed.candidate);
         let named = shown.named;
@@ -198,20 +219,29 @@ impl InspectorView {
         let is_open = proposal.is_open();
         let approved = named.approved_by.as_ref().zip(proposal.approval());
         let led = Led::of(&named, now);
-        let may_be_published = is_open && shown.is_approval_standing && led.is_none();
+        let can_go_out = is_open && shown.overtaken_by.is_none();
+        let may_be_published = can_go_out && shown.is_approval_standing && led.is_none();
+        let outside = proposal.done_outside();
+        let is_overtaken = shown.overtaken_by.is_some();
         Self {
             candidate: proposed.candidate.short().to_owned(),
             name: proposed.name.to_string(),
             recipient: proposed.recipient.to_string(),
-            place: PlaceView::of(proposal, shown.is_approval_standing),
+            place: PlaceView::of(proposal, shown.is_approval_standing, is_overtaken),
             proposed: Done::of(&named.by, proposal.at, now),
             approved: approved.map(|(by, approval)| Approved {
                 done: Done::of(by, approval.at, now),
-                has_lapsed: is_open && !shown.is_approval_standing,
+                has_lapsed: can_go_out && !shown.is_approval_standing,
             }),
             closed: Closed::of(&named, now),
             led,
-            outside: Outside::of(proposal, now),
+            read_outside: (outside.as_ref())
+                .and_then(|outside| serde_json::to_string(outside).ok()),
+            outside: outside.and_then(|outside| Outside::of(outside, now)),
+            overtaken: shown.overtaken_by.map(|last| Overtaken {
+                version: last.version.map(|version| version.to_string()),
+                at: moment(last.at, now),
+            }),
             refused: refused(proposal),
             base: proposed.base.name.to_string(),
             base_commit: CommitView::of(&proposed.base.commit),
@@ -224,13 +254,16 @@ impl InspectorView {
             checked_on: proposed.check.host.to_string(),
             way: WayView::of(&proposed.way),
             key: proposal.key(),
-            approvers: is_open.then(|| Approvers::of(shown.approvers.as_deref())),
+            approvers: can_go_out.then(|| Approvers::of(shown.approvers.as_deref())),
             address: address_of(proposal.id),
+            is_all: showing.is_all,
+            is_moving: is_open && proposal.approval().is_some(),
             choices: ChoicesView::of(shown.choices, now),
             compared: Compared::of(proposed, last),
             way_back: WayBack {
-                last_live: last_live.map(|one| Before::of(one, now)),
-                failed_since: shown.failed_since.as_ref().map(|one| Before::of(one, now)),
+                last_live: last_live.map(|one| Before::of(one, showing, now)),
+                failed_since: (shown.failed_since.as_ref())
+                    .map(|one| Before::of(one, showing, now)),
                 words: proposed.way_back.as_ref().map(said),
                 by_hand: proposed.by_hand.iter().map(ByHandView::of).collect(),
             },
@@ -338,18 +371,14 @@ impl End {
 }
 
 impl Outside {
-    fn of(proposal: &Proposal, now: OffsetDateTime) -> Option<Self> {
-        let ProposalState::Publishing {
+    fn of(outside: DoneOutside, now: OffsetDateTime) -> Option<Self> {
+        let DoneOutside {
             asked_until,
             begun,
             taken,
-            ..
-        } = &proposal.state
-        else {
-            return None;
-        };
-        (taken.as_ref().map(|name| Self::Taken(name.to_string())))
-            .or_else(|| begun.as_ref().map(|words| Self::Begun(said(words))))
+        } = outside;
+        (taken.map(|name| Self::Taken(name.to_string())))
+            .or_else(|| begun.map(|words| Self::Begun(said(&words))))
             .or_else(|| {
                 asked_until.map(|until| {
                     if until > now {
@@ -409,11 +438,11 @@ impl Approvers {
 }
 
 impl Before {
-    fn of(named: &NamedProposal, now: OffsetDateTime) -> Self {
+    fn of(named: &NamedProposal, showing: Showing, now: OffsetDateTime) -> Self {
         let proposal = &named.proposal;
         let last = proposal.closing().map_or(proposal.at, |closing| closing.at);
         Self {
-            href: address_of(proposal.id),
+            href: showing.address(Some(proposal.id)),
             candidate: proposal.proposed.candidate.short().to_owned(),
             commit: CommitView::of(&proposal.proposed.commit),
             version: published_as(proposal),

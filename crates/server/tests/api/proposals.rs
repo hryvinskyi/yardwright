@@ -94,7 +94,8 @@ async fn a_candidate_goes_from_its_proposal_to_the_version_that_works() {
     let mut whole = json!({
         "proposal": line, "proposed": candidate('1', 1), "key": format!("111111111111-{id}"),
         "thread_id": thread, "refused": null, "outside": null, "approval_stands": false,
-        "approvers": ["alice"], "last_live": null, "failed_since": null, "changed": true,
+        "approvers": ["alice"], "last_live": null, "failed_since": null, "overtaken": null,
+        "changed": true,
     });
     assert_eq!(made.body, whole);
     let again = proposes(&world, &bob, candidate('1', 1)).await;
@@ -110,6 +111,9 @@ async fn a_candidate_goes_from_its_proposal_to_the_version_that_works() {
     whole["changed"] = json!(true);
     assert_eq!(approved, whole);
 
+    let live = "/v1/proposals/live?recipient=production";
+    let nothing = world.get(&bob, live).await;
+    assert_eq!(nothing.body, json!({"proposed": null}));
     let begun = done(&world, &bob, id, "publication/begin", leads("one")).await;
     assert_eq!(begun, json!({"standing": "unasked"}));
     let may = done(&world, &bob, id, "publication/ask", leads("one")).await;
@@ -151,6 +155,29 @@ async fn a_candidate_goes_from_its_proposal_to_the_version_that_works() {
 
     let next = proposes(&world, &bob, candidate('2', 1)).await;
     assert_eq!(next.body["last_live"], line);
+    let works = world.get(&bob, live).await;
+    assert_eq!(works.body, json!({"proposed": candidate('1', 1)}));
+}
+
+#[tokio::test]
+async fn a_proposal_that_another_publication_overtook_says_so_and_is_not_approved() {
+    let (world, alice, bob) = team().await;
+    let id = proposed(&world, &bob, '1').await;
+    world.fakes.clock.advance(Duration::minutes(1));
+    let next = proposed(&world, &bob, '2').await;
+    done(&world, &alice, next, "approve", json!({})).await;
+    done(&world, &bob, next, "publication/begin", leads("one")).await;
+    done(&world, &bob, next, "publication/ask", leads("one")).await;
+    let fact = json!({"kind": "live", "version": "1.5.0", "names_commit": true});
+    let body = json!({"hand": "one", "fact": fact});
+    done(&world, &bob, next, "publication/record", body).await;
+
+    let overtaken = json!({"version": "1.5.0", "at": "2026-03-02T09:01:00Z"});
+    let shown = world.get(&alice, "/v1/candidates/1/proposal").await;
+    assert_eq!(shown.body["overtaken"], overtaken);
+    let refused = says(&world, &alice, id, "approve", json!({})).await;
+    assert_error(&refused, StatusCode::CONFLICT, "recipient_moved");
+    assert_eq!(refused.body["error"]["details"], overtaken);
 }
 
 #[tokio::test]
@@ -183,20 +210,28 @@ async fn a_refusal_tells_the_way_on() {
     );
     done(&world, &bob, id, "publication/ask", leads("one")).await;
     world.fakes.clock.advance(Duration::minutes(3));
-    let running = says(&world, &alice, id, "withdraw", json!({"why": "It hangs"})).await;
+    let outside = json!({"asked_until": "2026-03-02T09:06:00Z", "begun": null, "taken": null});
+    let given_up = json!({"why": "It hangs", "outside": outside});
+    let running = says(&world, &alice, id, "withdraw", given_up.clone()).await;
     assert_error(&running, StatusCode::CONFLICT, "publication_still_asked");
     assert_eq!(
         running.body["error"]["details"],
         json!({"seconds_left": 180})
     );
     world.fakes.clock.advance(Duration::minutes(3));
-    let wordless = says(&world, &alice, id, "withdraw", json!({})).await;
+    let unseen = says(&world, &alice, id, "withdraw", json!({"why": "It hangs"})).await;
+    assert_error(&unseen, StatusCode::CONFLICT, "publication_began");
+    let mut earlier = given_up.clone();
+    earlier["outside"]["asked_until"] = json!("2026-03-02T09:05:00Z");
+    let earlier = says(&world, &alice, id, "withdraw", earlier).await;
+    assert_error(&earlier, StatusCode::CONFLICT, "publication_went_on");
+    let wordless = says(&world, &alice, id, "withdraw", json!({"outside": outside})).await;
     assert_error(
         &wordless,
         StatusCode::UNPROCESSABLE_ENTITY,
         "withdrawal_needs_words",
     );
-    let closed = done(&world, &alice, id, "withdraw", json!({"why": "It hangs"})).await;
+    let closed = done(&world, &alice, id, "withdraw", given_up).await;
     assert_eq!(
         closed["proposal"]["end"],
         json!({"kind": "failed", "fault": {"kind": "not_known", "why": "It hangs"}})
@@ -267,7 +302,11 @@ async fn an_integration_has_no_say_and_a_request_that_makes_no_sense_names_its_f
         let refused = says(&world, &board, id, step, json!({})).await;
         assert_error(&refused, StatusCode::FORBIDDEN, "forbidden");
     }
-    for path in ["/v1/proposals", "/v1/candidates/1/proposal"] {
+    for path in [
+        "/v1/proposals",
+        "/v1/proposals/live?recipient=production",
+        "/v1/candidates/1/proposal",
+    ] {
         let refused = world.get(&board, path).await;
         assert_error(&refused, StatusCode::FORBIDDEN, "forbidden");
     }
@@ -308,6 +347,11 @@ async fn an_integration_has_no_say_and_a_request_that_makes_no_sense_names_its_f
             .await,
             "fact",
         ),
+        (
+            says(&world, &bob, id, "withdraw", json!({"outside": "all"})).await,
+            "outside",
+        ),
+        (world.get(&bob, "/v1/proposals/live").await, "recipient"),
         (world.get(&bob, "/v1/candidates/zz/proposal").await, "start"),
     ] {
         assert_error(&answer, StatusCode::UNPROCESSABLE_ENTITY, "invalid_request");

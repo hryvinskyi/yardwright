@@ -68,6 +68,12 @@ impl LastEnd {
     }
 }
 
+impl From<LastEnd> for ProposalRefused {
+    fn from(LastEnd { version, at }: LastEnd) -> Self {
+        Self::RecipientMoved { version, at }
+    }
+}
+
 /// How far a publication is when a process begins to lead it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "standing", rename_all = "snake_case")]
@@ -168,15 +174,8 @@ impl Proposal {
         if let Some(running) = &around.running {
             return Err(ProposalRefused::Runs(running.clone()));
         }
-        let is_begun = matches!(self.state, ProposalState::Publishing { .. });
-        if !is_begun
-            && let Some(last) = &around.last_end
-            && last.at > self.at
-        {
-            return Err(ProposalRefused::RecipientMoved {
-                version: last.version.clone(),
-                at: last.at,
-            });
+        if let Some(last) = self.overtaken_by(around.last_end.as_ref()) {
+            return Err(last.clone().into());
         }
         self.hand = Some(HandHeld {
             hand: caller.hand.clone(),

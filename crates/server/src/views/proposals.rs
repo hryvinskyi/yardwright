@@ -8,8 +8,8 @@ use yw_domain::commit::CommitSha;
 use yw_domain::handle::Handle;
 use yw_domain::ids::{ProposalId, ThreadId};
 use yw_domain::proposal::{
-    CandidateDigest, Decided, ProposalEnd, ProposalState, ProposalWords, ProposedCandidate,
-    ProposedName, WhatItIsCalled,
+    CandidateDigest, Decided, DoneOutside, ProposalEnd, ProposalState, ProposalWords,
+    ProposedCandidate, ProposedName, WhatItIsCalled,
 };
 use yw_domain::recipient::RecipientName;
 use yw_domain::session::HostName;
@@ -116,16 +116,13 @@ impl ProposalView {
     }
 }
 
-/// What is known of what was done outside for an open proposal.
+/// A publication that ended at the recipient of an open proposal after that was made.
 #[derive(Debug, Serialize)]
-struct OutsideView {
-    /// Until when the program that was allowed to ask may still work; `null` when nobody here asked.
-    #[serde(serialize_with = "time::serde::rfc3339::option::serialize")]
-    asked_until: Option<OffsetDateTime>,
-    /// What was done and is not finished, in the program's words.
-    begun: Option<ProposalWords>,
-    /// What the accepted request is called there.
-    taken: Option<WhatItIsCalled>,
+struct OvertakenView {
+    /// What the version is called that works there since; `null` when that is not known.
+    version: Option<WhatItIsCalled>,
+    #[serde(serialize_with = "time::serde::rfc3339::serialize")]
+    at: OffsetDateTime,
 }
 
 /// A proposal with all that somebody who decides on it looks at.
@@ -141,9 +138,11 @@ pub struct ShownView {
     /// Why the program refused last, when it did after the approval.
     refused: Option<ProposalWords>,
     /// `null` unless something may have been done outside.
-    outside: Option<OutsideView>,
+    outside: Option<DoneOutside>,
     /// Whether the approval it has still counts.
     approval_stands: bool,
+    /// `null` unless its publication cannot begin any more because of another one.
+    overtaken: Option<OvertakenView>,
     /// Who may approve it; `null` when the project's settings name recipients and not this one.
     approvers: Option<Vec<Handle>>,
     /// The last version that worked at the recipient, before this one when this one was published.
@@ -159,35 +158,29 @@ impl ShownView {
             named,
             is_approval_standing,
             approvers,
+            overtaken_by,
             choices: _,
             last_live,
             failed_since,
         } = shown;
         let brief = |one: Option<NamedProposal>| one.map(|one| ProposalView::of(one, now));
-        let (refused, outside) = match named.proposal.state.clone() {
-            ProposalState::Approved { refused, .. } => (refused, None),
-            ProposalState::Publishing {
-                asked_until,
-                begun,
-                taken,
-                ..
-            } => {
-                let outside = OutsideView {
-                    asked_until,
-                    begun,
-                    taken,
-                };
-                (None, Some(outside))
-            }
-            ProposalState::Waiting | ProposalState::Closed(_) => (None, None),
+        let refused = match &named.proposal.state {
+            ProposalState::Approved { refused, .. } => refused.clone(),
+            ProposalState::Waiting
+            | ProposalState::Publishing { .. }
+            | ProposalState::Closed(_) => None,
         };
         Self {
             proposed: named.proposal.proposed.clone(),
             key: named.proposal.key(),
             thread_id: named.proposal.thread,
             refused,
-            outside,
+            outside: named.proposal.done_outside(),
             approval_stands: is_approval_standing,
+            overtaken: overtaken_by.map(|last| OvertakenView {
+                version: last.version,
+                at: last.at,
+            }),
             approvers,
             last_live: brief(last_live),
             failed_since: brief(failed_since),

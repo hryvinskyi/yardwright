@@ -1,6 +1,8 @@
 //! Who may do what with a proposal: the members of the project as they are now, and the rules of its
 //! recipients.
 
+use time::OffsetDateTime;
+
 use yw_domain::handle::Handle;
 use yw_domain::hot_rule::HotRuleRegistry;
 use yw_domain::ids::MemberId;
@@ -87,16 +89,19 @@ impl People {
         rule.is_some_and(|rule| sought.is_standing(&self.rights(sought.approval, rule)))
     }
 
-    /// Whether an open proposal for `recipient` waits for this member. None does when the settings do not name
-    /// the recipient.
+    /// Whether an open proposal for `recipient`, where the last publication ended at `last_end`, waits for this
+    /// member. None does that can not go there any more.
     pub(super) fn waits_for(
         &self,
         member: &ActingMember<'_>,
         recipient: &RecipientName,
+        last_end: Option<OffsetDateTime>,
         sought: &ApprovalSought,
     ) -> bool {
         let rule = self.rule_for(recipient).ok();
-        rule.is_some_and(|rule| sought.waits_for(member, &self.rights(sought.approval, rule)))
+        !sought.is_overtaken(last_end)
+            && rule
+                .is_some_and(|rule| sought.waits_for(member, &self.rights(sought.approval, rule)))
     }
 
     /// The members who may approve the proposal, whoever proposed it left out where a second person is asked
@@ -173,6 +178,7 @@ impl People {
             | ProposalRefused::StillAsked { .. }
             | ProposalRefused::WasTaken
             | ProposalRefused::HasBegun
+            | ProposalRefused::HasGoneOn
             | ProposalRefused::NoWords
             | ProposalRefused::IsClosed => None,
         };
@@ -192,6 +198,7 @@ impl People {
             | ProposalRefused::StillAsked { .. }
             | ProposalRefused::WasTaken
             | ProposalRefused::HasBegun
+            | ProposalRefused::HasGoneOn
             | ProposalRefused::NoWords
             | ProposalRefused::IsClosed => None,
         };

@@ -165,7 +165,17 @@ impl Project {
         by: MemberId,
         now: OffsetDateTime,
     ) -> Result<Decided, ProposalRefused> {
-        self.with(|rights| proposal.approve(&acting(by, &handle(by)), rights, now))
+        self.approve_after(proposal, by, None, now)
+    }
+
+    fn approve_after(
+        &self,
+        proposal: &mut Proposal,
+        by: MemberId,
+        last_end: Option<&LastEnd>,
+        now: OffsetDateTime,
+    ) -> Result<Decided, ProposalRefused> {
+        self.with(|rights| proposal.approve(&acting(by, &handle(by)), rights, last_end, now))
     }
 
     fn decline(&self, proposal: &mut Proposal, by: MemberId) -> Result<Decided, ProposalRefused> {
@@ -188,7 +198,7 @@ impl Project {
         let rule = rule(&self.recipients);
         let withdrawal = Withdrawal {
             why: why.map(words),
-            also_begun: true,
+            outside: proposal.done_outside(),
         };
         proposal.withdraw(&acting(by, &handle(by)), rule, withdrawal, now)
     }
@@ -739,6 +749,12 @@ fn what_was_approved_before_another_publication_ended_there_is_proposed_again() 
 
     let since = |minutes| ends(went_out(), minutes);
 
+    let last = since(5).last_end;
+    let refused = ProposalRefused::from(last.clone().unwrap());
+    let approve = |mut proposal| project.approve_after(&mut proposal, BOB, last.as_ref(), at(6));
+    assert_eq!(approve(proposed()), Err(refused));
+    assert_eq!(approve(project.approved()), Ok(Decided::Before));
+
     let before = project.begin_in(&mut project.approved(), ALICE, &since(-5), at(10));
     assert_eq!(before, Ok(Standing::Unasked));
     // Half of it is out already, and that is not undone by a refusal.
@@ -941,20 +957,45 @@ fn a_publication_that_is_led_is_not_taken_back() {
 fn a_publication_that_began_is_given_up_only_by_somebody_who_knows_that_it_did() {
     let project = Project::new(bob_approves());
     let rule = rule(&project.recipients);
-    let unbegun = Withdrawal {
-        why: Some(words("it waits for the accountants")),
-        also_begun: false,
+    let give_up = |proposal: &mut Proposal, by, outside: Option<DoneOutside>| {
+        let withdrawal = Withdrawal {
+            why: Some(words("it waits for the accountants")),
+            outside,
+        };
+        proposal.withdraw(&acting(by, &handle(by)), rule, withdrawal, at(30))
     };
     let mut asked = project.asked();
     let before = asked.clone();
-    for by in [ALICE, BOB] {
-        let answer = asked.withdraw(&acting(by, &handle(by)), rule, unbegun.clone(), at(20));
-        assert_eq!(answer, Err(ProposalRefused::HasBegun));
+    for (by, refused) in [
+        (ALICE, ProposalRefused::NotToWithdraw),
+        (BOB, ProposalRefused::HasBegun),
+    ] {
+        assert_eq!(give_up(&mut asked, by, None), Err(refused));
         assert_eq!(asked, before);
     }
-    let mut approved = project.approved();
-    let answer = approved.withdraw(&acting(ALICE, &handle(ALICE)), rule, unbegun, at(20));
-    assert_eq!(answer, Ok(Decided::Now));
+    let untouched = give_up(&mut project.approved(), ALICE, None);
+    assert_eq!(untouched, Ok(Decided::Now));
+
+    let known = asked.done_outside();
+    let on = |act: &dyn Fn(&mut Proposal)| {
+        let mut proposal = before.clone();
+        act(&mut proposal);
+        proposal.let_go(&hand(ALICE), ALICE);
+        proposal
+    };
+    let asked_again = on(&|proposal| {
+        let again = project.ask(proposal, ALICE, at(20));
+        assert_eq!(again, Ok(Asking::Allowed));
+    });
+    let half_done = on(&|proposal| record(proposal, ALICE, begun(), at(11)).unwrap());
+    let accepted = on(&|proposal| record(proposal, ALICE, taken(), at(11)).unwrap());
+    let nothing_done = on(&|proposal| record(proposal, ALICE, refused(), at(11)).unwrap());
+    for mut gone_on in [asked_again, half_done, accepted, nothing_done] {
+        let answer = give_up(&mut gone_on, BOB, known.clone());
+        assert_eq!(answer, Err(ProposalRefused::HasGoneOn));
+        assert!(gone_on.is_open());
+    }
+    assert_eq!(give_up(&mut asked, BOB, known), Ok(Decided::Now));
 }
 
 #[test]

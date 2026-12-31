@@ -7,8 +7,8 @@ use yw_domain::commit::CommitSha;
 use yw_domain::handle::Handle;
 use yw_domain::ids::{ProposalId, ThreadId};
 use yw_domain::proposal::{
-    CandidateDigest, Hand, ProposalEnd, ProposalWords, ProposedCandidate, ProposedName,
-    PublicationFact, WayDigest, WhatItIsCalled,
+    CandidateDigest, DoneOutside, Hand, ProposalEnd, ProposalWords, ProposedCandidate,
+    ProposedName, PublicationFact, WayDigest, WhatItIsCalled,
 };
 use yw_domain::recipient::RecipientName;
 use yw_domain::session::HostName;
@@ -88,16 +88,21 @@ pub struct CandidateProposals {
     pub proposals: Vec<CandidateProposal>,
 }
 
-/// What is known of what was done outside for an open proposal.
+/// `GET /v1/proposals/live`: the last version that worked at a recipient.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct DoneOutside {
-    /// Until when the program that was allowed to ask may still work; `None` when nobody here asked.
-    #[serde(with = "time::serde::rfc3339::option")]
-    pub asked_until: Option<OffsetDateTime>,
-    /// What was done and is not finished, in the program's words.
-    pub begun: Option<ProposalWords>,
-    /// What the accepted request is called there.
-    pub taken: Option<WhatItIsCalled>,
+pub struct LiveVersion {
+    /// What was proposed of it; `None` when the server knows of none.
+    pub proposed: Option<ProposedCandidate>,
+}
+
+/// A publication that ended at the recipient of an open proposal after that was made.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Overtaken {
+    /// What the version is called that works there since; `None` when that is not known.
+    pub version: Option<WhatItIsCalled>,
+    /// When it ended.
+    #[serde(with = "time::serde::rfc3339")]
+    pub at: OffsetDateTime,
 }
 
 /// `GET /v1/candidates/{start}/proposal`: a proposal with all that somebody who decides on it looks at.
@@ -117,6 +122,8 @@ pub struct ShownProposal {
     pub outside: Option<DoneOutside>,
     /// Whether the approval it has still counts.
     pub approval_stands: bool,
+    /// The publication because of which its own cannot begin any more.
+    pub overtaken: Option<Overtaken>,
     /// Who may approve it; `None` when the project's settings name recipients and not this one.
     pub approvers: Option<Vec<Handle>>,
     /// The last version that worked at the recipient, before this one when this one was published.

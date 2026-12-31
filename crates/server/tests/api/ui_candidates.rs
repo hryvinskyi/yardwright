@@ -77,7 +77,10 @@ async fn a_member_reads_all_that_somebody_who_decides_looks_at() {
     let id = number(&world, &bob, candidate('1', 2)).await;
     let page = beside(&world, &sign_in(&world, &bob).await, id).await;
     let title = "Invoices ".repeat(20);
-    let changes = format!("0 adds 1 commit · 111111111111 {}", title.trim());
+    let changes = format!(
+        "0 adds 1 commit · 111111111111 {} gh:acme/widgets#1",
+        title.trim()
+    );
     holds(
         &inspector(&page),
         &[
@@ -97,14 +100,12 @@ async fn a_member_reads_all_that_somebody_who_decides_looks_at() {
             "yw knows of no version that worked there before.",
             "Deploy the version before it.",
             "Restore the snapshot. migrations/7.sql 0",
-            "It was compared with candidate eeeeeeeeeeee , which is not the last version there.",
             "Not all that candidate eeeeeeeeeeee brought is in it:",
             "v1 aaaaaaaaaaaa which that version was joined onto not known whether it is here",
             "7 222222222222 Taxes not here, or not all of it",
             "Who may approve it AL alice",
         ],
     );
-    assert!(page.text.contains("gh:acme/widgets#1"), "{}", page.text);
     assert!(!page.text.contains("yw candidate publish"), "{}", page.text);
 }
 
@@ -208,6 +209,9 @@ async fn whoever_decides_learns_how_the_candidate_stands_to_the_last_version() {
     let moved = json!([
         {"name": "0", "revision": "9".repeat(40), "title": "", "how": "other_revision"},
     ]);
+    let unclear = json!([
+        {"name": "0", "revision": "1".repeat(40), "title": "", "how": "unclear"},
+    ]);
     let other = "It was compared with candidate";
     let cases = [
         (
@@ -226,6 +230,12 @@ async fn whoever_decides_learns_how_the_candidate_stands_to_the_last_version() {
             '4',
             Some(('1', moved)),
             "0 999999999999 here at another commit, 111111111111",
+            false,
+        ),
+        (
+            '6',
+            Some(('1', unclear)),
+            "It is not known whether all that candidate 111111111111 brought is in it:",
             false,
         ),
         (
@@ -271,6 +281,71 @@ async fn an_open_proposal_stays_in_the_list_however_many_closed_after_it() {
     assert!(all.text.contains("<b>Open</b>"));
     assert!(all.text.contains(&row(old, "?all=1")), "{}", all.text);
     assert!(!all.text.contains("Show more"));
+    let path = format!("{PATH}/{old}");
+    let sent = all.hidden_fields(&format!("{path}/withdraw"));
+    let back = browser
+        .post(&world, &format!("{path}/withdraw"), &sent)
+        .await;
+    assert_eq!(back.location(), format!("{path}?all=1"));
+}
+
+#[tokio::test]
+async fn whoever_looks_learns_that_older_open_ones_are_not_shown() {
+    let (world, _alice, bob) = team().await;
+    let browser = sign_in(&world, &bob).await;
+    let note = "Older open ones are not shown.";
+    for at in 0..200 {
+        let mut proposed = candidate('1', 1);
+        proposed["candidate"] = json!(format!("{at:064x}"));
+        number(&world, &bob, proposed).await;
+    }
+    assert!(!browser.get(&world, PATH).await.text.contains(note));
+    number(&world, &bob, candidate('f', 1)).await;
+    holds(&browser.get(&world, PATH).await.text, &[note]);
+}
+
+#[tokio::test]
+async fn a_candidate_that_another_publication_overtook_is_to_be_proposed_anew() {
+    let (world, alice, bob) = team().await;
+    let browser = sign_in(&world, &alice).await;
+    let failed = json!({"kind": "failed", "why": "The gateway is down"});
+    let cases = [
+        (
+            ('1', '2'),
+            live("1.5.0"),
+            "After this was proposed, 1.5.0 was published there, 09:01",
+        ),
+        (
+            ('3', '4'),
+            failed,
+            "After this was proposed, the publication of another candidate failed there, 09:02",
+        ),
+    ];
+    for ((earlier, later), fact, told) in cases {
+        let id = number(&world, &bob, candidate(earlier, 1)).await;
+        world.fakes.clock.advance(Duration::minutes(1));
+        let next = number(&world, &bob, candidate(later, 1)).await;
+        publishes(&world, &alice, &bob, next, fact).await;
+        let page = beside(&world, &browser, id).await;
+        let text = inspector(&page);
+        holds(&text, &["needs to be proposed anew", told]);
+        assert!(!text.contains("Who may approve it"), "{text}");
+        assert!(!page.entry(PATH).contains("waiting for you"));
+        assert_eq!(offered(&world, &browser, id).await, ["decline", "withdraw"]);
+    }
+}
+
+#[tokio::test]
+async fn a_publication_that_waits_is_marked_when_its_approval_counts_no_more() {
+    let (world, alice, bob) = team().await;
+    let browser = sign_in(&world, &alice).await;
+    let id = number(&world, &bob, candidate('1', 1)).await;
+    let taken = json!({"kind": "taken", "reference": "run 7"});
+    publishes(&world, &alice, &bob, id, taken).await;
+    let approver = json!({"recipients": [{"name": "production", "approvers": ["bob"]}]});
+    world.settings(&alice, approver).await;
+    let page = beside(&world, &browser, id).await;
+    assert_eq!(page.text.matches("needs another approval").count(), 2);
 }
 
 #[tokio::test]
@@ -280,7 +355,8 @@ async fn an_address_of_no_proposal_shows_the_list_and_says_so() {
     let foreign = number(&world, &dave, candidate('3', 1)).await;
     number(&world, &bob, candidate('1', 1)).await;
     let browser = sign_in(&world, &alice).await;
-    for segment in [foreign.to_string(), "111111111111".to_owned()] {
+    let too_large = (i64::MAX as u64 + 1).to_string();
+    for segment in [foreign.to_string(), "111111111111".to_owned(), too_large] {
         let page = browser.get(&world, &format!("{PATH}/{segment}")).await;
         assert_eq!(page.status, StatusCode::NOT_FOUND, "{segment}");
         holds(
@@ -368,9 +444,30 @@ async fn sends(world: &World, browser: &Browser, id: u64, step: &str, why: &str)
     browser.post(world, &path, &fields).await
 }
 
+/// Sends the form of `page` that gives the publication of the proposal up, with these words.
+async fn gives_up(world: &World, browser: &Browser, page: &Page, id: u64, why: &str) -> Page {
+    let path = format!("{PATH}/{id}/give-up");
+    let hidden = page.hidden_fields(&path);
+    let written = hidden
+        .iter()
+        .map(|(name, value)| (*name, value.replace("&#34;", "\"")));
+    let mut fields: Vec<(&str, String)> = written.collect();
+    fields.push(("why", why.to_owned()));
+    let fields: Vec<(&str, &str)> = fields
+        .iter()
+        .map(|(name, value)| (*name, value.as_str()))
+        .collect();
+    browser.post(world, &path, &fields).await
+}
+
 /// As [`sends`], and it is done.
 async fn decides(world: &World, browser: &Browser, id: u64, step: &str, why: &str) -> String {
     let answer = sends(world, browser, id, step, why).await;
+    is_done(world, browser, id, &answer).await
+}
+
+/// What the inspector shows after `answer`, which sends the browser back to the proposal.
+async fn is_done(world: &World, browser: &Browser, id: u64, answer: &Page) -> String {
     assert_eq!(answer.status, StatusCode::SEE_OTHER, "{}", answer.text);
     assert_eq!(answer.location(), format!("{PATH}/{id}"));
     inspector(&beside(world, browser, id).await)
@@ -467,9 +564,33 @@ async fn a_publication_that_began_is_given_up_by_a_form_of_its_own() {
         &silent,
         &["nothing was heard of it since", "yw candidate publish"],
     );
-    let wordless = sends(&world, &browser, id, "give-up", "").await;
+    let page = beside(&world, &browser, id).await;
+    let wordless = gives_up(&world, &browser, &page, id, "").await;
     assert_eq!(wordless.status, StatusCode::UNPROCESSABLE_ENTITY);
-    let given_up = decides(&world, &browser, id, "give-up", "The server is gone").await;
+    let why = "The server is gone";
+    let unread = [
+        ("csrf", browser.token.as_str()),
+        ("why", why),
+        ("outside", "{"),
+    ];
+    let path = format!("{PATH}/{id}/give-up");
+    let unread = browser.post(&world, &path, &unread).await;
+    assert_eq!(unread.status, StatusCode::UNPROCESSABLE_ENTITY);
+
+    done(&world, &bob, id, "publication/begin", leads("one")).await;
+    done(&world, &bob, id, "publication/ask", leads("one")).await;
+    let taken = json!({"hand": "one", "fact": {"kind": "taken", "reference": "run 7"}});
+    done(&world, &bob, id, "publication/record", taken).await;
+    let hand = json!({"hand": "one"});
+    done(&world, &bob, id, "publication/let-go", hand).await;
+    world.fakes.clock.advance(Duration::minutes(7));
+    let stale = gives_up(&world, &browser, &page, id, why).await;
+    assert_eq!(stale.status, StatusCode::CONFLICT);
+    holds(&stale.text, &["Its publication went on in the meantime"]);
+    let page = beside(&world, &browser, id).await;
+    holds(&inspector(&page), &["accepted, not live yet"]);
+    let given_up = gives_up(&world, &browser, &page, id, why).await;
+    let given_up = is_done(&world, &browser, id, &given_up).await;
     holds(
         &given_up,
         &["whether it was published is not known. The server is gone"],

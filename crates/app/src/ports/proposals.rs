@@ -1,5 +1,7 @@
 //! The rows the store keeps of candidates put before those who may approve them.
 
+use std::collections::BTreeMap;
+
 use async_trait::async_trait;
 use time::OffsetDateTime;
 
@@ -29,8 +31,6 @@ pub struct OpenProposal {
     pub candidate: CandidateDigest,
     /// Where it is to go.
     pub recipient: RecipientName,
-    /// When it was proposed.
-    pub at: OffsetDateTime,
     /// Whose approval it waits for.
     pub sought: ApprovalSought,
 }
@@ -118,6 +118,11 @@ pub trait ProposalRows: Send {
         end: PublicationEnd,
         before: Option<OffsetDateTime>,
     ) -> StoreResult<Option<Proposal>>;
+    /// When the last publication came to its end at each recipient that had one, however it ended.
+    async fn last_ends(
+        &mut self,
+        project: ProjectId,
+    ) -> StoreResult<BTreeMap<RecipientName, OffsetDateTime>>;
     /// Deletes the proposals that closed before `closed_before`, but for the last one of each recipient that
     /// was published and the last one that failed there: they tell what works there. Answers how many went.
     async fn delete_old_proposals(

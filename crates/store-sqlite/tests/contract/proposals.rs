@@ -313,6 +313,7 @@ async fn an_open_proposal_is_listed_however_many_closed_after_it_and_told_of_in_
         approved,
         taken_back(4, '4', 70),
         taken_back(5, '5', 80),
+        publishes(waits(6, '6', "production")),
     ];
     let mut tx = store.read().await.unwrap();
     assert!(!tx.has_proposals(A).await.unwrap());
@@ -321,27 +322,29 @@ async fn an_open_proposal_is_listed_however_many_closed_after_it_and_told_of_in_
 
     let mut tx = store.read().await.unwrap();
     for (listed, expected) in [
-        (ProposalsListed::Open, vec![3, 1]),
+        (ProposalsListed::Open, vec![6, 3]),
         (ProposalsListed::Closed, vec![2, 5]),
     ] {
         let found = tx.proposals(A, listed, 2).await.unwrap();
         assert_eq!(numbers(&found), expected, "{listed:?}");
     }
-    let brief = |id, digit, to, approval| OpenProposal {
+    let brief = |id, digit, to, approval, has_begun| OpenProposal {
         id: ProposalId(id),
         candidate: digest(digit),
         recipient: recipient(to),
-        at: at(10),
         sought: ApprovalSought {
             by: ALICE,
+            at: at(10),
             approval,
+            has_begun,
         },
     };
     assert_eq!(
         tx.open_proposals_in_brief(A).await.unwrap(),
         [
-            brief(1, '1', "production", None),
-            brief(3, '3', "staging", Some(approval())),
+            brief(1, '1', "production", None, false),
+            brief(3, '3', "staging", Some(approval()), false),
+            brief(6, '6', "production", Some(approval()), true),
         ]
     );
     assert!(tx.has_proposals(A).await.unwrap());
@@ -415,6 +418,9 @@ async fn the_last_end_at_a_recipient_is_told_as_of_a_moment(store: Arc<dyn Store
         let last = last.map(|one| one.id.get());
         assert_eq!(last, expected, "{end:?} before {before:?}");
     }
+    let last = [(there, at(90)), (recipient("staging"), at(80))];
+    assert_eq!(tx.last_ends(A).await.unwrap(), last.into());
+    assert!(tx.last_ends(B).await.unwrap().is_empty());
 }
 
 async fn of_the_proposals_closed_long_ago_the_last_that_went_out_and_the_last_that_failed_stay(

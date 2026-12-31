@@ -10,7 +10,7 @@ use yw_domain::proposal::{
 
 use super::people::People;
 use super::telling::{Told, page_of, tell_of, tell_who_approve};
-use super::{DecidedProposal, Proposals, existing, keep, log_move, shown};
+use super::{DecidedProposal, Proposals, existing, keep, last_end, log_move, shown};
 use crate::actor::Actor;
 use crate::error::{AppError, CandidateRefused};
 use crate::work::Work;
@@ -99,8 +99,9 @@ impl Proposals {
         let member = people.asking(actor)?;
         let rights = people.rights(proposal.approval(), rule);
         let before = proposal.stands();
+        let last_end = last_end(&mut work, &proposal).await?;
         let decided = proposal
-            .approve(&member, &rights, now)
+            .approve(&member, &rights, last_end.as_ref(), now)
             .map_err(|reason| people.refusal(reason, &proposal, rule))?;
         let told = Told {
             lead: format!(

@@ -205,7 +205,6 @@ impl ProposalRows for MemoryTx {
             id: one.id,
             candidate: one.proposed.candidate.clone(),
             recipient: one.proposed.recipient.clone(),
-            at: one.at,
             sought: one.approval_sought(),
         });
         Ok(brief.collect())
@@ -228,6 +227,23 @@ impl ProposalRows for MemoryTx {
         let ended = ended.filter(|(at, _)| before.is_none_or(|before| *at < before));
         let last = ended.max_by_key(|(at, proposal)| (*at, proposal.id));
         Ok(last.map(|(_, proposal)| proposal.clone()))
+    }
+
+    async fn last_ends(
+        &mut self,
+        project: ProjectId,
+    ) -> StoreResult<BTreeMap<RecipientName, OffsetDateTime>> {
+        let mut ends = BTreeMap::new();
+        for proposal in self.proposals_of(project) {
+            for end in [PublicationEnd::Published, PublicationEnd::Failed] {
+                if let Some(at) = ended_at(proposal, end) {
+                    let last = ends.entry(proposal.proposed.recipient.clone());
+                    let last = last.or_insert(at);
+                    *last = (*last).max(at);
+                }
+            }
+        }
+        Ok(ends)
     }
 
     async fn delete_old_proposals(

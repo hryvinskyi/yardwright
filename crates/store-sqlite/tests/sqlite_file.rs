@@ -99,7 +99,7 @@ mod sqlite_file {
         .await;
         assert_eq!(
             applied,
-            "1:1,2:1,3:1,4:1,5:1,6:1,7:1,8:1,9:1,10:1,11:1,12:1,13:1,14:1,15:1,16:1,17:1,18:1,19:1,20:1,21:1,22:1,23:1,24:1,25:1,26:1,27:1,28:1,29:1,30:1,31:1,32:1,33:1,34:1,35:1,36:1,37:1,38:1,39:1,40:1,41:1,42:1,43:1,44:1,45:1,46:1,47:1,48:1,49:1,50:1,51:1,52:1,53:1,54:1,55:1,56:1,57:1,58:1,59:1,60:1,61:1,62:1,63:1,64:1,65:1,66:1,67:1,68:1,69:1,70:1,71:1,72:1"
+            "1:1,2:1,3:1,4:1,5:1,6:1,7:1,8:1,9:1,10:1,11:1,12:1,13:1,14:1,15:1,16:1,17:1,18:1,19:1,20:1,21:1,22:1,23:1,24:1,25:1,26:1,27:1,28:1,29:1,30:1,31:1,32:1,33:1,34:1,35:1,36:1,37:1,38:1,39:1,40:1,41:1,42:1,43:1,44:1,45:1,46:1,47:1,48:1,49:1,50:1,51:1,52:1,53:1,54:1,55:1,56:1,57:1,58:1,59:1,60:1,61:1,62:1,63:1,64:1,65:1,66:1,67:1,68:1,69:1,70:1,71:1,72:1,73:1"
         );
         assert_eq!(scalar(&path, "PRAGMA journal_mode").await, "wal");
     }
@@ -221,6 +221,34 @@ mod sqlite_file {
                 .collect::<Vec<_>>()
                 .join(" | ");
             assert!(plan.contains(index), "{plan}");
+        }
+    }
+
+    #[tokio::test]
+    async fn what_every_page_tells_of_the_proposals_is_read_from_indexes_alone() {
+        let (_dir, path) = file();
+        SqliteStore::open(&path).await.unwrap().close().await;
+        let mut connection = raw(&path).await;
+        for (sql, index) in [
+            (
+                "EXPLAIN QUERY PLAN SELECT id, candidate, recipient, made_by, made_at, state, \
+                 approved_by, approved_at FROM candidate_proposals \
+                 WHERE project_id = 1 AND closed_at IS NULL ORDER BY id",
+                "COVERING INDEX candidate_proposals_open_in_brief (project_id=?)",
+            ),
+            (
+                "EXPLAIN QUERY PLAN SELECT recipient, MAX(closed_at) AS closed_at \
+                 FROM candidate_proposals WHERE project_id = 1 AND closed_at IS NOT NULL \
+                 AND state IN ('published', 'failed') GROUP BY recipient",
+                "COVERING INDEX candidate_proposals_closed (project_id=?)",
+            ),
+        ] {
+            let steps: Vec<(i64, i64, i64, String)> = sqlx::query_as(sqlx::AssertSqlSafe(sql))
+                .fetch_all(&mut connection)
+                .await
+                .unwrap();
+            let plan: Vec<String> = steps.into_iter().map(|step| step.3).collect();
+            assert_eq!(plan, [format!("SEARCH candidate_proposals USING {index}")]);
         }
     }
 
