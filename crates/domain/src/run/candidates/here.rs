@@ -21,7 +21,8 @@ pub struct CandidatesHere {
     pub place: RecordsPlace,
     /// The scenarios of the checkout.
     pub scenarios: Scenarios,
-    /// The candidates that are kept, the last begun first: [`Self::MAX_KEPT`] at most.
+    /// The candidates whose records were written last, and one that was asked about: [`Self::MAX_KEPT`] at most.
+    /// Those that were read come first, the last begun at the top, and behind them those that cannot be read.
     #[serde(deserialize_with = "at_most::<{ CandidatesHere::MAX_KEPT }, _, _>")]
     pub kept: Vec<KeptCandidate>,
     /// Whether more are kept than are told.

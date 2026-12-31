@@ -1,16 +1,19 @@
 //! `yw candidate`: changes that go out together, in the order in which they can be joined. The rules of
 //! that order live in `yw-candidate`, and the work with git and the project's commands in `yw-run-local`.
 
+pub(super) mod asked;
 mod checking;
 mod checkout;
 mod composing;
 mod deciding;
+mod findings;
 mod following;
 mod items;
 mod journal;
 mod left_out;
 mod listing;
 mod notes;
+mod printed;
 mod proposed;
 mod proposing;
 mod publishing;
@@ -18,6 +21,7 @@ mod record;
 mod release_file;
 mod removing;
 mod report;
+mod reproducing;
 mod shown;
 mod telling;
 #[cfg(test)]

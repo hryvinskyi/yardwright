@@ -68,7 +68,7 @@ pub(super) fn shown(more: &Value) -> ShownProposal {
 }
 
 /// Has the object `told` say what `more` says, and leaves the rest of it.
-fn put(told: &mut Value, more: &Value) {
+pub(super) fn put(told: &mut Value, more: &Value) {
     for (key, value) in more.as_object().unwrap() {
         if value.is_object() && told[key].is_object() {
             put(&mut told[key], value);

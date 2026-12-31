@@ -2312,7 +2312,8 @@ A list that can be longer than what is told of it is `{ "first": […], "more": 
 of this. `scenarios` is `{ "told": … }` with 50 at most, `"no_file"`, or `{ "unusable": "…" }` with the reason. Of a
 scenario, `base` is a `ref` or the pattern of a `tag`, `publication` is `none`, `terminal` or `browser`, `minutes` is
 rounded up, and `lacks` names the variables that the scenario needs and the listener does not have. What a scenario
-executes is not told. `kept` holds 21 candidates at most, the last begun first; one whose record cannot be read is
+executes is not told. `kept` holds 21 candidates at most: the 20 whose records were written last, and the one that was
+asked about. The last begun is the first of them, and behind them come those whose record cannot be read, as
 `{ "kind": "unreadable", "candidate": "…", "why": "…" }`. `standing` is `checking`, `open` (the check stopped before
 anything was known), `passed`, `no_answer`, `unsteady`, `base_fails` or `broken`. `processes` holds the last 50 things
 at most that were begun from the browser. The `state` of one is `runs`, `done`, `refused` with a `code` and `words`, or

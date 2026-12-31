@@ -245,6 +245,11 @@ impl ProposalWords {
         let cut: String = kept.trim().chars().take(Self::MAX_CHARS).collect();
         Self::parse(&cut).ok()
     }
+
+    /// The reason `text` as [`Self::of`] has it; one that says nothing is told as that.
+    pub fn of_reason(text: &str) -> Self {
+        Self::of(text).unwrap_or_else(|| Self("No reason is known.".to_owned()))
+    }
 }
 
 string_value!(ProposalWords, NotProposalWords);

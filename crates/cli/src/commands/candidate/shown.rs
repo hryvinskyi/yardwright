@@ -22,13 +22,13 @@ pub(super) struct ShownCandidate {
     pub(super) base: ShownBase,
     /// In the order in which they are joined.
     pub(super) changes: Vec<ShownChange>,
-    in_base: Vec<ShownChange>,
+    pub(super) in_base: Vec<ShownChange>,
     pub(super) left_out: Vec<LeftOut>,
-    blockers_read: BlockersRead,
-    prepare: Vec<String>,
-    checks: Vec<String>,
-    most_trials: u32,
-    most_seconds: u64,
+    pub(super) blockers_read: BlockersRead,
+    pub(super) prepare: Vec<String>,
+    pub(super) checks: Vec<String>,
+    pub(super) most_trials: u32,
+    pub(super) most_seconds: u64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -44,13 +44,13 @@ pub(super) struct ShownChange {
     pub(super) adds: usize,
     pub(super) title: String,
     pub(super) item: Option<String>,
-    needs: Vec<ShownNeed>,
+    pub(super) needs: Vec<ShownNeed>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-struct ShownNeed {
-    change: ChangeName,
-    known_from: String,
+pub(super) struct ShownNeed {
+    pub(super) change: ChangeName,
+    pub(super) known_from: String,
 }
 
 impl ShownCandidate {

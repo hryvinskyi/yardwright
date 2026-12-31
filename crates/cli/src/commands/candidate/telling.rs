@@ -12,7 +12,8 @@ use yw_domain::item::{ItemKey, NoteText, SendingKey};
 
 use super::journal::unreadable;
 use super::record::Record;
-use super::report::{does, needed_for, reproduced};
+use super::report::{does, needed_for};
+use super::reproducing::reproduced;
 use super::shown::{ShownChange, short};
 use crate::context::Context;
 use crate::failure::Failure;

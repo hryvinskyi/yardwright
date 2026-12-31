@@ -25,6 +25,7 @@ use crate::release;
 
 mod asks;
 mod begin;
+mod candidates;
 mod conflicts;
 mod files;
 mod orders;

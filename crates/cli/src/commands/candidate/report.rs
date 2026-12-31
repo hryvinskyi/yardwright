@@ -1,21 +1,22 @@
 //! What came of checking a candidate, as a person and a program are told of it.
 
 use std::fmt::Write as _;
-use std::fs::File;
-use std::io::{self, Read as _, Seek as _, SeekFrom};
+use std::io;
 use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 use time::OffsetDateTime;
 
 use yw_candidate::{
-    ChangeName, Failure, Found, Outcome, Purpose, Revision, StepEnd, StepRan, Stopped, Tree, Trial,
-    Verdict,
+    ChangeName, Failure, Found, Purpose, Revision, StepRan, Stopped, Tree, Trial, Verdict,
 };
 use yw_domain::run::story::plain_line;
 
+use super::findings::failing;
 use super::journal::Journal;
+use super::printed::end_of;
 use super::record::{Machine, Record};
+use super::reproducing::reproduced;
 use super::shown::ShownCandidate;
 use super::words;
 use crate::shell_words::quoted;
@@ -23,7 +24,7 @@ use crate::shell_words::quoted;
 /// How many lines of what a failing command printed are shown.
 const LAST_LINES: usize = 5;
 
-/// How much of its output they are looked for in.
+/// How many bytes of its output they are looked for in.
 const LAST_BYTES: u64 = 8 * 1024;
 
 /// The whole report of one candidate.
@@ -37,6 +38,9 @@ pub(super) struct Report<'a> {
     /// The directory in which the outputs of the trials are.
     outputs: PathBuf,
     trials: &'a [Trial],
+    /// The commands of which the end of what they printed is shown, each with its trial.
+    #[serde(skip)]
+    shown: Vec<(&'a Trial, &'a StepRan)>,
     reproduce: Vec<String>,
     next: Next,
     machine: &'a Machine,
@@ -79,6 +83,7 @@ impl<'a> Report<'a> {
             commit: record.whole(),
             outputs: journal.outputs(&record.outputs),
             trials: &record.trials,
+            shown: record.shown_failures(),
             reproduce: reproduced(record),
             next: next(record),
             machine: &record.machine,
@@ -153,60 +158,22 @@ impl<'a> Report<'a> {
     /// The end of what the failing command printed, where a reader has to tell whether two trials failed for
     /// the same reason.
     fn printed(&self, text: &mut String) {
-        let (name, trials) = match self.verdict {
-            Some(Verdict::Broken {
-                failure: Failure::Step { step, .. },
-                found,
-                ..
-            }) => (step, [self.first(step), self.last(step, &found.changes)]),
-            Some(Verdict::BaseFails {
-                failure: Failure::Step { step, .. },
-            }) => (step, [self.first(step), self.last(step, &[])]),
-            Some(Verdict::Unsteady {
-                failure: Failure::Step { step, .. },
-                ..
-            }) => (step, [self.first(step), None]),
-            Some(
-                Verdict::Passed
-                | Verdict::NoAnswer { .. }
-                | Verdict::Unsteady { .. }
-                | Verdict::BaseFails { .. }
-                | Verdict::Broken { .. },
-            )
-            | None => return,
-        };
-        let mut shown = None;
-        for trial in trials.into_iter().flatten() {
-            let output = failing(trial).find(|step| step.step == *name);
-            let output = output.and_then(|step| step.output.as_ref());
-            let (Some(output), false) = (output, shown == Some(trial.number)) else {
+        for (trial, ran) in &self.shown {
+            let Some(output) = &ran.output else {
                 continue;
             };
             let lines = last_lines(&self.outputs.join(output)).unwrap_or_default();
             if !lines.is_empty() {
                 let _ = write!(
                     text,
-                    "\nThe end of what '{name}' printed in trial {}:",
-                    trial.number
+                    "\nThe end of what '{}' printed in trial {}:",
+                    ran.step, trial.number
                 );
             }
             for line in lines {
                 let _ = write!(text, "\n   | {line}");
             }
-            shown = Some(trial.number);
         }
-    }
-
-    /// The first trial in which the command `step` failed.
-    fn first(&self, step: &str) -> Option<&Trial> {
-        let mut trials = self.trials.iter();
-        trials.find(|trial| has_failed(trial, step))
-    }
-
-    /// The last trial of just `changes` in which the command `step` failed.
-    fn last(&self, step: &str, changes: &[ChangeName]) -> Option<&Trial> {
-        let mut trials = self.trials.iter().rev();
-        trials.find(|trial| trial.changes == changes && has_failed(trial, step))
     }
 
     fn verdict(&self, text: &mut String) {
@@ -318,19 +285,6 @@ impl<'a> Report<'a> {
     }
 }
 
-/// The commands of `trial` that did not pass.
-fn failing(trial: &Trial) -> impl Iterator<Item = &StepRan> {
-    let steps = match &trial.outcome {
-        Outcome::Ran { steps, .. } => steps.as_slice(),
-        Outcome::Joined { .. } | Outcome::Conflict { .. } | Outcome::NoAnswer { .. } => &[],
-    };
-    steps.iter().filter(|step| step.end != StepEnd::Passed)
-}
-
-fn has_failed(trial: &Trial, step: &str) -> bool {
-    failing(trial).any(|ran| ran.step == step)
-}
-
 /// What happened, where nobody asks who caused it.
 fn alone(failure: &Failure) -> String {
     match failure {
@@ -405,79 +359,25 @@ fn own_of(found: &Found) -> Vec<&ChangeName> {
 
 /// The last lines of what is in `file`.
 fn last_lines(file: &Path) -> io::Result<Vec<String>> {
-    let mut file = File::open(file)?;
-    let from = file.metadata()?.len().saturating_sub(LAST_BYTES);
-    file.seek(SeekFrom::Start(from))?;
-    let mut end = Vec::new();
-    file.read_to_end(&mut end)?;
-    let end = String::from_utf8_lossy(&end);
+    let (end, _) = end_of(file, LAST_BYTES)?;
     let lines = end.lines().map(plain_line).filter(|line| !line.is_empty());
     let mut lines: Vec<String> = lines.collect();
     Ok(lines.split_off(lines.len().saturating_sub(LAST_LINES)))
 }
 
-/// The commands that show a person the failure which `record` tells of.
-pub(super) fn reproduced(record: &Record) -> Vec<String> {
-    let (failure, changes): (_, &[ChangeName]) = match &record.verdict {
-        Some(Verdict::Broken { failure, found, .. }) => (failure, &found.changes),
-        Some(Verdict::Unsteady { failure, changes }) => (failure, changes),
-        Some(Verdict::BaseFails { failure }) => (failure, &[]),
-        Some(Verdict::Passed | Verdict::NoAnswer { .. }) | None => return Vec::new(),
-    };
-    let candidate = &record.candidate;
-    let tree = format!("../candidate-{}", candidate.id.short());
-    let mut lines = vec![
-        format!(
-            "git worktree add --detach {tree} {}",
-            candidate.base.revision
-        ),
-        format!("cd {tree}"),
-    ];
-    let joined = candidate.changes.iter();
-    for change in joined.filter(|change| changes.contains(&change.name)) {
-        lines.push(format!("git merge --no-edit {}", change.revision));
-    }
-    if let Failure::Step { step, .. } = failure {
-        let wanted = record.checks.iter().find(|check| check.name == *step);
-        for one in &record.prepare {
-            lines.push(one.command.clone());
-            if one.name == *step {
-                break;
-            }
-        }
-        lines.extend(wanted.map(|check| check.command.clone()));
-    }
-    lines
-}
-
 /// What there is to do after what `record` tells.
 fn next(record: &Record) -> Next {
-    let mut next = Next::default();
-    let verdict = record.verdict.as_ref();
-    if verdict.is_none_or(|verdict| verdict.is_open(&record.trials)) {
-        next.go_on = Some(command(record, &[], true));
+    let is_unsteady = matches!(record.verdict, Some(Verdict::Unsteady { .. }));
+    let without = record.removals().into_iter();
+    let id = record.candidate.id.short();
+    Next {
+        go_on: record.may_go_on().then(|| command(record, &[], true)),
+        again: is_unsteady.then(|| command(record, &[], false)),
+        without: without.map(|with| command(record, &with, false)).collect(),
+        tell: record
+            .has_items_to_tell()
+            .then(|| format!("yw candidate tell {id}")),
     }
-    match verdict {
-        Some(Verdict::Passed | Verdict::BaseFails { .. } | Verdict::NoAnswer { .. }) | None => {}
-        Some(Verdict::Unsteady { .. }) => next.again = Some(command(record, &[], false)),
-        Some(Verdict::Broken { found, .. }) => {
-            let left_out = found.changes.iter().filter_map(|change| {
-                let with = record.candidate.with_dependents(change);
-                let is_some_left = with.len() < record.candidate.changes.len();
-                let is_wanted = is_some_left && !found.needed.contains(change);
-                is_wanted.then(|| command(record, &with, false))
-            });
-            next.without = left_out.collect();
-            let has_item = record
-                .candidate
-                .changes
-                .iter()
-                .any(|change| change.item.is_some() && found.changes.contains(&change.name));
-            let id = record.candidate.id.short();
-            next.tell = has_item.then(|| format!("yw candidate tell {id}"));
-        }
-    }
-    next
 }
 
 /// The command that checks the same candidate once more, `without` some of its changes.

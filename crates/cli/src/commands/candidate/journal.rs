@@ -1,14 +1,17 @@
 //! Where this machine keeps what it knows of the candidates of a repository. All worktrees of the repository
 //! share it, and only its user may read it.
 
+use std::cmp::Reverse;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
-use yw_candidate::CandidateId;
+use yw_candidate::{CandidateId, NotAnId};
 use yw_client::git_dirs::GitDirs;
 use yw_client::private_file::{self, Principal};
 use yw_domain::ids::ProposalId;
+use yw_domain::proposal::{CandidateDigest, NotADigest};
 
 use super::record::{Record, VERSION};
 use crate::commands::kept::{self, Alone, Unread, key_of};
@@ -17,8 +20,19 @@ use crate::failure::Failure;
 
 const RECORD: &str = "candidate.json";
 
+/// The id that is called `digest` where it is told: the same digits.
+pub(super) fn id_of(digest: &CandidateDigest) -> Result<CandidateId, NotAnId> {
+    CandidateId::try_from(digest.as_str().to_owned())
+}
+
+/// What the candidate `id` is called where it is told: the same digits.
+pub(super) fn digest_of(id: &CandidateId) -> Result<CandidateDigest, NotADigest> {
+    CandidateDigest::parse(id.as_str())
+}
+
 /// What is kept of the candidates of one repository.
 pub(super) struct Journals {
+    place: String,
     dir: PathBuf,
     principal: Principal,
 }
@@ -38,14 +52,22 @@ impl Journals {
     pub(super) fn of(dirs: &GitDirs, ctx: &Context) -> Result<Self, Failure> {
         let place = dirs.common_dir();
         let place = place.canonicalize().unwrap_or_else(|_| place.to_owned());
+        let place = key_of(&place);
         Ok(Self {
-            dir: ctx
-                .locations()?
-                .state_dir()
-                .join("candidates")
-                .join(key_of(&place)),
+            dir: ctx.locations()?.state_dir().join("candidates").join(&place),
+            place,
             principal: Principal::from_env(&|name| ctx.var(name)),
         })
+    }
+
+    /// What tells their place from that of another repository on this machine.
+    pub(super) fn place(&self) -> &str {
+        &self.place
+    }
+
+    /// Whether a process checks one of them now, or has all of them for itself for another reason.
+    pub(super) fn are_in_use(&self) -> bool {
+        Alone::is_held(&self.dir)
     }
 
     /// Has this process be the only one that checks a candidate here.
@@ -103,6 +125,13 @@ impl Journals {
             .collect()
     }
 
+    /// Everything that is kept, that whose record was written last first. No record is read for it.
+    pub(super) fn last_written_first(&self) -> Vec<Journal> {
+        let mut all = self.all();
+        all.sort_by_cached_key(|journal| Reverse(journal.written_at()));
+        all
+    }
+
     /// The one whose name begins with `start`.
     ///
     /// # Errors
@@ -137,6 +166,11 @@ impl Journal {
 
     fn record_file(&self) -> PathBuf {
         self.dir.join(RECORD)
+    }
+
+    /// When its record was written; none when the system does not say.
+    fn written_at(&self) -> Option<SystemTime> {
+        fs::metadata(self.record_file()).ok()?.modified().ok()
     }
 
     /// The directory `name` of what the commands of its trials print.

@@ -20,8 +20,13 @@ use super::publication::{PublicationTable, ReleasePublication};
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum ReleaseError {
     /// The text is not the tables asked for.
-    #[error("{0}")]
-    Form(String),
+    #[error("{said}")]
+    Form {
+        /// What the reader says of it, with the line of the file as it stands there.
+        said: String,
+        /// The number of that line, from 1, when it is known.
+        line: Option<usize>,
+    },
     /// It names no candidate.
     #[error(
         "candidates is required: a [[candidates]] table for each way to join changes and check them"
@@ -245,8 +250,10 @@ impl ReleaseFile {
     /// # Errors
     /// [`ReleaseError`] naming the first rule broken.
     pub fn parse(text: &str) -> Result<Self, ReleaseError> {
-        let file: File =
-            toml::from_str(text).map_err(|error| ReleaseError::Form(error.to_string()))?;
+        let file: File = toml::from_str(text).map_err(|error| ReleaseError::Form {
+            said: error.to_string(),
+            line: error.span().and_then(|span| line_at(text, span.start)),
+        })?;
         if file.candidates.is_empty() {
             return Err(ReleaseError::NoCandidates);
         }
@@ -272,6 +279,11 @@ impl ReleaseFile {
     /// The one of this name.
     pub fn named(&self, name: &str) -> Option<&ReleaseScenario> {
         self.scenarios.iter().find(|one| one.name == name)
+    }
+
+    /// All of them, in the order of the file.
+    pub fn scenarios(&self) -> &[ReleaseScenario] {
+        &self.scenarios
     }
 
     /// What there is, in the order of the file.
@@ -377,6 +389,11 @@ pub(super) fn time(what: &str, text: String) -> Result<Duration, CandidateFault>
         what: what.to_owned(),
         text,
     })
+}
+
+/// The number of the line of `text` that the byte `at` is in, from 1.
+fn line_at(text: &str, at: usize) -> Option<usize> {
+    Some(text.get(..at)?.matches('\n').count() + 1)
 }
 
 /// Whether `text` is one line that says something, with no space at either end.
