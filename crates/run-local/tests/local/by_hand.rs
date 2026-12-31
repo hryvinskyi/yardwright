@@ -1,13 +1,13 @@
 //! Work that a person has an extension judge.
 
-use std::fs;
+use std::fs::{self, File};
 use std::path::Path;
 use std::sync::atomic::AtomicBool;
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use yw_extension::{Operation, Settings};
 use yw_extension_host::Called;
-use yw_run_local::{CallByHand, NotCalled, WorkByHand};
+use yw_run_local::{CallByHand, NotCalled, TreeError, WorkByHand};
 
 use crate::extensions::{finder, plugged_in};
 use crate::programs::write_program;
@@ -75,6 +75,49 @@ fn an_id_of_git_in_a_file_is_as_the_commit_has_it_and_any_other_text_in_its_plac
         matches!(&refused, Some(NotCalled::Overlooked(why)) if why.contains("fee.rs")),
         "{refused:?}"
     );
+}
+
+#[test]
+fn an_id_of_another_system_that_was_committed_is_no_change() {
+    let bench = Bench::new();
+    let dir = &bench.checkout;
+    fs::write(dir.join("fee.rs"), "// $Id: fee.rs,v 1.4 alice Exp $\n").unwrap();
+    // Git looks into a file again that is as new as its index.
+    let long_ago = SystemTime::now() - Duration::from_secs(60);
+    let file = File::options()
+        .write(true)
+        .open(dir.join("fee.rs"))
+        .unwrap();
+    file.set_modified(long_ago).unwrap();
+    git(dir, &["add", "fee.rs"]);
+    commit(dir, ".gitattributes", "*.rs ident\n");
+    assert_eq!(git(dir, &["status", "--porcelain"]), "");
+    assert!(refusal(&bench).is_none(), "{:?}", refusal(&bench));
+}
+
+#[test]
+fn files_that_git_looks_for_in_another_folder_are_not_taken_for_the_work() {
+    let bench = Bench::new();
+    let dir = &bench.checkout;
+    commit(dir, "fee.rs", "fn fee() {}\n");
+    let copy = bench.dir.path().join("copy");
+    git(
+        dir,
+        &["worktree", "add", "-q", "--detach", copy.to_str().unwrap()],
+    );
+    git(dir, &["config", "core.worktree", copy.to_str().unwrap()]);
+    fs::write(dir.join("fee.rs"), "// MIT\nfn fee() {}\n").unwrap();
+    assert_eq!(git(dir, &["status", "--porcelain"]), "");
+    for has_link in [true, false] {
+        if !has_link {
+            fs::remove_file(copy.join(".git")).unwrap();
+        }
+        let refused = refusal(&bench);
+        assert!(
+            matches!(&refused, Some(NotCalled::Work(TreeError::Elsewhere))),
+            "{has_link}: {refused:?}"
+        );
+    }
 }
 
 #[test]

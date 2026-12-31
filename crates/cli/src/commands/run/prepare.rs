@@ -301,7 +301,8 @@ fn not_had(error: &TreeError) -> Option<Failure> {
         | TreeError::NotUndone { .. }
         | TreeError::Unreadable(_)
         | TreeError::RemoteOutOfTime
-        | TreeError::RemoteStopped => return None,
+        | TreeError::RemoteStopped
+        | TreeError::Elsewhere => return None,
     };
     let refused = Failure::refused(code, sentence(&error.to_string()));
     Some(

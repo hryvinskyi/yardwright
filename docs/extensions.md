@@ -481,18 +481,29 @@ asks no server and reads no settings of the project.
 
 The variables that the manifest names are taken from your terminal. A checkout with uncommitted changes is refused,
 because the request promises that the folder stands at the commit. So is one in which git was told not to look for the
-changes of a file, and a run waits then. New files that git does not know are not judged, and the command names them.
+changes of a file, or to look for the files in another folder, and a run waits then. New files that git does not know
+are not judged, and the command names them.
 
-One change is not seen. When a filter of git changes files as they are committed and checked out, as the one of Git LFS
-does, a file counts as unchanged as long as the filter makes the committed text of it. An agent can set up such a filter
-too: `git config --get-regexp '^filter'` shows them.
+Some changes are not seen, because the settings of git say that they are none:
+
+- Git can change files as they are committed and checked out: by a filter, as the one of Git LFS, by the rules for the
+  ends of lines, and by an encoding. A file counts as unchanged as long as git makes the committed text of it.
+- With `core.fileMode` set to `false`, git does not look whether a file became executable.
+
+An agent can set all of these up without a commit. These commands show what is set, by you or by an agent. The second
+file is often not there:
+
+```sh
+git config --show-origin --get-regexp '^(filter\.|core\.(autocrlf|eol|filemode|attributesfile))'
+cat "$(git rev-parse --git-path info/attributes)"
+```
 
 | Status | What it means |
 |---|---|
 | 0 | The work passed. |
 | 1 | The work breaks a rule. |
 | 2 | The extension was not called: it cannot be plugged in, or the checkout or the settings do not allow a call. |
-| 4 | The extension was called and gave no verdict: `incomplete`, `broken` or `asks`, no answer that can be read, no time left, or the work was changed. |
+| 4 | There is no verdict: `incomplete`, `broken` or `asks`, no answer that can be read, no time left, or the work was changed. |
 
 Such a call differs from one in a run:
 
@@ -647,7 +658,8 @@ the network or from other files of that person.
 |---|---|
 | `The module cannot be run: …` | The file is no module, it needs more memory at its start than `memory_mib`, or it uses something that yw does not have, such as SIMD. Build it for WASI preview 1 without SIMD, or raise `memory_mib`. |
 | `…, where temporary files go, lies where the work is done` | Set `TMPDIR` to a folder outside the checkout and its worktrees. |
-| `git is told not to look for changes of …` | Undo that with `git update-index --no-assume-unchanged <file>` or `--no-skip-worktree <file>`, and look what changed. |
+| `git is told not to look for changes of …` | Undo that with `git update-index --no-assume-unchanged <file>` or `--no-skip-worktree <file>`, and look what changed with `git diff`. Bring the files back to the commit with `git checkout -- <file>`, or commit them when you call the extension by hand. |
+| `git is told to look for the files of this work in another folder` | `git config --show-origin core.worktree` names the file with that setting. Take it out there, then go on as in the row above. |
 | `git does not look at what stands in $Id: …$` | The files have the attribute `ident`, and somebody wrote in the place that git fills in. Delete the files and check them out again. |
 | `… is on a disk whose files a module cannot be given` | The folder is on a RAM disk of macOS. When it is one in `TMPDIR`, set `TMPDIR` to a folder on another disk. When it is the checkout, move the checkout. |
 
@@ -658,6 +670,6 @@ A run that is held up says why in `yw run status`:
 | `the extension '…' failed each time: it could not be run: …`, or `(exit status: 127)` in its place | The first line of a script names a program that is not on the machine, or that stands in the checkout. |
 | `the extension '…' says each time that it failed itself` | It answered `broken`. The file that the message names holds the reason. |
 | `the extension '…' failed each time: …` | The message names the files with what the program printed. [Call it on the checkout](#call-it-on-a-checkout) to see the same. |
-| `The check '…' was not made, since nothing says that the tree holds what the commit does: …` | An agent or a command hid a change from git. The message says how to undo that. Look at the files that it names, then use `yw run resume <run>`. |
-| `The check '…' was not made: yw was updated while the run was at work, …` | Use `yw run resume <run>`. When the new yw has another version of a check of its own, the next row holds. |
+| `The check '…' was not made, since nothing says that the tree holds what the commit does: …` | An agent or a command hid a change from git. The message says how to undo that. Do it, and bring every file that `git status` names then back to the commit with `git checkout -- <file>`: a run that goes on with changed files ends. Then use `yw run resume <run>`. |
+| `The check '…' was not made: yw was updated while the run was at work, …` | Use `yw run resume <run>`. When the new yw has another version of a check of its own, the run goes on only with the earlier yw, and the next row holds. |
 | `the extension '…' is not the one any more that the run works with` | Its manifest, its program or its module changed, or is gone. Put the version back that the message names, then use `yw run resume <run>`. |

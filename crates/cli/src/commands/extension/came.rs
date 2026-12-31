@@ -138,9 +138,7 @@ impl Came {
                 format!("there is no verdict before a person has decided this: {reason}")
             }
             Outcome::Failed => format!("there is no verdict, as it failed: {reason}"),
-            Outcome::OutOfTime => {
-                "there is no verdict, as it was ended when its time was up".to_owned()
-            }
+            Outcome::OutOfTime => "there was no verdict before its time was up".to_owned(),
             Outcome::Stopped => "there is no verdict, as it was stopped".to_owned(),
             Outcome::WorkChanged => {
                 "its answer does not count, as the work was changed during the call. An extension only \

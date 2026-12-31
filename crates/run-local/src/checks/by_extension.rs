@@ -125,7 +125,8 @@ impl Judge for ByExtension<'_> {
             Called::Failed(Fault::UnknownCall) => {
                 return Ok(Said::Nothing(format!(
                     "The check '{name}' was not made: yw was updated while the run was at work, and the yw \
-                     that is there now does not know this call; resume the run to have it go on with that yw"
+                     that is there now does not know this call; resume the run, and it goes on with that yw \
+                     or says why it needs the earlier one"
                 )));
             }
             Called::Failed(fault) => format!(
@@ -207,7 +208,10 @@ impl ByExtension<'_> {
 /// # Errors
 /// [`TreeError`] when they are not, or git cannot be asked.
 fn overlooked(tree: &Path) -> Result<Option<String>, TreeError> {
-    let stands = AsItStands::of(tree)?;
+    let stands = match AsItStands::of(tree) {
+        Err(error @ TreeError::Elsewhere) => return Ok(Some(error.to_string())),
+        stands => stands?,
+    };
     if stands.as_ref().and_then(AsItStands::changed).is_some() {
         return Err(TreeError::WorkChanged(
             "the assigned worktree has uncommitted changes",

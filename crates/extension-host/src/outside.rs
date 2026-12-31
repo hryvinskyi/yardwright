@@ -10,6 +10,9 @@ use std::path::{Component, Path, PathBuf};
 use sha2::{Digest as _, Sha256};
 use thiserror::Error;
 
+/// The most links that are followed on one path: they can lead round in a circle.
+const MOST_LINKS: usize = 40;
+
 /// Folders where work is done. Nothing in them may judge or publish it.
 #[derive(Debug, Clone, Default)]
 pub struct Barred(Vec<Folder>);
@@ -92,10 +95,15 @@ impl Barred {
         Ok(Self(barred))
     }
 
-    /// The folder of these in which `real`, a path without links, lies, or which it is.
+    /// The folder of these in which `real`, a path without links, lies, or which it is. Not all of the path
+    /// has to be there.
     fn holding(&self, real: &Path) -> io::Result<Option<&Path>> {
         for above in real.ancestors() {
-            let found = fs::metadata(above)?;
+            let found = match fs::metadata(above) {
+                Ok(found) => found,
+                Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
+                Err(error) => return Err(error),
+            };
             if let Some(folder) = self.0.iter().find(|folder| folder.is(&found)) {
                 return Ok(Some(&folder.path));
             }
@@ -108,23 +116,19 @@ impl Barred {
     /// # Errors
     /// What is there of the path cannot be looked at.
     pub fn would_hold(&self, path: &Path) -> io::Result<bool> {
-        self.holder_of(path).map(|folder| folder.is_some())
+        let real = led_by(path, |_| ())?;
+        Ok(self.holding(&real)?.is_some())
     }
 
-    /// The folder of these in which a file at this full `path` lies, or would lie once it is made.
-    fn holder_of(&self, path: &Path) -> io::Result<Option<&Path>> {
-        for there in path.ancestors() {
-            let real = match there.canonicalize() {
-                Ok(real) => real,
-                Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
-                Err(error) => return Err(error),
-            };
-            let beyond = path.strip_prefix(there).unwrap_or(Path::new(""));
-            // The folders on the way are made too, and then `..` leads out of each of them.
-            if beyond.components().any(|part| part == Component::ParentDir) {
-                return self.holder_of(&led_on(real, beyond));
+    /// The folder of these that the full `path` ends in or leads through.
+    fn passed_by(&self, path: &Path) -> io::Result<Option<&Path>> {
+        let mut places = Vec::new();
+        let real = led_by(path, |folder| places.push(folder.to_owned()))?;
+        places.push(real);
+        for place in &places {
+            if let Some(folder) = self.holding(place)? {
+                return Ok(Some(folder));
             }
-            return self.holding(&real);
         }
         Ok(None)
     }
@@ -134,30 +138,26 @@ impl Barred {
     /// # Errors
     /// [`FileRefused`] when it can, or that cannot be told.
     pub(crate) fn require_outside(&self, path: &Path) -> Result<(), FileRefused> {
-        for place in path.parent().into_iter().chain([path]) {
-            let holder = self.holder_of(place).map_err(|error| FileRefused::Unread {
+        match self.passed_by(path) {
+            Ok(None) => Ok(()),
+            Ok(Some(folder)) => Err(FileRefused::WithTheWork {
+                file: path.to_owned(),
+                folder: folder.to_owned(),
+            }),
+            Err(error) => Err(FileRefused::Unread {
                 file: path.to_owned(),
                 error,
-            })?;
-            if let Some(folder) = holder {
-                return Err(FileRefused::WithTheWork {
-                    file: path.to_owned(),
-                    folder: folder.to_owned(),
-                });
-            }
+            }),
         }
-        Ok(())
     }
 
-    /// The folders of a `path` in which programs may be looked for: those with a full path that are there
-    /// and outside.
+    /// The folders of a `path` in which programs may be looked for: those with a full path that are there,
+    /// and of which the work can change neither what is in them nor which folder the path leads to.
     pub(crate) fn left_of(&self, path: &OsStr) -> OsString {
         let outside = |folder: &PathBuf| {
             folder.is_absolute()
-                && folder
-                    .canonicalize()
-                    .and_then(|real| self.holding(&real).map(|barred| barred.is_none()))
-                    .unwrap_or(false)
+                && folder.is_dir()
+                && self.passed_by(folder).is_ok_and(|barred| barred.is_none())
         };
         // What was one entry of a path can be one again.
         env::join_paths(env::split_paths(path).filter(outside)).unwrap_or_default()
@@ -224,18 +224,50 @@ impl OutsideFile {
     }
 }
 
-/// Where the path `beyond` leads from the folder `real`, when nothing on it is a link.
-fn led_on(mut real: PathBuf, beyond: &Path) -> PathBuf {
-    for part in beyond.components() {
-        match part {
-            Component::Normal(name) => real.push(name),
+/// Where the full `path` leads, as a path without links, once the folders on it that are not there are
+/// made. Each folder in which a name is looked up on the way is told to `through`, those that only a link
+/// leads to as well.
+fn led_by(path: &Path, mut through: impl FnMut(&Path)) -> io::Result<PathBuf> {
+    let mut real = PathBuf::new();
+    let mut ahead = path.to_owned();
+    let mut links = 0;
+    loop {
+        let mut parts = ahead.components();
+        let Some(part) = parts.next() else {
+            return Ok(real);
+        };
+        let beyond = parts.as_path().to_owned();
+        ahead = match part {
+            Component::Prefix(_) | Component::RootDir => {
+                real = PathBuf::from(part.as_os_str());
+                beyond
+            }
+            Component::CurDir => beyond,
             Component::ParentDir => {
                 real.pop();
+                beyond
             }
-            Component::Prefix(_) | Component::RootDir | Component::CurDir => {}
-        }
+            Component::Normal(name) => {
+                through(&real);
+                let there = real.join(name);
+                let is_link = match there.symlink_metadata() {
+                    Ok(found) => found.is_symlink(),
+                    Err(error) if error.kind() == io::ErrorKind::NotFound => false,
+                    Err(error) => return Err(error),
+                };
+                if is_link {
+                    links += 1;
+                    if links > MOST_LINKS {
+                        return Err(io::Error::other("too many links lead on from it"));
+                    }
+                    there.read_link()?.join(beyond)
+                } else {
+                    real = there;
+                    beyond
+                }
+            }
+        };
     }
-    real
 }
 
 /// The regular file that `path` leads to, by its real path, when it lies outside the `barred` folders.

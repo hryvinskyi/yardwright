@@ -113,6 +113,13 @@ pub enum TreeError {
     /// The worktree no longer matches the state required for this stage.
     #[error("{0}")]
     WorkChanged(&'static str),
+    /// Git compares the files of another folder with the commit.
+    #[error(
+        "git is told to look for the files of this work in another folder; git config --show-origin \
+         core.worktree says where that is set: take it out there, and take back with git checkout what git \
+         status names then"
+    )]
+    Elsewhere,
     /// Git would take these for new, though they are no work: they stand where files are copied into the
     /// tree, or hold the same as one of those under another name.
     #[error(
@@ -224,6 +231,7 @@ impl TreeError {
             Self::OpenElsewhere { .. } => "the branch is open in another worktree on this machine",
             Self::NoNameLeft(_) => "the run's branch names are already taken",
             Self::WorkChanged(reason) => reason,
+            Self::Elsewhere => "git is told to look for the files of the work in another folder",
             Self::Unreadable(_) => "git's answer could not be read",
             Self::RemoteOutOfTime => "the remote git operation ran out of time",
             Self::RemoteStopped => "the remote git operation was stopped",

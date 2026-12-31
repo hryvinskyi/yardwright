@@ -1,5 +1,6 @@
 //! A tree as a person has it: the commit that it stands at, and what in it is no part of that commit.
 
+use std::io;
 use std::path::{Path, PathBuf};
 
 use yw_domain::commit::CommitSha;
@@ -30,9 +31,12 @@ impl AsItStands {
     /// The tree that `folder` is in; none when it has no commit yet.
     ///
     /// # Errors
-    /// [`TreeError`] when there is no tree, or git cannot say.
+    /// [`TreeError`] when there is no tree, git cannot say, or it looks for the files in another folder.
     pub(crate) fn of(folder: &Path) -> Result<Option<Self>, TreeError> {
         let top = PathBuf::from(git(folder, ["rev-parse", "--show-toplevel"])?);
+        if !is_top_of(&top, folder)? {
+            return Err(TreeError::Elsewhere);
+        }
         let Some(commit) = named(&top, "HEAD^{commit}")? else {
             return Ok(None);
         };
@@ -57,7 +61,7 @@ impl AsItStands {
         let words = |files: Vec<Vec<u8>>| files.iter().map(|file| in_words(file)).collect();
         Ok(Some(Self {
             changed: words(entries("diff", compared)?),
-            overlooked: Overlooked::of(&top)?,
+            overlooked: Overlooked::of(&top, &commit)?,
             new: words(untracked(&top, &[])?),
             commit,
             top,
@@ -79,6 +83,17 @@ impl AsItStands {
     pub(crate) fn new_files(&self) -> Option<String> {
         in_short(&self.new)
     }
+}
+
+/// Whether `top`, a path without links, is where the tree around `folder` begins by its files. The setting
+/// `core.worktree` can have git name any other folder.
+fn is_top_of(top: &Path, folder: &Path) -> io::Result<bool> {
+    let folder = folder.canonicalize()?;
+    let begins = |above: &&Path| {
+        let git = above.join(".git");
+        git.is_file() || git.join("HEAD").symlink_metadata().is_ok()
+    };
+    Ok(folder.ancestors().find(begins) == Some(top))
 }
 
 fn in_short(files: &[String]) -> Option<String> {

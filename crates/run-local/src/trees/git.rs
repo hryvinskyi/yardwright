@@ -175,8 +175,10 @@ const CHANGES_PATTERNS: [&str; 4] = [
 /// runs unless the command names where its hooks are: a repository may keep them among the files of
 /// the tree, where an agent writes, and git runs one for as little as a look at the tree.
 ///
-/// An agent can change the settings of the repository as well. So none of them names a program that git
-/// asks what was changed in the tree, or has git take a file for unchanged that is not.
+/// An agent can change the settings of the repository as well. So none of them names a program that tells
+/// git which files were changed, or has git go by less of what the system says of a file. What says how a
+/// file is turned into what is committed (filters, line ends, encodings) and whether its mode counts is
+/// believed, since work can be right only with it.
 pub(crate) fn git_command(dir: &Path) -> Command {
     let mut command = Command::new("git");
     command

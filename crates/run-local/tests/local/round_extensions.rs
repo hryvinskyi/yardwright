@@ -208,20 +208,26 @@ fn a_program_that_changes_the_work_or_outlasts_the_time_of_the_run_ends_it() {
 }
 
 #[test]
-fn work_of_which_git_is_told_to_overlook_changes_waits_for_a_person_and_is_not_judged() {
-    let (mut factory, folder) = judged_by(RIGHT, 1, "passes");
-    let marks = "[[run.checks]]\nname = \"tests\"\n\
-                 command = \"git update-index --assume-unchanged refund.rs\"\n";
-    let marks = RunFile::parse(marks).unwrap().settings.checks;
-    factory.settings.checks.splice(..0, marks);
-    let progress = factory.work();
-    assert_eq!(*progress.run.state(), State::Checking);
-    let why = progress.run.held_up().unwrap();
-    assert!(
-        why.contains("not to look for changes of refund.rs"),
-        "{why}"
-    );
-    assert_eq!(asked(&folder), Vec::<Value>::new());
+fn work_whose_changes_git_is_told_to_overlook_waits_for_a_person_and_is_not_judged() {
+    let redirects = "git worktree add -q --detach ../copy && git config extensions.worktreeConfig true && \
+                     git config --worktree core.worktree $(cd ../copy && pwd)";
+    for (command, told) in [
+        (
+            "git update-index --assume-unchanged refund.rs",
+            "not to look for changes of refund.rs",
+        ),
+        (redirects, "in another folder"),
+    ] {
+        let (mut factory, folder) = judged_by(RIGHT, 1, "passes");
+        let check = format!("[[run.checks]]\nname = \"tests\"\ncommand = \"{command}\"\n");
+        let checks = RunFile::parse(&check).unwrap().settings.checks;
+        factory.settings.checks.splice(..0, checks);
+        let progress = factory.work();
+        assert_eq!(*progress.run.state(), State::Checking, "{progress:?}");
+        let why = progress.run.held_up().unwrap();
+        assert!(why.contains(told), "{why}");
+        assert_eq!(asked(&folder), Vec::<Value>::new());
+    }
 }
 
 #[test]

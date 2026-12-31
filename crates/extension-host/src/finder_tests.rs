@@ -222,11 +222,19 @@ fn a_host_that_the_work_could_change_runs_nothing() {
     fs::copy(&program, hosting.at("work/host")).unwrap();
     symlink(hosting.at("work/host"), hosting.at("leads-inside")).unwrap();
     symlink(&program, hosting.at("work/leads-outside")).unwrap();
+    symlink(
+        hosting.at("work/leads-outside"),
+        hosting.at("leads-through"),
+    )
+    .unwrap();
+    symlink(&program, hosting.at("leads-past")).unwrap();
     for (name, is_taken) in [
         ("host", true),
         ("work/host", false),
         ("leads-inside", false),
         ("work/leads-outside", false),
+        ("leads-through", false),
+        ("leads-past", true),
     ] {
         let program = hosting.at(name);
         hosting.finder.host.as_mut().unwrap().program = program;
