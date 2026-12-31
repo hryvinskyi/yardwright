@@ -27,6 +27,7 @@ yw-notes = []
 yw-ratchet = []
 yw-settings-text = []
 yw-supervise = []
+yw-text-history = []
 
 # What a team does with the code graphs its server keeps.
 yw-code-team = ["yw-app", "yw-code-engine", "yw-code-model", "yw-domain"]
