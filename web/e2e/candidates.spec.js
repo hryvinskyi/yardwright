@@ -102,6 +102,45 @@ test('the focus stays on what opens a decision and on what copies while the page
   expect(read()).toBeGreaterThan(1);
 });
 
+test('a page on which words are marked is not read again when nothing tells of a change', async ({ page, yw }) => {
+  const read = await openApproved(page, yw);
+  await inspector(page).getByRole('heading', { level: 2 }).selectText();
+  await page.clock.fastForward(20_000);
+  await page.clock.runFor(2000);
+  expect(read()).toBe(0);
+  await page.evaluate(() => document.getSelection()?.selectAllChildren(document.body));
+  await page.clock.fastForward(20_000);
+  await page.clock.runFor(2000);
+  expect(read()).toBe(0);
+});
+
+test('words that somebody marks while the page is read again stay marked', async ({ page, yw }) => {
+  await openApproved(page, yw);
+  const marked = () => page.evaluate(() => String(document.getSelection()));
+  /** @type {(value: null) => void} */
+  let answer = () => {};
+  const answered = new Promise((resolve) => {
+    answer = resolve;
+  });
+  await page.route('**/ui/candidates/*', async (route) => {
+    await answered;
+    await route.continue();
+  });
+  const asked = page.waitForRequest('**/ui/candidates/*');
+  await page.clock.fastForward(20_000);
+  await page.clock.runFor(1000);
+  await asked;
+  await inspector(page).getByRole('heading', { level: 2 }).selectText();
+  const words = await marked();
+  const response = page.waitForResponse('**/ui/candidates/*');
+  answer(null);
+  await (await response).finished();
+  await page.clock.runFor(1000);
+  expect(words).not.toBe('');
+  expect(await marked()).toBe(words);
+  await expect(page.getByText('Something changed.')).toBeHidden();
+});
+
 test('a page on which somebody types is not read again when nothing tells of a change', async ({ page, yw }) => {
   const read = await openApproved(page, yw);
   await page.locator('[data-region="rail"]').getByRole('searchbox').focus();

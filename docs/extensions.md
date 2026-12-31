@@ -18,7 +18,8 @@ allowed licences.
 
 This page is for whoever writes an extension. It needs a yw newer than 0.9.1 and macOS or Linux. Whoever runs yw plugs
 it in, as [Have a program judge the work](operations.md#have-a-program-judge-the-work) tells. An extension can also
-publish a release: [Write a program that publishes a release](release-programs.md) is about that.
+publish a release: [Write a program that publishes a release](release-programs.md) is about that. And it can [say what a
+project consists of](#say-what-a-project-consists-of), for `yw init`.
 
 - For a first result, go through [Your first check](#your-first-check). Its first six steps take Python 3.8 or newer and
   `git`, and no server.
@@ -524,7 +525,7 @@ A TOML file of 64 KiB at most. It takes no other keys than these.
 | `program` | a text | The file to start, by its path from the folder of the manifest, in it or below it. It is executable and no link. yw does not look for it in `PATH`. |
 | `module` | a text | The WebAssembly module to run, by its path from the folder of the manifest, in it or below it. It is no link. A manifest names either a `program` or a `module`. |
 | `arguments` | a list of texts | What it is started with. |
-| `operations` | a list of texts, required | What it can do: `check` to judge the work of a run, `publish` and `published` together to [publish a release](release-programs.md). A module can only `check`. |
+| `operations` | a list of texts, required | What it can do: `check` to judge the work of a run, `discover` to [say what a project consists of](#say-what-a-project-consists-of), `publish` and `published` together to [publish a release](release-programs.md). A module can `check` and `discover`. |
 | `variables` | a list of texts | The names of the environment variables that it needs. |
 | `[limits]` | a table | For a module: `memory_mib`, the memory that it may have, from 1 to 1024 MiB. Without it, 256. yw refuses `[limits]` beside a `program`, because it cannot hold a program to them. |
 | `[settings]` | a table | The settings that it takes: the name of each, with its `type` and whether it is `required`. |
@@ -595,9 +596,90 @@ An editor can check a file against these, and a program can make types from them
 | [`cases.schema.json`](schemas/cases.schema.json) | The file with cases. |
 | [`check-request.schema.json`](schemas/check-request.schema.json) | The line that an extension reads. |
 | [`check-answer.schema.json`](schemas/check-answer.schema.json) | The line that it prints. |
+| [`discover-request.schema.json`](schemas/discover-request.schema.json) | The line that it reads when it is to look at a project. |
+| [`discover-answer.schema.json`](schemas/discover-answer.schema.json) | The line that it prints then. |
 
 A schema does not know every rule. That `findings` go with `violated` only, for example, stands in the description of
 the key. What is asked and answered when a release is published has no schema.
+
+## Say what a project consists of
+
+[`yw init`](operations.md#have-the-run-settings-made-for-you) knows some kinds of projects. For another one, an
+extension with the operation `discover` tells of its parts and of the commands that judge them. This one knows Zig:
+
+1. In a folder outside the project, write the manifest `extension.toml`:
+
+   ```toml
+   contract = 1
+   id = "example.zig"
+   version = "1.0.0"
+   protocols = [1]
+   program = "look"
+   operations = ["discover"]
+   ```
+
+2. Beside it, put the program `look`, and make it executable with `chmod +x look`:
+
+   ```python
+   #!/usr/bin/env python3
+   """Says which folders of a project are built with Zig, and how each of them is tested."""
+   import json
+   import os
+   import sys
+
+   request = json.loads(sys.stdin.readline())
+   with open(request["params"]["files"], "rb") as opened:
+       names = [os.fsdecode(name) for name in opened.read().split(b"\0")[:-1]]
+
+   components, commands = [], []
+   for name in names:
+       root, file = os.path.split(name)
+       if file != "build.zig":
+           continue
+       components.append({"root": root, "kind": "zig", "file": name, "covers": ["zig"]})
+       commands.append({
+           "stage": "check", "root": root, "kind": "zig", "name": "test",
+           "commands": ["zig build test"], "file": name, "certainty": "usual",
+       })
+
+   result = {"components": components, "commands": commands}
+   print(json.dumps({"jsonrpc": "2.0", "id": request["id"], "result": result}))
+   ```
+
+3. In the project, look with it:
+
+   ```sh
+   yw init --look --extension <path of extension.toml>
+   ```
+
+   Its parts and commands stand among the others, with its name:
+
+   ```text
+   To judge the work:
+     [ ] zig build test
+           told by example.zig, usual for zig: build.zig
+           id: example.zig/check:.:zig:test
+   ```
+
+The request has the form of [the other one](#the-request) with `discover` as its `method`. `params` holds `protocol`,
+`tree`, `files` and `seconds_left`, which is 30 at most. The folder is the one that the person works in. New files are
+in the list, and what git ignores is not. A file of the list can be gone or be a link, so look before you open it.
+
+`result` holds two lists, `components` and `commands`, with 200 entries at most in each. The
+[schema](schemas/discover-answer.schema.json) names every key. Keep to these rules:
+
+- Paths go from the top of the project. `root` is empty for the top itself.
+- A command is started in its `root`. Name several in `commands` when the project does not decide between them: the
+  person does then.
+- `stage` is `prepare` for what makes a tree ready, and `check` for what judges the work.
+- `certainty` is `named` when the project names the command, and `usual` when such projects usually have it.
+- `covers` holds the ends of the names of the files that belong to the component. yw no longer tells them as files that
+  it does not know.
+
+yw leaves out what names a file that is not there or a text that cannot be shown as it is, and says how much that was.
+It takes no command of an extension unless the person asks for it with `--take`. When a program cannot look, it prints
+the reason on standard error, and `yw init` goes on without it. In Rust, `serve_look` of the kit does the reading and
+the printing for a function that gets the `Project` and gives a `DiscoverAnswer`.
 
 ## Variables and secrets
 

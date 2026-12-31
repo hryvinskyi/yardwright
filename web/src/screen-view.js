@@ -58,6 +58,9 @@ const SCREEN_REGIONS = Object.freeze(['rail', 'standing', 'list', 'inspector']);
  * @property {() => void} onNavigate drops the refreshes in flight; called when the page navigates in
  *   place
  * @property {() => void} refresh reads the regions again, for a change that no event tells of
+ * @property {(isInUse: () => boolean) => void} readUnless reads them again though nothing tells of a change,
+ *   and leaves the page as it is when `isInUse` says so once the answer is there; a hidden tab is read once
+ *   it shows again
  * @property {(listener: StreamListener) => () => void} subscribe hands the stream to `listener`
  *   until the returned function is called
  */
@@ -67,7 +70,7 @@ const mounted = new WeakSet();
 
 /** @returns {Screen} */
 function inert() {
-  return { teardown: () => {}, onNavigate: () => {}, refresh: () => {}, subscribe: () => () => {} };
+  return { teardown: () => {}, onNavigate: () => {}, refresh: () => {}, readUnless: () => {}, subscribe: () => () => {} };
 }
 
 /**
@@ -110,15 +113,14 @@ export function mountScreen(app, deps) {
 
   const showChanged = () => notices.showChanged(reloadAddress(kinds, location.href));
 
-  const refreshes = scheduleRefreshes({
-    windowMs: BURST_MS,
-    timer: PAGE_TIMER,
-    state: () => ({ ended, hidden: doc.hidden && !deps.backgroundAlerts() }),
-    run: () => refresh(),
-    onError: (error) => {
-      console.error('yw: the screen could not be refreshed', error);
-    },
-  });
+  const state = () => ({ ended, hidden: doc.hidden && !deps.backgroundAlerts() });
+
+  /** @param {unknown} error */
+  const onError = (error) => {
+    console.error('yw: the screen could not be refreshed', error);
+  };
+
+  const refreshes = scheduleRefreshes({ windowMs: BURST_MS, timer: PAGE_TIMER, state, run: () => refresh(), onError });
 
   const end = () => {
     if (ended) {
@@ -150,7 +152,12 @@ export function mountScreen(app, deps) {
     unanswered: () => part.read(false),
   };
 
-  const refresh = async () => {
+  /**
+   * Reads the regions and applies them, unless `isInUse` says of the page then that it has to stay as it is.
+   * @param {() => boolean} [isInUse]
+   * @returns {Promise<void>}
+   */
+  const refresh = async (isInUse = () => false) => {
     const names = SCREEN_REGIONS.filter((name) => findRegion(app, name) !== null);
     if (!refreshing || names.length === 0) {
       return;
@@ -181,6 +188,9 @@ export function mountScreen(app, deps) {
       return;
     }
     if (answer.kind === 'ok') {
+      if (isInUse()) {
+        return;
+      }
       turn.isShown();
       part.read(true);
       doc.title = answer.title;
@@ -200,7 +210,7 @@ export function mountScreen(app, deps) {
     }
   }, { signal });
 
-  const part = connection.part(refresh);
+  const part = connection.part(() => refresh());
 
   follow({
     config: config.stream,
@@ -238,6 +248,14 @@ export function mountScreen(app, deps) {
       }
     },
     refresh: () => refreshes.request(),
+    readUnless: (isInUse) => {
+      const { hidden } = state();
+      if (hidden) {
+        refreshes.request();
+      } else if (!ended) {
+        refresh(isInUse).catch(onError);
+      }
+    },
     subscribe: listeners.subscribe,
   };
 }

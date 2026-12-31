@@ -230,7 +230,7 @@ function startScreen(app, look, language) {
       },
       onForm: newsRead.tellFromNextPage,
     });
-    followMovingRegions(app, { refresh: screen.refresh, timer: PAGE_TIMER });
+    followMovingRegions(app, { readUnless: screen.readUnless, timer: PAGE_TIMER });
   };
   const drawsItself = drawOwnScreen(app, {
     ...ofPage, clock, subscribe, look, language, releases, sends, showHelp, places: machinePlaces(window), keyHelp, commands, offerActions: actions.offer,

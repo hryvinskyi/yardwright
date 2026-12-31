@@ -2,7 +2,6 @@
 
 use std::cmp::Ordering;
 use std::collections::BTreeMap;
-use std::iter;
 
 use thiserror::Error;
 
@@ -41,7 +40,7 @@ impl Trees {
     /// are, and one that only the checkout has counts too. No ref changes for that.
     ///
     /// A word behind a version can mean what comes before it and what comes after it, and two different words
-    /// say nothing of each other. Where the names leave it open, the last release is the tag that holds the
+    /// say nothing of each other, but for single letters, which count by the alphabet. Where the names leave it open, the last release is the tag that holds the
     /// commits of the others. A tag that stands for no commit is no release.
     ///
     /// # Errors
@@ -306,8 +305,8 @@ fn parts(tag: &str) -> Vec<Part> {
     // Words in front of the version, and those that only tell how it was built, are no stage of it.
     let mut is_version = false;
     let mut is_built = false;
-    let next = runs.iter().skip(1).map(Some).chain(iter::once(None));
-    for ((sign, run), next) in runs.iter().zip(next) {
+    let sign_at = |place: usize| runs.get(place).map(|(sign, _)| *sign);
+    for (place, (sign, run)) in runs.iter().enumerate() {
         match sign {
             Sign::Point => {}
             Sign::Plus => {
@@ -325,7 +324,11 @@ fn parts(tag: &str) -> Vec<Part> {
                     parts.push(Part::Word(word));
                     continue;
                 }
-                let is_numbered = next.is_some_and(|(sign, _)| *sign == Sign::Digit);
+                // The number of `2.0-b.1` stands behind a point. The letter of `1.1a.1` counts by itself.
+                let is_apart = place.checked_sub(1).and_then(sign_at) != Some(Sign::Digit);
+                let is_pointed = is_apart && sign_at(place + 1) == Some(Sign::Point);
+                let number = if is_pointed { place + 2 } else { place + 1 };
+                let is_numbered = sign_at(number) == Some(Sign::Digit);
                 let meaning = if is_built {
                     Meaning::Later
                 } else {

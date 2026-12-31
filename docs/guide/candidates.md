@@ -59,8 +59,9 @@ Do this when the page says that nothing was heard of the program, and nobody can
 other candidate can go to the same place.
 
 1. Have the command under **To publish it** given once more. It asks the program what became of its work, and often that
-   settles it. While the candidate **needs another approval**, the command is not there: press **Approve** first.
-2. If it does not, look yourself at what works there.
+   settles it. While the candidate **needs another approval**, the command is not there: somebody who is named under
+   **Who may approve it** presses **Approve** first. When nobody can, go on with the next step.
+2. If that does not settle it, look yourself at what works there.
 3. Open **Give the publication up**, and write what is known.
 4. Press **Give it up**.
 
