@@ -185,14 +185,14 @@ title, item: (.closingIssuesReferences[0] | if . then "gh:\(.repository.owner.lo
 - `base_tag = "v*"` joins them to the last release: the tag of that kind with the highest version. `v1.10` is higher
   than `v1.9`. A word that means a version is only tried out makes it lower: `v2.0-rc.1`, `v2.0b1` and `v2.0-next.3`
   are lower than `v2.0`. Higher is one with a word for what comes after a release, like `v2.0-p1`, `v2.0-hotfix1` or
-  `v2.0-sp2`, with a number, like `v2.0-1`, or with anything behind a `+`. With a word that yw does not know, like
-  `v2.0-acme1`, or with two different words behind one version, the commits decide: the last release is the tag that
-  holds the commits of the others. When none does, yw names two of them and joins nothing. A tag on something else than
-  a commit is no release. yw asks the remote `origin` for its tags, or the only remote when it has another name, and
-  counts those that only your checkout has too: when a tag was deleted at the remote, delete it here with `git tag -d`.
-  `yw candidate show` names the tag. For an older line of versions, write its own pattern, like `v1.*`. What was merged
-  after the tag and before a branch began comes in with that branch, and counts among what it adds. A change that is
-  merged already may be named too, by its commit.
+  `v2.0-sp2`, with a number, like `v2.0-1`, or with anything behind a `+`. Single letters count by the alphabet: `v1.1b`
+  is higher than `v1.1a`. With a word that yw does not know, like `v2.0-acme1`, or with two different words behind one
+  version, the commits decide: the last release is the tag that holds the commits of the others. When none does, yw
+  names two of them and joins nothing. A tag on something else than a commit is no release. yw asks the remote `origin`
+  for its tags, or the only remote when it has another name, and counts those that only your checkout has too: when a
+  tag was deleted at the remote, delete it here with `git tag -d`. `yw candidate show` names the tag. For an older line
+  of versions, write its own pattern, like `v1.*`. What was merged after the tag and before a branch began comes in with
+  that branch, and counts among what it adds. A change that is merged already may be named too, by its commit.
 
 A change that the base holds already is listed as such and not joined.
 

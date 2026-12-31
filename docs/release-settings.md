@@ -21,7 +21,7 @@ One way to join changes and check them.
 |---|---|---|
 | `name` | a text, required | What a person calls it. No two candidates have the same name. |
 | `base` | a text | What the changes are joined to, like `origin/main`. Either this or `base_tag`. |
-| `base_tag` | a text | A pattern for tags, like `v*`: the changes are joined to the last release, which is the tag of that kind with the highest version. A word that means a version is only tried out makes it lower: `v2.0-rc.1`, `v2.0b1` and `v2.0-next.3` are lower than `v2.0`. Higher is one with a word for what comes after a release, like `v2.0-p1` or `v2.0-hotfix1`, with a number, like `v2.0-1`, or with anything behind a `+`. With a word that is not known, the later tag is the one that holds the commit of the other. |
+| `base_tag` | a text | A pattern for tags, like `v*`: the changes are joined to the last release, which is the tag of that kind with the highest version. A word that means a version is only tried out makes it lower: `v2.0-rc.1`, `v2.0b1` and `v2.0-next.3` are lower than `v2.0`. Higher is one with a word for what comes after a release, like `v2.0-p1` or `v2.0-hotfix1`, with a number, like `v2.0-1`, or with anything behind a `+`. Single letters count by the alphabet: `v1.1b` comes after `v1.1a`. With a word that is not known, the later tag is the one that holds the commit of the other. |
 | `recipient` | a text, required | Who gets the result, in a word of the project's own: a shared test build, a release. |
 | `trials` | a whole number | How many trials with commands one check may make. 25 when not set. |
 | `timeout` | a text | How long all trials of one check may take together, like `6h`. `2h` when not set. |

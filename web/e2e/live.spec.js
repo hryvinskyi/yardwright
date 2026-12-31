@@ -26,6 +26,7 @@ import {
   narrowClaim,
   openSession,
   postMessage,
+  releaseItem,
   reportFootprint,
   startThread,
   takeSlot,
@@ -204,19 +205,20 @@ test('a heading that has the focus keeps it when its region is refreshed', async
 test('a refresh gives the focus to nothing else when nothing stands for the element that had it', async ({ page, yw }) => {
   await applySettings(yw.url, yw.adminToken, widgetsSettings());
   const ids = await importItems(yw.url, yw.adminToken, [
-    { ref: 'gh:acme/widgets#1', title: 'Shown in the inspector' },
-    { ref: 'gh:acme/widgets#2', title: 'Claimed meanwhile' },
+    { ref: 'gh:acme/widgets#1', title: 'Kept' },
+    { ref: 'gh:acme/widgets#2', title: 'Released meanwhile' },
   ]);
   const session = await claimFrom(yw.url, yw.adminToken, itemAt(ids, 0), 'alice-laptop');
-  await signIn(page, yw.url, yw.memberToken);
-  await page.goto(`${yw.url}/ui/claims/${itemAt(ids, 0)}`);
-  const button = inspector(page).getByRole('button', { name: 'Copy link' });
-
-  await button.focus();
-  await expect(button).toBeFocused();
-  await markElement(inspector(page));
   await claimItem(yw.url, yw.adminToken, itemAt(ids, 1), session);
-  await expectReplaced(inspector(page));
+  await signIn(page, yw.url, yw.memberToken);
+  await page.goto(`${yw.url}/ui/claims`);
+  const row = list(page).getByRole('link', { name: 'Released meanwhile' });
+
+  await row.focus();
+  await expect(row).toBeFocused();
+  await markElement(list(page));
+  await releaseItem(yw.url, yw.adminToken, itemAt(ids, 1));
+  await expectReplaced(list(page));
   await expect(page.locator('body')).toBeFocused();
 });
 
