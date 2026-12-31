@@ -40,6 +40,9 @@ takes its description from here.
   it is saved. It holds up to 8000 characters.
 - **Remarks on the story of a change.** You remark on a point of the story and on a picture, as you do on a line.
 - **The project's code.** `yw explore` finds where a name is defined, and `yw impact` what a change of it touches.
+- **Changes that go out together.** `yw candidate check` joins the changes of a release or a test build, runs your
+  checks on the result, and finds the changes that break each other. `yw candidate tell` writes that on their work
+  items. yw merges and publishes nothing.
 - **`yw doctor --reset-state`** clears what yw remembers of a project on this computer, and *Forget it…* in the settings
   of the pages what the browser keeps.
 - **Your editor, wherever the files are.** VS Code, Cursor and Zed open the files of a run on another computer over SSH,

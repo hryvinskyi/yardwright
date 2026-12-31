@@ -101,6 +101,40 @@ run.views[].needed
 run.views[].timeout
 run.worktree = standalone | pool
 
+[release.toml]
+candidates[]
+candidates[].base
+candidates[].base_tag
+candidates[].changes
+candidates[].changes.command (required)
+candidates[].changes.variables[]
+candidates[].checks[]
+candidates[].checks[].command
+candidates[].checks[].extension
+candidates[].checks[].name (required)
+candidates[].checks[].settings
+candidates[].checks[].timeout
+candidates[].clean
+candidates[].name (required)
+candidates[].prepare[]
+candidates[].prepare[].command
+candidates[].prepare[].extension
+candidates[].prepare[].name (required)
+candidates[].prepare[].settings
+candidates[].prepare[].timeout
+candidates[].recipient (required)
+candidates[].timeout
+candidates[].trials
+candidates[].variables[]
+
+[what the command prints that lists changes]
+changes[] (required)
+changes[].id (required)
+changes[].item
+changes[].needs[]
+changes[].revision (required)
+changes[].title
+
 [the file of a pipeline]
 contract = 1 (required)
 steps[]

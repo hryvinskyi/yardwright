@@ -1,16 +1,17 @@
 //! What people and programs outside this repository rely on, read out of the code.
 //!
-//! [`FILE`] lists the keys of the files a person writes, what a program that is plugged in is asked and
-//! answers, the routes of the API with what each takes, what the API answers and the codes of its
+//! [`FILE`] lists the keys of the files a person writes, what the programs of a project print and are asked,
+//! the routes of the API with what each takes, what the API answers and the codes of its
 //! refusals, the tools of agents and the exit statuses of `yw`. It is
 //! rendered from the declarations themselves, so a change to one of them is a change to
 //! that file, and nobody makes it without seeing that somebody else's program may stop working.
 //!
-//! [`SETTINGS`] tells people what each key of `run.toml` says, in the words of its declaration.
+//! Each of [`PAGES`] tells people what the keys of a file say, in the words of their declarations.
 
 mod answers;
 mod described;
 mod keys;
+mod pages;
 mod program;
 mod refusals;
 mod routes;
@@ -24,20 +25,26 @@ use std::path::{Path, PathBuf};
 
 use thiserror::Error;
 
-use described::Within;
+use described::Page;
 use keys::{Form, Words};
 use source::Source;
 
 /// The rendered file, relative to the repository's root.
 pub const FILE: &str = "docs/surface.txt";
-/// The page of the keys of `run.toml`, relative to the repository's root.
-pub const SETTINGS: &str = "docs/run-settings.md";
+/// The pages of the keys.
+pub const PAGES: [Page; 2] = [pages::RUN, pages::RELEASE];
 
 const HEADER: &str = "\
 What people and programs outside this repository rely on. It is rendered from the code by
 `cargo xtask surface` and is not edited by hand. A line that goes away, a key that becomes required, or one
 of an answer that may now be absent or null, breaks a file or a program somebody has.
 ";
+
+/// The names of all files that are rendered.
+pub fn files() -> String {
+    let pages = PAGES.map(|page| page.file);
+    format!("{FILE}, {}", pages.join(" and "))
+}
 
 /// Why the surface could not be read out of the code.
 #[derive(Debug, Error)]
@@ -99,9 +106,14 @@ pub enum Change {
         /// The line.
         line: String,
     },
-    /// [`SETTINGS`] does not tell of the keys what the code does.
-    #[error("{SETTINGS} tells of the keys of run.toml in other words than the code")]
-    Settings,
+    /// A page does not tell of the keys of a file what the code does.
+    #[error("{page} tells of the keys of {of} in other words than the code")]
+    Page {
+        /// The page.
+        page: &'static str,
+        /// The file with the keys.
+        of: &'static str,
+    },
 }
 
 /// One part of the surface: its title and its lines.
@@ -110,20 +122,20 @@ struct Part {
     lines: BTreeSet<String>,
 }
 
-/// Renders the surface into [`FILE`] and [`SETTINGS`], and answers what changed in them.
+/// Renders the surface into [`FILE`] and [`PAGES`], and answers what changed in them.
 ///
 /// # Errors
 /// [`SurfaceError`] when the code cannot be read or a file cannot be written.
 pub fn write(root: &Path) -> Result<Vec<Change>, SurfaceError> {
     let compared = compare(root)?;
-    for (file, rendered) in [(FILE, compared.surface), (SETTINGS, compared.settings)] {
+    for (file, rendered) in compared.files {
         let path = root.join(file);
         fs::write(&path, rendered).map_err(|error| SurfaceError::File { path, error })?;
     }
     Ok(compared.changes)
 }
 
-/// How the code differs from [`FILE`] and [`SETTINGS`].
+/// How the code differs from [`FILE`] and [`PAGES`].
 ///
 /// # Errors
 /// [`SurfaceError`] when the code or a file cannot be read.
@@ -134,8 +146,8 @@ pub fn changes(root: &Path) -> Result<Vec<Change>, SurfaceError> {
 /// What the code renders, and how the files differ from it.
 struct Compared {
     changes: Vec<Change>,
-    surface: String,
-    settings: String,
+    /// Each file with what it is to hold.
+    files: Vec<(&'static str, String)>,
 }
 
 fn compare(root: &Path) -> Result<Compared, SurfaceError> {
@@ -146,17 +158,21 @@ fn compare(root: &Path) -> Result<Compared, SurfaceError> {
             "crates/run-local/src/settings",
         ],
     )?;
-    let surface = render(&read(root, &run)?);
-    let settings = described::page(&run, TABLES, TAKEN)?;
+    let release = Source::read(root, &["crates/run-local/src/candidate/scenario.rs"])?;
+    let surface = render(&read(root, &run, &release)?);
     let mut changes = between(&held(root, FILE)?, &surface);
-    if held(root, SETTINGS)? != settings {
-        changes.push(Change::Settings);
+    let mut files = vec![(FILE, surface)];
+    for (page, source) in PAGES.iter().zip([&run, &release]) {
+        let rendered = page.rendered(source)?;
+        if held(root, page.file)? != rendered {
+            changes.push(Change::Page {
+                page: page.file,
+                of: page.of,
+            });
+        }
+        files.push((page.file, rendered));
     }
-    Ok(Compared {
-        changes,
-        surface,
-        settings,
-    })
+    Ok(Compared { changes, files })
 }
 
 /// What a rendered file holds: nothing when there is none.
@@ -169,40 +185,7 @@ fn held(root: &Path, file: &str) -> Result<String, SurfaceError> {
     }
 }
 
-/// The tables of `run.toml` that no other one leads to by its type.
-const TABLES: &[Within] = &[
-    Within {
-        at: "run",
-        named: "Table",
-    },
-    Within {
-        at: "run.pipelines[]",
-        named: "LabelledPipeline",
-    },
-];
-
-/// What the keys take that are read apart from the rest of `run.toml`.
-const TAKEN: &[described::Taken] = &[
-    ("Table", "pipeline", "a text"),
-    ("Table", "pipelines", "tables, each `[[run.pipelines]]`"),
-    (
-        "PullRequestTable",
-        "template",
-        "`true`, `false` or `\"own\"`",
-    ),
-    (
-        "CheckTable",
-        "settings",
-        "a table of texts, lists of texts, whole numbers and `true` or `false`",
-    ),
-    ("ProfileTable", "environment", "a table of texts"),
-    ("ServerTable", "command", "a text"),
-    ("ServerTable", "arguments", "a list of texts"),
-    ("ServerTable", "url", "a text"),
-    ("ServerTable", "headers", "a table of texts"),
-];
-
-fn read(root: &Path, settings: &Source) -> Result<Vec<Part>, SurfaceError> {
+fn read(root: &Path, settings: &Source, release: &Source) -> Result<Vec<Part>, SurfaceError> {
     let pipelines = Source::read(
         root,
         &[
@@ -241,6 +224,7 @@ fn read(root: &Path, settings: &Source) -> Result<Vec<Part>, SurfaceError> {
     let contract = pipelines.number_of("Pipeline", "CONTRACT")?;
     pipeline.insert(format!("contract = {contract} (required)"));
 
+    let listed = Source::read(root, &["crates/run-local/src/candidate/source.rs"])?;
     let extension = Source::read(root, &["crates/extension/src"])?;
     let mut manifest = keys::keys(
         &extension,
@@ -266,6 +250,14 @@ fn read(root: &Path, settings: &Source) -> Result<Vec<Part>, SurfaceError> {
                 ],
                 &Words::new(),
             )?,
+        },
+        Part {
+            title: "release.toml",
+            lines: keys::keys(release, &[Form::new("", "File")], &Words::new())?,
+        },
+        Part {
+            title: "what the command prints that lists changes",
+            lines: keys::keys(&listed, &[Form::new("", "Answer")], &Words::new())?,
         },
         Part {
             title: "the file of a pipeline",

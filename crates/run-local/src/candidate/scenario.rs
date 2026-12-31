@@ -149,8 +149,9 @@ struct StepTable {
     /// How long it may take, like `40m`. One that takes longer has failed. Only the time of all trials
     /// bounds it when not set.
     timeout: Option<String>,
-    // Known only to be refused in words that help.
+    /// Refused here. A program that is plugged in judges the work of a run, and no candidate.
     extension: Option<toml::Value>,
+    /// Refused here, as `extension` is.
     settings: Option<toml::Value>,
 }
 

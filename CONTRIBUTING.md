@@ -12,8 +12,9 @@ The workspace is a Rust crate per layer (`domain`, `app`, `store-sqlite`, `serve
 adapters, `cli`) and a small browser bundle under `web/`, embedded in the server at compile time. Blocks beside the layers
 know nothing of yw: `settings-text` changes the text of a settings file and keeps the rest of it as it was, `supervise`
 holds a program to its time and ends it with everything it started. `extension` holds the manifest of a program that is
-plugged in and what it is asked and answers, and `extension-host` finds such a program on the machine and calls it. The
-toolchain is the current stable one (`rust-toolchain.toml`).
+plugged in and what it is asked and answers, and `extension-host` finds such a program on the machine and calls it.
+`candidate` orders changes that go out together and finds the fewest that cause a failure; what joins them and runs the
+checks is given to it. The toolchain is the current stable one (`rust-toolchain.toml`).
 
 `yw secret` has three crates of its own. `secret` holds its model, ports and use cases; `secret-host` is its host process,
 `yw-secretd`; `secret-macos` holds the keychain and the windows, and is empty on other systems. On a Mac the workspace
@@ -73,15 +74,16 @@ npm --prefix web run e2e
   into every integration, matches its source. Change the source and run `cargo xtask integrations`.
 - `cargo xtask layers` holds each crate to its row in `xtask/layers.toml`, which names the crates of the workspace it is
   built from. A new edge between two crates is a new name in a row, so it is seen in the review.
-- `cargo xtask surface --check` compares the code with `docs/surface.txt`: the keys of `run.toml` and of a pipeline's
-  file, the manifest of an extension and what one is asked and answers, the routes of the API with the keys each takes,
-  the keys of its answers and the codes of its refusals, the tools of agents with their inputs, and the exit statuses of
-  `yw`. When it fails, read the lines it names. A line that goes away, a key that becomes required, or a key of an
-  answer that may now be absent or null, breaks a file or a program somebody has. Then run `cargo xtask surface` and
-  commit the file with the change. An answer of a route is a type that derives `Serialize`: the check refuses `json!` in
-  the routes, whose keys it cannot read. The same command renders `docs/run-settings.md`, the page of every key of
-  `run.toml`, from the doc comments of the types the file is read into. Say there what a person has to know to write the
-  key, its bounds and what holds without it: a key without a doc comment is refused.
+- `cargo xtask surface --check` compares the code with `docs/surface.txt`: the keys of `run.toml`, of `release.toml` and
+  of a pipeline's file, what a command that lists changes prints, the manifest of an extension and what one is asked and
+  answers, the routes of the API with the keys each takes, the keys of its answers and the codes of its refusals, the
+  tools of agents with their inputs, and the exit statuses of `yw`. When it fails, read the lines it names. A line that
+  goes away, a key that becomes required, or a key of an answer that may now be absent or null, breaks a file or a
+  program somebody has. Then run `cargo xtask surface` and commit the file with the change. An answer of a route is a
+  type that derives `Serialize`: the check refuses `json!` in the routes, whose keys it cannot read. The same command
+  renders `docs/run-settings.md` and `docs/release-settings.md`, the pages of every key of `run.toml` and
+  `release.toml`, from the doc comments of the types each file is read into. Say there what a person has to know to
+  write the key, its bounds and what holds without it: a key without a doc comment is refused.
 - `cargo xtask release-notes` prints what [the changelog](#the-changelog) says of the workspace's version, and fails
   when it says nothing.
 - `yw ratchet` refuses a change that raises a count of `.yw-ratchet.toml`, by the rules of the commit the change starts
