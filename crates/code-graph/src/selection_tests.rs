@@ -58,6 +58,8 @@ fn a_file_is_left_out_for_the_first_rule_that_its_path_breaks() {
         // It is no page either because it is filled in by the means of one.
         ("deploy/production.env.hbs", false, SECRET),
         ("secrets.yml.mustache", false, SECRET),
+        ("secrets.yml.example.hbs", false, SECRET),
+        ("secrets.hcl.hbs", false, SECRET),
         // Of a copy it counts what it is a copy of, also when it is a copy of a template.
         ("java/SecretStore.java.tmpl.bak", false, None),
         // A page, a template of pages, a style and a schema are named after what they show or describe.

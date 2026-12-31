@@ -56,11 +56,14 @@ const OF_PAGES: [&str; 27] = [
     "scss", "slim", "styl", "thrift", "twig",
 ];
 
-/// The endings of files with settings. One that is filled in by the means of a page has its own ending in
-/// front of that of the page.
-const OF_SETTINGS: [&str; 9] = [
+/// The endings of files with settings. One that is filled in by the means of a page has its own ending
+/// somewhere in front of that of the page.
+const OF_SETTINGS: [&str; 12] = [
     "cfg",
+    "cnf",
     "conf",
+    "config",
+    "hcl",
     "ini",
     "json",
     "properties",
@@ -148,10 +151,7 @@ fn is_secret(name: &str, is_source: bool) -> bool {
     if is_source || is_program(name) {
         return false;
     }
-    let is_filled_in = endings
-        .clone()
-        .next()
-        .is_some_and(|one| OF_SETTINGS.contains(&one));
+    let is_filled_in = endings.clone().any(|one| OF_SETTINGS.contains(&one));
     let is_page = OF_PAGES.contains(&ending) && !is_filled_in;
     let mut beginnings = OF_SECRETS_OR_CODE.iter();
     endings.any(is_of_secrets) || (!is_page && beginnings.any(|one| name.starts_with(one)))
