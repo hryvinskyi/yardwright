@@ -101,14 +101,17 @@ fn names(facts: &FileFacts) -> BTreeSet<String> {
     names.into_iter().map(str::to_owned).collect()
 }
 
-/// The names in what a variable of Python is given and in what a function says that it gives. A class
-/// may name either as its base, and is found below the class that is meant by such a name.
+/// The names in what a variable of Python is given and those that a function names without calling them.
+/// A class may name the variable as its base, or one that has what the function gives, and is found below
+/// the class that is meant by such a name.
 fn held_classes(facts: &FileFacts) -> impl Iterator<Item = &str> {
     let is_of_python = facts.language == Language::python();
     let references = facts.references.iter().filter(move |_| is_of_python);
     let holds = |kind: DeclarationKind, role: ReferenceRole| match kind {
         DeclarationKind::Constant | DeclarationKind::Field | DeclarationKind::Alias => true,
-        DeclarationKind::Function | DeclarationKind::Method => role == ReferenceRole::Type,
+        DeclarationKind::Function | DeclarationKind::Method => {
+            matches!(role, ReferenceRole::Type | ReferenceRole::Value)
+        }
         DeclarationKind::Type
         | DeclarationKind::Interface
         | DeclarationKind::Trait
