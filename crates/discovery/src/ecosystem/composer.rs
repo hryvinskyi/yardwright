@@ -1,12 +1,12 @@
 //! Packages of PHP.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::{Map, Value};
 
 use super::npm::led_elsewhere;
-use super::{Ecosystem, Meant, Offer, Package, Place, Script};
-use crate::check_words::{Judges, is_no_check, is_no_check_inside, judges};
+use super::{Ecosystem, Meant, Offer, Package, Place, Script, Used};
+use crate::check_words::{Judges, is_no_check, judges, judging_steps};
 use crate::found::{Certainty, NotRead, Stage};
 use crate::wording::lines_of;
 
@@ -79,9 +79,9 @@ impl Ecosystem for Composer {
             lock,
             at,
         )];
-        let judged = judged_by(&scripts);
+        let judged = judged_by(&scripts, at.used);
         for tool in TOOLS.iter().filter(|tool| installs(&manifest, tool)) {
-            let is_in_a_script = judged.iter().any(|does| does.contains(tool.name));
+            let is_in_a_script = judged.iter().any(|step| step.contains(tool.name));
             let file = tool.files.iter().find(|file| at.has(file));
             if let (Some(file), false) = (file, is_in_a_script) {
                 offers.push(offer(Stage::Check, tool.name, tool.command, file, at));
@@ -170,43 +170,48 @@ fn is_judging(name: &str, words: &[&str]) -> bool {
     does && !is_no_check(words)
 }
 
-/// What the `scripts` do that judge by their names, and those that they start.
-fn judged_by(scripts: &[Script]) -> Vec<&String> {
+/// The steps by which the `scripts` judge that a person is advised to take, and those which these start.
+fn judged_by<'s>(scripts: &'s [Script], used: &[Used]) -> Vec<&'s str> {
     let by_name: BTreeMap<&str, &Script> = scripts
         .iter()
-        .filter(|script| !script.does.iter().any(|does| is_no_check_inside(does)))
         .map(|script| (script.name.as_str(), script))
         .collect();
-    let mut left: Vec<&Script> = by_name
-        .values()
-        .filter(|script| judges(&script.name) == Judges::Surely)
-        .copied()
-        .collect();
-    let mut reached = BTreeMap::new();
-    while let Some(script) = left.pop() {
-        if reached.insert(&script.name, script).is_none() {
-            let started = script.does.iter().flat_map(|does| started_in(does));
-            left.extend(started.filter_map(|name| by_name.get(name).copied()));
-        }
+    let is_used = |name: &str| {
+        let mut names = used.iter().filter_map(|used| used.script.as_deref());
+        names.any(|used| used == name)
+    };
+    let is_advised = |name: &&str| match judges(name) {
+        Judges::Surely => true,
+        Judges::Perhaps => is_used(name),
+        Judges::Unknown | Judges::Never => false,
+    };
+    let mut left: Vec<&str> = by_name.keys().copied().filter(is_advised).collect();
+    let mut reached = BTreeSet::new();
+    let mut steps = Vec::new();
+    while let Some(name) = left.pop() {
+        let Some(script) = by_name.get(name).filter(|_| reached.insert(name)) else {
+            continue;
+        };
+        let own = judging_steps(&script.does);
+        left.extend(own.iter().filter_map(|step| started_in(step)));
+        steps.extend(own);
     }
-    reached.values().flat_map(|script| &script.does).collect()
+    steps
 }
 
-/// The names of the scripts that a script starts which `does` this.
-fn started_in(does: &str) -> impl Iterator<Item = &str> {
-    does.split("&&").filter_map(|step| {
-        let words: Vec<&str> = step.split_whitespace().collect();
-        match *words.as_slice() {
-            ["@composer" | "composer", ref rest @ ..] => {
-                match Composer.meant(&[&["composer"], rest].concat())? {
-                    Meant::Script { name, .. } => Some(name),
-                    Meant::Ready { .. } | Meant::Judged { .. } => None,
-                }
+/// The name of the script that a `step` of another one starts.
+fn started_in(step: &str) -> Option<&str> {
+    let words: Vec<&str> = step.split_whitespace().collect();
+    match *words.as_slice() {
+        ["@composer" | "composer", ref rest @ ..] => {
+            match Composer.meant(&[&["composer"], rest].concat())? {
+                Meant::Script { name, .. } => Some(name),
+                Meant::Ready { .. } | Meant::Judged { .. } => None,
             }
-            [first, ..] => first.strip_prefix('@'),
-            [] => None,
         }
-    })
+        [first, ..] => first.strip_prefix('@'),
+        [] => None,
+    }
 }
 
 /// The `words` after options that change nothing of what the program does.
