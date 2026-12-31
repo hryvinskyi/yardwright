@@ -7,9 +7,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use yw_code_model::facts::{
-    Condition, Declaration, FileFacts, FileModule, LocalId, ModuleRef, NamePath,
+    Condition, Declaration, DeclarationKind, FileFacts, FileModule, LocalId, ModuleRef, NamePath,
+    ReferenceRole,
 };
-use yw_code_model::names::RelativePath;
+use yw_code_model::names::{Language, RelativePath};
 use yw_code_model::reader::{ModuleDigest, SymbolAddressDigest, Used};
 
 /// A file in one state of the view.
@@ -77,7 +78,8 @@ fn children(side: &Side<'_>) -> BTreeSet<ModuleDigest> {
 }
 
 /// The names by which something of the file is found: what it declares, what its supertypes and
-/// implementations may lead to, what it imports, and the names it gives to that.
+/// implementations may lead to, what it imports, the names it gives to that, and the classes that its
+/// variables may hold.
 fn names(facts: &FileFacts) -> BTreeSet<String> {
     let mut names = BTreeSet::new();
     for declaration in &facts.declarations {
@@ -95,7 +97,33 @@ fn names(facts: &FileFacts) -> BTreeSet<String> {
         names.extend(import.name.as_deref());
         names.extend(names_of(&import.path));
     }
+    names.extend(held_classes(facts));
     names.into_iter().map(str::to_owned).collect()
+}
+
+/// The names in what a variable of Python is given and in what a function says that it gives. A class
+/// may name either as its base, and is found below the class that is meant by such a name.
+fn held_classes(facts: &FileFacts) -> impl Iterator<Item = &str> {
+    let is_of_python = facts.language == Language::python();
+    let references = facts.references.iter().filter(move |_| is_of_python);
+    let holds = |kind: DeclarationKind, role: ReferenceRole| match kind {
+        DeclarationKind::Constant | DeclarationKind::Field | DeclarationKind::Alias => true,
+        DeclarationKind::Function | DeclarationKind::Method => role == ReferenceRole::Type,
+        DeclarationKind::Type
+        | DeclarationKind::Interface
+        | DeclarationKind::Trait
+        | DeclarationKind::Enum
+        | DeclarationKind::Variant
+        | DeclarationKind::Module
+        | DeclarationKind::Implementation
+        | DeclarationKind::Other => false,
+    };
+    references
+        .filter(move |reference| {
+            let source = reference.source.and_then(|id| facts.declaration(id));
+            source.is_some_and(|source| holds(source.kind, reference.role))
+        })
+        .map(|reference| reference.name.as_str())
 }
 
 /// The names of what something of the file stands under.

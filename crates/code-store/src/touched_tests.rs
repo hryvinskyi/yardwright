@@ -93,6 +93,34 @@ fn a_file_that_comes_or_goes_touches_everything_it_can_be_asked_for() {
     assert_eq!(touched(&path(), Some(&side), None), everything());
 }
 
+/// A class may name a variable as its base, and stands under the class that the variable holds then.
+#[test]
+fn what_may_hold_a_class_of_python_touches_the_name_of_the_class() {
+    let text = "Late = far.Store; def typed() -> type[Shelf]: send(); def ask(): Desk()";
+    let mut file = FactsBuilder::new(Language::python(), module("a"), text);
+    file.declare(DeclarationKind::Constant, "Late = far.Store", "Late");
+    let typed = "def typed() -> type[Shelf]: send();";
+    file.declare(DeclarationKind::Function, typed, "typed");
+    file.declare(DeclarationKind::Function, "def ask(): Desk()", "ask");
+    for (role, name) in [
+        (ReferenceRole::Value, "Store"),
+        (ReferenceRole::Type, "Shelf"),
+        (ReferenceRole::Call, "send"),
+        (ReferenceRole::Call, "Desk"),
+    ] {
+        file.refer(role, name, name, Target::Dynamic);
+    }
+    let facts = file.build().unwrap();
+    let side = Side {
+        facts: &facts,
+        conditions: &[],
+    };
+    let used = touched(&path(), None, Some(&side)).into_iter();
+    let found: Vec<Used> = used.filter(|used| matches!(used, Used::Name(_))).collect();
+    let expected: Vec<Used> = names(&["Late", "Shelf", "Store", "ask", "typed"]).collect();
+    assert_eq!(found, expected);
+}
+
 #[test]
 fn a_condition_from_above_touches_all_that_stands_under_it() {
     let facts = facts();

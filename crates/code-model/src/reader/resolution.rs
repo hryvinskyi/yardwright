@@ -61,7 +61,8 @@ pub struct OutsideTarget {
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Used {
-    /// The declarations, the imports or the implementations of a name.
+    /// The declarations, the imports or the implementations of a name, and what may hold the class of
+    /// that name.
     Name(String),
     /// The files of a module: what it holds, what it passes on, whether it is there at all.
     Module(ModuleDigest),
