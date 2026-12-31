@@ -133,6 +133,26 @@ fn a_tree_starts_from_the_base_as_its_remote_has_it_now() {
     );
 }
 
+#[test]
+fn a_checkout_that_fetches_only_another_branch_gets_the_base_as_well_and_again_when_it_moved() {
+    let bench = Bench::new();
+    let of_dev = "+refs/heads/dev:refs/remotes/origin/dev";
+    git(&bench.checkout, &["config", "remote.origin.fetch", of_dev]);
+    for name in ["refs/remotes/origin/HEAD", "refs/remotes/origin/main"] {
+        git(&bench.checkout, &["update-ref", "--no-deref", "-d", name]);
+    }
+    for (run, branch) in [("r-1", "alice/42-refund"), ("r-2", "alice/43-refund")] {
+        git(
+            &bench.remote,
+            &["commit", "-q", "--allow-empty", "-m", "Next"],
+        );
+        let newest = git(&bench.remote, &["rev-parse", "HEAD"]);
+        let branch = BranchName::parse(branch).unwrap();
+        let place = bench.trees.make(&key(run), &branch, "origin/main").unwrap();
+        assert_eq!(place.base.to_string(), newest, "{run}");
+    }
+}
+
 /// A run that is to go into one of them is refused a branch that only the remote has where the settings
 /// name one of the checkout, and one whose name git takes for a tag there.
 #[test]
