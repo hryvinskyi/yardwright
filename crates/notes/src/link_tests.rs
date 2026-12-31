@@ -63,6 +63,8 @@ fn a_link_says_what_it_leads_to_the_place_there_and_what_it_shows() {
             "markdown !picture.png # part",
         ),
         ("[x](it&#39;s%3F.md)", "markdown it's?.md | x"),
+        ("[x](a\u{a0}b.md)", "markdown a\u{a0}b.md | x"),
+        ("[x]\n\n[x]: \u{3000}a.md\n", "markdown \u{3000}a.md | x"),
         (
             "---\nby: \"[[\\u041d\\x41\\/a|\\\"it\\\"]]\"\n---\n",
             "property НA/a | \\\"it\\\"",
@@ -175,6 +177,11 @@ fn a_new_target_changes_the_target_alone() {
             "Plan: next",
             "---\nby: \"[[Plan: next]]\"\n---\n",
         ),
+        (
+            "---\n\"[[Old|it]]\": a\nsee [[Old]]: b\n---\n[[Old]]\n",
+            "New",
+            "---\n\"[[New|it]]\": a\nsee [[New]]: b\n---\n[[New]]\n",
+        ),
     ] {
         let there = |link: &crate::Link| link.target == "Old";
         let count = read(text).links.iter().filter(|link| there(link)).count();
@@ -204,6 +211,7 @@ fn a_name_that_a_link_cannot_say_is_refused_there_and_goes_into_one_that_can() {
         ("status: superseded by [[Old]]", "Plan: next"),
         ("by: [[Old]]", "@alice"),
         ("by: [[Old]]", "{a"),
+        ("see [[Old]]: x", "Plan: next"),
     ] {
         let text = format!("---\ndate: 2026-01-02\nof: [[Other]]\n{yaml}\n---\n");
         let refused = read(&text).retargeted(&text, |link| {

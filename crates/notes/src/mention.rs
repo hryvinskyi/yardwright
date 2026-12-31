@@ -149,12 +149,16 @@ fn is_path(word: &str) -> bool {
         && !stem.ends_with('.')
 }
 
-/// Whether `word` counts versions, as in `1.2.x`.
+/// Whether `word` counts versions, as in `1.2.x` or `1.2.rc1`.
 fn is_version(word: &str) -> bool {
     let word = word.strip_prefix('v').unwrap_or(word);
-    let is_number = |part: &str| part.bytes().all(|sign| sign.is_ascii_digit());
-    word.split('.')
-        .all(|part| part == "x" || (!part.is_empty() && is_number(part)))
+    let is_number = |part: &str| {
+        let is_digit = |sign: u8| sign.is_ascii_digit();
+        part == "x" || (!part.is_empty() && part.bytes().all(is_digit))
+    };
+    let parts = word.split('.').count();
+    let numbers = word.split('.').take_while(|part| is_number(part)).count();
+    numbers == parts || (numbers > 1 && numbers + 1 == parts)
 }
 
 /// The names that `words` consist of, parted by `::`, `\`, `->`, `#` or a dot, without the `()` behind them.
@@ -200,6 +204,8 @@ fn is_like_code(name: &str) -> bool {
 /// Adds the numbers and tags in the piece `run` of a text, which holds no sign of Markdown.
 pub(crate) fn mentions_of(text: &str, run: Span, mentions: &mut Vec<Mention>) {
     let words = run.of(text);
+    // Where the last number ends.
+    let mut counted = None;
     for (at, _) in words.match_indices('#') {
         let hash = run.start + at;
         let before = words.get(..at).unwrap_or_default();
@@ -210,9 +216,8 @@ pub(crate) fn mentions_of(text: &str, run: Span, mentions: &mut Vec<Mention>) {
             .unwrap_or(behind.len());
         let word = behind.get(..end).unwrap_or_default();
         let digits = word.trim_end_matches(['/', '-']);
-        let number = digits
-            .bytes()
-            .all(|sign| sign.is_ascii_digit())
+        let is_number = !digits.is_empty() && digits.bytes().all(|sign| sign.is_ascii_digit());
+        let number = is_number
             .then(|| digits.parse().ok())
             .flatten()
             .filter(|&number| number > 0);
@@ -223,19 +228,20 @@ pub(crate) fn mentions_of(text: &str, run: Span, mentions: &mut Vec<Mention>) {
             .and_then(|before| before.chars().next_back())
             .is_none_or(|sign| sign.is_whitespace() || "([{\"'«„“”‘’*_~|>,;:–—".contains(sign));
         // The next one of a row, as in `#42/#43`.
-        let is_next = before.ends_with(['/', '-'])
-            && mentions.last().is_some_and(|last| {
-                matches!(last.said, Said::Item { .. }) && last.span.end + 1 == start
-            });
+        let is_next =
+            before.ends_with(['/', '-']) && counted.is_some_and(|end: usize| end + 1 == start);
         if !is_apart && !is_next {
             continue;
+        }
+        if is_number {
+            counted = Some(hash + 1 + digits.len());
         }
         let said = match (number, repository) {
             (Some(number), repository) => Said::Item {
                 repository: repository.map(str::to_owned),
                 number,
             },
-            (None, None) if word.contains(|sign: char| !sign.is_ascii_digit()) => {
+            (None, None) if !digits.is_empty() && !is_number => {
                 Said::Tag(word.trim_end_matches('/').to_owned())
             }
             (None, _) => continue,

@@ -4,6 +4,8 @@ mod body;
 mod front;
 mod pieces;
 
+use std::mem::take;
+
 use crate::change::{Replacement, replaced};
 use crate::front::front_of;
 use crate::note::Note;
@@ -29,31 +31,50 @@ pub struct Conflict {
 
 /// Puts the way from `base` to `other` onto `current`, which came from `base` too.
 ///
-/// Changes of different paragraphs, headings or keys of the metadata go together. Of one that both changed,
-/// the current text stays, unless both made the same of it. What both put into one place stands there twice,
-/// the current text first. How lines end is no change.
+/// Changes of different paragraphs, headings or keys of the metadata go together, and so do changes of the
+/// empty lines between them. How lines end is no change.
+///
+/// Of a piece that both changed, the current text stays, unless both made the same of it. The name that one
+/// of them gave to a block is a change of that block if the other one has it no more.
+///
+/// Both can put something into one place. What they have in common stands there once, up to where each goes on
+/// in words of its own; from there on it is all of the current text and then all of the other one. What goes on
+/// the list above comes first and then the names of the block above; what stands under a new heading comes last.
+///
+/// An empty line is added where two pieces would become one without it, and at the head where a rule would
+/// begin metadata. Where a piece would still become something else than it is in either text, as indented code
+/// below a list does, all that either side changed behind the metadata is one conflict.
 pub fn merged(marks: &Marks<'_>, base: &str, current: &str, other: &str) -> Merged {
     let read = |text| Text {
         text,
         note: Note::read(text, marks),
     };
     let (base, current, other) = (read(base), read(current), read(other));
-    let mut merged = Merged::default();
-    let has_front = front::merge(&base, &current, &other, &mut merged);
-    body::merge(&base, &current, &other, &mut merged);
+    let mut front = Merged::default();
+    let has_front = front::merge(&base, &current, &other, &mut front);
+    let mut body = body::merge(&base, &current, &other);
+    let with_body = |changes: Vec<Replacement>, conflicts: Vec<Conflict>| {
+        let mut merged = front.clone();
+        merged.changes.extend(changes);
+        merged.conflicts.extend(conflicts);
+        merged
+    };
+    let mut merged = with_body(take(&mut body.changes), take(&mut body.conflicts));
+    let mut text = replaced(current.text, &merged.changes);
     // A rule that comes to stand first would begin metadata, and a later one would end them.
-    if !has_front
-        && front_of(&replaced(current.text, &merged.changes))
-            .0
-            .is_some()
-    {
+    if !has_front && front_of(&text).0.is_some() {
         let empty = Replacement {
             at: Span::empty(current.head()),
             text: current.line_end().to_owned(),
         };
         merged.changes.insert(0, empty);
+        text = replaced(current.text, &merged.changes);
     }
-    merged
+    if body.is_in(|| read(&text)) {
+        merged
+    } else {
+        with_body(Vec::new(), vec![body.whole])
+    }
 }
 
 /// A text and what it consists of.

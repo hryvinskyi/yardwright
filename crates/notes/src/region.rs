@@ -119,36 +119,62 @@ impl Regions {
 }
 
 /// The pieces of the block of HTML at `html`: each mark on its line, and what stands between them. Such a
-/// block goes on up to an empty line, whatever its lines are; but what is a comment or a script to its end is
-/// one piece.
+/// block goes on up to an empty line, whatever its lines are; but in a comment or a script a mark is an
+/// example.
 pub(crate) fn by_marks(text: &str, html: Span, marks: &Marks<'_>) -> Vec<Span> {
-    let words = html.of(text);
-    let begin = words.trim_start().to_ascii_lowercase();
-    let is_closed = ["<script", "<pre", "<style", "<textarea"]
-        .iter()
-        .any(|tag| {
-            let behind = begin.strip_prefix(tag);
-            behind.is_some_and(|behind| {
-                !behind.starts_with(|sign: char| sign.is_alphanumeric() || sign == '-')
-            })
-        });
-    if is_closed || begin.starts_with("<!") || begin.starts_with("<?") {
-        return vec![html];
-    }
     let mut pieces = Vec::new();
     let mut rest = Span::empty(html.start);
-    for line in words.split_inclusive('\n') {
+    let mut closing = None;
+    for line in html.of(text).split_inclusive('\n') {
         let said = line.trim_end();
         let at = Span::new(rest.end, rest.end + said.len());
         rest.end += line.len();
-        if mark_of(said, marks).is_some() {
+        if closing.is_none() && mark_of(said, marks).is_some() {
             pieces.extend([trimmed(text, Span::new(rest.start, at.start)), at]);
             rest.start = rest.end;
+        } else {
+            closing = closing_behind(line, closing);
         }
     }
     pieces.push(trimmed(text, rest));
     pieces.retain(|piece| !piece.is_empty());
     pieces
+}
+
+/// What begins a piece of HTML whose words are taken as they are, and what ends it.
+const AS_WRITTEN: [(&str, &str); 7] = [
+    ("<!--", "-->"),
+    ("<![cdata[", "]]>"),
+    ("<?", "?>"),
+    ("<pre", "</pre"),
+    ("<script", "</script"),
+    ("<style", "</style"),
+    ("<textarea", "</textarea"),
+];
+
+/// What still has to come behind `line` to end such a piece, `closing` being that of the lines above it.
+fn closing_behind(line: &str, mut closing: Option<&'static str>) -> Option<&'static str> {
+    let line = line.to_ascii_lowercase();
+    let mut rest = line.as_str();
+    loop {
+        if let Some(end) = closing {
+            let Some((_, behind)) = rest.split_once(end) else {
+                return closing;
+            };
+            rest = behind;
+        }
+        let open = rest.get(rest.find('<')?..)?;
+        let begun = AS_WRITTEN.iter().find_map(|(begin, end)| {
+            let behind = open.strip_prefix(begin)?;
+            let is_name = begin.ends_with(|sign: char| sign.is_ascii_alphabetic());
+            let goes_on = behind.starts_with(|sign: char| sign.is_alphanumeric() || sign == '-');
+            (!is_name || !goes_on).then_some((behind, *end))
+        });
+        (rest, closing) = match begun {
+            Some((behind, end)) => (behind, Some(end)),
+            None => (open.get(1..)?, None),
+        };
+    }
 }
 
 fn mark_of<'t>(block: &'t str, marks: &Marks<'_>) -> Option<Mark<'t>> {

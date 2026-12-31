@@ -51,6 +51,10 @@ fn a_mark_in_code_or_in_prose_is_an_example() {
         "<!-- made:started facts -->",
         "<!-- made:start\nfacts -->",
         "<script>\n<!-- made:end -->\n</script>",
+        "<details>\n<pre>\n<!-- made:end -->\n</pre>\n</details>",
+        "<div>\n<b>a</b> <PRE class=\"x\">\n<!-- made:end -->\n</div>",
+        "<div>\n<!-- a\n<!-- made:end -->\n</div>",
+        "<div>\n<?php\n<!-- made:end -->\n?>\n</div>",
     ] {
         let note = read(text);
         assert_eq!((note.regions, note.faults), (vec![], vec![]), "{text}");

@@ -194,6 +194,36 @@ fn what_both_put_in_is_there_once_whatever_else_one_of_them_did_beside_it() {
         ),
         ("A\n", "A\n\nX\n", "A\n\nX\n\nY\n", "A\n\nX\n\nY\n"),
         ("A\n", "X\n\nA\n", "Y\n\nX\n\nA\n", "Y\n\nX\n\nA\n"),
+        (
+            "A\n\nB\n\nC\n",
+            "A\n\nX\n\nB\n\nY\n\nC\n",
+            "A\n\nX\n\nB2\n\nY\n\nZ\n\nC\n",
+            "A\n\nX\n\nB2\n\nY\n\nZ\n\nC\n",
+        ),
+        (
+            "A\n\nB\n\nC\n",
+            "A\n\nX\n\nB\n\nY\n\nC\n",
+            "A\n\nZ\n\nX\n\nB2\n\nY\n\nC\n",
+            "A\n\nZ\n\nX\n\nB2\n\nY\n\nC\n",
+        ),
+        (
+            "A\n\nB\n",
+            "A\n\nX\n\nY\n\nB\n",
+            "A\n\nX\n\nZ\n\nY\n\nB2\n",
+            "A\n\nX\n\nZ\n\nY\n\nB2\n",
+        ),
+        (
+            "A\n",
+            "A\n\n## H\n\nX\n",
+            "A\n\n## H\n\nX\n\n## I\n\nY\n",
+            "A\n\n## H\n\nX\n\n## I\n\nY\n",
+        ),
+        (
+            "A\n",
+            "A\n\n## H\n\nX\n",
+            "A\n\n## I\n\nY\n\n## H\n\nX\n",
+            "A\n\n## I\n\nY\n\n## H\n\nX\n",
+        ),
     ] {
         for (current, other) in [(one, other), (other, one)] {
             assert_eq!(
@@ -209,6 +239,133 @@ fn what_both_put_in_is_there_once_whatever_else_one_of_them_did_beside_it() {
     assert_eq!(
         each_ended_with_a_rule,
         ("A\n\nY\n\n---\n\nZ\n\n---\n".to_owned(), vec![])
+    );
+}
+
+#[test]
+fn what_each_put_beside_words_of_its_own_stays_with_them() {
+    for (base, current, other, both) in [
+        (
+            "# Log\n",
+            "# Log\n\n## Alice\n\nDone.\n",
+            "# Log\n\n## Bob\n\nDone.\n",
+            "# Log\n\n## Alice\n\nDone.\n\n## Bob\n\nDone.\n",
+        ),
+        (
+            "# Log\n",
+            "# Log\n\n## Alice\n\nDone.\n\nX\n",
+            "# Log\n\n## Bob\n\nDone.\n\nY\n",
+            "# Log\n\n## Alice\n\nDone.\n\nX\n\n## Bob\n\nDone.\n\nY\n",
+        ),
+        (
+            "# Log\n",
+            "# Log\n\n## Alice\n\nDone.\n",
+            "# Log\n\nDone.\n",
+            "# Log\n\nDone.\n\n## Alice\n\nDone.\n",
+        ),
+        (
+            "A\n",
+            "A\n\n## H\n\n### I\n\nX\n",
+            "A\n\n### I\n\nX\n",
+            "A\n\n## H\n\n### I\n\nX\n\n### I\n\nX\n",
+        ),
+        (
+            "- a\n",
+            "- a\n\n^one\n",
+            "- a\n\nX\n\n| b |\n|---|\n\n^one\n",
+            "- a\n\n^one\n\nX\n\n| b |\n|---|\n\n^one\n",
+        ),
+        // Below a rule the line is a paragraph and names nothing.
+        (
+            "A\n",
+            "A\n\n---\n\n^one\n",
+            "A\n\n^one\n\nX\n",
+            "A\n\n^one\n\n---\n\n^one\n\nX\n",
+        ),
+    ] {
+        assert_eq!(
+            of(base, current, other),
+            (both.to_owned(), vec![]),
+            "{current:?} {other:?}"
+        );
+    }
+}
+
+#[test]
+fn the_name_of_a_block_does_not_come_to_name_another_one() {
+    let named = "A\n\n- a\n- b\n\n^one\n";
+    let base = "A\n\n- a\n- b\n";
+    for (other, both) in [
+        ("A\n\n- a\n", "A\n\n- a\n\n^one\n"),
+        ("A\n\n- a\n- c\n", "A\n\n- a\n- c\n\n^one\n"),
+        ("A\n\n- a\n- b\n- c\n", "A\n\n- a\n- b\n- c\n\n^one\n"),
+    ] {
+        for (current, other) in [(named, other), (other, named)] {
+            assert_eq!(
+                of(base, current, other),
+                (both.to_owned(), vec![]),
+                "{current:?} {other:?}"
+            );
+        }
+    }
+    let (base, named) = ("A\n\n- a\n", "A\n\n- a\n\n^one\n");
+    for (other, left) in [
+        ("A\n", ""),
+        ("A\n\nX\n", "X\n"),
+        ("A\n\n- z\n\nX\n", "- z\n\nX\n"),
+    ] {
+        for (current, other, conflict) in [
+            (named, other, ["- a\n", "- a\n\n^one\n", left]),
+            (other, named, ["- a\n", left, "- a\n\n^one\n"]),
+        ] {
+            assert_eq!(
+                of(base, current, other),
+                (current.to_owned(), vec![conflict.map(str::to_owned)]),
+                "{current:?} {other:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_piece_that_would_become_another_one_beside_the_other_change_is_a_conflict() {
+    for (base, current, other, conflict) in [
+        (
+            "A\n",
+            "A\n\n- a\n",
+            "A\n\n    code\n",
+            ["", "- a\n", "    code\n"],
+        ),
+        (
+            "A\n\nB\n\nC\n",
+            "A\n\n- a\n\nB\n\nC\n",
+            "A\n\n    code\n\nC\n",
+            ["B\n", "- a\n\nB\n", "    code\n"],
+        ),
+        (
+            "A\n",
+            "A\n\n```\ncode\n",
+            "A\n\nX\n",
+            ["", "```\ncode\n", "X\n"],
+        ),
+        // `B` goes on the item, and the block that both put in parts them.
+        (
+            "- a\nB\n",
+            "- a\n```\nX\n```\n",
+            "- a\n```\nX\n```\nB\n",
+            ["- a\nB\n", "- a\n", "- a\n```\nX\n```\nB\n"],
+        ),
+    ] {
+        assert_eq!(
+            of(base, current, other),
+            (current.to_owned(), vec![conflict.map(str::to_owned)]),
+            "{current:?} {other:?}"
+        );
+    }
+    // The other way round each stays what it is.
+    assert_eq!(
+        of("A\n", "A\n\n    code\n", "A\n\n- a\n"),
+        ("A\n\n    code\n\n- a\n".to_owned(), vec![])
     );
 }
 
@@ -406,7 +563,7 @@ fn what_either_wrote_is_there_once_and_what_either_took_away_is_gone() {
     const FORMS: [(&str, &str); 6] = [
         ("words ", "\n\n"),
         ("# head ", "\n"),
-        ("- item ", "\n"),
+        ("- item ", "\n\n"),
         ("> quote ", "\n\n"),
         ("```\ncode ", "\n```\n"),
         ("[name]: file-", "\n"),
@@ -421,12 +578,23 @@ fn what_either_wrote_is_there_once_and_what_either_took_away_is_gone() {
             format!("{begin}{count:02}.{end}")
         };
         let base: Vec<_> = (0..=drawn.next(6)).map(|_| block(&mut drawn)).collect();
-        let sides = [(), ()].map(|()| {
+        // What the first side put in, which the second one can have put in as well.
+        let mut known: Vec<String> = Vec::new();
+        let sides = [false, true].map(|is_second| {
             let mut side = base.clone();
             for _ in 0..=drawn.next(3) {
                 let at = drawn.next(side.len() + 1);
                 let end = (at + drawn.next(2)).min(side.len());
-                let new: Vec<_> = (0..drawn.next(3)).map(|_| block(&mut drawn)).collect();
+                let new = (0..drawn.next(3)).map(|_| {
+                    if is_second && !known.is_empty() && drawn.next(2) == 0 {
+                        return known.remove(drawn.next(known.len()));
+                    }
+                    block(&mut drawn)
+                });
+                let new: Vec<_> = new.collect();
+                if !is_second {
+                    known.extend(new.clone());
+                }
                 side.splice(at..end, new);
             }
             side
@@ -440,14 +608,15 @@ fn what_either_wrote_is_there_once_and_what_either_took_away_is_gone() {
         for number in 1..=count {
             let number = format!("{number:02}.\n");
             let has = |blocks: &[String]| blocks.iter().any(|block| block.contains(&number));
-            let stays = if has(&base) {
-                sides.iter().all(|side| has(side))
-            } else {
-                sides.iter().any(|side| has(side))
+            let times = match (has(&base), sides.each_ref().map(|side| has(side))) {
+                (true, [true, true]) => 1..=1,
+                (true, _) | (false, [false, false]) => 0..=0,
+                // Once, or by the words of each side that it belongs to.
+                (false, [true, true]) => 1..=2,
+                (false, _) => 1..=1,
             };
-            assert_eq!(
-                text.matches(&number).count(),
-                usize::from(stays),
+            assert!(
+                times.contains(&text.matches(&number).count()),
                 "{number:?} of {base:?} {current:?} {other:?}: {text:?}"
             );
         }

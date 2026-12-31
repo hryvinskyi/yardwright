@@ -2,18 +2,54 @@
 
 use std::ops::Range;
 
-use super::pieces::{Kind, Numbering, Pieces, Side, sides};
-use super::{Conflict, Merged, Text, bare};
+use super::pieces::{ITEM, Kind, Numbering, Pieces, Side, sides};
+use super::{Conflict, Text, bare};
 use crate::change::Replacement;
 use crate::lines::{Hunk, hunks};
-use crate::paragraph::ParagraphKind;
 
-pub(super) fn merge(base: &Text<'_>, current: &Text<'_>, other: &Text<'_>, merged: &mut Merged) {
+/// The text behind the metadata after both changes.
+pub(super) struct Body<'t> {
+    pub(super) changes: Vec<Replacement>,
+    pub(super) conflicts: Vec<Conflict>,
+    /// Everything that either side changed, as one conflict.
+    pub(super) whole: Conflict,
+    /// The pieces that it consists of, where only reading it again tells whether each stays what it is.
+    unsure: Option<Vec<Expected<'t>>>,
+}
+
+/// The lines of a piece, and what it is in each text that has it.
+struct Expected<'t> {
+    lines: Vec<&'t str>,
+    kinds: Vec<Kind>,
+}
+
+impl Body<'_> {
+    /// Whether each piece is in the `text` that came of the merge what it was in one of the two.
+    pub(super) fn is_in<'n>(&self, text: impl FnOnce() -> Text<'n>) -> bool {
+        let Some(expected) = &self.unsure else {
+            return true;
+        };
+        let read = Pieces::of(&text(), &mut Numbering::default());
+        read.all.len() == expected.len()
+            && expected.iter().enumerate().all(|(at, piece)| {
+                let kind = read.all.get(at).map(|piece| piece.kind);
+                read.lines_of(at) == piece.lines && piece.kinds.iter().any(|of| Some(*of) == kind)
+            })
+    }
+}
+
+pub(super) fn merge<'t>(base: &Text<'t>, current: &Text<'t>, other: &Text<'t>) -> Body<'t> {
     let mut numbers = Numbering::default();
     let was = Pieces::of(base, &mut numbers);
     let read = [current, other].map(|text| Pieces::of(text, &mut numbers));
     let [mine, theirs] = sides(&was, read, &mut numbers);
 
+    let conflict = |pieces: &Range<usize>| Conflict {
+        base: was.span(pieces),
+        current: mine.read.span(&mine.pieces_for(pieces)),
+        other: theirs.read.span(&theirs.pieces_for(pieces)),
+    };
+    let mut conflicts = Vec::new();
     let mut runs = Vec::new();
     let mut next = 0;
     let stay = |pieces: Range<usize>| {
@@ -28,7 +64,26 @@ pub(super) fn merge(base: &Text<'_>, current: &Text<'_>, other: &Text<'_>, merge
         });
         stay.collect::<Vec<_>>()
     };
-    for both in met(&mine, &theirs) {
+    let met = met(&mine, &theirs);
+    let whole = match (met.first(), met.last()) {
+        (Some(first), Some(last)) => {
+            // With what came at either end.
+            let of = |side: &Side<'_>| {
+                let (first, last) = (
+                    side.pieces_for(&first.pieces),
+                    side.pieces_for(&last.pieces),
+                );
+                side.read.span(&(first.start..last.end))
+            };
+            Conflict {
+                base: was.span(&(first.pieces.start..last.pieces.end)),
+                current: of(&mine),
+                other: of(&theirs),
+            }
+        }
+        (Some(_) | None, _) => conflict(&(0..0)),
+    };
+    for both in met {
         runs.extend(stay(next..both.pieces.start));
         next = both.pieces.end;
         let run = Run {
@@ -42,16 +97,18 @@ pub(super) fn merge(base: &Text<'_>, current: &Text<'_>, other: &Text<'_>, merge
             base: both.pieces,
         };
         if run.base.is_empty() {
-            runs.extend(together((&mine.read, run.mine), (&theirs.read, run.theirs)));
+            let above = run.base.start.checked_sub(1);
+            let above = above.and_then(|above| was.all.get(above));
+            runs.extend(together(
+                above.map(|piece| piece.kind),
+                (&mine.read, run.mine),
+                (&theirs.read, run.theirs),
+            ));
             continue;
         }
         let is_same = || mine.read.say(&run.mine).eq(theirs.read.say(&run.theirs));
         if both.is_mine && both.is_theirs && !is_same() {
-            merged.conflicts.push(Conflict {
-                base: was.span(&run.base),
-                current: mine.read.span(&run.mine),
-                other: theirs.read.span(&run.theirs),
-            });
+            conflicts.push(conflict(&run.base));
         }
         runs.push(run);
     }
@@ -63,7 +120,17 @@ pub(super) fn merge(base: &Text<'_>, current: &Text<'_>, other: &Text<'_>, merge
         mine: &mine.read,
         theirs: &theirs.read,
     };
-    merged.changes.extend(texts.written(&runs, current));
+    // Where only one side changed something, all is as that side has it. And a block that somebody began and
+    // did not end takes in what is still told apart here.
+    let is_sure = [&mine.read, &theirs.read]
+        .iter()
+        .any(|read| read.has_open_block || read.lines == was.lines);
+    Body {
+        changes: texts.written(&runs, current),
+        conflicts,
+        whole,
+        unsure: (!is_sure).then(|| texts.expected(&runs)),
+    }
 }
 
 /// Pieces that one of the sides changed, or both.
@@ -153,88 +220,127 @@ impl Run {
     }
 }
 
-/// What both sides put into one place: once what is the same, and of the rest the current text first.
+/// What both sides put below the piece `above` into one place. What is the same stands there once, up to where
+/// each goes on in words of its own: from there on it is all of the current text and then all of the other one.
 fn together(
+    above: Option<Kind>,
     (mine, this): (&Pieces<'_>, Range<usize>),
     (theirs, that): (&Pieces<'_>, Range<usize>),
 ) -> Vec<Run> {
-    let (said, that_said): (Vec<_>, Vec<_>) =
-        (mine.say(&this).collect(), theirs.say(&that).collect());
-    let is_rules = |pieces: Range<usize>| {
-        let pieces = mine
-            .all
-            .get(this.start + pieces.start..this.start + pieces.end);
-        pieces
-            .unwrap_or_default()
-            .iter()
-            .all(|piece| piece.kind == Kind::Rule)
-    };
-    let is_twofold = |hunk: &Hunk| !hunk.old.is_empty() && !hunk.new.is_empty();
-    // A rule that both have beside words of their own parts the words of each.
-    let mut apart: Vec<Hunk> = Vec::new();
-    for mut hunk in hunks(&said, &that_said) {
-        let above = apart.last().map_or(0, |last| last.old.end);
-        let is_apart = apart.last().is_some_and(is_twofold) || is_twofold(&hunk);
-        if is_apart && is_rules(above..hunk.old.start) {
-            hunk = match apart.pop() {
-                Some(last) => Hunk {
-                    old: last.old.start..hunk.old.end,
-                    new: last.new.start..hunk.new.end,
-                },
-                None => Hunk {
-                    old: 0..hunk.old.end,
-                    new: 0..hunk.new.end,
-                },
-            };
-        }
-        apart.push(hunk);
-    }
-    if let Some(last) = apart.last_mut().filter(|last| is_twofold(last))
-        && is_rules(last.old.end..said.len())
-    {
-        last.old.end = said.len();
-        last.new.end = that_said.len();
-    }
-
+    let own = |at: Range<usize>| this.start + at.start..this.start + at.end;
+    let new = |at: Range<usize>| that.start + at.start..that.start + at.end;
     let mut runs = Vec::new();
-    let mut at = (this.start, that.start);
-    let end = Hunk {
-        old: said.len()..said.len(),
-        new: that_said.len()..that_said.len(),
-    };
-    for hunk in apart.into_iter().chain([end]) {
-        let own = this.start + hunk.old.start..this.start + hunk.old.end;
-        let new = that.start + hunk.new.start..that.start + hunk.new.end;
-        let same = (at.0..own.start).zip(at.1..new.start);
+    let mut at = (0, 0);
+    for hunk in apart((mine, &this), (theirs, &that)) {
+        let same = own(at.0..hunk.old.start).zip(new(at.1..hunk.new.start));
         runs.extend(same.map(|(mine, theirs)| Run {
             from: From::Mine,
             base: 0..0,
             mine: mine..mine + 1,
             theirs: theirs..theirs + 1,
         }));
-        at = (own.end, new.end);
-        let each = by_place(mine, own).into_iter().zip(by_place(theirs, new));
+        let above = match hunk.old.start.checked_sub(1) {
+            Some(last) => mine.all.get(this.start + last).map(|piece| piece.kind),
+            None => above,
+        };
+        at = (hunk.old.end, hunk.new.end);
+        let of_mine = by_place(above, mine, own(hunk.old));
+        let of_theirs = by_place(above, theirs, new(hunk.new));
         runs.extend(
-            each.flat_map(|(own, new)| [Run::only(From::Mine, own), Run::only(From::Theirs, new)]),
+            of_mine
+                .into_iter()
+                .zip(of_theirs)
+                .flat_map(|(own, new)| [Run::only(From::Mine, own), Run::only(From::Theirs, new)]),
         );
     }
     runs
 }
 
-/// `pieces` as the names of the block above them, what stands under the same heading as that block, and all
-/// from the next heading on.
-fn by_place(read: &Pieces<'_>, pieces: Range<usize>) -> [Range<usize>; 3] {
+/// What is not the same in what both sides put into one place, by numbers from its begin on. The last one is
+/// the end.
+fn apart(
+    (mine, this): (&Pieces<'_>, &Range<usize>),
+    (theirs, that): (&Pieces<'_>, &Range<usize>),
+) -> Vec<Hunk> {
+    let (said, that_said): (Vec<_>, Vec<_>) =
+        (mine.say(this).collect(), theirs.say(that).collect());
+    let kinds = |read: &Pieces<'_>, from: &Range<usize>, at: &Range<usize>| -> Vec<Kind> {
+        let pieces = read.all.get(from.start + at.start..from.start + at.end);
+        let pieces = pieces.unwrap_or_default().iter();
+        pieces.map(|piece| piece.kind).collect()
+    };
+    let mut apart: Vec<Hunk> = Vec::new();
+    for hunk in hunks(&said, &that_said) {
+        let mut only = kinds(mine, this, &hunk.old);
+        only.extend(kinds(theirs, that, &hunk.new));
+        // The same line can be a name in one text and a paragraph in the other.
+        let next = |at: usize, count: usize| at..(at + 1).min(count);
+        let mut below = kinds(mine, this, &next(hunk.old.end, said.len()));
+        below.extend(kinds(theirs, that, &next(hunk.new.end, that_said.len())));
+        let is_twofold = !hunk.old.is_empty() && !hunk.new.is_empty();
+        if !is_twofold && !below.iter().any(|below| is_bound(&only, *below)) {
+            apart.push(hunk);
+            continue;
+        }
+        // A rule above parts the words of each side from what stands before, and is of them.
+        let start = apart.last().map_or(0, |last| last.old.end);
+        let is_rule = |kind: &Kind| *kind == Kind::Rule;
+        let (old, new) = if kinds(mine, this, &(start..hunk.old.start))
+            .iter()
+            .all(is_rule)
+        {
+            apart
+                .pop()
+                .map_or((0, 0), |last| (last.old.start, last.new.start))
+        } else {
+            (hunk.old.start, hunk.new.start)
+        };
+        apart.push(Hunk {
+            old: old..said.len(),
+            new: new..that_said.len(),
+        });
+        return apart;
+    }
+    apart.push(Hunk {
+        old: said.len()..said.len(),
+        new: that_said.len()..that_said.len(),
+    });
+    apart
+}
+
+/// Whether the piece `below`, which both sides have, means something else behind what `only` one of them has:
+/// a name is that of the block above it, and a text belongs to its heading.
+fn is_bound(only: &[Kind], below: Kind) -> bool {
+    let levels = only.iter().filter_map(|kind| match kind {
+        Kind::Heading(level) => Some(*level),
+        Kind::Paragraph(_) | Kind::Mark | Kind::Rule | Kind::Label | Kind::Definition => None,
+    });
+    let highest = levels.min();
+    match below {
+        Kind::Label => true,
+        Kind::Heading(level) => highest.is_some_and(|highest| highest < level),
+        Kind::Paragraph(_) | Kind::Mark | Kind::Rule | Kind::Definition => highest.is_some(),
+    }
+}
+
+/// `pieces` as what goes on the list `above` them, the names of the block above, what stands under the same
+/// heading as that block, and all from the next heading on.
+fn by_place(above: Option<Kind>, read: &Pieces<'_>, pieces: Range<usize>) -> [Range<usize>; 4] {
     let kinds = read.all.get(pieces.clone()).unwrap_or_default();
-    let named = kinds
-        .iter()
-        .take_while(|piece| piece.kind == Kind::Label)
-        .count();
-    let headed = kinds
-        .iter()
-        .position(|piece| matches!(piece.kind, Kind::Heading(_)))
-        .unwrap_or(kinds.len());
-    let (named, headed) = (pieces.start + named, pieces.start + headed);
-    [pieces.start..named, named..headed, headed..pieces.end]
+    let count = |from: usize, is_so: &dyn Fn(Kind) -> bool| {
+        let kinds = kinds.iter().skip(from);
+        from + kinds.take_while(|piece| is_so(piece.kind)).count()
+    };
+    let items = count(0, &|kind| above == Some(ITEM) && kind == ITEM);
+    let named = count(items, &|kind| kind == Kind::Label);
+    let headed = count(named, &|kind| !matches!(kind, Kind::Heading(_)));
+    let [items, named, headed] = [items, named, headed].map(|at| pieces.start + at);
+    [
+        pieces.start..items,
+        items..named,
+        named..headed,
+        headed..pieces.end,
+    ]
 }
 
 /// The three texts of a merge.
@@ -272,6 +378,26 @@ impl<'m, 't> Texts<'m, 't> {
             From::Mine => self.mine,
             From::Theirs => self.theirs,
         }
+    }
+
+    /// The pieces that the text of `runs` consists of.
+    fn expected(&self, runs: &[Run]) -> Vec<Expected<'t>> {
+        let pieces = runs.iter().flat_map(|run| {
+            let read = self.of(run.from);
+            run.own().clone().enumerate().map(move |(number, piece)| {
+                let kind = |read: &Pieces<'_>, own: &Range<usize>| {
+                    let is_whole = own.len() == run.own().len();
+                    let piece = read.all.get(own.start + number).filter(|_| is_whole);
+                    piece.map(|piece| piece.kind)
+                };
+                let kinds = [kind(self.mine, &run.mine), kind(self.theirs, &run.theirs)];
+                Expected {
+                    lines: read.lines_of(piece).to_vec(),
+                    kinds: kinds.into_iter().flatten().collect(),
+                }
+            })
+        });
+        pieces.collect()
     }
 
     /// What makes `runs` of the current text.
@@ -395,7 +521,6 @@ impl<'m, 't> Texts<'m, 't> {
 
 /// Whether a piece takes the lines right below it for its own, or those the ones above them.
 fn grow_together(above: Kind, below: Kind) -> bool {
-    const ITEM: Kind = Kind::Paragraph(ParagraphKind::Item);
     match above {
         Kind::Heading(_) | Kind::Mark | Kind::Rule => false,
         Kind::Definition => matches!(below, Kind::Paragraph(_) | Kind::Label),

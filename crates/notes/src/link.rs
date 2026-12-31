@@ -113,7 +113,7 @@ fn broken_by(text: &str, front: &Front, changes: &[Replacement]) -> Option<Strin
         let (read, _, fault) = front_of(&new);
         let keys = |front: &Front| -> Vec<String> {
             let entries = front.entries.iter();
-            entries.map(|entry| entry.key.clone()).collect()
+            entries.map(|entry| without_targets(&entry.key)).collect()
         };
         fault.is_none() && read.is_some_and(|read| keys(&read) == keys(front))
     };
@@ -130,6 +130,18 @@ fn broken_by(text: &str, front: &Front, changes: &[Replacement]) -> Option<Strin
         }
     }
     changes.get(sound).map(|change| change.text.clone())
+}
+
+/// `words` with nothing in place of what each `[[…]]` in them leads to.
+fn without_targets(words: &str) -> String {
+    let mut parts = words.split("[[");
+    let mut kept = parts.next().unwrap_or_default().to_owned();
+    for part in parts {
+        let end = part.find(['|', '#', ']']).unwrap_or(0);
+        kept.push_str("[[");
+        kept.push_str(part.get(end..).unwrap_or_default());
+    }
+    kept
 }
 
 /// A link whose end is not read yet.
@@ -232,13 +244,13 @@ impl WrittenTarget {
     /// The target at the head of `within`.
     fn at(text: &str, within: Span) -> Self {
         let words = within.of(text);
-        let mut rest = words.trim_start();
+        let mut rest = words.trim_start_matches(is_space);
         // On its next line a quote begins with its signs again.
         if words
             .get(..words.len() - rest.len())
             .is_some_and(|space| space.contains('\n'))
         {
-            rest = rest.trim_start_matches(|sign: char| sign == '>' || sign.is_whitespace());
+            rest = rest.trim_start_matches(|sign: char| sign == '>' || is_space(sign));
         }
         let (rest, by) = match rest.strip_prefix('<') {
             Some(angled) => (angled, Written::Angled),
@@ -247,7 +259,7 @@ impl WrittenTarget {
         let end = unescaped(rest, |sign, open| match by {
             Written::Angled => sign == '>',
             Written::Plain | Written::In(_) | Written::Percent => {
-                sign.is_whitespace() || (sign == ')' && open == 0)
+                sign <= ' ' || (sign == ')' && open == 0)
             }
         });
         let (said, name) = said_by(rest.get(..end).unwrap_or_default());
@@ -270,6 +282,11 @@ impl WrittenTarget {
             Span::new(place.end - behind.len(), place.end),
         ))
     }
+}
+
+/// Whether Markdown takes the sign for space around a target: it knows none beyond ASCII.
+const fn is_space(sign: char) -> bool {
+    matches!(sign, '\t'..='\r' | ' ')
 }
 
 /// What a target says in Markdown, and how much of it stands before its query or its place.
