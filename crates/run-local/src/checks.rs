@@ -25,7 +25,7 @@ const KEPT_LINES: usize = 60;
 const KEPT_BYTES: usize = 8 * 1024;
 
 /// How long a judge that says nothing of the work now is left alone before it is asked again, each time.
-const WAITS: [Duration; 2] = [Duration::from_secs(60), Duration::from_secs(5 * 60)];
+pub(crate) const WAITS: [Duration; 2] = [Duration::from_secs(60), Duration::from_secs(5 * 60)];
 
 /// What became of the checks.
 #[derive(Debug)]

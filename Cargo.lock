@@ -5516,6 +5516,7 @@ dependencies = [
  "toml_edit",
  "tracing",
  "unicode-normalization",
+ "yw-candidate",
  "yw-domain",
  "yw-extension",
  "yw-extension-host",

@@ -3,6 +3,7 @@
 
 use std::ffi::OsString;
 
+use yw_candidate::CandidateId;
 use yw_domain::run::tools::PASSED_ON;
 use yw_run::RunKey;
 
@@ -15,6 +16,9 @@ const OF_HOOKS: [&str; 2] = ["YW_CONFIG_DIR", "YW_STATE_DIR"];
 
 /// The variable that names the run to every command of it, the hooks of its agents included.
 pub const RUN_VAR: &str = "YW_RUN";
+
+/// The variable that tells the commands of a trial which candidate it is of.
+const CANDIDATE_VAR: &str = "YW_CANDIDATE";
 
 /// Whose work a command does, by the variable that says so to it.
 #[derive(Debug, Clone, Copy)]
@@ -29,6 +33,14 @@ impl<'a> Owner<'a> {
         Self {
             variable: RUN_VAR,
             name: key.as_str(),
+        }
+    }
+
+    /// The candidate of this name.
+    pub(crate) fn candidate(id: &'a CandidateId) -> Self {
+        Self {
+            variable: CANDIDATE_VAR,
+            name: id.as_str(),
         }
     }
 

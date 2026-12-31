@@ -162,6 +162,20 @@ impl Trees {
         Ok(head == at.as_str() && git(tree, status)?.is_empty())
     }
 
+    /// Takes `tree`, which was opened for the commands of the project, to the commit `at`. Whatever they changed
+    /// or added is gone, but for what git ignores. A branch that one of them checked out there stays where it is.
+    ///
+    /// # Errors
+    /// [`TreeError`] when git cannot.
+    pub fn turn_to(&self, tree: &Path, at: &CommitSha) -> Result<(), TreeError> {
+        self.registered(tree)?;
+        git(
+            tree,
+            ["checkout", "--quiet", "--force", "--detach", at.as_str()],
+        )?;
+        git(tree, ["clean", "--quiet", "--force", "-d"]).map(drop)
+    }
+
     /// Keeps `commit` by the ref `name`, so that git does not clear it away.
     ///
     /// # Errors

@@ -23,6 +23,7 @@ toml = "1.1.8"
 toml_edit = "0.25.21"
 tracing = "0.1.44"
 unicode-normalization = "0.1.26"
+yw-candidate = { path = "../candidate" }
 yw-domain = { path = "../domain" }
 yw-extension = { path = "../extension" }
 yw-extension-host = { path = "../extension-host" }

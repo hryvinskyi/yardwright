@@ -15,6 +15,7 @@
 #![cfg(unix)]
 
 mod branch_name;
+mod candidate;
 mod changes;
 mod checks;
 mod cleaning;
@@ -53,6 +54,7 @@ mod word_pictures;
 mod words;
 
 pub use branch_name::branch_for;
+pub use candidate::{Bounds, Follows, GaveUp, TreeTrials};
 pub use changes::changes;
 pub use checks::{Checked, CheckedOutcome, Checker};
 pub use cleaning::{NotCleaned, WhyNotCleaned};

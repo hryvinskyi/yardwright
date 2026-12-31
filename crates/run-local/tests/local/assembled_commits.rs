@@ -15,7 +15,7 @@ use crate::trees::{Bench, git};
 const LINES: &str = "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\n";
 
 /// A remote whose `main` holds [`LINES`] in `lines.txt`, and a checkout of it.
-fn bench() -> Bench {
+pub(crate) fn bench() -> Bench {
     let bench = Bench::new();
     fs::write(bench.remote.join("lines.txt"), LINES).unwrap();
     git(&bench.remote, &["add", "."]);
@@ -24,12 +24,12 @@ fn bench() -> Bench {
     bench
 }
 
-fn commit(dir: &Path, name: &str) -> CommitSha {
+pub(crate) fn commit(dir: &Path, name: &str) -> CommitSha {
     CommitSha::parse(&git(dir, &["rev-parse", &format!("{name}^{{commit}}")])).unwrap()
 }
 
 /// A branch of the remote, made at `from`, with one commit in which `file` holds `text`.
-fn change(bench: &Bench, branch: &str, from: &str, file: &str, text: &str) -> CommitSha {
+pub(crate) fn change(bench: &Bench, branch: &str, from: &str, file: &str, text: &str) -> CommitSha {
     let dir = &bench.remote;
     git(dir, &["checkout", "-q", "-B", branch, from]);
     fs::write(dir.join(file), text).unwrap();
