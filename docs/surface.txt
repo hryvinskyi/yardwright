@@ -2639,6 +2639,9 @@ ack_not_required
 address_changed
 already_escalated
 ambiguous_area
+ambiguous_candidate
+another_way_to_publish
+approval_lapsed
 area_held
 batch_too_large
 body_too_large
@@ -2723,7 +2726,10 @@ no_confirmed_address
 no_recipients
 nobody_listens
 not_a_picture
+not_a_publisher
 not_a_recipient
+not_an_approver
+not_approved
 not_author
 not_found
 not_grantor
@@ -2731,6 +2737,7 @@ not_holder
 not_publishable
 not_stale
 not_stalled
+not_to_withdraw
 not_waiting
 note_edited_meanwhile
 note_stays
@@ -2740,6 +2747,7 @@ offer_gone
 own_claim
 own_hold
 own_parent
+own_proposal
 parent_cycle
 picture_gone
 picture_mismatch
@@ -2752,8 +2760,18 @@ project_ends
 project_exists
 project_in_use
 project_moved
+proposal_approved
+proposal_closed
+proposal_differs
+proposal_incomplete
+proposal_too_large
+publication_led_elsewhere
+publication_runs
+publication_still_asked
+publication_taken
 qa_not_accepted
 ranks_out_of_order
+recipient_moved
 repo_unreadable
 repository_differs_from_ref
 reserved
@@ -2832,6 +2850,7 @@ unknown_board_option
 unknown_environment
 unknown_label
 unknown_module
+unknown_recipient
 unknown_repo
 unknown_slot
 unknown_work_type
@@ -2839,6 +2858,7 @@ unlisted_repository
 unsupported_media_type
 wide_and_held
 wide_overlap
+withdrawal_needs_words
 worktree_names_invalid
 worktree_not_held
 

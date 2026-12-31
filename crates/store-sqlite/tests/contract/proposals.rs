@@ -7,9 +7,10 @@ use super::*;
 use yw_app::ports::{ProposalsListed, PublicationEnd};
 use yw_domain::ids::ProposalId;
 use yw_domain::proposal::{
-    Approval, ByHand, ByHandFile, CandidateDigest, Closing, Hand, HandHeld, Proposal, ProposalEnd,
-    ProposalState, ProposalWords, ProposedBase, ProposedCandidate, ProposedChange, ProposedCheck,
-    ProposedName, PublicationFault, WayDigest, WayToPublish, WhatItIsCalled,
+    Approval, ByHand, ByHandFile, CandidateDigest, CandidateStart, Closing, Hand, HandHeld,
+    Proposal, ProposalEnd, ProposalState, ProposalWords, ProposedBase, ProposedCandidate,
+    ProposedChange, ProposedCheck, ProposedName, PublicationFault, WayDigest, WayToPublish,
+    WhatItIsCalled,
 };
 use yw_domain::recipient::RecipientName;
 use yw_domain::run::foreign_line::ForeignLine;
@@ -268,6 +269,11 @@ async fn proposals_are_found_by_what_is_asked_of_them(store: Arc<dyn Store>) {
     assert_eq!(numbers(&led_by.unwrap()), [1]);
     let of = tx.open_proposal_of(A, &digest('2')).await.unwrap();
     assert_eq!(of, None, "it closed");
+    for (start, expected) in [("3", vec![3]), ("33333", vec![3]), ("32", vec![])] {
+        let start = CandidateStart::parse(start).unwrap();
+        let found = tx.proposals_starting_with(A, &start).await.unwrap();
+        assert_eq!(numbers(&found), expected, "{start}");
+    }
     for (listed, most, expected) in [
         (ProposalsListed::All, 9, vec![4, 3, 2, 1]),
         (ProposalsListed::Open, 9, vec![4, 3, 1]),

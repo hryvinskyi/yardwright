@@ -1,5 +1,6 @@
 //! The table of refusals: the HTTP status of each one, and what it names that the caller can act on.
 
+mod candidates;
 mod items;
 mod tracker;
 
@@ -44,6 +45,7 @@ use yw_domain::worktree::WorktreeRefused;
 use crate::views::items::SimilarItemView;
 use crate::views::tracker::IssueView;
 
+use candidates::{candidate_details, candidate_status};
 use items::{file_status, item_status};
 use tracker::{tracker_details, tracker_status, tracker_token_status};
 
@@ -218,6 +220,7 @@ pub(super) fn status_of(error: &AppError) -> StatusCode {
         | AppError::SelfRemoval => StatusCode::CONFLICT,
         AppError::CursorExpired { .. } => StatusCode::GONE,
         AppError::Item(refused) => item_status(refused),
+        AppError::Candidate(refused) => candidate_status(refused),
         AppError::Membership(refused) => membership_status(refused),
         AppError::SignIn(refused) => match refused {
             SignInRefused::TicketGone => StatusCode::NOT_FOUND,
@@ -303,6 +306,7 @@ pub(super) fn details_of(error: &AppError) -> Map<String, Value> {
             details.put("issue", IssueView::opened(issue));
         }
         AppError::Tracker(refused) => tracker_details(refused, &mut details),
+        AppError::Candidate(refused) => candidate_details(refused, &mut details),
         AppError::ProjectMoved { to: Some(to) } => details.put("moved_to", to.as_str()),
         AppError::ProjectEnds { at, by } => {
             details.time("at", *at);

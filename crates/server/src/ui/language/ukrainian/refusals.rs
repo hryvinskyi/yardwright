@@ -1,6 +1,7 @@
 //! Why a request was refused, in Ukrainian. A refusal that only a command, an agent or an operator meets
 //! has none, and reads as the error says it.
 
+mod candidates;
 mod items;
 mod people;
 mod runs;
@@ -39,6 +40,7 @@ pub fn refusal(error: &AppError) -> Option<String> {
             "взяту задачу поновили або взяли заново після того, як її віддали прогону, тож вона лишається, як є; подивіться на задачу й віддайте її прогону ще раз".to_owned()
         }
         AppError::RunOrder(refused) => return runs::not_asked(refused),
+        AppError::Candidate(refused) => candidates::not_done(refused),
         AppError::RunWords(refused) => runs::unsaid(refused),
         AppError::RunMarks(refused) => runs::unmarked(*refused),
         AppError::WordPicture(refused) => runs::no_picture(refused),
@@ -132,6 +134,10 @@ fn missing_words(missing: &Missing) -> Option<String> {
         Missing::Item(item) => format!("задачі {item} немає"),
         Missing::Note(note) => format!("коментаря {note} у цієї задачі немає"),
         Missing::File(file) => format!("файлу {file} у цієї задачі немає"),
+        Missing::Proposal(proposal) => format!("пропозиції {proposal} немає"),
+        Missing::Candidate(start) => {
+            format!("кандидата, що починається на {start}, не подавали")
+        }
         Missing::RunQuestion => "цього запитання прогону вже немає".to_owned(),
         Missing::Run(run) => format!("прогону {run} серед ваших немає"),
         Missing::RunPicture(_) => "цього зображення в прогоні немає".to_owned(),

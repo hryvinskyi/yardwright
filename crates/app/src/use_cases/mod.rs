@@ -81,6 +81,7 @@ mod open_queue;
 mod open_ui_session;
 mod operate_project;
 mod post_message;
+mod proposals;
 mod prune;
 mod publish_item;
 mod qa_outcomes;
@@ -266,6 +267,9 @@ pub use open_file::OpenFile;
 pub use open_ui_session::{OpenUiSession, OpenedUiSession, UI_SESSION_LIFETIME};
 pub use operate_project::OperateProject;
 pub use post_message::{PostMessage, PostMessageInput, PostedMessage};
+pub use proposals::{
+    DecidedProposal, Leads, MOST_PROPOSALS_LISTED, NamedProposal, Proposals, ShownProposal,
+};
 pub use prune::{NOTIFICATIONS_KEPT, Prune, PruneReport};
 pub use publish_item::{PublishItem, PublishOutcome, PublishedItem};
 pub use qa_outcomes::{NamedQaOutcome, QaOutcomes};
@@ -559,6 +563,8 @@ pub struct UseCases {
     pub change_role: ChangeRole,
     /// See [`Invitations`].
     pub invitations: Invitations,
+    /// See [`Proposals`].
+    pub proposals: Proposals,
     /// See [`JoinProject`].
     pub join_project: JoinProject,
     /// See [`MemberHoldings`].
@@ -780,6 +786,7 @@ impl UseCases {
             create_member: CreateMember::new(deps),
             change_role: ChangeRole::new(deps),
             invitations: Invitations::new(deps),
+            proposals: Proposals::new(deps),
             join_project: JoinProject::new(deps),
             member_holdings: MemberHoldings::new(deps),
             change_project: ChangeProject::new(deps),

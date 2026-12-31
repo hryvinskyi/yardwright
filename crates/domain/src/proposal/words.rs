@@ -54,7 +54,31 @@ impl WayDigest {
     }
 }
 
+/// The beginning of a candidate's digest, by which a person names it: 1 to 64 hexadecimal digits.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub struct CandidateStart(String);
+
+/// The text begins no digest.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+#[error("a candidate is named by the beginning of its id: 1 to 64 digits of 0-9 and a-f")]
+pub struct NotAStart;
+
+impl CandidateStart {
+    /// Parses the beginning of a digest.
+    ///
+    /// # Errors
+    /// [`NotAStart`].
+    pub fn parse(text: &str) -> Result<Self, NotAStart> {
+        let is_digit = |digit: char| matches!(digit, '0'..='9' | 'a'..='f');
+        ((1..=64).contains(&text.len()) && text.chars().all(is_digit))
+            .then(|| Self(text.to_owned()))
+            .ok_or(NotAStart)
+    }
+}
+
 string_value!(CandidateDigest, NotADigest);
+string_value!(CandidateStart, NotAStart);
 string_value!(WayDigest, NotADigest);
 
 /// What a project calls a part of a candidate, such as a change, a check or the base: one line of 1 to 300

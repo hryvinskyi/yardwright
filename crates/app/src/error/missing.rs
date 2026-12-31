@@ -4,13 +4,14 @@ use thiserror::Error;
 
 use yw_domain::handle::Handle;
 use yw_domain::ids::{
-    ActionId, FileId, GrantId, InvitationId, ItemId, MessageId, NoteId, RunAskId, RunOrderId,
-    SessionId, SetupAskId, ThreadId,
+    ActionId, FileId, GrantId, InvitationId, ItemId, MessageId, NoteId, ProposalId, RunAskId,
+    RunOrderId, SessionId, SetupAskId, ThreadId,
 };
 use yw_domain::item::SendingKey;
 use yw_domain::label::LabelName;
 use yw_domain::member::ExternalLogin;
 use yw_domain::project::ProjectSlug;
+use yw_domain::proposal::CandidateStart;
 use yw_domain::run::RunKey;
 use yw_domain::run::view::PictureDigest;
 use yw_domain::saved_text::TextName;
@@ -76,6 +77,12 @@ pub enum Missing {
     /// No invitation of that id.
     #[error("there is no invitation {0}")]
     Invitation(InvitationId),
+    /// No proposal of that id.
+    #[error("there is no proposal {0} of a candidate")]
+    Proposal(ProposalId),
+    /// No proposal of a candidate that begins in this way.
+    #[error("no candidate that begins with {0} was proposed")]
+    Candidate(CandidateStart),
     /// No session of that id belonging to the caller.
     #[error("there is no session {0} of yours; register the session first")]
     Session(SessionId),

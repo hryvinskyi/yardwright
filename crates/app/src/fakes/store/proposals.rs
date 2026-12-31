@@ -6,7 +6,7 @@ use async_trait::async_trait;
 use time::OffsetDateTime;
 
 use yw_domain::ids::{MemberId, ProjectId, ProposalId};
-use yw_domain::proposal::{CandidateDigest, Closing, Proposal, ProposalEnd, ProposalState};
+use yw_domain::proposal::{CandidateDigest, CandidateStart, Proposal, ProposalEnd, ProposalState};
 use yw_domain::recipient::RecipientName;
 
 use super::MemoryTx;
@@ -15,22 +15,13 @@ use crate::ports::{ProposalRows, ProposalsListed, PublicationEnd, StoreError, St
 /// Each proposal, by its project and its number.
 pub(super) type ProposalsState = BTreeMap<(ProjectId, ProposalId), Proposal>;
 
-fn closing(proposal: &Proposal) -> Option<&Closing> {
-    match &proposal.state {
-        ProposalState::Closed(closing) => Some(closing),
-        ProposalState::Waiting
-        | ProposalState::Approved { .. }
-        | ProposalState::Publishing { .. } => None,
-    }
-}
-
 fn is_publishing(proposal: &Proposal) -> bool {
     matches!(proposal.state, ProposalState::Publishing { .. })
 }
 
 /// When the proposal closed in this way, if it did.
 fn ended_at(proposal: &Proposal, end: PublicationEnd) -> Option<OffsetDateTime> {
-    let closing = closing(proposal)?;
+    let closing = proposal.closing()?;
     let is_so = match end {
         PublicationEnd::Published => matches!(closing.end, ProposalEnd::Published { .. }),
         PublicationEnd::Failed => matches!(closing.end, ProposalEnd::Failed { .. }),
@@ -41,7 +32,7 @@ fn ended_at(proposal: &Proposal, end: PublicationEnd) -> Option<OffsetDateTime> 
 /// The members whom the proposal names.
 pub(super) fn members_of(proposal: &Proposal) -> impl Iterator<Item = MemberId> {
     let approver = proposal.approval().map(|approval| approval.by);
-    let closer = closing(proposal).map(|closing| closing.by);
+    let closer = proposal.closing().map(|closing| closing.by);
     let leader = proposal.hand.as_ref().map(|held| held.by);
     let others = [approver, closer, leader].into_iter().flatten();
     std::iter::once(proposal.by).chain(others)
@@ -123,6 +114,19 @@ impl ProposalRows for MemoryTx {
         Ok(self.open_proposals(project, is_of).next().cloned())
     }
 
+    async fn proposals_starting_with(
+        &mut self,
+        project: ProjectId,
+        start: &CandidateStart,
+    ) -> StoreResult<Vec<Proposal>> {
+        let newest = self.proposals_of(project).rev();
+        let meant = newest.filter(|proposal| {
+            let candidate = proposal.proposed.candidate.as_str();
+            candidate.starts_with(start.as_str())
+        });
+        Ok(meant.cloned().collect())
+    }
+
     async fn open_proposals_to(
         &mut self,
         project: ProjectId,
@@ -190,7 +194,9 @@ impl ProposalRows for MemoryTx {
         let last: BTreeSet<ProposalId> = last.into_values().map(|(_, id)| id).collect();
         let before = self.work.proposals.len();
         self.work.proposals.retain(|(of, id), proposal| {
-            let is_old = closing(proposal).is_some_and(|closing| closing.at < closed_before);
+            let is_old = proposal
+                .closing()
+                .is_some_and(|closing| closing.at < closed_before);
             *of != project || !is_old || last.contains(id)
         });
         let removed = before - self.work.proposals.len();

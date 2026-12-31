@@ -4,7 +4,7 @@ use async_trait::async_trait;
 use time::OffsetDateTime;
 
 use yw_domain::ids::{MemberId, ProjectId, ProposalId};
-use yw_domain::proposal::{CandidateDigest, Proposal};
+use yw_domain::proposal::{CandidateDigest, CandidateStart, Proposal};
 use yw_domain::recipient::RecipientName;
 
 use super::store::StoreResult;
@@ -50,6 +50,12 @@ pub trait ProposalRows: Send {
         project: ProjectId,
         candidate: &CandidateDigest,
     ) -> StoreResult<Option<Proposal>>;
+    /// The proposals of the candidates that begin in this way, the newest first.
+    async fn proposals_starting_with(
+        &mut self,
+        project: ProjectId,
+        start: &CandidateStart,
+    ) -> StoreResult<Vec<Proposal>>;
     /// The open proposals for this recipient, by their numbers.
     async fn open_proposals_to(
         &mut self,

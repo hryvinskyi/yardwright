@@ -57,7 +57,8 @@ pub struct RemovedMember {
 /// deleted, with the notes they wrote about their runs, what they asked of their machines and the
 /// listeners on those; what they follow and what they read of its news is forgotten, and the texts they
 /// saved for themself and the steps they took to their first run are deleted; the invitations they made
-/// that are open are withdrawn; their outside channels go and every notification still to be sent to them
+/// that are open are withdrawn; a publication that a process of theirs leads is free for somebody else to go
+/// on with; their outside channels go and every notification still to be sent to them
 /// is withdrawn, so nothing more reaches them there; each of their claims is released, its item open again (`force_released`);
 /// their holds on slots end and their places in queues and the offers to them go, the freed slots
 /// offered on (`slot_force_released`); every hold of their worktree pools ends
@@ -131,6 +132,10 @@ impl RemoveMember {
         let invitations_withdrawn = work
             .withdraw_invitations_of(project, member.id, now)
             .await?;
+        for mut proposal in work.open_proposals_led_by(project, member.id).await? {
+            proposal.let_go_of_member(member.id);
+            work.update_proposal(project, &proposal).await?;
+        }
         let login = member.external_login.as_ref();
         outbox::block_unfinished(&mut *work, project, member.id, login, now).await?;
         for notification in work.pending_notifications(project).await? {

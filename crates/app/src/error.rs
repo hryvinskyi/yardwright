@@ -5,6 +5,7 @@ mod label;
 mod membership;
 mod missing;
 mod project;
+mod proposal;
 mod run_orders;
 mod run_pictures;
 mod run_words;
@@ -51,6 +52,7 @@ pub use label::LabelRefused;
 pub use membership::MembershipRefused;
 pub use missing::{Duplicate, Missing};
 pub use project::ProjectRefused;
+pub use proposal::{CandidateRefused, ProposalRefusal};
 pub use run_orders::RunOrderRefused;
 pub use run_pictures::RunPictureRefused;
 pub use run_words::RunWordsRefused;
@@ -132,6 +134,10 @@ pub enum AppError {
     /// A text of the caller's is not saved.
     #[error(transparent)]
     SavedText(#[from] SavedTextRefused),
+    /// A proposal of a candidate is not made, or stays as it is. Boxed, so that a refusal stays small enough
+    /// to travel in every result.
+    #[error(transparent)]
+    Candidate(Box<CandidateRefused>),
     /// A label is not saved, or an item does not get the labels it was to have.
     #[error(transparent)]
     Label(#[from] LabelRefused),
@@ -389,6 +395,7 @@ impl AppError {
             Self::RunPicture(refused) => refused.code(),
             Self::WordPicture(refused) => refused.code(),
             Self::SavedText(refused) => refused.code(),
+            Self::Candidate(refused) => refused.code(),
             Self::Label(refused) => refused.code(),
             Self::Claim(refused) => match refused.reason {
                 ClaimRefused::RunConflict => "run_claim_conflict",
@@ -529,6 +536,12 @@ impl AppError {
                 StoreError::Duplicate | StoreError::Corrupt { .. } | StoreError::Backend(_),
             ) => "internal",
         }
+    }
+}
+
+impl From<CandidateRefused> for AppError {
+    fn from(refused: CandidateRefused) -> Self {
+        Self::Candidate(Box::new(refused))
     }
 }
 

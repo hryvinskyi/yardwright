@@ -1,0 +1,174 @@
+//! Candidates put before those who may approve them: what is decided on each, and how its publication is led.
+
+mod deciding;
+mod leading;
+mod people;
+mod telling;
+
+use std::sync::Arc;
+
+use yw_domain::handle::Handle;
+use yw_domain::hot_rule::HotRuleRegistry;
+use yw_domain::ids::ProposalId;
+use yw_domain::proposal::{CandidateStart, Decided, Proposal};
+
+use crate::actor::Actor;
+use crate::dependencies::Dependencies;
+use crate::error::{AppError, CandidateRefused, Missing};
+use crate::ports::{Clock, EventNotifier, IdGen, ProposalsListed, PublicationEnd, Store};
+use crate::work::Work;
+
+pub use leading::Leads;
+use people::People;
+
+/// The most proposals a list holds.
+pub const MOST_PROPOSALS_LISTED: u32 = 200;
+
+/// A proposal with the handles of the members it names.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NamedProposal {
+    /// The proposal.
+    pub proposal: Proposal,
+    /// Who proposed it.
+    pub by: Handle,
+    /// Who approved it.
+    pub approved_by: Option<Handle>,
+    /// Who closed it.
+    pub closed_by: Option<Handle>,
+    /// Whose process leads its publication, or led it last.
+    pub led_by: Option<Handle>,
+}
+
+/// A proposal with all that somebody who decides on it looks at.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ShownProposal {
+    /// The proposal.
+    pub named: NamedProposal,
+    /// Whether the approval it has still counts.
+    pub is_approval_standing: bool,
+    /// Who may approve it now; `None` when the project's settings name recipients, and not this one.
+    pub approvers: Option<Vec<Handle>>,
+    /// The last version that worked at its recipient, before this one when this one was published.
+    pub last_live: Option<NamedProposal>,
+    /// The publication that failed there after that, so that something else may work there.
+    pub failed_since: Option<NamedProposal>,
+}
+
+/// A proposal after something was decided on it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DecidedProposal {
+    /// As it is then.
+    pub shown: ShownProposal,
+    /// Whether that was decided by this call.
+    pub decided: Decided,
+}
+
+/// The proposals of a project, for its people.
+pub struct Proposals {
+    store: Arc<dyn Store>,
+    clock: Arc<dyn Clock>,
+    ids: Arc<dyn IdGen>,
+    notifier: Arc<dyn EventNotifier>,
+    hot_rules: Arc<HotRuleRegistry>,
+}
+
+impl Proposals {
+    /// Builds the use case.
+    pub fn new(deps: &Dependencies) -> Self {
+        Self {
+            store: deps.store.clone(),
+            clock: deps.clock.clone(),
+            ids: deps.ids.clone(),
+            notifier: deps.notifier.clone(),
+            hot_rules: deps.hot_rules.clone(),
+        }
+    }
+
+    /// The newest proposals, at most [`MOST_PROPOSALS_LISTED`] of them.
+    ///
+    /// # Errors
+    /// [`AppError::Forbidden`] for an integration; [`AppError::Store`] when the store fails.
+    pub async fn list(
+        &self,
+        actor: &Actor,
+        listed: ProposalsListed,
+    ) -> Result<Vec<NamedProposal>, AppError> {
+        actor.require_person()?;
+        let mut work = Work::begin_reading_for(&*self.store, actor).await?;
+        let people = People::load(&mut work, &self.hot_rules).await?;
+        let proposals = work
+            .proposals(actor.project, listed, MOST_PROPOSALS_LISTED)
+            .await?;
+        proposals.into_iter().map(|one| people.named(one)).collect()
+    }
+
+    /// The proposal of the candidate that begins in this way: the open one, or else the newest.
+    ///
+    /// # Errors
+    /// [`AppError::Forbidden`] for an integration; [`AppError::NotFound`] when no such candidate was
+    /// proposed; [`CandidateRefused::Ambiguous`] when several were; [`AppError::Store`] when the store
+    /// fails.
+    pub async fn find(
+        &self,
+        actor: &Actor,
+        start: &CandidateStart,
+    ) -> Result<ShownProposal, AppError> {
+        actor.require_person()?;
+        let mut work = Work::begin_reading_for(&*self.store, actor).await?;
+        let found = work.proposals_starting_with(actor.project, start).await?;
+        let mut candidates: Vec<_> = found.iter().map(|one| &one.proposed.candidate).collect();
+        candidates.sort_unstable();
+        candidates.dedup();
+        if candidates.len() > 1 {
+            let candidates = candidates.into_iter().cloned().collect();
+            let start = start.clone();
+            return Err(CandidateRefused::Ambiguous { start, candidates }.into());
+        }
+        let open = found.iter().position(Proposal::is_open).unwrap_or(0);
+        let proposal = found
+            .into_iter()
+            .nth(open)
+            .ok_or_else(|| AppError::NotFound(Missing::Candidate(start.clone())))?;
+        let people = People::load(&mut work, &self.hot_rules).await?;
+        shown(&mut work, &people, proposal).await
+    }
+}
+
+/// The proposal of this number.
+async fn existing(work: &mut Work, id: ProposalId) -> Result<Proposal, AppError> {
+    let project = work.project_id();
+    let proposal = work.proposal(project, id).await?;
+    proposal.ok_or(AppError::NotFound(Missing::Proposal(id)))
+}
+
+/// The proposal with what is known around it.
+async fn shown(
+    work: &mut Work,
+    people: &People,
+    proposal: Proposal,
+) -> Result<ShownProposal, AppError> {
+    let project = work.project_id();
+    let recipient = &proposal.proposed.recipient;
+    let closed_at = |one: &Proposal| one.closing().map(|closing| closing.at);
+    let before = closed_at(&proposal);
+    let last_live = work
+        .last_ended_at(project, recipient, PublicationEnd::Published, before)
+        .await?;
+    let failed = work
+        .last_ended_at(project, recipient, PublicationEnd::Failed, before)
+        .await?;
+    let live_since = last_live.as_ref().and_then(closed_at);
+    let failed_since = failed.filter(|one| closed_at(one) > live_since);
+    let rule = people.rule_for(recipient).ok();
+    Ok(ShownProposal {
+        is_approval_standing: rule
+            .is_some_and(|rule| proposal.is_approval_standing(&people.rights(&proposal, rule))),
+        approvers: rule.map(|rule| people.approvers(&proposal, rule)),
+        last_live: last_live.map(|one| people.named(one)).transpose()?,
+        failed_since: failed_since.map(|one| people.named(one)).transpose()?,
+        named: people.named(proposal)?,
+    })
+}
+
+#[cfg(test)]
+mod tests;

@@ -30,8 +30,8 @@ pub use publishing::{
     ASKED_FOR, Around, Asking, Caller, LONGEST_CALL, LastLive, PublicationFact, Standing,
 };
 pub use words::{
-    CandidateDigest, NotADigest, NotAProposedName, NotProposalWords, NotWhatItIsCalled,
-    ProposalWords, ProposedName, WayDigest, WhatItIsCalled,
+    CandidateDigest, CandidateStart, NotADigest, NotAProposedName, NotAStart, NotProposalWords,
+    NotWhatItIsCalled, ProposalWords, ProposedName, WayDigest, WhatItIsCalled,
 };
 
 /// A candidate put before those who may approve it.
@@ -316,6 +316,16 @@ impl Proposal {
             ProposalState::Approved { approval, .. }
             | ProposalState::Publishing { approval, .. } => Some(*approval),
             ProposalState::Closed(closing) => closing.approval,
+        }
+    }
+
+    /// How it closed, when it did.
+    pub const fn closing(&self) -> Option<&Closing> {
+        match &self.state {
+            ProposalState::Closed(closing) => Some(closing),
+            ProposalState::Waiting
+            | ProposalState::Approved { .. }
+            | ProposalState::Publishing { .. } => None,
         }
     }
 

@@ -7,8 +7,8 @@ use time::OffsetDateTime;
 use yw_app::ports::{ProposalRows, ProposalsListed, PublicationEnd, StoreResult};
 use yw_domain::ids::{MemberId, ProjectId, ProposalId, ThreadId};
 use yw_domain::proposal::{
-    Approval, CandidateDigest, Closing, Hand, HandHeld, Proposal, ProposalEnd, ProposalState,
-    ProposalWords, WhatItIsCalled,
+    Approval, CandidateDigest, CandidateStart, Closing, Hand, HandHeld, Proposal, ProposalEnd,
+    ProposalState, ProposalWords, WhatItIsCalled,
 };
 use yw_domain::recipient::RecipientName;
 use yw_domain::session::HostName;
@@ -238,6 +238,19 @@ impl ProposalRows for SqliteTx {
             .bind(candidate.as_str().to_owned());
         let row = self.optional(statement).await?;
         row.as_ref().map(proposal).transpose()
+    }
+
+    async fn proposals_starting_with(
+        &mut self,
+        project: ProjectId,
+        start: &CandidateStart,
+    ) -> StoreResult<Vec<Proposal>> {
+        let statement = sqlx::query(proposals_where!(
+            "substr(candidate, 1, length(?2)) = ?2 ORDER BY id DESC"
+        ))
+        .bind(int(project.get())?)
+        .bind(start.as_str().to_owned());
+        self.all(statement).await?.iter().map(proposal).collect()
     }
 
     async fn open_proposals_to(

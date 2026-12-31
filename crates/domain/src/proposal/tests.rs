@@ -380,6 +380,17 @@ fn a_publication_goes_by_the_beginning_of_its_candidate_and_the_number_of_its_pr
 }
 
 #[test]
+fn a_candidate_is_named_by_the_digits_its_id_begins_with() {
+    let whole = "0a1b2c3d4e5f6789".repeat(4);
+    for start in ["0", &whole] {
+        assert_eq!(CandidateStart::parse(start).unwrap().as_str(), start);
+    }
+    for none in ["", "0A", "0x", "%", &format!("{whole}0")] {
+        assert_eq!(CandidateStart::parse(none), Err(NotAStart), "{none}");
+    }
+}
+
+#[test]
 fn only_a_member_that_the_recipient_names_decides_on_a_proposal() {
     let project = Project::new(bob_approves());
     let mut proposal = proposed();
