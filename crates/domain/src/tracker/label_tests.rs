@@ -38,7 +38,7 @@ fn labels_on_one_item_are_independent_but_wait_for_its_issue_to_open() {
         key: None,
         author: Some(MemberId(11)),
         payload: delivery.clone(),
-        login: None,
+        logins: Vec::new(),
         state: ActionState::WaitingForToken,
         attempts: 0,
         not_before: None,

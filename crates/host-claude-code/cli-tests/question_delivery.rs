@@ -581,6 +581,31 @@ fn check_resumed_web_answer(number: u32, applied: bool) {
 }
 
 #[test]
+fn a_resumed_run_claims_an_item_that_nobody_holds_any_more_and_goes_on_with_its_saved_answer() {
+    let lab = lab(true);
+    let (item, key) = waiting_after_an_interrupted_reclaim(&lab, 117, false);
+    let id = lab.item_json(&item)["item"]["id"].as_u64().unwrap();
+    succeeded(lab.yw(&["release", &item]));
+    lab.server.advance(time::Duration::seconds(1));
+    // Its new claim is made, and the run does not hear of it.
+    lab.server
+        .refuse_response_once("POST", &format!("/v1/items/{id}/claim"));
+    let resume = || wait_for_watcher(remote_watcher(&lab, &["run", "resume", &key]));
+    let unheard = resume();
+    let said = text(&unheard.stderr);
+    assert!(!unheard.status.success(), "{said}");
+    assert!(said.contains("The answer is saved"), "{said}");
+    assert_eq!(lab.calls("implement"), 1);
+
+    let result = resume();
+    assert!(result.status.success(), "{}", text(&result.stderr));
+    assert_eq!(
+        (lab.calls("implement"), lab.calls("review"), lab.creates()),
+        (2, 1, 1)
+    );
+}
+
+#[test]
 fn a_saved_answer_does_not_take_over_a_claim_that_replaced_the_runs_own() {
     let lab = lab(true);
     let (item, key) = waiting_after_an_interrupted_reclaim(&lab, 116, false);

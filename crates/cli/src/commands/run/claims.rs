@@ -217,7 +217,7 @@ pub(super) async fn verify_claims(
     record: &Record,
     again: &str,
 ) -> Result<(), Failure> {
-    verify_recorded_claims(connection, record, false, again).await
+    verify_recorded_claims(connection, record, Needs::Live, again).await
 }
 
 /// The same of a run whose agent waited for a person.
@@ -228,13 +228,24 @@ pub(super) async fn verify_waiting_claims(
 ) -> Result<(), Failure> {
     // No claim is renewed while an agent waits for a person. The answer renews the run's own one;
     // a related one that went stale has to be claimed again before the pull request can be made.
-    verify_recorded_claims(connection, record, true, again).await
+    verify_recorded_claims(connection, record, Needs::Held, again).await
+}
+
+/// The same of a run that has the answer its agent waited for, and that its person has go on. The
+/// run claims its item once more before it does, so it needs only that nobody else has it.
+pub(super) async fn verify_answered_claims(
+    connection: &Connection,
+    record: &Record,
+    again: &str,
+) -> Result<(), Failure> {
+    let needs = Needs::Free(record.claim_session);
+    verify_recorded_claims(connection, record, needs, again).await
 }
 
 async fn verify_recorded_claims(
     connection: &Connection,
     record: &Record,
-    allow_stale: bool,
+    needs_its_own: Needs<'_>,
     again: &str,
 ) -> Result<(), Failure> {
     let status = claims_now(connection).await?;
@@ -247,8 +258,8 @@ async fn verify_recorded_claims(
         return refused(record.item(), &Lost::Unwritten);
     }
     for link in record.primary.iter().chain(&record.related) {
-        let needs = if allow_stale && record.primary.as_ref() == Some(link) {
-            Needs::Held
+        let needs = if record.primary.as_ref() == Some(link) {
+            needs_its_own
         } else {
             Needs::Live
         };

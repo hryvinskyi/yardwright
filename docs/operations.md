@@ -404,8 +404,8 @@ the step being run. The writes left wait for a token, or are made under the new 
 
 Removing a member deletes their token; their writes still waiting end `blocked` (`member_removed`), and an admin's
 `yw tracker retry` makes one under the admin's own token. An issue label attestation stays with its author. An issue or
-a comment that GitHub can have made already is looked for first, also under the tracker login of the member who left.
-When yw had no login for that member as it removed them, look on GitHub yourself before you retry.
+a comment that GitHub can have made already is looked for first, also under the tracker login of each member it belonged
+to and who left. When yw had no login for such a member as it removed them, look on GitHub yourself before you retry.
 
 ### The key file
 
@@ -1258,9 +1258,10 @@ conditional release and pull request settlement even when labels are off. An old
 reject a handoff after the agent has worked. Keep the journal and resume after upgrading.
 
 An answer that is a note on the item is kept, whatever fails after it. When the server cannot be reached then, or the
-process is cut off, use `yw run resume <run>`: the run goes on with that answer. If the process was cut off before it
-heard that the note was made, the run says that it still waits. Type the same answer again then: no second note is
-made. A different answer to the same question is refused.
+process is cut off, use `yw run resume <run>`: the run goes on with that answer. When nobody holds the item any more,
+the run claims it again first. If the process was cut off before it heard that the note was made, the run says that it
+still waits. Type the same answer again then: no second note is made. A different answer to the same question is
+refused.
 
 For browser replies, upgrade the server and the local runner together. Run
 `yw run --wait-for-answers <item>` on the machine that owns the checkout. The signed-in

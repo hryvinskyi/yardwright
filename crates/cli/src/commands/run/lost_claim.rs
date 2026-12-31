@@ -3,7 +3,7 @@
 
 use yw_client::api::{Claim, Status};
 use yw_domain::handle::Handle;
-use yw_domain::ids::ItemId;
+use yw_domain::ids::{ItemId, SessionId};
 use yw_domain::review::PrRef;
 
 use super::super::journal::record::{LinkedClaim, Record};
@@ -24,6 +24,9 @@ pub(super) enum Needs<'a> {
     Live,
     /// Held, also when it went stale.
     Held,
+    /// Free for the run to claim its item anew: nobody holds it, or the run does, also by a claim
+    /// that it made in this session and did not hear of.
+    Free(Option<SessionId>),
     /// In review with this pull request.
     InReview(&'a PrRef),
 }
@@ -60,7 +63,7 @@ impl Claims<'_> {
     /// none when it is as it has to be.
     pub fn lost(&self, link: &LinkedClaim, run: Option<&str>, needs: Needs<'_>) -> Option<Lost> {
         let Some((claim, is_live)) = self.on(link.item) else {
-            return Some(Lost::Gone);
+            return (!matches!(needs, Needs::Free(_))).then_some(Lost::Gone);
         };
         if claim.holder != *self.me {
             return Some(Lost::Theirs(claim.holder.clone()));
@@ -68,11 +71,14 @@ impl Claims<'_> {
         if let Some(other) = claim.run.as_deref().filter(|owner| run != Some(owner)) {
             return Some(Lost::AnotherRuns(other.to_owned()));
         }
-        if claim.claimed_at != link.claimed_at || claim.run.as_deref() != run {
+        let is_unheard_of =
+            matches!(needs, Needs::Free(Some(session)) if session == claim.session_id);
+        let is_the_one = claim.claimed_at == link.claimed_at || is_unheard_of;
+        if !is_the_one || claim.run.as_deref() != run {
             return Some(Lost::Newer);
         }
         match needs {
-            Needs::Held => None,
+            Needs::Held | Needs::Free(_) => None,
             Needs::Live => (!is_live).then_some(Lost::Stale),
             Needs::InReview(pull) => {
                 let review = claim.review.as_ref().filter(|_| claim.in_review());

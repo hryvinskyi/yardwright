@@ -300,9 +300,9 @@ pub struct Action {
     pub author: Option<MemberId>,
     /// What it writes.
     pub payload: ActionPayload,
-    /// The tracker login a write of it may already have been made under, when yw knows one: that of
-    /// the member whose own request filed it, or of an author who left the project.
-    pub login: Option<ExternalLogin>,
+    /// The tracker logins a write of it may already have been made under, as far as yw knows them:
+    /// that of the member whose own request filed it, and those of authors who left the project.
+    pub logins: Vec<ExternalLogin>,
     /// Where it stands.
     pub state: ActionState,
     /// How many times a write was tried.
@@ -388,12 +388,12 @@ impl Action {
     }
 
     /// Whether its write may already have landed, `from` being the state it was started from: it
-    /// was unknown, tried before, or sent once for a member's request, under the login it keeps.
+    /// was unknown, tried before, or sent once under a login it keeps.
     /// Such a write is looked for before it is made again.
     pub fn may_have_landed(&self, from: ActionState) -> bool {
         from == ActionState::Unknown
             || self.attempts > 0
-            || self.login.is_some()
+            || !self.logins.is_empty()
             || self.waits_in_doubt()
     }
 
@@ -419,7 +419,8 @@ impl Action {
 
     /// The running write missed, for `reason`: it spends an attempt and waits longer after each
     /// one, and gives up once its attempts run out. One that may have landed (its answer never
-    /// came, or it started out unknown) is found out before it is written again.
+    /// came, or an earlier attempt was in doubt when it started) is found out before it is written
+    /// again.
     ///
     /// # Errors
     /// [`ActionTransitionError`] unless it is running.
@@ -431,9 +432,10 @@ impl Action {
         may_have_landed: bool,
     ) -> Result<(), ActionTransitionError> {
         let attempts = self.attempts + 1;
+        let in_doubt = from == ActionState::Unknown || self.waits_in_doubt();
         let to = if attempts >= MOST_ATTEMPTS {
             ActionState::Failed
-        } else if may_have_landed || from == ActionState::Unknown {
+        } else if may_have_landed || in_doubt {
             ActionState::Unknown
         } else {
             ActionState::Queued
@@ -540,7 +542,7 @@ impl Action {
     }
 
     /// Its author left the project, and nothing is written in their name any more. `login` is
-    /// theirs, under which an attempt may have landed.
+    /// theirs, under which an attempt may have landed as under those of the authors before them.
     ///
     /// # Errors
     /// [`ActionTransitionError`] when it is already finished.
@@ -550,7 +552,11 @@ impl Action {
         login: Option<&ExternalLogin>,
     ) -> Result<(), ActionTransitionError> {
         self.block(at, MEMBER_REMOVED)?;
-        self.login = self.login.take().or_else(|| login.cloned());
+        if let Some(login) = login
+            && !self.logins.iter().any(|kept| kept.is_same_as(login))
+        {
+            self.logins.push(login.clone());
+        }
         Ok(())
     }
 

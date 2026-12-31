@@ -6,7 +6,7 @@ use sqlx::sqlite::SqliteRow;
 
 use yw_app::ports::{StoreResult, TrackerActionRows};
 use yw_domain::ids::{ActionId, ItemId, MemberId, ProjectId};
-use yw_domain::member::ExternalLogin;
+use yw_domain::member::{ExternalLogin, ExternalLoginError};
 use yw_domain::tracker::{
     Action, ActionOn, ActionPayload, ActionState, ActionTarget, CommentKey, IssueNumber,
     LabelEvent, LabelRun, NewAction, TrackerRepo,
@@ -21,6 +21,18 @@ macro_rules! action_columns {
         "id, item_id, target_repo, target_number, comment_key, author_id, kind, payload, login, \
          state, attempts, not_before, last_error, result, version, created_at, updated_at"
     };
+}
+
+/// The logins of an action as its column has them: one after the other, with a space between them,
+/// which no login has in it.
+fn logins(text: &str) -> Result<Vec<ExternalLogin>, ExternalLoginError> {
+    text.split(' ').map(ExternalLogin::parse).collect()
+}
+
+/// `logins` as their column has them, which is empty for none.
+fn login_column(logins: &[ExternalLogin]) -> Option<String> {
+    let texts: Vec<_> = logins.iter().map(ExternalLogin::as_str).collect();
+    (!texts.is_empty()).then(|| texts.join(" "))
 }
 
 fn action(row: &SqliteRow) -> StoreResult<Action> {
@@ -49,7 +61,7 @@ fn action(row: &SqliteRow) -> StoreResult<Action> {
         key: f.opt_parse("comment_key", CommentKey::parse)?,
         author: f.opt_number("author_id")?.map(MemberId),
         payload,
-        login: f.opt_parse("login", ExternalLogin::parse)?,
+        logins: f.opt_parse("login", logins)?.unwrap_or_default(),
         state: ActionState::parse(&state).ok_or_else(|| f.bad("state", state))?,
         attempts: small(&f, "attempts")?,
         not_before: f.opt_time("not_before")?,
@@ -295,7 +307,7 @@ impl TrackerActionRows for SqliteTx {
             .bind(action.author.map(|member| int(member.get())).transpose()?)
             .bind(action.payload.kind().key())
             .bind(json(&action.payload)?)
-            .bind(action.login.as_ref().map(|login| login.as_str().to_owned()))
+            .bind(login_column(&action.logins))
             .bind(action.state.key())
             .bind(i64::from(action.attempts))
             .bind(opt_nanos(action.not_before)?)

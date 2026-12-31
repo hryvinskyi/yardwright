@@ -9,7 +9,7 @@ use super::super::journal::Journal;
 use super::super::order::Carrying;
 use super::super::settings::usable_file;
 use super::caller::Caller;
-use super::claims::{claim_held_up, verify_waiting_claims};
+use super::claims::{claim_held_up, verify_answered_claims};
 use super::crew::{Crew, RunPrograms, Team};
 use super::drive::drive;
 use super::layout::checkout_of;
@@ -217,7 +217,7 @@ pub async fn resume(
     if let Some(answer) = record.saved_answer().map(|saved| saved.text.clone()) {
         // An answer that ends the run leads to no work, so nobody else's claim is in its way.
         if !is_the_end(&record.progress.run, answer.trim()) {
-            verify_waiting_claims(&connection, &record, &aim.command(key)).await?;
+            verify_answered_claims(&connection, &record, &aim.command(key)).await?;
         }
         let (stop, _signals) = stop_on_signals(&journal);
         driving.stops_by(&stop);

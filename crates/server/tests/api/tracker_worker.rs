@@ -1054,6 +1054,46 @@ async fn an_opening_that_an_admin_took_over_is_theirs_and_is_found_when_its_answ
 }
 
 #[tokio::test]
+async fn an_opening_is_found_on_github_when_the_admin_who_took_it_over_has_left_as_well() {
+    let hub = Hub::new(&claimed_or_severity()).await;
+    let item = hub.asked_for(&hub.bob, "Refund rounding").await;
+    hub.github.fail_next_post("/repos/acme/widgets/issues", 502);
+    hub.pass().await;
+    hub.store_token(&hub.carol, CAROL_TOKEN).await;
+    let role = json!({"role": "admin", "was": "member"});
+    let promoted = hub.world.call(
+        Method::PATCH,
+        "/v1/admin/members/carol",
+        Some(&hub.alice.token),
+        Some(role),
+    );
+    assert!(promoted.await.status.is_success());
+    for (leaves, by) in [("bob", &hub.alice), ("alice", &hub.carol)] {
+        let removed = hub
+            .world
+            .delete(by, &format!("/v1/admin/members/{leaves}"))
+            .await;
+        assert!(removed.status.is_success(), "{}", removed.body);
+        let opening = hub.of_kind(item, ActionKind::CreateIssue).await.remove(0);
+        assert_eq!(opening.state, ActionState::Blocked, "{opening:?}");
+        let retry = format!("/v1/admin/tracker/actions/{}/retry", opening.id);
+        hub.ok(by, &retry, json!({})).await;
+        // The first of the two opens the issue and never hears of it.
+        hub.github.lose_next_write_answer();
+        hub.pass().await;
+    }
+
+    let issues = hub.github.issues("acme/widgets");
+    assert_eq!(issues.len(), 1);
+    assert_eq!(issues[0].assignees, ["alice-gh"]);
+    let shown = hub
+        .world
+        .get(&hub.carol, &format!("/v1/items/{item}"))
+        .await;
+    assert_eq!(shown.body["item"]["ref"], "gh:acme/widgets#1");
+}
+
+#[tokio::test]
 async fn an_opening_tried_again_is_found_on_github_while_its_authors_token_is_refused() {
     let hub = Hub::new(&claimed_or_severity()).await;
     let noted = hub.published("Refund rounding").await;
@@ -1075,6 +1115,10 @@ async fn an_opening_tried_again_is_found_on_github_while_its_authors_token_is_re
 
     let retry = format!("/v1/admin/tracker/actions/{}/retry", opening.id);
     hub.ok(&hub.bob, &retry, json!({})).await;
+    // The first look is refused, and the next one is made all the same.
+    hub.github.fail_next_get("/repos/acme/widgets/issues", 502);
+    hub.pass().await;
+    hub.world.fakes.clock.advance(Duration::seconds(30));
     hub.pass().await;
 
     assert_eq!(hub.reference(item).await, "gh:acme/widgets#2");

@@ -115,7 +115,7 @@ async fn an_action_is_kept_whole_and_numbered_in_the_order_it_was_filed(store: A
             key: None,
             author: Some(ALICE),
             payload: create(),
-            login: Some(ExternalLogin::parse("alice-gh").unwrap()),
+            logins: vec![ExternalLogin::parse("alice-gh").unwrap()],
             state: ActionState::Held,
             attempts: 0,
             not_before: None,
@@ -148,6 +148,9 @@ async fn an_action_changes_only_from_the_version_it_was_read_at(store: Arc<dyn S
     blocked.attempts = 3;
     blocked.not_before = Some(at(40));
     blocked.result = Some("tried twice".to_owned());
+    blocked.logins = ["bob-gh", "alice-gh"]
+        .map(|login| ExternalLogin::parse(login).unwrap())
+        .to_vec();
 
     let mut tx = store.begin().await.unwrap();
     assert!(

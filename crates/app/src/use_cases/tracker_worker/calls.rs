@@ -60,11 +60,11 @@ impl CallFor<'_> {
     /// The logins an earlier attempt can have written under. What anybody else wrote is not the
     /// action's, whatever marker it carries.
     fn logins(&self) -> impl Iterator<Item = &ExternalLogin> {
-        let earlier = self.action.login.as_ref();
+        let earlier = &self.action.logins;
         let now = self
             .login
-            .filter(|login| earlier.is_none_or(|earlier| !earlier.is_same_as(login)));
-        earlier.into_iter().chain(now)
+            .filter(|login| !earlier.iter().any(|earlier| earlier.is_same_as(login)));
+        earlier.iter().chain(now)
     }
 
     /// Whether an earlier attempt posted the comment carrying `marker` on `issue`.

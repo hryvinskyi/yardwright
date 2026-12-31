@@ -1,6 +1,8 @@
 //! A tracker action's states: the names they are stored by, which of them are finished, and the
 //! moves each state allows.
 
+use std::slice;
+
 use crate::ids::{ActionId, ItemId};
 use crate::member::{ExternalLogin, Role};
 use crate::testing::{ALICE, BOB, at};
@@ -13,7 +15,7 @@ fn action(state: ActionState) -> Action {
         key: None,
         author: Some(ALICE),
         payload: ActionPayload::SetFields,
-        login: None,
+        logins: Vec::new(),
         state,
         attempts: 2,
         not_before: None,
@@ -330,8 +332,8 @@ fn a_blocked_or_failed_action_is_retried_afresh_and_a_removed_members_under_the_
     assert_eq!(removed.retry(at(5), BOB), Ok(true));
     assert_eq!(removed.trouble(), None);
     assert_eq!(
-        removed.login,
-        Some(alices),
+        removed.logins,
+        slice::from_ref(&alices),
         "it can be there under that login"
     );
     assert_eq!(removed.state, ActionState::Queued);
@@ -342,6 +344,9 @@ fn a_blocked_or_failed_action_is_retried_afresh_and_a_removed_members_under_the_
         removed.may_have_landed(removed.state),
         "nobody says whether it was sent"
     );
+    let bobs = ExternalLogin::parse("bob-gh").unwrap();
+    removed.lose_author(at(6), Some(&bobs)).unwrap();
+    assert_eq!(removed.logins, [alices, bobs], "both can have written it");
 
     let mut failed = Action {
         last_error: Some("GitHub answered 502".to_owned()),
@@ -355,6 +360,11 @@ fn a_blocked_or_failed_action_is_retried_afresh_and_a_removed_members_under_the_
         failed.may_have_landed(failed.state),
         "its last answer may have been lost"
     );
+    let from = failed.start(at(6)).unwrap();
+    failed
+        .miss(at(7), "GitHub answered 502", from, false)
+        .unwrap();
+    assert!(failed.is_in_doubt(), "a look that failed settles nothing");
 
     for state in [
         ActionState::Queued,
@@ -392,7 +402,7 @@ fn a_write_may_have_landed_when_it_was_unknown_tried_before_or_sent_while_someon
         // a member's request sent it once, under this login
         (
             Action {
-                login: Some(ExternalLogin::parse("alice-gh").unwrap()),
+                logins: vec![ExternalLogin::parse("alice-gh").unwrap()],
                 ..fresh
             },
             ActionState::Queued,
