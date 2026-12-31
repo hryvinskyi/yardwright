@@ -3694,6 +3694,7 @@ rule is `422 invalid_settings`, naming the setting at fault; a body that is no s
 | `repos` | For a project with several: `[{ "id", "remote", "areas", "hot", "protected_refs", "pr_status", "contracts", "area_deps" }]`. The two layouts are never mixed. |
 | `slots` | The shared actions one member does at a time; see below. |
 | `arbiters` | The handles of the members who settle what agents do not agree on (`POST /v1/escalations`). A handle that is no person of the project, or a member removed since, settles nothing. |
+| `recipients` | Who may approve and who may publish what goes to a recipient; see below. |
 | `lists` | The names an item's module, environment and work type take: `{ "modules": […], "environments": […], "work_types": […] }`. |
 | `tracker` | The GitHub board and repositories items are published to; see below. |
 
@@ -3741,6 +3742,21 @@ to, is judged against the slots of the status the machine fetched within the las
 freeze is judged on a best-effort reading; a hold taken since then is seen once the status is fetched again.
 `yw check --push`, run from git's `pre-push` hook, judges the refs git says a push goes to by the same rule, asking
 the server for the state of the slots that freeze them.
+
+**Recipients.** `recipients: [{ "name": "production", "approvers": ["alice"], "publishers": ["bob"], "second_person":
+true }]` says who decides on a candidate that is to go to a recipient, by the name a release scenario gives it
+(`recipient` in [releases.md](releases.md)). A project that names none lets its admins approve and any of its people
+publish. Once it names one, nothing goes to a recipient that is not named: a name written in another way would
+otherwise go around the rule of the one it means. An integration never approves and never publishes.
+
+| Field | Meaning |
+|---|---|
+| `name` | Required: 1 to 100 characters on one line. Two names that differ only in capital letters or blank space are refused. |
+| `approvers` | Required: the handles of the members who may approve; at least one. Being an admin is not enough where others are named. |
+| `publishers` | The handles of the members who may publish what was approved; at least one. Without the key, any person of the project. |
+| `second_person` | Whether whoever proposes may not approve: `true` or `false`, the default. A project of one person leaves it off. |
+
+A client older than 0.10.0 is served the settings without them (see *Client versions* above).
 
 **Protected branches and tags.** `protected_refs: [{ "ref": "refs/heads/main", "pushers": ["alice"] }]` names, per
 repository, the branches and tags only the members listed (by handle) may push to; an empty `pushers` means nobody

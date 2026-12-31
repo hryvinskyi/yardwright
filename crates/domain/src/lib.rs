@@ -49,6 +49,7 @@ pub mod protection;
 pub mod push;
 pub mod radar;
 pub mod ready;
+pub mod recipient;
 pub mod ref_scheme;
 pub mod repo;
 pub mod report;

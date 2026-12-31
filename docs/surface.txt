@@ -747,6 +747,11 @@ PUT /v1/admin/settings protected_refs[]
 PUT /v1/admin/settings protected_refs[].pushers[]
 PUT /v1/admin/settings protected_refs[].ref (required)
 PUT /v1/admin/settings raised_per_hour
+PUT /v1/admin/settings recipients[]
+PUT /v1/admin/settings recipients[].approvers[]
+PUT /v1/admin/settings recipients[].name (required)
+PUT /v1/admin/settings recipients[].publishers[]
+PUT /v1/admin/settings recipients[].second_person
 PUT /v1/admin/settings release_after
 PUT /v1/admin/settings repos[]
 PUT /v1/admin/settings repos[].area_deps.<name>[]
@@ -1126,6 +1131,10 @@ document::ProtectedRefDocument.pushers[]
 document::ProtectedRefDocument.ref
 document::PublishDocument.min_severity (may be absent)
 document::PublishDocument.when (may be absent)
+document::RecipientDocument.approvers[]
+document::RecipientDocument.name
+document::RecipientDocument.publishers[] (may be absent)
+document::RecipientDocument.second_person (may be absent)
 document::RepoDocument.area_deps.<name>[] (may be absent)
 document::RepoDocument.areas[]: document::AreaDocument (may be absent)
 document::RepoDocument.contracts[]: document::ContractDocument (may be absent)
@@ -1148,6 +1157,7 @@ document::SettingsDocument.lists: document::ListsDocument (may be absent)
 document::SettingsDocument.pr_status: document::PrStatusDocument (may be absent)
 document::SettingsDocument.protected_refs[]: document::ProtectedRefDocument (may be absent)
 document::SettingsDocument.raised_per_hour (may be absent)
+document::SettingsDocument.recipients[]: document::RecipientDocument (may be absent)
 document::SettingsDocument.release_after (may be absent)
 document::SettingsDocument.repos[]: document::RepoDocument (may be absent)
 document::SettingsDocument.slots[]: document::SlotDocument (may be absent)

@@ -4,6 +4,7 @@ mod document;
 mod duration;
 mod lists;
 mod radar;
+mod recipients;
 mod review;
 mod slots;
 mod tracker;
@@ -17,11 +18,13 @@ use time::Duration;
 pub use document::{
     AreaDocument, BoardDocument, CloseDocument, ColumnsDocument, CommandDocument, ContractDocument,
     FieldsDocument, HotRuleDocument, ListsDocument, PrStatusDocument, ProtectedRefDocument,
-    PublishDocument, RepoDocument, SettingsDocument, SlotDocument, TrackerDocument,
+    PublishDocument, RecipientDocument, RepoDocument, SettingsDocument, SlotDocument,
+    TrackerDocument,
 };
 pub use duration::{DurationError, format_duration, parse_duration};
 pub(crate) use lists::is_list_name;
 pub use lists::{ItemLists, ListKind};
+pub use recipients::{RecipientRule, Recipients, RecipientsError, UnknownRecipient};
 pub use slots::SlotError;
 pub use tracker::{
     Board, BoardOwnerType, CloseOn, Columns, MappedFields, PublishRule, PublishWhen, TrackedRepo,
@@ -194,6 +197,7 @@ pub struct ProjectSettings {
     repos: Vec<RepoSpec>,
     slots: SlotCatalog,
     arbiters: BTreeSet<Handle>,
+    recipients: Recipients,
     lists: ItemLists,
     tracker: Option<TrackerSettings>,
 }
@@ -204,6 +208,9 @@ pub enum SettingsError {
     /// The `[tracker]` table is refused.
     #[error(transparent)]
     Tracker(TrackerSettingsError),
+    /// The recipients are refused.
+    #[error(transparent)]
+    Recipients(RecipientsError),
     /// `stale_after` is not a duration.
     #[error("stale_after: {0}")]
     StaleAfter(DurationError),
@@ -609,7 +616,8 @@ impl ProjectSettings {
     /// 1 minute and 1 hour (default 5 minutes), `max_wait` between 1 minute and 24 hours (default
     /// 2 hours), at most 20 command patterns that compile within their limits, and frozen refs of
     /// declared repositories, each a branch or a prefix of branches; arbiters named by handle, each
-    /// once; per repository, protected refs written `refs/heads/<branch>`, `refs/heads/<prefix>*`,
+    /// once; recipients with names that do not read the same, each with at least one approver named by
+    /// handle and, when its publishers are named, at least one of those; per repository, protected refs written `refs/heads/<branch>`, `refs/heads/<prefix>*`,
     /// `refs/tags/<name>` or `refs/tags/<prefix>*`, each once, their pushers named by handle, and a
     /// pull-request status whose context is 1 to 100 characters (off, `dibs` and not describing the
     /// holder by default); per repository, contracts each with at least one valid glob and
@@ -617,8 +625,8 @@ impl ProjectSettings {
     /// dependencies from a declared area of the repository to other declared areas; under `lists`,
     /// the modules, environments and work types items may name, each 1 to 40 lowercase letters,
     /// digits or dashes and each once in its list (default none); under `tracker`, the rules of
-    /// [`TrackerSettings`] (default none). Whether an arbiter, a pusher or the tracker's reader is
-    /// a member is for the project to say, not the document.
+    /// [`TrackerSettings`] (default none). Whether an arbiter, a pusher, an approver or the
+    /// tracker's reader is a member is for the project to say, not the document.
     ///
     /// # Errors
     /// The first [`SettingsError`] found, in document order.
@@ -740,6 +748,8 @@ impl ProjectSettings {
                 Handle::parse(text).map_err(|_| SettingsError::Arbiter { text: text.clone() })
             })
             .collect::<Result<BTreeSet<Handle>, _>>()?;
+        let recipients = recipients::parse_recipients(&document.recipients)
+            .map_err(SettingsError::Recipients)?;
         let lists = lists::parse_lists(&document.lists)?;
         let listed: Vec<(RepoId, Option<RemoteUrl>)> = repos
             .iter()
@@ -761,6 +771,7 @@ impl ProjectSettings {
             repos,
             slots,
             arbiters,
+            recipients,
             lists,
             tracker,
         })
@@ -779,6 +790,11 @@ impl ProjectSettings {
     /// The members who settle what agents do not agree on, by handle.
     pub fn arbiters(&self) -> &BTreeSet<Handle> {
         &self.arbiters
+    }
+
+    /// The recipients the project names, each with who decides on it.
+    pub const fn recipients(&self) -> &Recipients {
+        &self.recipients
     }
 
     /// How long a claim stays live after the last sign of its own work: an edit made under it, a
@@ -1072,6 +1088,7 @@ impl ProjectSettings {
                 .then_some(self.raised_per_hour),
             slots: slots::slot_documents(&self.slots),
             arbiters: self.arbiters.iter().map(ToString::to_string).collect(),
+            recipients: self.recipients.to_documents(),
             lists: self.lists.to_document(),
             tracker: self.tracker.as_ref().map(TrackerSettings::to_document),
             ..SettingsDocument::default()
