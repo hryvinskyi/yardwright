@@ -14,10 +14,11 @@ know nothing of yw: `settings-text` changes the text of a settings file and keep
 holds a program to its time and ends it with everything it started. `extension` holds the manifest of a program that is
 plugged in and what it is asked and answers, and `extension-host` finds such a program on the machine and calls it.
 `extension-kit` is what the author of such a program writes it with, and `check-headers` is one, which finds files
-without an allowed licence. `candidate` orders changes that go out together and finds the fewest that cause a failure;
-what joins them and runs the checks is given to it. It also leads the publication of an approved one, asking for it once
-at most in a run, through a program and a record that are given to it as well. `comparison` counts what several
-configurations made of the same tasks. The toolchain is the current stable one (`rust-toolchain.toml`).
+without an allowed licence. `extension-module` runs a WebAssembly module that may read the folders it is given and
+nothing else. `candidate` orders changes that go out together and finds the fewest that cause a failure; what joins them
+and runs the checks is given to it. It also leads the publication of an approved one, asking for it once at most in a
+run, through a program and a record that are given to it as well. `comparison` counts what several configurations made of
+the same tasks. The toolchain is the current stable one (`rust-toolchain.toml`).
 
 `yw secret` has three crates of its own. `secret` holds its model, ports and use cases; `secret-host` is its host process,
 `yw-secretd`; `secret-macos` holds the keychain and the windows, and is empty on other systems. On a Mac the workspace
