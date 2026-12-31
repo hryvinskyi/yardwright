@@ -400,6 +400,43 @@ esac"#,
 }
 
 #[test]
+fn whoever_approves_is_told_what_the_version_that_works_there_would_lose() {
+    let live = r#"case $(of method) in
+publish) does; taken ;;
+published) if is_done; then is_live; else absent; fi ;;
+esac"#;
+    let shop = Shop::new(BOTH);
+    write_program(&shop.beside("deploy"), &format!("{ASKED}{live}"));
+    let [rates, totals, prices] =
+        ["rates", "totals", "prices"].map(|name| change(&shop.checkout, name, "main"));
+    let passed = |changes: Value| {
+        list(&shop.checkout, &changes);
+        shop.checked()
+    };
+    let propose = |id: &str| {
+        let proposed = shop.bob(&["candidate", "propose", id]);
+        assert_eq!(status(&proposed), 0, "{}", text(&proposed.stderr));
+        text(&proposed.stdout)
+    };
+    let rates = json!({"id": "#12", "revision": rates});
+    let first = passed(json!([rates, {"id": "#13", "revision": totals}]));
+    let told = propose(&first);
+    assert!(!told.contains("compared"), "{told}");
+    shop.approve(&first);
+    assert_eq!(status(&shop.publish(&first)), 0);
+
+    let next = passed(json!([rates, {"id": "#14", "revision": prices}]));
+    let loses = format!(
+        "\nNot all that candidate {first} brought is in it:\n  - #13 at {} (not here, or not all of it): Bring totals\n",
+        &totals[..12]
+    );
+    let told = propose(&next);
+    assert!(told.contains(&loses), "{told}");
+    let shown = shop.alice(&["candidate", "proposal", &next]);
+    assert!(text(&shown.stdout).ends_with(&loses));
+}
+
+#[test]
 fn what_the_program_did_before_it_died_is_not_done_again() {
     let (shop, id) = Shop::approving(
         r#"case $(of method) in

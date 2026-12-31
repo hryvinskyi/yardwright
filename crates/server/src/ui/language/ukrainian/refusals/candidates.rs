@@ -57,6 +57,10 @@ fn unfit(refused: NotAProposal) -> String {
             ProposedCandidate::MOST_FILES,
             ProposedCandidate::MOST_BY_HAND
         ),
+        NotAProposal::TooMuchLeftOut => format!(
+            "змін попередньої версії, яких немає в кандидаті, у пропозиції більше, ніж може бути: {}",
+            ProposedCandidate::MOST_CHANGES
+        ),
     }
 }
 

@@ -48,5 +48,6 @@ pub(crate) fn candidate(digit: char) -> ProposedCandidate {
         },
         way_back: None,
         by_hand: Vec::new(),
+        leaves_out: None,
     }
 }

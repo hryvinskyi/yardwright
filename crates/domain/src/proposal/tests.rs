@@ -77,6 +77,21 @@ fn by_hand(files: usize) -> ByHand {
     }
 }
 
+/// So many changes of the version before are missing.
+fn left_out(changes: usize) -> LeftOut {
+    let left = LeftChange {
+        name: ProposedName::parse("11").unwrap(),
+        revision: commit('9'),
+        title: ForeignLine::of("Gift cards"),
+        how: HowLeft::Missing,
+    };
+    LeftOut {
+        since: CandidateDigest::parse(&"7".repeat(64)).unwrap(),
+        base: None,
+        changes: vec![left; changes],
+    }
+}
+
 fn candidate() -> ProposedCandidate {
     let name = |text| ProposedName::parse(text).unwrap();
     ProposedCandidate {
@@ -103,6 +118,7 @@ fn candidate() -> ProposedCandidate {
         },
         way_back: Some(words("deploy the version before it")),
         by_hand: vec![by_hand(1)],
+        leaves_out: Some(left_out(1)),
     }
 }
 
@@ -342,7 +358,7 @@ fn a_proposal_holds_what_there_is_to_approve_and_no_more_than_it_may() {
         changed(&mut proposed);
         Proposal::new(ProposalId(7), proposed, ALICE, at(0)).err()
     };
-    let rows: [(Option<NotAProposal>, Changed); 12] = [
+    let rows: [(Option<NotAProposal>, Changed); 14] = [
         (Some(NotAProposal::NoChanges), |one| one.changes.clear()),
         (None, |one| one.changes = vec![change("12", '1'); 500]),
         (Some(NotAProposal::TooManyChanges), |one| {
@@ -367,6 +383,10 @@ fn a_proposal_holds_what_there_is_to_approve_and_no_more_than_it_may() {
         (Some(NotAProposal::TooMuchByHand), |one| {
             one.by_hand = vec![by_hand(0); 21];
         }),
+        (None, |one| one.leaves_out = Some(left_out(500))),
+        (Some(NotAProposal::TooMuchLeftOut), |one| {
+            one.leaves_out = Some(left_out(501));
+        }),
     ];
     for (place, (refused, changed)) in rows.into_iter().enumerate() {
         assert_eq!(made(changed), refused, "row {place}");
@@ -376,7 +396,12 @@ fn a_proposal_holds_what_there_is_to_approve_and_no_more_than_it_may() {
 #[test]
 fn what_is_proposed_is_read_as_it_was_told_and_its_commits_only_in_full() {
     let told = on_the_wire(&candidate());
-    for commit in ["/commit", "/base/commit", "/changes/0/revision"] {
+    for commit in [
+        "/commit",
+        "/base/commit",
+        "/changes/0/revision",
+        "/leaves_out/changes/0/revision",
+    ] {
         let mut short = told.clone();
         *short.pointer_mut(commit).unwrap() = "abc1234".into();
         assert!(serde_json::from_value::<ProposedCandidate>(short).is_err());

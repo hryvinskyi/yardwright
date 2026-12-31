@@ -1,6 +1,6 @@
 //! Commits joined onto one another without a tree: what several changes make together.
 
-use std::process::Stdio;
+use std::process::{Output, Stdio};
 
 use yw_domain::commit::CommitSha;
 
@@ -33,6 +33,17 @@ pub enum Assembled {
     Conflict(Vec<String>),
 }
 
+/// What a commit would add to another.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Added {
+    /// Nothing: the other holds it, or the same content.
+    Nothing,
+    /// Something that is not there.
+    Something,
+    /// They disagree.
+    Disputed,
+}
+
 impl Trees {
     /// What joins commits of the checkout.
     ///
@@ -59,10 +70,7 @@ impl Assembly<'_> {
         if self.holds(brought, onto)? {
             return Ok(Assembled::At(brought.clone()));
         }
-        let options = ["--name-only", "-z"];
-        let merge = merging_as_the_forge_does(&self.apart, &options, onto, brought);
-        let merged = self.trees.within_budget(merge, "merge-tree")?;
-        match Made::of(&merged)? {
+        match Made::of(&self.merged(onto, brought)?)? {
             Made::Whole(tree) => self.commit(tree, onto, brought).map(Assembled::At),
             Made::Conflicting(files) => {
                 let files = files
@@ -72,6 +80,36 @@ impl Assembly<'_> {
                 Ok(Assembled::Conflict(files.collect()))
             }
         }
+    }
+
+    /// What `brought` would add to `onto`, merged like in [`Assembly::join`]. No commit is made.
+    ///
+    /// # Errors
+    /// [`TreeError`] when git cannot, or the time was up.
+    pub(crate) fn added(&self, onto: &CommitSha, brought: &CommitSha) -> Result<Added, TreeError> {
+        if self.holds(onto, brought)? {
+            return Ok(Added::Nothing);
+        }
+        Ok(match Made::of(&self.merged(onto, brought)?)? {
+            Made::Whole(tree) if tree == self.tree_of(onto)? => Added::Nothing,
+            Made::Whole(_) => Added::Something,
+            Made::Conflicting(_) => Added::Disputed,
+        })
+    }
+
+    /// What git says of the merge of the two, with the files on which they disagree.
+    fn merged(&self, onto: &CommitSha, brought: &CommitSha) -> Result<Output, TreeError> {
+        let options = ["--name-only", "-z"];
+        let merge = merging_as_the_forge_does(&self.apart, &options, onto, brought);
+        self.trees.within_budget(merge, "merge-tree")
+    }
+
+    fn tree_of(&self, commit: &CommitSha) -> Result<String, TreeError> {
+        let look = ["rev-parse", "--verify", "--quiet"];
+        let mut command = self.apart.command();
+        command.args(look).arg(format!("{commit}^{{tree}}"));
+        let tree = answered("rev-parse", command.stdin(Stdio::null()).output()?)?;
+        Ok(String::from_utf8_lossy(&tree).trim_end().to_owned())
     }
 
     /// Whether `commit` is `head` or one of those before it.

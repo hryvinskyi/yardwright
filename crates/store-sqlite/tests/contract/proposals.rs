@@ -8,9 +8,9 @@ use yw_app::ports::{ProposalsListed, PublicationEnd};
 use yw_domain::ids::ProposalId;
 use yw_domain::proposal::{
     Approval, ByHand, ByHandFile, CandidateDigest, CandidateStart, Closing, Hand, HandHeld,
-    Proposal, ProposalEnd, ProposalState, ProposalWords, ProposedBase, ProposedCandidate,
-    ProposedChange, ProposedCheck, ProposedName, ProposedSetting, PublicationFault, WayDigest,
-    WayToPublish, WhatItIsCalled,
+    HowLeft, LeftBase, LeftOut, Proposal, ProposalEnd, ProposalState, ProposalWords, ProposedBase,
+    ProposedCandidate, ProposedChange, ProposedCheck, ProposedName, ProposedSetting,
+    PublicationFault, WayDigest, WayToPublish, WhatItIsCalled,
 };
 use yw_domain::recipient::RecipientName;
 use yw_domain::run::foreign_line::ForeignLine;
@@ -83,6 +83,15 @@ fn candidate(digit: char, to: &str) -> ProposedCandidate {
             }],
             more: 1,
         }],
+        leaves_out: Some(LeftOut {
+            since: digest('0'),
+            base: Some(LeftBase {
+                name: name("main"),
+                commit: commit('9'),
+                how: HowLeft::Unclear,
+            }),
+            changes: Vec::new(),
+        }),
     }
 }
 

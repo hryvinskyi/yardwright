@@ -21,6 +21,7 @@ use yw_run_local::{CANDIDATE_VAR, ReleaseProgram, ReleasePublication, Trees, don
 use super::checkout::{checkout_around, git_failed};
 use super::deciding::{not_done, not_within};
 use super::journal::Journals;
+use super::left_out::compared;
 use super::proposed::text;
 use super::record::Record;
 use super::release_file::scenario_called;
@@ -30,7 +31,8 @@ use crate::commands::trees_root::runs_root;
 use crate::context::Context;
 use crate::failure::{Failure, sentence};
 
-/// Proposes the candidate whose name begins with `start`, as it was checked on this machine.
+/// Proposes the candidate whose name begins with `start`, as it was checked on this machine, and says what it
+/// lacks of the version before it.
 ///
 /// # Errors
 /// A [`Failure`] when it did not pass, nothing here can publish it, or the server does not take it.
@@ -41,16 +43,22 @@ pub(super) async fn propose(start: &str, ctx: &Context) -> Result<(), Failure> {
     let checkout = dirs.work_tree();
     let trees = Trees::new(checkout, &runs_root(checkout));
     let commit = passed(&record, &trees)?;
-    let proposed = publishable(&record, commit, &trees, &dirs, ctx)?.proposed;
+    let mut proposed = publishable(&record, commit, &trees, &dirs, ctx)?.proposed;
     let connection = ctx.connect().await?;
+    proposed.leaves_out = compared(&proposed, checkout, &connection, ctx).await;
     let decided = connection.client.propose(&proposed).await;
     let decided = decided.map_err(|error| not_done(&connection, error))?;
     ctx.printer.show(&decided, || {
         let id = proposed.candidate.short();
+        let is_told = decided.shown.proposed.leaves_out == proposed.leaves_out;
         let next = if decided.changed {
             format!("It is proposed. To approve it: yw candidate approve {id}")
-        } else {
+        } else if is_told {
             "It was proposed before, and that proposal stands.".to_owned()
+        } else {
+            format!(
+                "It was proposed before, and that proposal stands with what it was compared to then. To propose it anew, take it back first: yw candidate withdraw {id}"
+            )
         };
         format!("{}\n\n{next}", text(&decided.shown))
     });
@@ -113,6 +121,7 @@ pub(super) fn publishable(
         way: program.way().clone(),
         way_back: publication.way_back,
         by_hand,
+        leaves_out: None,
     };
     Ok(Publishable {
         proposed,

@@ -44,9 +44,10 @@ takes its description from here.
   checks on the result, and finds the changes that break each other. `yw candidate tell` writes that on their work
   items. yw merges nothing.
 - **A release that a person approves.** `yw candidate propose` shows what passed to those who may approve it: the
-  commits, the program that publishes them and the way back. `yw candidate publish` has that program publish exactly
-  what was approved, waits until the version works, and can be given again after any break. The project's settings say
-  in `[[recipients]]` who approves and who publishes. The program is your own: yw brings none.
+  commits, the program that publishes them, the way back, and what of the version before is missing. `yw candidate
+  publish` has that program publish exactly what was approved, waits until the version works, and can be given again
+  after any break. The project's settings say in `[[recipients]]` who approves and who publishes. The program is your
+  own: yw brings none.
 - **Agents held against each other.** `yw compare` has configurations of agents do tasks again that your team solved
   before, within a budget, and judges the work by checks that the agents do not see. The report names what each broke,
   its time and its cost. It pushes nothing.

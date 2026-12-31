@@ -18,6 +18,7 @@ use crate::settings::RecipientRule;
 mod content;
 mod deciding;
 mod hand;
+mod left_out;
 mod publishing;
 mod words;
 
@@ -26,6 +27,7 @@ pub use content::{
     ProposedCheck, ProposedPart, WayToPublish,
 };
 pub use hand::{Hand, HandHeld, Leader, NotAHand, Running};
+pub use left_out::{HowLeft, LeftBase, LeftChange, LeftOut};
 pub use publishing::{
     ASKED_FOR, Around, Asking, Caller, LONGEST_CALL, LastEnd, PublicationFact, Standing,
 };

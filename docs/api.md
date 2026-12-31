@@ -3560,7 +3560,10 @@ again for every decision and every step.
              "variables": ["SHOP_TOKEN"], "digest": "…" },
     "way_back": "Deploy the version before it.",
     "by_hand": [{ "what": "Restore the snapshot.", "more": 0,
-                  "files": [{ "path": "migrations/7.sql", "change": "acme/widgets#42" }] }]
+                  "files": [{ "path": "migrations/7.sql", "change": "acme/widgets#42" }] }],
+    "leaves_out": { "since": "5c0f1d2e…", "base": null,
+                    "changes": [{ "name": "acme/widgets#40", "revision": "…", "title": "Sum the taxes once",
+                                  "how": "missing" }] }
   },
   "key": "0a1b2c3d4e5f-51", "thread_id": 77, "refused": null, "outside": null, "approval_stands": false,
   "approvers": ["alice"], "last_live": null, "failed_since": null, "changed": true
@@ -3577,6 +3580,13 @@ again for every decision and every step.
   and 100 files for them. No name in it holds a character that a reader would not see, the machine's and the item's
   included. A recipient that is only another spelling of one that is in use is refused with
   `recipient_written_otherwise`, whatever the settings of the project name.
+- **`leaves_out`** is what the candidate lacks of the version that was published to the recipient before it: `since` is
+  the candidate that version was, `base` what that was joined to (`name`, `commit`, `how`; `null` when the candidate
+  holds it) and `changes` those of its changes, at most 500, that the candidate does not hold. `how` is `missing`,
+  `other_revision` (the candidate has a change of that name, at a commit that does not hold this one) or `unclear`. The
+  machine that proposes finds it out from the commits; `null` says that nothing was compared. The server keeps it as it
+  was told. Compare `since` with the candidate of `last_live`: another version may have gone out since. It is no part
+  of what tells one proposal from another, so a second one for the same candidate answers with the first as it stands.
 - **`state`** is `waiting`, `approved`, `publishing` (something may have been done outside) or `closed`. `approved` and
   `closed` name who did it and when. `end` is how it closed: `{ "kind": "declined", "why": "…" }`, `withdrawn` (`why`,
   or `null`), `published` (`version`, and `names_commit`, whether the program told that this version is made of the

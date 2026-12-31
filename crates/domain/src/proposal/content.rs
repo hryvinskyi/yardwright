@@ -7,6 +7,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 use thiserror::Error;
 use time::OffsetDateTime;
 
+use super::left_out::LeftOut;
 use super::words::{CandidateDigest, ProposalWords, ProposedName, ProposedSetting, WayDigest};
 use crate::commit::CommitSha;
 use crate::item::ExternalRef;
@@ -40,6 +41,9 @@ pub struct ProposedCandidate {
     pub way_back: Option<ProposalWords>,
     /// What does not come back with the version before it, and what a person has to do then.
     pub by_hand: Vec<ByHand>,
+    /// What it lacks of the version that was published to the recipient before it, when the two were
+    /// compared.
+    pub leaves_out: Option<LeftOut>,
 }
 
 /// What the changes of a candidate were joined onto.
@@ -163,6 +167,12 @@ pub enum NotAProposal {
         ProposedCandidate::MOST_BY_HAND
     )]
     TooMuchByHand,
+    /// It names too much that it lacks.
+    #[error(
+        "it names more than {} changes of the version before it that it lacks",
+        ProposedCandidate::MOST_CHANGES
+    )]
+    TooMuchLeftOut,
 }
 
 /// A part of a proposal by which two of them differ.
@@ -227,13 +237,16 @@ impl ProposedCandidate {
             Err(NotAProposal::TooManySettings)
         } else if self.by_hand.len() > Self::MOST_BY_HAND || files > Self::MOST_FILES {
             Err(NotAProposal::TooMuchByHand)
+        } else if self.leaves_out.as_ref().is_some_and(LeftOut::is_too_much) {
+            Err(NotAProposal::TooMuchLeftOut)
         } else {
             Ok(())
         }
     }
 
     /// The parts in which `other` is not what this one is. Titles, items and names that only tell a person
-    /// more make no difference, nor does the machine that checked it.
+    /// more make no difference, nor do the machine that checked it and what it lacks of the version before:
+    /// that changes nothing of what goes out.
     pub fn differs_from(&self, other: &Self) -> Vec<ProposedPart> {
         let joined = |one: &Self| -> Vec<(ProposedName, CommitSha)> {
             let changes = one.changes.iter();

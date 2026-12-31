@@ -1248,6 +1248,7 @@ content::ProposedCandidate.candidate
 content::ProposedCandidate.changes[]: content::ProposedChange
 content::ProposedCandidate.check: content::ProposedCheck
 content::ProposedCandidate.commit
+content::ProposedCandidate.leaves_out: left_out::LeftOut (may be null)
 content::ProposedCandidate.name
 content::ProposedCandidate.recipient
 content::ProposedCandidate.way: content::WayToPublish
@@ -1963,6 +1964,16 @@ labels::LabelView.colour = gray | red | orange | green | teal | blue | violet | 
 labels::LabelView.items
 labels::LabelView.name
 labels::LabelsAnswer.labels[]: labels::LabelView
+left_out::LeftBase.commit
+left_out::LeftBase.how = missing | other_revision | unclear
+left_out::LeftBase.name
+left_out::LeftChange.how = missing | other_revision | unclear
+left_out::LeftChange.name
+left_out::LeftChange.revision
+left_out::LeftChange.title
+left_out::LeftOut.base: left_out::LeftBase (may be null)
+left_out::LeftOut.changes[]: left_out::LeftChange
+left_out::LeftOut.since
 machines::FeedbackGiven.about: report::Feedback
 machines::FeedbackGiven.member
 machines::FeedbackGiven.reason

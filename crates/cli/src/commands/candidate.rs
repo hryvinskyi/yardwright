@@ -8,6 +8,7 @@ mod deciding;
 mod following;
 mod items;
 mod journal;
+mod left_out;
 mod listing;
 mod notes;
 mod proposed;

@@ -57,7 +57,7 @@ fn join(trees: &Trees, onto: &CommitSha, brought: &CommitSha) -> Assembled {
     trees.assembly().unwrap().join(onto, brought).unwrap()
 }
 
-fn joined(trees: &Trees, onto: &CommitSha, brought: &CommitSha) -> CommitSha {
+pub(crate) fn joined(trees: &Trees, onto: &CommitSha, brought: &CommitSha) -> CommitSha {
     match join(trees, onto, brought) {
         Assembled::At(commit) => commit,
         Assembled::Conflict(files) => panic!("they disagree on {files:?}"),

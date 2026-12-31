@@ -52,6 +52,7 @@ mod taken_back;
 mod turned;
 
 pub(crate) use as_it_stands::AsItStands;
+pub(crate) use assembled::Added;
 pub use assembled::{Assembled, Assembly};
 pub use brought_back::{Standing, branch_at};
 pub use came_in::Known;

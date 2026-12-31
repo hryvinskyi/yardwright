@@ -1,4 +1,4 @@
-use serde_json::json;
+use serde_json::{Value, json};
 
 use super::super::testing::{proposal, shown};
 use super::*;
@@ -17,8 +17,44 @@ fn whoever_decides_is_told_what_works_there_and_what_may_be_there_instead() {
         published as 1.4.2; the program does not say of which commit that version is (carol, \
         2026-03-02 11:00 UTC)\n  \
         Something else may be there: after that came candidate eeeeeeeeeeee, its publication failed: \
-        1.5.0 works there, and that is another commit, ffffffffffff (carol, 2026-03-02 11:00 UTC)";
+        1.5.0 works there, and that is another commit, ffffffffffff (carol, 2026-03-02 11:00 UTC)\n\
+        Whether it holds all of that version is not known: the two were not compared";
     assert!(told.ends_with(way_back), "{told}");
+}
+
+#[test]
+fn whoever_decides_is_told_what_is_missing_of_the_version_that_works_there() {
+    let part = |name: &str, digit: &str, how: &str| json!({"name": name, "revision": digit.repeat(40), "title": "Tax rates", "how": how});
+    let base = json!({"name": "v2", "commit": "2".repeat(40), "how": "missing"});
+    let changes = [
+        part("#11", "1", "missing"),
+        part("#12", "2", "other_revision"),
+        part("#13", "3", "unclear"),
+    ];
+    let not_all = "\nNot all that candidate dddddddddddd brought is in it:\n  \
+        - v2 at 222222222222, which that was joined to (not here, or not all of it)\n  \
+        - #11 at 111111111111 (not here, or not all of it): Tax rates\n  \
+        - #12 at 222222222222 (here at another commit, aaaaaaaaaaaa): Tax rates\n  \
+        - #13 at 333333333333 (not known whether it is here): Tax rates";
+    let all = "\nIt holds all that candidate dddddddddddd brought";
+    let other =
+        "\nIt was compared with candidate dddddddddddd, which is not the last version there";
+    let live = json!({"kind": "published", "version": "1.4.2", "names_commit": true});
+    let told = |last: char, base: &Value, changes: &[Value]| {
+        let left = json!({"since": "d".repeat(64), "base": base, "changes": changes});
+        text(&shown(&json!({
+            "last_live": proposal(last, &json!({"end": live})),
+            "proposed": {"leaves_out": left},
+        })))
+    };
+    for (told, end) in [
+        (told('d', &base, &changes), not_all.to_owned()),
+        (told('d', &Value::Null, &[]), all.to_owned()),
+        (told('e', &Value::Null, &[]), format!("{other}{all}")),
+    ] {
+        let live = "UTC)";
+        assert!(told.ends_with(&format!("{live}{end}")), "{told}");
+    }
 }
 
 #[test]

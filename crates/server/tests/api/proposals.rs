@@ -38,6 +38,13 @@ fn candidate(digit: char, changes: usize) -> Value {
             "what": "Restore the snapshot.", "files": [{"path": "migrations/7.sql", "change": "0"}],
             "more": 0,
         }],
+        "leaves_out": {
+            "since": "e".repeat(64),
+            "base": {"name": "v1", "commit": "a".repeat(40), "how": "unclear"},
+            "changes": [
+                {"name": "7", "revision": "2".repeat(40), "title": "Taxes", "how": "missing"},
+            ],
+        },
     })
 }
 

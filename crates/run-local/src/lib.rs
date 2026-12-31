@@ -58,10 +58,10 @@ mod words;
 pub use branch_name::branch_for;
 pub use candidate::{
     Bounds, Calling, CandidateFault, ChangesCommand, CheckedCandidate, DoneByHand, Follows,
-    FoundBase, GaveUp, Leave, ListedChange, Listing, Misplaced, PlacedChanges, PlacingError,
-    ReleaseBase, ReleaseCalls, ReleaseError, ReleaseFile, ReleaseProgram, ReleaseProgramRefused,
-    ReleasePublication, ReleaseScenario, SaidNow, SourceError, TreeTrials, Untold, done_by_hand,
-    named_changes, place_changes, still_same, title_of,
+    FoundBase, GaveUp, Leave, ListedChange, Listing, Misplaced, NotCompared, PlacedChanges,
+    PlacingError, ReleaseBase, ReleaseCalls, ReleaseError, ReleaseFile, ReleaseProgram,
+    ReleaseProgramRefused, ReleasePublication, ReleaseScenario, SaidNow, SourceError, TreeTrials,
+    Untold, done_by_hand, left_out, named_changes, place_changes, still_same, title_of,
 };
 pub use changes::changes;
 pub use checks::{Checked, CheckedOutcome, Checker};

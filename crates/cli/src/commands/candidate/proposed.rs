@@ -12,6 +12,7 @@ use yw_domain::proposal::{
 use yw_domain::run::story::{plain_line, seen_text};
 
 use super::deciding::{found, not_done};
+use super::left_out;
 use super::shown::counted;
 use crate::context::Context;
 use crate::failure::Failure;
@@ -192,6 +193,7 @@ pub(super) fn text(shown: &ShownProposal) -> String {
         let _ = write!(text, "\n{}", who_may(shown.approvers.as_deref()));
     }
     way_back(&mut text, shown);
+    left_out::tell(&mut text, shown);
     text
 }
 
@@ -339,7 +341,7 @@ fn indent(text: &mut String, words: &str, margin: &str) {
 }
 
 /// As much of a commit's name as a person needs.
-fn short(commit: &CommitSha) -> &str {
+pub(super) fn short(commit: &CommitSha) -> &str {
     let whole = commit.as_str();
     whole.get(..SHORT).unwrap_or(whole)
 }

@@ -163,7 +163,8 @@ impl CandidateRefused {
                 NotAProposal::TooManyChanges
                 | NotAProposal::TooManyChecks
                 | NotAProposal::TooManySettings
-                | NotAProposal::TooMuchByHand => "proposal_too_large",
+                | NotAProposal::TooMuchByHand
+                | NotAProposal::TooMuchLeftOut => "proposal_too_large",
             },
             Self::UnknownRecipient(_) => "unknown_recipient",
             Self::WrittenOtherwise { .. } => "recipient_written_otherwise",

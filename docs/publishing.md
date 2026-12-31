@@ -150,6 +150,18 @@ your inbox names the candidate, and `yw candidate proposals` lists all that wait
    project says to do, and the files of this candidate that an older version does not take back. It also says when a
    later publication failed: something else may work there by now.
 
+   Below it stands what the candidate lacks of that last version. Whoever uses it loses this when you approve:
+
+   ```text
+   Not all that candidate 5c0f1d2ea9b3 brought is in it:
+     - origin/taxes at 1fbe25f51ffc (not here, or not all of it): Add the tax to each line
+     - origin/rates at 07bb2d3be291 (here at another commit, 2efb69aac7c4): Read the shipping rates from a file
+   ```
+
+   A line can also name what that version was joined to. Then the candidate stands on an older state, and more is
+   missing than the changes that are listed. How far you can rely on it stands under
+   [What the candidate lacks of the version before](#what-the-candidate-lacks-of-the-version-before).
+
 2. Decide:
 
    ```sh
@@ -193,6 +205,26 @@ What yw cannot make sure of:
   or another token go unseen.
 - **Who holds the credentials can deploy without yw.** Give the token that deploys to those who publish only. Whoever
   only proposes [does not need it](release-programs.md#the-manifest-variables-and-secrets).
+
+## What the candidate lacks of the version before
+
+`yw candidate propose` compares the candidate with the one that was published to the same recipient last. It takes the
+commits of both, asks the remote for those that the checkout does not have, and joins them to see whether that would
+add anything. This takes up to 2 minutes, and a proposal is made whatever comes of it.
+
+| What it says | What it means |
+|---|---|
+| `It holds all that candidate … brought` | Joining that version, or each part of it, to the candidate changes no file. |
+| `not here, or not all of it` | The change would add something. It was left out on purpose, or forgotten. |
+| `here at another commit, …` | A change of the same name is in the candidate, and it does not hold this commit: it was rebased, or something was taken out of it. Look at what differs. |
+| `not known whether it is here` | The two change the same lines in different ways, or the commit is gone. That is so for a change that was merged as one commit and worked on since. |
+| `It was compared with candidate …, which is not the last version there` | Another version went out after the two were compared. Have the candidate proposed again. |
+| `Whether it holds all of that version is not known: the two were not compared` | The person who proposed it was told why. Have it proposed again when you need to know. |
+
+The comparison looks at commits, not at what the program does. A change that was taken out again by a later commit, as
+`git revert` does, counts as held: its own commit is there. Read such a commit where you review the changes.
+
+A proposal keeps the comparison that it was made with. To compare anew, withdraw it and propose the candidate again.
 
 ## Set up releases that stay approved
 
