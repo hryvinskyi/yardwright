@@ -6171,6 +6171,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "yw-note-index"
+version = "0.10.0"
+dependencies = [
+ "rusqlite",
+ "tempfile",
+ "thiserror 2.0.27",
+]
+
+[[package]]
 name = "yw-notes"
 version = "0.10.0"
 dependencies = [

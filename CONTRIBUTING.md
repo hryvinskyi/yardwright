@@ -21,7 +21,8 @@ checks is given to it. It also leads the publication of an approved one, asking 
 program and a record that are given to it as well. `comparison` counts what several configurations made of the same
 tasks. `discovery` says what a project consists of and which commands judge it, by the names and texts of its files that
 are given to it. `notes` reads a Markdown document as its paragraphs, links and generated regions, each with its place,
-and puts two changes of one text together. `text-history` keeps an earlier text as what makes it of a later one. The
+and puts two changes of one text together. `note-index` finds the sections of documents by their words, by the names in
+them and by vectors that are given to it, and keeps each shelf of them apart. `text-history` keeps an earlier text as what makes it of a later one. The
 toolchain is the current stable one (`rust-toolchain.toml`).
 
 `yw secret` has three crates of its own. `secret` holds its model, ports and use cases; `secret-host` is its host process,
