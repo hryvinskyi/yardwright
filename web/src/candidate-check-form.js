@@ -106,7 +106,7 @@ export function CheckForm({ places, opensAt, asks, starts, check, began, leave }
   const known = saidOn(on, starts.known());
   const progress = progressOf(asks.find(({ id }) => id === sent), shown ?? { standing: 'silent', listens: false, host });
   const isGoing = progress.is === 'going';
-  const isOfField = progress.is === 'refused' && progress.isOfNames && isByHand && takesNames(known);
+  const isOfField = progress.is === 'refused' && progress.isOfNames && isByHand && takesNames(known, choice);
   const why = progress.is === 'refused' || progress.is === 'unknown' ? progress.why : '';
   const begun = progress.is === 'begun' ? progress.key : null;
   useLayoutEffect(() => {

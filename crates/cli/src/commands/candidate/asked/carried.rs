@@ -74,7 +74,8 @@ impl Carrying {
                 code.map(|code| {
                     let words = words(failure, &places(ctx), &self.rest(ctx));
                     let said = Said { code, words };
-                    if self.is_open_without_answer && failure.kind == Kind::Unreachable {
+                    let is_open = self.is_open_without_answer && !failure.is_undone;
+                    if is_open && failure.kind == Kind::Unreachable {
                         End::Unsure(said)
                     } else {
                         End::Refused(said)

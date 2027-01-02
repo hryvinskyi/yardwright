@@ -1,5 +1,8 @@
 //! The end of what a command printed.
 
+use std::iter::Peekable;
+use std::str::Chars;
+
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
@@ -70,18 +73,38 @@ fn is_kept(sign: char) -> bool {
     !sign.is_control() || matches!(sign, '\n' | '\t')
 }
 
-/// `text` without control characters but line breaks and tabs, and without the parameters of the sequences by
-/// which a program colours what it prints or moves over it.
+/// `text` without control characters but line breaks and tabs, and without the sequences by which a program
+/// colours what it prints, moves over it, or names a window or a link.
 fn without_sequences(text: &str) -> String {
     let mut seen = String::with_capacity(text.len());
     let mut signs = text.chars().peekable();
     while let Some(sign) = signs.next() {
-        if sign == '\u{1b}' && signs.next_if_eq(&'[').is_some() {
-            while signs.next_if(|one| matches!(one, ' '..='?')).is_some() {}
-            signs.next_if(|one| matches!(one, '@'..='~'));
+        if sign == '\u{1b}' {
+            skip_sequence(&mut signs);
         } else if is_kept(sign) {
             seen.push(sign);
         }
     }
     seen
+}
+
+/// Passes what follows an escape character and belongs to it.
+fn skip_sequence(signs: &mut Peekable<Chars<'_>>) {
+    if signs.next_if_eq(&'[').is_some() {
+        while signs.next_if(|one| matches!(one, ' '..='?')).is_some() {}
+        signs.next_if(|one| matches!(one, '@'..='~'));
+    } else if signs.next_if_eq(&']').is_some() {
+        // A text, such as an address, up to a bell or the next escape. One without an end goes no further
+        // than its line.
+        while signs
+            .next_if(|one| !matches!(one, '\u{7}' | '\u{1b}' | '\n'))
+            .is_some()
+        {}
+        if signs.next_if_eq(&'\u{1b}').is_some() {
+            signs.next_if_eq(&'\\');
+        }
+    } else {
+        while signs.next_if(|one| matches!(one, ' '..='/')).is_some() {}
+        signs.next_if(|one| matches!(one, '0'..='~'));
+    }
 }

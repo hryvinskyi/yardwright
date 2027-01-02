@@ -2,10 +2,12 @@
 //! stop.
 
 use std::ffi::OsString;
+use std::fs::{File, OpenOptions};
 use std::io::{self, ErrorKind};
+use std::os::unix::fs::OpenOptionsExt as _;
 use std::path::Path;
 use std::process::Child;
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
 use nix::sys::signal::{Signal, kill};
 use nix::unistd::Pid;
@@ -14,15 +16,20 @@ use yw_domain::item::SendingKey;
 use yw_domain::run::candidates::{CandidateAnswer, CandidateRefusal, Said, WhyCode};
 use yw_domain::run::story::plain_line;
 
+use super::super::journal::Journals;
 use super::processes::Process;
 use super::sought::{Ready, Sought, Unbegun};
 use super::work::{AskedDir, End, Kept, Word};
 use super::{Heard, Outcome, checkout, unreadable};
 use crate::commands::fresh::is_fresh;
-use crate::commands::kept::Alone;
+use crate::commands::kept::{Alone, private_dir};
+use crate::commands::lock::{release, take_within};
 use crate::commands::work_dir::{clear_old, program_in};
 use crate::context::Context;
 use crate::failure::Failure;
+
+/// How long a listener waits for another one that begins something: that one looks at the file and at Git.
+const PATIENCE: Duration = Duration::from_secs(10);
 
 /// Begins what is `sought` under `key`, unless one was begun under it before.
 pub(super) fn begin(
@@ -68,27 +75,58 @@ fn begun(
             "this machine came to it more than a minute after it asked for what there is to do. Ask again.",
         ));
     }
+    let not_started = |error: io::Error| {
+        let why = format!("Its process could not be started: {error}.");
+        Unbegun::not_started(Failure::config("not_started", why), ctx)
+    };
+    // Listeners of two checkouts share what is kept, and the same key may reach both.
+    let _turn = Turn::within(&journals, PATIENCE).map_err(not_started)?;
+    if dir.is_started() {
+        return Ok(None);
+    }
     let Ready { work, to_do } = sought.work(&dirs, &journals, ctx)?;
     clear_old(&journals.asked(), SystemTime::now());
     let kept = Kept::now(key.clone(), work);
     let started = started(&dir, &kept, &heard.program, dirs.work_tree());
-    let started = started.map_err(|error| {
-        let why = format!("Its process could not be started: {error}.");
-        let unbegun = Unbegun::not_started(Failure::config("not_started", why), ctx);
+    let child = started.map_err(|error| {
+        let unbegun = not_started(error);
         say_unbegun(&dir, &unbegun);
         unbegun
     })?;
-    Ok(started.map(|child| (child, to_do)))
+    Ok(Some((child, to_do)))
 }
 
-/// Writes `kept` down in `dir` and begins its process, by `program` in `checkout`; none when another listener
-/// was the first to begin it.
-fn started(
-    dir: &AskedDir,
-    kept: &Kept,
-    program: &Path,
-    checkout: &Path,
-) -> io::Result<Option<Child>> {
+/// Holds that no other listener begins something with what is kept, until it is dropped.
+struct Turn(File);
+
+impl Turn {
+    /// The turn of this process, once the others that have theirs are done.
+    fn within(journals: &Journals, patience: Duration) -> io::Result<Self> {
+        let path = journals.beginning();
+        path.parent().map_or(Ok(()), private_dir)?;
+        let file = OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .mode(0o600)
+            .open(path)?;
+        if take_within(&file, patience)? {
+            Ok(Self(file))
+        } else {
+            let why = "another yw run listen of this repository is beginning something";
+            Err(io::Error::new(ErrorKind::TimedOut, why))
+        }
+    }
+}
+
+impl Drop for Turn {
+    fn drop(&mut self) {
+        release(&self.0);
+    }
+}
+
+/// Writes `kept` down in `dir` and begins its process, by `program` in `checkout`.
+fn started(dir: &AskedDir, kept: &Kept, program: &Path, checkout: &Path) -> io::Result<Child> {
     // What is there comes from an attempt that began no process.
     dir.remove();
     dir.write(kept)?;
@@ -97,11 +135,8 @@ fn started(
     place.push(dir.path());
     command.args(kept.work.arguments()).arg(place);
     // From here on no process is begun under this key again, whatever happens to this one.
-    match dir.start() {
-        Err(error) if error.kind() == ErrorKind::AlreadyExists => return Ok(None),
-        started => started?,
-    }
-    command.spawn().map(Some)
+    dir.start()?;
+    command.spawn()
 }
 
 /// Says in `dir` too that nothing was begun, for whoever looks at the processes.

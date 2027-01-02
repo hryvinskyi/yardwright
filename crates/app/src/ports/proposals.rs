@@ -1,6 +1,6 @@
 //! The rows the store keeps of candidates put before those who may approve them.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use async_trait::async_trait;
 use time::OffsetDateTime;
@@ -110,6 +110,12 @@ pub trait ProposalRows: Send {
     ) -> StoreResult<Vec<OpenProposal>>;
     /// Whether the project has a proposal, open or closed.
     async fn has_proposals(&mut self, project: ProjectId) -> StoreResult<bool>;
+    /// Those of these candidates that were published, in order.
+    async fn published_among(
+        &mut self,
+        project: ProjectId,
+        candidates: &BTreeSet<CandidateDigest>,
+    ) -> StoreResult<Vec<CandidateDigest>>;
     /// The last proposal for this recipient that closed in this way, before `before` when that is given.
     async fn last_ended_at(
         &mut self,

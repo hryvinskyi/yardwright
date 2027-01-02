@@ -49,6 +49,7 @@ use crate::failure::Failure;
 use begun::{begin, stop};
 use kept::Checked;
 use processes::Process;
+use reported::{Untold, reported};
 use sought::Sought;
 
 /// Something that is asked, as a listener heard it.
@@ -146,8 +147,7 @@ fn here(
     let checked = match has_records {
         Some(process) if process.work().checks().is_some() => Checked::Named(process.candidate()),
         Some(_) => Checked::Nothing,
-        None if is_in_use => Checked::LastWithTree,
-        None => Checked::Nothing,
+        None => holder.map_or(Checked::Nothing, Checked::By),
     };
     let is_busy_in_terminal = is_in_use && has_records.is_none();
     let kept = kept::kept(&journals, named, file.as_ref().ok(), checked);
@@ -169,9 +169,16 @@ fn report(candidate: &CandidateDigest, ctx: &Context) -> Result<CandidateReport,
     let id = id_of(candidate).map_err(|_| CandidateRefusal::NoRecord)?;
     let journal = journals.journal(&id);
     let read = journal.read().ok_or(CandidateRefusal::NoRecord)?;
-    let told = read
-        .map_err(reported::Untold::from)
-        .and_then(|record| reported::reported(candidate, &record, &journal, ctx));
+    let holder = journals.holder();
+    let told = read.map_err(Untold::from).and_then(|record| {
+        let is_checked = holder.is_some() && record.checked_by == holder;
+        let record = if is_checked {
+            record.of_the_check_at_work()
+        } else {
+            record
+        };
+        reported(candidate, &record, &journal, ctx)
+    });
     told.map_err(|untold| unreadable(&untold.words(&id)))
 }
 

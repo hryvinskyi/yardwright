@@ -64,7 +64,7 @@ pub(super) fn ended(
                  published."
             );
             let message = format!("{told} {}", sentence(&why));
-            unknown_but("candidate_not_compared", message, told)
+            unknown_but("candidate_not_compared", message, told).map_err(Failure::with_nothing_done)
         }
         Publication::NotKnown(doubt) => {
             let whether = format!("Whether candidate {id} reached {recipient} is not known");

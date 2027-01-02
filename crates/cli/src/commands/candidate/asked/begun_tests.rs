@@ -1,4 +1,5 @@
 use std::fs::{self, File};
+use std::thread;
 use std::time::{Duration, SystemTime};
 
 use serde_json::{Value, json};
@@ -449,6 +450,33 @@ fn a_word_without_a_proposal_is_read_as_well() {
     assert_eq!(told(with_one), json!(["done", 7]));
     let without = r#"{"candidate": null, "end": "done"}"#;
     assert_eq!(told(without), json!(["done", null]));
+}
+
+#[test]
+fn a_key_that_reached_two_listeners_at_once_begins_one_process() {
+    let bench = bench("base = \"main\"");
+    let journals = bench.journals();
+    fs::create_dir_all(journals.asked()).unwrap();
+    let turn = File::create(journals.beginning()).unwrap();
+    turn.lock().unwrap();
+    thread::scope(|scope| {
+        let second = scope.spawn(|| asked(&bench, listed("one-key"), 0));
+        // It came past the first look at the key by then, unless this machine is slow.
+        thread::sleep(Duration::from_millis(300));
+        let dir = dir_of(&bench, "one-key");
+        let work = Work::Check {
+            scenario: "first".to_owned(),
+            changes: Vec::new(),
+        };
+        let key = SendingKey::parse("one-key").unwrap();
+        dir.write(&Kept::now(key, work)).unwrap();
+        // A listener that did not wait has begun its own already.
+        let first = dir.start();
+        turn.unlock().unwrap();
+        assert_eq!(second.join().unwrap(), "began");
+        assert!(first.is_ok(), "{first:?}");
+        assert_eq!(dir.kept().unwrap().work.checks(), Some("first"));
+    });
 }
 
 #[test]

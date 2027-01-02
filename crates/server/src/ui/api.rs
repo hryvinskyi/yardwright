@@ -47,6 +47,7 @@ use crate::routes::{
     admin, claims, dependencies, invitations, item_work, items, labels, news, notes, project,
     review, run_asks, run_changes, run_reviewers, run_setups, run_words, texts,
 };
+use crate::ui::candidates;
 use crate::ui::first_steps;
 use crate::ui::kanban;
 use crate::ui::project as project_page;
@@ -97,6 +98,7 @@ pub fn routes(state: AppState) -> Router<AppState> {
             "/ui/api/run-listeners/{checkout}/asks/{ask}",
             get(run_setups::read),
         )
+        .route("/ui/api/candidates/published", get(candidates::published))
         .route("/ui/api/run-control", get(run_control::control))
         .route("/ui/api/run-orders", post(run_control::place))
         .route("/ui/api/run-orders/{id}", delete(run_control::withdraw))

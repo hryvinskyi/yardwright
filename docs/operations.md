@@ -2134,8 +2134,8 @@ To limit what can happen:
 
 - run `yw run listen` only while you want runs from the browser, with `--at-once` as low as you need: it counts the runs
   of one project, so listeners of two projects allow twice as many;
-- set [`from_browser = false`](release-settings.md#candidatespublication) in `release.toml` to have candidates published
-  from a terminal only, or start the listener without the variables that publishing takes;
+- leave [`from_browser`](release-settings.md#candidatespublication) out of `release.toml`, so that candidates are
+  published from a terminal only, or start the listener without the variables that publishing takes;
 - give the listener `--commands-from-browser` only while you want to change commands, what agents are given or the
   worktree pool from the browser, or have the project looked at or the machine checked there;
 - keep `time` and `budget_usd` in `run.toml` at what one run may cost you: they hold for each run, not for all of them;

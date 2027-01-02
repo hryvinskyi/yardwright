@@ -43,6 +43,7 @@ export const TEXTS = Object.freeze({
   'Not every branch is here. Type the name of another one.': 'Тут не всі гілки. Введіть назву іншої.',
   'Choose a scenario.': 'Виберіть сценарій.',
   'Pick at least one change.': 'Виберіть принаймні одну зміну.',
+  'Pick {most} changes at most.': 'Виберіть щонайбільше {most} змін.',
   'Add the branch that you typed, or clear its field.': 'Додайте гілку, яку ви ввели, або очистьте поле.',
   'One of these names is no name of a branch.': 'Одна з цих назв не є назвою гілки.',
   'It is not known whether {host} began it. Send it again as it is: it is begun once.': 'Невідомо, чи машина {host} це почала. Надішліть ще раз без змін: двічі воно не почнеться.',
@@ -66,6 +67,7 @@ export const TEXTS = Object.freeze({
   'Its changes break it': 'Його ламають зміни',
   '{count} changes break it': { one: 'Його ламає {count} зміна', few: 'Його ламають {count} зміни', many: 'Його ламають {count} змін', other: 'Його ламають {count} зміни' },
   'Proposed': 'Подано',
+  'Published': 'Опубліковано',
   'Being proposed': 'Подається',
   'Being published': 'Публікується',
   'Telling its items': 'Сповіщаються його задачі',
@@ -81,6 +83,8 @@ export const TEXTS = Object.freeze({
   'Putting the changes of {name} together': 'Зміни для {name} складаються докупи',
   'Nothing was checked:': 'Нічого не перевірено:',
   'It was stopped before the changes were put together.': 'Її зупинили, перш ніж зміни склали докупи.',
+  'It was stopped, and nothing is kept of it.': 'Її зупинили, і нічого з неї не збереглося.',
+  'The base or a change moved meanwhile, so this is another candidate, and it is checked from the beginning.': 'База або одна зі змін тим часом зрушила, тож це інший кандидат, і його перевіряють із самого початку.',
 
   // What came of what was asked for
   'It was not checked:': 'Його не перевірено:',

@@ -30,7 +30,7 @@ fn a_candidate_has_what_the_file_says_and_a_bound_where_it_says_nothing() {
         [[candidates.checks]]\nname = \"tests\"\ncommand = \"make test\"\ntimeout = \"40m\"\n\
         [candidates.publication]\nmanifest = \"/opt/deploy/extension.toml\"\n\
         settings = { service = \"shop\" }\nvariables = [\"SHOP_TOKEN\"]\ntimeout = \"1h\"\n\
-        way_back = \"Deploy the version before.\"\nfrom_browser = false\n\
+        way_back = \"Deploy the version before.\"\nfrom_browser = true\n\
         [[candidates.publication.by_hand]]\nfiles = [\"migrations/**\"]\nwhat = \"Restore it.\"\n";
     let file = ReleaseFile::parse(&format!("{whole}{LEAST}")).unwrap();
     assert_eq!(file.names().collect::<Vec<_>>(), ["test", "release"]);
@@ -60,7 +60,7 @@ fn a_candidate_has_what_the_file_says_and_a_bound_where_it_says_nothing() {
                     files: vec![PathGlob::parse("migrations/**").unwrap()],
                     what: words("Restore it."),
                 }],
-                from_browser: false,
+                from_browser: true,
             }),
         })
     );
@@ -82,11 +82,11 @@ fn a_candidate_has_what_the_file_says_and_a_bound_where_it_says_nothing() {
 }
 
 #[test]
-fn a_candidate_is_published_from_the_browser_too_where_the_file_does_not_forbid_it() {
+fn a_candidate_is_published_in_a_terminal_only_where_the_file_does_not_say_otherwise() {
     let file = format!("{LEAST}[candidates.publication]\nmanifest = \"/opt/deploy.toml\"\n");
     let file = ReleaseFile::parse(&file).unwrap();
     let publication = &file.named("release").unwrap().publication;
-    assert!(publication.as_ref().unwrap().from_browser);
+    assert!(!publication.as_ref().unwrap().from_browser);
 }
 
 #[test]

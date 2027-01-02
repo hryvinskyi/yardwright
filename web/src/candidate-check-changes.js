@@ -23,8 +23,8 @@ import { tr } from './translate.js';
 /** How many branches stand in the list at once. */
 const MOST_BRANCHES = 50;
 
-/** Whether the branch of a change may have to be typed: the machine did not name every one. @param {StartsKnown} known */
-export const takesNames = ({ told, list }) => (told === null ? list.standing === 'failed' : !told.allBranches);
+/** Whether the branch of a change may have to be typed: the machine did not name every one, or a name stands typed already. @param {StartsKnown} known @param {Choice} choice */
+export const takesNames = ({ told, list }, { typed }) => typed !== '' || (told === null ? list.standing === 'failed' : !told.allBranches);
 
 /** Takes a change out. The focus goes to the one that stands in its place then, or to the first field. @param {Choosing & { branch: string }} props */
 const TakeOut = ({ choice, change, branch }) => h('button', {
@@ -115,7 +115,7 @@ function Branches({ choice, change, known, why }) {
   const branches = told?.branches ?? [];
   const fitting = branches.filter((name) => name.toLowerCase().includes(sought.trim().toLowerCase()));
   const shown = fitting.slice(0, MOST_BRANCHES);
-  const isOpen = why !== null || (turned ?? list.standing === 'failed');
+  const isOpen = why !== null || (turned ?? (list.standing === 'failed' || choice.typed !== ''));
   return h(
     'details',
     {
@@ -145,7 +145,7 @@ function Branches({ choice, change, known, why }) {
           children: h(Theirs, { text: name }),
         }))),
       ),
-      takesNames(known) ? h(TypedBranch, { choice, change, isOther: told !== null, why }) : null,
+      takesNames(known, choice) ? h(TypedBranch, { choice, change, isOther: told !== null, why }) : null,
     ),
   );
 }
@@ -172,6 +172,6 @@ export function PickedByHand({ choice, change, on, known, starts, hasTitle, why 
       turn: (isOn) => change(isOn ? pickPull(choice, pull) : takeOut(choice, pull.branch)),
       children: [h(PullTitle, { pull }), h(PullFacts, { pull, whyNot: canPick(pull) ? null : tr('Its branch is not in the repository of the project, so it cannot be picked.') })],
     }))),
-    told === null && !takesNames(known) ? null : h(Branches, { choice, change, known, why }),
+    told === null && !takesNames(known, choice) ? null : h(Branches, { choice, change, known, why }),
   );
 }

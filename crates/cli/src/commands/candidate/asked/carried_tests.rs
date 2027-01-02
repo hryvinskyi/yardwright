@@ -14,7 +14,7 @@ use super::super::checkout::{checkout_around, git_failed};
 use super::super::proposing::unusable;
 use super::super::release_file::scenario_called;
 use super::super::telling::tell;
-use super::carried::carry_out;
+use super::carried::{Carrying, carry_out};
 use super::testing::{Bench, change, record};
 use super::work::{AskedDir, Kept, Work};
 use crate::commands::kept::Alone;
@@ -113,6 +113,14 @@ async fn without_an_answer_nobody_knows_what_the_server_did() {
         let words = json!({"code": "timeout", "words": "There was no answer in time."});
         assert_eq!(said, json!({how: words}));
     }
+    let publish = Work::Publish {
+        candidate: candidate(),
+        proposal: ProposalId(7),
+    };
+    let unbegun = Failure::unreachable("busy", "Nothing was published.").with_nothing_done();
+    let said = said_of(&bench, publish, Err(unbegun)).await;
+    let words = json!({"code": "busy", "words": "Nothing was published."});
+    assert_eq!(said, json!({"refused": words}));
 }
 
 #[tokio::test]
@@ -185,7 +193,7 @@ async fn one_process_is_at_it_which_names_itself_and_what_it_works_on_until_the_
         };
         carry_out(dir.path(), &ctx, work).await.unwrap();
     };
-    let work = async |_: &_, carrying: &super::carried::Carrying| {
+    let work = async |_: &_, carrying: &Carrying| {
         calls.set(calls.get() + 1);
         assert_eq!(Alone::holder(dir.path()), i32::try_from(process::id()).ok());
         carrying.is_about(&id.clone().try_into().unwrap());

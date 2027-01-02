@@ -50,8 +50,14 @@ export const pickPull = (choice, pull) => (canPick(pull) ? pick(choice, pull.bra
 /** Adds the branch that was typed. @param {Choice} choice @returns {Choice} */
 export const addTyped = (choice) => (choice.typed.trim() === '' ? choice : { ...pick(choice, choice.typed.trim()), typed: '' });
 
+/** The most changes that are checked together. */
+const MOST_CHANGES = 500;
+
+/** What has the records of all candidates while it is at work. @type {readonly import('./candidate-answers.js').ProcessKind[]} */
+const TAKE_RECORDS = ['check', 'again', 'remove'];
+
 /** Whether the machine would refuse a check now. @param {Here} here */
-const isAtWork = ({ isBusyInTerminal, processes }) => isBusyInTerminal || processes.some(({ state }) => state.kind === 'runs');
+const isAtWork = ({ isBusyInTerminal, processes }) => isBusyInTerminal || processes.some(({ kind, state }) => state.kind === 'runs' && TAKE_RECORDS.includes(kind));
 
 /** Why the choice cannot be sent; `null` when it can. @param {Choice} choice @param {Here | null} here @returns {string | null} */
 export function stopsOf(choice, here) {
@@ -67,6 +73,9 @@ export function stopsOf(choice, here) {
   }
   if (choice.typed.trim() !== '') {
     return tr('Add the branch that you typed, or clear its field.');
+  }
+  if (choice.picked.length > MOST_CHANGES) {
+    return tr('Pick {most} changes at most.', { most: MOST_CHANGES });
   }
   return choice.picked.length === 0 ? tr('Pick at least one change.') : null;
 }

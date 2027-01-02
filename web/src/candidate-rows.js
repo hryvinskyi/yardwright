@@ -2,9 +2,10 @@
 /**
  * What stands on the page of the candidates of one place: which of them have a row, in which order, and what each
  * row says. A candidate that the project decides on, or that was published, stands on the page as its proposal and
- * has no row here. Pure: what was asked and when is given.
+ * has a row here only while it is checked anew. Pure: what was asked and when is given.
  */
 
+import { NOT_DONE, askNotes, endOf, note, wasStopped } from './candidate-row-notes.js';
 import { tr, trCount } from './translate.js';
 
 /** @typedef {import('./candidate-answers.js').Here} Here */
@@ -38,13 +39,13 @@ import { tr, trCount } from './translate.js';
  * @property {boolean} isSettled whether what came of it stands among what the machine tells
  */
 
-/** Something that is said in a row: the page's words, and behind them the machine's own. @typedef {{ lead: string, words: string | null, repeats: string | null, putsAway: string | null }} Note `repeats` is the ask that can be sent again, `putsAway` the key under which it is taken away */
+/** @typedef {import('./candidate-row-notes.js').Note} Note */
 
 /** @typedef {'plain' | 'busy' | 'bad' | 'warn'} Tone */
 
 /**
  * @typedef {object} Row
- * @property {string} id the candidate, or the key of what has none yet
+ * @property {string} id the candidate, or the key of what has none that is kept
  * @property {string | null} candidate the one whose report can be read
  * @property {string} title
  * @property {string | null} named the candidate's own name, for a row of a candidate
@@ -53,10 +54,10 @@ import { tr, trCount } from './translate.js';
  * @property {{ words: string, tone: Tone }} state
  * @property {readonly Note[]} notes
  * @property {boolean} isAsked whether the machine is asked for something here and has not begun it
- * @property {Standing | 'unreadable' | 'nameless'} standing `nameless` is what has no candidate yet
+ * @property {Standing | 'unreadable' | 'nameless'} standing `nameless` is what has no candidate that is kept
  * @property {boolean} isAtWork whether something is at work on it
  * @property {string | null} check the key of the check at work, by which it can be stopped
- * @property {boolean} isProposed whether this page proposed it, and its proposal is not on the page yet
+ * @property {boolean} isProposed whether it stands before those who decide on it, or was published
  * @property {boolean} mayBeProposed
  * @property {boolean} hasFreeRecords whether no command of the terminal is at work there
  */
@@ -81,56 +82,8 @@ const WORKS = Object.freeze({
   remove: tr('Being removed'),
 });
 
-/** What did not come of it, by its kind. @type {Readonly<Record<ProcessKind, string>>} */
-const NOT_DONE = Object.freeze({
-  check: tr('It was not checked:'),
-  again: tr('It was not checked:'),
-  propose: tr('It was not proposed:'),
-  publish: tr('It was not published:'),
-  tell: tr('Its items were not told:'),
-  remove: tr('It was not removed:'),
-});
-
-/** The code of what a person stopped. */
-const STOPPED = 'stopped';
-
 /** @param {Process} process */
 const isCheck = ({ kind }) => kind === 'check' || kind === 'again';
-
-/** @param {Process | null} process */
-const wasStopped = (process) => process?.state.kind === 'refused' && process.state.said.code === STOPPED;
-
-/** @param {string} lead @param {string | null} words @param {Partial<Note>} [can] @returns {Note} */
-const note = (lead, words, can = {}) => ({ lead, words, repeats: null, putsAway: null, ...can });
-
-/** What is said of something that ended. @param {Process} process @param {string} notDone @returns {readonly Note[]} */
-function endOf({ key, kind, state }, notDone) {
-  const putsAway = key;
-  if (state.kind === 'refused') {
-    return state.said.code === STOPPED ? [] : [note(notDone, state.said.words, { putsAway })];
-  }
-  if (state.kind === 'unsure') {
-    return [state.said === null
-      ? note(tr('Nobody knows what came of it: its process is gone.'), null, { putsAway })
-      : note(tr('Nobody knows what came of it:'), state.said.words, { putsAway })];
-  }
-  return state.kind === 'done' && kind === 'tell' ? [note(tr('Its items were told.'), null, { putsAway })] : [];
-}
-
-/** What is said of something this page asked for. @param {Ask} ask @param {string} host @returns {readonly Note[]} */
-function askNotes({ id, want, standing, why, isSettled }, host) {
-  if (isSettled) {
-    return [];
-  }
-  if (standing === 'sending') {
-    return [note(tr('Asking {host}…', { host }), null)];
-  }
-  if (standing === 'silent') {
-    const lead = want.do === 'stop' ? tr('It is not known whether {host} ends it.', { host }) : tr('It is not known whether {host} began it.', { host });
-    return [note(lead, null, { repeats: id })];
-  }
-  return standing === 'refused' ? [note(why ?? '', null, { putsAway: want.key })] : [];
-}
 
 /** The one that was begun last, of those at hand in the order of the machine. @param {readonly Process[]} processes @returns {Process | null} */
 export const lastOf = (processes) => processes.reduce((/** @type {Process | null} */ last, one) => (last !== null && last.beganAt >= one.beganAt ? last : one), null);
@@ -169,14 +122,26 @@ function standsAt({ standing, trials, mostTrials }, report) {
  * @property {ReadonlyMap<string, CandidateReport>} reports those that are known, by the candidate
  */
 
+/** Those asks that are about a candidate. A check can be asked to stop before its candidate is known. @param {readonly Ask[]} asks @param {string} candidate @param {Process | null} last what was begun last for it */
+const asksOf = (asks, candidate, last) => asks.filter(({ of, want }) => of === candidate || (want.do === 'stop' && want.key === last?.key));
+
+/** That a check which was to go on is of another candidate. @param {readonly Ask[]} asks @param {Process | null} last @returns {readonly Note[]} */
+function movedNotes(asks, last) {
+  const went = asks.find(({ want }) => want.do === 'again' && want.how === 'go_on' && want.key === last?.key);
+  return went === undefined || went.of === last?.candidate
+    ? []
+    : [note(tr('The base or a change moved meanwhile, so this is another candidate, and it is checked from the beginning.'), null, { drops: went.id })];
+}
+
 /** @param {Extract<Kept, { kind: 'read' }>} kept @param {Shown} shown @returns {Row} */
-function rowOf(kept, { here, host, asks, isPutAway, reports }) {
+function rowOf(kept, { here, host, proposals, asks, isPutAway, reports }) {
   const { candidate, name, recipient, beganAt, standing, mayBeProposed } = kept;
   const last = lastOf(here.processes.filter((process) => process.candidate === candidate));
   const runs = last?.state.kind === 'runs' ? last : null;
-  const own = asks.filter((ask) => ask.of === candidate);
+  const own = asksOf(asks, candidate, last);
   const isStopping = own.some(({ want, standing: stands, isSettled }) => want.do === 'stop' && stands === 'began' && !isSettled);
-  const isProposed = runs === null && last?.state.kind === 'done' && asks.some(({ want }) => want.do === 'propose' && want.key === last.key);
+  const proposal = proposals.get(candidate) ?? 'closed';
+  const isProposed = proposal !== 'closed' || (runs === null && last?.state.kind === 'done' && asks.some(({ want }) => want.do === 'propose' && want.key === last.key));
   const state = () => {
     if (isStopping) {
       return { words: tr('Stopping the check'), tone: /** @type {const} */ ('busy') };
@@ -191,7 +156,7 @@ function rowOf(kept, { here, host, asks, isPutAway, reports }) {
       return { words: tr('Checking in the terminal'), tone: /** @type {const} */ ('busy') };
     }
     if (isProposed) {
-      return { words: tr('Proposed'), tone: /** @type {const} */ ('plain') };
+      return { words: proposal === 'published' ? tr('Published') : tr('Proposed'), tone: /** @type {const} */ ('plain') };
     }
     return standing === 'open' && wasStopped(last) ? { words: tr('Stopped'), tone: /** @type {const} */ ('plain') } : standsAt(kept, reports.get(candidate));
   };
@@ -203,7 +168,11 @@ function rowOf(kept, { here, host, asks, isPutAway, reports }) {
     scenario: name,
     at: beganAt,
     state: state(),
-    notes: [...(last === null || isPutAway(last.key) ? [] : endOf(last, NOT_DONE[last.kind])), ...own.flatMap((ask) => askNotes(ask, host))],
+    notes: [
+      ...movedNotes(asks, last),
+      ...(last === null || isPutAway(last.key) ? [] : endOf(last, NOT_DONE[last.kind])),
+      ...own.flatMap((ask) => askNotes(ask, host)),
+    ],
     isAsked: own.some(({ standing: stands, isSettled }) => !isSettled && (stands === 'sending' || stands === 'began')),
     standing,
     isAtWork: runs !== null || standing === 'checking',
@@ -217,7 +186,7 @@ function rowOf(kept, { here, host, asks, isPutAway, reports }) {
 /** @param {Extract<Kept, { kind: 'unreadable' }>} kept @param {Shown} shown @returns {Row} */
 function unreadableRow({ candidate, why }, { here, host, asks, isPutAway }) {
   const last = lastOf(here.processes.filter((process) => process.candidate === candidate));
-  const own = asks.filter((ask) => ask.of === candidate);
+  const own = asksOf(asks, candidate, last);
   const isAtWork = last?.state.kind === 'runs';
   return {
     id: candidate,
@@ -244,7 +213,7 @@ function unreadableRow({ candidate, why }, { here, host, asks, isPutAway }) {
 
 /** @param {Process} process @param {string | null} scenario @param {Shown} shown @returns {Row} */
 function namelessRow(process, scenario, { here, host, asks }) {
-  const { key, beganAt, state } = process;
+  const { key, kind, candidate, beganAt, state } = process;
   const own = asks.filter((ask) => ask.of === key);
   const runs = state.kind === 'runs';
   const isStopping = runs && own.some(({ standing, isSettled }) => standing === 'began' && !isSettled);
@@ -260,6 +229,7 @@ function namelessRow(process, scenario, { here, host, asks }) {
     }
     return wasStopped(process) ? tr('Stopped') : tr('Not begun');
   };
+  const stopped = candidate === null ? tr('It was stopped before the changes were put together.') : tr('It was stopped, and nothing is kept of it.');
   const ended = scenario === null ? tr('A check') : tr('The check of {name}', { name: scenario });
   const working = scenario === null ? tr('Putting changes together') : tr('Putting the changes of {name} together', { name: scenario });
   return {
@@ -271,7 +241,7 @@ function namelessRow(process, scenario, { here, host, asks }) {
     at: beganAt,
     state: { words: words(), tone: runs ? 'busy' : 'plain' },
     notes: [
-      ...(wasStopped(process) ? [note(tr('It was stopped before the changes were put together.'), null, { putsAway: key })] : endOf(process, tr('Nothing was checked:'))),
+      ...(wasStopped(process) ? [note(stopped, null, { putsAway: key })] : endOf(process, candidate === null ? tr('Nothing was checked:') : NOT_DONE[kind])),
       ...own.flatMap((ask) => askNotes(ask, host)),
     ],
     isAsked: own.some(({ standing, isSettled }) => !isSettled && (standing === 'sending' || standing === 'began')),
@@ -285,8 +255,8 @@ function namelessRow(process, scenario, { here, host, asks }) {
 }
 
 /**
- * The checks without a candidate that have a row: those at work, and those that ended so and were neither put away
- * nor followed by one of the same scenario that came to its end.
+ * The checks of no candidate that is kept which have a row: those at work, and those that ended so and were neither
+ * put away nor followed by one of the same scenario that came to its end. With a candidate its checks went too.
  * @param {Shown} shown
  * @returns {readonly Row[]}
  */
@@ -300,18 +270,29 @@ function namelessRows(shown) {
     const scenario = scenarioOf(process);
     return scenario !== null && processes.some((later) => isCheck(later) && later.state.kind === 'done' && later.beganAt > process.beganAt && scenarioOf(later) === scenario);
   };
+  const isOfNone = (/** @type {Process} */ { candidate, beganAt }) => candidate === null || !(
+    kept.some((one) => one.candidate === candidate)
+    || processes.some((later) => later.kind === 'remove' && later.candidate === candidate && later.state.kind === 'done' && later.beganAt > beganAt)
+  );
   return processes
-    .filter((process) => isCheck(process) && process.candidate === null && process.state.kind !== 'done')
+    .filter((process) => isCheck(process) && isOfNone(process) && process.state.kind !== 'done')
     .filter((process) => process.state.kind === 'runs' || (!isPutAway(process.key) && !isFollowed(process)))
     .map((process) => namelessRow(process, scenarioOf(process), shown));
 }
 
+/** Whether a candidate is checked anew, or was and how that ended is still to be told. @param {Kept} kept @param {Shown} shown */
+function isCheckedAnew(kept, { here: { processes }, isPutAway }) {
+  const last = lastOf(processes.filter(({ candidate }) => candidate === kept.candidate));
+  return (kept.kind === 'read' && kept.standing === 'checking')
+    || (last !== null && isCheck(last) && (last.state.kind === 'runs' || (!isPutAway(last.key) && endOf(last, '').length > 0)));
+}
+
 /**
- * The rows of one place, what has no candidate yet first.
+ * The rows of one place, what has no candidate that is kept first.
  * @param {Shown} shown
  * @returns {readonly Row[]}
  */
 export function rowsOf(shown) {
-  const stands = shown.here.kept.filter(({ candidate }) => (shown.proposals.get(candidate) ?? 'closed') === 'closed');
+  const stands = shown.here.kept.filter((kept) => (shown.proposals.get(kept.candidate) ?? 'closed') === 'closed' || isCheckedAnew(kept, shown));
   return [...namelessRows(shown), ...stands.map((kept) => (kept.kind === 'read' ? rowOf(kept, shown) : unreadableRow(kept, shown)))];
 }

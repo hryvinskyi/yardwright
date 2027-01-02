@@ -320,6 +320,24 @@ async fn the_page_tells_its_scripts_which_candidates_are_open_published_or_close
         let row = format!(r#"data-candidate="{whole}" data-place="{place}""#);
         holds(&page.text, &[&row]);
     }
+
+    let among = async |ids: Vec<String>| {
+        let path = format!("/ui/api/candidates/published?among={}", ids.join(","));
+        let answer = browser.get(&world, &path).await;
+        let body: Value = serde_json::from_str(&answer.text).unwrap();
+        (answer.status, body)
+    };
+    let all = ["1", "2", "3", "4"].map(|digit| digit.repeat(64)).to_vec();
+    let published = json!({"published": ["1".repeat(64)]});
+    assert_eq!(among(all).await, (StatusCode::OK, published));
+    let too_many = (0..22).map(|number| format!("{number:064}")).collect();
+    for unfit in [vec!["1".repeat(63)], too_many] {
+        let (status, body) = among(unfit).await;
+        assert_eq!(
+            (status, &body["error"]["code"]),
+            (StatusCode::UNPROCESSABLE_ENTITY, &json!("invalid_request"))
+        );
+    }
 }
 
 #[tokio::test]

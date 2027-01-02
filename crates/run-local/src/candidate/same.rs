@@ -138,7 +138,12 @@ fn found(checked: &CheckedCandidate<'_>, listing: &Listing) -> (Vec<ListedChange
         match (entries.next(), entries.next()) {
             (None, _) => what.push(format!("{name} is not listed any more")),
             (Some(_), Some(_)) => what.push(format!("{name} is listed twice")),
-            (Some(Err(why)), None) => what.push(why.to_string()),
+            // What the command printed there may be anything, and this is told outside the machine.
+            (Some(Err(_)), None) => {
+                what.push(format!(
+                    "the list of changes has {name} in a way that cannot be read"
+                ));
+            }
             (Some(Ok(entry)), None) if entry.revision == *revision => listed.push(entry.clone()),
             (Some(Ok(entry)), None) => what.push(format!(
                 "{name} was checked at {} and is at {} now",

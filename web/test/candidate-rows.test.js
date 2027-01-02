@@ -85,6 +85,30 @@ test('a candidate that somebody has to decide on stands on the page once, and on
   assert.deepEqual([offered('closed', 'open'), offered('closed', 'published')], [[], []]);
 });
 
+test('a candidate that is checked anew while it is proposed or published has a row until that end was told, and is not offered again there', () => {
+  const title = 'release for production';
+  const shown = (/** @type {import('../src/candidate-rows.js').ProposalStands} */ place, /** @type {Partial<import('../src/candidate-answers.js').Process>} */ over, isPutAway = () => false) => {
+    const all = rows({ kept: [kept()], processes: [process(over)] }, { proposals: new Map([[C, place]]), isPutAway });
+    return [told(all), said(all)];
+  };
+  const state = refused('broken_off', 'It was broken off.');
+  assert.deepEqual(shown('open', {}), [[[title, 'Checking, 3 of 25 trials', 'Stop the check']], []]);
+  assert.deepEqual(shown('open', { state }), [[[title, 'Proposed', null]], [['It was not checked:', 'It was broken off.']]]);
+  assert.deepEqual(shown('published', { state })[0], [[title, 'Published', null]]);
+  for (const nothing of [shown('open', { state }, () => true), shown('open', { state: { kind: 'done' } }), shown('open', { kind: 'publish', state })]) {
+    assert.deepEqual(nothing, [[], []]);
+  }
+});
+
+test('a check that was to go on and is of another candidate says so', () => {
+  const words = 'The base or a change moved meanwhile, so this is another candidate, and it is checked from the beginning.';
+  const goesOn = (/** @type {string} */ candidate, /** @type {import('../src/candidate-rows.js').How} */ how) => said(rows(
+    { kept: [kept()], processes: [process({ key: 'asked-1', kind: 'again' })] },
+    { asks: [asked({ want: { do: 'again', key: 'asked-1', candidate, how }, of: candidate, standing: 'began', isSettled: true })] },
+  ));
+  assert.deepEqual([goesOn(candidateOf('9'), 'go_on'), goesOn(C, 'go_on'), goesOn(candidateOf('9'), { without: [0] })], [[[words, null]], [], []]);
+});
+
 test('a candidate that was just proposed is not offered again before the page shows its proposal', () => {
   const done = { kept: [kept()], processes: [process({ key: 'asked-1', kind: 'propose', state: { kind: 'done' } })] };
   const title = 'release for production';
@@ -92,14 +116,31 @@ test('a candidate that was just proposed is not offered again before the page sh
   assert.deepEqual(told(rows(done)), [[title, 'Passed', 'Propose it']]);
 });
 
-test('a check whose changes are put together still has a row of its own, and one of a candidate that is not kept has none', () => {
+test('a check whose changes are put together still has a row of its own, and so has one whose candidate is not kept, unless it was removed after', () => {
   const ask = asked({ id: 'check check-1', want: { do: 'check', key: 'check-1', scenario: 'release', changes: 'listed' }, of: null, standing: 'began', isSettled: true });
-  const processes = [process({ candidate: null }), process({ key: 'gone', candidate: candidateOf('9') })];
+  const processes = [process({ candidate: null })];
   assert.deepEqual(told(rows({ kept: [kept()], processes }, { asks: [ask] })), [
     ['Putting the changes of release together', 'At work', 'Stop the check'],
     ['release for production', 'Passed', 'Propose it'],
   ]);
-  assert.deepEqual(told(rows({ processes })), [['Putting changes together', 'At work', 'Stop the check']]);
+  const gone = process({ key: 'gone', candidate: candidateOf('9'), state: refused('broken_off', 'It was broken off.') });
+  const removal = (/** @type {string} */ at) => process({ key: 'removal', kind: 'remove', candidate: candidateOf('9'), beganAt: new Date(at), state: { kind: 'done' } });
+  const [before, after] = [removal('2026-03-02T09:10:00Z'), removal('2026-03-02T09:30:00Z')];
+  assert.deepEqual(told(rows({ processes: [process({ key: 'gone', candidate: candidateOf('9') })] })), [['Putting changes together', 'At work', 'Stop the check']]);
+  assert.deepEqual([said(rows({ processes: [gone, before] })), told(rows({ processes: [after, gone] }))], [[['It was not checked:', 'It was broken off.']], []]);
+});
+
+test('a check that was asked to stop before its candidate was known says so in the row of the candidate', () => {
+  const stop = asked({ id: 'stop check-1', want: { do: 'stop', key: 'check-1' }, of: 'check-1', standing: 'began' });
+  const shown = (/** @type {Ask} */ ask) => rows({ kept: [kept({ standing: 'checking' })], processes: [process()] }, { asks: [ask] });
+  assert.deepEqual(shown(stop).map(({ state }) => state.words), ['Stopping the check']);
+  assert.deepEqual(said(shown({ ...stop, standing: 'silent' })), [['It is not known whether bob-mac ends it.', null]]);
+});
+
+test('a refusal is put away by what was asked, and how something ended by its process', () => {
+  const stop = asked({ id: 'stop check-1', want: { do: 'stop', key: 'check-1' }, standing: 'refused', why: 'It cannot be.' });
+  const [row] = rows({ kept: [kept()], processes: [process({ state: refused('broken_off', 'It was broken off.') })] }, { asks: [stop] });
+  assert.deepEqual(row?.notes.map(({ putsAway, drops }) => [putsAway, drops]), [['check-1', null], [null, 'stop check-1']]);
 });
 
 test('a check that was refused before there was a candidate stays until it is put away or a later one of its scenario succeeds', () => {

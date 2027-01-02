@@ -214,6 +214,21 @@ impl ProposalRows for MemoryTx {
         Ok(self.proposals_of(project).next().is_some())
     }
 
+    async fn published_among(
+        &mut self,
+        project: ProjectId,
+        candidates: &BTreeSet<CandidateDigest>,
+    ) -> StoreResult<Vec<CandidateDigest>> {
+        let published = self.proposals_of(project);
+        let published = published.filter(|one| ended_at(one, PublicationEnd::Published).is_some());
+        let published: BTreeSet<_> = published.map(|one| &one.proposed.candidate).collect();
+        Ok(candidates
+            .iter()
+            .filter(|one| published.contains(one))
+            .cloned()
+            .collect())
+    }
+
     async fn last_ended_at(
         &mut self,
         project: ProjectId,

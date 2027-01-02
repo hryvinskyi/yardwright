@@ -34,7 +34,7 @@ pub(super) struct PublicationTable {
     /// reads it, and yw runs none of it.
     way_back: Option<String>,
     /// Whether an approved candidate may also be published from the browser, by a checkout that listens
-    /// (`yw run listen`). With `false` it is published in a terminal only. `true` when not set.
+    /// (`yw run listen`). With `false` it is published in a terminal only. `false` when not set.
     from_browser: Option<bool>,
     /// What does not come back with the version before it.
     #[serde(default)]
@@ -100,7 +100,7 @@ impl PublicationTable {
             time: waits.transpose()?.unwrap_or(Self::TIME),
             way_back: way_back.transpose()?,
             by_hand: by_hand.collect::<Result<_, _>>()?,
-            from_browser: self.from_browser.unwrap_or(true),
+            from_browser: self.from_browser.unwrap_or(false),
         })
     }
 }

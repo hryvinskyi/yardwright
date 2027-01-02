@@ -75,7 +75,11 @@ impl Trees {
                 .map_or(branch, |(branch, _)| branch)
         });
         self.refresh(branch)?;
-        let commit = format!("{name}^{{commit}}");
+        // A tag, or a branch of the checkout, can have the same short name.
+        let commit = match self.split(branch)?.0 {
+            Some(_) => format!("refs/remotes/{name}^{{commit}}"),
+            None => format!("{name}^{{commit}}"),
+        };
         let look = [
             "rev-parse",
             "--verify",

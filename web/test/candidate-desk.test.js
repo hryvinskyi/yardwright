@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import { progressOf } from '../src/candidate-asked.js';
 import { candidateDesk } from '../src/candidate-desk.js';
 import { record } from '../src/shape.js';
-import { C, here, kept, process, report } from './candidate-sample.js';
+import { C, candidateOf, here, kept, process, report } from './candidate-sample.js';
 import { settle } from './kanban-harness.js';
 import { machine } from './kanban-sample.js';
 import { bell } from './machine-by-hand.js';
@@ -32,7 +32,7 @@ async function desk({ machines = [MAC], says = () => ({ kind: 'here', here: here
   /** @type {{ listener: string, want: Record<string, unknown> }[]} */
   const sent = [];
   /** `refuses` is the code with which the server passes nothing on. */
-  const now = { machines, says, refuses: /** @type {string | null} */ (null), isHidden: false, controls: 0, keys: 0, read: 0 };
+  const now = { machines, says, refuses: /** @type {string | null} */ (null), isHidden: false, controls: 0, keys: 0, read: 0, published: /** @type {readonly string[]} */ ([]), sought: /** @type {(readonly string[])[]} */ ([]) };
   const clock = bell();
   const one = candidateDesk({
     control: async () => {
@@ -49,6 +49,10 @@ async function desk({ machines = [MAC], says = () => ({ kind: 'here', here: here
     read: async (listener, ask) => {
       const answer = now.says(listener, sent[ask - 1]?.want ?? {});
       return answer === 'silent' ? { kind: 'missing' } : { kind: 'ok', value: answer };
+    },
+    published: async (among) => {
+      now.sought.push(among);
+      return { kind: 'ok', value: among.filter((one) => now.published.includes(one)) };
     },
     newKey: () => {
       now.keys += 1;
@@ -245,6 +249,66 @@ test('what a machine had begun before it answered no more is sent again under it
   assert.deepEqual(at.asks(), [['mac', 'publish', 'key-1']]);
 });
 
+test('what a machine had begun is not known to be refused when it is sent again and nobody hears of it', async () => {
+  const at = await desk({ says: saying(here({ kept: [kept()] }), { kind: 'began' }) });
+  await at.ring();
+  const publish = () => at.one.press(at.id(), ROW, { do: 'publish', proposal: 7 });
+  publish();
+  at.now.says = (_, want) => (want.do === 'look' ? 'silent' : { kind: 'began' });
+  await settle();
+  await at.ring();
+  await at.ring();
+  at.now.refuses = 'nobody_listens';
+  publish();
+  await settle();
+  assert.deepEqual(at.one.state().asks.map(({ standing }) => standing), ['silent']);
+  at.now.refuses = null;
+  at.now.machines = [];
+  at.one.see();
+  await settle();
+  publish();
+  await settle();
+  assert.deepEqual(at.one.state().asks.map(({ standing, want }) => [standing, want.key]), [['silent', 'key-1']]);
+});
+
+test('once a proposal was on the page, nothing is left of the press that made it, whenever its machine told of it', async () => {
+  const at = await desk({ says: saying(here({ kept: [kept()] }), { kind: 'began' }) });
+  await at.ring();
+  at.one.press(at.id(), ROW, { do: 'propose' });
+  await settle();
+  at.one.proposalsAre([{ candidate: C, place: 'open' }]);
+  await at.ring();
+  await at.ring();
+  at.one.proposalsAre([{ candidate: C, place: 'closed' }]);
+  assert.deepEqual(at.one.state().asks, []);
+});
+
+test('a candidate that was published before the proposals which the page shows is known to be, and is asked about once', async () => {
+  const [old, other] = [candidateOf('a'), candidateOf('b')];
+  const at = await desk({ says: () => ({ kind: 'here', here: { ...AT_WORK, kept: [kept(), kept({ candidate: old }), kept({ candidate: other })] } }) });
+  at.one.proposalsAre([{ candidate: C, place: 'open' }, { candidate: old, place: 'closed' }]);
+  at.now.published = [old];
+  await at.ring();
+  await at.ring();
+  await at.ring();
+  assert.deepEqual([at.now.sought, [...at.one.state().proposals]], [[[old, other]], [[old, 'published'], [C, 'open']]]);
+  at.one.see();
+  await settle();
+  await at.ring();
+  assert.deepEqual(at.now.sought.at(-1), [other]);
+});
+
+test('a check that may not have been heard of is waited for no more once its form is closed', async () => {
+  const at = await desk({ says: saying(here(), 'silent') });
+  await at.ring();
+  at.one.check(at.id(), { scenario: 'release', changes: { branches: ['totals'] } });
+  await settle();
+  await at.ring();
+  at.one.leaveCheck();
+  await at.ring();
+  assert.deepEqual([at.one.state().asks, at.waits()], [[], []]);
+});
+
 test('a machine is asked about the candidate that the page is about, and at once where it did not tell of it', async () => {
   const at = await desk();
   await at.ring();
@@ -297,7 +361,7 @@ test('a report is asked for when its row is opened, and again once the candidate
   await settle();
   assert.deepEqual(at.asks(), [['mac', 'report']]);
   await at.ring();
-  assert.deepEqual(at.one.state().reports.get(C)?.report, report());
+  assert.deepEqual(at.one.state().reports.get(at.id())?.get(C)?.report, report());
   await at.ring();
   await at.ring();
   assert.deepEqual(at.asks(), [['mac', 'look']]);
@@ -305,6 +369,22 @@ test('a report is asked for when its row is opened, and again once the candidate
   await at.ring();
   await at.ring();
   assert.deepEqual(at.asks(), [['mac', 'look'], ['mac', 'report']]);
+});
+
+test('two places that keep one candidate have a report of it each', async () => {
+  const studio = machine({ listener: 'studio', id: 'studio', host: 'alice-studio', keepsCandidates: true });
+  const at = await desk({
+    machines: [MAC, studio],
+    says: (listener, want) => (want.do === 'report' ? { kind: 'report', report: report({ name: listener }) } : { kind: 'here', here: here({ kept: [kept()] }) }),
+  });
+  await at.ring();
+  const places = at.one.state().places.map(({ id }) => id);
+  for (const id of places) {
+    at.one.open(id, C);
+    await settle();
+    await at.ring();
+  }
+  assert.deepEqual(at.one.state().places.map(({ id, host }) => [host, at.one.state().reports.get(id)?.get(C)?.report?.name]), [['alice-studio', 'studio'], ['bob-mac', 'mac']]);
 });
 
 test('a project that moved is said so once, and its machines are asked nothing more', async () => {

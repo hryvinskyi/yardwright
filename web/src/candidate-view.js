@@ -28,7 +28,8 @@ import { tr, trOf, trWith } from './translate.js';
  * @property {(place: string, row: Row) => void} toggle opens the report of a row, or closes it
  * @property {(place: PlaceState, row: Row, step: Step) => void} take
  * @property {(ask: string) => void} repeat
- * @property {(key: string) => void} putAway
+ * @property {(key: string) => void} putAway takes away how the process under this key ended
+ * @property {(ask: string) => void} drop takes away what is said of this ask
  * @property {(place?: string) => void} again
  * @property {(place: string, candidate: string) => void} reread asks for the report once more
  * @property {() => void} agree
@@ -72,20 +73,24 @@ function AskedFirst({ question, actions }) {
 /** The id of the title of a row, by its candidate or by the key of what has none yet. @param {string} row */
 export const rowId = (row) => `candidate-${row}`;
 
+/** @param {{ press: () => void }} props */
+const PutAway = ({ press }) => [' ', h('button', { type: 'button', class: 'btn btn--small', onClick: press }, trOf('what is said', 'Put away'))];
+
 /** What is said in a row. @param {{ notes: Row['notes'], actions: Actions }} props */
-const Notes = ({ notes, actions }) => h('div', { class: 'candidate-desk__says', role: 'status' }, notes.map(({ lead, words, repeats, putsAway }) => h(
+const Notes = ({ notes, actions }) => h('div', { class: 'candidate-desk__says', role: 'status' }, notes.map(({ lead, words, repeats, putsAway, drops }) => h(
   'p',
-  { key: `${lead} ${words ?? ''} ${repeats ?? putsAway ?? ''}` },
+  { key: `${lead} ${words ?? ''} ${repeats ?? putsAway ?? drops ?? ''}` },
   words === null ? lead : [lead, ' ', h('span', { class: 'candidate__words' }, words)],
   repeats === null ? null : [' ', h(SendButton, { type: 'button', class: 'btn btn--small', onClick: () => actions.repeat(repeats) }, tr('Try again'))],
-  putsAway === null ? null : [' ', h('button', { type: 'button', class: 'btn btn--small', onClick: () => actions.putAway(putsAway) }, trOf('what is said', 'Put away'))],
+  putsAway === null ? null : h(PutAway, { press: () => actions.putAway(putsAway) }),
+  drops === null ? null : h(PutAway, { press: () => actions.drop(drops) }),
 )));
 
 /** @param {{ place: PlaceState, row: Row, state: DeskState, now: Date, copies: boolean, actions: Actions }} props */
 function Candidate({ place, row, state, now, copies, actions }) {
   const { candidate } = row;
   const isOpen = candidate !== null && state.opened?.candidate === candidate && state.opened.place === place.id;
-  const seat = candidate === null ? undefined : state.reports.get(candidate);
+  const seat = candidate === null ? undefined : state.reports.get(place.id)?.get(candidate);
   const steps = stepsOf(row, seat?.report ?? null);
   const take = (/** @type {Step} */ step) => actions.take(place, row, step);
   const inside = `candidate-report-${row.id}`;
@@ -151,7 +156,7 @@ function Standing({ place: { id, host, standing, here, why }, actions }) {
 /** The rows of a place, and whether nothing was checked there. @param {PlaceState} place @param {DeskState} state @param {(key: string) => boolean} isPutAway */
 function drawnOf(place, state, isPutAway) {
   const { here, host } = place;
-  const reports = new Map([...state.reports].flatMap(([candidate, { report }]) => (report === null ? [] : [/** @type {const} */ ([candidate, report])])));
+  const reports = new Map([...state.reports.get(place.id) ?? []].flatMap(([candidate, { report }]) => (report === null ? [] : [/** @type {const} */ ([candidate, report])])));
   const rows = here === null ? [] : rowsOf({ here, host, proposals: state.proposals, asks: state.asks.filter((ask) => ask.place === place.id), isPutAway, reports });
   return { place, rows, isEmpty: here !== null && here.kept.length === 0 && rows.length === 0 && place.standing === 'told' };
 }

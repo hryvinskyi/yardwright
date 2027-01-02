@@ -78,6 +78,7 @@ async fn check_until(
     let steps = composed.candidate.scenario();
     let is_first = |record: &Record| record.outputs == OUTPUTS[0];
     let outputs = OUTPUTS[usize::from(kept.as_ref().is_some_and(is_first))];
+    let (checked_by, began_at) = (journals.holder(), OffsetDateTime::now_utc());
     let new = Record {
         version: VERSION,
         candidate: ShownCandidate::of(&composed),
@@ -87,7 +88,9 @@ async fn check_until(
         machine,
         outputs: outputs.to_owned(),
         tree: Some(tree.clone()),
-        began_at: OffsetDateTime::now_utc(),
+        checked_by,
+        anew_since: None,
+        began_at,
         tried_at: None,
         trials: Vec::new(),
         verdict: None,
@@ -97,6 +100,8 @@ async fn check_until(
         Some(kept) => (
             Record {
                 tree: Some(tree.clone()),
+                checked_by,
+                anew_since: Some(began_at),
                 ..kept
             },
             Some(new),
@@ -176,6 +181,7 @@ fn try_all(
         keeping.record = fresh;
     }
     keeping.record.tree = is_left(&trees, &tree, ctx).then_some(tree);
+    keeping.record.is_let_go();
     let is_known = examined.map(|examined| {
         keeping.record.trials = examined.trials;
         keeping.record.verdict = Some(examined.verdict);
@@ -254,6 +260,7 @@ fn clear_broken_off(journals: &Journals, dirs: &GitDirs, ctx: &Context) {
         if is_left(&trees, &tree, ctx) {
             continue;
         }
+        record.is_let_go();
         if let Err(error) = journal.write(&record) {
             tracing::debug!(%error, "that a tree is gone could not be written down");
         }

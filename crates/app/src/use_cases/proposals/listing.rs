@@ -1,7 +1,7 @@
 //! What the pages show of the proposals: all of them in order, and whether some wait for whoever looks.
 
 use std::cmp::Reverse;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use time::OffsetDateTime;
 
@@ -128,6 +128,20 @@ impl Proposals {
             closed: closed.collect::<Result<_, _>>()?,
             has_more_closed,
         })
+    }
+
+    /// Those of these candidates that were published.
+    ///
+    /// # Errors
+    /// [`AppError::Forbidden`] for an integration; [`AppError::Store`] when the store fails.
+    pub async fn published_among(
+        &self,
+        actor: &Actor,
+        candidates: &BTreeSet<CandidateDigest>,
+    ) -> Result<Vec<CandidateDigest>, AppError> {
+        actor.require_person()?;
+        let mut work = Work::begin_reading_for(&*self.store, actor).await?;
+        Ok(work.published_among(actor.project, candidates).await?)
     }
 
     /// Whether there are proposals, and which wait for the approval of `actor`. It reads nothing of what is

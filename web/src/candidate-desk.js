@@ -8,6 +8,8 @@
 
 import { cameOf, isSameWish, settledBy, tellsNoMore, wantedOf } from './candidate-asked.js';
 import { placesOf } from './candidate-places.js';
+import { publishedOnes } from './candidate-published.js';
+import { candidateReports } from './candidate-reports.js';
 import { proposalsOf } from './candidate-rows.js';
 import { refusedWords } from './candidate-words.js';
 import { refusalText } from './kanban-outcomes.js';
@@ -17,7 +19,6 @@ import { tr } from './translate.js';
 /** @typedef {import('./candidate-answers.js').CandidateAnswer} CandidateAnswer */
 /** @typedef {import('./candidate-answers.js').Here} Here */
 /** @typedef {import('./candidate-places.js').Place} Place */
-/** @typedef {import('./candidate-report.js').CandidateReport} CandidateReport */
 /** @typedef {import('./candidate-rows.js').Ask} Ask */
 /** @typedef {import('./candidate-rows.js').Want} Want */
 /** @typedef {import('./kanban-control.js').Machine} Machine */
@@ -35,15 +36,13 @@ const ENDS_ALL = Object.freeze(['project_moved', 'project_ends']);
  * @typedef {{ standing: 'asking' | 'told' | 'silent' | 'refused', here: Here | null, why: string | null }} Seat
  */
 
-/** What is known of a report: that it is asked for, was told, or why it was not; what was told before stays. @typedef {{ standing: 'asking' | 'told' | 'failed', report: CandidateReport | null, why: string | null }} ReportSeat */
-
 /**
  * @typedef {object} DeskState
  * @property {'reading' | 'shown' | 'failed'} control whether it is known which machines listen
  * @property {readonly (Place & Seat & { listens: boolean })[]} places `listens`: whether a checkout listens there
  * @property {readonly Machine[]} tooOld those that cannot be asked, as their yw is too old
  * @property {readonly (Ask & { place: string })[]} asks
- * @property {ReadonlyMap<string, ReportSeat>} reports by the candidate
+ * @property {import('./candidate-reports.js').Reports} reports
  * @property {{ place: string, candidate: string } | null} opened the row whose report is open
  * @property {ReadonlyMap<string, import('./candidate-rows.js').ProposalStands>} proposals
  * @property {string | null} closed why no machine is asked any more
@@ -52,21 +51,13 @@ const ENDS_ALL = Object.freeze(['project_moved', 'project_ends']);
 /** @type {Seat} */
 const UNKNOWN = Object.freeze({ standing: 'asking', here: null, why: null });
 
-/** How a candidate stands, for telling whether its report holds still. A check at work changes more than its report is read for. @param {Here} here @param {string} candidate */
-function signOf({ kept }, candidate) {
-  const one = kept.find((other) => other.candidate === candidate);
-  if (one === undefined || one.kind === 'unreadable') {
-    return null;
-  }
-  return one.standing === 'checking' ? one.standing : `${one.standing} ${one.trials} ${one.beganAt.getTime()}`;
-}
-
 /**
  * @template H
  * @param {object} deps
  * @param {() => Promise<import('./kanban-gateway.js').ReadOutcome<import('./kanban-control.js').Control>>} deps.control which machines listen
  * @param {import('./kanban-gateway.js').KanbanGateway['send']} deps.send
  * @param {import('./kanban-gateway.js').KanbanGateway['candidates']} deps.read the answer to an ask
+ * @param {Parameters<typeof publishedOnes>[0]} deps.published which of some candidates were published
  * @param {() => string} deps.newKey
  * @param {import('./coalesce.js').Timer<H>} deps.timer
  * @param {() => boolean} deps.hidden whether nobody can see the page
@@ -74,7 +65,7 @@ function signOf({ kept }, candidate) {
  * @param {() => void} deps.onSignedOut
  * @param {{ isReadOnly?: boolean }} [project] `isReadOnly`: whether the project takes no changes, so that no machine can be asked
  */
-export function candidateDesk({ control, send, read, newKey, timer, hidden, onChange, onSignedOut }, { isReadOnly = false } = {}) {
+export function candidateDesk({ control, send, read, published, newKey, timer, hidden, onChange, onSignedOut }, { isReadOnly = false } = {}) {
   const stopped = new AbortController();
   const { signal } = stopped;
   /** @type {DeskState['control']} */
@@ -93,14 +84,11 @@ export function candidateDesk({ control, send, read, newKey, timer, hidden, onCh
   const next = new Map();
   /** @type {readonly (Ask & { place: string })[]} */
   let asks = [];
-  /** @type {Map<string, ReportSeat>} */
-  const reports = new Map();
-  /** How a candidate stood when its report was asked for. @type {Map<string, string | null>} */
-  const signs = new Map();
   /** @type {DeskState['opened']} */
   let opened = null;
-  /** @type {DeskState['proposals']} */
-  let proposals = new Map();
+  /** Those that the page shows. @type {Parameters<typeof proposalsOf>[0]} */
+  let proposed = [];
+  const others = publishedOnes(published);
   /** The candidate that the page is about. @type {string | null} */
   let subject = null;
   /** @type {string | null} */
@@ -113,7 +101,10 @@ export function candidateDesk({ control, send, read, newKey, timer, hidden, onCh
   const seatOf = (/** @type {string} */ id) => seats.get(id) ?? UNKNOWN;
   /** The checkout that is asked about a place; none while none of them listens. @param {string} id */
   const askedAt = (id) => places().find((place) => place.id === id)?.checkouts.find(({ listener }) => machines.some((one) => one.listener === listener));
-  const hostOf = (/** @type {string} */ id) => places().find((place) => place.id === id)?.host ?? '';
+
+  /** @returns {DeskState['proposals']} */
+  const proposals = () => proposalsOf([...proposed, ...others.all().map((candidate) => ({ candidate, place: /** @type {const} */ ('published') }))]);
+  const isProposed = (/** @type {string} */ candidate) => (proposals().get(candidate) ?? 'closed') !== 'closed';
 
   /** @param {string} id @param {Partial<Seat>} change */
   const seat = (id, change) => {
@@ -239,42 +230,13 @@ export function candidateDesk({ control, send, read, newKey, timer, hidden, onCh
     }
   };
 
-  /** Reads the report of a candidate. @param {string} id @param {string} candidate */
-  const readReport = async (id, candidate) => {
-    const machine = askedAt(id);
-    const before = reports.get(candidate);
-    if (isOver() || hidden() || before?.standing === 'asking') {
-      return;
-    }
-    if (machine === undefined) {
-      reports.set(candidate, { standing: 'failed', report: before?.report ?? null, why: tr('No checkout listens there now.') });
-      onChange();
-      return;
-    }
-    const { here } = seatOf(id);
-    signs.set(candidate, here === null ? null : signOf(here, candidate));
-    reports.set(candidate, { standing: 'asking', report: before?.report ?? null, why: null });
-    onChange();
-    const heard = await ask(machine, { do: 'report', candidate }, hidden);
-    const report = before?.report ?? null;
-    if (heard === null) {
-      // The page was hidden meanwhile: the report is asked for once it is seen again.
-      signs.delete(candidate);
-      if (before === undefined) {
-        reports.delete(candidate);
-      } else {
-        reports.set(candidate, before);
-      }
-    } else if (heard.kind === 'answered' && heard.answer.kind === 'report') {
-      reports.set(candidate, { standing: 'told', report: heard.answer.report, why: null });
-    } else {
-      const why = heard.kind === 'answered' && heard.answer.kind === 'refused'
-        ? refusedWords(heard.answer.why, machine.host)
-        : tr('{host} did not answer.', { host: machine.host });
-      reports.set(candidate, { standing: 'failed', report, why });
-    }
-    onChange();
-  };
+  const reports = candidateReports({
+    ask: (machine, want) => ask(machine, want, hidden),
+    askedAt,
+    hereAt: (id) => seatOf(id).here,
+    rests: () => isOver() || hidden(),
+    onChange,
+  });
 
   /** Reads the open report again, where its candidate stands otherwise than when it was read. @param {string} id @param {Here} here */
   const freshen = (id, here) => {
@@ -284,8 +246,8 @@ export function candidateDesk({ control, send, read, newKey, timer, hidden, onCh
     const { candidate } = opened;
     if (!here.kept.some((one) => one.candidate === candidate)) {
       opened = null;
-    } else if (signs.get(candidate) !== signOf(here, candidate)) {
-      unattended(readReport(id, candidate));
+    } else if (reports.isOutdated(id, candidate, here)) {
+      unattended(reports.read(id, candidate));
     }
   };
 
@@ -332,8 +294,12 @@ export function candidateDesk({ control, send, read, newKey, timer, hidden, onCh
     looking.set(id, now);
     const begun = new Set(asks.filter(({ standing, want }) => standing === 'began' && want.do !== 'stop').map((one) => one.id));
     const heard = await ask(machine, subject === null ? { do: 'look' } : { do: 'look', candidate: subject }, hidden);
+    if (heard?.kind === 'answered' && heard.answer.kind === 'here') {
+      // Before the rows are drawn: one that was published long ago is not offered for a moment.
+      await others.learn(heard.answer.here.kept.map(({ candidate }) => candidate).filter((candidate) => !isProposed(candidate)));
+    }
     looking.delete(id);
-    if (heard === null) {
+    if (heard === null || isOver()) {
       return;
     }
     let there = id;
@@ -359,7 +325,7 @@ export function candidateDesk({ control, send, read, newKey, timer, hidden, onCh
       return;
     }
     const { place, want, standing: before } = asked;
-    const wasSent = before === 'silent';
+    const wasSent = before === 'silent' || before === 'began';
     setAsk(id, { standing: 'sending' });
     if (askedAt(place) === undefined) {
       // One that was started again is another listener, and is known for this place once it told its folder.
@@ -427,15 +393,16 @@ export function candidateDesk({ control, send, read, newKey, timer, hidden, onCh
       places: places().map((place) => ({ ...place, ...seatOf(place.id), listens: askedAt(place.id) !== undefined })),
       tooOld: machines.filter(({ keepsCandidates }) => !keepsCandidates),
       asks,
-      reports,
+      reports: reports.all(),
       opened,
-      proposals,
+      proposals: proposals(),
       closed,
     }),
 
     /** The page is seen, for the first time or again. */
     see() {
       if (!isOver() && !hidden()) {
+        others.forget();
         unattended(lookAround());
       }
     },
@@ -455,9 +422,8 @@ export function candidateDesk({ control, send, read, newKey, timer, hidden, onCh
     /** Opens the report of a candidate, and closes the one that was open. @param {string} id @param {string} candidate */
     open(id, candidate) {
       opened = { place: id, candidate };
-      const { here } = seatOf(id);
-      if (reports.get(candidate)?.standing !== 'told' || here === null || signs.get(candidate) !== signOf(here, candidate)) {
-        unattended(readReport(id, candidate));
+      if (!reports.holds(id, candidate)) {
+        unattended(reports.read(id, candidate));
       }
       later(id);
       onChange();
@@ -478,9 +444,15 @@ export function candidateDesk({ control, send, read, newKey, timer, hidden, onCh
       unattended(deliver(id));
     },
 
-    /** Takes away what was said of something under this key. @param {string} key */
-    drop(key) {
-      asks = asks.filter(({ want, standing }) => want.key !== key || standing === 'sending');
+    /** Takes away what is said of an ask. @param {string} ask */
+    drop(ask) {
+      asks = asks.filter(({ id }) => id !== ask);
+      onChange();
+    },
+
+    /** Nobody waits any more for a check that was asked for and may not have been heard of. */
+    leaveCheck() {
+      asks = asks.filter(({ want, standing }) => want.do !== 'check' || standing !== 'silent');
       onChange();
     },
 
@@ -500,9 +472,9 @@ export function candidateDesk({ control, send, read, newKey, timer, hidden, onCh
 
     /** Which proposals the page shows now. @param {readonly { candidate: string, place: import('./candidate-rows.js').ProposalStands }[]} shown */
     proposalsAre(shown) {
-      proposals = proposalsOf(shown);
-      // The proposal that came of it stands on the page from now on.
-      asks = asks.filter(({ want, isSettled }) => want.do !== 'propose' || !isSettled || (proposals.get(want.candidate) ?? 'closed') === 'closed');
+      proposed = shown;
+      // What was asked for stands on the page from now on, whether its machine was heard of or not.
+      asks = asks.filter(({ want }) => want.do !== 'propose' || !isProposed(want.candidate));
       onChange();
     },
 

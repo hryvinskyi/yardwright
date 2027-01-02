@@ -440,7 +440,7 @@ fn an_end_is_told_as_cut_also_when_all_that_was_looked_at_fits() {
     assert_eq!(
         told,
         [
-            (&json!("\ntaxes mismatch\n"), &json!(true)),
+            (&json!("taxes mismatch\n"), &json!(true)),
             (&json!("taxes mismatch\n"), &json!(false)),
         ]
     );

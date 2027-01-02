@@ -1,5 +1,6 @@
 use std::fs::{self, File};
 use std::path::Path;
+use std::process;
 use std::time::{Duration, SystemTime};
 
 use serde_json::{Value, json};
@@ -194,17 +195,18 @@ fn a_candidate_stands_as_its_verdict_says_and_only_one_that_passed_may_be_propos
 }
 
 #[test]
-fn while_the_records_are_in_use_the_one_written_last_with_a_tree_is_being_checked() {
+fn a_command_of_the_terminal_checks_the_candidate_whose_record_names_it_and_none_when_it_does_something_else()
+ {
     let bench = Bench::new();
-    let passed = |digit, tree: Option<&str>| {
-        let more = json!({"tree": tree, "verdict": {"kind": "passed"}});
+    let passed = |digit, tree: Option<&str>, process: Option<u32>| {
+        let verdict = json!({"kind": "passed"});
+        let more = json!({"tree": tree, "checked_by": process, "verdict": verdict});
         bench.keep(record(digit, &more))
     };
-    // A check of the first was killed, and the last one is over.
-    written_at(&passed('a', Some("/srv/bob/candidate-a")), 1);
-    written_at(&passed('b', Some("/srv/bob/candidate-b")), 2);
-    let last = passed('c', None);
-    written_at(&last, 3);
+    passed('a', None, None);
+    passed('b', Some("/srv/bob/candidate-b"), Some(process::id()));
+    // A check of this one was killed.
+    let last = passed('c', Some("/srv/bob/candidate-c"), Some(1));
     let stands = |is_busy: bool, of_b: &str| {
         let told = bench.look();
         assert_eq!(told["is_busy_in_terminal"], is_busy);
@@ -216,6 +218,49 @@ fn while_the_records_are_in_use_the_one_written_last_with_a_tree_is_being_checke
     let alone = Alone::in_dir(last.dir().parent().unwrap()).unwrap();
     assert!(alone.is_some());
     stands(true, "checking");
+    passed('b', Some("/srv/bob/candidate-b"), Some(1));
+    stands(true, "passed");
+}
+
+#[test]
+fn a_check_from_the_start_is_told_without_the_trials_of_the_one_before() {
+    let bench = Bench::new();
+    let keep = |process: u32| {
+        bench.keep(record(
+            'a',
+            &json!({
+                "checked_by": process, "anew_since": "2026-03-02T10:00:00Z",
+                "trials": [{
+                    "number": 1, "purpose": "whole", "changes": ["totals", "taxes"], "tree": "clean",
+                    "outcome": {"kind": "no_answer", "why": "the time was up"},
+                }],
+                "verdict": {"kind": "no_answer", "why": "the time was up"},
+            }),
+        ))
+    };
+    let told = || {
+        let here = bench.look();
+        let (row, report) = (&here["kept"][0], bench.report('a'));
+        json!([
+            row["standing"],
+            row["trials"],
+            row["began_at"],
+            report["verdict"]["kind"],
+            report["trials"].as_array().unwrap().len(),
+            report["began_at"],
+        ])
+    };
+    let journal = keep(process::id());
+    let _alone = Alone::in_dir(journal.dir().parent().unwrap()).unwrap();
+    let anew = "2026-03-02T10:00:00Z";
+    assert_eq!(told(), json!(["checking", 0, anew, null, 0, anew]));
+    // That one was killed: what is known is what was known before it.
+    keep(1);
+    let before = "2026-03-02T09:00:00Z";
+    assert_eq!(
+        told(),
+        json!(["no_answer", 1, before, "no_answer", 1, before])
+    );
 }
 
 #[test]
@@ -242,7 +287,7 @@ fn a_check_from_the_browser_is_of_the_candidate_that_it_names_whichever_was_writ
 fn only_a_check_from_the_browser_is_taken_for_the_one_that_has_the_records() {
     for (what, standing, is_busy) in [("tell", "checking", true), ("remove", "open", false)] {
         let bench = Bench::new();
-        let journal = bench.keep(record('a', &json!({"tree": "/srv/bob/candidate-a"})));
+        let journal = bench.keep(record('a', &json!({"checked_by": process::id()})));
         let want = json!({"do": what, "key": "one-key", "candidate": "a".repeat(64)});
         assert_eq!(bench.answer(want), "began");
         let _alone = Alone::in_dir(journal.dir().parent().unwrap()).unwrap();
@@ -259,7 +304,7 @@ fn a_publication_from_the_browser_that_compares_is_not_taken_for_a_command_of_th
     let scenario = "[[candidates]]\nname = \"release\"\nbase = \"main\"\nrecipient = \"production\"\n\
                     [[candidates.checks]]\nname = \"tests\"\ncommand = \"make test\"\n";
     fs::write(bench.release_file(), scenario).unwrap();
-    let journal = bench.keep(record('a', &json!({"tree": "/srv/bob/candidate-a"})));
+    let journal = bench.keep(record('a', &json!({"checked_by": process::id()})));
     let candidate = "a".repeat(64);
     let want = json!({"do": "publish", "key": "one-key", "candidate": candidate, "proposal": 7});
     assert_eq!(bench.answer(want), "began");

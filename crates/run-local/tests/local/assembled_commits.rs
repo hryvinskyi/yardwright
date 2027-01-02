@@ -187,6 +187,22 @@ fn a_commit_is_found_by_whatever_git_calls_it_and_a_branch_of_the_remote_as_it_i
 }
 
 #[test]
+fn a_branch_of_the_remote_is_found_whatever_a_tag_or_a_branch_here_is_called() {
+    let bench = bench();
+    let totals = change(&bench, "totals", "main", "totals.txt", "totals\n");
+    let dir = &bench.checkout;
+    git(
+        dir,
+        &["tag", "-a", "origin/totals", "-m", "Another", "main"],
+    );
+    git(dir, &["branch", "origin/totals", "main"]);
+    let named = |name: &str| bench.trees.commit_named(name).unwrap();
+    assert_eq!(named("origin/totals"), Some(totals));
+    assert_eq!(named("origin/totals~1"), Some(commit(dir, "main")));
+    assert_eq!(named("origin/HEAD"), Some(commit(dir, "main")));
+}
+
+#[test]
 fn a_commit_that_only_the_remote_has_is_brought_and_no_ref_changes() {
     let bench = bench();
     git(&bench.remote, &["checkout", "-q", "-b", "later"]);

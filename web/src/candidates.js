@@ -80,6 +80,7 @@ export function mountCandidates(root, app, { window, connection, door, clock, fo
     control: () => gateway.control(leaving.signal),
     send: gateway.send,
     read: gateway.candidates,
+    published: (candidates) => gateway.published(candidates, leaving.signal),
     newKey: newKeyOf(window),
     timer: PAGE_TIMER,
     hidden: () => document.hidden,
@@ -109,8 +110,9 @@ export function mountCandidates(root, app, { window, connection, door, clock, fo
     repeat: desk.repeat,
     putAway(key) {
       putAway.add(key);
-      desk.drop(key);
+      draw();
     },
+    drop: desk.drop,
     again: desk.again,
     reread: desk.open,
     agree() {
@@ -143,6 +145,7 @@ export function mountCandidates(root, app, { window, connection, door, clock, fo
       const left = checking;
       checking = null;
       left?.end();
+      desk.leaveCheck();
       draw();
     },
   };

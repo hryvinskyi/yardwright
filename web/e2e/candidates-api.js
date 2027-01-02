@@ -75,3 +75,17 @@ export async function leadPublication(baseUrl, token, proposal) {
 export async function letGoOfPublication(baseUrl, token, proposal) {
   await send(baseUrl, token, 'POST', `/v1/proposals/${proposal}/publication/let-go`, { hand: HAND }, 200);
 }
+
+/**
+ * Has the process of {@link leadPublication} publish the candidate.
+ * @param {string} baseUrl
+ * @param {string} token the bearer token of whoever publishes it
+ * @param {number} proposal
+ * @returns {Promise<void>}
+ */
+export async function finishPublication(baseUrl, token, proposal) {
+  const leads = { hand: HAND, way: 'd'.repeat(64), host: 'bob-mac' };
+  await send(baseUrl, token, 'POST', `/v1/proposals/${proposal}/publication/ask`, leads, 200);
+  const fact = { kind: 'live', version: '1.4.0', names_commit: true };
+  await send(baseUrl, token, 'POST', `/v1/proposals/${proposal}/publication/record`, { hand: HAND, fact }, 200);
+}

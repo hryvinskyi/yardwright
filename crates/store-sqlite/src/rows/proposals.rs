@@ -1,6 +1,6 @@
 //! Candidates put before those who may approve them.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use async_trait::async_trait;
 use sqlx::sqlite::SqliteRow;
@@ -40,6 +40,10 @@ macro_rules! proposals_where {
             $rest
         )
     };
+}
+
+fn digest(row: &SqliteRow) -> StoreResult<CandidateDigest> {
+    Fields::of(row, TABLE).parse("candidate", CandidateDigest::parse)
 }
 
 fn proposal(row: &SqliteRow) -> StoreResult<Proposal> {
@@ -292,9 +296,7 @@ impl ProposalRows for SqliteTx {
         .bind(start.as_str().to_owned())
         .bind(i64::from(most));
         let rows = self.all(statement).await?;
-        let candidate =
-            |row: &SqliteRow| Fields::of(row, TABLE).parse("candidate", CandidateDigest::parse);
-        rows.iter().map(candidate).collect()
+        rows.iter().map(digest).collect()
     }
 
     async fn recipients_in_use(&mut self, project: ProjectId) -> StoreResult<Vec<RecipientName>> {
@@ -372,6 +374,22 @@ impl ProposalRows for SqliteTx {
             sqlx::query("SELECT 1 FROM candidate_proposals WHERE project_id = ?1 LIMIT 1")
                 .bind(int(project.get())?);
         Ok(self.optional(statement).await?.is_some())
+    }
+
+    async fn published_among(
+        &mut self,
+        project: ProjectId,
+        candidates: &BTreeSet<CandidateDigest>,
+    ) -> StoreResult<Vec<CandidateDigest>> {
+        let statement = sqlx::query(
+            "SELECT DISTINCT candidate FROM candidate_proposals WHERE project_id = ?1 \
+             AND state = ?2 AND candidate IN (SELECT value FROM json_each(?3)) ORDER BY candidate",
+        )
+        .bind(int(project.get())?)
+        .bind(PUBLISHED)
+        .bind(json(candidates)?);
+        let rows = self.all(statement).await?;
+        rows.iter().map(digest).collect()
     }
 
     async fn last_ended_at(

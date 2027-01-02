@@ -94,6 +94,11 @@ impl Journals {
         self.dir.join("asked")
     }
 
+    /// The file whose lock a listener has while it begins something.
+    pub(super) fn beginning(&self) -> PathBuf {
+        self.dir.join("beginning")
+    }
+
     /// What is kept of the candidate called `id`, if anything is.
     pub(super) fn journal(&self, id: &CandidateId) -> Journal {
         Journal {

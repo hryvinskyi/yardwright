@@ -149,7 +149,8 @@ It is on the page of an approved candidate for those who may publish it. Find wh
 
 - It names none of your machines: none that listens has checked this candidate. [Have the machine
   listen](machines.md#have-a-machine-listen) that is named above the command.
-- **lets it be published from a terminal only**: whoever set that machine up wants it so. Give the command there.
+- **lets it be published from a terminal only**: give the command there. To have the button too, whoever set that
+  machine up adds `from_browser = true` under `[candidates.publication]` in `.git/yw/release.toml`.
 - **The publication takes** a variable: see [The machine lacks a variable](trouble.md#the-machine-lacks-a-variable).
 - **names no way to publish it**, **does not name the scenario**, **has no file any more** or **cannot be used**:
   `.git/yw/release.toml` on that computer was changed after the check. Put it back.

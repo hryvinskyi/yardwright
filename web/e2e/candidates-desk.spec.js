@@ -7,7 +7,7 @@
  * proposal; and before a machine listens no more the page names its check.
  */
 
-import { approveCandidate, proposeCandidate } from './candidates-api.js';
+import { approveCandidate, declineCandidate, finishPublication, leadPublication, proposeCandidate } from './candidates-api.js';
 import { candidateOf, here, keepingCandidates, kept, process, report, scenario } from './candidates-machine.js';
 import { expect, test } from './fixtures.js';
 import { signIn } from './sign-in.js';
@@ -185,6 +185,24 @@ test('an approved candidate is published by one press, and an event of the proje
   await expect(inspector).toContainText(words.join('\n'), { useInnerText: true });
   await expect(publish).toBeFocused();
   expect(machine.asked).toEqual([{ do: 'publish', key: expect.stringMatching(/^[0-9a-f]{32}$/), candidate: candidateOf('a'), proposal }]);
+  await machine.stop();
+});
+
+test('a candidate that was published before all that the page lists is not offered again', async ({ page, yw }) => {
+  const machine = await keepingCandidates(yw.url, yw.memberToken);
+  machine.here = here({ scenarios: { told: { first: [scenario('release')], more: 0 } }, kept: [kept('a'), kept('b')] });
+  const published = await proposeCandidate(yw.url, yw.memberToken, 'a');
+  await approveCandidate(yw.url, yw.adminToken, published);
+  await leadPublication(yw.url, yw.memberToken, published);
+  await finishPublication(yw.url, yw.memberToken, published);
+  for (let closed = 0; closed < 25; closed += 1) {
+    await declineCandidate(yw.url, yw.adminToken, await proposeCandidate(yw.url, yw.memberToken, 'c'), 'Not now');
+  }
+  await signIn(page, yw.url, yw.memberToken);
+  await page.goto(`${yw.url}/ui/candidates`);
+  await expect(page.locator(`[data-region="list"] [data-candidate="${candidateOf('a')}"]`)).toHaveCount(0);
+  await expect(desk(page).getByText('bbbbbbbbbbbb')).toBeVisible();
+  await expect(desk(page).getByText('aaaaaaaaaaaa')).toHaveCount(0);
   await machine.stop();
 });
 

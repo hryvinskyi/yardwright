@@ -44,8 +44,8 @@ Press the name of the candidate under **On your machines** to read what was foun
 - **The base fails**: the check fails without any of the changes too. Put that right, and press **Check again**.
 - **Not steady**: the same check failed and passed on the same commits. Mend the check, and press **Check again**.
 - **No answer**: something that the check needs was not there. Put that right on the machine, and press **Go on**.
-- **Stopped** or **Not checked to the end**: press **Go on**. What was tried is not tried again while the changes are
-  the same.
+- **Stopped** or **Not checked to the end**: press **Go on**. What was tried is not tried again while the base and
+  the changes are the same. When one of them moved, that is another candidate, and it is checked from the beginning.
 
 **Tell the items** writes a note on the work item of each change that breaks the candidate. Everybody in the project
 reads it, and it holds the commands of the checks. The button is there when the list of the project names the items.
@@ -87,7 +87,7 @@ names whom to ask. Whoever proposed a candidate may be left out there: a project
 ## Have it published
 
 Approving publishes nothing. Somebody who publishes for the project does that, from a machine of theirs that checked the
-candidate and listens:
+candidate and listens. The file `.git/yw/release.toml` there has to let it be published from the browser:
 
 1. Open the approved candidate, and go to **To publish it**.
 2. Press **Publish it**.

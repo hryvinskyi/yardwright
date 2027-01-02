@@ -1,6 +1,7 @@
 //! What may leave the machine of a text that is meant for its person: without the places on its disk, and
 //! without what a failure repeats of a program or of the settings.
 
+use std::cmp::Reverse;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -107,7 +108,7 @@ pub(super) fn without_paths(text: &str, hidden: &[PathBuf]) -> String {
 fn roots(hidden: &[PathBuf]) -> Vec<&str> {
     let mut roots: Vec<&str> = hidden.iter().filter_map(|root| root.to_str()).collect();
     roots.retain(|root| root.len() > 1);
-    roots.sort_by_key(|root| std::cmp::Reverse(root.len()));
+    roots.sort_by_key(|root| Reverse(root.len()));
     roots
 }
 

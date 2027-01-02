@@ -39,6 +39,8 @@ pub struct Failure {
     pub details: Option<Box<ErrorDetails>>,
     /// Whether the command already printed its answer, so only the sentence is left to print.
     pub answered: bool,
+    /// Whether it is certain that nothing was done, though no answer arrived.
+    pub is_undone: bool,
 }
 
 impl Failure {
@@ -51,6 +53,7 @@ impl Failure {
             told: None,
             details: None,
             answered: false,
+            is_undone: false,
         }
     }
 
@@ -63,6 +66,7 @@ impl Failure {
             told: None,
             details: None,
             answered: false,
+            is_undone: false,
         }
     }
 
@@ -75,6 +79,7 @@ impl Failure {
             told: None,
             details: None,
             answered: false,
+            is_undone: false,
         }
     }
 
@@ -88,6 +93,7 @@ impl Failure {
             told: None,
             details: None,
             answered: true,
+            is_undone: false,
         }
     }
 
@@ -95,6 +101,13 @@ impl Failure {
     #[must_use]
     pub fn after_answer(mut self) -> Self {
         self.answered = true;
+        self
+    }
+
+    /// The same failure, where it is certain that nothing was done.
+    #[must_use]
+    pub fn with_nothing_done(mut self) -> Self {
+        self.is_undone = true;
         self
     }
 
@@ -182,6 +195,7 @@ impl From<ClientError> for Failure {
                 .filter(|details| **details != ErrorDetails::default())
                 .map(|details| Box::new(details.clone())),
             answered: false,
+            is_undone: false,
         }
     }
 }

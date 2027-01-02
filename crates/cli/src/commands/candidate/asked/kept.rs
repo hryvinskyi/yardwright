@@ -30,9 +30,8 @@ pub(super) enum Checked<'a> {
     Nothing,
     /// This one; `None` while its changes are being put together.
     Named(Option<&'a CandidateDigest>),
-    /// The one with a tree whose record was written last. A check that was killed leaves a tree in its record
-    /// too, and the one at work wrote its own later.
-    LastWithTree,
+    /// The one that this process checks, if it checks any.
+    By(i32),
 }
 
 /// Those of `journals` that were written last, and the one that is `named`. `file` says which can be published,
@@ -50,7 +49,6 @@ pub(super) fn kept(
         chosen.push(others.remove(at));
     }
     let (mut read, mut unread) = (Vec::new(), Vec::new());
-    let mut has_checked = false;
     for journal in &chosen {
         // One that was just removed is none of them any more.
         let (Some(record), Ok(candidate)) = (journal.read(), digest_of(journal.id())) else {
@@ -61,9 +59,13 @@ pub(super) fn kept(
                 let is_checked = match checked {
                     Checked::Nothing => false,
                     Checked::Named(one) => one == Some(&candidate),
-                    Checked::LastWithTree => !has_checked && record.tree.is_some(),
+                    Checked::By(process) => record.checked_by == Some(process),
                 };
-                has_checked |= is_checked;
+                let record = if is_checked {
+                    record.of_the_check_at_work()
+                } else {
+                    record
+                };
                 read.push((record.began_at, told(candidate, &record, file, is_checked)));
             }
             Err(why) => unread.push(KeptCandidate::Unreadable {

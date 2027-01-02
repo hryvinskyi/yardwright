@@ -7,6 +7,9 @@ use super::candidates::{asked, change};
 use super::candidates_checked::{checked, ended, look, published_by, scenario, told};
 use super::*;
 
+/// What the file says where a member may publish from the browser.
+const FROM_BROWSER: &str = "from_browser = true\n";
+
 /// The project whose candidate `release` passed on the machine of `alice`, and a program that publishes it.
 struct Shop {
     lab: Lab,
@@ -64,7 +67,7 @@ fn a_candidate_that_is_asked_for_twice_goes_out_once_and_nobody_stops_it_on_the_
 publish) touch begun; until_there go; does; taken ;;
 published) if is_done; then is_live; else absent; fi ;;
 esac"#,
-        "",
+        FROM_BROWSER,
     );
     let _ends = Ends(&shop.lab);
     let _listener = Listener::start(&shop.lab, &[]);
@@ -96,7 +99,7 @@ esac"#,
 
 #[test]
 fn a_base_that_moved_is_told_in_the_browser_and_nothing_goes_out() {
-    let shop = Shop::approving("absent", "");
+    let shop = Shop::approving("absent", FROM_BROWSER);
     let _ends = Ends(&shop.lab);
     let api = &shop.lab.api;
     let main = || git(api, &["rev-parse", "main"])[..12].to_owned();
@@ -117,13 +120,13 @@ fn a_base_that_moved_is_told_in_the_browser_and_nothing_goes_out() {
 }
 
 #[test]
-fn a_file_that_leaves_publishing_to_the_terminal_does_so_whatever_is_asked_in_the_browser() {
+fn a_file_that_does_not_say_otherwise_leaves_publishing_to_the_terminal() {
     let shop = Shop::approving(
         r#"case $(of method) in
 publish) does; taken ;;
 published) if is_done; then is_live; else absent; fi ;;
 esac"#,
-        "from_browser = false\n",
+        "",
     );
     let _ends = Ends(&shop.lab);
     let _listener = Listener::start(&shop.lab, &[]);
@@ -141,7 +144,7 @@ esac"#,
 
 #[test]
 fn whoever_may_not_publish_is_refused_by_the_server_and_the_program_is_not_asked() {
-    let shop = Shop::approving("absent", "");
+    let shop = Shop::approving("absent", FROM_BROWSER);
     let _ends = Ends(&shop.lab);
     let server = &shop.lab.server;
     server.member(&shop.lab.alice, "bob", Role::Member).unwrap();
@@ -167,7 +170,7 @@ fn a_version_that_does_not_work_in_time_leaves_the_end_open_and_the_next_ask_goe
 publish) does; taken ;;
 published) if [ -e works ]; then is_live; elif is_done; then taken; else absent; fi ;;
 esac"#,
-        "",
+        FROM_BROWSER,
     );
     let _ends = Ends(&shop.lab);
     let _listener = Listener::start(&shop.lab, &[]);

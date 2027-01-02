@@ -153,6 +153,11 @@ fn only_what_is_recorded_is_an_end_and_everything_else_says_what_is_known() {
         let failure = ended(publication, &proposal()).unwrap_err();
         assert_eq!((failure.kind, failure.code.as_str()), (kind, code));
         assert!(failure.message.contains(words), "{}", failure.message);
+        assert_eq!(
+            failure.is_undone,
+            code == "candidate_not_compared",
+            "{code}"
+        );
     }
 }
 

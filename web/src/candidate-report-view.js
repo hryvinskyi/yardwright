@@ -165,7 +165,7 @@ function Facts({ report, now, copies }) {
  * @param {{
  *   row: Row,
  *   host: string,
- *   seat: import('./candidate-desk.js').ReportSeat | undefined,
+ *   seat: import('./candidate-reports.js').ReportSeat | undefined,
  *   steps: import('./candidate-steps.js').Steps,
  *   now: Date,
  *   copies: boolean,

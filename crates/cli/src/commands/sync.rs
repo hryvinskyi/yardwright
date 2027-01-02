@@ -589,6 +589,7 @@ fn unreachable(message: &str) -> Failure {
         told: None,
         details: None,
         answered: false,
+        is_undone: false,
     }
 }
 

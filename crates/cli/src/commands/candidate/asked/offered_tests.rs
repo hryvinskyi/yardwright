@@ -95,11 +95,11 @@ fn a_scenario_is_offered_with_the_names_of_the_variables_that_the_listener_lacks
         [[candidates.prepare]]\nname = \"install\"\ncommand = \"make deps\"\n\
         [[candidates.checks]]\nname = \"tests\"\ncommand = \"make test\"\n\
         [candidates.publication]\nmanifest = \"/opt/deploy.toml\"\n\
-        variables = [\"SHOP_TOKEN\", \"SET\"]\nfrom_browser = false\n";
+        variables = [\"SHOP_TOKEN\", \"SET\"]\n";
     // Nobody could see in the browser which of two it is.
     let hides = LEAST.replacen("\"release\"", "\"rel\u{200b}ease\"", 1);
     let published = format!(
-        "{}[candidates.publication]\nmanifest = \"/opt/deploy.toml\"\n",
+        "{}[candidates.publication]\nmanifest = \"/opt/deploy.toml\"\nfrom_browser = true\n",
         LEAST.replacen("\"release\"", "\"hotfix\"", 1)
     );
     let whole = format!("{file}{hides}{LEAST}{published}");

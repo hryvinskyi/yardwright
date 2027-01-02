@@ -383,7 +383,9 @@ fn printed(record: &Record, journal: &Journal, ctx: &Context) -> Vec<PrintedTail
 fn printed_in(trial: &Trial, ran: &StepRan, outputs: &Path, ctx: &Context) -> Option<PrintedTail> {
     let file = outputs.join(ran.output.as_ref()?);
     let (end, has_more) = end_of(&file, LOOKED_AT).ok()?;
-    let (tail, is_cut) = OutputTail::of(&end);
+    // What was looked at begins in the middle of a line, or of a sequence that colours it.
+    let whole_lines = end.split_once('\n').filter(|_| has_more);
+    let (tail, is_cut) = OutputTail::of(whole_lines.map_or(&end, |(_, rest)| rest));
     Some(PrintedTail {
         trial: trial.number,
         step: ShortLine::of(&ran.step),

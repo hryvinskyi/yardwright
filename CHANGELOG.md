@@ -14,8 +14,8 @@ takes its description from here.
   yours join the branches you pick and run your checks on the result. The page shows how far it is and which changes
   break each other. From there you go on with a check, leave a change out, tell the work items and propose what passed.
 - **An approved candidate published from the browser.** *Publish it* stands beside the command, for whoever may publish
-  and has a machine that checked the candidate and listens. `from_browser = false` under `[candidates.publication]` in
-  `release.toml` keeps publishing to the terminal.
+  and has a machine that checked the candidate and listens. It works once `release.toml` of that machine says
+  `from_browser = true` under `[candidates.publication]`. Without that, publishing stays in the terminal.
 - **Publish exactly the proposal you looked at.** `yw candidate publish <id> --proposal <number>` publishes nothing when
   the candidate has another proposal by now.
 

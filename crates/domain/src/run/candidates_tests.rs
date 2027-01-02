@@ -366,6 +366,14 @@ fn the_end_of_what_was_printed_starts_with_a_line_and_holds_nothing_a_terminal_a
             "failed\n\tat 3\n".to_owned(),
             false,
         ),
+        (
+            "a link, the name of a window and the letters of another set",
+            "\u{1b}]8;;https://example.com/1\u{1b}\\log\u{1b}]8;;\u{7} \u{1b}]0;make test\u{7}is \u{1b}(Bhere\u{1b}7\n\
+             \u{1b}]0;make\nlint\n"
+                .to_owned(),
+            "log is here\n\nlint\n".to_owned(),
+            false,
+        ),
     ] {
         let (tail, cut) = OutputTail::of(&printed);
         assert!(tail.as_str() == end && cut == is_cut, "{what}");

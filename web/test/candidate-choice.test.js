@@ -12,6 +12,9 @@ import { offeredPull } from './kanban-starts-sample.js';
 /** What a place has with these scenarios. @param {readonly Scenario[]} first @param {Partial<import('../src/candidate-answers.js').Here>} [over] */
 const having = (first, over = {}) => here({ scenarios: { is: 'told', first, more: 0 }, ...over });
 
+/** As many branches as are checked together at most. */
+const BRANCHES = Array.from({ length: 500 }, (_, at) => `totals-${at}`);
+
 const LISTING = scenario({ listsChanges: true });
 
 /** What the form holds as it opens at a place. @param {import('../src/candidate-answers.js').Here} there @param {Partial<Choice>} [over] @returns {Choice} */
@@ -37,7 +40,10 @@ test('the form says why it cannot be sent', () => {
     [here(), {}, 'Pick at least one change.'],
     [here(), { ...picked, typed: 'taxes' }, 'Add the branch that you typed, or clear its field.'],
     [here({ processes: [process()] }), picked, 'Something is at work on the candidates there. Wait for its end.'],
+    [here({ processes: [process({ kind: 'publish' })] }), picked, null],
     [here({ isBusyInTerminal: true }), picked, 'Something is at work on the candidates there. Wait for its end.'],
+    [here(), { picked: BRANCHES }, null],
+    [here(), { picked: [...BRANCHES, 'footer'] }, 'Pick 500 changes at most.'],
     [here(), { ...picked, scenario: 'gone' }, 'Choose a scenario.'],
     [here({ processes: [process({ state: { kind: 'done' } })] }), picked, null],
     [having([LISTING]), {}, null],

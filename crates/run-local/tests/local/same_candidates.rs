@@ -249,7 +249,7 @@ fn a_candidate_that_would_be_another_one_now_is_told_with_what_changed() {
             with_first(listed("#1", "main", &[])),
             None,
             one,
-            "#1 is at 'main'".to_owned(),
+            "the list of changes has #1 in a way that cannot be read".to_owned(),
         ),
         (
             &as_before,

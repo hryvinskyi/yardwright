@@ -418,6 +418,10 @@ async fn the_last_end_at_a_recipient_is_told_as_of_a_moment(store: Arc<dyn Store
         let last = last.map(|one| one.id.get());
         assert_eq!(last, expected, "{end:?} before {before:?}");
     }
+    let among = ['1', '3', '4', '5', '9'].map(digest).into();
+    let of = tx.published_among(A, &among).await.unwrap();
+    assert_eq!(of, [digest('1'), digest('4')]);
+    assert_eq!(tx.published_among(B, &among).await.unwrap(), []);
     let last = [(there, at(90)), (recipient("staging"), at(80))];
     assert_eq!(tx.last_ends(A).await.unwrap(), last.into());
     assert!(tx.last_ends(B).await.unwrap().is_empty());

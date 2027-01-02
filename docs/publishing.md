@@ -43,9 +43,10 @@ with the same yw and a sign-in.
    are for the person who approves: yw shows them and does none of it.
    [`[candidates.publication]`](release-settings.md#candidatespublication) has every key.
 
-   A checkout that listens (`yw run listen`) also publishes an approved candidate when its member asks for that from
-   the browser. To have it published in a terminal only, add `from_browser = false` to the table. A yw that does not
-   know this key refuses the whole file: update yw on each machine that has the file before you add it.
+   An approved candidate is published in a terminal. To let a checkout that listens (`yw run listen`) publish it when
+   its member asks for that from the browser too, add `from_browser = true` to the table. Whoever is signed in as that
+   member can then publish from anywhere, without this machine at hand. A yw that does not know this key refuses the
+   whole file: update yw on each machine that has the file before you add it.
 
 3. Say who decides. An admin adds this to the file with all of the [project's
    settings](../README.md#configuring-a-client) and gives `yw admin settings apply settings.toml`, which replaces the
@@ -127,10 +128,10 @@ Whoever publishes works in the checkout, on the machine where the candidate pass
    number, which stands at the end of its key: `yw candidate publish <id> --proposal 1772442720222406`. When the
    candidate has another proposal by now, nothing is published.
 
-   While `yw run listen` runs in the checkout, **Publish it** on the page of the proposal does the same for you, and
-   publishes only the proposal that the page shows. The listener needs the variables that the program asks for: start it
-   where they are set. When something keeps it from publishing, the page says what.
-   `from_browser = false` [keeps publishing to the terminal](#set-it-up).
+   When the file says [`from_browser = true`](#set-it-up) and `yw run listen` runs in the checkout, **Publish it** on
+   the page of the proposal does the same for you, and publishes only the proposal that the page shows. The
+   listener needs the variables that the program asks for: start it where they are set. When something keeps it from
+   publishing, the page says what.
 
 5. For a candidate with `base_tag`, tag what went out with its version, unless your deployment does that. The commit is
    the one after `together`:

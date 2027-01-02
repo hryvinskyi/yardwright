@@ -31,6 +31,12 @@ pub(super) struct Record {
     pub(super) outputs: String,
     /// Where the tree of the trials is, from before it is made until it is gone.
     pub(super) tree: Option<PathBuf>,
+    /// The process that checks it, for as long as it does. One that was killed stays named.
+    #[serde(default)]
+    pub(super) checked_by: Option<i32>,
+    /// When a check from the start began of which no trial ended yet: what stands below is of the one before.
+    #[serde(default, with = "time::serde::rfc3339::option")]
+    pub(super) anew_since: Option<OffsetDateTime>,
     /// When the first trial began.
     #[serde(with = "time::serde::rfc3339")]
     pub(super) began_at: OffsetDateTime,
@@ -55,6 +61,27 @@ pub(super) struct Machine {
 }
 
 impl Record {
+    /// What is known of the check that is at work on it.
+    pub(super) fn of_the_check_at_work(self) -> Self {
+        match self.anew_since {
+            Some(began_at) => Self {
+                began_at,
+                tried_at: None,
+                trials: Vec::new(),
+                verdict: None,
+                ..self
+            },
+            None => self,
+        }
+    }
+
+    /// Says that no check is at work on it. What a check from the start leaves without a result is what was
+    /// known before.
+    pub(super) fn is_let_go(&mut self) {
+        self.checked_by = None;
+        self.anew_since = None;
+    }
+
     /// Adds `trial`, in place of one with its number.
     pub(super) fn add(&mut self, trial: Trial, at: OffsetDateTime) {
         self.trials.retain(|other| other.number != trial.number);
