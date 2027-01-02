@@ -17,7 +17,7 @@ impl Command {
                 args.action,
                 Some(
                     RunAction::Preflight
-                        | RunAction::Pipelines
+                        | RunAction::Pipelines { .. }
                         | RunAction::Log { .. }
                         | RunAction::Conflicts { .. }
                 )

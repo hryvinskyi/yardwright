@@ -6,9 +6,10 @@ use clap::{ArgGroup, Args, Subcommand};
 
 use yw_domain::commit::CommitSha;
 use yw_domain::item::ItemKey;
+use yw_domain::paths::RelPath;
 use yw_domain::radar::BranchName;
 use yw_domain::run::agents::ProfileName;
-use yw_domain::run::pipeline::PipelineName;
+use yw_domain::run::pipeline::{PipelineName, StepOutcome};
 use yw_domain::run::start_point::{NewBranchName, OpensAs};
 use yw_domain::run::turns::{GoBack, GoBackTo, ReturnNumber, TurnNumber};
 use yw_domain::run::wishes::{ChosenAgents, WordsWish};
@@ -34,6 +35,15 @@ fn return_number(text: &str) -> Result<ReturnNumber, String> {
     number
         .and_then(|number| ReturnNumber::new(number).ok())
         .ok_or_else(|| "a return is named by its number, from 1".to_owned())
+}
+
+fn step_outcome(text: &str) -> Result<(PipelineName, StepOutcome), String> {
+    let (step, outcome) = text
+        .split_once('=')
+        .ok_or_else(|| "give a step and what it comes to, as in triage=bug".to_owned())?;
+    let step = PipelineName::parse(step).map_err(|error| error.to_string())?;
+    let outcome = StepOutcome::parse(outcome).map_err(|error| error.to_string())?;
+    Ok((step, outcome))
 }
 
 /// The options that say where a run begins, of which it takes one.
@@ -136,6 +146,29 @@ impl RunArgs {
     }
 }
 
+/// What `yw run pipelines` looks at beside the list.
+#[derive(Debug, Subcommand)]
+pub enum PipelinesLook {
+    /// Show one pipeline: what each step does and when it is taken, and every way a run can go through it.
+    Show {
+        /// The pipeline.
+        #[arg(value_parser = PipelineName::parse)]
+        name: PipelineName,
+    },
+    /// Tell which steps a run would take, without starting one.
+    Try {
+        /// The pipeline.
+        #[arg(value_parser = PipelineName::parse)]
+        name: PipelineName,
+        /// What a step comes to, as in `--outcome triage=bug`. Repeat it for several steps.
+        #[arg(long = "outcome", value_name = "STEP=OUTCOME", value_parser = step_outcome)]
+        outcomes: Vec<(PipelineName, StepOutcome)>,
+        /// A file that the work changes, from the top of the repository. Repeat it for several.
+        #[arg(long, value_name = "FILE", value_parser = RelPath::parse)]
+        changed: Vec<RelPath>,
+    },
+}
+
 /// What `yw run` does with runs on this machine.
 #[derive(Debug, Subcommand)]
 pub enum RunAction {
@@ -143,7 +176,11 @@ pub enum RunAction {
     Preflight,
     /// List the pipelines a run in this checkout can follow, and which of them the run settings lead
     /// to. A description that cannot be used is listed with the reason.
-    Pipelines,
+    Pipelines {
+        /// What to look at in place of the list.
+        #[command(subcommand)]
+        look: Option<PipelinesLook>,
+    },
     /// List the runs, and settle the ones whose pull request was merged or closed.
     Status,
     /// Start, stop and resume runs in this checkout as you ask in the browser, until Ctrl-C. A run

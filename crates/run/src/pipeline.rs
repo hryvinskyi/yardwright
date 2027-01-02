@@ -15,7 +15,9 @@ use yw_domain::run::questions::{Question, Questions};
 mod built_in;
 mod ways;
 
-pub use ways::Condition;
+pub use ways::{
+    Because, Condition, EndsWith, Foreseen, Passage, Supposed, SupposedError, WayThrough,
+};
 pub(crate) use ways::{CameTo, Way};
 
 /// The steps of a run and what they are called. Its agent may answer in words first, and a person

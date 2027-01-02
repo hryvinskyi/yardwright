@@ -267,3 +267,118 @@ fn an_agent_is_told_the_outcomes_of_its_step_and_of_no_other() {
     let reply = told(&walk(run, [came_to("question")]));
     assert!(!reply.contains("`outcome`"), "{reply}");
 }
+
+#[test]
+fn a_run_is_foreseen_as_far_as_what_is_supposed_of_it_tells() {
+    let named = |name: &str| PipelineName::parse(name).unwrap();
+    // The second answer is given only to a bug, and the work depends on what it comes to.
+    let pipeline = read(&json!({
+        "name": "sorted", "title": "Sorted twice", "steps": [
+            {"name": "triage", "does": "answer", "instructions": "Say what.", "outcomes": ["bug", "question"]},
+            {
+                "name": "size", "does": "answer", "instructions": "Say how large.",
+                "outcomes": ["small", "large"], "when": {"triage": ["bug"]},
+            },
+            {"name": "fix", "does": "work", "when": {"size": ["small"]}},
+            {"name": "checks", "does": "checks", "when": {"size": ["small"]}},
+            {
+                "name": "style", "does": "checks", "when": {"size": ["small"]},
+                "run": [{"name": "style", "command": "make style"}], "when_changed": ["web/**"],
+            },
+        ],
+    }))
+    .unwrap();
+    let ways = pipeline.ways();
+    let ways: Vec<_> = ways.iter().map(|way| (way.steps.len(), way.ends)).collect();
+    assert_eq!(
+        ways,
+        [
+            (5, EndsWith::PullRequest),
+            (2, EndsWith::Answer),
+            (1, EndsWith::Answer)
+        ],
+        "what a step that is left out would come to makes no way of its own"
+    );
+
+    let (triage, size) = (named("triage"), named("size"));
+    let (by_triage, by_size) = (Because::Step(&triage), Because::Step(&size));
+    let small = [("triage", "bug"), ("size", "small")];
+    let (left_out, not_known) = (Passage::LeftOut, Passage::NotKnown);
+    for (outcomes, changed, passages, ends) in [
+        (
+            &[][..],
+            None,
+            [not_known(by_triage), not_known(by_size), not_known(by_size)],
+            None,
+        ),
+        (
+            &small[1..],
+            None,
+            [not_known(by_triage), not_known(by_size), not_known(by_size)],
+            None,
+        ),
+        (
+            &[("triage", "question"), ("size", "small")],
+            None,
+            [left_out(by_triage), left_out(by_size), left_out(by_size)],
+            Some(EndsWith::Answer),
+        ),
+        (
+            &small,
+            None,
+            [Passage::Taken, Passage::Taken, not_known(Because::Files)],
+            Some(EndsWith::PullRequest),
+        ),
+        (
+            &small,
+            Some("src/a.rs"),
+            [Passage::Taken, Passage::Taken, left_out(Because::Files)],
+            Some(EndsWith::PullRequest),
+        ),
+        (
+            &small,
+            Some("web/a.js"),
+            [Passage::Taken; 3],
+            Some(EndsWith::PullRequest),
+        ),
+    ] {
+        let outcomes = outcomes.iter();
+        let supposed = Supposed {
+            outcomes: outcomes
+                .map(|(step, outcome)| (named(step), StepOutcome::parse(outcome).unwrap()))
+                .collect(),
+            changed: changed.map(|file: &str| vec![file.to_owned()]),
+        };
+        let foreseen = pipeline.foreseen(&supposed).unwrap();
+        let of = |name: &str| {
+            let mut steps = foreseen.steps.iter();
+            steps
+                .find(|(step, _)| step.name.as_str() == name)
+                .unwrap()
+                .1
+        };
+        assert_eq!(
+            [of("size"), of("fix"), of("style")],
+            passages,
+            "{supposed:?}"
+        );
+        assert_eq!(foreseen.ends, ends, "{supposed:?}");
+    }
+    for (step, outcome, why) in [
+        ("gone", "bug", "no step 'gone'"),
+        ("fix", "bug", "step 'fix' has no outcomes"),
+        (
+            "triage",
+            "small",
+            "step 'triage' comes to bug or question, and not to 'small'",
+        ),
+    ] {
+        let outcomes = [(named(step), StepOutcome::parse(outcome).unwrap())].into();
+        let refused = pipeline.foreseen(&Supposed {
+            outcomes,
+            changed: None,
+        });
+        let refused = refused.unwrap_err().to_string();
+        assert!(refused.contains(why), "{refused}");
+    }
+}

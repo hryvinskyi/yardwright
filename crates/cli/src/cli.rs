@@ -61,7 +61,7 @@ pub use notes::{
     FileAddArgs, FileCommand, FileGetArgs, FileListArgs, FileRemoveArgs, NewsArgs, NoteArgs,
     ReactArgs,
 };
-pub use run::{RunAction, RunArgs};
+pub use run::{PipelinesLook, RunAction, RunArgs};
 pub use secret::{SecretCommand, SecretLogArgs, SecretRulesCommand, SecretRunArgs, SecretUseArgs};
 pub use slots::{SlotAsk, SlotCommand, SlotRunArgs, SlotTakeArgs, SlotTakeoverArgs, SlotTestArgs};
 pub use tracker::{TrackerCommand, TrackerCommentArgs, TrackerTokenCommand};

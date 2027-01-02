@@ -156,3 +156,66 @@ fn every_pipeline_is_listed_and_where_the_settings_lead_with_why_one_cannot_be_f
         assert!(listed.contains(part), "{listed}");
     }
 }
+
+#[test]
+fn a_pipeline_is_shown_with_its_ways_and_tried_without_a_run() {
+    let place = tempfile::tempdir().unwrap();
+    let api = place.path().join("api");
+    make_checkout(&api, "http://127.0.0.1:9", "acme", Some("api"), API_REMOTE);
+    write(&api, ".git/yw/pipelines/decided.toml", DECIDED);
+    let yw = |args: &[&str]| -> Output {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_yw"));
+        command
+            .current_dir(&api)
+            .env_clear()
+            .env("HOME", place.path());
+        command
+            .args(["run", "pipelines"])
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    let shown = text(&yw(&["show", "decided"]).stdout);
+    for part in [
+        "decided: You decide\nFrom ",
+        "  1. look (answer)\n     Say what is wrong.\n",
+        "     asks you: Mend it?\n     comes to mend or tell\n",
+        "     style has to pass: true\n",
+        "  when way is mend: look, way, fix, checks, style; ends with a pull request\n  \
+         when way is tell: look, way; ends with its answer, and no pull request\n",
+    ] {
+        assert!(shown.contains(part), "{part}: {shown}");
+    }
+
+    let tried = text(
+        &yw(&[
+            "try",
+            "decided",
+            "--outcome",
+            "way=mend",
+            "--changed",
+            "a.rs",
+        ])
+        .stdout,
+    );
+    assert_eq!(
+        tried,
+        "A run that follows decided\n  look (answer) taken\n  way (decision) taken, and waits for you\n  \
+         fix (work) taken\n  checks (checks) taken\n  style (checks) left out: none of its files changed\n\
+         It ends with a pull request.\n"
+    );
+    let open = text(&yw(&["try", "decided"]).stdout);
+    for part in [
+        "fix (work) not known: say what way comes to with --outcome\n",
+        "What it ends with is not known yet.\n",
+    ] {
+        assert!(open.contains(part), "{part}: {open}");
+    }
+    let refused = yw(&["try", "decided", "--outcome", "way=sell"]);
+    assert_eq!(status(&refused), 2);
+    let why = text(&refused.stderr);
+    assert!(
+        why.contains("'way' comes to mend or tell, and not to 'sell'"),
+        "{why}"
+    );
+}

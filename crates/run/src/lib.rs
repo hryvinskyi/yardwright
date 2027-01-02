@@ -51,7 +51,8 @@ pub use forge::{
 pub use limits::{Limit, Limits, LimitsError, Money, Spent};
 pub use outcome::{Check, Checks, ChecksError, Decision, Finding, JudgedBy, Review, ReviewError};
 pub use pipeline::{
-    Condition, Does, Expect, Judges, Pipeline, PipelineError, PipelineStep, StepCommand,
+    Because, Condition, Does, EndsWith, Expect, Foreseen, Judges, Passage, Pipeline, PipelineError,
+    PipelineStep, StepCommand, Supposed, SupposedError, WayThrough,
 };
 pub use prompts::{
     AskedFor, FilesAtHand, Given, HandingOver, ItemBrief, LastAccount, PicturesAtHand, PullBrief,

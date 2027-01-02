@@ -9,6 +9,10 @@ use yw_domain::run::pipeline::{PipelineName, StepOutcome};
 
 use super::{Does, Judges, Pipeline, PipelineError, PipelineStep};
 
+mod foreseen;
+
+pub use foreseen::{Because, EndsWith, Foreseen, Passage, Supposed, SupposedError, WayThrough};
+
 /// When a step is taken: each of the steps it names came to one of the outcomes beside it. A step that
 /// names none is always taken.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -71,16 +75,7 @@ impl Pipeline {
             let mut is_taken = Taken::Yes;
             for (named, allowed) in step.when.all() {
                 let before = self.steps.iter().zip(&taken);
-                let before = before
-                    .filter(|(before, _)| before.name == *named)
-                    .map(|(_, taken)| *taken)
-                    .next();
-                let one = match (before, outcomes.get(named)) {
-                    (None | Some(Taken::No), _) => Taken::No,
-                    (Some(_), Some(outcome)) if !allowed.contains(*outcome) => Taken::No,
-                    (Some(before), Some(_)) => before,
-                    (Some(Taken::Yes | Taken::NotKnown), None) => Taken::NotKnown,
-                };
+                let one = by_one(before, outcomes, named, allowed);
                 is_taken = match (is_taken, one) {
                     (Taken::No, _) | (_, Taken::No) => Taken::No,
                     (Taken::NotKnown, _) | (_, Taken::NotKnown) => Taken::NotKnown,
@@ -186,6 +181,23 @@ impl Pipeline {
             every = further;
         }
         Ok(every)
+    }
+}
+
+/// Whether a step is taken as far as it depends on the step `named` alone, which has to come to one of
+/// `allowed`. `before` are the steps before it, each with whether it is taken.
+fn by_one<'s>(
+    mut before: impl Iterator<Item = (&'s PipelineStep, &'s Taken)>,
+    outcomes: &CameTo<'_>,
+    named: &PipelineName,
+    allowed: &BTreeSet<StepOutcome>,
+) -> Taken {
+    let before = before.find(|(before, _)| before.name == *named);
+    match (before.map(|(_, taken)| *taken), outcomes.get(named)) {
+        (None | Some(Taken::No), _) => Taken::No,
+        (Some(_), Some(outcome)) if !allowed.contains(*outcome) => Taken::No,
+        (Some(before), Some(_)) => before,
+        (Some(Taken::Yes | Taken::NotKnown), None) => Taken::NotKnown,
     }
 }
 

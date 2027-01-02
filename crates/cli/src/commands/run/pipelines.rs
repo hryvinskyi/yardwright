@@ -18,6 +18,9 @@ use crate::failure::{Failure, sentence};
 #[path = "listing.rs"]
 mod listing;
 pub(super) use listing::list;
+#[path = "looking.rs"]
+mod looking;
+pub(super) use looking::{foresee, show};
 #[path = "offer.rs"]
 mod offer;
 pub(super) use offer::Offer;
@@ -96,6 +99,12 @@ impl Descriptions {
                 .then(|| Pipeline::replaceable().find(|built_in| built_in.name() == name));
             built_in.flatten().cloned().ok_or(unfit)
         })
+    }
+
+    /// The file that describes the pipeline `name` here; none where yw's own is followed.
+    fn file_behind(&self, name: &PipelineName) -> Option<PathBuf> {
+        let file = self.0.join(file_of(name));
+        (name != Pipeline::feature().name() && file.exists()).then_some(file)
     }
 
     fn described(&self, name: &PipelineName) -> Result<Pipeline, Unfit> {

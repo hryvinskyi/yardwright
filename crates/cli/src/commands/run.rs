@@ -101,14 +101,25 @@ async fn go_on_for(
 #[cfg(unix)]
 pub async fn run(args: RunArgs, ctx: &Context) -> Result<(), Failure> {
     use self::words::{Telling, ToSay};
-    use crate::cli::RunAction;
+    use crate::cli::{PipelinesLook, RunAction};
     match args.action {
         Some(RunAction::Preflight) => {
             let report = diagnostics::inspect(&ctx.cwd, ctx.env());
             ctx.printer.show(&report, || report.text());
             Ok(())
         }
-        Some(RunAction::Pipelines) => pipelines::list(ctx),
+        Some(RunAction::Pipelines { look: None }) => pipelines::list(ctx),
+        Some(RunAction::Pipelines {
+            look: Some(PipelinesLook::Show { name }),
+        }) => pipelines::show(&name, ctx),
+        Some(RunAction::Pipelines {
+            look:
+                Some(PipelinesLook::Try {
+                    name,
+                    outcomes,
+                    changed,
+                }),
+        }) => pipelines::foresee(&name, outcomes, changed, ctx),
         Some(RunAction::Status) => work::status(ctx).await,
         Some(RunAction::Reconcile { run }) => reconcile::run(&run, ctx).await,
         Some(RunAction::Listen {

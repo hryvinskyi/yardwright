@@ -3124,6 +3124,25 @@ when = { triage = ["bug"] }
     triage (answer), reply (answer) when triage is question, fix (work) when triage is bug, checks when triage is bug, review when triage is bug
 ```
 
+To look closer before you trust a pipeline with an item, show it or try it. Both begin no run:
+
+```sh
+yw run pipelines show sorted
+yw run pipelines try sorted --outcome triage=bug
+```
+
+`show` prints each step with what the agent is told and which commands run, and then every way through the pipeline:
+
+```text
+Ways of a run
+  when triage is bug: triage, fix, checks, review; ends with a pull request
+  when triage is question: triage, reply; ends with its answer, and no pull request
+```
+
+`try` takes what you suppose of a run and tells which steps it takes, which it leaves out and why. Give `--outcome` for
+each step that has outcomes, and `--changed <file>` for each file that the work changes. What depends on something you
+did not say is `not known`. With `--json` both give fields.
+
 - **Who decides.** The agent, with one word beside its answer. When the word is missing or is none of the `outcomes`,
   the agent is asked again in the same step. After three times in a row without a word that counts, the run fails.
 - **Several conditions.** A step that names two steps in its `when` is taken when both came to one of the outcomes named

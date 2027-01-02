@@ -9,7 +9,7 @@ use std::path::PathBuf;
 use serde::Serialize;
 use yw_client::git_dirs::GitDirs;
 use yw_domain::run::pipeline::{PipelineName, StepOutcome};
-use yw_run::{Condition, Does, Pipeline};
+use yw_run::{Condition, Does, Pipeline, PipelineStep};
 
 use super::super::settings::{pipelines, run_file};
 use super::super::work::checkout_here;
@@ -40,15 +40,15 @@ struct Listed {
 }
 
 #[derive(Serialize)]
-struct ListedStep {
+pub(super) struct ListedStep {
     name: PipelineName,
     does: &'static str,
     /// What it asks its person to decide.
     #[serde(skip_serializing_if = "Option::is_none")]
-    question: Option<String>,
+    pub(super) question: Option<String>,
     /// What its answer can come to, or that decision.
     #[serde(skip_serializing_if = "<[StepOutcome]>::is_empty")]
-    outcomes: Vec<StepOutcome>,
+    pub(super) outcomes: Vec<StepOutcome>,
     /// What the steps before it have to come to for it to be taken.
     #[serde(skip_serializing_if = "Condition::is_empty")]
     when: Condition,
@@ -61,8 +61,31 @@ struct ListedStep {
 }
 
 impl ListedStep {
+    pub(super) fn of(step: &PipelineStep) -> Self {
+        Self {
+            name: step.name.clone(),
+            does: step.does.kind(),
+            question: match &step.does {
+                Does::Decision { question, .. } => Some(question.clone()),
+                Does::Work { .. }
+                | Does::Answer { .. }
+                | Does::Approval
+                | Does::Checks(_)
+                | Does::Review => None,
+            },
+            outcomes: step.outcomes().to_vec(),
+            when: step.when.clone(),
+            when_changed: step
+                .when_changed()
+                .iter()
+                .map(ToString::to_string)
+                .collect(),
+            attempts: step.attempts,
+        }
+    }
+
     /// The step in words: its name, what happens in it, and when a run takes it.
-    fn words(&self) -> String {
+    pub(super) fn words(&self) -> String {
         let mut words = if self.name.as_str() == self.does {
             self.does.to_owned()
         } else {
@@ -92,26 +115,7 @@ struct ListedRow {
 
 impl Listed {
     fn fit(pipeline: &Pipeline, file: Option<String>) -> Self {
-        let steps = pipeline.steps().iter().map(|step| ListedStep {
-            name: step.name.clone(),
-            does: step.does.kind(),
-            question: match &step.does {
-                Does::Decision { question, .. } => Some(question.clone()),
-                Does::Work { .. }
-                | Does::Answer { .. }
-                | Does::Approval
-                | Does::Checks(_)
-                | Does::Review => None,
-            },
-            outcomes: step.outcomes().to_vec(),
-            when: step.when.clone(),
-            when_changed: step
-                .when_changed()
-                .iter()
-                .map(ToString::to_string)
-                .collect(),
-            attempts: step.attempts,
-        });
+        let steps = pipeline.steps().iter().map(ListedStep::of);
         Self {
             name: Some(pipeline.name().clone()),
             file,

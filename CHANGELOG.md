@@ -18,11 +18,14 @@ takes its description from here.
   `from_browser = true` under `[candidates.publication]`. Without that, publishing stays in the terminal.
 - **Pipelines that choose their way.** A step that answers can name what its answer may come to, and later steps can
   say after which of these they are taken: a bug is mended, a question is answered without a change. The file of such a
-  pipeline says `contract = 2`. yw looks at every way before a run begins, and no word of
-  the agent leads past your approval.
+  pipeline says `contract = 2`. yw looks at every way before a run begins, and no word of the
+  agent leads past your approval.
 - **Pipelines that ask you what follows.** A step `decision` puts a question of yours on the item after the agent
   answered, and the run goes the way you choose. In such a file a step of checks can also be for some files alone
   (`when_changed`), and a judge can have a limit of its own (`attempts`).
+- **Try a pipeline without a run.** `yw run pipelines show <name>` prints the steps of a pipeline and every way through
+  it. `yw run pipelines try <name> --outcome <step>=<outcome>` tells which steps a run would take and why it leaves the
+  others out.
 - **Publish exactly the proposal you looked at.** `yw candidate publish <id> --proposal <number>` publishes nothing when
   the candidate has another proposal by now.
 
