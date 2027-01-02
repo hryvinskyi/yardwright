@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use super::RunKey;
-use super::pipeline::PipelineName;
+use super::pipeline::{PipelineName, StepOutcome};
 use crate::text::{has_control, hides_or_breaks};
 
 /// What the answers to choose from are told apart by, in their order.
@@ -200,6 +200,17 @@ impl Questions {
             text: format!("Approve what step `{step}` says? Its answer is a note on this item."),
             choices: vec!["Approve".to_owned()],
         }])
+    }
+
+    /// The `question` that decides what follows the answer of the step `step`, with its `outcomes` to choose
+    /// from. Like [`Self::approval`] it says where that answer is.
+    pub fn decision(step: &PipelineName, question: &str, outcomes: &[StepOutcome]) -> Self {
+        let text = format!(
+            "{} The answer of step `{step}` is a note on this item.",
+            question.trim()
+        );
+        let choices = outcomes.iter().map(ToString::to_string).collect();
+        Self(vec![Question { text, choices }])
     }
 
     /// The questions with each text and each choice as `change` makes it.

@@ -16,7 +16,7 @@ use yw_domain::run::turns::{
 };
 use yw_domain::run::words::SaidToRun;
 
-use super::answers::{Answered, Answers, Verdict};
+use super::answers::{Answered, Answers, Decided, Verdict};
 use super::{Exchange, GoingBack, Run, Step, StepRefused};
 use crate::limits::Spent;
 use crate::state::State;
@@ -92,6 +92,9 @@ struct Turn {
     /// was written down.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     answers: Vec<Answered>,
+    /// What the person who runs it had decided before it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    decided: Vec<Decided>,
     /// The beginning of what its agent answered.
     account: String,
 }
@@ -223,6 +226,12 @@ impl Turns {
             }
         }
         answers
+    }
+
+    /// What the person who runs it had decided before the last turn of the talk.
+    pub(super) fn decided(&self) -> &[Decided] {
+        let last = self.now.and_then(|now| self.turn(now.talk));
+        last.map_or(&[], |turn| &turn.decided)
     }
 
     /// How many of the words of the work its pull request does not show: they are the last ones, as the
@@ -475,6 +484,7 @@ impl Run {
             | Step::WentBack { .. }
             | Step::Conflicts(_)
             | Step::Checked(_)
+            | Step::NothingToCheck
             | Step::Reviewed(_)
             | Step::Recheck
             | Step::Rebased(_)
@@ -523,6 +533,7 @@ impl Run {
                 .collect(),
             judged,
             answers: inherited.chain(self.answered_in(next)).collect(),
+            decided: self.decisions.clone(),
             account: in_short(&worked.account),
         }
     }

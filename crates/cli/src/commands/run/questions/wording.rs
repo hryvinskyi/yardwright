@@ -1,5 +1,6 @@
 //! What the terminal says to a person whose run waits for them.
 
+use yw_domain::run::pipeline::StepOutcome;
 use yw_domain::run::step::StepText;
 use yw_run::{Run, State};
 
@@ -22,8 +23,8 @@ pub(in crate::commands::run) fn what_is_asked(record: &Record) -> Option<String>
             run.key()
         ));
     }
-    let approval = run.waits_for_approval().then_some(record);
-    let beside = approval.and_then(said_beside).unwrap_or_default();
+    let asked = run.asks_about_its_answer().then_some(record);
+    let beside = asked.and_then(said_beside).unwrap_or_default();
     Some(format!("{beside}{questions}{}\n", how_to_answer(run)))
 }
 
@@ -40,6 +41,14 @@ fn how_to_answer(run: &Run) -> String {
     if run.waits_for_approval() {
         return format!(
             "Approve it with yw run answer {key} Approve, or say what to change with yw run answer {key} \"<your changes>\", or stop the run with yw run stop {key}."
+        );
+    }
+    let outcomes = run.outcomes_to_decide();
+    if !outcomes.is_empty() {
+        let outcomes: Vec<&str> = outcomes.iter().map(StepOutcome::as_str).collect();
+        return format!(
+            "Decide with yw run answer {key} <word>, with one of these words: {}; or say what to change in the answer with yw run answer {key} \"<your changes>\", or stop the run with yw run stop {key}.",
+            outcomes.join(", ")
         );
     }
     format!(

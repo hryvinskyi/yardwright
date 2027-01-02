@@ -2939,7 +2939,7 @@ pipelines say.
 
 | Field | What it says |
 |---|---|
-| `contract` | Required. The version of the rules the file is written for: `1`, or `2` when a step has `outcomes` or `when`. A yw that does not know the version refuses the file |
+| `contract` | Required. The version of the rules the file is written for: `1`, or `2` when a step has `outcomes`, `when`, `attempts` or `when_changed`. A yw that does not know the version refuses the file |
 | `title` | Required. What the pipeline is for, one line of at most 80 characters |
 | `steps` | Required. 1 to 12 steps, in order |
 
@@ -2948,10 +2948,13 @@ The fields of a step:
 | Field | What it says |
 |---|---|
 | `name` | Required. Unlike the other steps of the pipeline. Like the name of a pipeline, it is 1 to 40 lowercase letters, digits and `-`, and begins with a letter or a digit |
-| `does` | Required. `work`: the implementer changes the files. `answer`: the implementer reads the files, changes none and answers in words. `approval`: you approve that answer, or say what to change in it. `checks`: commands judge the work. `review`: another agent judges it |
+| `does` | Required. `work`: the implementer changes the files. `answer`: the implementer reads the files, changes none and answers in words. `approval`: you approve that answer, or say what to change in it. `decision`: you read that answer and [decide what follows](#decide-what-follows-yourself). `checks`: commands judge the work. `review`: another agent judges it |
 | `instructions` | Required with `answer`, and with `work` where several steps do work; not for the other steps. What the agent is to do in this step, at most 4,000 characters. A step of `work` without it is the whole item |
 | `run` | Only with `checks`. The commands of this step, each with a `name` (one line, at most 100 characters) and a `command`. Without it the step has the required checks |
-| `outcomes` | Only with `answer`, and with `contract = 2`. What the answer can come to: 2 to 6 words of your own, each written as the name of a step is. [Later steps](#let-the-answer-choose-what-follows) are chosen by it |
+| `when_changed` | Only beside `run`, and with `contract = 2`. 1 to 20 patterns of files, such as `["web/**"]`. The commands run only [when such a file changed](#checks-for-some-files-alone) |
+| `attempts` | Only with `checks` and `review`, and with `contract = 2`. 1 to 10. How many times this step may refuse the work of a run. The run ends [with the last of them](#end-a-run-that-one-judge-keeps-refusing) |
+| `question` | Required with `decision`, and only there. What you are asked, one line of at most 200 characters |
+| `outcomes` | Only with `answer` and `decision`, and with `contract = 2`. What the answer can come to: 2 to 6 words of your own, each written as the name of a step is. For a decision, which needs them, 2 to 4. [Later steps](#let-the-answer-choose-what-follows) are chosen by them |
 | `when` | Only with `contract = 2`. The outcomes that lead to this step, by the step that has them: `{ triage = ["bug"] }`. A step without it is taken every time |
 | `expect` | Only beside `run`. `"pass"` (the default): each command has to succeed. `"fail"`: each has to fail |
 
@@ -2959,9 +2962,11 @@ The order of the steps follows these rules:
 
 - The first step does `work` or `answer`.
 - Every `answer` comes before the first `work`, and an `approval` comes right after an `answer`.
+- A `decision` comes after an `answer` and before the first `work`.
 - A step of `checks` comes right after each step of `work`.
 - The required checks, a `checks` step without `run`, come right after the last `work`. More steps of `checks` may
   follow.
+- A step with `when_changed` does not come right after `work`: the first checks after it always run.
 - `review` is the last step, and there is one at most.
 - Without a step of `work` there is nothing to judge: such a pipeline has neither `checks` nor `review`, and the run
   [ends with the answer](#end-a-run-with-an-answer).
@@ -3127,12 +3132,105 @@ when = { triage = ["bug"] }
   each step has to be on one of them. The refusal names the outcomes that lead to the mistake: `step 'fix': a step of
   checks comes right after each step that does work, when 'triage' comes to 'bug'`. There can be 64 ways at most.
 - **An approval cannot be passed by.** When an `approval` is on one way that does work, it is on every one that does:
-  the agent does not choose whether you are asked. A way that only answers needs none.
+  the agent does not choose whether you are asked. Your own `decision` may: see the next section. A way that only
+  answers needs none.
 - **The review can be.** You may leave it out for some outcomes. The pull request says then that no second agent read
   the work, and the agent decided on that way. Give every way that works a step of `review` when that is not what you
   want.
 - **What a run that may only answer needs.** The run may come to work, so it needs the remote and `gh` from the start,
   as any run that opens a pull request.
+
+#### Decide what follows yourself
+
+A step of `decision` asks you instead of the agent. You read what the agent found, and say which way the run goes.
+`decided.toml` mends what the agent found only when you want it now:
+
+```toml
+contract = 2
+title = "Look first, then you decide"
+
+[[steps]]
+name = "look"
+does = "answer"
+instructions = "Find the cause. Say how large the change would be."
+
+[[steps]]
+name = "way"
+does = "decision"
+question = "Mend it in this run?"
+outcomes = ["mend", "leave"]
+
+[[steps]]
+name = "fix"
+does = "work"
+when = { way = ["mend"] }
+
+[[steps]]
+name = "checks"
+does = "checks"
+when = { way = ["mend"] }
+
+[[steps]]
+name = "review"
+does = "review"
+when = { way = ["mend"] }
+```
+
+The run waits for you as it does for an approval. Its question is on the item, with the outcomes to choose from and with
+the step whose answer you decide upon:
+
+```sh
+yw run answer r-3f9c0a1b2d4e mend
+```
+
+- **One word decides.** Write the outcome or its letter, and nothing else. Anything more is a change you ask for in the
+  answer: the agent answers anew, and you are asked again. That costs no fix round.
+- **The agent and the reviewer are told** what you were asked and what you chose.
+- **You may decide that no approval is needed.** An `approval` can be on one outcome of your decision and not on
+  another. An outcome that the agent names cannot do that.
+- **When the run goes back** to an answer before your decision, the decision counts no longer and you are asked again.
+- **`yw compare` takes no pipeline with a decision**, as nobody is there to make it.
+
+#### Checks for some files alone
+
+Checks of a page cost time, and a change to the server does not need them. `when_changed` names the files that the
+commands of a step are for:
+
+```toml
+[[steps]]
+name = "pages"
+does = "checks"
+run = [{ name = "browser tests", command = "/opt/widgets/bin/browser-tests" }]
+when_changed = ["web/**", "templates/**/*.html"]
+```
+
+- **What counts as changed.** Every file in which the branch of the run differs from its base. A file that is gone or
+  has another name counts too. When the run began from the work of others, their files count as well.
+- **How a pattern is read.** From the top of the repository. `*` stays in one directory, and `**` goes through any
+  number of them: `*.css` is a file at the top, `**/*.css` is one anywhere.
+- **When none of the files changed** the run goes on to the next step, and its checks name none of this step.
+- **The required checks and the review always run.** They are what a pull request rests on, so they take no
+  `when_changed`.
+
+#### End a run that one judge keeps refusing
+
+`rounds` in `run.toml` says how often the work of a run goes back in all. `attempts` gives one step a limit of its own.
+With `attempts = 2` on the step `review`, the work goes back after the first refusal, and the run ends with the
+second:
+
+```toml
+[[steps]]
+name = "review"
+does = "review"
+attempts = 2
+```
+
+- **It counts over the whole run**, and only what this step refuses. That the step passed the work in between does not
+  begin the count anew.
+- **The other limits still hold.** A run with no fix round left ends, whatever `attempts` say. So does one that is out
+  of time or of its budget.
+- **How it ends.** As a run without fix rounds does: its work stays on its branch, and the reason names the step. Where
+  a pull request is open already, it waits for you.
 
 #### End a run with an answer
 

@@ -210,7 +210,7 @@ fn in_its_session(
             let mut prompt = format!(
                 "{}\n\n{}{asks}{}{}\n\n{}",
                 already_there::item_and_work_there(item, ITEM_IS_DATA, given),
-                agreed_block(given.answers),
+                agreed_block(given),
                 if commands.is_empty() { "\n" } else { " " },
                 rules_of_work(commands, given),
                 closing(),

@@ -12,6 +12,8 @@ mod words;
 mod workplace;
 mod written;
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use time::OffsetDateTime;
@@ -20,7 +22,7 @@ use yw_domain::commit::CommitSha;
 use yw_domain::ids::ItemId;
 use yw_domain::review::PrRef;
 use yw_domain::run::RunKey;
-use yw_domain::run::pipeline::StepOutcome;
+use yw_domain::run::pipeline::{PipelineName, StepOutcome};
 use yw_domain::run::questions::Questions;
 use yw_domain::run::wishes::WordsWish;
 use yw_domain::run::words::SaidToRun;
@@ -29,7 +31,7 @@ use crate::limits::{Limit, Limits, Spent};
 use crate::outcome::{Checks, Decision, Review};
 use crate::state::{Assignment, Failure, State, Unfinished};
 
-pub use answers::{StepAnswer, UnreadAnswer, Verdict};
+pub use answers::{Decided, StepAnswer, UnreadAnswer, Verdict};
 pub use as_it_is::AsItIs;
 use as_it_is::refused_by;
 pub use going_back::{BackRequest, GoingBack, NoBackRequest, PutBack};
@@ -97,6 +99,8 @@ pub enum Step {
     Conflicts(Vec<Conflict>),
     /// The checks ran.
     Checked(Checks),
+    /// The commands of the step are for files of which the work changed none, so they did not run.
+    NothingToCheck,
     /// The reviewer answered, and left the work as it was.
     Reviewed(Review),
     /// The work has no check and review evidence for its current commit.
@@ -158,6 +162,7 @@ impl Step {
             Self::BroughtIn => "brought_in",
             Self::Conflicts(_) => "conflicts",
             Self::Checked(_) => "checked",
+            Self::NothingToCheck => "nothing_to_check",
             Self::Reviewed(_) => "reviewed",
             Self::Recheck => "recheck",
             Self::Rebased(_) => "rebased",
@@ -218,7 +223,13 @@ pub struct Run {
     /// The latest answer of each step that no person was given to read.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     unread_answers: Vec<UnreadAnswer>,
-    /// How many times the run asked its person: a question of the agent, or an approval.
+    /// What its person decided, in the order of the steps that asked them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    decisions: Vec<Decided>,
+    /// How many times each step refused the work, of those that may not do so for ever.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    refusals: BTreeMap<PipelineName, u32>,
+    /// How many times the run asked its person: a question of the agent, an approval or a decision.
     #[serde(default)]
     asked: u32,
     /// The questions it asked last and their answer, until it worked on them.
@@ -303,6 +314,8 @@ impl Run {
             review: None,
             step_answers: Vec::new(),
             unread_answers: Vec::new(),
+            decisions: Vec::new(),
+            refusals: BTreeMap::new(),
             asked: 0,
             exchange: None,
             clarifications: Vec::new(),
@@ -331,7 +344,8 @@ impl Run {
     /// The run after `step`, which took `spent`.
     ///
     /// Its pipeline says what comes next. Work that fails its checks or its review goes back to the
-    /// agent while a fix round is left, and ends the run when none is. Whatever sends work back, it
+    /// agent while a fix round is left, and ends the run when none is, or when the judge has no attempt of
+    /// its own left. Whatever sends work back, it
     /// goes to the nearest step of the agent, where the run stands or before it, and every judge
     /// after that step judges it again. Passing to the next step of the agent uses no fix round.
     ///
@@ -339,7 +353,8 @@ impl Run {
     /// answer when they are to approve it or when the run ends with it. What they said while the agent
     /// was at it is worked on before that, as long as a limit does not forbid it. Consent leads to the
     /// next step; any other words go back to the answer with no fix round used, and approval of the new
-    /// answer is asked anew. What an answer came to can decide which steps follow it. A run that takes no
+    /// answer is asked anew. What an answer came to can decide which steps follow it, and so can its person,
+    /// whom a step asks for one of several outcomes as it asks for consent. A run that takes no
     /// step of work is [`State::Answered`] after its last step.
     ///
     /// An agent that ends before its answer is started again, [`Run::MOST_CUTS`] times in a row at
@@ -522,7 +537,7 @@ impl Run {
                 State::WaitingForAnswer(questions)
             }
             (State::WaitingForAnswer(approval), Step::Answered(words))
-                if self.waits_for_approval() =>
+                if self.asks_about_its_answer() =>
             {
                 next.judged(approval, words)
             }
@@ -577,6 +592,9 @@ impl Run {
                     next.keep_what_was_checked(checks.clone());
                     next.refused(Assignment::FailedChecks, || refused_by(&checks))
                 }
+            }
+            (State::Checking, Step::NothingToCheck) if self.may_have_nothing_to_check() => {
+                next.pass_on()
             }
             (State::Reviewing, Step::Reviewed(review)) => {
                 let decision = review.decision();

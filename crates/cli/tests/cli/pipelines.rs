@@ -17,6 +17,14 @@ const SORTED: &str = "contract = 2\ntitle = \"Sorted first\"\n\
     [[steps]]\nname = \"fix\"\ndoes = \"work\"\nwhen = { triage = [\"bug\", \"slow\"] }\n\
     [[steps]]\nname = \"checks\"\ndoes = \"checks\"\nwhen = { triage = [\"bug\", \"slow\"] }\n";
 
+const DECIDED: &str = "contract = 2\ntitle = \"You decide\"\n\
+    [[steps]]\nname = \"look\"\ndoes = \"answer\"\ninstructions = \"Say what is wrong.\"\n\
+    [[steps]]\nname = \"way\"\ndoes = \"decision\"\nquestion = \"Mend it?\"\noutcomes = [\"mend\", \"tell\"]\n\
+    [[steps]]\nname = \"fix\"\ndoes = \"work\"\nwhen = { way = [\"mend\"] }\n\
+    [[steps]]\nname = \"checks\"\ndoes = \"checks\"\nattempts = 3\nwhen = { way = [\"mend\"] }\n\
+    [[steps]]\nname = \"style\"\ndoes = \"checks\"\nrun = [{ name = \"style\", command = \"true\" }]\n\
+    when_changed = [\"web/**\", \"*.css\"]\nwhen = { way = [\"mend\"] }\n";
+
 #[test]
 fn every_pipeline_is_listed_and_where_the_settings_lead_with_why_one_cannot_be_followed() {
     let place = tempfile::tempdir().unwrap();
@@ -35,6 +43,7 @@ fn every_pipeline_is_listed_and_where_the_settings_lead_with_why_one_cannot_be_f
     let unjudged = QUICK.replace("does = \"checks\"", "does = \"review\"");
     write(&api, ".git/yw/pipelines/unjudged.toml", &unjudged);
     write(&api, ".git/yw/pipelines/sorted.toml", SORTED);
+    write(&api, ".git/yw/pipelines/decided.toml", DECIDED);
 
     let own_plan = ".git/yw/pipelines/plan-first.toml";
     write(&api, own_plan, QUICK);
@@ -45,6 +54,7 @@ fn every_pipeline_is_listed_and_where_the_settings_lead_with_why_one_cannot_be_f
     let files = unset["pipelines"].as_array().unwrap().iter();
     let files: Vec<_> = files.map(|pipeline| pipeline["file"].as_str()).collect();
     let described = [
+        "decided.toml",
         "plan-first.toml",
         "quick.toml",
         "sorted.toml",
@@ -73,6 +83,7 @@ fn every_pipeline_is_listed_and_where_the_settings_lead_with_why_one_cannot_be_f
     );
     let step = |name: &str, does: &str| fields!({"name": name, "does": does});
     let when = fields!({"triage": ["bug", "slow"]});
+    let mend = fields!({"way": ["mend"]});
     let sorted = |name: &str, does: &str| fields!({"name": name, "does": does, "when": when});
     assert_eq!(
         listed,
@@ -90,6 +101,22 @@ fn every_pipeline_is_listed_and_where_the_settings_lead_with_why_one_cannot_be_f
                     "steps": [
                         step("plan", "answer"), step("agreed", "approval"), step("build", "work"),
                         step("checks", "checks"), step("review", "review"),
+                    ],
+                },
+                {
+                    "name": "decided", "file": "decided.toml", "unfit": null, "title": "You decide",
+                    "steps": [
+                        step("look", "answer"),
+                        {
+                            "name": "way", "does": "decision", "question": "Mend it?",
+                            "outcomes": ["mend", "tell"],
+                        },
+                        {"name": "fix", "does": "work", "when": mend},
+                        {"name": "checks", "does": "checks", "when": mend, "attempts": 3},
+                        {
+                            "name": "style", "does": "checks", "when": mend,
+                            "when_changed": ["web/**", "*.css"],
+                        },
                     ],
                 },
                 {
@@ -121,6 +148,8 @@ fn every_pipeline_is_listed_and_where_the_settings_lead_with_why_one_cannot_be_f
         "quick: No review",
         "write (work), checks",
         "triage (answer), fix (work) when triage is bug or slow, checks when triage is bug or slow\n",
+        "look (answer), way (decision), fix (work) when way is mend, checks when way is mend at most 3 times, \
+         style (checks) when way is mend for web/** and *.css\n",
         rule,
         "there is no gone.toml",
     ] {

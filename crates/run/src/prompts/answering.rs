@@ -65,7 +65,7 @@ pub(super) fn prompt(item: &ItemBrief<'_>, assignment: Assignment, given: Given<
     let agreed = if is_new {
         String::new()
     } else {
-        agreed_block(given.answers)
+        agreed_block(&given)
     };
     let asks = match assignment {
         Assignment::Item => format!(

@@ -1,10 +1,12 @@
 //! Where a run stands in its pipeline, and where its work goes from there.
 
+use std::collections::BTreeSet;
+
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use yw_domain::commit::CommitSha;
-use yw_domain::run::pipeline::PipelinePlace;
+use yw_domain::run::pipeline::{PipelineName, PipelinePlace};
 use yw_domain::run::questions::Questions;
 
 use super::Run;
@@ -106,13 +108,16 @@ impl Run {
             .map_or_else(|| Pipeline::feature(), |follows| &follows.pipeline)
     }
 
-    /// What its steps that answer came to so far.
+    /// What its steps that answer came to so far, and what its person decided.
     pub(super) fn came_to(&self) -> CameTo<'_> {
         let read = self.step_answers.iter();
         let read = read.map(|answer| (&answer.step, answer.outcome.as_ref()));
         let unread = self.unread_answers.iter();
         let unread = unread.map(|answer| (&answer.step, answer.outcome.as_ref()));
+        let decided = self.decisions.iter();
+        let decided = decided.map(|decided| (&decided.step, Some(&decided.outcome)));
         read.chain(unread)
+            .chain(decided)
             .filter_map(|(step, outcome)| Some((step, outcome?)))
             .collect()
     }
@@ -165,8 +170,13 @@ impl Run {
         )
     }
 
-    /// Moves it to `place`. In the usual pipeline the state it comes to says the same.
+    /// Moves it to `place`. In the usual pipeline the state it comes to says the same. What its person
+    /// decided at that step or after it was about an answer that is given anew, so they are asked again.
     pub(super) fn stand_at(&mut self, place: usize) {
+        let behind = self.pipeline().steps().iter().take(place);
+        let behind: BTreeSet<PipelineName> = behind.map(|step| step.name.clone()).collect();
+        self.decisions
+            .retain(|decided| behind.contains(&decided.step));
         if let Some(follows) = &mut self.follows {
             follows.place = place;
         }
@@ -188,7 +198,7 @@ impl Run {
                 State::Answered
             };
         };
-        match step.does {
+        match &step.does {
             Does::Work { .. } if is_first_work => State::Implementing(Assignment::Item),
             Does::Work { .. } | Does::Answer { .. } => State::Implementing(Assignment::NextStep),
             Does::Approval => {
@@ -196,6 +206,13 @@ impl Run {
                 let approval = Questions::approval(&answer.unwrap_or(step).name);
                 self.asked += 1;
                 State::WaitingForAnswer(approval)
+            }
+            Does::Decision { question, outcomes } => {
+                let answer = pipeline.steps().get(answered);
+                let decision =
+                    Questions::decision(&answer.unwrap_or(step).name, question, outcomes);
+                self.asked += 1;
+                State::WaitingForAnswer(decision)
             }
             Does::Checks(_) => State::Checking,
             Does::Review => State::Reviewing,
@@ -218,6 +235,28 @@ impl Run {
         self.by_word = false;
         self.fixes += 1;
         State::Implementing(assignment)
+    }
+
+    /// The state of work that the judge of the step it stands on refused: as of any work that goes back with
+    /// `assignment`, unless the step refused it as many times as it may.
+    pub(super) fn refused_by_its_step(&mut self, assignment: Assignment) -> State {
+        let limited = self
+            .step_now()
+            .and_then(|step| Some((step.name.clone(), step.attempts?)));
+        if let Some((step, attempts)) = limited {
+            let refusals = self.refusals.entry(step.clone()).or_default();
+            *refusals += 1;
+            if *refusals >= attempts {
+                return State::Failed(Failure::NoAttemptsLeft(step));
+            }
+        }
+        self.back_to_the_agent(assignment)
+    }
+
+    /// Whether the step it stands on judges nothing where no file that it is for is changed.
+    pub(super) fn may_have_nothing_to_check(&self) -> bool {
+        self.step_now()
+            .is_some_and(|step| !step.when_changed().is_empty())
     }
 
     /// Has the finished work proven once more, by every judge of the last of it.

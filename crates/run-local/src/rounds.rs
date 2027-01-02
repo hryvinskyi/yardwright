@@ -414,6 +414,7 @@ impl Rounds<'_> {
             | Step::BroughtIn
             | Step::Conflicts(_)
             | Step::Checked(_)
+            | Step::NothingToCheck
             | Step::Reviewed(_)
             | Step::Recheck
             | Step::Rebased(_)

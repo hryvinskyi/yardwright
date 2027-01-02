@@ -1,4 +1,4 @@
-//! The ways through a pipeline: which of its steps a run takes, by what the steps that answer came to.
+//! The ways through a pipeline: which of its steps a run takes, by what its steps came to.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
@@ -103,8 +103,8 @@ impl Pipeline {
         }
         let every = self.every_outcome()?;
         let mut is_reached = vec![false; self.steps.len()];
-        let mut with_approval: Option<&PipelineStep> = None;
-        let mut without_approval: Option<String> = None;
+        let mut with_approval: Vec<(&PipelineStep, CameTo<'_>)> = Vec::new();
+        let mut without_approval: Vec<(String, CameTo<'_>)> = Vec::new();
         for outcomes in &every {
             let way = self.way(outcomes);
             way.check_order()
@@ -115,17 +115,23 @@ impl Pipeline {
                 }
             }
             if way.may_work() {
+                let decided = way.decided(outcomes);
                 match way.approval() {
-                    Some(approval) => with_approval = with_approval.or(Some(approval)),
-                    None => without_approval = without_approval.or_else(|| Some(told(outcomes))),
+                    Some(approval) => with_approval.push((approval, decided)),
+                    None => without_approval.push((told(outcomes), decided)),
                 }
             }
         }
-        if let (Some(approval), Some(outcomes)) = (with_approval, without_approval) {
-            return Err(PipelineError::PastApproval {
-                step: approval.name.clone(),
-                outcomes,
-            });
+        for (approval, one) in &with_approval {
+            let past = without_approval
+                .iter()
+                .find(|(_, other)| !is_parted(one, other));
+            if let Some((outcomes, _)) = past {
+                return Err(PipelineError::PastApproval {
+                    step: approval.name.clone(),
+                    outcomes: outcomes.clone(),
+                });
+            }
         }
         let mut reached = self.steps.iter().zip(is_reached);
         match reached.find(|(_, is_reached)| !is_reached) {
@@ -191,6 +197,12 @@ fn told(outcomes: &CameTo<'_>) -> String {
         let _ = write!(told, "{between}'{step}' comes to '{outcome}'");
     }
     told
+}
+
+/// Whether a person who made the decisions `one` has to decide something else to come to the `other`.
+fn is_parted(one: &CameTo<'_>, other: &CameTo<'_>) -> bool {
+    one.iter()
+        .any(|(step, outcome)| other.get(step).is_some_and(|other| other != outcome))
 }
 
 impl<'a> Way<'a> {
@@ -267,17 +279,24 @@ impl<'a> Way<'a> {
             .map_or_else(|| self.end(), |(last, _)| self.after(last))
     }
 
+    /// What a person decides on it, of the `outcomes` that lead along it.
+    fn decided(&self, outcomes: &CameTo<'a>) -> CameTo<'a> {
+        let decisions = self.steps().map(|(_, step)| step);
+        let decisions = decisions.filter(|step| matches!(step.does, Does::Decision { .. }));
+        decisions
+            .filter_map(|step| Some((&step.name, *outcomes.get(&step.name)?)))
+            .collect()
+    }
+
     fn approval(&self) -> Option<&'a PipelineStep> {
         self.steps()
             .map(|(_, step)| step)
             .find(|step| step.does == Does::Approval)
     }
 
-    /// Whether the step taken right before `place` answers.
-    fn answers_before(&self, place: usize) -> bool {
-        self.before(place)
-            .and_then(|before| self.step(before))
-            .is_some_and(|before| matches!(before.does, Does::Answer { .. }))
+    /// The step taken right before `place`.
+    fn step_before(&self, place: usize) -> Option<&'a PipelineStep> {
+        self.before(place).and_then(|before| self.step(before))
     }
 
     /// Refuses an order in which some of the work would go on unjudged.
@@ -286,12 +305,16 @@ impl<'a> Way<'a> {
         let works = self.steps().filter(|(_, step)| step.does_work()).count();
         for (place, step) in self.steps() {
             let next = self.step(self.after(place));
+            let before = self.step_before(place);
             let is_work_done = self.has_work_before(place);
             let refused = match &step.does {
                 Does::Answer { .. } if is_work_done => PipelineError::AnswerAfterWork,
-                Does::Approval if !self.answers_before(place) => {
+                Does::Approval
+                    if !before.is_some_and(|before| matches!(before.does, Does::Answer { .. })) =>
+                {
                     PipelineError::ApprovalWithoutAnswer
                 }
+                Does::Decision { .. } if is_work_done => PipelineError::DecisionAfterWork,
                 Does::Checks(_) | Does::Review if !is_work_done => PipelineError::NothingToJudge,
                 Does::Work { .. }
                     if !next.is_some_and(|next| matches!(next.does, Does::Checks(_))) =>
@@ -302,10 +325,16 @@ impl<'a> Way<'a> {
                 Does::Checks(Judges::Own { .. }) if place == judged_from => {
                     PipelineError::NotRequired
                 }
+                Does::Checks(Judges::Own { when_changed, .. })
+                    if !when_changed.is_empty() && before.is_some_and(PipelineStep::does_work) =>
+                {
+                    PipelineError::FirstJudgeLeftOut
+                }
                 Does::Review if next.is_some() => PipelineError::ReviewNotLast,
                 Does::Work { .. }
                 | Does::Answer { .. }
                 | Does::Approval
+                | Does::Decision { .. }
                 | Does::Checks(_)
                 | Does::Review => continue,
             };

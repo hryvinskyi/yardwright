@@ -19,6 +19,11 @@ fn waiting(instead: Option<&str>) -> Run {
         ],
     }))
     .unwrap();
+    waiting_in(pipeline, instead)
+}
+
+/// The same of a run that follows `pipeline`.
+fn waiting_in(pipeline: Pipeline, instead: Option<&str>) -> Run {
     let limits = Limits::new(time::Duration::HOUR, 0, None).unwrap();
     let prepared = Step::Prepared(Workplace {
         tree: "tree".into(),
@@ -59,6 +64,23 @@ fn a_person_is_told_how_to_approve_an_answer_and_how_to_answer_a_question() {
     ] {
         assert_eq!(how_to_answer(&waiting(instead)), says);
     }
+}
+
+#[test]
+fn a_person_is_told_what_they_can_decide_and_how_to_say_so() {
+    let pipeline: Pipeline = serde_json::from_value(json!({
+        "name": "decided", "title": "You decide", "steps": [
+            {"name": "look", "does": "answer", "instructions": "Say what is wrong."},
+            {"name": "way", "does": "decision", "question": "Mend it?", "outcomes": ["mend", "tell"]},
+        ],
+    }))
+    .unwrap();
+    assert_eq!(
+        how_to_answer(&waiting_in(pipeline, None)),
+        "Decide with yw run answer r-0123456789ab <word>, with one of these words: mend, tell; or say what \
+         to change in the answer with yw run answer r-0123456789ab \"<your changes>\", or stop the run with \
+         yw run stop r-0123456789ab."
+    );
 }
 
 #[test]

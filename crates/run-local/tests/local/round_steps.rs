@@ -1,6 +1,7 @@
 //! A run that follows a pipeline of its own: several steps of work, commands that judge one of them,
 //! no review.
 
+use yw_domain::paths::PathGlob;
 use yw_domain::run::pipeline::PipelineName;
 use yw_run::output::OutputEnd;
 use yw_run::{Does, Expect, Judges, PipelineStep, StepCommand};
@@ -37,7 +38,11 @@ fn own(name: &str, command: String, expect: Expect) -> Does {
         name: name.to_owned(),
         command,
     }];
-    Does::Checks(Judges::Own { commands, expect })
+    Does::Checks(Judges::Own {
+        commands,
+        expect,
+        when_changed: Vec::new(),
+    })
 }
 
 /// A test first, which `command` has to see fail, then the work it is for.
@@ -223,6 +228,33 @@ fn a_command_that_is_not_there_confirms_no_failure_and_runs_again_once_a_person_
         new_test_ended(&factory),
         [OutputEnd::Disturbed, OutputEnd::ExpectedFailure].map(Some)
     );
+}
+
+#[test]
+fn commands_for_files_that_the_work_left_alone_do_not_run() {
+    for (files, judges) in [
+        ("web/**", &["required"][..]),
+        ("*.rs", &["required", "style"]),
+    ] {
+        let mut factory = Factory::new(RIGHT, APPROVE, 0);
+        let judged = Judged::by(&mut factory);
+        let mut steps = judged.steps();
+        steps.pop();
+        let commands = vec![StepCommand {
+            name: "style".to_owned(),
+            command: judged.command("style"),
+        }];
+        let style = Does::Checks(Judges::Own {
+            commands,
+            expect: Expect::Pass,
+            when_changed: vec![PathGlob::parse(files).unwrap()],
+        });
+        steps.push(("style", style));
+        let progress = factory.go_on(factory.prepared(&pipeline(steps)), |_| {});
+        assert_eq!(*progress.run.state(), published(), "{files}");
+        let judges: Vec<_> = judges.iter().map(|judge| (*judge, true)).collect();
+        assert_eq!(judged.published(&factory), told(&judges), "{files}");
+    }
 }
 
 #[test]

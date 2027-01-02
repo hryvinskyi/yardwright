@@ -165,6 +165,7 @@ impl Step {
             | Self::BroughtIn
             | Self::Conflicts(_)
             | Self::Checked(_)
+            | Self::NothingToCheck
             | Self::Reviewed(_)
             | Self::Recheck
             | Self::Rebased(_)

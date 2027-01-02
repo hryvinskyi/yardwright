@@ -9,6 +9,7 @@ use super::Rounds;
 use super::ends::{broken, check_failure, elapsed, time_left, tree_failure};
 use crate::checks::{CheckedOutcome, Judge, Work};
 use crate::settings::ProjectCheck;
+use crate::trees::TreeError;
 
 impl Rounds<'_> {
     /// What judges the `work` in the `step` that the run stands on: its own commands, else the checks of the
@@ -19,7 +20,10 @@ impl Rounds<'_> {
         work: Work<'j>,
     ) -> Vec<Box<dyn Judge + 'j>> {
         let checker = self.checker;
-        if let Some(Does::Checks(Judges::Own { commands, expect })) = step.map(|step| &step.does) {
+        if let Some(Does::Checks(Judges::Own {
+            commands, expect, ..
+        })) = step.map(|step| &step.does)
+        {
             let judge =
                 |own: &'j StepCommand| checker.by_command((&own.name, &own.command), *expect, None);
             return commands.iter().map(judge).collect();
@@ -47,6 +51,24 @@ impl Rounds<'_> {
         .collect()
     }
 
+    /// Whether the run's step is for files of which the work at `head` changed none: what its branch holds
+    /// beside its base, also of work that it began from.
+    fn has_nothing_to_check(
+        &self,
+        place: &Workplace,
+        run: &Run,
+        head: &CommitSha,
+    ) -> Result<bool, TreeError> {
+        let Some(step) = run
+            .step_now()
+            .filter(|step| !step.when_changed().is_empty())
+        else {
+            return Ok(false);
+        };
+        let changed = self.trees.changed_files(place, None, Some(head))?;
+        Ok(!step.is_for(&changed))
+    }
+
     /// The judges of the run's step on the work.
     pub(super) fn check(
         &self,
@@ -58,6 +80,11 @@ impl Rounds<'_> {
             Ok(head) => head,
             Err(error) => return (tree_failure(error), Spent::default()),
         };
+        match self.has_nothing_to_check(place, run, &head) {
+            Ok(true) => return (Step::NothingToCheck, Spent::default()),
+            Ok(false) => {}
+            Err(error) => return (tree_failure(error), Spent::default()),
+        }
         let records = match self.records_of(run) {
             Ok(records) => records,
             Err(why) => return (broken(why), Spent::default()),

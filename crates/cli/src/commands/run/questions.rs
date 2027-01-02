@@ -130,7 +130,7 @@ pub(super) async fn answer_record(
         }
         confirm_slot(connection, ctx, &record).await?;
     }
-    if record.progress.run.waits_for_approval() {
+    if record.progress.run.asks_about_its_answer() {
         // Whoever answers here may do so before the server took what they answer.
         put_answer(connection, journal, &mut record).await?;
     }
@@ -234,7 +234,7 @@ pub(super) async fn ask(
         record.told = true;
         return Ok(());
     }
-    if record.progress.run.waits_for_approval() {
+    if record.progress.run.asks_about_its_answer() {
         put_answer(connection, journal, record).await?;
     }
     let run = &record.progress.run;

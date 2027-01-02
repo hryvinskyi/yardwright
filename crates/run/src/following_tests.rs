@@ -12,6 +12,9 @@ mod answering_tests;
 #[path = "choosing_tests.rs"]
 mod choosing_tests;
 
+#[path = "deciding_tests.rs"]
+mod deciding_tests;
+
 #[path = "last_work_tests.rs"]
 mod last_work_tests;
 
@@ -42,6 +45,7 @@ fn own(name: &str, expect: Expect) -> Does {
     Does::Checks(Judges::Own {
         commands: command(name),
         expect,
+        when_changed: Vec::new(),
     })
 }
 

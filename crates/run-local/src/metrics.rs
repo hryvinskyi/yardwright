@@ -132,6 +132,8 @@ pub enum StageResult {
     Interrupted,
     /// The stage completed successfully.
     Passed,
+    /// The stage had nothing to judge.
+    Skipped,
     /// The implementer asked a question.
     Asked,
     /// A check failed or a reviewer requested changes.
@@ -154,7 +156,7 @@ pub enum StageResult {
     TokenLimit,
     /// Usage could not be determined under a configured cap.
     UsageUnknown,
-    /// No more fix rounds remain.
+    /// No more fix rounds remain, or no attempts of the step that judges.
     RoundsExhausted,
     /// Something other than the work kept a command from judging it.
     HeldUp,
@@ -171,6 +173,7 @@ impl StageResult {
     pub fn step(step: &Step) -> Self {
         match step {
             Step::Asked(_) => Self::Asked,
+            Step::NothingToCheck => Self::Skipped,
             Step::Checked(checks) if !checks.passed() => Self::ChangesRequested,
             Step::Reviewed(review) if review.decision() != Decision::Approve => {
                 Self::ChangesRequested
@@ -239,7 +242,7 @@ impl StageResult {
             Failure::Limit(Limit::Budget) => Self::BudgetLimit,
             Failure::Limit(Limit::Tokens) => Self::TokenLimit,
             Failure::Limit(Limit::UnknownTokens) => Self::UsageUnknown,
-            Failure::NoRoundsLeft => Self::RoundsExhausted,
+            Failure::NoRoundsLeft | Failure::NoAttemptsLeft(_) => Self::RoundsExhausted,
             Failure::ReviewerChangedTheWork => Self::ReviewerChangedWork,
             Failure::WorkChanged(_) => Self::WorkChanged,
             Failure::AgentFailed => Self::AgentFailed,

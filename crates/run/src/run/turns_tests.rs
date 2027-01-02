@@ -377,6 +377,35 @@ fn an_approval_holds_after_a_return_only_when_it_was_given_before_that_turn_ende
 }
 
 #[test]
+fn a_decision_holds_after_a_return_only_when_it_was_made_before_that_turn_ended() {
+    let pipeline: Pipeline = serde_json::from_value(json!({
+        "name": "decided", "title": "You decide", "steps": [
+            {"name": "look", "does": "answer", "instructions": "Say what is wrong."},
+            {"name": "way", "does": "decision", "question": "Mend it?", "outcomes": ["mend", "tell"]},
+            {"name": "fix", "does": "work", "when": {"way": ["mend"]}},
+            {"name": "checks", "does": "checks", "when": {"way": ["mend"]}},
+        ],
+    }))
+    .unwrap();
+    let run = new_run(limits(Duration::HOUR, 1, None)).following(pipeline);
+    let steps = [prepared(), explained(PLAN), says("mend"), Step::Implemented];
+    let fixed = worked(run, 1, steps);
+    let goes_on = |run: Run| worked(run, 1, [Step::Implemented]);
+
+    let fix = back(fixed.clone(), "w-1", after(2), false);
+    assert_eq!(stands_on(&goes_on(fix)), Some("checks"));
+
+    let look = back(fixed, "w-1", after(1), true);
+    let looked = worked(look, 1, [explained("It is the other file.")]);
+    assert_eq!(stands_on(&looked), Some("way"));
+    let told = walk(looked.clone(), [says("tell")]);
+    assert_eq!(*told.state(), State::Answered);
+
+    let undone = back(walk(looked, [says("mend")]), "w-2", before(1), true);
+    assert_eq!(stands_on(&goes_on(undone)), Some("checks"));
+}
+
+#[test]
 fn files_of_a_turn_can_be_had_until_work_of_others_comes_in_after_it() {
     let shown = || walk(three_turns(), to_publishing().split_off(2));
     let waiting = || walk(shown(), [Step::Published(pr())]);

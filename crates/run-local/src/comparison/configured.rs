@@ -54,6 +54,9 @@ pub enum ConfigurationFault {
     /// Nobody is there to approve.
     #[error("its pipeline {0} waits for a person to approve, and an attempt has none")]
     Approval(PipelineName),
+    /// Nobody is there to decide.
+    #[error("its pipeline {0} waits for a person to decide, and an attempt has none")]
+    Decision(PipelineName),
 }
 
 /// Where a configuration is not like the one that the others are held against.
@@ -151,11 +154,12 @@ impl ConfiguredRun {
         if !pipeline.has_work() {
             return Err(ConfigurationFault::NoWork(pipeline.name().clone()));
         }
-        let mut steps = pipeline.steps().iter();
-        if steps.any(|step| step.does == Does::Approval) {
-            return Err(ConfigurationFault::Approval(pipeline.name().clone()));
-        }
-        Ok(())
+        let waits = pipeline.steps().iter().find_map(|step| match step.does {
+            Does::Approval => Some(ConfigurationFault::Approval(pipeline.name().clone())),
+            Does::Decision { .. } => Some(ConfigurationFault::Decision(pipeline.name().clone())),
+            Does::Work { .. } | Does::Answer { .. } | Does::Checks(_) | Does::Review => None,
+        });
+        waits.map_or(Ok(()), Err)
     }
 }
 

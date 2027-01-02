@@ -11,7 +11,7 @@ use yw_domain::run::words::SaidToRun;
 
 use crate::outcome::{Checks, Review};
 use crate::pipeline::Expect;
-use crate::run::{Bringing, Exchange, FilesSince, StepAnswer, Verdict};
+use crate::run::{Bringing, Decided, Exchange, FilesSince, StepAnswer, Verdict};
 
 mod already_there;
 mod answering;
@@ -213,17 +213,31 @@ fn exchange_block(exchange: &Exchange) -> String {
     block
 }
 
-/// Which of `answers` a person agreed to, by the steps that gave them; empty when they agreed to none.
-fn agreed_block(answers: &[StepAnswer]) -> String {
+/// Which of the answers a person agreed to, by the steps that gave them, and what they decided; empty when
+/// there is neither.
+fn agreed_block(given: &Given<'_>) -> String {
     let mut block = String::new();
-    for answer in approved(answers) {
+    for answer in approved(given.answers) {
         let _ = write!(
             block,
             "The person who runs this work agreed to what you answered in step `{}`. Keep to it.\n\n",
             answer.step.as_str()
         );
     }
+    for decided in given.decisions {
+        let _ = write!(block, "{}\n\n", decided_block(decided));
+    }
     block
+}
+
+/// What the person who runs the work `decided`, and what they were asked.
+fn decided_block(decided: &Decided) -> String {
+    format!(
+        "The person who runs this work read what was answered and was asked: {} They chose `{}`. Keep to \
+         it.",
+        decided.question.trim(),
+        decided.outcome
+    )
 }
 
 /// Those of `answers` that a person approved.
@@ -284,6 +298,8 @@ pub struct Given<'a> {
     pub outcomes: &'a [StepOutcome],
     /// What its steps answered for a person to read, each with what they said of it.
     pub answers: &'a [StepAnswer],
+    /// What the person who runs the work decided after they read those.
+    pub decisions: &'a [Decided],
     /// Whether no other agent reviews the work before it is published.
     pub unreviewed: bool,
     /// The names of the checks that the agent has no command for.

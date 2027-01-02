@@ -30,7 +30,7 @@ impl Run {
     ) -> State {
         match self.as_it_is {
             Some(AsItIs::OrNotAtAll) => State::Failed(Failure::Broken(why())),
-            Some(AsItIs::OrMended) | None => self.back_to_the_agent(assignment),
+            Some(AsItIs::OrMended) | None => self.refused_by_its_step(assignment),
         }
     }
 

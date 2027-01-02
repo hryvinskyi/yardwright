@@ -12,6 +12,7 @@ impl Run {
             in_words: self.answers_in_words(),
             outcomes: self.step_now().map_or(&[], PipelineStep::outcomes),
             answers: self.step_answers(),
+            decisions: &self.decisions,
             unreviewed: !self.may_be_reviewed(),
             beyond_reach: &[],
             checks: self.last_checks(),
@@ -48,6 +49,7 @@ impl Run {
     pub fn asked_for(&self) -> AskedFor<'_> {
         AskedFor {
             answers: self.step_answers(),
+            decisions: &self.decisions,
             clarifications: self.clarifications(),
             said: self.heard(),
             word_pictures: None,

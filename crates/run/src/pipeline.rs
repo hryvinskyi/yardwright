@@ -8,7 +8,9 @@ use std::collections::BTreeSet;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+use yw_domain::paths::{PathGlob, PathGlobError, RelPath};
 use yw_domain::run::pipeline::{PipelineName, PipelinePlace, StepOutcome};
+use yw_domain::run::questions::{Question, Questions};
 
 mod built_in;
 mod ways;
@@ -20,8 +22,8 @@ pub(crate) use ways::{CameTo, Way};
 /// approve that. From the first step that does work on, the checks judge the work of each step that does
 /// any, and the required checks judge the last of it. Without such a step the run ends with an answer.
 ///
-/// An answer can come to one of several outcomes, and a later step be taken only after some of them. All
-/// that is said here holds on every way through the steps.
+/// An answer can come to one of several outcomes, or a person decide on one after they read it, and a later
+/// step be taken only after some of them. All that is said here holds on every way through the steps.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "PipelineFields", into = "PipelineFields")]
 pub struct Pipeline {
@@ -40,6 +42,9 @@ pub struct PipelineStep {
     pub does: Does,
     /// What the steps before it have to come to for it to be taken.
     pub when: Condition,
+    /// How many times it judges the work in one run when it refuses it each time: the run ends with the last
+    /// of them. `None` where the fix rounds of the run alone are the limit.
+    pub attempts: Option<u32>,
 }
 
 /// What happens in a step.
@@ -59,6 +64,13 @@ pub enum Does {
     },
     /// A person approves the answer right before it, or says what to change in it.
     Approval,
+    /// A person who read the answer before it decides what follows, or says what to change in that answer.
+    Decision {
+        /// What they are asked.
+        question: String,
+        /// What they choose from.
+        outcomes: Vec<StepOutcome>,
+    },
     /// Commands judge the work.
     Checks(Judges),
     /// Another agent judges the work.
@@ -69,6 +81,7 @@ impl Does {
     const WORK: &str = "work";
     const ANSWER: &str = "answer";
     const APPROVAL: &str = "approval";
+    const DECISION: &str = "decision";
     const CHECKS: &str = "checks";
     const REVIEW: &str = "review";
 
@@ -78,9 +91,15 @@ impl Does {
             Self::Work { .. } => Self::WORK,
             Self::Answer { .. } => Self::ANSWER,
             Self::Approval => Self::APPROVAL,
+            Self::Decision { .. } => Self::DECISION,
             Self::Checks(_) => Self::CHECKS,
             Self::Review => Self::REVIEW,
         }
+    }
+
+    /// Whether it judges the work.
+    const fn judges(&self) -> bool {
+        matches!(self, Self::Checks(_) | Self::Review)
     }
 }
 
@@ -95,6 +114,9 @@ pub enum Judges {
         commands: Vec<StepCommand>,
         /// How each has to end for the work to pass.
         expect: Expect,
+        /// The files that they are for: without a change to one of these they do not run. Empty where they
+        /// always do.
+        when_changed: Vec<PathGlob>,
     },
 }
 
@@ -180,9 +202,62 @@ pub enum PipelineError {
         most = Pipeline::MOST_OUTCOMES
     )]
     Outcomes(PipelineName),
-    /// Nothing but an answer comes to something.
-    #[error("step '{0}': only a step that answers has outcomes")]
+    /// Nothing but an answer or a decision comes to something.
+    #[error("step '{0}': only a step that answers has outcomes, or a decision")]
     OutcomesWithoutAnswer(PipelineName),
+    /// A person could not choose one of them by its word.
+    #[error(
+        "step '{0}': a decision has 2 to {most} outcomes, each unlike the others, and none of them is the \
+         letter that another is chosen by",
+        most = Question::MOST_CHOICES
+    )]
+    DecisionOutcomes(PipelineName),
+    /// The person would not know what they decide.
+    #[error(
+        "step '{0}': a decision has a question, one line of 1 to {longest} characters",
+        longest = Pipeline::LONGEST_QUESTION
+    )]
+    Question(PipelineName),
+    /// Nobody is asked it.
+    #[error("step '{0}': only a decision has a question")]
+    QuestionWithoutDecision(PipelineName),
+    /// There is nothing to read before the decision, or the work is done by then.
+    #[error(
+        "step '{0}': a decision stands after an answer and before the first step that does work"
+    )]
+    DecisionAfterWork(PipelineName),
+    /// It judges nothing that could be tried again.
+    #[error("step '{0}': only a step of checks or a review has attempts")]
+    AttemptsWithoutJudge(PipelineName),
+    /// The number of its attempts is out of bounds.
+    #[error("step '{0}': attempts are 1 to {most}", most = Pipeline::MOST_ATTEMPTS)]
+    Attempts(PipelineName),
+    /// A judge that always has to judge would be passed over.
+    #[error(
+        "step '{0}': when_changed stands beside run, for the required checks and a review are never left out"
+    )]
+    WhenChangedWithoutRun(PipelineName),
+    /// It is for no files, or for more than anybody lists.
+    #[error(
+        "step '{0}': when_changed names 1 to {most} patterns of files",
+        most = Pipeline::MOST_PATTERNS
+    )]
+    WhenChanged(PipelineName),
+    /// A pattern matches no file.
+    #[error("step '{step}': when_changed '{pattern}': {why}")]
+    Pattern {
+        /// The step.
+        step: PipelineName,
+        /// The pattern as it is written.
+        pattern: String,
+        /// What is wrong with it.
+        why: PathGlobError,
+    },
+    /// Work could go on without any judge.
+    #[error(
+        "step '{0}': the first checks after work always run; those with when_changed come after others"
+    )]
+    FirstJudgeLeftOut(PipelineName),
     /// It is taken after something that nobody did by then.
     #[error("step '{step}': when names '{named}', and no step before it has that name")]
     NoSuchStepBefore {
@@ -215,7 +290,7 @@ pub enum PipelineError {
     /// The agent could lead its own work past a person.
     #[error(
         "step '{step}': the agent could pass this approval by, as no step asks for one when {outcomes}; \
-         every way to work has an approval, or none"
+         every way to work has an approval, or none, unless a decision of yours parts them"
     )]
     PastApproval {
         /// The approval.
@@ -288,7 +363,7 @@ pub enum PipelineError {
     /// No step does that.
     #[error(
         "step '{step}': a step does work, checks or review, not '{does}'; before the first work it \
-         may also do answer or approval"
+         may also do answer, approval or decision"
     )]
     UnknownKind {
         /// The step.
@@ -316,8 +391,9 @@ impl Pipeline {
     /// up to it. A run keeps its description for as long as it lasts, so the rules of a version never
     /// become stricter.
     pub const CONTRACT: u32 = 2;
-    /// The first version whose answers come to outcomes and whose steps are taken after some of them.
-    const OUTCOMES_SINCE: u32 = 2;
+    /// The first version whose answers come to outcomes, whose steps are taken after some of them, whose
+    /// person decides, and whose judges have attempts of their own or files that they are for.
+    const WAYS_SINCE: u32 = 2;
     /// The most outcomes of a step.
     pub const MOST_OUTCOMES: usize = 6;
     /// The longest title, in characters.
@@ -326,6 +402,12 @@ impl Pipeline {
     pub const LONGEST_INSTRUCTIONS: usize = 4000;
     /// The longest name of a command, in characters.
     pub const LONGEST_COMMAND_NAME: usize = 100;
+    /// The longest question of a decision, in characters. What is asked says also where the answer is.
+    pub const LONGEST_QUESTION: usize = 200;
+    /// The most attempts of a step that judges.
+    pub const MOST_ATTEMPTS: u32 = 10;
+    /// The most patterns of files that a step is for.
+    pub const MOST_PATTERNS: usize = 20;
 
     /// The pipeline `name` with these `steps`, told to a person by its `title`.
     ///
@@ -365,9 +447,14 @@ impl Pipeline {
 
     /// The earliest version of the rules that knows all it says.
     pub fn contract(&self) -> u32 {
-        let has_ways = |step: &PipelineStep| !step.when.is_empty() || !step.outcomes().is_empty();
-        if self.steps.iter().any(has_ways) {
-            Self::OUTCOMES_SINCE
+        let is_newer = |step: &PipelineStep| {
+            !step.when.is_empty()
+                || !step.outcomes().is_empty()
+                || step.attempts.is_some()
+                || !step.when_changed().is_empty()
+        };
+        if self.steps.iter().any(is_newer) {
+            Self::WAYS_SINCE
         } else {
             1
         }
@@ -423,6 +510,7 @@ impl PipelineStep {
             name,
             does,
             when: Condition::default(),
+            attempts: None,
         }
     }
 
@@ -441,14 +529,14 @@ impl PipelineStep {
         match &self.does {
             Does::Work { instructions } => instructions.as_deref(),
             Does::Answer { instructions, .. } => Some(instructions),
-            Does::Approval | Does::Checks(_) | Does::Review => None,
+            Does::Approval | Does::Decision { .. } | Does::Checks(_) | Does::Review => None,
         }
     }
 
-    /// What its answer can come to; empty where nothing depends on it.
+    /// What its answer can come to, or the decision of its person; empty where nothing depends on it.
     pub fn outcomes(&self) -> &[StepOutcome] {
         match &self.does {
-            Does::Answer { outcomes, .. } => outcomes,
+            Does::Answer { outcomes, .. } | Does::Decision { outcomes, .. } => outcomes,
             Does::Work { .. } | Does::Approval | Does::Checks(_) | Does::Review => &[],
         }
     }
@@ -460,13 +548,47 @@ impl PipelineStep {
             Does::Work { .. }
             | Does::Answer { .. }
             | Does::Approval
+            | Does::Decision { .. }
             | Does::Checks(Judges::Required)
             | Does::Review => &[],
         }
     }
 
+    /// The patterns of the files that its commands are for; empty where it is for any.
+    pub fn when_changed(&self) -> &[PathGlob] {
+        match &self.does {
+            Does::Checks(Judges::Own { when_changed, .. }) => when_changed,
+            Does::Work { .. }
+            | Does::Answer { .. }
+            | Does::Approval
+            | Does::Decision { .. }
+            | Does::Checks(Judges::Required)
+            | Does::Review => &[],
+        }
+    }
+
+    /// Whether it has something to judge where the files at these paths are `changed`. A path that is none
+    /// of a repository could be any of its files.
+    pub fn is_for(&self, changed: &[String]) -> bool {
+        let patterns = self.when_changed();
+        patterns.is_empty()
+            || changed.iter().any(|path| {
+                RelPath::parse(path).map_or(true, |path| {
+                    patterns.iter().any(|pattern| pattern.is_match(&path))
+                })
+            })
+    }
+
     /// Refuses what no step says, wherever it stands.
     fn check(&self) -> Result<(), PipelineError> {
+        if let Some(attempts) = self.attempts {
+            if !self.does.judges() {
+                return Err(PipelineError::AttemptsWithoutJudge(self.name.clone()));
+            }
+            if !(1..=Pipeline::MOST_ATTEMPTS).contains(&attempts) {
+                return Err(PipelineError::Attempts(self.name.clone()));
+            }
+        }
         match &self.does {
             Does::Work {
                 instructions: Some(text),
@@ -488,12 +610,43 @@ impl PipelineStep {
                     Err(PipelineError::Outcomes(self.name.clone()))
                 }
             }
-            Does::Checks(Judges::Own { commands, .. }) => self.check_commands(commands),
+            Does::Decision { question, outcomes } => self.check_decision(question, outcomes),
+            Does::Checks(Judges::Own {
+                commands,
+                when_changed,
+                ..
+            }) => {
+                if when_changed.len() > Pipeline::MOST_PATTERNS {
+                    return Err(PipelineError::WhenChanged(self.name.clone()));
+                }
+                self.check_commands(commands)
+            }
             Does::Work { .. }
             | Does::Answer { .. }
             | Does::Approval
             | Does::Checks(Judges::Required)
             | Does::Review => Ok(()),
+        }
+    }
+
+    /// Refuses a decision that a person could not make: each outcome is chosen by its word alone.
+    fn check_decision(
+        &self,
+        question: &str,
+        outcomes: &[StepOutcome],
+    ) -> Result<(), PipelineError> {
+        if !is_one_line(question, Pipeline::LONGEST_QUESTION) {
+            return Err(PipelineError::Question(self.name.clone()));
+        }
+        let asked = Questions::decision(&self.name, question, outcomes);
+        let is_told_apart =
+            |outcome: &StepOutcome| asked.taken_alone(outcome.as_str()) == Some(outcome.as_str());
+        if (2..=Question::MOST_CHOICES).contains(&outcomes.len())
+            && outcomes.iter().all(is_told_apart)
+        {
+            Ok(())
+        } else {
+            Err(PipelineError::DecisionOutcomes(self.name.clone()))
         }
     }
 
@@ -571,6 +724,12 @@ struct StepFields {
     expect: Option<Expect>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     outcomes: Option<Vec<StepOutcome>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    question: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    when_changed: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    attempts: Option<u32>,
     #[serde(default, skip_serializing_if = "Condition::is_empty")]
     when: Condition,
 }
@@ -580,20 +739,41 @@ impl From<PipelineStep> for StepFields {
         let does = step.does.kind().to_owned();
         let outcomes = step.outcomes();
         let outcomes = (!outcomes.is_empty()).then(|| outcomes.to_vec());
-        let (instructions, run, expect) = match step.does {
-            Does::Work { instructions } => (instructions, None, None),
-            Does::Answer { instructions, .. } => (Some(instructions), None, None),
-            Does::Checks(Judges::Own { commands, expect }) => (None, Some(commands), Some(expect)),
-            Does::Approval | Does::Checks(Judges::Required) | Does::Review => (None, None, None),
-        };
-        Self {
+        let patterns = step.when_changed().iter();
+        let patterns: Vec<_> = patterns.map(ToString::to_string).collect();
+        let fields = Self {
             name: step.name,
             does,
-            instructions,
-            run,
-            expect,
+            instructions: None,
+            run: None,
+            expect: None,
             outcomes,
+            question: None,
+            when_changed: (!patterns.is_empty()).then_some(patterns),
+            attempts: step.attempts,
             when: step.when,
+        };
+        match step.does {
+            Does::Work { instructions } => Self {
+                instructions,
+                ..fields
+            },
+            Does::Answer { instructions, .. } => Self {
+                instructions: Some(instructions),
+                ..fields
+            },
+            Does::Decision { question, .. } => Self {
+                question: Some(question),
+                ..fields
+            },
+            Does::Checks(Judges::Own {
+                commands, expect, ..
+            }) => Self {
+                run: Some(commands),
+                expect: Some(expect),
+                ..fields
+            },
+            Does::Approval | Does::Checks(Judges::Required) | Does::Review => fields,
         }
     }
 }
@@ -609,14 +789,26 @@ impl TryFrom<StepFields> for PipelineStep {
             run,
             expect,
             outcomes,
+            question,
+            when_changed,
+            attempts,
             when,
         } = fields;
+        if outcomes.is_some() && !matches!(does.as_str(), Does::ANSWER | Does::DECISION) {
+            return Err(PipelineError::OutcomesWithoutAnswer(name));
+        }
         // An empty list says that there are some, and names none.
-        if outcomes.as_ref().is_some_and(Vec::is_empty) {
+        if outcomes.as_ref().is_some_and(Vec::is_empty) && does == Does::ANSWER {
             return Err(PipelineError::Outcomes(name));
         }
-        if outcomes.is_some() && does != Does::ANSWER {
-            return Err(PipelineError::OutcomesWithoutAnswer(name));
+        if question.is_some() && does != Does::DECISION {
+            return Err(PipelineError::QuestionWithoutDecision(name));
+        }
+        if when_changed.is_some() && (does != Does::CHECKS || run.is_none()) {
+            return Err(PipelineError::WhenChangedWithoutRun(name));
+        }
+        if when_changed.as_ref().is_some_and(Vec::is_empty) {
+            return Err(PipelineError::WhenChanged(name));
         }
         let does = match (does.as_str(), instructions, run, expect) {
             (Does::WORK, instructions, None, None) => Does::Work { instructions },
@@ -625,29 +817,54 @@ impl TryFrom<StepFields> for PipelineStep {
                 outcomes: outcomes.unwrap_or_default(),
             },
             (Does::APPROVAL, None, None, None) => Does::Approval,
+            (Does::DECISION, None, None, None) => Does::Decision {
+                question: question.unwrap_or_default(),
+                outcomes: outcomes.unwrap_or_default(),
+            },
             (Does::CHECKS, None, None, None) => Does::Checks(Judges::Required),
             (Does::CHECKS, None, Some(commands), expect) => Does::Checks(Judges::Own {
                 commands,
                 expect: expect.unwrap_or_default(),
+                when_changed: read_patterns(&name, when_changed.unwrap_or_default())?,
             }),
             (Does::REVIEW, None, None, None) => Does::Review,
             (Does::CHECKS, None, None, Some(_)) => {
                 return Err(PipelineError::ExpectWithoutRun(name));
             }
-            (Does::CHECKS | Does::REVIEW, Some(_), ..) => {
+            (Does::CHECKS | Does::REVIEW | Does::DECISION, Some(_), ..) => {
                 return Err(PipelineError::InstructionsWithoutWork(name));
             }
             (Does::ANSWER, None, None, None) => {
                 return Err(PipelineError::AnswerWithoutInstructions(name));
             }
             (Does::APPROVAL, ..) => return Err(PipelineError::ApprovalSays(name)),
-            (Does::WORK | Does::ANSWER | Does::REVIEW, ..) => {
+            (Does::WORK | Does::ANSWER | Does::REVIEW | Does::DECISION, ..) => {
                 return Err(PipelineError::RunWithoutChecks(name));
             }
             _ => return Err(PipelineError::UnknownKind { step: name, does }),
         };
-        Ok(Self { name, does, when })
+        Ok(Self {
+            name,
+            does,
+            when,
+            attempts,
+        })
     }
+}
+
+/// The `patterns` of the files that `step` is for.
+fn read_patterns(
+    step: &PipelineName,
+    patterns: Vec<String>,
+) -> Result<Vec<PathGlob>, PipelineError> {
+    let read = |pattern: String| {
+        PathGlob::parse(&pattern).map_err(|why| PipelineError::Pattern {
+            step: step.clone(),
+            pattern,
+            why,
+        })
+    };
+    patterns.into_iter().map(read).collect()
 }
 
 #[cfg(test)]

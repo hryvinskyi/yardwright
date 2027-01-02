@@ -130,7 +130,7 @@ fn a_choice_is_refused_when_it_cannot_be_made_or_leads_past_a_judge_or_a_person(
         ),
         (
             triage(&[with(fix(), "outcomes", json!(["done", "not"])), checks()]),
-            "step 'fix': only a step that answers has outcomes",
+            "step 'fix': only a step that answers has outcomes, or a decision",
         ),
         (
             triage(&[with(answer("reply"), "outcomes", json!(["one"]))]),

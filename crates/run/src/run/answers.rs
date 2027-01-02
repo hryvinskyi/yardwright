@@ -39,6 +39,17 @@ pub struct UnreadAnswer {
     pub outcome: Option<StepOutcome>,
 }
 
+/// What the person who runs the work decided in a step that asked them.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Decided {
+    /// The step.
+    pub step: PipelineName,
+    /// What it asked.
+    pub question: String,
+    /// What they chose.
+    pub outcome: StepOutcome,
+}
+
 /// An answer of a step, whether or not a person was given it to read.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -96,6 +107,20 @@ impl Run {
             && self
                 .step_now()
                 .is_some_and(|step| step.does == Does::Approval)
+    }
+
+    /// What its person can choose from where it waits for their decision; empty where it waits for none.
+    pub fn outcomes_to_decide(&self) -> &[StepOutcome] {
+        let waits = matches!(self.state, State::WaitingForAnswer(_));
+        let step = self.step_now().filter(|_| waits);
+        let step = step.filter(|step| matches!(step.does, Does::Decision { .. }));
+        step.map_or(&[], PipelineStep::outcomes)
+    }
+
+    /// Whether what it waits for is said by a person who read the answer it gave last: their approval of it
+    /// or their decision.
+    pub fn asks_about_its_answer(&self) -> bool {
+        self.waits_for_approval() || !self.outcomes_to_decide().is_empty()
     }
 
     /// Whether the agent answers in words and changes no file, as it does in a step that answers. Conflicts
@@ -162,28 +187,44 @@ impl Run {
         self.pass_on()
     }
 
-    /// Where the run stands once its person said `words` of the answer they were to approve with
-    /// `asked`. Consent is the choice alone; anything else goes to the agent, so that no word of it is
-    /// lost.
+    /// Where the run stands once its person said `words` of the answer they were to approve, or to decide
+    /// upon, with `asked`. Consent and a decision are a choice alone; anything else goes to the agent, so
+    /// that no word of it is lost.
     pub(super) fn judged(&mut self, asked: &Questions, words: String) -> State {
-        let approves = asked.taken_alone(&words).is_some();
-        if let Some(answer) = self.step_answers.last_mut() {
-            answer.verdict = Some(if approves {
-                Verdict::Approved
-            } else {
-                Verdict::ToChange(words)
-            });
-        }
-        if approves {
-            self.pass_on()
-        } else {
+        let Some(taken) = asked.taken_alone(&words) else {
+            self.say_of_the_answer(Verdict::ToChange(words));
             self.back_to_the_nearest_agent();
-            State::Implementing(Assignment::Changes)
+            return State::Implementing(Assignment::Changes);
+        };
+        match self.decided_by(taken) {
+            Some(decided) => self.decisions.push(decided),
+            None => self.say_of_the_answer(Verdict::Approved),
+        }
+        self.pass_on()
+    }
+
+    fn say_of_the_answer(&mut self, verdict: Verdict) {
+        if let Some(answer) = self.step_answers.last_mut() {
+            answer.verdict = Some(verdict);
         }
     }
 
+    /// The decision that the choice `taken` is in the step the run stands on; none where that asks for none.
+    fn decided_by(&self, taken: &str) -> Option<Decided> {
+        let step = self.step_now()?;
+        let Does::Decision { question, outcomes } = &step.does else {
+            return None;
+        };
+        let outcome = outcomes.iter().find(|outcome| outcome.as_str() == taken)?;
+        Some(Decided {
+            step: step.name.clone(),
+            question: question.clone(),
+            outcome: outcome.clone(),
+        })
+    }
+
     /// Whether a person reads what the step the run stands on answers when that comes to `outcome`: they
-    /// approve it, or the run ends with it.
+    /// approve it or decide upon it, or the run ends with it.
     fn is_read_after(&self, outcome: Option<&StepOutcome>) -> bool {
         let mut outcomes = self.came_to();
         if let (Some(step), Some(outcome)) = (self.step_now(), outcome) {
@@ -192,7 +233,7 @@ impl Run {
         let pipeline = self.pipeline();
         let next = pipeline.way(&outcomes).after(self.place());
         let next = pipeline.steps().get(next);
-        next.is_none_or(|next| next.does == Does::Approval)
+        next.is_none_or(|next| matches!(next.does, Does::Approval | Does::Decision { .. }))
     }
 
     /// Keeps `text` as the latest answer of the step the run stands on, under a number that no answer had,

@@ -158,6 +158,9 @@ pub(in crate::commands) fn cause(failure: &Failure, safe: bool) -> String {
         Failure::Limit(Limit::Tokens) => "its token budget was spent",
         Failure::Limit(Limit::UnknownTokens) => "its token usage is unknown",
         Failure::NoRoundsLeft => "the work was still sent back when its fix rounds were spent",
+        Failure::NoAttemptsLeft(step) => {
+            return format!("step '{step}' refused the work as many times as its attempts allow");
+        }
         Failure::ReviewerChangedTheWork => "the reviewer changed the work",
         Failure::AgentFailed => {
             "the agent did not return a usable response; see its private records"

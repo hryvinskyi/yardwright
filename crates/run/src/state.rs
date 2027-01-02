@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use yw_domain::review::PrRef;
 use yw_domain::run::RunState;
+use yw_domain::run::pipeline::PipelineName;
 use yw_domain::run::questions::Questions;
 
 use crate::limits::Limit;
@@ -153,6 +154,8 @@ pub enum Failure {
     Limit(Limit),
     /// The work had to go back once more than its fix rounds allow.
     NoRoundsLeft,
+    /// This step of its pipeline refused the work as many times as it may.
+    NoAttemptsLeft(PipelineName),
     /// The reviewer changed the work, so nobody reviewed what is there.
     ReviewerChangedTheWork,
     /// The worktree or trusted execution context changed, so the work is kept for inspection.

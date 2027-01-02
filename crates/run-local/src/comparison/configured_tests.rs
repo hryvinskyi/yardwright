@@ -1,5 +1,6 @@
 use std::path::Path;
 
+use yw_domain::run::pipeline::StepOutcome;
 use yw_run::{AgentKind, PipelineStep};
 
 use super::super::file::{Compared, ComparisonError, ComparisonFile};
@@ -202,5 +203,24 @@ fn a_pipeline_is_followed_when_it_changes_code_and_needs_nobody() {
     assert_eq!(
         other.follows(Pipeline::plan_first()),
         Err(ConfigurationFault::Approval(PipelineName::plan_first()))
+    );
+    let decision = Does::Decision {
+        question: "Go on?".to_owned(),
+        outcomes: ["go", "stop"]
+            .map(|word| StepOutcome::parse(word).unwrap())
+            .to_vec(),
+    };
+    let steps = Pipeline::plan_first().steps().iter().cloned();
+    let steps = steps.map(|mut step| {
+        if step.does == Does::Approval {
+            step.does = decision.clone();
+        }
+        step
+    });
+    let decided =
+        Pipeline::new(named("decided"), "You decide".to_owned(), steps.collect()).unwrap();
+    assert_eq!(
+        other.follows(&decided),
+        Err(ConfigurationFault::Decision(named("decided")))
     );
 }

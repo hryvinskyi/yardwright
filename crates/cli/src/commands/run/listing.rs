@@ -9,7 +9,7 @@ use std::path::PathBuf;
 use serde::Serialize;
 use yw_client::git_dirs::GitDirs;
 use yw_domain::run::pipeline::{PipelineName, StepOutcome};
-use yw_run::{Condition, Pipeline};
+use yw_run::{Condition, Does, Pipeline};
 
 use super::super::settings::{pipelines, run_file};
 use super::super::work::checkout_here;
@@ -43,12 +43,21 @@ struct Listed {
 struct ListedStep {
     name: PipelineName,
     does: &'static str,
-    /// What its answer can come to.
+    /// What it asks its person to decide.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    question: Option<String>,
+    /// What its answer can come to, or that decision.
     #[serde(skip_serializing_if = "<[StepOutcome]>::is_empty")]
     outcomes: Vec<StepOutcome>,
     /// What the steps before it have to come to for it to be taken.
     #[serde(skip_serializing_if = "Condition::is_empty")]
     when: Condition,
+    /// The files that its commands are for.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    when_changed: Vec<String>,
+    /// How many times it may refuse the work.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    attempts: Option<u32>,
 }
 
 impl ListedStep {
@@ -62,6 +71,13 @@ impl ListedStep {
         for (step, outcomes) in self.when.all() {
             let outcomes: Vec<_> = outcomes.iter().map(StepOutcome::as_str).collect();
             let _ = write!(words, " when {step} is {}", outcomes.join(" or "));
+        }
+        if !self.when_changed.is_empty() {
+            let _ = write!(words, " for {}", self.when_changed.join(" and "));
+        }
+        if let Some(attempts) = self.attempts {
+            let times = if attempts == 1 { "time" } else { "times" };
+            let _ = write!(words, " at most {attempts} {times}");
         }
         words
     }
@@ -79,8 +95,22 @@ impl Listed {
         let steps = pipeline.steps().iter().map(|step| ListedStep {
             name: step.name.clone(),
             does: step.does.kind(),
+            question: match &step.does {
+                Does::Decision { question, .. } => Some(question.clone()),
+                Does::Work { .. }
+                | Does::Answer { .. }
+                | Does::Approval
+                | Does::Checks(_)
+                | Does::Review => None,
+            },
             outcomes: step.outcomes().to_vec(),
             when: step.when.clone(),
+            when_changed: step
+                .when_changed()
+                .iter()
+                .map(ToString::to_string)
+                .collect(),
+            attempts: step.attempts,
         });
         Self {
             name: Some(pipeline.name().clone()),

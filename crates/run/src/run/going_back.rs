@@ -178,6 +178,7 @@ impl Run {
         let answers = self.turns.answers_in(&self.turns.talk());
         self.step_answers = answers.read;
         self.unread_answers = answers.unread;
+        self.decisions = self.turns.decided().to_vec();
         self.exchange = None;
         self.wish = None;
         self.told = vec![going.request.into()];

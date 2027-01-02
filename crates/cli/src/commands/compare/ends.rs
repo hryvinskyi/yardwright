@@ -56,9 +56,10 @@ fn end_of(failure: &Failure, last: Option<Stage>) -> End {
         why: cause(failure, true),
     };
     match failure {
-        Failure::NothingAdded | Failure::NoRoundsLeft | Failure::ReviewerChangedTheWork => {
-            not_accepted(By::Itself)
-        }
+        Failure::NothingAdded
+        | Failure::NoRoundsLeft
+        | Failure::NoAttemptsLeft(_)
+        | Failure::ReviewerChangedTheWork => not_accepted(By::Itself),
         Failure::Limit(Limit::Time | Limit::RoleTime | Limit::Budget | Limit::Tokens) => {
             not_accepted(By::Limit)
         }

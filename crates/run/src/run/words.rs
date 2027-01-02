@@ -135,7 +135,10 @@ impl Run {
     /// that is owed goes the same way.
     pub(super) fn leave_what_was_said(&mut self, why: &Unfinished) {
         let unshown = std::mem::take(&mut self.unshown);
-        if *why == Unfinished::Failed(Failure::NoRoundsLeft) {
+        if matches!(
+            why,
+            Unfinished::Failed(Failure::NoRoundsLeft | Failure::NoAttemptsLeft(_))
+        ) {
             self.owes_its_item = false;
         } else {
             let shown = self.heard.len().saturating_sub(unshown);

@@ -9,7 +9,7 @@ use yw_domain::run::words::SaidToRun;
 
 use super::already_there::item_and_work_there;
 use super::word_pictures::{BEFORE_THE_WORK, words_with_pictures};
-use super::{Given, ITEM_IS_DATA, ItemBrief, closing, fenced, rules_of_work};
+use super::{Given, ITEM_IS_DATA, ItemBrief, closing, decided_block, fenced, rules_of_work};
 use crate::run::{Exchange, StepAnswer, UnreadAnswer, Verdict};
 use crate::state::Assignment;
 
@@ -247,6 +247,7 @@ impl HandingOver<'_> {
             WrittenAs::Unread(answer) => unread_block(answer, written.block()),
             WrittenAs::Account => account_block(written.block()),
         }));
+        parts.extend(given.decisions.iter().map(decided_block));
         parts.join("\n\n")
     }
 

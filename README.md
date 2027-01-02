@@ -932,7 +932,8 @@ Answer with yw run answer r-3f9c0a1b2d4e "<your answer>", or stop the run with y
 A run can also ask you to approve what its agent answered, when its [pipeline](#give-a-run-another-order-of-steps) has
 such a step, as `plan-first` has. The answer is a note on the item. `yw run answer <run> Approve` agrees to it, and any
 other words go to the agent as what to change. See
-[Have the agent answer first](docs/operations.md#have-the-agent-answer-first).
+[Have the agent answer first](docs/operations.md#have-the-agent-answer-first). A pipeline of your own can also ask you
+which way the run goes: see [Decide what follows yourself](docs/operations.md#decide-what-follows-yourself).
 
 ### Answer in the browser or Telegram
 
