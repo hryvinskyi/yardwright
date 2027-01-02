@@ -5,11 +5,12 @@ use std::collections::BTreeSet;
 use yw_domain::document::ContentDigest;
 use yw_domain::ids::{ConflictId, DocumentId, VersionId};
 
-use super::desk::Desk;
+use super::desk::{Desk, Hand, MOST_TRIES};
 use super::finding::ever_of_version;
 use crate::actor::Actor;
 use crate::dependencies::Dependencies;
 use crate::error::{AppError, DocumentRefused};
+use crate::ports::StoreError;
 use crate::records::{ConflictFilter, DocumentAt};
 use crate::work::Work;
 
@@ -38,7 +39,8 @@ pub struct ErasedTexts {
     pub conflicts: BTreeSet<ConflictId>,
 }
 
-/// Erases what earlier versions of a document held.
+/// Erases what earlier versions of a document held. A joint text of the document is begun anew afterwards: whoever
+/// has it open opens it again.
 pub struct EraseDocumentTexts {
     desk: Desk,
 }
@@ -61,6 +63,37 @@ impl EraseDocumentTexts {
         actor: &Actor,
         input: EraseDocumentTextsInput,
     ) -> Result<ErasedTexts, AppError> {
+        actor.require_admin()?;
+        for _ in 0..MOST_TRIES {
+            let is_damaged = self.gather(actor, &input.document).await?;
+            if let Some(done) = self.erase(actor, &input, is_damaged).await? {
+                return Ok(done);
+            }
+        }
+        Err(DocumentRefused::Busy.into())
+    }
+
+    /// Makes a version of what was written live into the document. Answers whether that cannot be read: nobody
+    /// gets it back then, and it goes with what is erased.
+    async fn gather(&self, actor: &Actor, at: &DocumentAt) -> Result<bool, AppError> {
+        let hand = Hand { actor, run: None };
+        match self.desk.gather_at(hand, at).await {
+            Ok(()) => Ok(false),
+            Err(AppError::Store(StoreError::Corrupt { what })) => {
+                tracing::error!(document = %at, what, "what was written live could not be made a version");
+                Ok(true)
+            }
+            Err(error) => Err(error),
+        }
+    }
+
+    /// Erases them; `None` when somebody has written into the document live since that was gathered.
+    async fn erase(
+        &self,
+        actor: &Actor,
+        input: &EraseDocumentTextsInput,
+        is_damaged: bool,
+    ) -> Result<Option<ErasedTexts>, AppError> {
         let mut work = self.desk.begin_administering(actor).await?;
         let project = work.project_id();
         let mut of = None;
@@ -78,9 +111,14 @@ impl EraseDocumentTexts {
             }
         }
         let Some(document) = of else {
-            return Ok(done);
+            return Ok(Some(done));
         };
         if !done.erased.is_empty() {
+            if !is_damaged && work.last_live_edit(project, document).await?.is_some() {
+                return Ok(None);
+            }
+            // Whether a joint text lets go of what was deleted from it is up to its library.
+            work.delete_live_state(project, document).await?;
             work.erase_contents(project, document, &done.erased).await?;
             work.drop_unheld_files(project, &digests).await?;
         }
@@ -95,7 +133,7 @@ impl EraseDocumentTexts {
             let versions = done.erased.len();
             tracing::info!(%project, %document, versions, admin = %actor.member, "what versions of a document held was erased");
         }
-        Ok(done)
+        Ok(Some(done))
     }
 }
 

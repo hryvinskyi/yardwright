@@ -58,6 +58,7 @@ impl EditDocument {
             hand: Hand { actor, run },
             key: &input.key,
             asked: &asked,
+            outlives_document: false,
         };
         self.desk.gather_at(request.hand, &input.document).await?;
         for _ in 0..MOST_TRIES {

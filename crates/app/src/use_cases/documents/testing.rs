@@ -11,7 +11,7 @@ use yw_domain::document::{Document, DocumentConflict, DocumentPath, DocumentVers
 use yw_domain::event::{DocumentChanged, EventKind};
 use yw_domain::ids::{DocumentId, VersionId};
 use yw_domain::item::SendingKey;
-use yw_joint_text::{Damaged, JointText, Writer};
+use yw_joint_text::{Damaged, JointText, Known, Writer};
 use yw_notes::{Edit, Fingerprint, Note, ParagraphAt};
 
 use super::content::MARKS;
@@ -281,14 +281,16 @@ impl JointTexts for YjsTexts {
         1_000_000 + self.0.fetch_add(1, Ordering::Relaxed)
     }
 
-    fn begin(&self, text: &str) -> StoreResult<Vec<u8>> {
-        sound(JointText::begun(text, Writer::of(self.number())).and_then(|begun| begun.state()))
+    fn begin(&self, text: &str, writer: u64) -> StoreResult<Vec<u8>> {
+        sound(JointText::begun(text, Writer::of(writer)).and_then(|begun| begun.state()))
     }
 
-    fn turn_into(&self, state: &[u8], text: &str, writer: u64) -> StoreResult<Vec<u8>> {
+    fn turn_into(&self, state: &[u8], text: &str, writer: u64) -> StoreResult<Option<Vec<u8>>> {
         let joint = sound(JointText::kept(state, [], Writer::of(writer)))?;
-        sound(joint.turn_into(text))?;
-        sound(joint.state())
+        if sound(joint.turn_into(text))?.is_none() {
+            return Ok(None);
+        }
+        sound(joint.state()).map(Some)
     }
 
     fn gather(&self, state: &[u8], edits: &[&[u8]]) -> StoreResult<ports::JointText> {
@@ -297,6 +299,23 @@ impl JointTexts for YjsTexts {
         Ok(ports::JointText {
             text: sound(joint.text())?,
             state: sound(joint.state())?,
+        })
+    }
+
+    fn look(
+        &self,
+        state: &[u8],
+        edits: &[&[u8]],
+        known: &[u8],
+        writer: u64,
+    ) -> StoreResult<ports::JointLook> {
+        let own = Writer::of(self.number());
+        let joint = sound(JointText::kept(state, edits.iter().copied(), own))?;
+        let has = sound(joint.known())?;
+        Ok(ports::JointLook {
+            text: sound(joint.text())?,
+            has_writer: has.has(Writer::of(writer)),
+            has_all: Known::read(known).is_ok_and(|known| has.covers(&known)),
         })
     }
 }

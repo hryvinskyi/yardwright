@@ -100,3 +100,16 @@ fn damage_is_an_answer_and_not_the_end_of_the_program() {
         assert_eq!(Known::read(bytes), Err(Damaged));
     }
 }
+
+#[test]
+fn it_is_told_who_knows_all_that_another_knows() {
+    let here = begun("one");
+    let first = here.known().unwrap();
+    let there = JointText::kept(&here.state().unwrap(), [], Writer::of(2)).unwrap();
+    there.replace(&[put(3..3, " two")]).unwrap();
+    let second = there.known().unwrap();
+
+    assert!(second.covers(&first) && first.covers(&first));
+    assert!(!first.covers(&second));
+    assert!(second.has(Writer::of(2)) && !first.has(Writer::of(2)));
+}

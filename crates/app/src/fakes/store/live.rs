@@ -128,6 +128,16 @@ impl LiveDocumentRows for MemoryTx {
         Ok(())
     }
 
+    async fn delete_live_state(
+        &mut self,
+        project: ProjectId,
+        document: DocumentId,
+    ) -> StoreResult<()> {
+        self.delete_live_edits(project, document, u64::MAX).await?;
+        self.work.live.states.remove(&(project, document));
+        Ok(())
+    }
+
     async fn delete_live_edits(
         &mut self,
         project: ProjectId,

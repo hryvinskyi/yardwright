@@ -342,7 +342,9 @@ impl ReadDocuments {
             ConflictState::Settled { end, .. } => {
                 return Err(DocumentRefused::ConflictSettled { end }.into());
             }
-            ConflictState::Open(Editions::Text { other, .. }) => other.into_bytes(),
+            ConflictState::Open(Editions::Text { other, .. } | Editions::Removed { other, .. }) => {
+                other.into_bytes()
+            }
             ConflictState::Open(Editions::File { other }) => {
                 let file = work.document_file(project, &other).await?;
                 file.ok_or_else(|| lacks("the file of the conflict", id))?
@@ -430,6 +432,7 @@ fn length(state: &ConflictState) -> usize {
             other,
             ..
         }) => common.len() + current.len() + other.len(),
+        ConflictState::Open(Editions::Removed { common, other }) => common.len() + other.len(),
         ConflictState::Open(Editions::File { .. }) | ConflictState::Settled { .. } => 0,
     }
 }

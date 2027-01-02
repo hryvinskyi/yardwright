@@ -4,6 +4,8 @@
 //! once they pause, or when somebody else is to change or to read the document. The state catches up with
 //! versions that came in another way when somebody needs it.
 
+mod joining;
+
 use std::collections::BTreeMap;
 use std::collections::btree_map::Entry;
 use std::sync::Arc;
@@ -24,6 +26,8 @@ use crate::ports::{JointTexts, StoreError, StoreResult};
 use crate::records::{DocumentAt, LiveDue, LiveEdit, LiveMark, LiveState};
 use crate::use_cases::SignedIn;
 use crate::work::Work;
+
+pub use joining::{Confirmed, Held, Joined, RejoinBase};
 
 /// How long nothing is written before what was written becomes a version.
 const QUIET: Duration = Duration::seconds(30);
@@ -97,6 +101,21 @@ impl WriteLive {
         document: DocumentId,
     ) -> Result<LiveDocument, AppError> {
         self.desk.catch_up(project, document).await
+    }
+
+    /// Opens the document for a program that has it from before, and says how that goes on.
+    ///
+    /// # Errors
+    /// As [`Self::open`].
+    pub async fn join(
+        &self,
+        project: ProjectId,
+        document: DocumentId,
+        held: Held,
+    ) -> Result<(LiveDocument, Joined), AppError> {
+        let live = self.open(project, document).await?;
+        let joined = self.desk.joined(project, &live, held).await?;
+        Ok((live, joined))
     }
 
     /// Keeps these, each or not by itself, and answers that in their order.
@@ -300,14 +319,18 @@ impl Behind {
         let Some(text) = &self.ahead else {
             return Ok(self.state.clone());
         };
-        let writer = joint.number();
+        let number = joint.number();
+        let (state, writer) = match joint.turn_into(&self.state.state, text, number)? {
+            Some(state) => (state, number),
+            None => (self.state.state.clone(), self.state.mark.writer),
+        };
         Ok(LiveState {
-            state: joint.turn_into(&self.state.state, text, writer)?,
             mark: LiveMark {
                 through: self.document.head,
                 writer,
                 ..self.state.mark
             },
+            state,
         })
     }
 
@@ -522,14 +545,15 @@ impl Desk {
                 drop(work);
                 let through = document.head;
                 let begun = self.aside(move || {
+                    let writer = joint.number();
                     Ok::<_, StoreError>(LiveState {
                         mark: LiveMark {
                             lineage: joint.number(),
                             through,
                             gathered: 0,
-                            writer: joint.number(),
+                            writer,
                         },
-                        state: joint.begin(&text)?,
+                        state: joint.begin(&text, writer)?,
                     })
                 });
                 let begun = begun.await??;

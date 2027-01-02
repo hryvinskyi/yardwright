@@ -391,6 +391,15 @@ async fn a_file_is_kept_once_for_all_that_hold_it(store: Arc<dyn Store>) {
     );
     assert_eq!(tx.document_file(B, &digest(&old)).await.unwrap(), None);
     assert_eq!(tx.versions_holding(A, &digest(&old)).await.unwrap(), 3);
+    for (project, of, held, expected) in [
+        (A, PICTURE, &old, true),
+        (A, PICTURE, &new, false),
+        (A, NOTE, &old, false),
+        (B, PICTURE, &old, false),
+    ] {
+        let has_held = tx.has_held(project, of, &digest(held)).await.unwrap();
+        assert_eq!(has_held, expected, "{project} {of}");
+    }
     assert_eq!(tx.version_text(A, VersionId(803)).await.unwrap(), None);
 
     let both = BTreeSet::from([digest(&old), digest(&new)]);
@@ -652,6 +661,14 @@ async fn what_is_written_live_is_kept_in_its_order_until_it_is_gathered(store: A
     assert_eq!(tx.live_state(A, NOTE).await.unwrap().unwrap(), later);
     assert_eq!(tx.live_mark(A, NOTE).await.unwrap(), Some(later.mark));
     assert_eq!(tx.live_mark(A, PICTURE).await.unwrap(), None);
+    tx.insert_live_edit(A, NOTE, live_edit(11, 9))
+        .await
+        .unwrap();
+    tx.delete_live_state(A, NOTE).await.unwrap();
+    assert_eq!(tx.live_mark(A, NOTE).await.unwrap(), None);
+    assert_eq!(tx.last_live_edit(A, NOTE).await.unwrap(), None);
+    assert!(tx.live_mark(A, OTHER).await.unwrap().is_some());
+    assert_eq!(tx.last_live_edit(A, OTHER).await.unwrap(), Some(1));
     tx.commit().await.unwrap();
 }
 

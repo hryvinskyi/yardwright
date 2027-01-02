@@ -49,6 +49,12 @@ pub trait LiveDocumentRows: Send {
         document: DocumentId,
         edit: LiveEdit,
     ) -> StoreResult<()>;
+    /// Forgets that anybody had the document open: what is kept of it goes, with the edits.
+    async fn delete_live_state(
+        &mut self,
+        project: ProjectId,
+        document: DocumentId,
+    ) -> StoreResult<()>;
     /// Deletes those up to this number, which are in the state now.
     async fn delete_live_edits(
         &mut self,
@@ -74,23 +80,47 @@ pub struct JointText {
     pub state: Vec<u8>,
 }
 
+/// What a joint text has of what somebody says they know of it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct JointLook {
+    /// What it says.
+    pub text: String,
+    /// Whether anything that the writer wrote is in it.
+    pub has_writer: bool,
+    /// Whether it has all that they know; not when what they say cannot be read.
+    pub has_all: bool,
+}
+
 /// Puts together what several people wrote into one text at the same time.
 pub trait JointTexts: Send + Sync {
     /// A number from chance, for a lineage or for what yw writes itself.
     fn number(&self) -> u64;
-    /// The state of a text that nobody has written into yet.
+    /// The state of a text that nobody has written into yet, begun under the number `writer`.
     ///
     /// # Errors
     /// [`StoreError::Corrupt`](super::StoreError::Corrupt) when it cannot be made.
-    fn begin(&self, text: &str) -> StoreResult<Vec<u8>>;
-    /// The state once its text is `text`, where no more than differs was replaced under the number `writer`.
+    fn begin(&self, text: &str, writer: u64) -> StoreResult<Vec<u8>>;
+    /// The state once its text is `text`, where no more than differs was replaced under the number `writer`;
+    /// `None` when that is its text.
     ///
     /// # Errors
     /// [`StoreError::Corrupt`](super::StoreError::Corrupt) when it is no state.
-    fn turn_into(&self, state: &[u8], text: &str, writer: u64) -> StoreResult<Vec<u8>>;
+    fn turn_into(&self, state: &[u8], text: &str, writer: u64) -> StoreResult<Option<Vec<u8>>>;
     /// The state with these edits in it.
     ///
     /// # Errors
     /// [`StoreError::Corrupt`](super::StoreError::Corrupt) when it is no state, or an edit is none of it.
     fn gather(&self, state: &[u8], edits: &[&[u8]]) -> StoreResult<JointText>;
+    /// Compares the state with these edits in it to what somebody has: to `known`, in the words of Yjs, and to
+    /// the number of a writer.
+    ///
+    /// # Errors
+    /// As [`Self::gather`].
+    fn look(
+        &self,
+        state: &[u8],
+        edits: &[&[u8]],
+        known: &[u8],
+        writer: u64,
+    ) -> StoreResult<JointLook>;
 }

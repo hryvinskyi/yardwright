@@ -2,19 +2,23 @@
 
 use std::collections::BTreeSet;
 
+use time::OffsetDateTime;
+
 use yw_domain::document::{
-    ConflictEnd, ConflictState, ContentDigest, Document, DocumentConflict, DocumentPath,
-    DocumentVersion, Editions, VersionCause,
+    ConflictEnd, ConflictState, ContentDigest, Document, DocumentAuthor, DocumentConflict,
+    DocumentPath, DocumentVersion, Editions, VersionCause,
 };
 use yw_domain::ids::ConflictId;
 use yw_domain::run::RunKey;
 use yw_notes::Span;
 
 use super::DocumentChange;
+use super::arriving::{Arrival, Coming};
 use super::content::{Content, Edition, Since};
 use super::desk::{Desk, Hand, MOST_TRIES, NewVersion, Told, outcome, require_kept};
 use super::finding::{lacks, latest, latest_text};
 use super::meaning::Meant;
+use super::merging::Whole;
 use crate::actor::Actor;
 use crate::dependencies::Dependencies;
 use crate::error::{AppError, DocumentRefused, Missing};
@@ -63,6 +67,10 @@ impl SettleDocumentConflict {
             drop(work);
             let at = DocumentAt::Id(document.id);
             self.desk.gather_at(hand, &at).await?;
+            if document.removed_at.is_some() {
+                let path = &document.path;
+                self.desk.gather_before_naming(hand, path).await?;
+            }
         }
         for _ in 0..MOST_TRIES {
             let mut work = self.desk.look(hand).await?;
@@ -76,6 +84,16 @@ impl SettleDocumentConflict {
                     return Err(DocumentRefused::ConflictSettled { end: *end }.into());
                 }
             };
+            if let (ConflictEnd::Taken, Editions::Removed { other, .. }, Some(_)) =
+                (input.end, editions, document.removed_at)
+            {
+                drop(work);
+                let text = other.clone();
+                match self.bring_back(hand, document, &conflict, text).await? {
+                    Some(done) => return Ok(done),
+                    None => continue,
+                }
+            }
             let (content, meant) = match input.end {
                 ConflictEnd::Taken => {
                     self.take(work, hand, &document, &conflict, editions)
@@ -98,6 +116,40 @@ impl SettleDocumentConflict {
             }
         }
         Err(DocumentRefused::Busy.into())
+    }
+
+    /// Brings the document back with the edition in it; `None` when it or the conflict is not any more what was
+    /// read.
+    async fn bring_back(
+        &self,
+        hand: Hand<'_>,
+        document: Document,
+        conflict: &DocumentConflict,
+        text: String,
+    ) -> Result<Option<DocumentChange>, AppError> {
+        let to = document.path.clone();
+        let coming = Coming {
+            document: &document,
+            to: &to,
+            was: &to,
+            text: Some(text),
+        };
+        let (found, _) = self.desk.come_to(hand, coming).await?;
+        let arrival = Arrival {
+            content: found
+                .text
+                .ok_or_else(|| lacks("the text of the conflict", conflict.id))?,
+            to,
+            left: found.left,
+            meant: found.meant,
+            source: conflict.from,
+            cause: VersionCause::Settled {
+                conflict: conflict.id,
+            },
+            settles: Some(conflict.clone()),
+            document,
+        };
+        self.desk.arrive(hand, arrival).await
     }
 
     /// What the document is to hold with the edition in it, unless it holds that. Answers with it what the links
@@ -131,6 +183,19 @@ impl SettleDocumentConflict {
                 other,
                 ..
             } => (*begins, current, other),
+            Editions::Removed { common, other } => {
+                let whole = Whole {
+                    base: common.clone(),
+                    was: against.path,
+                    sent: Content::waiting(other.clone()),
+                    accepts_loss: true,
+                };
+                let (made, meant) = self.desk.put_onto(work, hand, document, whole).await?;
+                if !made.conflicts.is_empty() {
+                    return Err(DocumentRefused::PlaceChanged.into());
+                }
+                return Ok((made.content, Some(meant)));
+            }
         };
         let version = against.id;
         let text = work.version_text(project, version).await?;
@@ -169,7 +234,6 @@ impl SettleDocumentConflict {
             end,
         } = settling;
         let mut work = self.desk.begin(hand).await?;
-        let project = work.project_id();
         let (stored, mut now_there) = conflict_of(&mut work, conflict.id).await?;
         let is_same = match end {
             ConflictEnd::Taken => now_there == *document,
@@ -190,33 +254,20 @@ impl SettleDocumentConflict {
         };
         if let Some(content) = content {
             require_kept(&mut work, conflict.against).await?;
-            let mut authors = conflict.authors.clone();
-            if !authors.contains(&hand.author()) {
-                authors.push(hand.author());
-            }
             let version = NewVersion {
-                authors,
+                authors: authors_with(conflict, hand),
                 ..hand.version(now_there.path.clone(), cause.clone(), content)
             };
             let desk = &self.desk;
             desk.follow(&mut work, &mut now_there, version, now).await?;
         }
-        let state = ConflictState::Settled {
-            end,
-            by: hand.actor.member,
-            at: now,
-        };
-        let settled = DocumentConflict { state, ..stored };
-        work.update_conflict(project, &settled).await?;
-        if let ConflictState::Open(Editions::File { other }) = &conflict.state {
-            let files = BTreeSet::from([other.clone()]);
-            work.drop_unheld_files(project, &files).await?;
-        }
+        let desk = &self.desk;
+        desk.end_conflict(&mut work, &stored, (end, hand), now)
+            .await?;
         let told = Told {
             settled: vec![conflict.id],
             ..hand.told(is_written.then_some(cause))
         };
-        let desk = &self.desk;
         desk.tell(&mut work, &now_there, told, now).await?;
         desk.finish(work, &now_there, is_written).await?;
         Ok(Some(DocumentChange {
@@ -224,6 +275,39 @@ impl SettleDocumentConflict {
             ..DocumentChange::none(now_there)
         }))
     }
+}
+
+impl Desk {
+    /// Stores that somebody ended the conflict.
+    pub(super) async fn end_conflict(
+        &self,
+        work: &mut Work,
+        conflict: &DocumentConflict,
+        (end, by): (ConflictEnd, Hand<'_>),
+        at: OffsetDateTime,
+    ) -> Result<(), AppError> {
+        let project = work.project_id();
+        let by = by.actor.member;
+        let settled = DocumentConflict {
+            state: ConflictState::Settled { end, by, at },
+            ..conflict.clone()
+        };
+        work.update_conflict(project, &settled).await?;
+        if let ConflictState::Open(Editions::File { other }) = &conflict.state {
+            let files = BTreeSet::from([other.clone()]);
+            work.drop_unheld_files(project, &files).await?;
+        }
+        Ok(())
+    }
+}
+
+/// Who made a version with the edition of the conflict in it: those who made the edition, and whoever took it.
+pub(super) fn authors_with(conflict: &DocumentConflict, by: Hand<'_>) -> Vec<DocumentAuthor> {
+    let mut authors = conflict.authors.clone();
+    if !authors.contains(&by.author()) {
+        authors.push(by.author());
+    }
+    authors
 }
 
 /// How a conflict is settled, by what was read of it.

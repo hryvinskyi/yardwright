@@ -173,6 +173,13 @@ pub trait DocumentVersionRows: Send {
         project: ProjectId,
         digest: &ContentDigest,
     ) -> StoreResult<u64>;
+    /// Whether a version of the document holds this.
+    async fn has_held(
+        &mut self,
+        project: ProjectId,
+        document: DocumentId,
+        digest: &ContentDigest,
+    ) -> StoreResult<bool>;
     /// Erases what these versions of a document hold and the digests of that. The latest version stays as it
     /// is, whatever is asked, and so does a file, which [`Self::drop_unheld_files`] deletes.
     async fn erase_contents(

@@ -557,3 +557,52 @@ async fn no_edition_is_taken_in_place_of_what_was_just_written_there() {
     assert_eq!(refusal(taken), DocumentRefused::PlaceChanged);
     assert_eq!(base.text(id).await, SPEC.replace("ten", "one"));
 }
+
+#[tokio::test]
+async fn a_joint_text_is_begun_anew_once_something_of_the_document_is_erased() {
+    let base = Base::new().await;
+    let id = base.begin("Fees.md", SPEC).await;
+    let secret = base.document(id).await.head;
+    let bob = Program::open(&base, base.bob(), id, 2).await;
+    kept(&base, bob.types("ten", "six")).await;
+    base.env.advance(QUIET);
+    gather_due(&base).await;
+    kept(&base, bob.types("euro", "dollars")).await;
+
+    base.erase(id, secret).await;
+
+    let project = base.env.project;
+    let mut tx = base.env.deps.store.read().await.unwrap();
+    assert_eq!(tx.live_mark(project, id).await.unwrap(), None);
+    drop(tx);
+    let text = SPEC.replace("ten euro", "six dollars");
+    assert_eq!(base.text(id).await, text);
+    let late = bob.types("Friday", "Monday");
+    let anew = [Err(LiveRefused::BegunAnew)];
+    assert_eq!(keep(&base, vec![late.clone()]).await, anew);
+    assert_eq!(live_text(&base, id).await, text);
+    assert_eq!(keep(&base, vec![late]).await, anew);
+    assert_eq!(live_text(&base, id).await, text);
+}
+
+#[tokio::test]
+async fn erasing_something_frees_a_document_whose_joint_text_is_damaged() {
+    let base = Base::new().await;
+    let id = base.begin("Fees.md", "Old\n").await;
+    let first = base.document(id).await.head;
+    base.overwrite(base.alice(), "Fees.md", id, SPEC).await;
+    let bob = Program::open(&base, base.bob(), id, 2).await;
+    let damaged = LiveWriting {
+        change: vec![9, 9, 9],
+        ..bob.types("ten", "six")
+    };
+    kept(&base, damaged).await;
+    let write = WriteDocument::new(&base.env.deps);
+    let input = base.input("Fees.md", Some(base.document(id).await.head));
+    let blocked = write.execute(base.alice(), input, b"New\n".to_vec()).await;
+    assert!(matches!(blocked, Err(AppError::Store(_))), "{blocked:?}");
+
+    base.erase(id, first).await;
+
+    assert_eq!(live_text(&base, id).await, SPEC);
+}

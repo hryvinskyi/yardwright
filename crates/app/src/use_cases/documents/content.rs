@@ -99,6 +99,11 @@ impl Content {
         Self::text(text, false)
     }
 
+    /// A text that waits in a conflict. Whatever length it has, it is taken.
+    pub(super) fn waiting(text: String) -> Self {
+        Self::text(text, false)
+    }
+
     /// What `latest`, the latest version of the document, holds, with the digest that it has of that.
     pub(super) fn as_before(latest: &DocumentVersion, digest: ContentDigest) -> Self {
         Self {
@@ -124,7 +129,7 @@ fn size_of(bytes: &[u8]) -> u64 {
     u64::try_from(bytes.len()).unwrap_or(u64::MAX)
 }
 
-fn digest_of(bytes: &[u8]) -> ContentDigest {
+pub(super) fn digest_of(bytes: &[u8]) -> ContentDigest {
     ContentDigest::from_bytes(Sha256::digest(bytes).into())
 }
 
@@ -223,6 +228,37 @@ fn with(held: &str, current: &str, changes: &[Replacement]) -> Option<String> {
         return None;
     }
     Some(replaced(current, changes)).filter(|new| new != held)
+}
+
+/// A whole text of which nobody knows what it was made from: it waits beside the one that the document has.
+pub(super) fn unmerged(current: String, sent: Content) -> Result<Made, DocumentRefused> {
+    let VersionContent::Text(other) = sent.holds else {
+        return Err(DocumentRefused::NotText);
+    };
+    let differs = other != current;
+    let whole = Editions::Text {
+        begins: 0,
+        common: String::new(),
+        current,
+        other,
+    };
+    Ok(Made {
+        conflicts: differs.then_some(whole).into_iter().collect(),
+        ..Made::default()
+    })
+}
+
+/// A whole text that somebody made of `common`, for a note that was removed meanwhile.
+pub(super) fn of_removed(common: String, sent: Content) -> Result<Made, DocumentRefused> {
+    let VersionContent::Text(other) = sent.holds else {
+        return Err(DocumentRefused::NotText);
+    };
+    let differs = other != common;
+    let whole = Editions::Removed { common, other };
+    Ok(Made {
+        conflicts: differs.then_some(whole).into_iter().collect(),
+        ..Made::default()
+    })
 }
 
 /// A file that somebody put in place of `base`, for a document that holds `current` now.

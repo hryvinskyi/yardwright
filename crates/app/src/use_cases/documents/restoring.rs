@@ -7,13 +7,12 @@ use yw_domain::document::{
 };
 use yw_domain::ids::{DocumentId, VersionId};
 use yw_domain::run::RunKey;
-use yw_notes::replaced;
 
-use super::arriving::{Arrival, require_same_kind};
+use super::arriving::{Arrival, Coming, require_same_kind};
 use super::content::Content;
 use super::desk::{Desk, Hand, MOST_TRIES};
 use super::finding::{ever_of_version, lacks, latest};
-use super::links::{Journey, Leading, leading, relinked};
+use super::links::Leading;
 use super::{DocumentChange, DocumentPlace};
 use crate::actor::Actor;
 use crate::dependencies::Dependencies;
@@ -152,43 +151,24 @@ impl RestoreDocument {
             }
         }
         drop(work);
-        let texts = text.iter().cloned().collect();
-        let paths = [&source.path, &to, &document.path];
-        let meant = self.desk.meant(hand, texts, &paths).await?;
-        let left = meant.left_behind(&document, &to, hand.actor.member);
-        let back = Document {
-            path: to.clone(),
-            removed_at: None,
-            ..document.clone()
+        let coming = Coming {
+            document: &document,
+            to: &to,
+            was: &source.path,
+            text,
         };
-        let before = meant.directory();
-        let now = meant.with(&back, left.clone());
-        let (was, is) = (source.path.clone(), to.clone());
-        let returning = self.desk.aside(move || {
-            let text = text?;
-            let leading = leading(&text, &before, &was);
-            let journey = Journey {
-                before: &before,
-                now: &now,
-                was: &was,
-                is: &is,
-            };
-            let content = replaced(&text, &relinked(&text, journey).changes);
-            Some((Content::relinked(content), leading))
-        });
-        let (content, leading) = match returning.await? {
-            Some((content, leading)) => (Some(content), leading),
-            None => (file, Vec::new()),
-        };
+        let (found, leading) = self.desk.come_to(hand, coming).await?;
+        let content = found.text.or(file);
         let content = content.filter(|content| content.digest != held);
         let arrival = Arrival {
             content: content.unwrap_or_else(|| Content::as_before(&latest, held)),
             document,
             to,
-            left,
-            meant,
+            left: found.left,
+            meant: found.meant,
             source: version,
             cause,
+            settles: None,
         };
         Ok((arrival, leading))
     }

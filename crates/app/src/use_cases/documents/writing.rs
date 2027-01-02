@@ -7,10 +7,11 @@ use yw_domain::run::RunKey;
 
 use super::DocumentChange;
 use super::admission::{Admitted, Place, naming, take_path};
-use super::content::{Content, Made, Since, whole_file, whole_text};
+use super::content::{Content, Made, whole_file, whole_text};
 use super::desk::{Desk, Hand, MOST_TRIES, outcome};
-use super::finding::{found, latest, latest_text, of_version};
+use super::finding::{found, latest, of_version};
 use super::meaning::{Meant, arrived, directory_of};
+use super::merging::Whole;
 use super::sending::{Asked, Request};
 use crate::actor::Actor;
 use crate::dependencies::Dependencies;
@@ -92,6 +93,7 @@ impl WriteDocument {
             hand,
             key: &input.key,
             asked: &asked,
+            outlives_document: false,
         };
         match input.from {
             None => {
@@ -262,17 +264,14 @@ impl WriteDocument {
             let whole = move || whole_text(&text, None, sent, accepts_loss);
             return Ok((self.desk.aside(whole).await??, None));
         }
-        let current = latest_text(&mut work, document).await?;
-        drop(work);
-        let mut texts = vec![text.clone(), current.clone()];
-        if let VersionContent::Text(sent) = &sent.holds {
-            texts.push(sent.clone());
-        }
-        let paths = [&base.path, &document.path];
-        let meant = self.desk.meant(hand, texts, &paths).await?;
-        let since = Since::new(current, paths.map(DocumentPath::clone), meant.directory());
-        let whole = move || whole_text(&text, Some(&since), sent, accepts_loss);
-        Ok((self.desk.aside(whole).await??, Some(meant)))
+        let whole = Whole {
+            base: text,
+            was: base.path.clone(),
+            sent,
+            accepts_loss,
+        };
+        let (made, meant) = self.desk.put_onto(work, hand, document, whole).await?;
+        Ok((made, Some(meant)))
     }
 
     async fn put_file(&self, mut work: Work, putting: Putting<'_>) -> Result<Made, AppError> {

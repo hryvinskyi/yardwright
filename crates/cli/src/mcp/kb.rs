@@ -285,6 +285,7 @@ fn conflict_length(listed: &ListedConflict) -> usize {
             other,
             ..
         })) => common.len() + current.len() + other.len(),
+        Some(OrNewer::Known(Editions::Removed { common, other })) => common.len() + other.len(),
         Some(OrNewer::Known(Editions::File { .. }) | OrNewer::Newer { .. }) | None => 0,
     }
 }

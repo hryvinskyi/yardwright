@@ -133,6 +133,7 @@ impl MoveDocument {
             meant,
             source: version.id,
             cause: VersionCause::Moved,
+            settles: None,
         })
     }
 }

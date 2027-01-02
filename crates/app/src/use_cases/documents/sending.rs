@@ -17,6 +17,8 @@ pub(super) struct Request<'a> {
     pub(super) hand: Hand<'a>,
     pub(super) key: &'a SendingKey,
     pub(super) asked: &'a ContentDigest,
+    /// Whether it is answered when its document is removed since.
+    pub(super) outlives_document: bool,
 }
 
 impl Request<'_> {
@@ -24,7 +26,7 @@ impl Request<'_> {
     ///
     /// # Errors
     /// [`DocumentRefused::KeyTaken`] when another one came under the key; [`DocumentRefused::Removed`] when its
-    /// document is removed since.
+    /// document is removed since and the request does not outlive that.
     pub(super) async fn done_before(
         self,
         work: &mut Work,
@@ -39,7 +41,7 @@ impl Request<'_> {
         }
         let document = work.document(project, sending.document).await?;
         let document = document.ok_or_else(|| lacks("the document", sending.document))?;
-        if document.removed_at.is_some() {
+        if document.removed_at.is_some() && !self.outlives_document {
             return Err(DocumentRefused::Removed {
                 path: document.path,
                 version: document.head,

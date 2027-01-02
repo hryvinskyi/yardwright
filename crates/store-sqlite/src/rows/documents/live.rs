@@ -154,6 +154,23 @@ impl LiveDocumentRows for SqliteTx {
         Ok(())
     }
 
+    async fn delete_live_state(
+        &mut self,
+        project: ProjectId,
+        document: DocumentId,
+    ) -> StoreResult<()> {
+        for statement in [
+            "DELETE FROM document_live_edits WHERE project_id = ?1 AND document_id = ?2",
+            "DELETE FROM document_live WHERE project_id = ?1 AND document_id = ?2",
+        ] {
+            let statement = sqlx::query(statement)
+                .bind(int(project.get())?)
+                .bind(int(document.get())?);
+            self.run(statement).await?;
+        }
+        Ok(())
+    }
+
     async fn delete_live_edits(
         &mut self,
         project: ProjectId,

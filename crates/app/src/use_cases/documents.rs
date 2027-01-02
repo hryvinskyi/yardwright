@@ -13,8 +13,10 @@ mod links;
 mod live;
 mod looking;
 mod meaning;
+mod merging;
 mod moving;
 mod reading;
+mod rejoining;
 mod removing;
 mod restoring;
 mod rewriting;
@@ -29,13 +31,17 @@ use yw_domain::ids::{DocumentId, VersionId};
 pub use conflicts::{SettleConflictInput, SettleDocumentConflict};
 pub use editing::{EditDocument, EditDocumentInput};
 pub use erasing::{EraseDocumentTexts, EraseDocumentTextsInput, ErasedTexts};
-pub use live::{GatherLiveDocuments, LiveDocument, LiveRefused, LiveWriting, WriteLive};
+pub use live::{
+    Confirmed, GatherLiveDocuments, Held, Joined, LiveDocument, LiveRefused, LiveWriting,
+    RejoinBase, WriteLive,
+};
 pub use looking::{KnowledgeReader, NoteAt, OpenKnowledge};
 pub use moving::{MoveDocument, MoveDocumentInput};
 pub use reading::{
     DocumentAsOf, DocumentFacts, DocumentHistory, DocumentParagraphs, Portion, ReadDocuments,
     Signature, SignedConflict, SignedVersion,
 };
+pub use rejoining::{MadeFrom, RejoinDocument, RejoinDocumentInput};
 pub use removing::{RemoveDocument, RemoveDocumentInput};
 pub use restoring::{RestoreDocument, RestoreDocumentInput, RestoredDocument};
 pub use rewriting::RewriteDocumentLinks;

@@ -74,4 +74,11 @@ pub enum Editions {
         /// What the edition holds that is not in the document. The two others are what the versions hold.
         other: ContentDigest,
     },
+    /// The whole text of a note that was removed while somebody had changed it.
+    Removed {
+        /// What they had made it from.
+        common: String,
+        /// What they made of it.
+        other: String,
+    },
 }

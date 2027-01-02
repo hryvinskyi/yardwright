@@ -156,7 +156,8 @@ impl DocumentsState {
 fn file_of(conflict: &DocumentConflict) -> Option<&ContentDigest> {
     match &conflict.state {
         ConflictState::Open(Editions::File { other }) => Some(other),
-        ConflictState::Open(Editions::Text { .. }) | ConflictState::Settled { .. } => None,
+        ConflictState::Open(Editions::Text { .. } | Editions::Removed { .. })
+        | ConflictState::Settled { .. } => None,
     }
 }
 
@@ -516,6 +517,21 @@ impl DocumentVersionRows for MemoryTx {
             *of == project && kept.version.content.as_ref() == Some(digest)
         });
         Ok(holding.count() as u64)
+    }
+
+    async fn has_held(
+        &mut self,
+        project: ProjectId,
+        document: DocumentId,
+        digest: &ContentDigest,
+    ) -> StoreResult<bool> {
+        let mut all = self.work.documents.versions.iter();
+        Ok(all.any(|((of, _), kept)| {
+            let version = &kept.version;
+            *of == project
+                && version.document == document
+                && version.content.as_ref() == Some(digest)
+        }))
     }
 
     async fn erase_contents(

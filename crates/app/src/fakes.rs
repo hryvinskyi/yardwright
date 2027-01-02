@@ -38,10 +38,10 @@ use yw_domain::ref_scheme::RefSchemeRegistry;
 use crate::dependencies::Dependencies;
 use crate::ports::{
     ChannelRegistry, ChannelSender, Clock, EmbedError, Embedder, EventNotifier, FailureReason,
-    IdGen, ItemScope, ItemSimilarity, JointText, JointTexts, Letter, LinkInbox, LinkUpdate, Mailer,
-    ModelId, Offload, Outgoing, Pacer, SendFailure, SimilarItem, SimilarTo, SimilarityError,
-    StoreError, StoreResult, TextRole, TokenGenerator, TokenHasher, TokenVerifier, TrackerOff,
-    TrackerTokens, Vector, Verified, VerifyError,
+    IdGen, ItemScope, ItemSimilarity, JointLook, JointText, JointTexts, Letter, LinkInbox,
+    LinkUpdate, Mailer, ModelId, Offload, Outgoing, Pacer, SendFailure, SimilarItem, SimilarTo,
+    SimilarityError, StoreError, StoreResult, TextRole, TokenGenerator, TokenHasher, TokenVerifier,
+    TrackerOff, TrackerTokens, Vector, Verified, VerifyError,
 };
 use crate::token::{SecretToken, TokenHash};
 use crate::tracker_token::TrackerToken;
@@ -152,15 +152,19 @@ impl JointTexts for NoJointTexts {
         0
     }
 
-    fn begin(&self, _: &str) -> StoreResult<Vec<u8>> {
+    fn begin(&self, _: &str, _: u64) -> StoreResult<Vec<u8>> {
         Self::refused()
     }
 
-    fn turn_into(&self, _: &[u8], _: &str, _: u64) -> StoreResult<Vec<u8>> {
+    fn turn_into(&self, _: &[u8], _: &str, _: u64) -> StoreResult<Option<Vec<u8>>> {
         Self::refused()
     }
 
     fn gather(&self, _: &[u8], _: &[&[u8]]) -> StoreResult<JointText> {
+        Self::refused()
+    }
+
+    fn look(&self, _: &[u8], _: &[&[u8]], _: &[u8], _: u64) -> StoreResult<JointLook> {
         Self::refused()
     }
 }

@@ -264,6 +264,22 @@ impl DocumentVersionRows for SqliteTx {
         Fields::of(&row, VERSIONS).number("count")
     }
 
+    async fn has_held(
+        &mut self,
+        project: ProjectId,
+        document: DocumentId,
+        digest: &ContentDigest,
+    ) -> StoreResult<bool> {
+        let statement = sqlx::query(
+            "SELECT 1 FROM document_versions \
+             WHERE project_id = ?1 AND content = ?2 AND document_id = ?3 LIMIT 1",
+        )
+        .bind(int(project.get())?)
+        .bind(digest.as_str())
+        .bind(int(document.get())?);
+        Ok(self.optional(statement).await?.is_some())
+    }
+
     async fn erase_contents(
         &mut self,
         project: ProjectId,

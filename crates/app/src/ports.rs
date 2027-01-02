@@ -89,7 +89,7 @@ pub use item_links::ItemLinkRows;
 pub use item_states::ItemStateRows;
 pub use items::{ItemFacts, ItemRows};
 pub use labels::LabelRows;
-pub use live::{JointText, JointTexts, LiveDocumentRows};
+pub use live::{JointLook, JointText, JointTexts, LiveDocumentRows};
 pub use mailer::{Letter, Mailer};
 pub use members::{MemberRows, TokenRows, UiSessionRows};
 pub use news::NewsRows;

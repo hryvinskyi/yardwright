@@ -200,14 +200,14 @@ pub use create_member::{CreateMember, CreateMemberInput, CreatedMember};
 pub use delete_thread::{DeleteThread, DeletedThread};
 pub use deliver::{ClaimDelivery, DeliveryAsk};
 pub use documents::{
-    ChangeOutcome, DocumentAsOf, DocumentChange, DocumentFacts, DocumentHistory,
+    ChangeOutcome, Confirmed, DocumentAsOf, DocumentChange, DocumentFacts, DocumentHistory,
     DocumentParagraphs, DocumentPlace, EditDocument, EditDocumentInput, EraseDocumentTexts,
-    EraseDocumentTextsInput, ErasedTexts, GatherLiveDocuments, KnowledgeReader, LiveDocument,
-    LiveRefused, LiveWriting, MoveDocument, MoveDocumentInput, Naming, NoteAt, OpenKnowledge,
-    Portion, ReadDocuments, RemoveDocument, RemoveDocumentInput, RestoreDocument,
-    RestoreDocumentInput, RestoredDocument, RewriteDocumentLinks, SettleConflictInput,
-    SettleDocumentConflict, Signature, SignedConflict, SignedVersion, WriteDocument,
-    WriteDocumentInput, WriteLive,
+    EraseDocumentTextsInput, ErasedTexts, GatherLiveDocuments, Held, Joined, KnowledgeReader,
+    LiveDocument, LiveRefused, LiveWriting, MadeFrom, MoveDocument, MoveDocumentInput, Naming,
+    NoteAt, OpenKnowledge, Portion, ReadDocuments, RejoinBase, RejoinDocument, RejoinDocumentInput,
+    RemoveDocument, RemoveDocumentInput, RestoreDocument, RestoreDocumentInput, RestoredDocument,
+    RewriteDocumentLinks, SettleConflictInput, SettleDocumentConflict, Signature, SignedConflict,
+    SignedVersion, WriteDocument, WriteDocumentInput, WriteLive,
 };
 pub use drop_item::{DropItem, DropItemInput, DroppedItem};
 pub use edit_check::{EditCheck, EditCheckInput, EditVerdicts};

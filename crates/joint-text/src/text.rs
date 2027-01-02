@@ -57,6 +57,17 @@ impl Known {
         self.0.encode_v1()
     }
 
+    /// Whether all that `other` knows is known here.
+    pub fn covers(&self, other: &Self) -> bool {
+        let mut writers = other.0.iter();
+        writers.all(|(writer, clock)| self.0.get(writer) >= *clock)
+    }
+
+    /// Whether anything that this writer wrote is known.
+    pub fn has(&self, writer: Writer) -> bool {
+        self.of(writer.0) > 0
+    }
+
     pub(crate) fn of(&self, writer: u64) -> u32 {
         self.0.get(&ClientID::new(writer))
     }

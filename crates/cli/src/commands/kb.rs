@@ -500,6 +500,11 @@ fn conflict_text(listed: &ListedConflict) -> String {
         Some(OrNewer::Known(Editions::Text { current, other, .. })) => {
             format!("In the document:\n{current}\nNot in it:\n{other}")
         }
+        Some(OrNewer::Known(Editions::Removed { other, .. })) => {
+            format!(
+                "The document was removed meanwhile; --take brings it back with this.\nNot in it:\n{other}"
+            )
+        }
         Some(OrNewer::Known(Editions::File { .. })) => {
             format!("A whole file; yw kb conflicts --save {id} --to <path> writes it.")
         }
