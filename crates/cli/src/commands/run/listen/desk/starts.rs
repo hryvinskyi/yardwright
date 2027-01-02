@@ -80,7 +80,9 @@ impl StartsLooks {
             .retain(|look| is_awaited(look) || !look.found.is_finished());
         let of_it = |look: &Look| look.sought.as_ref() == sought;
         if let Some(at) = self.0.iter().position(of_it) {
-            let is_found = self.0.get(at).is_some_and(|look| look.found.is_finished());
+            // One that nobody awaits may end right after the others were dropped: the next question drops it.
+            let is_told = |look: &Look| is_awaited(look) && look.found.is_finished();
+            let is_found = self.0.get(at).is_some_and(is_told);
             let look = is_found.then(|| self.0.swap_remove(at));
             return look.and_then(|look| look.found.join().ok().flatten());
         }
