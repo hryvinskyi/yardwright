@@ -35,15 +35,15 @@ pub(crate) fn between(later: &str, earlier: &str) -> Vec<u8> {
 }
 
 /// The lines of a text, each with its end.
-struct Lines<'t>(Vec<&'t str>);
+pub(crate) struct Lines<'t>(Vec<&'t str>);
 
 impl<'t> Lines<'t> {
-    fn of(text: &'t str) -> Self {
+    pub(crate) fn of(text: &'t str) -> Self {
         Self(text.split_inclusive('\n').collect())
     }
 
     /// The same number for the same line.
-    fn numbered(&self, numbers: &mut HashMap<&'t str, usize>) -> Vec<usize> {
+    pub(crate) fn numbered(&self, numbers: &mut HashMap<&'t str, usize>) -> Vec<usize> {
         let number = |line: &&'t str| {
             let next = numbers.len();
             *numbers.entry(line).or_insert(next)
@@ -51,8 +51,12 @@ impl<'t> Lines<'t> {
         self.0.iter().map(number).collect()
     }
 
+    pub(crate) fn at(&self, lines: Range<usize>) -> &[&'t str] {
+        self.0.get(lines).unwrap_or_default()
+    }
+
     fn words(&self, lines: Range<usize>) -> String {
-        self.0.get(lines).unwrap_or_default().concat()
+        self.at(lines).concat()
     }
 }
 

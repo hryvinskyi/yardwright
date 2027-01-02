@@ -1,6 +1,6 @@
 [package]
 name = "yw-text-history"
-description = "An earlier text kept as what makes it of a later one"
+description = "The versions of a text: how an earlier one is kept, and how two of them differ"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

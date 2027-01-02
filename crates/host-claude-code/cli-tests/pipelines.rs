@@ -203,7 +203,15 @@ fn a_run_goes_on_by_the_pipeline_it_began_with_whatever_became_of_its_file_and_t
     assert!(asked.status.success(), "{}", text(&asked.stderr));
     let key = Lab::key(&asked);
 
+    describe(&lab, "bug", &BUG.replace("@RED@", "true"));
+    let changed = text(&lab.yw(&["run", "pipelines", "diff", "bug"]).stdout);
+    assert!(
+        changed.contains("+ run = [{ name = \"new test\", command = \"true\" }]"),
+        "{changed}"
+    );
     fs::remove_file(lab.api.join(".git/yw/pipelines/bug.toml")).unwrap();
+    let began_with = text(&lab.yw(&["run", "pipelines", "versions", "bug", "1"]).stdout);
+    assert_eq!(began_with, BUG.replace("@RED@", &red));
     every_run(&lab, "pipeline = 'gone'");
     append(&lab, BUGS_ARE_QUICK);
     append(&lab, "[[run.pipelines]]\nlabel = 'BUG'\nuse = 'gone'\n");

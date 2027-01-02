@@ -167,6 +167,25 @@ pub enum PipelinesLook {
         #[arg(long, value_name = "FILE", value_parser = RelPath::parse)]
         changed: Vec<RelPath>,
     },
+    /// List the versions of the file that describes a pipeline: each text that a run on this machine began
+    /// with. With a number, print that text as it was.
+    Versions {
+        /// The pipeline.
+        #[arg(value_parser = PipelineName::parse)]
+        name: PipelineName,
+        /// The version to print.
+        version: Option<u32>,
+    },
+    /// Show what changed in the file that describes a pipeline since an earlier version of it.
+    Diff {
+        /// The pipeline.
+        #[arg(value_parser = PipelineName::parse)]
+        name: PipelineName,
+        /// The earlier version. Without it, the last one that differs from the file.
+        from: Option<u32>,
+        /// The later version. Without it, the file as it is now.
+        to: Option<u32>,
+    },
 }
 
 /// What `yw run` does with runs on this machine.

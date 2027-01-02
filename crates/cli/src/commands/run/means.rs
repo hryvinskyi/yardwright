@@ -265,7 +265,7 @@ impl Followed {
         checkout: &Path,
         ctx: &Context,
     ) -> Result<Self, Failure> {
-        let pipeline = descriptions.named(name)?;
+        let pipeline = descriptions.begun_with(name)?;
         let programs = RunPrograms::of(&pipeline, settings, checkout, ctx)?;
         Ok(Self { pipeline, programs })
     }

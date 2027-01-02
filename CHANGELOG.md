@@ -25,6 +25,8 @@ takes its description from here.
   (`when_changed`), and a judge can have a limit of its own (`attempts`).
 - **Two steps that judge at once.** With `beside = true` the review, or a step with commands of its own, begins together
   with the commands of the step before it. The agent is told of everything they refuse in one fix round.
+- **The versions of a pipeline.** yw keeps each text of a description that a run began with. `yw run pipelines versions
+  <name>` lists them, and `yw run pipelines diff <name>` shows what changed since.
 - **Try a pipeline without a run.** `yw run pipelines show <name>` prints the steps of a pipeline and every way through
   it. `yw run pipelines try <name> --outcome <step>=<outcome>` tells which steps a run would take and why it leaves the
   others out.

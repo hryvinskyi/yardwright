@@ -120,6 +120,12 @@ pub async fn run(args: RunArgs, ctx: &Context) -> Result<(), Failure> {
                     changed,
                 }),
         }) => pipelines::foresee(&name, outcomes, changed, ctx),
+        Some(RunAction::Pipelines {
+            look: Some(PipelinesLook::Versions { name, version }),
+        }) => pipelines::versions(&name, version, ctx),
+        Some(RunAction::Pipelines {
+            look: Some(PipelinesLook::Diff { name, from, to }),
+        }) => pipelines::difference(&name, from, to, ctx),
         Some(RunAction::Status) => work::status(ctx).await,
         Some(RunAction::Reconcile { run }) => reconcile::run(&run, ctx).await,
         Some(RunAction::Listen {

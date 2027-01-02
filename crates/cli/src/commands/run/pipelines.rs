@@ -7,6 +7,8 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
+use time::OffsetDateTime;
+
 use yw_client::git_dirs::GitDirs;
 use yw_client::paths::{own_dir, plain};
 use yw_domain::run::pipeline::PipelineName;
@@ -24,9 +26,16 @@ pub(super) use looking::{foresee, show};
 #[path = "offer.rs"]
 mod offer;
 pub(super) use offer::Offer;
+#[path = "versions.rs"]
+mod versions;
+use versions::Versions;
+pub(super) use versions::{difference, versions};
 
 /// The directory of the descriptions, in yw's own directory of the repository's git directory.
 const DIRECTORY: &str = "pipelines";
+
+/// The directory beside it of the versions of each description.
+const VERSIONS: &str = "pipeline-versions";
 
 /// What the name of a description ends with, after the name of its pipeline.
 const SUFFIX: &str = ".toml";
@@ -87,18 +96,51 @@ impl Descriptions {
             .map_err(|unfit| self.refusal(name, &unfit))
     }
 
+    /// The same for a run that begins now: the text it began with is one of the versions of its description
+    /// from then on.
+    ///
+    /// # Errors
+    /// Those of [`Descriptions::named`]. That the version could not be kept stops no run.
+    pub(in crate::commands) fn begun_with(&self, name: &PipelineName) -> Result<Pipeline, Failure> {
+        let (pipeline, text) = self
+            .found(name)
+            .map_err(|unfit| self.refusal(name, &unfit))?;
+        if let Some(text) = text
+            && let Err(error) = self.versions(name).keep(&text, OffsetDateTime::now_utc())
+        {
+            tracing::debug!(%error, %name, "the version of a pipeline could not be kept");
+        }
+        Ok(pipeline)
+    }
+
+    /// The versions of the description of `name`.
+    fn versions(&self, name: &PipelineName) -> Versions {
+        Versions::in_dir(self.0.with_file_name(VERSIONS).join(name.as_str()))
+    }
+
     /// The pipeline called `name`. The usual one has no file. Another of yw's own is followed only where
     /// no file has its name: what is wrong with a file of the owner's is said, and never passed over.
     fn pipeline(&self, name: &PipelineName) -> Result<Pipeline, Unfit> {
+        self.found(name).map(|(pipeline, _)| pipeline)
+    }
+
+    /// The pipeline called `name`, with the text that describes it where a file does.
+    fn found(&self, name: &PipelineName) -> Result<(Pipeline, Option<String>), Unfit> {
         let usual = Pipeline::feature();
         if name == usual.name() {
-            return Ok(usual.clone());
+            return Ok((usual.clone(), None));
         }
-        self.described(name).or_else(|unfit| {
-            let built_in = matches!(unfit, Unfit::Missing(_))
-                .then(|| Pipeline::replaceable().find(|built_in| built_in.name() == name));
-            built_in.flatten().cloned().ok_or(unfit)
-        })
+        let text = match self.text(&file_of(name)) {
+            Ok(text) => text,
+            Err(unfit) => {
+                let built_in = matches!(unfit, Unfit::Missing(_))
+                    .then(|| Pipeline::replaceable().find(|built_in| built_in.name() == name));
+                let built_in = built_in.flatten().cloned().ok_or(unfit)?;
+                return Ok((built_in, None));
+            }
+        };
+        let pipeline = read_pipeline(name.clone(), &text).map_err(Unfit::Description)?;
+        Ok((pipeline, Some(text)))
     }
 
     /// The file that describes the pipeline `name` here; none where yw's own is followed.

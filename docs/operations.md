@@ -3145,6 +3145,19 @@ Ways of a run
 each step that has outcomes, and `--changed <file>` for each file that the work changes. What depends on something you
 did not say is `not known`. With `--json` both give fields.
 
+A run keeps the description it began with, whatever you change in the file while it goes on. yw also keeps each text
+that a run on this machine began with, the last 100 of each file. You can see what you changed and take it back:
+
+```sh
+yw run pipelines versions sorted
+yw run pipelines diff sorted
+yw run pipelines versions sorted 2
+```
+
+`versions` lists them with the time of the first run, and with a number it prints that text. `diff` shows the lines
+that changed since the last version that differs from the file. `diff sorted 2` compares version 2 with the file, and
+`diff sorted 2 3` compares two versions. They lie in `.git/yw/pipeline-versions/`, where no branch can carry them.
+
 - **Who decides.** The agent, with one word beside its answer. When the word is missing or is none of the `outcomes`,
   the agent is asked again in the same step. After three times in a row without a word that counts, the run fails.
 - **Several conditions.** A step that names two steps in its `when` is taken when both came to one of the outcomes named

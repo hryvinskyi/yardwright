@@ -77,6 +77,7 @@ yw = [
     "yw-run-local",
     "yw-secret",
     "yw-supervise",
+    "yw-text-history",
 ]
 yw-server = [
     "yw-app",

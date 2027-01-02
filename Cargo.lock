@@ -5827,6 +5827,7 @@ dependencies = [
  "yw-secret-host",
  "yw-supervise",
  "yw-test-server",
+ "yw-text-history",
  "zeroize",
 ]
 

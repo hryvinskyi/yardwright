@@ -1,4 +1,4 @@
-use super::{Packed, Unreadable};
+use super::{Fate, Packed, Place, Unreadable, compared};
 
 const MOST: usize = 1 << 20;
 
@@ -141,4 +141,31 @@ fn damaged_bytes_are_told_and_end_nothing() {
         Packed::from_bytes(vec![9, 1]).unpacked(None, MOST),
         Err(Unreadable::Damaged)
     );
+}
+
+#[test]
+fn a_person_is_shown_each_place_that_changed_with_the_lines_around_it_and_where_it_is() {
+    let earlier = "a\nb\nc\nd\ne\nf\ng\nh\n";
+    let later = "a\nb\nC\nd\ne\nf\ng\nh\ni";
+    assert_eq!(
+        compared(earlier, later, 1),
+        [
+            Place {
+                earlier: 2,
+                later: 2,
+                lines: vec![
+                    (Fate::Kept, "b"),
+                    (Fate::Removed, "c"),
+                    (Fate::Added, "C"),
+                    (Fate::Kept, "d"),
+                ],
+            },
+            Place {
+                earlier: 8,
+                later: 8,
+                lines: vec![(Fate::Kept, "h"), (Fate::Added, "i")],
+            },
+        ]
+    );
+    assert_eq!(compared(earlier, earlier, 1), []);
 }

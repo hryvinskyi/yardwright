@@ -1,4 +1,5 @@
-//! An earlier text kept as what makes it of a later one.
+//! Two versions of a text: an earlier one kept as what makes it of a later one, and what a person is shown of
+//! the difference between them ([`compared`]).
 //!
 //! Whoever keeps every version of a text keeps the last one whole, and each earlier one as the difference from
 //! the one that came after it: [`Packed::earlier`]. To read an earlier one, they unpack from the nearest whole
@@ -18,12 +19,15 @@
     )
 )]
 
+mod compared;
 mod difference;
 
 use std::io::{BufReader, Read};
 
 use flate2::Compression;
 use flate2::read::{DeflateDecoder, DeflateEncoder};
+
+pub use compared::{Fate, Place, compared};
 
 /// A text, whole or as its difference from a later one, in the bytes it is kept in.
 #[derive(Debug, Clone, PartialEq, Eq)]
