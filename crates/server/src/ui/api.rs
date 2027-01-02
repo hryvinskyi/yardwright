@@ -28,7 +28,7 @@
 //! The door opens what a person does with a work item and its runs, with the project's labels, with
 //! the news of the items they follow, with the texts they save for themself and with the project's items
 //! as one file, and under `/ui/api/project` what an admin does with the project itself, its people and
-//! its invitations. The project's settings, its tracker and what only an integration calls are not behind
+//! its invitations. A ticket for the connection on which documents are open is given here too. The project's settings, its tracker and what only an integration calls are not behind
 //! it.
 
 use axum::Router;
@@ -44,7 +44,7 @@ use crate::http::AppState;
 use crate::incoming::let_go_by;
 use crate::routes::files;
 use crate::routes::{
-    admin, claims, dependencies, invitations, item_work, items, labels, news, notes, project,
+    admin, claims, dependencies, invitations, item_work, items, labels, live, news, notes, project,
     review, run_asks, run_changes, run_reviewers, run_setups, run_words, texts,
 };
 use crate::ui::candidates;
@@ -140,6 +140,7 @@ pub fn routes(state: AppState) -> Router<AppState> {
             "/ui/api/labels",
             get(labels::list).put(labels::save).delete(labels::delete),
         )
+        .route("/ui/api/live/ticket", post(live::ticket))
         .route("/ui/api/projects", post(project::make))
         .route(
             "/ui/api/project",

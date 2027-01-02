@@ -22,7 +22,7 @@ pub struct GuestId(pub u64);
 
 /// A person, who can have the text open more than once.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct PersonId(pub i64);
+pub struct PersonId(pub u64);
 
 /// Who opens the text.
 #[derive(Debug, Clone, PartialEq)]
@@ -124,7 +124,7 @@ impl Room {
 
     fn let_in(&mut self) -> Result<Vec<Out>, Damaged> {
         let mut out = Vec::new();
-        if !self.unsaved.is_empty() || !self.saving.is_empty() {
+        if !self.has_stored_all() {
             return Ok(out);
         }
         for arrival in std::mem::take(&mut self.arriving) {
@@ -350,18 +350,18 @@ impl Room {
     }
 
     /// Who has the text open, each with the number that they write under.
-    pub fn people(&self) -> impl Iterator<Item = (Writer, PersonId)> {
-        self.guests
-            .values()
-            .map(|guest| (guest.writer, guest.person))
+    pub fn people(&self) -> impl Iterator<Item = (GuestId, Writer)> {
+        self.guests.iter().map(|(id, guest)| (*id, guest.writer))
+    }
+
+    /// Whether all that is in the text is stored.
+    pub const fn has_stored_all(&self) -> bool {
+        self.unsaved.is_empty() && self.saving.is_empty()
     }
 
     /// Whether nobody is here, nobody waits to come in and nothing waits to be stored.
     pub fn is_empty(&self) -> bool {
-        self.guests.is_empty()
-            && self.arriving.is_empty()
-            && self.unsaved.is_empty()
-            && self.saving.is_empty()
+        self.guests.is_empty() && self.arriving.is_empty() && self.has_stored_all()
     }
 
     /// The text, with what is not stored yet.

@@ -131,7 +131,7 @@ pub use session::SESSION_COOKIE;
 pub use sign_in::LOGIN_COOKIE;
 pub use zone::ZONE_COOKIE;
 
-use session::UiSession;
+pub(crate) use session::UiSession;
 
 /// The content security policy of every page answer.
 pub const CONTENT_SECURITY_POLICY: &str = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'";

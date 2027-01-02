@@ -56,6 +56,10 @@ pub const IMPORT_BODY_LIMIT: usize = 2 * 1024 * 1024;
 /// lines JSON writes in two bytes each.
 pub const NOTE_BODY_LIMIT: usize = 2 * 1024 * 1024;
 
+/// The largest body that puts a text onto a document again, in bytes: room for two of the longest notes, the one
+/// that is sent and the one that it was made from.
+pub const REJOIN_BODY_LIMIT: usize = 4 * 1024 * 1024;
+
 /// The router over these use cases and this search, its event streams woken and ended through
 /// `streams`.
 pub fn router(
@@ -455,6 +459,8 @@ pub fn router(
             "/v1/knowledge/search",
             get(routes::documents::finding::search),
         )
+        .route("/v1/live", get(routes::live::connect))
+        .route("/v1/live/ticket", post(routes::live::ticket))
         .route("/v1/knowledge/conflicts", get(routes::documents::conflicts))
         .route(
             "/v1/knowledge/conflicts/{id}/settle",
@@ -468,6 +474,11 @@ pub fn router(
         .route(
             "/v1/knowledge/document",
             put(routes::documents::changes::write),
+        )
+        .route(
+            "/v1/knowledge/document/rejoin",
+            post(routes::documents::changes::rejoin)
+                .layer(DefaultBodyLimit::max(REJOIN_BODY_LIMIT)),
         )
         .route(
             "/v1/knowledge/document/content",

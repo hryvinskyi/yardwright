@@ -5,6 +5,9 @@
 //! versions that came in another way when somebody needs it.
 
 mod joining;
+mod looking;
+mod renewing;
+mod tickets;
 
 use std::collections::BTreeMap;
 use std::collections::btree_map::Entry;
@@ -28,6 +31,10 @@ use crate::use_cases::SignedIn;
 use crate::work::Work;
 
 pub use joining::{Confirmed, Held, Joined, RejoinBase};
+pub use looking::{LiveLook, LivePerson};
+pub use tickets::LiveTickets;
+
+use renewing::LONGEST_STATE;
 
 /// How long nothing is written before what was written becomes a version.
 const QUIET: Duration = Duration::seconds(30);
@@ -262,7 +269,11 @@ impl GatherLiveDocuments {
             longer_than: MOST_BYTES,
         };
         for (project, document) in self.desk.live_documents_due(due).await? {
-            match self.desk.gather(project, document).await {
+            let gathered = match self.desk.gather(project, document).await {
+                Ok(()) => self.desk.renew(project, document, |_| LONGEST_STATE).await,
+                Err(error) => Err(error),
+            };
+            match gathered {
                 Ok(()) => {}
                 Err(error) if refused_or_busy(&error) => {
                     tracing::debug!(%project, %document, code = error.code(), "what was written live waits on");
@@ -285,6 +296,20 @@ fn refused_or_busy(error: &AppError) -> bool {
             | AppError::ProjectEnds { .. }
             | AppError::Store(StoreError::Busy)
     )
+}
+
+/// A joint text that nobody wrote into yet and that says what the version `through` does.
+fn begun(text: &str, through: VersionId, joint: &dyn JointTexts) -> StoreResult<LiveState> {
+    let writer = joint.number();
+    Ok(LiveState {
+        mark: LiveMark {
+            lineage: joint.number(),
+            through,
+            gathered: 0,
+            writer,
+        },
+        state: joint.begin(text, writer)?,
+    })
 }
 
 /// What is kept of a document, beside its latest version.
@@ -544,18 +569,7 @@ impl Desk {
                 let text = latest_text(&mut work, &document).await?;
                 drop(work);
                 let through = document.head;
-                let begun = self.aside(move || {
-                    let writer = joint.number();
-                    Ok::<_, StoreError>(LiveState {
-                        mark: LiveMark {
-                            lineage: joint.number(),
-                            through,
-                            gathered: 0,
-                            writer,
-                        },
-                        state: joint.begin(&text, writer)?,
-                    })
-                });
+                let begun = self.aside(move || begun(&text, through, &*joint));
                 let begun = begun.await??;
                 self.put_first(project, &document, &begun).await?;
                 continue;

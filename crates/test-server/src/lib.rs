@@ -82,7 +82,9 @@ use yw_server::adapters::BroadcastNotifier;
 use yw_server::code_graphs::{CodeGraphs, GraphLimits};
 use yw_server::config::{NotifyConfig, SlackConfig, TelegramConfig};
 use yw_server::http::{HttpOptions, router};
+use yw_server::joint_texts::YjsTexts;
 use yw_server::knowledge::{KnowledgeSearch, NotesModel};
+use yw_server::live::{LiveDocuments, LiveOptions};
 use yw_server::notify::notify_parts;
 use yw_server::stream::{EventStreams, Shutdown, StreamOptions};
 use yw_server::versions::ClientVersions;
@@ -397,6 +399,8 @@ impl Listening {
     /// Serves on `listener` until the shutdown it answers is stopped.
     fn serve(self, listener: tokio::net::TcpListener) -> Arc<Shutdown> {
         let shutdown = Arc::new(Shutdown::new());
+        let live = LiveDocuments::new(self.app.clone(), shutdown.signal(), LiveOptions::default());
+        tokio::spawn(live.clone().watch(self.notifier.subscribe()));
         let streams = EventStreams::new(
             self.notifier,
             shutdown.signal(),
@@ -413,6 +417,7 @@ impl Listening {
             code: self.code,
             knowledge: self.knowledge,
             trial_knowledge: true,
+            live: Some(live),
             ..HttpOptions::default()
         };
         let service = router(self.app, self.search, streams, options)
@@ -604,6 +609,7 @@ impl TestServer {
                         mailer: notify.mailer,
                         public_url: notify.public_url,
                         tracker_tokens,
+                        joint_texts: Arc::new(YjsTexts),
                         ..fakes.dependencies()
                     };
                     let app = Arc::new(UseCases::new(&deps));

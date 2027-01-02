@@ -15,12 +15,13 @@
 //! [`crate::knowledge`]), whose model is loaded once there are notes.
 //!
 //! Stopping goes in this order: the listener closes, so no connection is accepted any more; the
-//! event streams end; the requests in flight are given [`SHUTDOWN_GRACE`] to finish; the sweep
+//! event streams end; what people wrote into open documents is stored and told, and their connections close; the
+//! requests in flight and those connections together are given [`SHUTDOWN_GRACE`] to finish; the sweep
 //! stops, finishing a sweep it is running, the tracker worker stops, finishing a pass it is
 //! running, the tracker ingest and the forge stop, each finishing a pass it is running, the checks
 //! and the sweep of the code graphs stop, each finishing a pass it is running, the search indexer
 //! stops, finishing a pass over the items or the portion of notes and definitions it is at, the
-//! rewriting of links stops where it is, the notifier stops, finishing a pass it is running and
+//! rewriting of links and the making of versions of what was written live stop where they are, the notifier stops, finishing a pass it is running and
 //! recording what it sent, the retention stops, finishing a pass
 //! it is running, and the snapshot schedule stops, finishing a snapshot it is writing; the
 //! write-ahead log is checkpointed into the database; the store closes.
@@ -52,11 +53,13 @@ use crate::code_graphs::{
     CHECK_AGAIN, CodeGraphs, GraphLimits, SWEEP_GRAPHS_EVERY, run_checks, run_graph_sweep,
 };
 use crate::config::{Config, EmbedConfig};
+use crate::gathering::{GATHER_EVERY, run_gathering};
 use crate::hold::{DatabaseHold, HoldError};
 use crate::http::{HttpOptions, router};
 use crate::indexing::{AfterItems, INDEX_EVERY, run_indexer};
 use crate::joint_texts::YjsTexts;
 use crate::knowledge::{KnowledgeSearch, NotesModel};
+use crate::live::{LiveDocuments, LiveOptions};
 use crate::meaning::meaning;
 use crate::notifier::{NOTIFY_EVERY, run_notifier};
 use crate::notify::{ChannelSetupError, NotifyParts, notify_parts};
@@ -346,6 +349,16 @@ pub async fn serve(
         notifier.subscribe(),
         stopping.signal(),
     ));
+    let gathering = tokio::spawn(run_gathering(app.clone(), GATHER_EVERY, stopping.signal()));
+    let live = LiveDocuments::new(
+        app.clone(),
+        stopping.signal(),
+        LiveOptions {
+            public_url: config.notify.map(|notify| notify.public_url),
+            ..LiveOptions::default()
+        },
+    );
+    let watching = tokio::spawn(live.clone().watch(notifier.subscribe()));
     let sender =
         telling.then(|| tokio::spawn(run_notifier(app.clone(), NOTIFY_EVERY, stopping.signal())));
     let retention = tokio::spawn(run_retention(app.clone(), RETAIN_EVERY, stopping.signal()));
@@ -378,6 +391,7 @@ pub async fn serve(
         ref_schemes,
         code,
         knowledge,
+        live: Some(live.clone()),
         ..HttpOptions::default()
     };
     let listener = TcpListener::bind(config.listen)
@@ -397,7 +411,8 @@ pub async fn serve(
         () = shutdown => {
             tracing::info!(grace_s = SHUTDOWN_GRACE.as_secs(), "stopping: no new connections, the event streams end, requests in flight may finish");
             stopping.stop();
-            match tokio::time::timeout(SHUTDOWN_GRACE, &mut serving).await {
+            let both = async { tokio::join!(&mut serving, live.ended()).0 };
+            match tokio::time::timeout(SHUTDOWN_GRACE, both).await {
                 Ok(served) => served.map_err(ServeError::Serve),
                 Err(_) => {
                     tracing::warn!("requests were still running when the grace period ended; stopping without them");
@@ -426,6 +441,11 @@ pub async fn serve(
     }
     if let Err(error) = indexer.await {
         tracing::error!(error = %error, "the search indexer ended abnormally");
+    }
+    for task in [watching, gathering] {
+        if let Err(error) = task.await {
+            tracing::error!(error = %error, "the work that looks after open documents ended abnormally");
+        }
     }
     if let Err(error) = relinking.await {
         tracing::error!(error = %error, "the rewriting of links ended abnormally");

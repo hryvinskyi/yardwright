@@ -433,3 +433,34 @@ async fn a_document_that_is_too_large_is_refused_with_the_limit_of_its_kind() {
         }
     }
 }
+
+#[tokio::test]
+async fn a_text_written_while_away_comes_back_beside_what_others_wrote() {
+    let base = Base::new().await;
+    let first = base.begin("Plan.md", "One\n\nTwo\n").await;
+    let query = format!("path=Plan.md&key=others&from={first}");
+    let others = done(base.put(&base.alice, &query, "One of alice\n\nTwo\n").await);
+    let returns = |key: &str| json!({"path": "Plan.md", "key": key, "text": "One\n\nTwo of bob\n", "base": "One\n\nTwo\n"});
+    let back = base
+        .act(&base.bob, "document/rejoin", returns("back"))
+        .await;
+    assert!(
+        number(&back["version"]) > number(&others["version"]),
+        "{back}"
+    );
+    let (_, text) = base
+        .content(&base.bob, "document/content?path=Plan.md")
+        .await;
+    assert_eq!(text, "One of alice\n\nTwo of bob\n");
+
+    let mut two = returns("two");
+    two["from"] = json!(first);
+    let path = format!("{DOCUMENT}/rejoin");
+    let refused = base.world.post(&base.bob, &path, two).await;
+    assert_error(
+        &refused,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "invalid_request",
+    );
+    assert_eq!(refused.body["error"]["details"]["field"], "base");
+}

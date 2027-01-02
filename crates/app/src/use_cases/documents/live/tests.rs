@@ -606,3 +606,28 @@ async fn erasing_something_frees_a_document_whose_joint_text_is_damaged() {
 
     assert_eq!(live_text(&base, id).await, SPEC);
 }
+
+#[tokio::test]
+async fn a_joint_text_that_has_grown_too_long_is_begun_anew_once_all_of_it_is_in_a_version() {
+    let base = Base::new().await;
+    let id = base.begin("Fees.md", SPEC).await;
+    let bob = Program::open(&base, base.bob(), id, 2).await;
+    kept(&base, bob.types("ten", "twelve")).await;
+    let write = WriteLive::new(&base.env.deps);
+    let project = base.env.project;
+    let renew = async || write.desk.renew(project, id, |_| 0).await.unwrap();
+
+    renew().await;
+    assert_eq!(opened(&base, id).await.state.mark.lineage, bob.lineage);
+
+    write.desk.gather(project, id).await.unwrap();
+    renew().await;
+    let text = SPEC.replace("ten", "twelve");
+    assert_eq!(live_text(&base, id).await, text);
+    let late = keep(&base, vec![bob.types("twelve", "six")]).await;
+    assert_eq!(late, [Err(LiveRefused::BegunAnew)]);
+    let anew = Program::open(&base, base.bob(), id, 3).await;
+    kept(&base, anew.types("twelve", "six")).await;
+    assert_eq!(live_text(&base, id).await, SPEC.replace("ten", "six"));
+    assert_eq!(base.versions(id).await.len(), 2);
+}

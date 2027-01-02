@@ -23,7 +23,7 @@ embed = ["dep:yw-embed-candle"]
 
 [dependencies]
 askama = { version = "0.16.1", default-features = false, features = ["derive", "std", "urlencode"] }
-axum = "0.8.9"
+axum = { version = "0.8.9", features = ["ws"] }
 clap = { version = "4.6.7", features = ["derive"] }
 flate2 = "1.1.10"
 yw-app = { path = "../app" }
@@ -36,7 +36,7 @@ yw-knowledge = { path = "../knowledge" }
 yw-notes = { path = "../notes" }
 yw-notify = { path = "../notify" }
 yw-store-sqlite = { path = "../store-sqlite" }
-futures-util = { version = "0.3.34", default-features = false, features = ["std"] }
+futures-util = { version = "0.3.34", default-features = false, features = ["sink", "std"] }
 lru = "0.19.0"
 rand = "0.10.3"
 semver = "1.0.28"
@@ -56,6 +56,7 @@ yw-token-cipher = { version = "0.10.0", path = "../token-cipher" }
 zeroize = "1.9.2"
 yw-tracker-github = { version = "0.10.0", path = "../tracker-github" }
 async-trait = "0.1.92"
+base64 = "0.23.1"
 
 [dev-dependencies]
 yw-app = { path = "../app", features = ["fakes"] }
@@ -65,6 +66,7 @@ http-body-util = "0.1.5"
 rusqlite = { version = "0.43", features = ["bundled", "fallible_uint"] }
 tempfile = "3.27.0"
 time = { version = "0.3.55", features = ["macros"] }
+tokio-tungstenite = { version = "0.29.0", default-features = false, features = ["handshake"] }
 
 [build-dependencies]
 sha2 = "0.10.9"

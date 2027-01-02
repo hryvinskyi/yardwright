@@ -18,6 +18,7 @@ pub mod item_qa;
 pub mod item_work;
 pub mod items;
 pub mod labels;
+pub mod live;
 pub mod me;
 pub mod members;
 pub mod messages;

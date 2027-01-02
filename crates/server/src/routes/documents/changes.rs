@@ -12,8 +12,9 @@ use axum::response::Response;
 use serde::{Deserialize, Serialize};
 
 use yw_app::use_cases::{
-    ChangeOutcome, EditDocumentInput, EraseDocumentTextsInput, MoveDocumentInput,
-    RemoveDocumentInput, RestoreDocumentInput, SettleConflictInput, WriteDocumentInput,
+    ChangeOutcome, EditDocumentInput, EraseDocumentTextsInput, MadeFrom, MoveDocumentInput,
+    RejoinDocumentInput, RemoveDocumentInput, RestoreDocumentInput, SettleConflictInput,
+    WriteDocumentInput,
 };
 use yw_app::{Actor, AppError, DocumentRefused};
 use yw_domain::document::{ConflictEnd, DocumentKind, DocumentPath};
@@ -119,6 +120,58 @@ fn too_large(most: u64) -> ApiError {
         DocumentKind::File
     };
     AppError::from(DocumentRefused::TooLarge { kind }).into()
+}
+
+/// The body of `POST /v1/knowledge/document/rejoin`.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RejoinBody {
+    path: Option<String>,
+    id: Option<u64>,
+    key: Option<String>,
+    text: Option<String>,
+    base: Option<String>,
+    from: Option<u64>,
+    #[serde(default)]
+    accept_loss: bool,
+    run: Option<String>,
+}
+
+/// Takes in the whole text of a note from a program that was away too long to go on with the joint one. It was
+/// made from the text `base`, which the document said once, or from the version `from`; with neither of them, all
+/// of it becomes a conflict. So does a text for a note that was removed.
+///
+/// # Errors
+/// `forbidden`, `knowledge_off`, `not_found`; `invalid_request` naming `path`, `id`, `key`, `text`, `base`, `from`
+/// or `run`; `not_a_note`, `version_elsewhere`, `key_taken`, `document_too_large`, `text_lost` without
+/// `accept_loss`, `document_busy`.
+pub async fn rejoin(
+    State(state): State<AppState>,
+    Authed(actor): Authed,
+    body: Result<Json<RejoinBody>, JsonRejection>,
+) -> Result<Response, ApiError> {
+    actor.require_person()?;
+    let Json(body) = body?;
+    let from = match (body.base, version_in("from", body.from)?) {
+        (Some(base), None) => MadeFrom::Text(base),
+        (None, Some(version)) => MadeFrom::Version(version),
+        (None, None) => MadeFrom::Unknown,
+        (Some(_), Some(_)) => {
+            let rule = "name the text that it was made from, or the version, and not both";
+            return Err(ApiError::invalid_field("base", &rule));
+        }
+    };
+    let input = RejoinDocumentInput {
+        document: document_at(body.path.as_deref(), body.id)?,
+        from,
+        key: parse_required("key", body.key.as_deref(), SendingKey::parse)?,
+        accepts_loss: body.accept_loss,
+        run: run_in(body.run.as_deref())?,
+    };
+    let text = required("text", body.text)?;
+    let rejoin = &state.app.rejoin_document;
+    let change = rejoin.execute(&actor, input, text).await?;
+    Ok(reply(StatusCode::OK, &ChangeView::of(change)))
 }
 
 /// The body of `POST /v1/knowledge/document/edit`.

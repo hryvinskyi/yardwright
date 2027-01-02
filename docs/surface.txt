@@ -386,12 +386,15 @@ contract = 1 (required)
 /v1/knowledge/document/history GET
 /v1/knowledge/document/move POST
 /v1/knowledge/document/paragraphs GET
+/v1/knowledge/document/rejoin POST
 /v1/knowledge/document/related GET
 /v1/knowledge/document/remove POST
 /v1/knowledge/document/restore POST
 /v1/knowledge/documents GET
 /v1/knowledge/search GET
 /v1/labels DELETE GET PUT
+/v1/live GET
+/v1/live/ticket POST
 /v1/me GET
 /v1/me/notify GET
 /v1/me/notify/confirm POST
@@ -800,6 +803,14 @@ POST /v1/knowledge/document/move id
 POST /v1/knowledge/document/move path
 POST /v1/knowledge/document/move run
 POST /v1/knowledge/document/move to
+POST /v1/knowledge/document/rejoin accept_loss
+POST /v1/knowledge/document/rejoin base
+POST /v1/knowledge/document/rejoin from
+POST /v1/knowledge/document/rejoin id
+POST /v1/knowledge/document/rejoin key
+POST /v1/knowledge/document/rejoin path
+POST /v1/knowledge/document/rejoin run
+POST /v1/knowledge/document/rejoin text
 POST /v1/knowledge/document/remove from
 POST /v1/knowledge/document/remove id
 POST /v1/knowledge/document/remove path
@@ -2607,6 +2618,9 @@ link::Link.relation = defines | references | implements | calls | may_call | dep
 link::Link.to
 lists::FirstOf.first[]
 lists::FirstOf.more
+live::LiveTicketAnswer.expires_at
+live::LiveTicketAnswer.protocols
+live::LiveTicketAnswer.ticket
 machines::FeedbackGiven.about: report::Feedback
 machines::FeedbackGiven.member
 machines::FeedbackGiven.reason
@@ -3724,6 +3738,7 @@ labels_full
 last_admin
 link_stays
 link_to_itself
+live_unavailable
 login_taken
 mail_off
 method_not_allowed
@@ -3783,6 +3798,7 @@ proposal_closed
 proposal_differs
 proposal_incomplete
 proposal_too_large
+protocol_unsupported
 publication_began
 publication_led_elsewhere
 publication_runs
@@ -3886,6 +3902,7 @@ unknown_slot
 unknown_work_type
 unlisted_repository
 unsupported_media_type
+upgrade_required
 version_elsewhere
 version_latest
 version_outdated

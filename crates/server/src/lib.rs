@@ -30,6 +30,7 @@ pub mod error;
 pub mod fields;
 pub mod file_answer;
 pub mod file_traffic;
+pub mod gathering;
 pub mod gzip;
 #[cfg(test)]
 mod gzip_tests;
@@ -39,6 +40,7 @@ pub mod incoming;
 pub mod indexing;
 pub mod joint_texts;
 pub mod knowledge;
+pub mod live;
 pub mod meaning;
 pub mod notifier;
 pub mod notify;

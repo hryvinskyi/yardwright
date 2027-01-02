@@ -54,6 +54,8 @@ mod knowledge_search;
 #[cfg(test)]
 mod labels;
 #[cfg(test)]
+mod live;
+#[cfg(test)]
 mod mail_sign_in;
 #[cfg(test)]
 mod moved_projects;

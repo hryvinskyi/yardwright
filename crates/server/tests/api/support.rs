@@ -40,6 +40,7 @@ use yw_server::config::{NotifyConfig, SlackConfig, TelegramConfig};
 use yw_server::http::{HttpOptions, router};
 use yw_server::joint_texts::YjsTexts;
 use yw_server::knowledge::{KnowledgeSearch, NotesModel};
+use yw_server::live::{LiveDocuments, LiveOptions};
 use yw_server::notify::notify_parts;
 use yw_server::stream::{EventStreams, Shutdown, StreamOptions};
 use yw_store_sqlite::SqliteStore;
@@ -376,6 +377,24 @@ impl World {
             ..self
         };
         (world, search)
+    }
+
+    /// The same database, clock and ids, served by a server on which people have documents open.
+    pub fn with_live(self, options: LiveOptions) -> (Self, LiveDocuments) {
+        let live = LiveDocuments::new(self.app.clone(), self.shutdown.signal(), options);
+        tokio::spawn(live.clone().watch(self.wakeups()));
+        let options = HttpOptions {
+            clock: self.fakes.clock.clone(),
+            tokens: self.fakes.tokens.clone(),
+            trial_knowledge: true,
+            live: Some(live.clone()),
+            ..HttpOptions::default()
+        };
+        let stop = self.shutdown.signal();
+        let streams = EventStreams::new(self.notifier.clone(), stop, StreamOptions::default());
+        let search = Arc::new(SearchItems::new(self.store.clone(), self.meaning.clone()));
+        let router = router(self.app.clone(), search, streams, options);
+        (Self { router, ..self }, live)
     }
 
     /// The wiring of this world's database, clock and ids with the tracker tokens `tracker` says,

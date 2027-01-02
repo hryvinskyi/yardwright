@@ -18,7 +18,7 @@ impl Person {
     fn arrival(&self) -> Arrival {
         Arrival {
             guest: self.guest,
-            person: PersonId(i64::try_from(self.guest.0).unwrap()),
+            person: PersonId(self.guest.0),
             writer: self.writer(),
             known: self.text.known().unwrap(),
         }
@@ -302,7 +302,7 @@ fn one_number_is_held_by_one_person_and_by_their_last_opening() {
     assert_eq!(left(&out), [(GuestId(6), Left::WriterTaken)]);
     assert_eq!(
         room.people().collect::<Vec<_>>(),
-        [(alice.writer(), PersonId(1))]
+        [(GuestId(5), alice.writer())]
     );
 }
 

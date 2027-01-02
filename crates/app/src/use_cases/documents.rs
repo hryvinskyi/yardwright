@@ -32,8 +32,8 @@ pub use conflicts::{SettleConflictInput, SettleDocumentConflict};
 pub use editing::{EditDocument, EditDocumentInput};
 pub use erasing::{EraseDocumentTexts, EraseDocumentTextsInput, ErasedTexts};
 pub use live::{
-    Confirmed, GatherLiveDocuments, Held, Joined, LiveDocument, LiveRefused, LiveWriting,
-    RejoinBase, WriteLive,
+    Confirmed, GatherLiveDocuments, Held, Joined, LiveDocument, LiveLook, LivePerson, LiveRefused,
+    LiveTickets, LiveWriting, RejoinBase, WriteLive,
 };
 pub use looking::{KnowledgeReader, NoteAt, OpenKnowledge};
 pub use moving::{MoveDocument, MoveDocumentInput};

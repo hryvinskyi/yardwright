@@ -15,6 +15,7 @@ use crate::client_ip::ClientIpPolicy;
 use crate::code_graphs::CodeGraphs;
 use crate::file_traffic::{FileTraffic, FileTrafficOptions};
 use crate::knowledge::KnowledgeSearch;
+use crate::live::LiveDocuments;
 use crate::rate_limit::{AuthLimiter, LimitPolicy};
 use crate::stream::EventStreams;
 use crate::versions::ClientVersions;
@@ -57,6 +58,8 @@ pub struct HttpOptions {
     pub code: CodeGraphs,
     /// The search of notes.
     pub knowledge: KnowledgeSearch,
+    /// The documents that people have open; without it nobody opens any.
+    pub live: Option<LiveDocuments>,
 }
 
 impl Default for HttpOptions {
@@ -77,6 +80,7 @@ impl Default for HttpOptions {
             forges: Arc::new(ForgeRegistry::standard()),
             code: CodeGraphs::default(),
             knowledge: KnowledgeSearch::default(),
+            live: None,
         }
     }
 }
@@ -134,6 +138,8 @@ pub struct AppState {
     pub(crate) code: CodeGraphs,
     /// The search of notes.
     pub(crate) knowledge: KnowledgeSearch,
+    /// The documents that people have open.
+    pub(crate) live: Option<LiveDocuments>,
 }
 
 impl AppState {
@@ -162,6 +168,7 @@ impl AppState {
             files: Arc::new(FileTraffic::new(options.files)),
             code: options.code,
             knowledge: options.knowledge,
+            live: options.live,
         }
     }
 }

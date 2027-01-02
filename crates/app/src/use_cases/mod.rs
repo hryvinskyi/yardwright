@@ -203,11 +203,12 @@ pub use documents::{
     ChangeOutcome, Confirmed, DocumentAsOf, DocumentChange, DocumentFacts, DocumentHistory,
     DocumentParagraphs, DocumentPlace, EditDocument, EditDocumentInput, EraseDocumentTexts,
     EraseDocumentTextsInput, ErasedTexts, GatherLiveDocuments, Held, Joined, KnowledgeReader,
-    LiveDocument, LiveRefused, LiveWriting, MadeFrom, MoveDocument, MoveDocumentInput, Naming,
-    NoteAt, OpenKnowledge, Portion, ReadDocuments, RejoinBase, RejoinDocument, RejoinDocumentInput,
-    RemoveDocument, RemoveDocumentInput, RestoreDocument, RestoreDocumentInput, RestoredDocument,
-    RewriteDocumentLinks, SettleConflictInput, SettleDocumentConflict, Signature, SignedConflict,
-    SignedVersion, WriteDocument, WriteDocumentInput, WriteLive,
+    LiveDocument, LiveLook, LivePerson, LiveRefused, LiveTickets, LiveWriting, MadeFrom,
+    MoveDocument, MoveDocumentInput, Naming, NoteAt, OpenKnowledge, Portion, ReadDocuments,
+    RejoinBase, RejoinDocument, RejoinDocumentInput, RemoveDocument, RemoveDocumentInput,
+    RestoreDocument, RestoreDocumentInput, RestoredDocument, RewriteDocumentLinks,
+    SettleConflictInput, SettleDocumentConflict, Signature, SignedConflict, SignedVersion,
+    WriteDocument, WriteDocumentInput, WriteLive,
 };
 pub use drop_item::{DropItem, DropItemInput, DroppedItem};
 pub use edit_check::{EditCheck, EditCheckInput, EditVerdicts};
@@ -598,6 +599,10 @@ pub struct UseCases {
     pub erase_document_texts: EraseDocumentTexts,
     /// See [`WriteLive`].
     pub write_live: WriteLive,
+    /// See [`LiveTickets`].
+    pub live_tickets: LiveTickets,
+    /// See [`RejoinDocument`].
+    pub rejoin_document: RejoinDocument,
     /// See [`GatherLiveDocuments`].
     pub gather_live_documents: GatherLiveDocuments,
     /// See [`RewriteDocumentLinks`].
@@ -833,6 +838,8 @@ impl UseCases {
             restore_document: RestoreDocument::new(deps),
             erase_document_texts: EraseDocumentTexts::new(deps),
             write_live: WriteLive::new(deps),
+            live_tickets: LiveTickets::new(deps),
+            rejoin_document: RejoinDocument::new(deps),
             gather_live_documents: GatherLiveDocuments::new(deps),
             rewrite_document_links: RewriteDocumentLinks::new(deps),
             join_project: JoinProject::new(deps),
