@@ -195,7 +195,7 @@ impl RestoreDocument {
         directory: &Directory,
         leading: Vec<Leading>,
     ) -> Result<Vec<DocumentPlace>, AppError> {
-        let mut work = self.desk.look(hand).await?;
+        let mut work = self.desk.look_to_read(hand).await?;
         let project = work.project_id();
         let mut elsewhere: BTreeSet<DocumentId> = BTreeSet::new();
         for link in leading {

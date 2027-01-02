@@ -365,7 +365,7 @@ pub struct EraseBody {
 struct EraseAnswer {
     /// The versions that held something and hold nothing any more.
     erased: BTreeSet<VersionId>,
-    /// How many other versions in the project hold the same as one of them did.
+    /// How many other versions in the project hold the same as one of those erased now did.
     held_elsewhere: u64,
     /// The open conflicts that were made from one of them or against it, and those of any document whose file one
     /// of them held until now: of an erasure sent again only the first.

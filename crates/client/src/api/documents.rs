@@ -449,7 +449,7 @@ pub struct DocumentRestored {
 pub struct VersionsErased {
     /// The versions that held something and hold nothing any more.
     pub erased: BTreeSet<VersionId>,
-    /// How many other versions in the project hold the same as one of them did.
+    /// How many other versions in the project hold the same as one of those erased now did.
     pub held_elsewhere: u64,
     /// The open conflicts that were made from one of them or against it, and those of any document whose file one
     /// of them held until now: of an erasure sent again only the first.
