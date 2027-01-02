@@ -290,6 +290,27 @@ async fn an_open_proposal_stays_in_the_list_however_many_closed_after_it() {
 }
 
 #[tokio::test]
+async fn the_page_tells_its_scripts_which_candidates_are_open_published_or_closed() {
+    let (world, alice, bob) = team().await;
+    let browser = sign_in(&world, &bob).await;
+    let empty = browser.get(&world, PATH).await;
+    let desk = r#"<div class="candidate-desk" data-candidate-desk data-writable hidden></div>"#;
+    holds(&empty.text, &[desk, "No candidate was proposed yet."]);
+
+    let shipped = number(&world, &bob, candidate('1', 1)).await;
+    publishes(&world, &alice, &bob, shipped, live("1.4.0")).await;
+    let declined = number(&world, &bob, candidate('2', 1)).await;
+    done(&world, &alice, declined, "decline", json!({"why": "No"})).await;
+    number(&world, &bob, candidate('3', 1)).await;
+    let page = browser.get(&world, PATH).await;
+    for (digit, place) in [('1', "published"), ('2', "closed"), ('3', "open")] {
+        let whole = digit.to_string().repeat(64);
+        let row = format!(r#"data-candidate="{whole}" data-place="{place}""#);
+        holds(&page.text, &[&row]);
+    }
+}
+
+#[tokio::test]
 async fn whoever_looks_learns_that_older_open_ones_are_not_shown() {
     let (world, _alice, bob) = team().await;
     let browser = sign_in(&world, &bob).await;
@@ -615,4 +636,5 @@ async fn a_project_that_is_only_read_shows_its_candidates_without_forms() {
     assert_eq!(refused.status, StatusCode::CONFLICT, "{}", refused.text);
     let page = beside(&world, &browser, id).await;
     holds(&inspector(&page), &["waits for approval"]);
+    holds(&page.text, &["data-candidate-desk hidden>"]);
 }

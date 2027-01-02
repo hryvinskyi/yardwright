@@ -5,6 +5,7 @@
  */
 
 import { FIRST } from './agents-place.js';
+import { candidatesAtWork } from './candidates-at-work.js';
 import { SESSION_ENDED, refusalText } from './kanban-outcomes.js';
 import { plain } from './kanban-references.js';
 import { askMachine, pause } from './machine-ask.js';
@@ -37,9 +38,10 @@ const takesOver = ({ beginsFrom }, kind) => kind !== 'start' && (beginsFrom || !
 
 /**
  * What a card is at: how many runs are at work on the machine, `null` while or where that is not known; whether
- * it is asked to end; why it said nothing to that; why a request was not withdrawn; and what the items of the
- * requests are called, as far as that is known.
- * @typedef {{ atWork: number | null, items: ReadonlyMap<number, { ticket: string, title: string }>, isAsked: boolean, unheard: import('./machine-form-desk.js').Unheard | null, kept: string | null }} Card
+ * it is asked to end; why it said nothing to that; why a request was not withdrawn; what the items of the
+ * requests are called, as far as that is known; and the checks and publications that go on there, `null` where it
+ * keeps no candidates.
+ * @typedef {{ atWork: number | null, candidates: import('./candidates-at-work.js').AtWork | 'asking' | 'unknown' | null, items: ReadonlyMap<number, { ticket: string, title: string }>, isAsked: boolean, unheard: import('./machine-form-desk.js').Unheard | null, kept: string | null }} Card
  */
 
 /** @typedef {ReturnType<typeof endDesk>} EndDesk */
@@ -47,7 +49,7 @@ const takesOver = ({ beginsFrom }, kind) => kind !== 'start' && (beginsFrom || !
 /**
  * @template H
  * @param {object} deps
- * @param {Pick<import('./kanban-gateway.js').KanbanGateway, 'send' | 'ending' | 'runs' | 'item'>} deps.gateway
+ * @param {Pick<import('./kanban-gateway.js').KanbanGateway, 'send' | 'ending' | 'candidates' | 'runs' | 'item'>} deps.gateway
  * @param {() => import('./kanban-control.js').Known} deps.known which machines listen, and what they are asked
  * @param {() => Promise<boolean>} deps.look reads that again, unless nobody can see the page, and says whether it did
  * @param {() => Promise<boolean>} deps.newer answers once that was read again, whoever asked for it, and says whether it was
@@ -72,6 +74,13 @@ export function endDesk({ gateway, known, look, newer, timer, onChange, onSigned
     if (open !== undefined) {
       opened.set(listener, { ...open, card: { ...open.card, ...change } });
       onChange();
+    }
+  };
+
+  /** What was asked for a window that was closed meanwhile is of no use. @param {string} listener @param {AbortController} asking @param {Partial<Card>} change */
+  const setOpen = (listener, { signal }, change) => {
+    if (!signal.aborted) {
+      set(listener, change);
     }
   };
 
@@ -106,6 +115,20 @@ export function endDesk({ gateway, known, look, newer, timer, onChange, onSigned
       : [])));
   };
 
+  /** What goes on there with its candidates. @param {Machine} machine @param {AbortSignal} signal */
+  const askCandidates = async ({ listener, keepsCandidates }, signal) => {
+    if (!keepsCandidates) {
+      return null;
+    }
+    const heard = await askMachine({
+      make: () => gateway.send({ method: 'POST', path: `/run-listeners/${listener}/asks`, body: { want: 'candidates', candidates: { do: 'look' } } }),
+      read: (ask) => gateway.candidates(listener, ask, signal),
+      timer,
+      leaves: () => false,
+    }, signal);
+    return heard.kind === 'answered' && heard.answer.kind === 'here' ? candidatesAtWork(heard.answer.here) : 'unknown';
+  };
+
   /** Whether a checkout listens, as far as is known. @param {string} listener */
   const isThere = (listener) => known().machines.some((machine) => machine.listener === listener);
 
@@ -119,12 +142,15 @@ export function endDesk({ gateway, known, look, newer, timer, onChange, onSigned
     const unheard = missed.why(listener);
     ended.delete(listener);
     missed.forget(listener);
-    opened.set(listener, { machine, card: { atWork: null, items: new Map(), isAsked: asked.has(listener), unheard, kept: null }, asking });
+    opened.set(listener, { machine, card: { atWork: null, candidates: machine.keepsCandidates ? 'asking' : null, items: new Map(), isAsked: asked.has(listener), unheard, kept: null }, asking });
     onChange();
-    const [atWork, items] = await Promise.all([countAtWork(machine, asking.signal), nameItems(machine, asking.signal)]);
-    if (!asking.signal.aborted) {
-      set(listener, { atWork, items });
-    }
+    // A machine answers when it next asks for something to do: what the server knows is there long before.
+    await Promise.all([
+      Promise.all([countAtWork(machine, asking.signal), nameItems(machine, asking.signal)]).then(([atWork, items]) => {
+        setOpen(listener, asking, { atWork, items });
+      }),
+      askCandidates(machine, asking.signal).then((candidates) => setOpen(listener, asking, { candidates })),
+    ]);
   };
 
   /** Waits until a machine that said it ends has left. @param {string} listener @param {AbortSignal} signal */

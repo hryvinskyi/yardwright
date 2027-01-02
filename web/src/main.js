@@ -11,7 +11,8 @@
  * themselves, and the board moves through its own addresses in place of the inspector. Each region swapped
  * in is localized, its copy buttons shown, the rail's menu state applied, and the conversation in it
  * mounted, while the one of the region it replaced is torn down. The card that leads a new member to their
- * first run, on a page that has one, keeps itself current beside the regions. Whatever finds the session ended shows
+ * first run and the candidates of the person's machines, on the pages that have them, keep themselves current beside
+ * the regions; the candidates are told when the list they stand over was swapped. Whatever finds the session ended shows
  * the page's session-ended notice, whose link has the person come back once they signed in. While the server
  * does not answer, or the page cannot follow the work, a strip above the work says so, and nothing is sent.
  * The form to sign out notes who asked for it, so that what they typed and did not send goes once they are
@@ -45,7 +46,7 @@ import { pageNotices } from './page-notices.js';
 import { PAGE_TIMER } from './page-timer.js';
 import { mountPalette } from './palette.js';
 import { commandKeyOf } from './platform.js';
-import { drawFirstSteps, drawOwnScreen } from './own-screens.js';
+import { drawCandidates, drawFirstSteps, drawOwnScreen } from './own-screens.js';
 import { questionNotifications } from './question-notifications.js';
 import { mountRailFold } from './rail-fold.js';
 import { mountRailMenu } from './rail-menu.js';
@@ -179,6 +180,16 @@ function startScreen(app, look, language) {
     });
   };
 
+  /** Who is told when the list of the page was swapped. @type {Set<() => void>} */
+  const listFollowers = new Set();
+  /** @param {() => void} told */
+  const followList = (told) => {
+    listFollowers.add(told);
+    return () => {
+      listFollowers.delete(told);
+    };
+  };
+
   /** @param {Element} region */
   const onSwap = (region) => {
     localizeTimes(region, clock);
@@ -188,6 +199,9 @@ function startScreen(app, look, language) {
     }
     updateQuestions();
     mountConversations(region);
+    if (region.getAttribute('data-region') === 'list') {
+      listFollowers.forEach((told) => told());
+    }
   };
 
   const screen = mountScreen(app, {
@@ -240,6 +254,7 @@ function startScreen(app, look, language) {
   }
   mountReleaseNews(app, releases);
   drawFirstSteps(app, ofPage);
+  drawCandidates(app, { ...ofPage, clock, followList });
   mountKeyLabels(doc, app);
   mountPalette(doc, app, {
     fetchRegions: pages,

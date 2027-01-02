@@ -19,8 +19,8 @@ const STEPS_AT_ONCE = 100;
 
 /**
  * What a member asks of a checkout: how its runs work, to have that changed, something only the machine can open,
- * the names of its files, what a run can begin from there, or to listen no more.
- * @typedef {{ id: number, want: 'read' } | { id: number, want: 'change', key: string, seen: string, wanted: Record<string, any> } | { id: number, want: 'sealed', sealed: string } | { id: number, want: 'files', sought?: string } | { id: number, want: 'starts', search?: string } | { id: number, want: 'end' }} SetupAsk
+ * the names of its files, what a run can begin from there, something about its candidates, or to listen no more.
+ * @typedef {{ id: number, want: 'read' } | { id: number, want: 'change', key: string, seen: string, wanted: Record<string, any> } | { id: number, want: 'sealed', sealed: string } | { id: number, want: 'files', sought?: string } | { id: number, want: 'starts', search?: string } | { id: number, want: 'candidates', candidates: Record<string, unknown> & { do: string, key?: string, candidate?: string } } | { id: number, want: 'end' }} SetupAsk
  */
 
 /**

@@ -6,6 +6,7 @@ use yw_app::use_cases::{
     MOST_PROPOSALS_LISTED, NamedProposal, OverviewedProposal, ProposalsOverview,
 };
 use yw_domain::ids::ProposalId;
+use yw_domain::proposal::ProposalPlace;
 
 use super::place::{PlaceView, published_as};
 use crate::ui::links::PersonView;
@@ -57,6 +58,10 @@ pub struct Row {
     pub recipient: String,
     /// The beginning of the candidate's id.
     pub candidate: String,
+    /// All of it.
+    pub whole: String,
+    /// What the scripts of the page know its place by.
+    pub stands: &'static str,
     pub by: PersonView,
     /// How many changes it holds.
     pub changes: usize,
@@ -150,6 +155,18 @@ impl ListView {
     }
 }
 
+/// Whether a proposal at this place is still to be decided on or published, was published, or came to nothing.
+const fn stands(place: ProposalPlace) -> &'static str {
+    match place {
+        ProposalPlace::Waiting
+        | ProposalPlace::Approved
+        | ProposalPlace::Publishing
+        | ProposalPlace::Taken => "open",
+        ProposalPlace::Published => "published",
+        ProposalPlace::Failed | ProposalPlace::Declined | ProposalPlace::Withdrawn => "closed",
+    }
+}
+
 impl Row {
     fn of(named: &NamedProposal, place: PlaceView, showing: Showing, now: OffsetDateTime) -> Self {
         let proposal = &named.proposal;
@@ -164,6 +181,8 @@ impl Row {
             name: proposed.name.to_string(),
             recipient: proposed.recipient.to_string(),
             candidate: proposed.candidate.short().to_owned(),
+            whole: proposed.candidate.to_string(),
+            stands: stands(proposal.stands().place),
             by: PersonView::of(&named.by),
             changes: names.len(),
             names: names.join(", "),

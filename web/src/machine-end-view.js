@@ -11,16 +11,34 @@ import { tr, trCount } from './translate.js';
 
 /** @typedef {import('./kanban-control.js').Machine} Machine */
 /** @typedef {import('./kanban-control.js').Order} Order */
+/** @typedef {import('./machine-end-desk.js').Card} Card */
 /** @typedef {import('./machine-end-desk.js').EndDesk} EndDesk */
 
 /** The command that has a machine listen as it does now. @param {Machine} machine */
 const commandOf = ({ takesCommands }) => (takesCommands ? LISTEN_FOR_COMMANDS : LISTEN);
 
+/** What becomes of the checks and publications of candidates there. @param {string} host @param {Card['candidates']} candidates @returns {readonly string[]} */
+function candidateLines(host, candidates) {
+  if (candidates === null) {
+    return [];
+  }
+  if (candidates === 'asking') {
+    return [tr('Asking {host} whether it checks or publishes a candidate…', { host })];
+  }
+  if (candidates === 'unknown') {
+    return [tr('It is not known whether {host} checks or publishes a candidate. If it does, that goes on to its end.', { host })];
+  }
+  return [...new Set([
+    ...candidates.checks.map((name) => (name === null ? tr('The check of a candidate goes on to its end.') : tr('The check of {name} goes on to its end.', { name }))),
+    ...candidates.publications.map((name) => (name === null ? tr('The publication of a candidate goes on to its end.') : tr('The publication of {name} goes on to its end.', { name }))),
+  ])];
+}
+
 /**
  * What becomes of what is under way there. Another checkout of the machine reaches its runs as well.
- * @param {{ machine: Machine, atWork: number | null, isAlone: boolean }} props
+ * @param {{ machine: Machine, atWork: number | null, candidates: Card['candidates'], isAlone: boolean }} props
  */
-const Goes = ({ machine: { host, resting, takesCommands }, atWork, isAlone }) => h(
+const Goes = ({ machine: { host, resting, takesCommands }, atWork, candidates, isAlone }) => h(
   'ul',
   { class: 'settings__goes' },
   h('li', {}, isAlone
@@ -29,6 +47,7 @@ const Goes = ({ machine: { host, resting, takesCommands }, atWork, isAlone }) =>
   atWork === 0 ? null : h('li', {}, atWork === null
     ? tr('The runs at work on {host} go on to their end.', { host })
     : trCount('1 run at work on {host} goes on to its end.', '{count} runs at work on {host} go on to their end.', atWork, { host })),
+  ...candidateLines(host, candidates).map((words) => h('li', { key: words }, words)),
   resting.length === 0 || !isAlone ? null : h('li', {}, trCount('1 run rests there, and stays so until then.', '{count} runs rest there, and stay so until then.', resting.length)),
   takesCommands ? h('li', {}, tr('It has another code then. What is typed for it in another tab and not saved cannot be saved any more.')) : null,
 );
@@ -63,15 +82,15 @@ function Request({ order, item, withdraw }) {
   );
 }
 
-/** What waits for the machine. @param {{ orders: readonly Order[], items: import('./machine-end-desk.js').Card['items'], kept: string | null, withdraw: (order: Order) => void }} props */
+/** What waits for the machine. @param {{ orders: readonly Order[], items: Card['items'], kept: string | null, withdraw: (order: Order) => void }} props */
 const Waiting = ({ orders, items, kept, withdraw }) => [
   orders.length === 0 ? null : h('p', { key: 'says' }, tr('These requests wait for it. They are carried out when it listens again within 12 hours of the request, unless you withdraw them:')),
   orders.length === 0 ? null : h('ul', { key: 'list', class: 'ending__waits' }, orders.map((order) => h(Request, { key: order.id, order, item: items.get(order.item), withdraw }))),
   h('p', { key: 'kept', class: 'form-error', role: 'alert' }, kept),
 ];
 
-/** @param {{ machine: Machine, card: import('./machine-end-desk.js').Card, desk: EndDesk }} props */
-export function MachineEnd({ machine, card: { atWork, items, isAsked, unheard, kept }, desk }) {
+/** @param {{ machine: Machine, card: Card, desk: EndDesk }} props */
+export function MachineEnd({ machine, card: { atWork, candidates, items, isAsked, unheard, kept }, desk }) {
   const { listener, host, repository } = machine;
   const group = useRef(/** @type {HTMLDivElement | null} */ (null));
   const orders = desk.waiting(machine);
@@ -86,7 +105,7 @@ export function MachineEnd({ machine, card: { atWork, items, isAsked, unheard, k
     'div',
     { class: 'setup ending', role: 'group', tabIndex: -1, ref: group, 'aria-label': tr('Stop listening on {machine}?', { machine: `${host} · ${repository}` }) },
     h('h4', {}, tr('Stop listening?')),
-    h(Goes, { machine, atWork, isAlone: desk.beside(machine).length === 0 }),
+    h(Goes, { machine, atWork, candidates, isAlone: desk.beside(machine).length === 0 }),
     h(Waiting, { orders, items, kept, withdraw: (order) => desk.withdraw(listener, order).catch(failed) }),
     h('p', { class: 'hint' }, tr('Only its terminal can have it listen again.'), ' ', tr('If a service starts it, it comes back.'), h(ToRun, { remedy: { words: tr('To start it, run in its checkout:'), command: commandOf(machine) } })),
     h('p', { role: 'status' }, isAsked ? tr('Asking it to stop…') : unheard === null ? null : h(Told, { obstacle: unheardWhile(commandOf(machine))[unheard] })),

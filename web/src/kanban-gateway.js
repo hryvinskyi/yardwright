@@ -4,6 +4,7 @@
  * sends the changes a person asks for and the files they give.
  */
 
+import { parseCandidateAnswer } from './candidate-answers.js';
 import { parseBoard } from './kanban-cards.js';
 import { parseChanges } from './kanban-changes.js';
 import { parseReviewers } from './kanban-reviewers.js';
@@ -53,6 +54,8 @@ const FILE_TIMEOUT_MS = 130_000;
  *   what it answered to what only it can open; `null` while it did not
  * @property {(listener: string, ask: number, signal: AbortSignal) => Promise<ReadOutcome<'ends' | null>>} ending
  *   that it listens no more, as it was asked to; `null` while it did not say so
+ * @property {(listener: string, ask: number, signal: AbortSignal) => Promise<ReadOutcome<import('./candidate-answers.js').CandidateAnswer | null>>} candidates
+ *   what a checkout that listens said to what was asked of its candidates; `null` while it did not
  * @property {(asks: string, ask: number, signal: AbortSignal) => Promise<ReadOutcome<import('./machine-files.js').Named | null>>} files
  *   the files a machine named to a question of a run or of a checkout, whose questions are at `asks`; `null`
  *   while it did not
@@ -107,6 +110,7 @@ export function kanbanGateway({ fileTimeoutMs = FILE_TIMEOUT_MS, ...door }) {
     setup: (listener, ask, signal) => read(`/run-listeners/${encodeURIComponent(listener)}/asks/${ask}`, parseSetupAnswer, signal),
     sealed: (listener, ask, signal) => read(`/run-listeners/${encodeURIComponent(listener)}/asks/${ask}`, parseSealedAnswer, signal),
     ending: (listener, ask, signal) => read(`/run-listeners/${encodeURIComponent(listener)}/asks/${ask}`, parseEndAnswer, signal),
+    candidates: (listener, ask, signal) => read(`/run-listeners/${encodeURIComponent(listener)}/asks/${ask}`, parseCandidateAnswer, signal),
     files: (asks, ask, signal) => read(`${asks}/${ask}`, parseNamed, signal),
     starts: (listener, ask, signal) => read(`/run-listeners/${encodeURIComponent(listener)}/asks/${ask}`, parseStarts, signal),
     savedTexts: (signal) => read('/texts', parseTexts, signal),

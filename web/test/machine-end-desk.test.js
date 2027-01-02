@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { endDesk } from '../src/machine-end-desk.js';
+import { here, kept, process } from './candidate-sample.js';
 import { item, known, machine, order } from './kanban-sample.js';
 
 /** @typedef {import('../src/kanban-gateway.js').ChangeOutcome} ChangeOutcome */
@@ -37,11 +38,12 @@ const refused = (code) => ({ kind: 'refused', code, message: 'It cannot be.', de
 
 /**
  * A desk over a server that a case plays.
- * @param {{ made?: ChangeOutcome, answer?: () => Promise<'ends' | null>, looks?: readonly (Known | null)[], now?: Known }} [given] `made`
- *   is what comes of every change, `answer` what the machine says to the ask, `now` what is known at first, and `looks`
- *   what each look finds, one after the other; `null` where it reads nothing and an earlier read ends
+ * @param {{ made?: ChangeOutcome, answer?: () => Promise<'ends' | null>, looks?: readonly (Known | null)[], now?: Known, there?: import('../src/candidate-answers.js').Here | null }} [given] `made`
+ *   is what comes of every change, `answer` what the machine says to the ask, `now` what is known at first, `looks`
+ *   what each look finds, one after the other; `null` where it reads nothing and an earlier read ends; and `there` what
+ *   the machine has of candidates, `null` where it does not say
  */
-function desk({ made = { kind: 'ok', body: { ask: 1 } }, answer = async () => 'ends', looks = [], now = FIRST } = {}) {
+function desk({ made = { kind: 'ok', body: { ask: 1 } }, answer = async () => 'ends', looks = [], now = FIRST, there = null } = {}) {
   /** @type {import('../src/kanban-gateway.js').Change[]} */
   const sent = [];
   const seen = { looks: 0, signedOut: 0 };
@@ -62,6 +64,7 @@ function desk({ made = { kind: 'ok', body: { ask: 1 } }, answer = async () => 'e
         return made;
       },
       ending: async () => ({ kind: 'ok', value: await answer() }),
+      candidates: async () => (there === null ? { kind: 'missing' } : { kind: 'ok', value: { kind: 'here', here: there } }),
       item: async (id) => ({ kind: 'ok', value: { ...item(), id } }),
       runs: async ({ place }) => ({
         kind: 'ok',
@@ -86,9 +89,31 @@ function desk({ made = { kind: 'ok', body: { ask: 1 } }, answer = async () => 'e
 test('before the person agrees they see the runs at work without those that rest, and what waits for this checkout', async () => {
   const at = desk();
   await at.one.open(MACHINE);
-  assert.deepEqual(at.card(), { atWork: 2, items: new Map([[7, { ticket: '#7', title: 'Round the totals' }]]), isAsked: false, unheard: null, kept: null });
+  assert.deepEqual(at.card(), { atWork: 2, items: new Map([[7, { ticket: '#7', title: 'Round the totals' }]]), isAsked: false, unheard: null, kept: null, candidates: null });
   assert.deepEqual(at.one.waiting(MACHINE).map(({ id }) => id), [6]);
   assert.deepEqual(at.sent, []);
+});
+
+test('before the person agrees they see which checks and publications go on there, or that nobody knows', async () => {
+  const there = here({
+    kept: [kept()],
+    processes: [
+      process({ key: 'a' }),
+      process({ key: 'b', candidate: null }),
+      process({ key: 'c', kind: 'publish' }),
+      process({ key: 'd', state: { kind: 'done' } }),
+      process({ key: 'e', kind: 'tell' }),
+    ],
+  });
+  for (const [says, candidates] of /** @type {const} */ ([
+    [there, { checks: ['release for production', null], publications: ['release for production'] }],
+    [null, 'unknown'],
+  ])) {
+    const at = desk({ there: says });
+    await at.one.open({ ...MACHINE, keepsCandidates: true });
+    assert.deepEqual(at.card()?.candidates, candidates);
+    assert.deepEqual(at.sent.map(({ body }) => body), [{ want: 'candidates', candidates: { do: 'look' } }]);
+  }
 });
 
 test('beside another checkout of the machine a start waits for this one, and what is asked of a run where the other cannot do it', () => {

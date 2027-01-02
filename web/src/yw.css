@@ -1618,7 +1618,37 @@ span.impact__place { color: var(--text-2); }
 .candidate__decision .btn { justify-self: start; }
 .candidate__decision details { font-size: 13px; }
 .candidate__people { display: flex; flex-wrap: wrap; gap: 6px 14px; }
+/* The title of the page stands in the list, over which the candidates of the person's machines are drawn. */
+.pane:has(> .candidate-desk) { display: flex; flex-direction: column; }
+.pane:has(> .candidate-desk) > [data-region="list"] { display: contents; }
+.pane:has(> .candidate-desk) .bar-top { order: -1; }
+.pane > .candidate-desk, .pane:has(> .candidate-desk) > [data-region="list"] > * { flex: none; }
+.candidate-desk { overflow-wrap: anywhere; font-size: 13px; }
+.candidate-desk[hidden] { display: none; }
+.candidate-desk .grp h2 { font-size: 14px; font-weight: 600; }
+.candidate-desk__name { padding: 12px 24px 2px; font-size: 13px; font-weight: 500; color: var(--text-2); }
+.candidate-desk__place { display: grid; gap: 6px; padding-inline: 24px; color: var(--text-2); }
+.candidate-desk__place > p, p.candidate-desk__place { display: block; padding-block: 6px; }
+p.candidate-desk__nobody { padding-block: 20px 0; }
+.candidate-desk__older .cmd { max-width: 340px; }
+.candidate-desk__rows { list-style: none; }
+.candidate-desk button.row__t { width: 100%; text-align: left; }
+.candidate-desk .row:has(> div > span.row__t):hover { background: none; }
+.candidate-desk .row[data-open] { background: var(--sunk); }
+.candidate-desk__says { display: grid; gap: 6px; padding: 0 24px; color: var(--text-2); }
+.candidate-desk__says > p { padding: 2px 0 8px; }
+.candidate-desk__in { padding: 0 24px; }
+.candidate-desk__in > .acts { padding-bottom: 10px; }
+.candidate-desk__report { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; max-width: 860px; padding-block: 14px 22px; }
+.candidate-desk__report > .acts { padding-bottom: 0; }
+.candidate-desk__status:empty { display: none; }
+.candidate-desk__steps { display: flex; flex-wrap: wrap; gap: 8px; }
+.candidate-desk__steps .btn { height: auto; min-height: 30px; max-width: 100%; padding-block: 4px; white-space: normal; text-align: left; }
+.candidate-desk__more { display: grid; gap: 4px; list-style: none; }
+.candidate-desk__printed { max-height: calc(12lh + 20px); margin: 0; padding: 10px 12px; border-radius: 7px; background: var(--sunk); font: 400 12px/1.5 var(--mono); white-space: pre; overflow-wrap: normal; overflow: auto; }
+.candidate-desk__printed:focus-visible { outline-offset: -2px; }
 @media (max-width: 760px) {
   .row--candidate { grid-template-columns: minmax(0, 1fr); }
   .row--candidate .row__e { grid-column: 1; }
+  .candidate-desk__name, .candidate-desk__place, .candidate-desk__says, .candidate-desk__in { padding-inline: 16px; }
 }

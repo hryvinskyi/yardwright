@@ -10,6 +10,7 @@
  */
 
 import { TEXTS as board } from './texts-uk-board.js';
+import { TEXTS as candidates } from './texts-uk-candidates.js';
 import { TEXTS as conversation } from './texts-uk-conversation.js';
 import { TEXTS as entry } from './texts-uk-entry.js';
 import { TEXTS as impact } from './texts-uk-impact.js';
@@ -25,6 +26,6 @@ import { TEXTS as work } from './texts-uk-work.js';
 import { TEXTS as writing } from './texts-uk-writing.js';
 
 export const TEXTS = Object.freeze({
-  ...board, ...conversation, ...entry, ...impact, ...item, ...machines, ...pages, ...project, ...runs, ...settings, ...start, ...talk,
-  ...work, ...writing,
+  ...board, ...candidates, ...conversation, ...entry, ...impact, ...item, ...machines, ...pages, ...project, ...runs, ...settings, ...start,
+  ...talk, ...work, ...writing,
 });

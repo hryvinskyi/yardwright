@@ -145,3 +145,19 @@ export const oneWay = (each) => (value, path) => {
   }
   return parse(rest, `${path}.${name}`);
 };
+
+/**
+ * Parses an object whose `kind` names what it is, by the parser that its kind leads to.
+ * @template T
+ * @param {Readonly<Record<string, (raw: Record<string, unknown>, path: string) => T>>} each
+ * @returns {Parse<T>}
+ */
+export const ofKind = (each) => (value, path) => {
+  const raw = record(value, path);
+  const kind = text(raw.kind, `${path}.kind`);
+  const parse = Object.hasOwn(each, kind) ? each[kind] : undefined;
+  if (parse === undefined) {
+    throw new ContractError(`${path}.kind`, Object.keys(each).join(' or '));
+  }
+  return parse(raw, path);
+};

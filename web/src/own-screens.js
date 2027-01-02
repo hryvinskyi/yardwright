@@ -1,7 +1,7 @@
 // @ts-check
 /**
  * The parts of a page that draw and refresh themselves: the board, the office of the agents, the settings, the
- * project, and the card that leads a new member to their first run. The modules of each are loaded once a page
+ * project, the card that leads a new member to their first run, and the candidates of a person's machines. The modules of each are loaded once a page
  * has it.
  */
 
@@ -66,5 +66,18 @@ export function drawFirstSteps(app, deps) {
   const card = app.querySelector('[data-first-steps]');
   if (card instanceof HTMLElement) {
     reported('the first steps', import('./first-steps.js').then(({ mountFirstSteps }) => mountFirstSteps(card, deps)));
+  }
+}
+
+/**
+ * Draws the candidates of the person's machines, on a page that has a place for them.
+ * @param {HTMLElement} app the `.app` element
+ * @param {import('./candidates.js').CandidatesDeps} deps
+ * @returns {void}
+ */
+export function drawCandidates(app, deps) {
+  const desk = app.querySelector('[data-candidate-desk]');
+  if (desk instanceof HTMLElement) {
+    reported('the candidates of the machines', import('./candidates.js').then(({ mountCandidates }) => mountCandidates(desk, app, deps)));
   }
 }
