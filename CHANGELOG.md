@@ -10,10 +10,14 @@ takes its description from here.
 - **Run settings made in the browser.** *Look at the project…* in the settings shows which commands of the project would
   judge the work of a run on that machine, and writes those you take, as `yw init` does in the terminal. It works also
   where a machine has no run settings yet, and asks for the code of its terminal.
+- **Changes checked together from the browser.** *Check changes together…* on the page *Candidates* has a machine of
+  yours join the branches you pick and run your checks on the result. The page shows how far it is and which changes
+  break each other. From there you go on with a check, leave a change out, tell the work items and propose what passed.
+- **An approved candidate published from the browser.** *Publish it* stands beside the command, for whoever may publish
+  and has a machine that checked the candidate and listens. `from_browser = false` under `[candidates.publication]` in
+  `release.toml` keeps publishing to the terminal.
 - **Publish exactly the proposal you looked at.** `yw candidate publish <id> --proposal <number>` publishes nothing when
-  the candidate has another proposal by now. `from_browser = false` under `[candidates.publication]` in `release.toml`
-  keeps publishing to the terminal; without it, a checkout that listens also publishes when its member asks for that
-  from the browser.
+  the candidate has another proposal by now.
 
 ### Fixed
 
@@ -24,6 +28,7 @@ takes its description from here.
 ### Upgrading
 
 - An older `yw` refuses a `release.toml` with `from_browser`. Update every machine that has the file before you add it.
+- For candidates in the browser, update `yw` on your machine too, and start `yw run listen` again.
 
 ## 0.10.0 (2026-12-31)
 

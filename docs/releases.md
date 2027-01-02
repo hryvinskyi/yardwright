@@ -87,6 +87,8 @@ To see it by hand, at the top of a checkout:
   ./test.sh
 ```
 
+To do this from a web page, see [Check from the browser](#check-from-the-browser).
+
 ## What a check does
 
 A check makes **trials**. One trial joins some of the changes to the base, one after another, and runs the commands of
@@ -271,6 +273,25 @@ its commits. Until then they stay; only another check of the same candidate with
 
 yw keeps the records under `candidates/` in its [state directory](../README.md#configuring-a-client), and the joined
 commits under `refs/yw/candidates/` of the repository. `git push --mirror` sends these refs too.
+
+## Check from the browser
+
+While `yw run listen` runs in the checkout, you check, propose and remove its candidates on the page **Candidates** too.
+[The help of the pages](guide/candidates.md) tells how. The listener gives the same commands as you would in a terminal,
+so the same rules hold, and each list shows what the other way made. This is what differs:
+
+- **Variables** come from the terminal or the service in which the listener was started. The page names those that are
+  missing there. End the listener and start it again after you set one.
+- **Branches** are taken from the remote of the `base` in `run.toml`, as they stand there when the check begins. Without
+  a `run.toml` that is the remote of the scenario's `base`, or with `base_tag` `origin` or the only remote. A branch
+  that is only on your computer, and a pull request from a fork, cannot be picked: name them with `--change` in a
+  terminal.
+- **The commands of `release.toml`** are not on the page. It shows their names, and the end of what the failed ones
+  printed. `yw candidate report <id>` shows the rest.
+- **A check goes on** when the listener ends. The next listener tells the page what came of it.
+
+Only you see the candidates of your machine there, until you propose one. [Who can start a run on your
+machine](operations.md#who-can-start-a-run-on-your-machine) says what somebody with your sign-in could do.
 
 ## What to know before you rely on it
 

@@ -87,8 +87,8 @@ button is not there, see [A button of a machine is missing](trouble.md#a-button-
 
 ## Stop a machine listening
 
-1. In **Settings**, press **Stop listening…** at that machine. The page says which runs go on, and which of your
-   requests wait for it.
+1. In **Settings**, press **Stop listening…** at that machine. The page says which runs, checks and publications of
+   candidates go on, and which of your requests wait for it.
 2. Press **Withdraw** at each request that you do not want carried out.
 3. Press **Stop listening**.
 

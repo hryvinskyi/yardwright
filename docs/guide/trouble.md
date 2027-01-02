@@ -108,6 +108,62 @@ A link works once.
 If you did not use the link yourself, somebody else may have: whoever reads your mail, or whoever saw your terminal.
 Have an admin of your project make a new token for you. That signs you out of every browser and removes the address.
 
+## A machine did not answer about its candidates
+
+The machine sleeps, or has lost its connection. Wake it, see that it listens, and press **Ask again**.
+
+## It is not known whether a machine began what you asked for
+
+The answer was lost on its way. Press the button that stands there once more: **Try again** in a row, **Check them** in
+the form, or **Publish it**. The machine begins the same thing only once.
+
+When no checkout listens there, [have it listen](machines.md#have-a-machine-listen) first.
+
+## It is not known what came of it
+
+The machine began what you asked for, and its end was not heard. See that the machine listens. For a publication, press
+**Go on** or **Publish it**. For anything else, read how the candidate stands, and press the button again when it is not
+done.
+
+## Something is at work on the candidates there
+
+A command in the terminal of that machine, or something you asked for before, is at work. Wait for its end.
+
+## The button Check changes together is not there
+
+The page says why: the checkout needs the file `.git/yw/release.toml`, the file names no scenario, or it cannot be used.
+Put the file right on that computer. See [Check changes together](candidates.md#check-changes-together).
+
+## The machine lacks a variable
+
+A command in `.git/yw/release.toml`, or the program that publishes, takes a variable, such as the address of a database,
+that was not set where you started the listening.
+
+1. On that computer, end the listening with Ctrl-C.
+2. Set the variable in the terminal, and start the listening there again. When a service has the machine listen, set it
+   in the service, and start that again.
+
+## Publish it is not there
+
+It is on the page of an approved candidate for those who may publish it. Find what the page says:
+
+- It names none of your machines: none that listens has checked this candidate. [Have the machine
+  listen](machines.md#have-a-machine-listen) that is named above the command.
+- **lets it be published from a terminal only**: whoever set that machine up wants it so. Give the command there.
+- **The publication takes** a variable: see [The machine lacks a variable](trouble.md#the-machine-lacks-a-variable).
+- **names no way to publish it**, **does not name the scenario**, **has no file any more** or **cannot be used**:
+  `.git/yw/release.toml` on that computer was changed after the check. Put it back.
+
+When there is no **To publish it** at all, the mark of the candidate says why: it waits for an approval, needs another
+one or has to be proposed anew, it is being published at this moment, or it is closed.
+
+## A machine did not publish a candidate
+
+The page says that the machine **did not publish it**, and gives the machine's reason below. Often something moved after
+the approval: a branch, the base, or what was published there before. Then whoever proposed the candidate [takes it
+back](candidates.md#take-a-candidate-back), has the changes checked again and proposes the result. Otherwise put right
+what the words name, and press **Publish it** again.
+
 ## This browser cannot seal what it sends
 
 The commands of a machine open only on a page whose address begins with `https://`. Ask who runs your server for that

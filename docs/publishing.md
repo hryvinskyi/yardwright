@@ -127,6 +127,11 @@ Whoever publishes works in the checkout, on the machine where the candidate pass
    number, which stands at the end of its key: `yw candidate publish <id> --proposal 1772442720222406`. When the
    candidate has another proposal by now, nothing is published.
 
+   While `yw run listen` runs in the checkout, **Publish it** on the page of the proposal does the same for you, and
+   publishes only the proposal that the page shows. The listener needs the variables that the program asks for: start it
+   where they are set. When something keeps it from publishing, the page says what.
+   `from_browser = false` [keeps publishing to the terminal](#set-it-up).
+
 5. For a candidate with `base_tag`, tag what went out with its version, unless your deployment does that. The commit is
    the one after `together`:
 
@@ -141,7 +146,7 @@ Whoever publishes works in the checkout, on the machine where the candidate pass
 **When the command was broken off, or ends with status 3, give it again.** It asks the program first what became of the
 request, and goes on from there. That is safe after Ctrl+C, a crash, a lost connection and a computer that slept. After
 a crash yw still counts the dead process for up to 2 minutes and refuses the command with status 1 and your own name:
-wait, and give it again.
+wait, and give it again. On the page, **Go on** gives the same command.
 
 ## Approve a candidate
 

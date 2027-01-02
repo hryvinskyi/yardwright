@@ -1516,6 +1516,13 @@ to the machine.
   list, and requests to start or stop a run wait meanwhile. For a run it lists the worktree the run works in, or the
   checkout the run began from when there is none. Only you see the names. They pass the server as any other ask does,
   and the listener neither prints them nor writes them down.
+- **Candidates.** For the page *Candidates* the machine tells which [candidates](releases.md) it keeps and what came of
+  their checks, with the end of what up to 5 failed ones printed, 16 KiB of each at most. Of `release.toml` it tells
+  names, limits and which variables are missing, but no command and no value. Only you see this, and it passes the
+  server as any other ask does. What you have it do there is a `yw candidate` command in a process of its own, which
+  goes on when the listener ends. It has the variables and the `PATH` of the listener. What such a process printed is in
+  `candidates/<repository>/asked/` in the state directory. It is removed after 7 days, when the next one begins. An ask
+  that the machine came to more than a minute late begins nothing.
 - **Worktrees opened for you** are at `<checkout>-runs/<run>-open` (see
   [Follow, stop and pick up runs](../README.md#follow-stop-and-pick-up-runs)). When it starts and then every 10 minutes,
   the listener looks for those whose run is over, or whose pull request waits, reads that pull request as `yw run
@@ -2047,7 +2054,11 @@ They can [delete the work of a run](#delete-the-work-of-a-run) that is over, als
 can read all that the programs of your runs printed, the names of the files in the checkout and in the worktrees of your
 runs, the pictures you sent to their agents, and the open pull requests and the branches of the repository. They can
 have a worktree opened for a run and removed again, which copies the files of `copy` and runs the commands of
-`[[run.prepare]]` and `[[run.clean_up]]`. They can read and change the settings that [the form *Change…*
+`[[run.prepare]]` and `[[run.clean_up]]`. They can have [changes checked together](releases.md#check-from-the-browser)
+by a scenario of your `release.toml`, which runs the code of those branches, and read what the checks printed. They can
+propose what passed, write notes on the items of the changes that break a candidate, remove its record, and publish one
+that was approved, as far as the project lets you publish. They cannot approve what the project does not let you
+approve. They can read and change the settings that [the form *Change…*
 shows](#change-how-runs-work-from-the-browser), and such a change holds for every run you start after it, in a terminal
 too. To open the forms that show and change the commands of `run.toml`, the variables and tool servers of agents, and
 the worktree pool, they need the code of the machine's terminal as well (see [What the code of the terminal
@@ -2123,6 +2134,8 @@ To limit what can happen:
 
 - run `yw run listen` only while you want runs from the browser, with `--at-once` as low as you need: it counts the runs
   of one project, so listeners of two projects allow twice as many;
+- set [`from_browser = false`](release-settings.md#candidatespublication) in `release.toml` to have candidates published
+  from a terminal only, or start the listener without the variables that publishing takes;
 - give the listener `--commands-from-browser` only while you want to change commands, what agents are given or the
   worktree pool from the browser, or have the project looked at or the machine checked there;
 - keep `time` and `budget_usd` in `run.toml` at what one run may cost you: they hold for each run, not for all of them;
