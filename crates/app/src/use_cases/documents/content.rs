@@ -123,18 +123,24 @@ impl Content {
 
     /// A text that was put together for a document that says `current`. It can have become longer than one that is
     /// sent may be, and is taken then when the document was no shorter.
-    pub(super) fn put_together(
+    fn put_together(
         text: String,
         was_straightened: bool,
         current: &str,
     ) -> Result<Self, DocumentRefused> {
-        let kind = DocumentKind::Note;
-        let content = Self::text(text, was_straightened);
-        if content.size > kind.most_bytes() && content.size > size_of(current.as_bytes()) {
-            return Err(DocumentRefused::TooLarge { kind });
-        }
-        Ok(content)
+        require_length(&text, current)?;
+        Ok(Self::text(text, was_straightened))
     }
+}
+
+/// Refuses a text that is longer than a note may be, unless the note says something as long already.
+pub(super) fn require_length(text: &str, current: &str) -> Result<(), DocumentRefused> {
+    let kind = DocumentKind::Note;
+    let size = size_of(text.as_bytes());
+    if size > kind.most_bytes() && size > size_of(current.as_bytes()) {
+        return Err(DocumentRefused::TooLarge { kind });
+    }
+    Ok(())
 }
 
 fn size_of(bytes: &[u8]) -> u64 {

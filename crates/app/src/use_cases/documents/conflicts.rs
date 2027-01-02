@@ -14,7 +14,7 @@ use yw_notes::Span;
 
 use super::DocumentChange;
 use super::arriving::{Arrival, Coming};
-use super::content::{Content, Edition, Since};
+use super::content::{Content, Edition, Since, require_length};
 use super::desk::{Desk, Hand, MOST_TRIES, NewVersion, Told, outcome, require_kept};
 use super::finding::{lacks, latest, latest_text};
 use super::meaning::Meant;
@@ -84,12 +84,13 @@ impl SettleDocumentConflict {
                     return Err(DocumentRefused::ConflictSettled { end: *end }.into());
                 }
             };
-            if let (ConflictEnd::Taken, Editions::Removed { common, other }, Some(_)) =
+            if let (ConflictEnd::Taken, Editions::Removed { other, .. }, Some(_)) =
                 (input.end, editions, document.removed_at)
             {
+                let last = latest_text(&mut work, &document).await?;
                 drop(work);
                 let text = other.clone();
-                Content::put_together(text.clone(), false, common)?;
+                require_length(&text, &last)?;
                 match self.bring_back(hand, document, &conflict, text).await? {
                     Some(done) => return Ok(done),
                     None => continue,
