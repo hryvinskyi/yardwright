@@ -227,6 +227,27 @@ export function pipelinesDesk({ codes = machineCodes(), ...kept }) {
     }
   };
 
+  /** What is on its way into the form of a machine. @type {Map<string, Promise<void>>} */
+  const arriving = new Map();
+
+  /** Brings something into the form, which is saved only once that is there. @param {string} listener @param {() => Promise<void>} act */
+  const bring = async (listener, act) => {
+    const done = act();
+    arriving.set(listener, done);
+    try {
+      await done;
+    } finally {
+      arriving.delete(listener);
+    }
+  };
+
+  /** Whether the form holds all that was to come into it, once that is known. @param {string} listener */
+  const hasAllOfIt = async (listener) => {
+    const coming = arriving.get(listener);
+    await coming;
+    return coming === undefined || chosen.get(listener)?.untaken === null;
+  };
+
   /** Reads a description that is not the one in the form. @param {string} listener @param {Chosen} of @param {Readonly<Record<string, unknown>>} which */
   const readOther = async (listener, of, which) => {
     const answer = await hear(listener, { want: 'read', ...which }, of.asking.signal);
@@ -281,11 +302,15 @@ export function pipelinesDesk({ codes = machineCodes(), ...kept }) {
       }
       chosen.set(listener, of);
       await form.open(open.machine);
-      const begins = copyOf === null || formIn(listener) === null ? null : await readOther(listener, of, { name: copyOf });
-      if (begins !== null) {
-        form.type(listener, () => copied(begins));
-      } else if (copyOf !== null && formIn(listener) !== null) {
-        setChosen(listener, of, { untaken: copyOf });
+      if (copyOf !== null && formIn(listener) !== null) {
+        await bring(listener, async () => {
+          const begins = await readOther(listener, of, { name: copyOf });
+          if (begins === null) {
+            setChosen(listener, of, { untaken: copyOf });
+          } else {
+            form.type(listener, () => copied(begins));
+          }
+        });
       }
       follow(listener, 0);
     },
@@ -346,15 +371,20 @@ export function pipelinesDesk({ codes = machineCodes(), ...kept }) {
         return;
       }
       setChosen(listener, of, { taking: version, untaken: null });
-      const standing = await readOther(listener, of, { name: of.name, version });
-      setChosen(listener, of, { taking: null, untaken: standing === null ? version : null });
-      if (standing !== null) {
-        type(listener, (typed) => withText(typed, standing.text));
-      }
+      await bring(listener, async () => {
+        const standing = await readOther(listener, of, { name: of.name, version });
+        setChosen(listener, of, { taking: null, untaken: standing === null ? version : null });
+        if (standing !== null) {
+          type(listener, (typed) => withText(typed, standing.text));
+        }
+      });
     },
 
     /** @param {string} listener */
     async save(listener) {
+      if (!await hasAllOfIt(listener)) {
+        return;
+      }
       const name = chosen.get(listener)?.name ?? '';
       await form.save(listener);
       await afterSave(listener, name);

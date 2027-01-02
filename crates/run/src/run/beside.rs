@@ -8,6 +8,7 @@ use yw_domain::run::pipeline::PipelineName;
 
 use super::Run;
 use super::as_it_is::refused_by;
+use crate::limits::Spent;
 use crate::outcome::{Checks, Review};
 use crate::pipeline::{Expect, PipelineStep};
 use crate::state::{Assignment, State};
@@ -59,6 +60,17 @@ impl Run {
     /// Keeps a `review` of the work at `commit` that a step beside it kept from counting.
     pub fn keep_review(&mut self, commit: CommitSha, review: Review) {
         self.kept_review = Some(KeptReview { commit, review });
+    }
+
+    /// The run while a `review` of the work at `commit`, which took `spent`, is done and a step beside it is
+    /// not: should its process end now, the next one pays for no second review.
+    #[must_use]
+    pub fn with_review_done(&self, commit: CommitSha, review: Review, spent: Spent) -> Self {
+        let mut next = self.clone();
+        next.mark_agent_returned();
+        next.spent = next.spent().plus(spent);
+        next.keep_review(commit, review);
+        next
     }
 
     /// The review that was kept of the work at `commit`.

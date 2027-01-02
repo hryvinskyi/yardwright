@@ -3314,6 +3314,8 @@ beside = true
   fix round. The review is done to its end and paid for, also when the commands beside it fail.
 - **When a command could not judge the work**, as when it ends with the exit status 75 each time, the run is held up as
   ever. What the others said of this commit counts after `yw run resume`, the review included.
+- **When the machine goes down meanwhile,** a review that was done by then counts too, and is not paid for again. The
+  commands that judge the work beside it begin anew with `yw run resume`.
 - **Your commands share the tree and the machine.** They may write only what git ignores, and two of them must not
   write the same files or use the same port. Put those one after the other.
 - **Time** counts once, as long as the longest of them took. The card of the run names the last of the steps.

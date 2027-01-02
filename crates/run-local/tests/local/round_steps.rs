@@ -353,3 +353,34 @@ fn a_review_is_not_paid_for_again_when_a_command_beside_it_could_not_judge() {
     assert_eq!(*progress.run.state(), published());
     assert_eq!(factory.reviewer.calls(), 1);
 }
+
+#[test]
+fn a_review_done_before_the_commands_beside_it_is_kept_should_the_machine_go_down_meanwhile() {
+    let place = tempfile::tempdir().unwrap();
+    let free = place.path().join("free");
+    let mut factory = Factory::new(RIGHT, APPROVE, 0);
+    factory.settings.limits = Limits::new(time::Duration::MINUTE, 0, None).unwrap();
+    let steps = with_style_beside(
+        format!("until test -e '{}'; do sleep 0.05; done", free.display()),
+        ("review", Does::Review),
+    );
+    let mut left = None;
+    let whole = factory.go_on(factory.prepared(&steps), |saved| {
+        if factory.reviewer.calls() == 1 && left.is_none() {
+            left = Some(saved.clone());
+            fs::write(&free, "").unwrap();
+        }
+    });
+    assert_eq!(*whole.run.state(), published());
+
+    let left = left.unwrap();
+    assert_eq!(stands_on(&left), Some("review"));
+    assert_eq!(
+        left.run.spent().known_cost(),
+        whole.run.spent().known_cost()
+    );
+    let progress = factory.go_on(left, |_| {});
+    assert_eq!(*progress.run.state(), published());
+    assert_eq!(factory.reviewer.calls(), 1);
+    assert_eq!(progress.reviews, 1);
+}

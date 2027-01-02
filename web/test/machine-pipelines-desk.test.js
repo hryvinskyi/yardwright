@@ -133,6 +133,22 @@ test('an earlier version takes the place of the draft, and nothing is written fo
   assert.deepEqual(at.asked.filter(({ want }) => want === 'change'), []);
 });
 
+test('saved while an earlier version is still on its way, the description is saved as that version, and not at all when it does not come', async () => {
+  const came = await opened(says({ stands: described({ text: 'as it was', version: 1 }) }), says({ looked: lookedAt() }), says({ stands: described() }), says(LISTED));
+  const taken = came.one.take(LISTENER, 1);
+  await came.one.save(LISTENER);
+  await taken;
+  assert.deepEqual(changeOf(came)?.wanted, { text: 'as it was' });
+
+  const lost = await opened(says({ looked: lookedAt() }), says({ closed: 'not_there' }));
+  entitles(lost, 'Another');
+  await lost.read();
+  const missed = lost.one.take(LISTENER, 1);
+  await lost.one.save(LISTENER);
+  await missed;
+  assert.deepEqual([changeOf(lost), lost.open().untaken], [undefined, 1]);
+});
+
 test('a machine that says nothing of a draft is asked about it again', async () => {
   const at = await listed(says({ stands: described() }), says({ closed: 'unusable' }), says({ looked: lookedAt() }));
   await at.one.choose(LISTENER, 'triage');

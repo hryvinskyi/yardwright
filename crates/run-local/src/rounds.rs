@@ -378,8 +378,8 @@ impl Rounds<'_> {
             State::Checking | State::Rechecking => {
                 self.check(&place, &mut progress, &mut checked_head)
             }
-            State::Reviewing => self.review(item, &place, &mut progress, metric),
-            State::LookingOver => self.look_over(item, &place, &mut progress, metric),
+            State::Reviewing => self.review(item, &place, &mut progress, metric, save)?,
+            State::LookingOver => self.look_over(item, &place, &mut progress, metric, save)?,
             State::Publishing => self.publish(item, &place, &progress),
             State::WaitingForAnswer(_)
             | State::WaitingForCi(_)

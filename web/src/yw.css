@@ -1456,7 +1456,7 @@ div.pipe__verdict { display: grid; justify-items: start; gap: 6px; margin: 0; }
 .pipe__versions li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
 .pipe__versions .btn { margin-left: auto; }
 .pipe__legend.pipe__legend { font-size: 13px; font-weight: 500; }
-.pipe__title { font-size: 14px; font-weight: 600; }
+.pipe__title { margin: 0; font-size: 14px; font-weight: 600; }
 .pipes { display: grid; list-style: none; border-block: 1px solid var(--line); }
 .pipes li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px 12px; padding: 10px 0; overflow-wrap: anywhere; }
 .pipes li + li { border-top: 1px solid var(--line); }

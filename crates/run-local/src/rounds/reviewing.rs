@@ -1,6 +1,8 @@
 //! The review of the work by another agent: the one its pipeline asks for, and one that its person asks
 //! for once the pull request is open.
 
+use std::io;
+
 use yw_domain::commit::CommitSha;
 use yw_run::{
     Answer, AskedFor, Failure, ItemBrief, Limit, Order, PicturesAtHand, Requested, Said, Spent,
@@ -25,39 +27,41 @@ struct UnderReview<'a> {
 }
 
 impl Rounds<'_> {
-    /// Another agent's review of the work, which must leave the tree as it found it.
+    /// Another agent's review of the work, which must leave the tree as it found it. `save` writes down a
+    /// review that is done before the steps beside it are.
     pub(super) fn review(
         &self,
         item: &ItemBrief<'_>,
         place: &Workplace,
         progress: &mut Progress,
         metric: &mut StageMetric,
-    ) -> (Step, Spent) {
+        save: &mut dyn FnMut(&Progress) -> io::Result<()>,
+    ) -> io::Result<(Step, Spent)> {
         let run = &progress.run;
         let Some(checks) = run.checks() else {
-            return (
+            return Ok((
                 broken("there are no checks to review by".to_owned()),
                 Spent::default(),
-            );
+            ));
         };
         let Some(at) = run.checked_head().cloned() else {
-            return (Step::Recheck, Spent::default());
+            return Ok((Step::Recheck, Spent::default()));
         };
         if let Err(error) = self.trees.require_at(place, &at) {
-            return (tree_failure(error), Spent::default());
+            return Ok((tree_failure(error), Spent::default()));
         }
         let beside = match self.beside(place, run, &at) {
             Ok(beside) => beside,
-            Err(ended) => return (ended, Spent::default()),
+            Err(ended) => return Ok((ended, Spent::default())),
         };
         if let Some(review) = run.kept_review(&at).cloned() {
             let kept = || (Step::Reviewed(review), Spent::default());
             let (done, came) = self.while_beside(beside, (run, place, &at), kept);
-            return came.written_into(&mut progress.run, &at, done);
+            return Ok(came.written_into(&mut progress.run, &at, done));
         }
         let seen = match self.under_review(progress, place, &at) {
             Ok(seen) => seen,
-            Err(why) => return (broken(why), Spent::default()),
+            Err(why) => return Ok((broken(why), Spent::default())),
         };
         let prompt = reviewer_prompt(
             item,
@@ -70,7 +74,7 @@ impl Rounds<'_> {
             &progress.reply,
             seen.pictures.as_ref(),
         );
-        self.judged(item, &prompt, (&seen, beside), progress, metric)
+        self.judged(item, &prompt, (&seen, beside), (progress, metric), save)
     }
 
     /// The review that the person of the run asked for, of the branch as it stands: also of work that the
@@ -82,21 +86,22 @@ impl Rounds<'_> {
         place: &Workplace,
         progress: &mut Progress,
         metric: &mut StageMetric,
-    ) -> (Step, Spent) {
+        save: &mut dyn FnMut(&Progress) -> io::Result<()>,
+    ) -> io::Result<(Step, Spent)> {
         let run = &progress.run;
         let Some(request) = run.review_request() else {
-            return (
+            return Ok((
                 broken("nobody asked for this review".to_owned()),
                 Spent::default(),
-            );
+            ));
         };
         let at = match self.trees.clean_head(place) {
             Ok(at) => at,
-            Err(error) => return (tree_failure(error), Spent::default()),
+            Err(error) => return Ok((tree_failure(error), Spent::default())),
         };
         let seen = match self.under_review(progress, place, &at) {
             Ok(seen) => seen,
-            Err(why) => return (broken(why), Spent::default()),
+            Err(why) => return Ok((broken(why), Spent::default())),
         };
         let prompt = requested_review_prompt(
             item,
@@ -112,7 +117,7 @@ impl Rounds<'_> {
             &progress.reply,
             seen.pictures.as_ref(),
         );
-        self.judged(item, &prompt, (&seen, Vec::new()), progress, metric)
+        self.judged(item, &prompt, (&seen, Vec::new()), (progress, metric), save)
     }
 
     /// The commit `at` of the work at `place`, as a reviewer is given it, or why it could not be read.
@@ -144,10 +149,11 @@ impl Rounds<'_> {
         item: &ItemBrief<'_>,
         prompt: &str,
         (seen, beside): (&UnderReview<'_>, Vec<Beside>),
-        progress: &mut Progress,
-        metric: &mut StageMetric,
-    ) -> (Step, Spent) {
+        (progress, metric): (&mut Progress, &mut StageMetric),
+        save: &mut dyn FnMut(&Progress) -> io::Result<()>,
+    ) -> io::Result<(Step, Spent)> {
         let run = &progress.run;
+        let others_judge = !beside.is_empty();
         let order = Order {
             prompt,
             work: Work::Review,
@@ -155,15 +161,29 @@ impl Rounds<'_> {
             profile: &self.settings.reviewer_profile,
             readable: &readable(item, seen.pictures.as_ref(), &seen.word_pictures),
         };
-        let (launched, came) = self.while_beside(beside, (run, seen.place, seen.at), || {
-            self.agents.launch(
-                self.reviewer,
-                &order,
-                self.place(run, seen.place, &seen.records),
-                self.trees.time_left(time_left(run)),
-            )
-        });
-        let (answer, spent) = agent_outcome(launched, metric);
+        let ((answer, spent, saved), came) =
+            self.while_beside(beside, (run, seen.place, seen.at), || {
+                let launched = self.agents.launch(
+                    self.reviewer,
+                    &order,
+                    self.place(run, seen.place, &seen.records),
+                    self.trees.time_left(time_left(run)),
+                );
+                let (answer, spent) = agent_outcome(launched, metric);
+                let saved = match &answer {
+                    Ok(Answer {
+                        said: Said::Reviewed(review),
+                        ..
+                    }) if others_judge => save(&Progress {
+                        run: run.with_review_done(seen.at.clone(), review.clone(), spent),
+                        reviews: progress.reviews.saturating_add(1),
+                        ..progress.clone()
+                    }),
+                    Ok(_) | Err(_) => Ok(()),
+                };
+                (answer, spent, saved)
+            });
+        saved?;
         // Looked at once nothing runs there any more, for a command may leave a file for a while.
         let changed = if came.found_the_tree_changed() {
             None
@@ -179,7 +199,7 @@ impl Rounds<'_> {
             (Some(step), _) | (None, Err(step)) => step,
             (None, Ok(answer)) => self.verdict(answer, progress),
         };
-        came.written_into(&mut progress.run, seen.at, (step, spent))
+        Ok(came.written_into(&mut progress.run, seen.at, (step, spent)))
     }
 
     /// What the `answer` of a reviewer that left the tree as it was makes of the run.
