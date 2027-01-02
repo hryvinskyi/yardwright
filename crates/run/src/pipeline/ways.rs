@@ -60,13 +60,6 @@ impl Pipeline {
     /// steps.
     pub const MOST_WAYS: usize = 64;
 
-    /// Whether on some way through it nobody but its own checks judges what came of it.
-    pub fn may_go_unreviewed(&self) -> bool {
-        let every = self.every_outcome().unwrap_or_default();
-        let mut ways = every.iter().map(|outcomes| self.way(outcomes));
-        ways.any(|way| !way.may_be_reviewed())
-    }
-
     /// The way of a run whose steps came to `outcomes`. A step that was not taken came to nothing, whatever
     /// `outcomes` say of it.
     pub(crate) fn way(&self, outcomes: &CameTo<'_>) -> Way<'_> {
@@ -98,8 +91,7 @@ impl Pipeline {
         }
         let every = self.every_outcome()?;
         let mut is_reached = vec![false; self.steps.len()];
-        let mut with_approval: Vec<(&PipelineStep, CameTo<'_>)> = Vec::new();
-        let mut without_approval: Vec<(String, CameTo<'_>)> = Vec::new();
+        let mut working: Vec<WorkingWay<'_>> = Vec::new();
         for outcomes in &every {
             let way = self.way(outcomes);
             way.check_order()
@@ -110,21 +102,22 @@ impl Pipeline {
                 }
             }
             if way.may_work() {
-                let decided = way.decided(outcomes);
-                match way.approval() {
-                    Some(approval) => with_approval.push((approval, decided)),
-                    None => without_approval.push((told(outcomes), decided)),
-                }
+                working.push(WorkingWay {
+                    approvals: way.approvals(),
+                    decided: way.decided(outcomes),
+                    outcomes,
+                });
             }
         }
-        for (approval, one) in &with_approval {
-            let past = without_approval
-                .iter()
-                .find(|(_, other)| !is_parted(one, other));
-            if let Some((outcomes, _)) = past {
+        for one in &working {
+            let passed_by = working.iter().find_map(|other| {
+                let approval = one.approval_passed_on(other)?;
+                Some((approval, other))
+            });
+            if let Some((approval, other)) = passed_by {
                 return Err(PipelineError::PastApproval {
-                    step: approval.name.clone(),
-                    outcomes: outcomes.clone(),
+                    step: approval.clone(),
+                    outcomes: told(other.outcomes),
                 });
             }
         }
@@ -211,10 +204,33 @@ fn told(outcomes: &CameTo<'_>) -> String {
     told
 }
 
-/// Whether a person who made the decisions `one` has to decide something else to come to the `other`.
-fn is_parted(one: &CameTo<'_>, other: &CameTo<'_>) -> bool {
-    one.iter()
-        .any(|(step, outcome)| other.get(step).is_some_and(|other| other != outcome))
+/// A way that leads to work, as it lies between its person and the agent.
+struct WorkingWay<'a> {
+    /// The steps on it in which the person approves something.
+    approvals: BTreeSet<&'a PipelineName>,
+    /// What the person decides on it.
+    decided: CameTo<'a>,
+    /// What leads along it.
+    outcomes: &'a CameTo<'a>,
+}
+
+impl<'a> WorkingWay<'a> {
+    /// The approval on this way that a run misses on the `other`, which asks for some of these approvals and
+    /// for no other, when what the agent says is all that parts the two.
+    fn approval_passed_on(&self, other: &Self) -> Option<&'a PipelineName> {
+        let has_fewer = other.approvals.is_subset(&self.approvals);
+        let mut missed = self.approvals.difference(&other.approvals);
+        let missed = missed.next().filter(|_| has_fewer)?;
+        (!self.is_parted_from(other)).then_some(*missed)
+    }
+
+    /// Whether its person has to decide something else for a run to go the `other` way.
+    fn is_parted_from(&self, other: &Self) -> bool {
+        self.decided.iter().any(|(step, outcome)| {
+            let there = other.decided.get(step);
+            there.is_some_and(|there| there != outcome)
+        })
+    }
 }
 
 impl<'a> Way<'a> {
@@ -326,10 +342,11 @@ impl<'a> Way<'a> {
             .collect()
     }
 
-    fn approval(&self) -> Option<&'a PipelineStep> {
-        self.steps()
-            .map(|(_, step)| step)
-            .find(|step| step.does == Does::Approval)
+    /// The steps in which its person approves something.
+    fn approvals(&self) -> BTreeSet<&'a PipelineName> {
+        let steps = self.steps().map(|(_, step)| step);
+        let approvals = steps.filter(|step| step.does == Does::Approval);
+        approvals.map(|step| &step.name).collect()
     }
 
     /// The step taken right before `place`.

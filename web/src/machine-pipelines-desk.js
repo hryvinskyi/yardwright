@@ -7,45 +7,37 @@
 
 import { machineCodes } from './machine-codes.js';
 import { unheardOf } from './machine-form-desk.js';
-import { asksNothing, copied, formOf, movedTo, seenAs, stopOf, supposedOf, wantedOf, withText } from './machine-pipelines-form.js';
-import { faultSaid } from './machine-pipelines-words.js';
+import { asksNothing, copied, formOf, movedTo, seenAs, stopOf, wantedOf, withStopSeen, withText } from './machine-pipelines-form.js';
+import { draftLooks } from './machine-pipelines-looks.js';
+import { FAULTS } from './machine-pipelines-words.js';
 import { parseDescriptionAnswer, parsePipelinesAnswer } from './machine-pipelines.js';
 import { sealedDesk } from './machine-sealed-desk.js';
 import { askingWithCode } from './machine-with-code.js';
 
 /** @typedef {import('./kanban-control.js').Machine} Machine */
 /** @typedef {import('./machine-pipelines.js').Standing} Standing */
-/** @typedef {import('./machine-pipelines.js').Looked} Looked */
 /** @typedef {import('./machine-pipelines.js').Refusal} Refusal */
 /** @typedef {import('./machine-pipelines-form.js').Typed} Typed */
 /** @typedef {import('./machine-pipelines-form.js').PipelineForm} PipelineForm */
 /** @typedef {import('./machine-form-desk.js').Unheard} Unheard */
 
-/** Why there is nothing to show. @typedef {import('./machine-with-code.js').Locked | import('./machine-pipelines.js').NotShown} Closed */
-
+/** @typedef {import('./machine-pipelines-looks.js').Closed} Closed */
+/** @typedef {import('./machine-pipelines-looks.js').Look} Look */
 /** @typedef {import('./machine-form-desk.js').Card<PipelineForm, Closed, Refusal>} FormCard */
 
 /**
- * What the machine says of the draft. `looked` is the last it said, `isCurrent` whether that is of the draft as
- * it is typed, and `why` why it says nothing of it.
- * @typedef {{ looked: Looked | null, isCurrent: boolean, why: Unheard | Closed | null }} Look
- */
-
-/**
  * What a card is at: the machine is asked which pipelines there are, it told nothing, they are shown, or one of
- * them is open. `saved` is the one that was saved last, `taking` the version that is read, and `untaken` one that
- * could not be, or the name of a pipeline that could not be copied.
+ * them is open. `saved` is the one that was saved last. `taking` is what is to take the place of the words in the
+ * form once it is read: a version by its number, or a pipeline to copy by its name; `untaken` is one that could not
+ * be read.
  * @typedef {{ kind: 'reading' }
  *   | { kind: 'unheard', why: Unheard }
  *   | { kind: 'closed', why: Closed }
  *   | { kind: 'listed', pipelines: readonly import('./machine-pipelines.js').Listed[], saved: string | null }
- *   | { kind: 'open', name: string, card: FormCard, look: Look, taking: number | null, untaken: number | string | null }} Card
+ *   | { kind: 'open', name: string, card: FormCard, look: Look, taking: number | string | null, untaken: number | string | null }} Card
  */
 
-/** What is kept of a description that is open. @typedef {{ name: string, asking: AbortController, asked: string | null, heard: { key: string, draft: string, looked: Looked | null, why: Look['why'] } | null, looked: Looked | null, taking: number | null, untaken: number | string | null }} Chosen */
-
-/** How long a person stops typing before the machine is asked what the draft would be, in milliseconds. */
-const PAUSE_MS = 600;
+/** What is kept of a description that is open. @typedef {{ name: string, asking: AbortController, taking: number | string | null, untaken: number | string | null }} Chosen */
 
 /** @type {import('./machine-sealed-desk.js').SealedRules<Standing, Typed, Closed, Refusal, Refusal>} */
 const RULES = Object.freeze({
@@ -54,18 +46,12 @@ const RULES = Object.freeze({
   asksNothing,
   stopOf: (form) => {
     const stop = stopOf(form);
-    return stop === null ? null : { place: stop.place, why: faultSaid(stop.field) };
+    return stop === null ? null : { place: stop.place, why: FAULTS[stop.field] };
   },
   movedTo,
   hasRest: () => false,
   refused: (_, refusal) => refusal,
 });
-
-/** The draft of a form, and all that an answer about it depends on, each as one text. @param {PipelineForm} form */
-const keysOf = ({ standing, typed }) => {
-  const draft = JSON.stringify(wantedOf({ typed }));
-  return { draft, key: JSON.stringify([draft, supposedOf(typed), standing.digest]) };
-};
 
 /** @typedef {ReturnType<typeof pipelinesDesk>} PipelinesDesk */
 
@@ -75,7 +61,8 @@ const keysOf = ({ standing, typed }) => {
  */
 export function pipelinesDesk({ codes = machineCodes(), ...kept }) {
   const { onChange, onSignedOut, timer } = kept;
-  const { stopOf: codeLacks, enter, learn, leave, ask, code, typeCode } = askingWithCode({ ...kept, codes, about: 'pipelines', parse: parsePipelinesAnswer });
+  const withCode = askingWithCode({ ...kept, codes, about: 'pipelines', parse: parsePipelinesAnswer });
+  const { stopOf: codeLacks, enter, learn, leave, ask, code, typeCode } = withCode;
   /** What is open, by the checkout. @type {Map<string, { machine: Machine, card: Exclude<Card, { kind: 'open' }>, asking: AbortController }>} */
   const opened = new Map();
   /** The description that is open there. @type {Map<string, Chosen>} */
@@ -145,81 +132,24 @@ export function pipelinesDesk({ codes = machineCodes(), ...kept }) {
     return card?.kind === 'form' && card.busy === null ? card.form : null;
   };
 
-  /** Asks what the draft would be, as it is typed by now. @param {string} listener @param {Chosen} of */
-  const look = async (listener, of) => {
-    const now = formIn(listener);
-    if (now === null || of.asking.signal.aborted) {
-      return;
-    }
-    const { draft, key } = keysOf(now);
-    const answer = await hear(listener, { want: 'look', name: of.name, draft: wantedOf(now), supposed: supposedOf(now.typed) }, of.asking.signal);
-    // One that the person typed on from is of no draft any more.
-    if (answer === null || chosen.get(listener)?.asked !== key) {
-      return;
-    }
-    if (answer.kind === 'looked') {
-      setChosen(listener, of, { heard: { key, draft, looked: answer.looked, why: null }, looked: answer.looked });
-    } else {
-      setChosen(listener, of, { heard: { key, draft, looked: null, why: answer.kind === 'closed' || answer.kind === 'unheard' ? answer.why : 'unread' } });
-    }
-  };
+  const looks = draftLooks({ hear, formIn, asking: withCode, codes, timer, onChange });
 
-  /** Has the machine read the draft once the person stops typing, where it is another than it was asked about. @param {string} listener @param {number} [pause] */
-  const follow = (listener, pause = PAUSE_MS) => {
-    const of = chosen.get(listener);
-    const now = formIn(listener);
-    if (of === undefined || now === null) {
-      return;
-    }
-    const { key } = keysOf(now);
-    if (of.asked === key) {
-      return;
-    }
-    setChosen(listener, of, { asked: key });
-    timer.set(() => {
-      if (chosen.get(listener)?.asked === key) {
-        look(listener, of).catch((error) => console.error('yw: a draft could not be looked at', error));
-      }
-    }, pause);
-  };
-
-  /** @param {string} listener @returns {Look} */
-  const lookOf = (listener) => {
-    const { heard = null, looked = null } = chosen.get(listener) ?? {};
-    const now = formIn(listener);
-    return { looked, isCurrent: heard !== null && heard.looked !== null && now !== null && keysOf(now).key === heard.key, why: heard?.why ?? null };
-  };
-
-  /** What the draft is, as far as that is known: also that one nobody changed is what stands. @param {string} listener @returns {Pick<Looked, 'text' | 'reads'> | null} */
-  const draftOf = (listener) => {
-    const now = formIn(listener);
-    if (now === null) {
-      return null;
-    }
-    if (asksNothing(now)) {
-      return now.standing;
-    }
-    const heard = chosen.get(listener)?.heard ?? null;
-    return heard?.draft === keysOf(now).draft ? heard.looked : null;
-  };
-
-  /** Goes back from a description to all of them. @param {string} listener */
-  const leaveForm = (listener) => {
+  /** Asks nothing more for the description that is open. @param {string} listener */
+  const forget = (listener) => {
     chosen.get(listener)?.asking.abort();
     chosen.delete(listener);
-    form.close(listener);
+    looks.end(listener);
   };
 
   /** Goes back once a description was saved, or asks about what the form says now. @param {string} listener @param {string} name */
   const afterSave = async (listener, name) => {
     const open = opened.get(listener);
     if (open === undefined || form.cardOf(listener) !== null) {
-      follow(listener, 0);
+      looks.follow(listener, 0);
       return;
     }
     const isSaved = form.isSaved(listener);
-    chosen.get(listener)?.asking.abort();
-    chosen.delete(listener);
+    forget(listener);
     form.unsay(listener);
     onChange();
     if (isSaved) {
@@ -227,37 +157,63 @@ export function pipelinesDesk({ codes = machineCodes(), ...kept }) {
     }
   };
 
-  /** What is on its way into the form of a machine. @type {Map<string, Promise<void>>} */
+  /** What is on its way into a form, by what asks for it. @type {Map<AbortController, Promise<void>>} */
   const arriving = new Map();
 
-  /** Brings something into the form, which is saved only once that is there. @param {string} listener @param {() => Promise<void>} act */
-  const bring = async (listener, act) => {
-    const done = act();
-    arriving.set(listener, done);
+  /**
+   * Puts a description that is read from the machine in place of what the form says. Nothing is typed meanwhile,
+   * for it would be lost, and the form is saved only once that is there.
+   * @param {string} listener
+   * @param {Chosen} of
+   * @param {{ taking: number | string, which: Readonly<Record<string, unknown>>, put: (standing: Standing) => (typed: Typed) => Typed }} what
+   */
+  const bring = async (listener, of, { taking, which, put }) => {
+    const read = async () => {
+      const answer = await hear(listener, { want: 'read', ...which }, of.asking.signal);
+      const standing = answer?.kind === 'stands' ? answer.standing : null;
+      setChosen(listener, of, { taking: null, untaken: standing === null ? taking : null });
+      if (standing !== null) {
+        form.type(listener, put(standing));
+      }
+    };
+    setChosen(listener, of, { taking, untaken: null });
+    const done = read();
+    arriving.set(of.asking, done);
     try {
       await done;
     } finally {
-      arriving.delete(listener);
+      arriving.delete(of.asking);
     }
   };
 
   /** Whether the form holds all that was to come into it, once that is known. @param {string} listener */
   const hasAllOfIt = async (listener) => {
-    const coming = arriving.get(listener);
+    const of = chosen.get(listener);
+    if (of === undefined) {
+      return false;
+    }
+    const coming = arriving.get(of.asking);
     await coming;
-    return coming === undefined || chosen.get(listener)?.untaken === null;
+    const now = chosen.get(listener);
+    return now?.asking === of.asking && now.taking === null && (coming === undefined || now.untaken === null);
   };
 
-  /** Reads a description that is not the one in the form. @param {string} listener @param {Chosen} of @param {Readonly<Record<string, unknown>>} which */
-  const readOther = async (listener, of, which) => {
-    const answer = await hear(listener, { want: 'read', ...which }, of.asking.signal);
-    return answer?.kind === 'stands' ? answer.standing : null;
+  /** Goes on once the machine told how a description stands: with what the form is to be a copy of, and a look at it. @param {string} listener @param {Chosen} of */
+  const goOn = async (listener, of) => {
+    const now = chosen.get(listener);
+    if (now?.asking === of.asking && typeof now.taking === 'string' && !arriving.has(of.asking) && formIn(listener) !== null) {
+      const { taking } = now;
+      await bring(listener, of, { taking, which: { name: taking }, put: (standing) => () => copied(standing) });
+    }
+    looks.follow(listener, 0);
   };
 
   /** @param {string} listener @param {(typed: Typed) => Typed} change */
   const type = (listener, change) => {
-    form.type(listener, change);
-    follow(listener);
+    if (chosen.get(listener)?.taking === null) {
+      form.type(listener, change);
+      looks.follow(listener);
+    }
   };
 
   return {
@@ -266,7 +222,7 @@ export function pipelinesDesk({ codes = machineCodes(), ...kept }) {
       const { listener } = machine;
       const of = chosen.get(listener);
       const open = form.cardOf(listener);
-      return { machine, card: of === undefined || open === null ? card : { kind: 'open', name: of.name, card: open, look: lookOf(listener), taking: of.taking, untaken: of.untaken } };
+      return { machine, card: of === undefined || open === null ? card : { kind: 'open', name: of.name, card: open, look: looks.of(listener), taking: of.taking, untaken: of.untaken } };
     }),
 
     /** Shows the pipelines of a machine, or what the person has to do first. @param {Machine} machine */
@@ -296,30 +252,22 @@ export function pipelinesDesk({ codes = machineCodes(), ...kept }) {
         return;
       }
       /** @type {Chosen} */
-      const of = { name, asking: new AbortController(), asked: null, heard: null, looked: null, taking: null, untaken: null };
+      const of = { name, asking: new AbortController(), taking: copyOf, untaken: null };
       if (open.card.kind === 'listed') {
         opened.set(listener, { ...open, card: { ...open.card, saved: null } });
       }
       chosen.set(listener, of);
+      looks.begin(listener, { name, signal: of.asking.signal });
       await form.open(open.machine);
-      if (copyOf !== null && formIn(listener) !== null) {
-        await bring(listener, async () => {
-          const begins = await readOther(listener, of, { name: copyOf });
-          if (begins === null) {
-            setChosen(listener, of, { untaken: copyOf });
-          } else {
-            form.type(listener, () => copied(begins));
-          }
-        });
-      }
-      follow(listener, 0);
+      await goOn(listener, of);
     },
 
     /** Asks a machine again, with the code that is typed where it needs one. @param {string} listener */
     async again(listener) {
-      if (chosen.has(listener)) {
+      const of = chosen.get(listener);
+      if (of !== undefined) {
         await form.again(listener);
-        follow(listener, 0);
+        await goOn(listener, of);
         return;
       }
       const open = opened.get(listener);
@@ -332,7 +280,8 @@ export function pipelinesDesk({ codes = machineCodes(), ...kept }) {
     /** Goes back to the pipelines, or from these to the machine. @param {string} listener */
     close(listener) {
       if (chosen.has(listener)) {
-        leaveForm(listener);
+        forget(listener);
+        form.close(listener);
         return;
       }
       leave(listener);
@@ -345,24 +294,17 @@ export function pipelinesDesk({ codes = machineCodes(), ...kept }) {
 
     /** Shows a description in another way, where the draft can be shown so. @param {string} listener @param {import('./machine-pipelines-form.js').View} view */
     see(listener, view) {
-      const draft = draftOf(listener);
+      const draft = looks.draftOf(listener);
       type(listener, (typed) => seenAs(typed, view, draft) ?? typed);
     },
 
     /** Whether the draft can be shown so now. @param {string} listener @param {import('./machine-pipelines-form.js').View} view */
     canSee(listener, view) {
       const now = formIn(listener);
-      return now !== null && seenAs(now.typed, view, draftOf(listener)) !== null;
+      return now !== null && seenAs(now.typed, view, looks.draftOf(listener)) !== null;
     },
 
-    /** Asks once more what the draft would be. @param {string} listener */
-    lookAgain(listener) {
-      const of = chosen.get(listener);
-      if (of !== undefined) {
-        setChosen(listener, of, { asked: null, heard: null });
-        follow(listener, 0);
-      }
-    },
+    lookAgain: looks.again,
 
     /** Puts the text of an earlier version in place of the draft. @param {string} listener @param {number} version */
     async take(listener, version) {
@@ -370,22 +312,17 @@ export function pipelinesDesk({ codes = machineCodes(), ...kept }) {
       if (of === undefined || of.taking !== null) {
         return;
       }
-      setChosen(listener, of, { taking: version, untaken: null });
-      await bring(listener, async () => {
-        const standing = await readOther(listener, of, { name: of.name, version });
-        setChosen(listener, of, { taking: null, untaken: standing === null ? version : null });
-        if (standing !== null) {
-          type(listener, (typed) => withText(typed, standing.text));
-        }
-      });
+      await bring(listener, of, { taking: version, which: { name: of.name, version }, put: (standing) => (typed) => withText(typed, standing.text) });
+      looks.follow(listener);
     },
 
-    /** @param {string} listener */
+    /** Saves the description, or brings the field into sight that keeps it from being saved. @param {string} listener */
     async save(listener) {
       if (!await hasAllOfIt(listener)) {
         return;
       }
       const name = chosen.get(listener)?.name ?? '';
+      form.type(listener, withStopSeen);
       await form.save(listener);
       await afterSave(listener, name);
     },
@@ -398,11 +335,13 @@ export function pipelinesDesk({ codes = machineCodes(), ...kept }) {
 
     /** Asks nothing more. */
     stop() {
-      for (const { asking } of [...opened.values(), ...chosen.values()]) {
-        asking.abort();
+      for (const listener of [...chosen.keys()]) {
+        forget(listener);
+      }
+      for (const open of opened.values()) {
+        open.asking.abort();
       }
       opened.clear();
-      chosen.clear();
       form.stop();
     },
   };

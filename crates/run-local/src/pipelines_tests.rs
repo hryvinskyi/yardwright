@@ -84,13 +84,42 @@ fn a_file_says_what_an_answer_can_come_to_only_by_the_rules_that_know_it() {
          [[steps]]\nname = \"fix\"\ndoes = \"work\"\nwhen = { triage = [\"bug\"] }\n\
          [[steps]]\nname = \"checks\"\ndoes = \"checks\"\nwhen.triage = [\"bug\"]\n",
     );
-    let refused = read(&text).unwrap_err();
-    let (written, needed) = (1, 2);
-    assert_eq!(refused, PipelineFileError::Earlier { written, needed });
+    let refused = read(&text).unwrap_err().to_string();
+    assert_eq!(
+        refused,
+        "step 'triage': outcomes belongs to contract 2, and the file is written for contract 1"
+    );
     let read = read(&text.replace("contract = 1", "contract = 2")).unwrap();
     let steps = &serde_json::to_value(read).unwrap()["steps"];
     assert_eq!(steps[0]["outcomes"], json!(["bug", "question"]));
     assert_eq!(steps[2]["when"], json!({ "triage": ["bug"] }));
+}
+
+#[test]
+fn a_file_for_earlier_rules_is_told_what_it_says_that_they_do_not_know() {
+    let own = "[[steps]]\nname = \"style\"\ndoes = \"checks\"\n\
+               run = [{ name = \"style\", command = \"make style\" }]\n";
+    let look = "[[steps]]\nname = \"look\"\ndoes = \"answer\"\ninstructions = \"Look.\"\n\
+                [[steps]]\nname = \"way\"\ndoes = \"decision\"\nquestion = \"Mend it?\"\n\
+                outcomes = [\"mend\", \"leave\"]\n";
+    let work = format!("{WORK}{CHECKS}{own}");
+    let review = "[[steps]]\nname = \"review\"\ndoes = \"review\"\n";
+    for (steps, told) in [
+        (
+            format!("{work}when_changed = [\"web/**\"]\n"),
+            "step 'style': when_changed",
+        ),
+        (format!("{work}attempts = 2\n"), "step 'style': attempts"),
+        (
+            format!("{work}{review}beside = true\n"),
+            "step 'review': beside",
+        ),
+        (format!("{look}{WORK}{CHECKS}"), "step 'way': decision"),
+    ] {
+        let refused = read(&of_steps(&steps)).unwrap_err().to_string();
+        let whole = format!("{told} belongs to contract 2, and the file is written for contract 1");
+        assert_eq!(refused, whole);
+    }
 }
 
 #[test]

@@ -45,7 +45,7 @@ impl Offer {
         let named = order.into_iter().map(|name| {
             let fit = descriptions.pipeline(&name);
             let choice = fit.map_or(PipelineChoice::Unfit, |pipeline| {
-                has_unreviewed |= pipeline.may_go_unreviewed();
+                has_unreviewed |= !pipeline.has_review();
                 if !pipeline.has_work() {
                     answering.insert(name.clone());
                 }

@@ -3100,6 +3100,7 @@ for you. Of the pipelines that come with yw, `plan-first` has it.
   alone, with another whatever your account can read. See [the rights to read](hosts.md#the-rights-to-read).
   The answer is on the item, for the whole project, before you approve anything.
 - **Where you read the answer.** It is a note on the item that begins with `Answer of run r-3f9c0a1b2d4e, step plan:`.
+  Where the step has `outcomes`, that line also says which of them the answer comes to, and so does the terminal.
   A note holds 2,000 characters. A longer answer is whole in the file `answer-r-3f9c0a1b2d4e.md` of that note. When the
   server has no room for the file, the note says so in its last line, and the whole answer is in `run.json` of the run on
   your machine. The approval is asked once the note is on the server. Until then the terminal says that it is not, and
@@ -3203,15 +3204,16 @@ lines that changed since the last version that differs from the file. `diff sort
 and `diff sorted 2 3` compares two versions. They lie in `.git/yw/pipeline-versions/`, where no branch can carry them.
 
 - **Who decides.** The agent, with one word beside its answer. When the word is missing or is none of the `outcomes`,
-  the agent is asked again in the same step. After three times in a row without a word that counts, the run fails.
+  the agent is asked again in the same step, three times in a row at most. When the word is missing after that too, the
+  run fails.
 - **Several conditions.** A step that names two steps in its `when` is taken when both came to one of the outcomes named
   there. A step that the run passed over came to nothing, and leads to no step.
 - **What yw checks before a run begins.** Each way through the pipeline has to follow the rules of the order above, and
   each step has to be on one of them. The refusal names the outcomes that lead to the mistake: `step 'fix': a step of
   checks comes right after each step that does work, when 'triage' comes to 'bug'`. There can be 64 ways at most.
-- **An approval cannot be passed by.** When an `approval` is on one way that does work, it is on every one that does:
-  the agent does not choose whether you are asked. Your own `decision` may: see the next section. A way that only
-  answers needs none.
+- **An approval cannot be passed by.** No way that does work has fewer of the approvals than another one that does: the
+  agent does not choose whether you are asked. Your own `decision` may: see the next section. A way that only answers
+  needs none.
 - **The review can be.** You may leave it out for some outcomes. The pull request says then that no second agent read
   the work, and the agent decided on that way. Give every way that works a step of `review` when that is not what you
   want.

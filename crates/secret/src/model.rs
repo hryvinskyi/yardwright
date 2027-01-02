@@ -49,7 +49,7 @@ pub use run::{
     CapturedStream, Ended, Outcome, OutputFormatError, ProgramOutput, RunId, RunValue, RunValues,
     StreamEnd,
 };
-pub use shown::{shown, shown_lines};
+pub use shown::{shown, shown_line, shown_lines};
 pub use shown_text::ShownText;
 pub use value::{JournalKey, OutputKey, SecretValue, SecretValueError};
 pub use vault::{UnknownSecret, VaultDocument, VaultFormatError, VaultId};

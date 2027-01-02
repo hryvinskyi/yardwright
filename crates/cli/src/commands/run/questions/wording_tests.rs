@@ -24,13 +24,6 @@ fn waiting(instead: Option<&str>) -> Run {
 
 /// The same of a run that follows `pipeline`.
 fn waiting_in(pipeline: Pipeline, instead: Option<&str>) -> Run {
-    let limits = Limits::new(time::Duration::HOUR, 0, None).unwrap();
-    let prepared = Step::Prepared(Workplace {
-        tree: "tree".into(),
-        branch: BranchName::parse("alice/1-work").unwrap(),
-        base: CommitSha::parse(&"a".repeat(40)).unwrap(),
-        from: None,
-    });
     let said = match instead {
         Some(question) => Step::Asked(Questions::new(vec![question.to_owned()]).unwrap()),
         None => Step::Explained {
@@ -39,6 +32,18 @@ fn waiting_in(pipeline: Pipeline, instead: Option<&str>) -> Run {
             said: None,
         },
     };
+    after(pipeline, said)
+}
+
+/// A run that follows `pipeline` and whose agent came to this step in the first of its steps.
+fn after(pipeline: Pipeline, said: Step) -> Run {
+    let limits = Limits::new(time::Duration::HOUR, 0, None).unwrap();
+    let prepared = Step::Prepared(Workplace {
+        tree: "tree".into(),
+        branch: BranchName::parse("alice/1-work").unwrap(),
+        base: CommitSha::parse(&"a".repeat(40)).unwrap(),
+        from: None,
+    });
     let run = Run::new(RunKey::parse("r-0123456789ab").unwrap(), ItemId(1), limits);
     [prepared, said]
         .into_iter()
@@ -80,6 +85,30 @@ fn a_person_is_told_what_they_can_decide_and_how_to_say_so() {
         "Decide with yw run answer r-0123456789ab <word>, with one of these words: mend, tell; or say what \
          to change in the answer with yw run answer r-0123456789ab \"<your changes>\", or stop the run with \
          yw run stop r-0123456789ab."
+    );
+}
+
+#[test]
+fn a_person_reads_what_an_answer_comes_to_before_they_approve_it() {
+    let pipeline: Pipeline = serde_json::from_value(json!({
+        "name": "sorted", "title": "Sorted first", "steps": [
+            {"name": "sort", "does": "answer", "instructions": "Say what it is.", "outcomes": ["bug", "wish"]},
+            {"name": "agreed", "does": "approval"},
+        ],
+    }))
+    .unwrap();
+    let said = Step::Explained {
+        text: "It rounds twice.".to_owned(),
+        outcome: StepOutcome::parse("bug").ok(),
+        said: None,
+    };
+    let mut record = record(vec![], true);
+    record.progress.run = after(pipeline, said);
+    record.told = true;
+    let asked = what_is_asked(&record).unwrap();
+    assert!(
+        asked.starts_with("The answer of step `sort` comes to `bug`.\n"),
+        "{asked}"
     );
 }
 

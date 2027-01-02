@@ -8,7 +8,7 @@ use approvals::succeeded;
 #[path = "answered.rs"]
 pub(super) mod answered;
 #[path = "approvals.rs"]
-mod approvals;
+pub(super) mod approvals;
 
 /// A bug: a failing test first. Its agent leaves the bug in the file with its first work.
 const BUG: &str = r#"contract = 1

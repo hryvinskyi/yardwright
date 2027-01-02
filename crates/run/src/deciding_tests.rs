@@ -3,6 +3,8 @@
 
 use serde_json::{Value, json};
 
+use yw_domain::run::pipeline::StepOutcome;
+
 use super::*;
 
 fn step(name: &str, does: &str) -> Value {
@@ -140,6 +142,10 @@ fn what_nobody_could_decide_or_judge_is_refused() {
             "a decision has a question",
         ),
         (
+            after_an_answer(with(decide("way"), "question", json!("So\u{2028}or so?"))),
+            "a decision has a question",
+        ),
+        (
             after_an_answer(with(answer("more"), "question", json!("So?"))),
             "step 'more': only a decision has a question",
         ),
@@ -236,16 +242,28 @@ fn only_a_decision_of_the_person_leads_past_an_approval() {
         &[sorted(), decide("way")],
         &plan("triage", "bug")[..],
         &work,
-    ]
-    .concat();
-    let told = read(&described(&by_the_agent)).unwrap_err();
-    assert!(
-        told.contains(
-            "step 'agreed': the agent could pass this approval by, as no step asks for one \
-                       when 'triage' comes to 'wish' and 'way' comes to 'mend'"
+    ];
+    // One approval is asked for on every way, and another one only where the agent leads to it.
+    let one_of_two = [
+        &[sorted(), step("heard", "approval")],
+        &plan("triage", "bug")[..],
+        &work,
+    ];
+    for (steps, past) in [
+        (
+            by_the_agent,
+            "when 'triage' comes to 'wish' and 'way' comes to 'mend'",
         ),
-        "{told}"
-    );
+        (one_of_two, "when 'triage' comes to 'wish'"),
+    ] {
+        let told = read(&described(&steps.concat())).unwrap_err();
+        assert!(
+            told.contains(&format!(
+                "step 'agreed': the agent could pass this approval by, as the run does not come to it {past}"
+            )),
+            "{told}"
+        );
+    }
 }
 
 #[test]
@@ -464,7 +482,8 @@ fn a_run_goes_on_from_steps_beside_each_other_once_all_of_them_passed_the_work()
         walk(run, [approved()])
     };
     let once = walk(refused(judged), [Step::Implemented, passed()]);
-    assert!(!once.is_judged_beside(&style_said(true, "abcdef0").step, &sha("abcdef0")));
+    let style = style_said(true, "abcdef0").step;
+    assert_eq!(once.judged_beside(&style, &sha("abcdef0")), None);
     let twice = refused(once);
     assert!(
         matches!(twice.failure(), Some(Failure::NoAttemptsLeft(step)) if step.as_str() == "style"),
@@ -487,5 +506,67 @@ fn a_step_whose_neighbour_is_left_out_judges_alone() {
     let run = begun(&description, 0, steps);
     assert_eq!(*run.state(), State::Reviewing);
     assert!(run.steps_beside().is_empty());
+    assert_eq!(*walk(run, [approved()]).state(), State::Publishing);
+}
+
+#[test]
+fn an_answer_that_is_given_anew_can_lead_to_work_again_whatever_it_came_to_before() {
+    let sorted = with(answer("triage"), "outcomes", json!(["bug", "question"]));
+    let description = described(&[
+        sorted,
+        when("triage", "question", step("agreed", "approval")),
+        when("triage", "bug", step("fix", "work")),
+        when("triage", "bug", step("checks", "checks")),
+        when("triage", "bug", step("review", "review")),
+    ]);
+    let question = Step::Explained {
+        text: "It is only a question.".to_owned(),
+        outcome: StepOutcome::parse("question").ok(),
+        said: None,
+    };
+    let asked = begun(&description, 0, [question]);
+    assert!(!asked.may_work() && !asked.may_be_reviewed());
+    let anew = walk(asked, [answers("No, it is a bug.")]);
+    assert_eq!(stands_on(&anew), Some("triage"));
+    assert!(anew.may_work() && anew.may_be_reviewed());
+}
+
+#[test]
+fn a_run_without_work_in_an_open_pull_request_leaves_that_to_its_person() {
+    let in_a_pull = Step::AssignedIn {
+        place: Box::new(workplace()),
+        pull: pr(),
+    };
+    let run = new_run(limits(Duration::HOUR, 0, None)).following(read(&mend_or_tell()).unwrap());
+    let told = walk(
+        run,
+        [in_a_pull, prepared(), says("Stale."), answers("tell")],
+    );
+    assert_eq!(*told.state(), State::WaitingForPerson(pr()));
+    assert!(!told.has_work_left() && told.unfinished().is_none());
+    assert!(told.may_work(), "its branch is still one with work");
+}
+
+#[test]
+fn a_review_that_is_done_counts_also_when_it_took_the_last_of_the_budget() {
+    let budget = money(1_000_000);
+    let run = new_run(limits(Duration::HOUR, 0, Some(budget)))
+        .following(read(&reviewed_beside_style()).unwrap());
+    let mut judged = walk(run, [prepared(), Step::Implemented, passed()]);
+    let at = sha("abcdef0");
+    judged.record_checked_head(at.clone());
+    assert!(judged.begins_an_agent());
+    let Step::Reviewed(review) = approved() else {
+        unreachable!("a review that approves");
+    };
+    let cost = Spent::agent(NOTHING, Some(budget), None);
+    let done = judged.with_review_done(at, review, cost);
+    let held_up = walk(done, [Step::HeldUp("no free port".to_owned())]);
+    assert_eq!(*held_up.state(), State::Reviewing);
+    assert!(!held_up.begins_an_agent());
+
+    let mut run = held_up;
+    run.go_on();
+    run.record_beside(style_said(true, "abcdef0"));
     assert_eq!(*walk(run, [approved()]).state(), State::Publishing);
 }

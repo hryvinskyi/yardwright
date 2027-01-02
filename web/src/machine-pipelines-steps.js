@@ -4,7 +4,7 @@
 import { AddRow, RowButton, afterRow, useNextFocus } from './machine-rows-view.js';
 import { Fold } from './machine-fold.js';
 import { Field } from './kanban-form-parts.js';
-import { PickSpot, TextBox, TextSpot, TickSpot, idAt } from './machine-setup-fields.js';
+import { Notes, PickSpot, TextBox, TextSpot, TickSpot, idAt, told } from './machine-setup-fields.js';
 import { conditionsOf, withCommand, withCondition, withNewCommand, withNewStep, withStep, withStepMoved, withoutCommand, withoutStep } from './machine-pipelines-form.js';
 import { kindName, kindSays } from './machine-pipelines-words.js';
 import { KINDS } from './machine-pipelines.js';
@@ -35,7 +35,11 @@ const LongSpot = ({ filling, step, field, label, hint, isMono = false }) => {
 /** The commands of a step. @param {{ filling: Filling, step: TypedStep, goTo: (places: readonly string[]) => void }} props */
 const OwnCommands = ({ filling, step: { key, run }, goTo }) => {
   const list = `steps.${key}.run`;
-  return [
+  const { id, 'aria-describedby': notes } = told(filling, list);
+  // It can take the focus, which goes to what was refused.
+  return h(
+    'div',
+    { key: 'run', class: 'setup__part', role: 'group', 'aria-label': tr('Commands of this step'), 'aria-describedby': notes, id, tabIndex: -1 },
     h('ol', { key: 'rows', class: 'setup__rows' }, run.map((one, at) => {
       const place = `${list}.${one.key}`;
       const called = one.name.trim() === '' ? tr('row {at}', { at: at + 1 }) : one.name;
@@ -71,7 +75,8 @@ const OwnCommands = ({ filling, step: { key, run }, goTo }) => {
         filling.type(() => next);
       },
     }),
-  ];
+    h(Notes, { key: 'notes', filling, place: list }),
+  );
 };
 
 /** Which outcomes of the steps before it lead to a step. @param {{ filling: Filling, step: TypedStep }} props */
@@ -82,16 +87,16 @@ const Conditions = ({ filling, step: { key } }) => {
     { class: 'setup__part' },
     h('legend', { class: 'pipe__legend' }, tr('Only after these outcomes')),
     h('p', { class: 'hint' }, tr('With none ticked every run takes the step.')),
-    h('div', { class: 'setup__ticks' }, conditions.map(({ named, outcome, isThere, isAllowed }) => h(
+    h('div', { class: 'setup__ticks' }, conditions.map(({ of, named, outcome, isThere, isAllowed }) => h(
       'label',
-      { key: `${named}: ${outcome}`, class: 'check' },
+      { key: `${of ?? `named ${named}`}: ${outcome}`, class: 'check' },
       h('input', {
         type: 'checkbox',
         checked: isAllowed,
         onInput: (/** @type {Event} */ { currentTarget }) => {
           if (currentTarget instanceof HTMLInputElement) {
             const { checked } = currentTarget;
-            filling.type((typed) => withCondition(typed, key, named, outcome, checked));
+            filling.type((typed) => withCondition(typed, key, { of, named }, outcome, checked));
           }
         },
       }),

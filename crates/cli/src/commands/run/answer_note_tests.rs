@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 
 use yw_client::ErrorDetails;
-use yw_domain::run::pipeline::PipelineName;
+use yw_domain::run::pipeline::{PipelineName, StepOutcome};
 
 use super::*;
 
@@ -44,6 +44,19 @@ fn an_answer_that_fits_stands_whole_in_its_note_and_one_a_character_longer_goes_
     // It has no place to be cut at, so the note is filled.
     assert!(longer.starts_with(beginning));
     assert_eq!(begun.text.chars().count(), NoteText::LONGEST);
+}
+
+#[test]
+fn whoever_reads_an_answer_is_told_what_it_comes_to() {
+    let run = RunKey::parse("r-0123456789ab").unwrap();
+    let sorted = StepAnswer {
+        outcome: StepOutcome::parse("bug").ok(),
+        ..answer("sort", 1, "It rounds twice.")
+    };
+    assert_eq!(
+        AnswerNote::of(&run, &sorted).text,
+        "Answer of run r-0123456789ab, step sort, which comes to `bug`:\nIt rounds twice."
+    );
 }
 
 #[test]

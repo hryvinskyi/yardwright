@@ -168,7 +168,7 @@ pub(super) async fn remember_claim(
     });
     let issue = match claimed.issue {
         Some(Issue::Opened { reference, .. }) => Some(reference),
-        _ => match claimed.item {
+        Some(Issue::Pending(_)) | None => match claimed.item {
             Some(item) => item.external_ref,
             None => {
                 connection

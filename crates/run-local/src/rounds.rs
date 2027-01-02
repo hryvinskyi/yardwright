@@ -208,10 +208,13 @@ impl Rounds<'_> {
                             self.implementer.program.name(),
                             &self.settings.implementer_profile,
                         )),
-                        Stage::Reviewing => Some((
-                            self.reviewer.program.name(),
-                            &self.settings.reviewer_profile,
-                        )),
+                        // A review that is done already is nobody's work now.
+                        Stage::Reviewing => progress.run.begins_an_agent().then(|| {
+                            (
+                                self.reviewer.program.name(),
+                                &self.settings.reviewer_profile,
+                            )
+                        }),
                         Stage::Workspace
                         | Stage::Preparing
                         | Stage::Checking
@@ -224,7 +227,7 @@ impl Rounds<'_> {
                     },
                 );
                 self.begin_session(&mut progress);
-                if progress.run.state().is_an_agents() {
+                if progress.run.begins_an_agent() {
                     progress.run.mark_agent_in_flight();
                 }
                 if issues.is_some() {

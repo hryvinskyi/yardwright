@@ -29,9 +29,13 @@ pub enum PipelineFileError {
     Contract(i64),
     /// It says what the rules it is written for do not know.
     #[error(
-        "outcomes and when belong to contract {needed}, and the file is written for contract {written}"
+        "step '{step}': {says} belongs to contract {needed}, and the file is written for contract {written}"
     )]
     Earlier {
+        /// The first step that says it.
+        step: PipelineName,
+        /// The word for it in the file.
+        says: &'static str,
         /// The rules it is written for.
         written: u32,
         /// The earliest rules that know all it says.
@@ -83,8 +87,13 @@ pub fn read_pipeline(name: PipelineName, text: &str) -> Result<Pipeline, Pipelin
     let steps = steps.collect::<Result<_, _>>()?;
     let pipeline = Pipeline::new(name, title, steps)?;
     let needed = pipeline.contract();
-    if needed > written {
-        return Err(PipelineFileError::Earlier { written, needed });
+    if let Some((step, says)) = pipeline.says_what_is_newer().filter(|_| needed > written) {
+        return Err(PipelineFileError::Earlier {
+            step: step.clone(),
+            says,
+            written,
+            needed,
+        });
     }
     Ok(pipeline)
 }

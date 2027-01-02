@@ -72,7 +72,7 @@ pub(super) fn changes(
 }
 
 impl Trees {
-    /// The paths of all that the run at `place` changed: what differs from the base that its branch holds, and
+    /// The paths of all that the run at `place` changed, as a person reads them: what differs from the base that its branch holds, and
     /// also from the commit that the run `began` from where that is not the base. It is what stands at the
     /// commit `until`, or in the tree now. A new file counts there also before a commit holds it, unless
     /// git ignores it. A file that moved has both its paths. One that others changed both in the commit where
@@ -86,6 +86,20 @@ impl Trees {
         began: Option<&CommitSha>,
         until: Option<&CommitSha>,
     ) -> Result<Vec<String>, TreeError> {
+        let files = self.changed_paths(place, began, until)?;
+        Ok(files.iter().map(|file| in_words(file)).collect())
+    }
+
+    /// The same paths as git has them, for whoever compares them with others.
+    ///
+    /// # Errors
+    /// [`TreeError`] when git cannot say.
+    pub(crate) fn changed_paths(
+        &self,
+        place: &Workplace,
+        began: Option<&CommitSha>,
+        until: Option<&CommitSha>,
+    ) -> Result<BTreeSet<Vec<u8>>, TreeError> {
         let since = |commit: &CommitSha| {
             let mut compare = NAMED.to_vec();
             compare.push(commit.as_str());
@@ -101,7 +115,7 @@ impl Trees {
         if until.is_none() {
             files.extend(untracked(&place.tree, &[])?);
         }
-        Ok(files.iter().map(|file| in_words(file)).collect())
+        Ok(files)
     }
 
     /// The paths at which the two commits differ. A file that moved has both its paths.

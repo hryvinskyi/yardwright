@@ -53,6 +53,10 @@ pub struct DescribedCommand {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DescribedStep {
+    /// Which step of the text it is made of it was there, from 0, so that it can have another name; none where
+    /// it is new, and where nobody says so.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub was: Option<usize>,
     /// What it is called.
     pub name: String,
     /// What happens in it.

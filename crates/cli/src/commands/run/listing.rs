@@ -10,6 +10,7 @@ use serde::Serialize;
 use yw_client::git_dirs::GitDirs;
 use yw_domain::run::pipeline::{PipelineName, StepOutcome};
 use yw_run::{Condition, Does, Pipeline, PipelineStep};
+use yw_secret::model::shown;
 
 use super::super::settings::{pipelines, run_file};
 use super::super::work::checkout_here;
@@ -103,7 +104,7 @@ impl ListedStep {
             let _ = write!(words, " when {step} is {}", outcomes.join(" or "));
         }
         if !self.when_changed.is_empty() {
-            let _ = write!(words, " for {}", self.when_changed.join(" and "));
+            let _ = write!(words, " for {}", shown(&self.when_changed.join(" and ")));
         }
         if let Some(attempts) = self.attempts {
             let times = if attempts == 1 { "time" } else { "times" };
@@ -152,7 +153,7 @@ impl Listed {
         if let (Some(name), Some(title)) = (&self.name, &self.title) {
             let steps = self.steps.iter().map(ListedStep::words);
             let steps = steps.collect::<Vec<_>>().join(", ");
-            let _ = writeln!(out, "  {name}: {title}\n    {steps}");
+            let _ = writeln!(out, "  {name}: {}\n    {steps}", shown(title));
         }
     }
 }

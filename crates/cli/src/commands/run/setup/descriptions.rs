@@ -2,6 +2,8 @@
 //! and as they are changed for them. A run goes on by the pipeline it began with, so no run is in the way of a
 //! change.
 
+use std::fmt::Display;
+
 use time::OffsetDateTime;
 
 use yw_domain::item::SendingKey;
@@ -288,7 +290,7 @@ fn read(name: &PipelineName, text: &str) -> Result<Pipeline, String> {
 }
 
 /// That the descriptions cannot be told, `why` being for this machine's own log.
-fn unusable(why: impl std::fmt::Display) -> PipelinesClosed {
+fn unusable(why: impl Display) -> PipelinesClosed {
     tracing::debug!(%why, "the descriptions of pipelines could not be read");
     PipelinesClosed::Unusable
 }

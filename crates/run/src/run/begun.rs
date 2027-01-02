@@ -72,6 +72,15 @@ impl Run {
         State::WaitingForPerson(pull)
     }
 
+    /// Where the run stands once an answer is all that it came to. Where a pull request is open, what becomes
+    /// of that is its person's to say, and the item asked for no more than the answer.
+    pub(super) fn end_with_an_answer(&mut self) -> State {
+        self.owes_its_item = false;
+        self.unshown = 0;
+        let pull = self.published.clone();
+        pull.map_or(State::Answered, State::WaitingForPerson)
+    }
+
     /// Goes back to where the work begins that is due: to the first step for the whole item, and to the
     /// nearest one of its agent for anything else.
     pub(super) fn back_to_the_work_left(&mut self) {

@@ -12,6 +12,7 @@ use super::super::super::agents::run_variable;
 use super::super::super::journal::record::{
     Destination, PendingCode, PendingNotice, PublicationPending, Record,
 };
+use super::super::answer_note::put_answer;
 use super::super::destination::{GH, changed_destination};
 use super::super::policy::verify_active_policy;
 use super::super::saved::checkpoint;
@@ -108,6 +109,7 @@ pub(super) async fn hand_over(stretch: &Stretch<'_>, record: &mut Record) -> Res
             checkpoint(journal, record)?;
         }
     } else {
+        put_answer(connection, journal, record).await?;
         handoff::handoff(connection, journal, record, &forge).await?;
     }
     Ok(())

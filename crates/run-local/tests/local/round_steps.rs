@@ -4,7 +4,7 @@
 use yw_domain::paths::PathGlob;
 use yw_domain::run::pipeline::PipelineName;
 use yw_run::output::OutputEnd;
-use yw_run::{Does, Expect, Judges, PipelineStep, StepCommand};
+use yw_run::{Does, Expect, Failure, Judges, Money, PipelineStep, StepCommand};
 use yw_run_local::Outputs;
 
 use super::*;
@@ -232,11 +232,13 @@ fn a_command_that_is_not_there_confirms_no_failure_and_runs_again_once_a_person_
 
 #[test]
 fn commands_for_files_that_the_work_left_alone_do_not_run() {
-    for (files, judges) in [
-        ("web/**", &["required"][..]),
-        ("*.rs", &["required", "style"]),
+    let a_page = RIGHT.replacen("*)", "*) mkdir 'the  web'; echo > 'the  web/page';", 1);
+    for (work, files, judges) in [
+        (RIGHT, "web/**", &["required"][..]),
+        (RIGHT, "*.rs", &["required", "style"]),
+        (&a_page, "the  web/**", &["required", "style"]),
     ] {
-        let mut factory = Factory::new(RIGHT, APPROVE, 0);
+        let mut factory = Factory::new(work, APPROVE, 0);
         let judged = Judged::by(&mut factory);
         let mut steps = judged.steps();
         steps.pop();
@@ -285,16 +287,20 @@ fn each_step_of_work_is_a_commit_of_the_work_by_one_session_and_all_of_it_is_rev
 
 /// Steps of a run whose `style`, which `command` is, judges the work at the same time as `last`.
 fn with_style_beside(command: String, last: (&str, Does)) -> Pipeline {
+    all_beside(vec![("style", own("style", command, Expect::Pass)), last])
+}
+
+/// Steps of a run in which all the `judges` judge the work at the same time.
+fn all_beside(judges: Vec<(&str, Does)>) -> Pipeline {
     let name = |name: &str| PipelineName::parse(name).unwrap();
-    let steps = [
-        ("work", work("Skip the refund.")),
-        ("checks", required()),
-        ("style", own("style", command, Expect::Pass)),
-        last,
-    ];
-    let mut steps = steps.map(|(step, does)| PipelineStep::new(name(step), does));
-    steps.last_mut().unwrap().beside = true;
-    Pipeline::new(name("own"), "At the same time".to_owned(), steps.to_vec()).unwrap()
+    let first = [("work", work("Skip the refund.")), ("checks", required())];
+    let alone = first.len() + 1;
+    let steps = first.into_iter().chain(judges).enumerate();
+    let steps = steps.map(|(place, (step, does))| PipelineStep {
+        beside: place >= alone,
+        ..PipelineStep::new(name(step), does)
+    });
+    Pipeline::new(name("own"), "At the same time".to_owned(), steps.collect()).unwrap()
 }
 
 /// What a program does that says it is there as `own` and waits until the `other` is there too.
@@ -336,7 +342,10 @@ fn steps_beside_each_other_judge_at_the_same_time_and_the_agent_is_told_of_both_
 
 #[test]
 fn a_review_is_not_paid_for_again_when_a_command_beside_it_could_not_judge() {
-    let factory = Factory::new(RIGHT, APPROVE, 0);
+    let mut factory = Factory::new(RIGHT, APPROVE, 0);
+    // The work and its review take all of it.
+    let budget = Money::from_micros(2000);
+    factory.settings.limits = Limits::new(time::Duration::HOUR, 0, Some(budget)).unwrap();
     let free = factory.bench.dir.path().join("free");
     let steps = with_style_beside(
         format!("test -e '{}' || exit 75", free.display()),
@@ -352,6 +361,62 @@ fn a_review_is_not_paid_for_again_when_a_command_beside_it_could_not_judge() {
     let progress = factory.go_on(held_up, |_| {});
     assert_eq!(*progress.run.state(), published());
     assert_eq!(factory.reviewer.calls(), 1);
+}
+
+#[test]
+fn commands_that_judged_the_work_do_not_run_again_when_those_beside_them_could_not() {
+    let factory = Factory::new(RIGHT, APPROVE, 0);
+    let (free, runs) = (
+        factory.bench.dir.path().join("free"),
+        factory.bench.dir.path().join("links"),
+    );
+    let links = own(
+        "links",
+        format!("echo run >> '{}'", runs.display()),
+        Expect::Pass,
+    );
+    let steps = with_style_beside(
+        format!("test -e '{}' || exit 75", free.display()),
+        ("links", links),
+    );
+    let mut held_up = factory.go_on(factory.prepared(&steps), |_| {});
+    assert!(held_up.run.held_up().is_some());
+
+    fs::write(&free, "").unwrap();
+    held_up.run.go_on();
+    let progress = factory.go_on(held_up, |_| {});
+    assert_eq!(*progress.run.state(), published());
+    assert_eq!(read(&runs), "run\n");
+}
+
+#[test]
+fn a_changed_tree_ends_the_run_also_when_a_command_beside_could_not_judge() {
+    let factory = Factory::new(RIGHT, APPROVE, 0);
+    let tried = factory.bench.dir.path().join("tried");
+    let tried = tried.display();
+    let steps = all_beside(vec![
+        (
+            "style",
+            own("style", format!("touch '{tried}'; exit 75"), Expect::Pass),
+        ),
+        (
+            "spoils",
+            own(
+                "spoils",
+                format!(
+                    "until test -e '{tried}'; do sleep 0.05; done; sleep 1; echo '//' >> refund.rs"
+                ),
+                Expect::Pass,
+            ),
+        ),
+        ("review", Does::Review),
+    ]);
+    let progress = factory.go_on(factory.prepared(&steps), |_| {});
+    assert!(
+        matches!(progress.run.failure(), Some(Failure::WorkChanged(_))),
+        "{:?}",
+        progress.run.state()
+    );
 }
 
 #[test]

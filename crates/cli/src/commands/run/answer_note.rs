@@ -38,13 +38,20 @@ impl AnswerNote {
     /// The note with `answer` of `run`. The same answer goes under the same keys whenever it is sent.
     fn of(run: &RunKey, answer: &StepAnswer) -> Self {
         let StepAnswer {
-            step, number, text, ..
+            step,
+            number,
+            text,
+            outcome,
+            ..
         } = answer;
         let key = |what: &str| {
             let named = format!("{what} {run} {step} {number}");
             SendingKey::from_bytes(Sha256::digest(named).into())
         };
-        let heading = format!("Answer of run {run}, step {step}:\n");
+        let comes_to = outcome.as_ref().map_or_else(String::new, |outcome| {
+            format!(", which comes to `{outcome}`")
+        });
+        let heading = format!("Answer of run {run}, step {step}{comes_to}:\n");
         let room = NoteText::LONGEST.saturating_sub(heading.chars().count());
         if text.chars().count() <= room {
             return Self {

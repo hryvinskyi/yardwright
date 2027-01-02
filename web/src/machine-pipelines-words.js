@@ -23,8 +23,11 @@ export const kindName = (does) => KINDS[does]?.name ?? does;
 /** @param {string} does */
 export const kindSays = (does) => KINDS[does]?.says ?? tr('This page does not know such a step. Its text shows all of it.');
 
-/** Why a field cannot be so. @param {'attempts'} field */
-export const faultSaid = (field) => ({ attempts: tr('This is a number from 1 to 10, or nothing.') })[field];
+/** Why a field cannot be so. @type {Readonly<Record<import('./machine-pipelines-form.js').Fault, string>>} */
+export const FAULTS = Object.freeze({
+  run: tr('The step has no command. Add one, or have the required checks run.'),
+  attempts: tr('This is a number from 1 to 10, or nothing.'),
+});
 
 /** What a run comes to. @type {Readonly<Record<End, string>>} */
 export const ENDS = Object.freeze({ pull_request: tr('A pull request'), answer: tr('The answer, without a pull request') });

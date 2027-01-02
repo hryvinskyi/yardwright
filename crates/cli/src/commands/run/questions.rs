@@ -197,10 +197,14 @@ fn kept(key: &RunKey, failure: Failure) -> Failure {
     }
 }
 
-/// Whether `run` is over with `answer`, as its person's consent to the last thing it said is.
+/// Whether nothing is left to do in `run` after `answer`, as its person's consent to the last thing it said
+/// is. One whose pull request is open waits for what happens to that.
 pub(super) fn is_the_end(run: &Run, answer: &str) -> bool {
     run.after(Step::Answered(answer.to_owned()), Spent::default())
-        .is_ok_and(|next| *next.state() == State::Answered)
+        .is_ok_and(|next| {
+            let rests = matches!(next.state(), State::Answered | State::WaitingForPerson(_));
+            rests && next.unfinished().is_none()
+        })
 }
 
 /// The step that takes `answer` to the agent of the run, once the item is claimed for its work again.
@@ -301,3 +305,7 @@ fn question_unconfirmed() -> Failure {
         "The run cannot confirm its question note or hold. Inspect the item before retrying.",
     )
 }
+
+#[cfg(test)]
+#[path = "questions/ending_tests.rs"]
+mod tests;

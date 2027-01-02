@@ -3,12 +3,13 @@
 
 use std::fmt::Display;
 
+use serde::Deserialize;
 use serde_json::{Map, Value as Said};
 use toml_edit::{Array, ArrayOfTables, DocumentMut, InlineTable, Item, Table, Value};
 
 use yw_domain::run::machine_pipelines::{DescribedStep, DescriptionDigest, DescriptionDraft};
 use yw_domain::run::pipeline::PipelineName;
-use yw_run::{Pipeline, PipelineStep};
+use yw_run::{Condition, Pipeline, PipelineStep};
 use yw_settings_text::sha256_of;
 
 use crate::pipelines::{PipelineFileError, read_pipeline};
@@ -27,6 +28,16 @@ const FIELDS: [&str; 11] = [
     "attempts",
     "beside",
 ];
+
+/// What a step says, by its fields.
+type Fields = Map<String, Said>;
+
+/// The steps of a text, whatever they say.
+#[derive(Deserialize)]
+struct WrittenSteps {
+    #[serde(default)]
+    steps: Vec<Fields>,
+}
 
 /// What the commands of a step have to do where it says nothing of it.
 const USUALLY_EXPECTED: &str = "pass";
@@ -111,33 +122,57 @@ fn with_steps(
     if file.get("title").and_then(Item::as_str) != Some(title) {
         set(&mut file, "title", title.into());
     }
+    let said: Vec<Fields> = toml::from_str::<WrittenSteps>(text)
+        .map(|written| written.steps)
+        .unwrap_or_default();
     let before = file.remove("steps");
     let before = before.and_then(|before| before.into_array_of_tables().ok());
-    let mut before: Vec<_> = before.into_iter().flatten().collect();
-    let mut tables = ArrayOfTables::new();
-    for step in steps {
-        let is_same =
-            |table: &Table| table.get("name").and_then(Item::as_str) == Some(step.name.as_str());
-        let mut table = before
-            .iter()
-            .position(is_same)
-            .map_or_else(Table::new, |at| before.remove(at));
-        write(step, &mut table);
-        // It is printed in its new place.
-        table.set_position(None);
-        tables.push(table);
+    let before = before.into_iter().flatten().zip(said);
+    let mut before: Vec<Option<(Table, Fields)>> = before.map(Some).collect();
+    let mut tables: Vec<Option<(Table, Fields)>> = steps
+        .iter()
+        .map(|step| before.get_mut(step.was?)?.take())
+        .collect();
+    for (step, table) in steps.iter().zip(&mut tables) {
+        if table.is_none() && step.was.is_none() {
+            let of_its_name = |(_, said): &(Table, Fields)| {
+                said.get("name") == Some(&Said::from(step.name.as_str()))
+            };
+            let same = before
+                .iter_mut()
+                .find(|before| before.as_ref().is_some_and(of_its_name));
+            *table = same.and_then(Option::take);
+        }
     }
-    file.insert("steps", Item::ArrayOfTables(tables));
+    let mut written = ArrayOfTables::new();
+    for (step, table) in steps.iter().zip(tables) {
+        let (mut table, said) = table.unwrap_or_default();
+        write(step, &mut table, &said);
+        print_in_its_new_place(&mut table);
+        written.push(table);
+    }
+    file.insert("steps", Item::ArrayOfTables(written));
     Ok(file.to_string())
 }
 
-/// Has `table` say what `step` does, and leaves each field as it is written that says so already.
-fn write(step: &DescribedStep, table: &mut Table) {
+/// Has `table` and all beneath it printed where it stands now, and not where it was read.
+fn print_in_its_new_place(table: &mut Table) {
+    table.set_position(None);
+    for (_, item) in table.iter_mut() {
+        match item {
+            Item::Table(beneath) => print_in_its_new_place(beneath),
+            Item::ArrayOfTables(all) => all.iter_mut().for_each(print_in_its_new_place),
+            Item::None | Item::Value(_) => {}
+        }
+    }
+}
+
+/// Has `table`, which `now` says this, say what `step` does, and leaves each field as it is written that says
+/// so already.
+fn write(step: &DescribedStep, table: &mut Table, now: &Fields) {
     let Ok(Said::Object(wanted)) = serde_json::to_value(step) else {
         return;
     };
-    let now: Map<String, Said> =
-        toml::from_str::<Map<String, Said>>(&table.to_string()).unwrap_or_default();
     for field in FIELDS {
         match wanted.get(field) {
             // It is what is meant without it, so a text that says it may go on saying it.
@@ -146,7 +181,10 @@ fn write(step: &DescribedStep, table: &mut Table) {
             None => {
                 table.remove(field);
             }
-            Some(said) if now.get(field) == Some(said) => {}
+            Some(said)
+                if now
+                    .get(field)
+                    .is_some_and(|now| is_the_same(field, now, said)) => {}
             Some(said) => {
                 if let Some(value) = value_of(said) {
                     set(table, field, value);
@@ -154,6 +192,13 @@ fn write(step: &DescribedStep, table: &mut Table) {
             }
         }
     }
+}
+
+/// Whether `field` means the same by both. The outcomes that a condition allows have no order.
+fn is_the_same(field: &str, one: &Said, other: &Said) -> bool {
+    let condition = |said: &Said| Condition::deserialize(said).ok();
+    one == other
+        || (field == "when" && condition(one).is_some_and(|one| condition(other) == Some(one)))
 }
 
 /// Puts `value` in the place of what `field` said, with what was written around that.

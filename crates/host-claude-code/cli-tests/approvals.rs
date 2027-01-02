@@ -18,7 +18,7 @@ does = "approval"
 /// The lab with the pipeline `studied`, whose agent also answers: one that may only read, and is asked
 /// for no verdict, says what the file `answers-<n>` holds on its n-th call, as a JSON string, and beside
 /// it to its person what the file `beside-<n>` holds.
-pub(super) fn answering() -> Lab {
+pub(in super::super) fn answering() -> Lab {
     let lab = lab(true);
     describe(&lab, "studied", STUDIED);
     let path = lab.bin.join("claude");
@@ -59,7 +59,7 @@ pub(super) fn says_beside(lab: &Lab, call: u32, text: &str) {
 }
 
 /// The texts of the notes on the item, oldest first.
-pub(super) fn notes(lab: &Lab, item: &str) -> Vec<String> {
+pub(in super::super) fn notes(lab: &Lab, item: &str) -> Vec<String> {
     let detail = lab.item_json(item);
     let notes = detail["context"]["notes"].as_array().unwrap();
     let texts = notes.iter().rev();

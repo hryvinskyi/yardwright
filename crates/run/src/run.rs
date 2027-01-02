@@ -762,11 +762,21 @@ impl Run {
         self.held_up = None;
     }
 
+    /// Whether an agent is to begin the work of its state: a review that was kept needs none.
+    pub fn begins_an_agent(&self) -> bool {
+        let is_reviewed = self.state == State::Reviewing
+            && self
+                .checked_head
+                .as_ref()
+                .is_some_and(|head| self.kept_review(head).is_some());
+        self.state.is_an_agents() && !is_reviewed
+    }
+
     /// The limit that prevents doing the current stage.
     pub fn limit_before_work(&self) -> Option<Limit> {
         if self.state.is_working() && self.limits.out_of_time(self.spent) {
             Some(Limit::Time)
-        } else if self.state.is_an_agents() {
+        } else if self.begins_an_agent() {
             self.limit_before_agent()
         } else {
             None

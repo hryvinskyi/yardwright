@@ -25,7 +25,22 @@ pub(in crate::commands::run) fn what_is_asked(record: &Record) -> Option<String>
     }
     let asked = run.asks_about_its_answer().then_some(record);
     let beside = asked.and_then(said_beside).unwrap_or_default();
-    Some(format!("{beside}{questions}{}\n", how_to_answer(run)))
+    let outcome = asked.and_then(outcome_line).unwrap_or_default();
+    Some(format!(
+        "{outcome}{beside}{questions}{}\n",
+        how_to_answer(run)
+    ))
+}
+
+/// The line that says what the last answer comes to, which settles the steps after it; none when it comes
+/// to nothing of the kind.
+fn outcome_line(record: &Record) -> Option<String> {
+    let answer = record.progress.run.step_answers().last()?;
+    let outcome = answer.outcome.as_ref()?;
+    Some(format!(
+        "The answer of step `{}` comes to `{outcome}`.\n",
+        answer.step
+    ))
 }
 
 /// The line that says what the agent told its person alone beside its answer; none when it told them

@@ -6,7 +6,7 @@ import { pipelinesDesk } from '../src/machine-pipelines-desk.js';
 import { withStep } from '../src/machine-pipelines-form.js';
 import { machine } from './kanban-sample.js';
 import { LISTED, described, lookedAt, nowhere } from './machine-pipelines-sample.js';
-import { CODE, playedDesk } from './sealed-desk.js';
+import { ANOTHER_CODE, CODE, SILENT, playedDesk } from './sealed-desk.js';
 
 const MACHINE = machine();
 const LISTENER = MACHINE.listener;
@@ -15,9 +15,11 @@ const LATER = 'b'.repeat(64);
 /** What the machine says of its pipelines. @param {unknown} answer @returns {import('./sealed-desk.js').Turn} */
 const says = (answer) => ({ sealed: { pipelines: answer } });
 
-/** A desk that shows the pipelines of the machine. @param {readonly import('./sealed-desk.js').Turn[]} turns what comes after that */
-async function listed(...turns) {
-  const at = playedDesk(pipelinesDesk, [says(LISTED), ...turns]);
+/** @typedef {import('../src/machine-sealed-desk.js').SealedDeskDeps<void>} Deps */
+
+/** A desk that shows the pipelines of the machine. @param {(deps: Deps) => import('../src/machine-pipelines-desk.js').PipelinesDesk} make @param {readonly import('./sealed-desk.js').Turn[]} turns what comes after that */
+async function listedBy(make, ...turns) {
+  const at = playedDesk(make, [says(LISTED), ...turns]);
   await at.one.open(MACHINE);
   await at.enters(CODE);
   assert.equal(at.card()?.kind, 'listed');
@@ -35,6 +37,9 @@ async function listed(...turns) {
   };
   return { ...at, open, read };
 }
+
+/** @param {readonly import('./sealed-desk.js').Turn[]} turns */
+const listed = (...turns) => listedBy(pipelinesDesk, ...turns);
 
 /** One with the description that stands there open and read. @param {readonly import('./sealed-desk.js').Turn[]} turns */
 async function opened(...turns) {
@@ -114,6 +119,11 @@ test('a new pipeline begins with no steps or as a copy, which is written over no
   await lost.one.choose(LISTENER, 'mine', 'triage');
   assert.deepEqual([lost.open().card.form.typed.steps.length, lost.open().untaken], [0, 'triage']);
 
+  const late = await listed(SILENT, says({ stands: nowhere('mine') }), says({ stands: described() }), says({ looked: lookedAt() }));
+  await late.one.choose(LISTENER, 'mine', 'triage');
+  await late.one.again(LISTENER);
+  assert.deepEqual([late.open().card.form.typed.steps.length, late.open().untaken], [3, null]);
+
   const copy = await listed(says({ stands: nowhere('mine') }), says({ stands: described() }), says({ looked: lookedAt() }), says({ stands: nowhere('mine') }), says(LISTED));
   await copy.one.choose(LISTENER, 'mine', 'triage');
   assert.deepEqual([copy.open().card.form.typed.steps.length, copy.open().untaken], [3, null]);
@@ -121,6 +131,40 @@ test('a new pipeline begins with no steps or as a copy, which is written over no
   await copy.one.save(LISTENER);
   const change = changeOf(copy);
   assert.deepEqual([change?.name, change?.seen], ['mine', null]);
+});
+
+test('nothing is typed into a form while what takes the place of its words is on its way', async () => {
+  /** What was on its way when somebody typed, and the title after that. @type {Map<number | string, string>} */
+  const typedWhile = new Map();
+  const at = await listedBy(
+    ({ onChange, ...deps }) => {
+      const one = pipelinesDesk({
+        ...deps,
+        onChange: () => {
+          const card = one.opened()[0]?.card;
+          if (card?.kind === 'open' && card.card.kind === 'form' && card.taking !== null && !typedWhile.has(card.taking)) {
+            typedWhile.set(card.taking, '');
+            one.type(LISTENER, (typed) => ({ ...typed, title: 'Lost' }));
+            const after = one.opened()[0]?.card;
+            typedWhile.set(card.taking, after?.kind === 'open' && after.card.kind === 'form' ? after.card.form.typed.title : 'no form');
+          }
+          onChange();
+        },
+      });
+      return one;
+    },
+    says({ stands: nowhere('mine') }),
+    says({ stands: described() }),
+    says({ looked: lookedAt() }),
+    says({ looked: lookedAt() }),
+    says({ stands: described({ text: 'as it was', version: 1 }) }),
+  );
+  await at.one.choose(LISTENER, 'mine', 'triage');
+  await at.read();
+  entitles(at, 'Mine');
+  await at.read();
+  await at.one.take(LISTENER, 1);
+  assert.deepEqual([...typedWhile], [['triage', ''], [1, 'Mine']]);
 });
 
 test('an earlier version takes the place of the draft, and nothing is written for that', async () => {
@@ -155,4 +199,63 @@ test('a machine that says nothing of a draft is asked about it again', async () 
   assert.equal((await at.read()).why, 'unusable');
   at.one.lookAgain(LISTENER);
   assert.equal((await at.read()).isCurrent, true);
+});
+
+test('a draft whose turn to be looked at came while the form was being saved is looked at once it was not saved', async () => {
+  /** What a timer waits with until the form is being saved. @type {(() => void)[]} */
+  const held = [];
+  let isHolding = false;
+  const at = await listedBy(
+    ({ timer, onChange, ...deps }) => {
+      const one = pipelinesDesk({
+        ...deps,
+        timer: { ...timer, set: (run, ms) => (isHolding ? void held.push(run) : timer.set(run, ms)) },
+        onChange: () => {
+          const card = one.opened()[0]?.card;
+          if (card?.kind === 'open' && card.card.kind === 'form' && card.card.busy === 'saving') {
+            held.splice(0).forEach((run) => run());
+          }
+          onChange();
+        },
+      });
+      return one;
+    },
+    says({ stands: described() }),
+    says({ looked: lookedAt({ changes: [] }) }),
+    says({ refused: 'linked' }),
+    says({ looked: lookedAt() }),
+  );
+  await at.one.choose(LISTENER, 'triage');
+  await at.read();
+  isHolding = true;
+  entitles(at, 'Another');
+  isHolding = false;
+  await at.one.save(LISTENER);
+  assert.deepEqual([held.length, at.open().card.unsaved], [0, { is: 'linked' }]);
+  assert.equal((await at.read()).isCurrent, true);
+});
+
+test('a machine that has another code by now looks at the draft once that code is typed, and what was typed stays', async () => {
+  const at = await opened(says({ looked: lookedAt() }));
+  at.there.code = ANOTHER_CODE;
+  entitles(at, 'Another');
+  assert.equal((await at.read()).why, 'not_opened');
+  at.one.typeCode(LISTENER, CODE);
+  at.one.lookAgain(LISTENER);
+  assert.deepEqual([(await at.read()).why, at.why()], ['not_opened', 'not_opened']);
+  at.one.typeCode(LISTENER, 'no code');
+  at.one.lookAgain(LISTENER);
+  assert.equal(at.why(), 'no_code');
+  at.one.typeCode(LISTENER, ANOTHER_CODE);
+  at.one.lookAgain(LISTENER);
+  assert.deepEqual([(await at.read()).isCurrent, at.open().card.form.typed.title], [true, 'Another']);
+});
+
+test('a field that cannot be so comes into sight when the form is saved', async () => {
+  const at = await opened(says({ looked: lookedAt() }));
+  at.one.type(LISTENER, (typed) => withStep(typed, 'r3', { attempts: 'many' }));
+  assert.equal(at.open().card.form.typed.view, 'graph');
+  await at.one.save(LISTENER);
+  const { card } = at.open();
+  assert.deepEqual([card.unsaved?.is, card.form.typed.view, changeOf(at)], ['field', 'steps', undefined]);
 });

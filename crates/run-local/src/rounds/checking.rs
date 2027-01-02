@@ -62,8 +62,11 @@ impl Rounds<'_> {
         if step.when_changed().is_empty() {
             return Ok(false);
         }
-        let changed = self.trees.changed_files(place, None, Some(head))?;
-        Ok(!step.is_for(&changed))
+        let changed = self.trees.changed_paths(place, None, Some(head))?;
+        let changed = changed.into_iter().map(String::from_utf8);
+        // No pattern says anything of a name that is no text, so the step could be for that file.
+        let changed: Result<Vec<_>, _> = changed.collect();
+        Ok(changed.is_ok_and(|changed| !step.is_for(&changed)))
     }
 
     /// The judges of the run's step on the work, and those of the steps beside it.
@@ -89,9 +92,15 @@ impl Rounds<'_> {
             Ok(beside) => beside,
             Err(ended) => return (ended, Spent::default()),
         };
+        let judged = run
+            .step_now()
+            .and_then(|step| run.judged_beside(&step.name, &head))
+            .map(|judged| judged.checks.clone());
         let (done, came) = self.while_beside(beside, (run, place, &head), || {
             if has_nothing_to_check {
                 (Step::NothingToCheck, Spent::default())
+            } else if let Some(judged) = &judged {
+                (Step::Checked(judged.clone()), Spent::default())
             } else {
                 self.check_here(place, run, &head, proof)
             }

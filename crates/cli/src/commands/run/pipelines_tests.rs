@@ -13,6 +13,11 @@ const WITH_REVIEW: &str = "contract = 1\ntitle = 'Read by another'\n\
 const WITHOUT_REVIEW: &str = "contract = 1\ntitle = 'Read by nobody'\n\
     [[steps]]\nname = 'write'\ndoes = 'work'\n[[steps]]\nname = 'checks'\ndoes = 'checks'\n";
 
+const REVIEWED_ON_ONE_WAY: &str = "contract = 2\ntitle = 'Sorted'\n\
+    [[steps]]\nname = 'sort'\ndoes = 'answer'\ninstructions = 'Sort it.'\noutcomes = ['bug', 'typo']\n\
+    [[steps]]\nname = 'write'\ndoes = 'work'\n[[steps]]\nname = 'checks'\ndoes = 'checks'\n\
+    [[steps]]\nname = 'review'\ndoes = 'review'\nwhen = { sort = ['bug'] }\n";
+
 fn descriptions(files: &[(&str, &str)]) -> (tempfile::TempDir, Descriptions) {
     let place = tempfile::tempdir().unwrap();
     let directory = place.path().join("pipelines");
@@ -215,6 +220,8 @@ fn a_run_without_a_review_can_be_started_where_a_description_without_one_fits_wh
         (&[("with.toml", WITH_REVIEW)][..], false),
         (&[("without.toml", WITHOUT_REVIEW)], true),
         (&[("without.toml", "contract = 1")], false),
+        // One way of it has a review, and whoever follows it is told of the other by the pull request.
+        (&[("sorted.toml", REVIEWED_ON_ONE_WAY)], false),
     ] {
         let (_place, descriptions) = descriptions(files);
         let offer = offer(&descriptions, "");

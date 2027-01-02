@@ -95,8 +95,8 @@ fn a_choice_is_refused_when_it_cannot_be_made_or_leads_past_a_judge_or_a_person(
                 step("fix", "work"),
                 step("checks", "checks"),
             ]),
-            "step 'agreed': the agent could pass this approval by, as no step asks for one when \
-             'triage' comes to 'bug'",
+            "step 'agreed': the agent could pass this approval by, as the run does not come to it \
+             when 'triage' comes to 'bug'",
         ),
         (
             triage(&[with(fix(), "when", json!({ "later": ["bug"] })), checks()]),
@@ -172,8 +172,6 @@ fn a_choice_is_kept_as_it_is_written_and_needs_the_rules_that_know_it() {
         assert_eq!(pipeline.contract(), 2);
     }
     assert_eq!(a_test_first().contract(), 1);
-    assert!(read(&sorted()).unwrap().may_go_unreviewed());
-    assert!(!a_test_first().may_go_unreviewed());
 }
 
 #[test]

@@ -12,6 +12,7 @@ use yw_run::{
     Because, Does, EndsWith, Expect, Foreseen, Judges, Passage, Pipeline, PipelineStep,
     StepCommand, Supposed, WayThrough,
 };
+use yw_secret::model::{shown, shown_line};
 
 use super::super::work::checkout_here;
 use super::Descriptions;
@@ -113,10 +114,11 @@ impl ShownStep {
     fn write(&self, number: usize, out: &mut String) {
         let _ = writeln!(out, "  {number}. {}", self.listed.words());
         if let Some(question) = &self.listed.question {
-            let _ = writeln!(out, "     asks you: {question}");
+            let _ = writeln!(out, "     asks you: {}", shown(question));
         }
-        for line in self.instructions.iter().flat_map(|told| told.lines()) {
-            let _ = writeln!(out, "     {line}");
+        let told = self.instructions.iter();
+        for line in told.flat_map(|told| told.split_terminator('\n')) {
+            let _ = writeln!(out, "     {}", shown_line(line));
         }
         if !self.listed.outcomes.is_empty() {
             let outcomes = self.listed.outcomes.iter().map(StepOutcome::as_str);
@@ -128,7 +130,7 @@ impl ShownStep {
             Some(Expect::Pass) | None => "has to pass",
         };
         for StepCommand { name, command } in &self.run {
-            let _ = writeln!(out, "     {name} {has_to}: {command}");
+            let _ = writeln!(out, "     {} {has_to}: {}", shown(name), shown(command));
         }
     }
 }
@@ -168,7 +170,7 @@ impl ShownWay {
 impl Shown {
     fn of(pipeline: &Pipeline, file: Option<PathBuf>) -> (Self, String) {
         let steps: Vec<_> = pipeline.steps().iter().map(ShownStep::of).collect();
-        let mut text = format!("{}: {}\n", pipeline.name(), pipeline.title());
+        let mut text = format!("{}: {}\n", pipeline.name(), shown(pipeline.title()));
         let _ = match &file {
             Some(file) => writeln!(text, "From {}", file.display()),
             None => writeln!(text, "It comes with yw."),
@@ -195,7 +197,19 @@ impl Shown {
 }
 
 impl TriedStep {
-    fn of(step: &PipelineStep, passage: Passage<'_>, outcomes: &Outcomes) -> Self {
+    /// The `step` among those of `foreseen`, where the steps are supposed to come to these `outcomes`.
+    fn of(
+        step: &PipelineStep,
+        passage: Passage<'_>,
+        foreseen: &Foreseen<'_>,
+        outcomes: &Outcomes,
+    ) -> Self {
+        // It comes to nothing then, whatever was supposed of it.
+        let is_left_out = |named: &PipelineName| {
+            foreseen.steps.iter().any(|(other, passage)| {
+                other.name == *named && matches!(passage, Passage::LeftOut(_))
+            })
+        };
         let (taken, why) = match passage {
             Passage::Taken => (IsTaken::Yes, None),
             Passage::LeftOut(because) => (IsTaken::No, Some(because)),
@@ -206,6 +220,7 @@ impl TriedStep {
                 "say which files the work changes with --changed".to_owned()
             }
             (Because::Files, IsTaken::Yes | IsTaken::No) => "none of its files changed".to_owned(),
+            (Because::Step(named), _) if is_left_out(named) => format!("{named} is left out"),
             (Because::Step(named), _) => match (outcomes.get(named), taken) {
                 (Some(_), IsTaken::NotKnown) => format!("so is {named}"),
                 (Some(outcome), IsTaken::Yes | IsTaken::No) => format!("{named} is {outcome}"),
@@ -246,7 +261,7 @@ impl Tried {
         Self {
             name: pipeline.name().clone(),
             steps: steps
-                .map(|(step, passage)| TriedStep::of(step, *passage, outcomes))
+                .map(|(step, passage)| TriedStep::of(step, *passage, foreseen, outcomes))
                 .collect(),
             ends: foreseen.ends.map(EndsWith::as_str),
         }
@@ -311,3 +326,7 @@ pub(in crate::commands::run) fn foresee(
     ctx.printer.show(&tried, || tried.text(foreseen.ends));
     Ok(())
 }
+
+#[cfg(test)]
+#[path = "looking_tests.rs"]
+mod tests;

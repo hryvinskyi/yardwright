@@ -294,8 +294,8 @@ pub enum PipelineError {
     NeverTaken(PipelineName),
     /// The agent could lead its own work past a person.
     #[error(
-        "step '{step}': the agent could pass this approval by, as no step asks for one when {outcomes}; \
-         every way to work has an approval, or none, unless a decision of yours parts them"
+        "step '{step}': the agent could pass this approval by, as the run does not come to it when {outcomes}; \
+         only a decision of yours may lead to work with fewer approvals"
     )]
     PastApproval {
         /// The approval.
@@ -464,18 +464,18 @@ impl Pipeline {
 
     /// The earliest version of the rules that knows all it says.
     pub fn contract(&self) -> u32 {
-        let is_newer = |step: &PipelineStep| {
-            !step.when.is_empty()
-                || !step.outcomes().is_empty()
-                || step.attempts.is_some()
-                || !step.when_changed().is_empty()
-                || step.beside
-        };
-        if self.steps.iter().any(is_newer) {
+        if self.says_what_is_newer().is_some() {
             Self::WAYS_SINCE
         } else {
             1
         }
+    }
+
+    /// The first of its steps that says what the first version of the rules does not know, and the word for
+    /// that in a description.
+    pub fn says_what_is_newer(&self) -> Option<(&PipelineName, &'static str)> {
+        let mut steps = self.steps.iter();
+        steps.find_map(|step| Some((&step.name, step.newer_word()?)))
     }
 
     /// What it is called.
@@ -530,6 +530,25 @@ impl PipelineStep {
             when: Condition::default(),
             attempts: None,
             beside: false,
+        }
+    }
+
+    /// What it says that the first version of the rules does not know.
+    fn newer_word(&self) -> Option<&'static str> {
+        if matches!(self.does, Does::Decision { .. }) {
+            Some(Does::DECISION)
+        } else if !self.outcomes().is_empty() {
+            Some("outcomes")
+        } else if !self.when.is_empty() {
+            Some("when")
+        } else if !self.when_changed().is_empty() {
+            Some("when_changed")
+        } else if self.attempts.is_some() {
+            Some("attempts")
+        } else if self.beside {
+            Some("beside")
+        } else {
+            None
         }
     }
 
@@ -710,7 +729,9 @@ impl PipelineStep {
 fn is_one_line(text: &str, longest: usize) -> bool {
     !text.trim().is_empty()
         && text.chars().count() <= longest
-        && !text.chars().any(char::is_control)
+        && !text
+            .chars()
+            .any(|c| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}'))
 }
 
 /// A pipeline as it is written, read back through [`Pipeline::new`].

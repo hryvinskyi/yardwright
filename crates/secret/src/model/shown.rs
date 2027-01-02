@@ -80,13 +80,19 @@ pub fn shown_lines(text: &str) -> String {
         if number > 1 {
             safe.push('\n');
         }
-        safe.push_str(&format!("{number:>width$}  "));
-        let line = line.replace('\t', TAB);
-        let indented_by = line.len() - line.trim_start_matches(' ').len();
-        let (indentation, code) = line.split_at(indented_by);
-        write(&mut safe, indentation, MOST_INDENTATION);
-        write(&mut safe, code, MOST_SPACES);
+        safe.push_str(&format!("{number:>width$}  {}", shown_line(line)));
     }
+    safe
+}
+
+/// One such line, without a number.
+pub fn shown_line(line: &str) -> String {
+    let line = line.replace('\t', TAB);
+    let mut safe = String::with_capacity(line.len());
+    let indented_by = line.len() - line.trim_start_matches(' ').len();
+    let (indentation, code) = line.split_at(indented_by);
+    write(&mut safe, indentation, MOST_INDENTATION);
+    write(&mut safe, code, MOST_SPACES);
     safe
 }
 

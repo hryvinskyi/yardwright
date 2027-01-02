@@ -1,6 +1,8 @@
 //! `yw run --pull`: a run that goes on in a pull request its member opened before it.
 
 use super::super::diagnostics::{prepared_slot, settings};
+use super::super::pipelines::approvals::{answering, notes};
+use super::super::pipelines::describe;
 use super::super::run_reports;
 use super::*;
 
@@ -139,6 +141,34 @@ fn a_run_begun_in_a_pull_request_adds_its_work_there_and_leaves_what_its_author_
     let began = serde_json::to_value(report.began).unwrap();
     let from = json!({"pull": {"pr": PULL, "way": "go_on"}});
     assert_eq!(began, json!({"from": from}));
+}
+
+#[test]
+fn what_an_agent_answers_in_place_of_work_in_a_pull_request_stands_on_the_item() {
+    let lab = answering();
+    describe(
+        &lab,
+        "sorted",
+        "contract = 2\ntitle = 'Sorted first'\n\
+         [[steps]]\nname = 'sort'\ndoes = 'answer'\ninstructions = 'Say what it is.'\n\
+         outcomes = ['mend', 'tell']\n\
+         [[steps]]\nname = 'fix'\ndoes = 'work'\nwhen = { sort = ['mend'] }\n\
+         [[steps]]\nname = 'checks'\ndoes = 'checks'\nwhen = { sort = ['mend'] }\n",
+    );
+    let said = r#""It rounds as agreed.","outcome":"tell""#;
+    write(&lab.bin, "answers-1", said);
+    let before = shows(&lab, "fn rates() { round() }\n");
+    let (reference, _) = new_item(&lab, 243);
+
+    let ran = lab.yw(&["run", &reference, "--pull", "12", "--pipeline", "sorted"]);
+    let out = format!("{}{}", text(&ran.stdout), text(&ran.stderr));
+    assert!(out.contains(&format!("waits for you on {PULL}")), "{out}");
+    assert_eq!(shown(&lab), before);
+    let note = format!(
+        "Answer of run {}, step sort, which comes to `tell`:\nIt rounds as agreed.",
+        Lab::key(&ran)
+    );
+    assert!(notes(&lab, &reference).contains(&note), "{out}");
 }
 
 /// Both would push to its branch, and the work of one would not reach the other.

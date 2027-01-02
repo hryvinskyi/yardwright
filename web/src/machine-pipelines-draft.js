@@ -43,7 +43,7 @@ export const Changes = ({ changes }) => h(
 
 /**
  * The versions of a description, the newest first, each of which can take the place of the draft.
- * @param {{ versions: readonly import('./machine-pipelines.js').Version[], taking: number | null, take: (version: number) => void }} props
+ * @param {{ versions: readonly import('./machine-pipelines.js').Version[], taking: number | string | null, take: (version: number) => void }} props
  */
 export const Versions = ({ versions, taking, take }) => (versions.length === 0 ? null : h(
   'details',

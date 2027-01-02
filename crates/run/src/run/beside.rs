@@ -13,7 +13,7 @@ use crate::outcome::{Checks, Review};
 use crate::pipeline::{Expect, PipelineStep};
 use crate::state::{Assignment, State};
 
-/// What the commands of a step said of the work while the run stood on a later one.
+/// What the commands of a step said of the work that others judge at the same time.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct JudgedBeside {
@@ -45,13 +45,14 @@ impl Run {
         }
     }
 
-    /// Whether the commands of `step`, which is beside the one it stands on, judged the work at `commit`.
-    pub fn is_judged_beside(&self, step: &PipelineName, commit: &CommitSha) -> bool {
+    /// What the commands of `step` said of the work at `commit`, while others that judge it at the same time
+    /// have not.
+    pub fn judged_beside(&self, step: &PipelineName, commit: &CommitSha) -> Option<&JudgedBeside> {
         let mut judged = self.beside.iter();
-        judged.any(|judged| judged.step == *step && judged.commit == *commit)
+        judged.find(|judged| judged.step == *step && judged.commit == *commit)
     }
 
-    /// Keeps what the commands of a step said beside the one it stands on, until that one is done too.
+    /// Keeps what the commands of a step said, until all that judge the work at the same time have.
     pub fn record_beside(&mut self, judged: JudgedBeside) {
         self.beside.retain(|before| before.step != judged.step);
         self.beside.push(judged);

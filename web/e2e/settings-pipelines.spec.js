@@ -118,3 +118,44 @@ test('the usual pipeline is looked at and not changed', async ({ page, yw }) => 
   await expect(shown.getByRole('textbox', { name: 'The text of the file' })).toHaveAttribute('readonly');
   await machine.stop();
 });
+
+test('a step without the commands it is to run is not saved, and says so where they stand', async ({ page, yw }) => {
+  const machine = await withPipelines(yw);
+  const list = await openList(page, yw);
+  await list.getByRole('button', { name: 'Open triage' }).click();
+  const form = page.getByRole('form', { name: 'Pipeline triage' });
+  await form.getByRole('button', { name: 'Steps', exact: true }).click();
+  await form.getByText('3. checks').click();
+  await form.getByLabel('What runs').selectOption('own');
+  await form.getByRole('button', { name: 'Remove row 1' }).click();
+  await form.getByRole('button', { name: 'Graph', exact: true }).click();
+  await form.getByRole('button', { name: 'Save' }).click();
+  const commands = form.getByRole('group', { name: 'Commands of this step' });
+  await expect(commands).toBeFocused();
+  await expect(commands.getByText('The step has no command. Add one, or have the required checks run.')).toBeVisible();
+  await form.getByRole('button', { name: 'Graph', exact: true }).click();
+  await expect(form.getByText('Not saved: The step has no command.')).toBeVisible();
+  expect(machine.pipelines.asked.filter(({ want }) => want === 'change')).toEqual([]);
+  await machine.stop();
+});
+
+test('a machine that listens with another code by now is asked with that one, and what was typed stays', async ({ page, yw }) => {
+  const machine = await withPipelines(yw);
+  const list = await openList(page, yw);
+  await list.getByRole('button', { name: 'Open triage' }).click();
+  const form = page.getByRole('form', { name: 'Pipeline triage' });
+  await expect(form.getByText('A run can follow this.')).toBeVisible();
+  await form.getByRole('button', { name: 'Steps', exact: true }).click();
+  const title = form.getByLabel('What the pipeline is for');
+  const answers = '**/run-listeners/*/asks/*';
+  await page.route(answers, (route) => route.fulfill({ json: { answer: 'not_opened' } }));
+  await title.fill('Another');
+  await expect(form.getByText('The machine has another code now.')).toBeVisible();
+  await expect(title).toBeFocused();
+  await page.unroute(answers);
+  await page.getByLabel(/^Code from the terminal/).fill(CODE);
+  await page.keyboard.press('Enter');
+  await expect(form.getByText('A run can follow this.')).toBeVisible();
+  await expect(title).toHaveValue('Another');
+  await machine.stop();
+});

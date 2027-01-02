@@ -6,7 +6,7 @@ use std::time::Duration;
 use yw_domain::commit::CommitSha;
 use yw_domain::run::pipeline::PipelineName;
 use yw_run::{
-    Does, Expect, Failure, JudgedBeside, Judges, Run, Spent, Step, StepCommand, Workplace,
+    Checks, Does, Expect, Failure, JudgedBeside, Judges, Run, Spent, Step, StepCommand, Workplace,
 };
 
 use super::Rounds;
@@ -43,7 +43,7 @@ impl Rounds<'_> {
             else {
                 continue;
             };
-            if run.is_judged_beside(&step.name, head)
+            if run.judged_beside(&step.name, head).is_some()
                 || self
                     .is_for_other_files(step, place, head)
                     .map_err(tree_failure)?
@@ -126,7 +126,7 @@ impl CameBeside {
             .max();
         let more = longest.unwrap_or_default() - spent.worked();
         let spent = spent.plus(Spent::time(more.max(time::Duration::ZERO)));
-        let mut ended = None;
+        let mut ended: Option<Step> = None;
         for (beside, checked) in self.0 {
             match checked.outcome {
                 CheckedOutcome::Ran(checks) => run.record_beside(JudgedBeside {
@@ -141,22 +141,61 @@ impl CameBeside {
                 | CheckedOutcome::HeldUp(_)
                 | CheckedOutcome::WorkChanged(_)
                 | CheckedOutcome::NotIgnored(_)) => {
-                    ended.get_or_insert(check_failure(other));
+                    let other = check_failure(other);
+                    if ended.as_ref().is_none_or(|ended| is_graver(&other, ended)) {
+                        ended = Some(other);
+                    }
                 }
             }
         }
         let step = match (step, ended) {
             (step, None) => step,
             (step @ (Step::Stopped | Step::Failed(_)), Some(ended)) => {
-                let tree_changed = matches!(ended, Step::Failed(Failure::WorkChanged(_)));
-                if tree_changed { ended } else { step }
+                if is_graver(&ended, &step) {
+                    ended
+                } else {
+                    step
+                }
             }
             (Step::Reviewed(review), Some(ended)) => {
                 run.keep_review(head.clone(), review);
+                ended
+            }
+            (Step::Checked(checks), Some(ended)) => {
+                keep_its_checks(run, head, checks);
                 ended
             }
             (_, Some(ended)) => ended,
         };
         (step, spent)
     }
+}
+
+/// Has the `run` keep what the commands of the step it stands on said of the work at `head`, as what those
+/// beside it did.
+fn keep_its_checks(run: &mut Run, head: &CommitSha, checks: Checks) {
+    let Some(step) = run.step_now() else {
+        return;
+    };
+    let Does::Checks(Judges::Own { expect, .. }) = &step.does else {
+        return;
+    };
+    let judged = JudgedBeside {
+        step: step.name.clone(),
+        commit: head.clone(),
+        checks,
+        expect: *expect,
+    };
+    run.record_beside(judged);
+}
+
+/// Whether of two ends of steps that judged the work at the same time the stage ends as `one`, and not as
+/// the `other`: a changed tree is there for a person to look at, and what is only held up can be done again.
+fn is_graver(one: &Step, other: &Step) -> bool {
+    let gravity = |step: &Step| {
+        let has_changed_tree = matches!(step, Step::Failed(Failure::WorkChanged(_)));
+        let is_over = !matches!(step, Step::HeldUp(_));
+        (has_changed_tree, is_over)
+    };
+    gravity(one) > gravity(other)
 }

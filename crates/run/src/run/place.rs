@@ -127,15 +127,26 @@ impl Run {
         self.pipeline().way(&self.came_to())
     }
 
+    /// The way as far as it is settled: what the step it stands on, or one after that, came to before it went
+    /// back to where it is can be another thing this time.
+    fn way_from_here(&self) -> Way<'_> {
+        let mut came_to = self.came_to();
+        for step in self.pipeline().steps().iter().skip(self.place()) {
+            came_to.remove(&step.name);
+        }
+        self.pipeline().way(&came_to)
+    }
+
     /// Whether it changes the files, or may yet: that can depend on what a step of it comes to. A run that
-    /// does not ends with an answer, and has nothing to publish.
+    /// does not ends with an answer, and has nothing to publish. One whose pull request is open has a branch
+    /// with work, whatever it comes to this time.
     pub fn may_work(&self) -> bool {
-        self.way().may_work()
+        self.published.is_some() || self.way_from_here().may_work()
     }
 
     /// Whether another agent judges its work before it is published, or may yet.
     pub fn may_be_reviewed(&self) -> bool {
-        self.way().may_be_reviewed()
+        self.way_from_here().may_be_reviewed()
     }
 
     /// The step it stands on; none once the last is behind it, and when it is over.
@@ -196,7 +207,7 @@ impl Run {
             return if may_work {
                 State::Publishing
             } else {
-                State::Answered
+                self.end_with_an_answer()
             };
         };
         match &step.does {

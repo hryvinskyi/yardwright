@@ -18,7 +18,7 @@ use yw_code_model::gaps::Gap;
 use yw_code_model::names::{RelativePath, RepositoryId};
 use yw_code_model::place::Site;
 use yw_code_model::snapshot::{Layer, Revision};
-use yw_secret::model::{shown, shown_lines};
+use yw_secret::model::{shown, shown_line};
 
 pub(super) use answers::{Beside, exploration, types};
 pub(super) use changes::impact;
@@ -85,13 +85,7 @@ fn count(number: u64, thing: &str) -> String {
 /// The lines of a text that somebody else wrote, each safe to print. What has to be told from the lines of
 /// yw needs a sign before it.
 fn safe_lines(text: &str) -> Vec<String> {
-    let numbered = shown_lines(text);
-    let lines = numbered.lines().map(|line| {
-        // Each begins with its number in the text and two spaces, and shorter numbers are indented.
-        let line = line.trim_start().split_once("  ");
-        line.map_or_else(String::new, |(_, line)| line.to_owned())
-    });
-    lines.collect()
+    text.split_terminator('\n').map(shown_line).collect()
 }
 
 /// A text of several lines, such as the place of a mistake in a file, safe to print as it is laid out.
