@@ -1,6 +1,7 @@
 //! Finding notes by a question.
 
 use std::cmp::Reverse;
+use std::collections::BTreeMap;
 use std::ops::Range;
 use std::sync::Arc;
 
@@ -67,7 +68,8 @@ pub struct FoundNotes {
     pub coverage: Coverage,
 }
 
-/// What a search could not look through. As long as it says something, what was not found may be there.
+/// What a search could not look through. As long as it says something, what was not found may be there. A damaged
+/// note is left out without a word here: the log names it, and nobody who searches can mend it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Coverage {
     /// How many notes are new or were changed, and are not in the index as they are now.
@@ -100,17 +102,20 @@ pub struct SearchNotes {
     deps: Dependencies,
 }
 
+/// Where a section stands in its note, and by what it was found.
+type Section = (Range<usize>, Found);
+
 /// A note and its sections that were found, the best first.
 struct Candidate {
     document: u64,
     text: Digest,
-    sections: Vec<(Range<usize>, Found)>,
+    sections: Vec<Section>,
 }
 
 /// A candidate whose note is as it was found, with what it says.
 struct Read {
     document: Document,
-    sections: Vec<(Range<usize>, Found)>,
+    sections: Vec<Section>,
     text: String,
 }
 
@@ -246,11 +251,11 @@ impl SearchNotes {
             let (names_read, wanted) = (names.clone(), wanted.clone());
             let some = self.deps.reader.aside(move || {
                 let some = read.into_iter();
-                let some = some.filter(|(read, _)| {
+                let some = some.filter_map(|(read, text)| {
                     let note = NoteAt::read(&read.text, &read.document.path);
-                    wanted.is_met_by(&read.document, &note)
+                    let is_wanted = wanted.is_met_by(&read.document, &note);
+                    is_wanted.then(|| as_written(&read, &note, &names_read, text))
                 });
-                let some = some.map(|(read, text)| as_written(read, &names_read, text));
                 some.collect::<Vec<_>>()
             });
             let some = some.await?;
@@ -310,53 +315,56 @@ impl Wanted {
 /// The candidate with each of its sections in which more of the names stand as they are written before those
 /// with fewer, and how many that are in the first one. A section in which one stands is among them also when the
 /// search put only others of the note forward.
-fn as_written(read: Read, names: &[String], text: Digest) -> (usize, Candidate) {
-    let note = NoteAt::read(&read.text, &read.document.path);
-    let cuts = cut(&read.text, &note);
+fn as_written(
+    read: &Read,
+    note: &NoteAt<'_>,
+    names: &[String],
+    text: Digest,
+) -> (usize, Candidate) {
     let path = read.document.path.as_str();
-    let found: Vec<Range<usize>> = read.sections.iter().map(|(at, _)| at.clone()).collect();
-    let passed_over = cuts.iter().filter(|cut| !found.contains(&cut.place));
-    let passed_over = passed_over.filter(|cut| {
-        let heading = cut.headings.last().copied().unwrap_or_default();
-        let has = |name: &String| cut.says.contains(name) || heading.contains(name.as_str());
-        names.iter().any(has)
-    });
-    let by_name = Found {
-        by_name: true,
-        ..Found::default()
-    };
-    let passed_over = passed_over.map(|cut| (cut.place.clone(), by_name));
-    let written = |place: &Range<usize>| {
-        let Some(cut) = cuts.iter().find(|cut| cut.place == *place) else {
-            return 0;
-        };
+    let mut passed_over: BTreeMap<usize, Cut<'_>> = cut(&read.text, note)
+        .into_iter()
+        .map(|cut| (cut.place.start, cut))
+        .collect();
+    let mut sections: Vec<(usize, Section)> = Vec::new();
+    for (place, found) in &read.sections {
+        let mut found = *found;
+        let cut = passed_over.remove(&place.start);
+        let cut = cut.filter(|cut| cut.place == *place);
         let is_in = |name: &&String| {
             let name = name.as_str();
-            let mut headings = cut.headings.iter();
-            path.contains(name)
-                || cut.says.contains(name)
-                || headings.any(|heading| heading.contains(name))
+            let stands_in = |cut: &Cut<'_>| {
+                let mut headings = cut.headings.iter();
+                cut.says.contains(name) || headings.any(|heading| heading.contains(name))
+            };
+            path.contains(name) || cut.as_ref().is_some_and(stands_in)
         };
-        names.iter().filter(is_in).count()
-    };
-    let sections = read.sections.into_iter().chain(passed_over);
-    let sections = sections.map(|(place, mut found)| {
-        let written = written(&place);
+        let written = names.iter().filter(is_in).count();
         if found.by_name && written == 0 {
             // Its words are there all the same.
             found.by_name = false;
             found.by_words = true;
         }
-        (written, (place, found))
-    });
-    let mut sections: Vec<_> = sections.collect();
+        sections.push((written, (place.clone(), found)));
+    }
+    let by_name = Found {
+        by_name: true,
+        ..Found::default()
+    };
+    for cut in passed_over.into_values() {
+        let heading = cut.headings.last().copied().unwrap_or_default();
+        let is_in = |name: &&String| cut.says.contains(*name) || heading.contains(name.as_str());
+        let written = names.iter().filter(is_in).count();
+        if written > 0 {
+            sections.push((written, (cut.place, by_name)));
+        }
+    }
     sections.sort_by_key(|(written, _)| Reverse(*written));
     let most = sections.first().map_or(0, |(written, _)| *written);
-    let sections = sections.into_iter().map(|(_, section)| section).collect();
     let candidate = Candidate {
         document: read.document.id.get(),
         text,
-        sections,
+        sections: sections.into_iter().map(|(_, section)| section).collect(),
     };
     (most, candidate)
 }

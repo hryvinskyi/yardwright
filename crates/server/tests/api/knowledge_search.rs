@@ -269,6 +269,7 @@ async fn a_note_whose_text_is_damaged_keeps_no_other_from_being_found() {
     let linking = related.iter().filter(|one| one["why"][0] == "links_here");
     let linking: Vec<&Value> = linking.map(|one| &one["document"]["path"]).collect();
     assert_eq!(linking, ["Linking.md"]);
+    assert_eq!(around["more"], true);
     let damaged = base.read(&format!("{RELATED}?path=Damaged.md")).await;
     assert_eq!(damaged["more"], true);
 }

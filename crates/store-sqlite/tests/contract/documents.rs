@@ -247,10 +247,8 @@ async fn notes_come_in_the_order_of_their_latest_versions(store: Arc<dyn Store>)
         let counted = tx.note_count_after(A, VersionId(after)).await.unwrap();
         assert_eq!(counted, count, "after {after}");
     }
-    let all = [&early, &late].map(|note| note.id.get());
-    let (least, most) = (DocumentId(all[0].min(all[1]) - 1), DocumentId(9999));
-    for (document, version, count) in [(most, 830, 0), (most, 820, 1), (least, 830, 2)] {
-        let counted = tx.note_count_beyond(A, document, VersionId(version));
+    for (document, version, count) in [(711, 830, 0), (711, 820, 1), (710, 830, 1)] {
+        let counted = tx.note_count_beyond(A, DocumentId(document), VersionId(version));
         assert_eq!(counted.await.unwrap(), count, "{document} {version}");
     }
 }

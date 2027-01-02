@@ -169,6 +169,7 @@ impl FindRelated {
         near: &mut Near,
     ) -> Result<bool, KnowledgeError> {
         let mut left = MOST;
+        let mut is_unread = false;
         let (read, others) = linking.split_at(linking.len().min(MOST_READ));
         for some in read.chunks(READ_AT_ONCE) {
             let mut notes = Vec::new();
@@ -176,9 +177,11 @@ impl FindRelated {
                 if let Some(other) = there(open, *id).await?
                     && other.id != document.id
                     && is_note(&other)
-                    && let Some(text) = said(open, &other).await?
                 {
-                    notes.push((other, text));
+                    match said(open, &other).await? {
+                        Some(text) => notes.push((other, text)),
+                        None => is_unread = true,
+                    }
                 }
             }
             for (other, leads_to) in self.leading(open, notes).await? {
@@ -192,7 +195,7 @@ impl FindRelated {
                 left -= 1;
             }
         }
-        Ok(!others.is_empty())
+        Ok(is_unread || !others.is_empty())
     }
 
     /// Adds the documents to which the links of this one lead, and says whether there may be more.

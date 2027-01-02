@@ -1,4 +1,5 @@
 use std::sync::atomic::Ordering;
+use std::time::{Duration, Instant};
 
 use yw_app::{AppError, DocumentRefused};
 
@@ -177,4 +178,37 @@ async fn an_importer_and_a_project_without_a_base_are_refused() {
         panic!("not a refusal about documents: {refused:?}");
     };
     assert_eq!(*refused, DocumentRefused::Off);
+}
+
+#[tokio::test]
+async fn a_note_with_every_name_is_found_behind_many_with_their_words() {
+    let mut bases = Bases::new().await;
+    for number in 0..12 {
+        let at = format!("Words {number}.md");
+        let text = "The user name. The other name.";
+        bases.write(&bases.acme, &at, text).await;
+    }
+    let filling = "Filling. ".repeat(40);
+    for (at, names) in [("One.md", "user_name"), ("Both.md", "user_name other_name")] {
+        let text = format!("{filling} {names}");
+        bases.write(&bases.acme, at, &text).await;
+    }
+    bases.read_all().await;
+    let one = SearchNotesInput {
+        most: 1,
+        ..asked("user_name other_name")
+    };
+    let found = bases.find(&bases.acme, one).await;
+    assert_eq!(paths(&found), ["Both.md"]);
+}
+
+#[tokio::test]
+async fn a_name_in_very_many_sections_takes_no_longer_than_reading_them() {
+    let mut bases = Bases::new().await;
+    let text = "# a_b\n".repeat(100_000);
+    bases.write(&bases.acme, "Many.md", &text).await;
+    bases.read_all().await;
+    let began = Instant::now();
+    bases.find(&bases.acme, asked("a_b")).await;
+    assert!(began.elapsed() < Duration::from_secs(20));
 }
