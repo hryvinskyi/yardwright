@@ -7,7 +7,7 @@ use serde::Serialize;
 use yw_client::git_dirs::GitDirs;
 use yw_domain::run::story::{plain_line, seen_text};
 use yw_run_local::{
-    CameByHand, CheckByHand, CheckCommand, ChecksByHand, Environment, ExtensionCheck, ProjectCheck,
+    CameByHand, CheckByHand, CheckCommand, ChecksByHand, Environment, ProjectCheck,
 };
 
 use super::super::consent::agreed;
@@ -25,7 +25,7 @@ const SHOWN_LINES: usize = 12;
 struct Tried<'a> {
     folder: PathBuf,
     checks: Vec<TriedCheck<'a>>,
-    /// The checks that extensions make, which are not run here.
+    /// The checks that are not run here.
     skipped: Vec<Skipped<'a>>,
 }
 
@@ -60,7 +60,18 @@ enum Came {
 #[derive(Serialize)]
 struct Skipped<'a> {
     name: &'a str,
-    extension: &'a str,
+    #[serde(flatten)]
+    by: MadeBy<'a>,
+}
+
+/// What a check needs that is not there when a person has the checks run.
+#[derive(Serialize)]
+#[serde(rename_all = "snake_case")]
+enum MadeBy<'a> {
+    /// The extension that judges the work.
+    Extension(&'a str),
+    /// The place that the command runs in, which a run is lent.
+    Executor(&'a str),
 }
 
 /// Runs the checks in the work tree around the current directory, once the person agrees or `is_agreed`.
@@ -79,13 +90,22 @@ pub(super) fn run_checks(is_agreed: bool, ctx: &Context) -> Result<(), Failure> 
     let mut skipped: Vec<Skipped<'_>> = Vec::new();
     for check in &settings.checks {
         match check {
-            ProjectCheck::Command(command) => commands.push(command),
-            ProjectCheck::Extension(check) => skipped.push(skip(check)),
+            ProjectCheck::Command(command) => match &command.on {
+                None => commands.push(command),
+                Some(executor) => skipped.push(Skipped {
+                    name: &command.name,
+                    by: MadeBy::Executor(executor.as_str()),
+                }),
+            },
+            ProjectCheck::Extension(check) => skipped.push(Skipped {
+                name: &check.name,
+                by: MadeBy::Extension(check.extension.as_str()),
+            }),
         }
     }
     if commands.is_empty() {
-        let why = "Every check of the run settings is made by an extension, which judges a commit. yw extension \
-                   call has one judge it.";
+        let why = "No check of the run settings can be run here: an extension judges a commit, and yw extension \
+                   call has one judge it; a command with 'on' runs in a place that only a run asks for.";
         return Err(Failure::refused("nothing_to_run", why));
     }
     agreed(
@@ -135,13 +155,6 @@ pub(super) fn run_checks(is_agreed: bool, ctx: &Context) -> Result<(), Failure> 
     }
 }
 
-fn skip(check: &ExtensionCheck) -> Skipped<'_> {
-    Skipped {
-        name: &check.name,
-        extension: check.extension.as_str(),
-    }
-}
-
 /// What is about to be run.
 fn about(
     folder: impl std::fmt::Display,
@@ -157,11 +170,14 @@ fn about(
         lines.push(format!("  {name}: {command}"));
     }
     for check in skipped {
-        lines.push(format!(
-            "Not among them is {}, for the extension {} judges a commit.",
-            plain_line(check.name),
-            check.extension
-        ));
+        let why = match check.by {
+            MadeBy::Extension(extension) => format!("the extension {extension} judges a commit"),
+            MadeBy::Executor(executor) => {
+                format!("it runs on {executor}, a place that only a run asks for")
+            }
+        };
+        let name = plain_line(check.name);
+        lines.push(format!("Not among them is {name}, for {why}."));
     }
     seen_text(&lines.join("\n"))
 }

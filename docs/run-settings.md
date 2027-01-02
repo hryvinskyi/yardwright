@@ -41,7 +41,7 @@ How a run works.
 | `prepare` | tables, each `[[run.prepare]]` | What makes a tree ready before an agent starts in it. |
 | `clean_up` | tables, each `[[run.clean_up]]` | What is run each time a run lets go of a tree, for what `prepare` started or made outside it. |
 | `checks` | tables, each `[[run.checks]]` | What judges the work, in the order it is run. One at least. |
-| `extensions` | tables, each `[[run.extensions]]` | The programs that are plugged in. A check names one by its `extension`. |
+| `extensions` | tables, each `[[run.extensions]]` | The programs that are plugged in. A check or an executor names one by its `extension`. |
 | `executors` | tables, each `[[run.executors]]` | Other places than this machine for commands. A command of `prepare`, `checks` or `clean_up` names one in `on`. |
 | `before_push` | tables, each `[[run.before_push]]` | What judges the work once more before the branch is pushed, run outside the tree. |
 | `views` | tables, each `[[run.views]]` | What takes a picture of how something looks, before the work and after it. 12 at most. |
@@ -110,7 +110,7 @@ What judges the work in one check: either a `command` or an `extension`.
 
 ## `[[run.extensions]]`
 
-A program that is plugged in. It is used when a check names it. Once a check names one of them, every manifest listed has to be there and in order.
+A program that is plugged in. It is used when a check or an executor names it. Once one of them does, every manifest listed has to be there and in order.
 
 | Key | Takes | What it says |
 |---|---|---|

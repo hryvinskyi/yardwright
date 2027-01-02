@@ -25,7 +25,9 @@ use super::record::{Made, VERSION};
 use super::rooms::{PartRoom, Rooms};
 use super::surroundings::{PROJECT, surroundings};
 use super::wording::ended_in_short;
-use crate::commands::run::attempt::{self, CLEAN_UP_TIME, NotMade, clean_up_left, variable_of};
+use crate::commands::run::attempt::{
+    self, CLEAN_UP_TIME, NotMade, clean_up_left, records_of, variable_of,
+};
 use crate::commands::stop_signals::{signals, stopped};
 use crate::context::Context;
 use crate::failure::Failure;
@@ -447,15 +449,20 @@ impl<'a> Maker<'a> {
         let room = self.rooms.room(&number.to_string());
         let folder = journal.of_attempt(number).join("cut-off");
         let surrounded = surroundings(self.ctx, &room.repository(), &folder)?;
-        let clean_up = |tree: &Path, settings: &RunSettings| {
-            for left in clean_up_left(&key, tree, settings, &folder, &surrounded) {
-                warn(&left.to_string());
+        let clean_up = |tree: &Path, settings: &RunSettings, records: &Path| {
+            for left in clean_up_left(&key, tree, settings, records, &folder, &surrounded) {
+                warn(&left);
             }
         };
-        clean_up(&room.for_the_judge(&folder).judged(), &self.prepared.shared);
+        let judged = room.for_the_judge(&folder).judged();
+        clean_up(&judged, &self.prepared.shared, &folder);
+        // What the attempt was lent stands in the journal that it kept itself. One whose repository names no
+        // project yet was lent nothing.
+        let own = surroundings(self.ctx, &room.repository(), &journal.of_attempt(number))?;
+        let records = records_of(&key, &own).unwrap_or_else(|_| folder.clone());
         let name = &cut_off.slot.configuration;
         match self.prepared.way(name) {
-            Some(way) => clean_up(&room.tree(&key), &way.settings),
+            Some(way) => clean_up(&room.tree(&key), &way.settings, &records),
             None => warn(&format!(
                 "nothing cleaned up after its work, because the file has no configuration {name} any more"
             )),

@@ -1,7 +1,6 @@
 //! A program that is plugged in and judges the work by what it answers.
 
 use std::collections::BTreeMap;
-use std::path::Path;
 use std::time::Instant;
 
 use yw_domain::commit::CommitSha;
@@ -19,7 +18,7 @@ use crate::extensions::file_list::FileList;
 use crate::extensions::recorded::{Means, Recorded, ask_recorded};
 use crate::extensions::{Extensions, Ready};
 use crate::settings::ExtensionCheck;
-use crate::trees::{AsItStands, TreeError, Trees};
+use crate::trees::{Trees, overlooked_in};
 
 /// What the names of the files begin with that hold what a program answered and what else it printed.
 const ANSWER: &str = "check";
@@ -78,7 +77,7 @@ impl Judge for ByExtension<'_> {
             let why = Unfinished::WorkChanged(error);
             CheckedOutcome::of(why, &format!("The check '{name}'"))
         };
-        if let Some(why) = overlooked(sitting.place.tree).map_err(changed)? {
+        if let Some(why) = overlooked_in(sitting.place.tree).map_err(changed)? {
             return Ok(Said::Nothing(format!(
                 "The check '{name}' was not made, since nothing says that the tree holds what the commit \
                  does: {why}"
@@ -206,23 +205,6 @@ impl ByExtension<'_> {
             }),
         })
     }
-}
-
-/// Why git cannot say whether the files of `tree` are as its commit has them; none when they are.
-///
-/// # Errors
-/// [`TreeError`] when they are not, or git cannot be asked.
-fn overlooked(tree: &Path) -> Result<Option<String>, TreeError> {
-    let stands = match AsItStands::of(tree) {
-        Err(error @ TreeError::Elsewhere) => return Ok(Some(error.to_string())),
-        stands => stands?,
-    };
-    if stands.as_ref().and_then(AsItStands::changed).is_some() {
-        return Err(TreeError::WorkChanged(
-            "the assigned worktree has uncommitted changes",
-        ));
-    }
-    Ok(stands.and_then(|stands| stands.overlooked()))
 }
 
 /// How the program ended, for those who read what it printed.

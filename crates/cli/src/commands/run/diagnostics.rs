@@ -260,7 +260,8 @@ fn checks(path: Option<&OsStr>, unusable: Option<&Failure>, only_answer: bool) -
     finding
 }
 
-/// The commands of these `settings` that run on each of their executors.
+/// The commands of these `settings` that run on each of their executors. Those of a pipeline's own steps are
+/// not among them.
 fn elsewhere(settings: &RunSettings) -> BTreeMap<String, Vec<String>> {
     let executors = settings.executors.iter().map(|executor| {
         let checks = settings.checks.iter().filter_map(ProjectCheck::command);

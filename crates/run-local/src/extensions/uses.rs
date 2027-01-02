@@ -4,6 +4,7 @@ use std::fmt;
 
 use yw_extension::{ExtensionId, Operation, Settings};
 
+use crate::executors::LentPlace;
 use crate::settings::{ExecutorSettings, ExtensionCheck, ProjectCheck, RunSettings};
 
 /// Who of the run settings names an extension.
@@ -14,6 +15,9 @@ pub enum ExtensionUser {
     /// A place that commands run in.
     Executor(String),
 }
+
+/// What has to be done by a program that lends places.
+const LENDS: &[Operation] = &[Operation::Provide, Operation::Execute, Operation::Release];
 
 /// One use of an extension.
 pub(crate) struct Use<'s> {
@@ -34,6 +38,16 @@ pub(super) fn of(settings: &RunSettings) -> Vec<Use<'_>> {
         .collect()
 }
 
+/// The uses by those executors of the `settings` that a command which prepares a tree runs on.
+pub(super) fn to_prepare(settings: &RunSettings) -> Vec<Use<'_>> {
+    let prepares = |executor: &&ExecutorSettings| {
+        let mut commands = settings.prepare.iter();
+        commands.any(|command| command.on.as_ref() == Some(&executor.name))
+    };
+    let executors = settings.executors.iter().filter(prepares);
+    executors.map(Use::from).collect()
+}
+
 impl<'s> From<&'s ExtensionCheck> for Use<'s> {
     fn from(check: &'s ExtensionCheck) -> Self {
         Self {
@@ -51,7 +65,18 @@ impl<'s> From<&'s ExecutorSettings> for Use<'s> {
             user: ExtensionUser::Executor(executor.name.to_string()),
             extension: &executor.extension,
             settings: &executor.settings,
-            operations: &[Operation::Provide, Operation::Execute, Operation::Release],
+            operations: LENDS,
+        }
+    }
+}
+
+impl<'s> From<&'s LentPlace> for Use<'s> {
+    fn from(lent: &'s LentPlace) -> Self {
+        Self {
+            user: ExtensionUser::Executor(lent.executor.to_string()),
+            extension: &lent.extension,
+            settings: &lent.settings,
+            operations: LENDS,
         }
     }
 }

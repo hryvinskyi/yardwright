@@ -53,7 +53,7 @@ mod taken_back;
 mod turned;
 mod usual_base;
 
-pub(crate) use as_it_stands::AsItStands;
+pub(crate) use as_it_stands::{AsItStands, overlooked_in};
 pub(crate) use assembled::Added;
 pub use assembled::{Assembled, Assembly};
 pub use brought_back::{Standing, branch_at};

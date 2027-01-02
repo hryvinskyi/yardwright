@@ -1390,7 +1390,7 @@ Linux. While it looks, it changes nothing and starts no program but `git` and th
    last lines and names the file with the rest. The status is 1 when one of them did not pass. All of them together
    have the time that one run has for all of its work: `time` under `[run]`, an hour without it. A check for
    which none is left is not run. The commands that make a tree ready are not run either, so install what the checks
-   need first. Checks that an extension makes are left out.
+   need first. Checks that an extension makes are left out, and so are those with `on`: only a run asks for their place.
 
 4. `yw run preflight` says whether a run can start here now.
 
@@ -1755,8 +1755,8 @@ In the first four parts each command has a name of 60 characters at most, which 
 command of 1,000 bytes at most. The command can have several lines, and no control character besides their ends, so no
 tab. No list holds the same row twice.
 
-- **What the form does not show.** When anything in a part is beyond these bounds, or when a check is made by [a
-  program](#have-a-program-judge-the-work), the form says of the whole part *The file sets this in a way that this form
+- **What the form does not show.** When anything in a part is beyond these bounds, when a check is made by [a
+  program](#have-a-program-judge-the-work), or when a command says `on`, the form says of the whole part *The file sets this in a way that this form
   does not show*, and leaves it as it is. Change that part in the file. The other parts can be changed all the same.
 - **What stays in the file alone.** Whoever has the code does not reach the rest of `run.toml` with it either, such as
   the views, `[run.ci]`, `[run.labels]` and the limits. The commands that the steps of a
@@ -2811,7 +2811,8 @@ several executors. [The reference](run-settings.md#runexecutors) has every key.
 - **The place is compared with `needs` before anything runs in it.** When it has another version, is kept apart less
   than `needs` says, or the program says nothing of it, the run is `held up` and tells what is missing. The command
   never runs on your machine instead.
-- **The place gets the work as it is committed.** Files that git ignores, and those of `copy`, are not in it. Whether a
+- **The place gets the work as it is committed.** When git is told to overlook changes of a file, such as by `git
+  update-index --skip-worktree` or in a sparse checkout, nothing is sent there and the run is `held up`. Files that git ignores, and those of `copy`, are not in it. Whether a
   command can ask git there depends on the program; in the two that are ready it cannot. What
   commands make there stays there between the checks of a run, and does not come back to your machine.
 - **Preparation follows the place.** When it had to be made anew, the commands of `[[run.prepare]]` with the same `on`
@@ -2840,8 +2841,8 @@ of its own. When a place is not given back, the terminal warns and `yw run statu
 `yw run stop` and `yw run delete` try it once more too. yw gives up only what the run itself asked for, and notes a
 place before it asks. So a place is known also when yw was killed while the place was made.
 
-Keep the executor and its program in `run.toml` until the runs that began with them are over: a run gives a place back
-with the program that lent it.
+Keep the program in `[[run.extensions]]` until the runs that began with it are over: a run gives a place back with the
+program that lent it, and with the `settings` that it was lent by.
 
 yw 0.10.0 and older refuses a `run.toml` with `[[run.executors]]` or `on`. Update every yw that works in the checkout
 first.

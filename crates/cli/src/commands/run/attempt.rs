@@ -4,10 +4,11 @@
 use std::env::home_dir;
 use std::ffi::OsString;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
+use yw_client::checkout::Checkout;
 use yw_domain::commit::CommitSha;
 use yw_domain::item::SendingKey;
 use yw_domain::radar::BranchName;
@@ -125,13 +126,31 @@ fn crew(
     })
 }
 
+/// The folder of the records of the attempt called `key`, by whose environment `ctx` has its journal kept.
+///
+/// # Errors
+/// A [`Failure`] when that cannot be told.
+pub(in crate::commands) fn records_of(key: &RunKey, ctx: &Context) -> Result<PathBuf, Failure> {
+    let checkout = checkout_of(ctx)?;
+    let remote = Remote::new(&checkout, &ctx.locations()?, ctx.env());
+    Ok(Journal::of(remote.state.runs(), key, remote.principal()).records())
+}
+
+fn checkout_of(ctx: &Context) -> Result<Checkout, Failure> {
+    ctx.checkout()?.ok_or_else(|| {
+        let message = format!("{} names no project.", ctx.cwd.display());
+        Failure::config("no_project_file", message)
+    })
+}
+
 /// Cleans up by `settings` after the `tree` that the attempt called `key` left, whose process was cut
-/// off. What is printed goes into `records`. What was not cleaned up.
+/// off and kept its `records`. What is printed goes into the folder `prints`. What was not cleaned up.
 pub(in crate::commands) fn clean_up_left(
     key: &RunKey,
     tree: &Path,
     settings: &RunSettings,
     records: &Path,
+    prints: &Path,
     ctx: &Context,
 ) -> Vec<String> {
     let trees = Trees::new(&ctx.cwd, &runs_root(&ctx.cwd));
@@ -151,7 +170,7 @@ pub(in crate::commands) fn clean_up_left(
         &[]
     };
     let (stop, _heard) = signals();
-    let printed = StageRecords::make(records, "cleaning".to_owned(), OutputStage::Preparing, 1);
+    let printed = StageRecords::make(prints, "cleaning".to_owned(), OutputStage::Preparing, 1);
     goes.clean_up(commands, printed, stop, ctx)
 }
 
@@ -224,10 +243,7 @@ impl Attempt<'_> {
         stop: &'a Arc<AtomicBool>,
         ctx: &'a Context,
     ) -> Result<Around<'a>, Failure> {
-        let checkout = ctx.checkout()?.ok_or_else(|| {
-            let message = format!("{} names no project.", ctx.cwd.display());
-            Failure::config("no_project_file", message)
-        })?;
+        let checkout = checkout_of(ctx)?;
         let remote = Remote::new(&checkout, &ctx.locations()?, ctx.env());
         Ok(Around {
             journal: Journal::of(remote.state.runs(), &self.key, remote.principal()),

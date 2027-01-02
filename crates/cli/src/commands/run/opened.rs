@@ -523,7 +523,7 @@ fn removed(
     if is_locked(&opened.path) {
         return Err(locked(opened));
     }
-    let settings = settings_now(run);
+    let settings = settings_now(&run.record);
     let cleans_up = settings
         .as_ref()
         .is_ok_and(|settings| !settings.clean_up.is_empty());
@@ -607,11 +607,11 @@ fn with(failure: Failure, uncleaned: Option<Failure>, ctx: &Context) -> Failure 
 
 /// The settings of the project's runs as they are now, which hold for a tree opened for a person. The
 /// code of a fork gets no file of the checkout there either.
-fn settings_now(run: &Found) -> Result<RunSettings, Failure> {
-    let dirs = GitDirs::at(&run.record.checkout)
+pub(super) fn settings_now(record: &Record) -> Result<RunSettings, Failure> {
+    let dirs = GitDirs::at(&record.checkout)
         .ok_or_else(|| unready("The checkout of the run is not there any more."))?;
     let mut settings = run_file(&dirs)?.settings;
-    if run.record.works_with_fork_code() {
+    if record.works_with_fork_code() {
         settings.copy = CopiedPaths::default();
     }
     Ok(settings)
@@ -728,8 +728,8 @@ fn prepare(run: &Found, opened: Opened, ctx: &Context) -> Result<(), Failure> {
         ..opened
     };
     write(run, Some(&preparing))?;
-    let prepared =
-        settings_now(run).and_then(|settings| prepared(run, &preparing.path, &settings, ctx));
+    let prepared = settings_now(&run.record)
+        .and_then(|settings| prepared(run, &preparing.path, &settings, ctx));
     let stage = if prepared.is_ok() {
         OpenedStage::Ready
     } else {

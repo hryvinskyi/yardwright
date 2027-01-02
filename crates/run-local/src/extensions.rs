@@ -3,7 +3,7 @@
 //! that were found.
 
 use std::borrow::Cow;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsString;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -16,7 +16,8 @@ use yw_extension_host::{Barred, Finder, Installed, MadeOf, NotInstalled, Pin};
 pub use self::uses::ExtensionUser;
 pub(crate) use self::uses::Use;
 use self::variables::{VariableRefused, variables_of};
-use crate::settings::RunSettings;
+use crate::executors::LentPlace;
+use crate::settings::{ExtensionSource, RunSettings};
 use crate::trees::{TreeError, Trees};
 
 pub(crate) mod asked;
@@ -177,7 +178,33 @@ impl ExtensionRefused {
                 one(user)
             )
             .into(),
-            Self::NotBuiltIn { .. } => {
+            Self::NotBuiltIn {
+                user,
+                why: NotInstalled::DoesNot(_),
+                ..
+            } => format!(
+                "{} names an extension that is built into this yw and does something else",
+                one(user)
+            )
+            .into(),
+            Self::NotBuiltIn {
+                why:
+                    NotInstalled::NotAFullPath
+                    | NotInstalled::Manifest(_)
+                    | NotInstalled::TooLong
+                    | NotInstalled::NotText
+                    | NotInstalled::Said(_)
+                    | NotInstalled::OwnId(_)
+                    | NotInstalled::Program(_)
+                    | NotInstalled::Linked
+                    | NotInstalled::Module(_)
+                    | NotInstalled::ModuleTooLong
+                    | NotInstalled::ModuleLinked
+                    | NotInstalled::NoHost
+                    | NotInstalled::Host(_)
+                    | NotInstalled::OtherProtocol { .. },
+                ..
+            } => {
                 "yw cannot start its own checks: the file of yw is not known, or it lies where the work is done"
                     .into()
             }
@@ -230,8 +257,9 @@ impl Extensions {
     /// nothing names one. A run that began already did so with those of these `pins`.
     ///
     /// # Errors
-    /// [`ExtensionRefused`] with the first thing that is in the way. A program that is another one than its
-    /// pin says comes before what that other one lacks, which is nothing that the run needs.
+    /// [`ExtensionRefused`] with the first thing that is in the way, also in the way of one that nothing names.
+    /// A program that is another one than its pin says comes before what that other one lacks, which is
+    /// nothing that the run needs.
     pub fn find(
         settings: &RunSettings,
         trees: &Trees,
@@ -240,64 +268,56 @@ impl Extensions {
         terminal: &(dyn Fn(&str) -> Option<OsString> + Sync),
     ) -> Result<Self, ExtensionRefused> {
         let named = uses::of(settings);
-        if named.is_empty() {
+        let Some(mut listed) = Listed::by(settings, &named, trees, finder)? else {
             return Ok(Self::default());
-        }
-        let barred = Barred::of(trees.places_of_work()?)?;
-        let mut installed = BTreeMap::new();
-        let mut unfit = None;
-        for source in &settings.extensions {
-            let one = match find(finder, &source.manifest, &barred) {
-                Ok(one) => one,
-                Err(why) => {
-                    unfit.get_or_insert(why);
-                    continue;
-                }
-            };
-            let id = one.id().clone();
-            if installed.insert(id.clone(), (Some(source), one)).is_some() {
-                return Err(ExtensionRefused::Twice(id));
-            }
-        }
-        for used in named.iter().filter(|used| finder.is_own(used.extension)) {
-            match built_in(finder, used, &barred) {
-                Ok(one) => drop(installed.insert(used.extension.clone(), (None, one))),
-                Err(why) => drop(unfit.get_or_insert(why)),
-            }
-        }
-        let is_there = |pin: &Pin| {
-            let now = installed.get(&pin.id);
-            now.is_some_and(|(_, one)| one.pin() == *pin)
         };
-        if let Some(pin) = pins.iter().find(|pin| !is_there(pin)) {
-            return Err(changed(pin, unfit));
+        if let Some(id) = listed.twice.pop_first() {
+            return Err(ExtensionRefused::Twice(id));
         }
-        if let Some(why) = unfit {
+        listed.has_all(pins)?;
+        if let Some(why) = listed.unfit {
             return Err(why);
         }
-        let mut extensions = BTreeMap::new();
-        for used in &named {
-            let id = used.extension;
-            let (source, one) = installed.get(id).ok_or_else(|| unknown(used))?;
-            does_all(one, used, source.map(|source| source.manifest.as_path()))?;
-            let accepted = one.settings().accept(used.settings);
-            accepted.map_err(|why| ExtensionRefused::Settings {
-                user: used.user.clone(),
-                id: id.clone(),
-                why,
-            })?;
-            let given: &[VariableName] = source.map_or(&[], |source| &source.variables);
-            let variables = variables_of(one, given, terminal)
-                .map_err(|why| ExtensionRefused::of_a_variable(id, why))?;
-            let found = Found {
-                manifest: source.map(|source| source.manifest.clone()),
-                finder: finder.clone(),
-                pin: one.pin(),
-                variables,
-            };
-            extensions.insert(id.clone(), found);
-        }
-        Ok(Self(extensions))
+        listed.those(&named, finder, terminal)
+    }
+
+    /// Those that lend the places where commands of `settings` prepare a tree, found as [`find`](Self::find)
+    /// does. What is in the way of another one is not in theirs.
+    ///
+    /// # Errors
+    /// [`ExtensionRefused`] with the first thing that keeps one of them from lending.
+    pub fn to_prepare(
+        settings: &RunSettings,
+        trees: &Trees,
+        finder: &Finder,
+        pins: &[Pin],
+        terminal: &(dyn Fn(&str) -> Option<OsString> + Sync),
+    ) -> Result<Self, ExtensionRefused> {
+        let named = uses::to_prepare(settings);
+        let Some(mut listed) = Listed::by(settings, &named, trees, finder)? else {
+            return Ok(Self::default());
+        };
+        listed.has_all(pins)?;
+        listed.those(&named, finder, terminal)
+    }
+
+    /// Those that have `lent` these places, by the manifests of `settings`, and as they lie there now. What is
+    /// in the way of another one is not in theirs.
+    ///
+    /// # Errors
+    /// [`ExtensionRefused`] with the first thing that keeps one of them from being asked for its place.
+    pub fn that_lent(
+        lent: &[LentPlace],
+        settings: &RunSettings,
+        trees: &Trees,
+        finder: &Finder,
+        terminal: &(dyn Fn(&str) -> Option<OsString> + Sync),
+    ) -> Result<Self, ExtensionRefused> {
+        let named: Vec<Use<'_>> = lent.iter().map(Use::from).collect();
+        let Some(listed) = Listed::by(settings, &named, trees, finder)? else {
+            return Ok(Self::default());
+        };
+        listed.those(&named, finder, terminal)
     }
 
     /// What tells whether they are still the same.
@@ -329,6 +349,109 @@ impl Extensions {
             barred,
             variables: &found.variables,
         })
+    }
+}
+
+/// What is found where the run settings say, before it is known whether it does what it is named for.
+struct Listed<'s> {
+    /// Each with where it is listed; nowhere for one that is built in.
+    installed: BTreeMap<ExtensionId, (Option<&'s ExtensionSource>, Installed)>,
+    /// What is in the way of the first that cannot be used.
+    unfit: Option<ExtensionRefused>,
+    /// Those that several manifests are of.
+    twice: BTreeSet<ExtensionId>,
+}
+
+impl<'s> Listed<'s> {
+    /// What the manifests of `settings` are of, and those that are built in among the `named`; none when
+    /// nothing is named.
+    fn by(
+        settings: &'s RunSettings,
+        named: &[Use<'_>],
+        trees: &Trees,
+        finder: &Finder,
+    ) -> Result<Option<Self>, ExtensionRefused> {
+        if named.is_empty() {
+            return Ok(None);
+        }
+        let barred = Barred::of(trees.places_of_work()?)?;
+        let mut listed = Self {
+            installed: BTreeMap::new(),
+            unfit: None,
+            twice: BTreeSet::new(),
+        };
+        for source in &settings.extensions {
+            match find(finder, &source.manifest, &barred) {
+                Ok(one) => {
+                    let id = one.id().clone();
+                    if listed
+                        .installed
+                        .insert(id.clone(), (Some(source), one))
+                        .is_some()
+                    {
+                        listed.twice.insert(id);
+                    }
+                }
+                Err(why) => drop(listed.unfit.get_or_insert(why)),
+            }
+        }
+        for used in named.iter().filter(|used| finder.is_own(used.extension)) {
+            match built_in(finder, used, &barred) {
+                Ok(one) => drop(listed.installed.insert(used.extension.clone(), (None, one))),
+                Err(why) => drop(listed.unfit.get_or_insert(why)),
+            }
+        }
+        Ok(Some(listed))
+    }
+
+    /// That each is there as its pin says.
+    fn has_all(&mut self, pins: &[Pin]) -> Result<(), ExtensionRefused> {
+        let is_there = |pin: &Pin| {
+            let now = self.installed.get(&pin.id);
+            now.is_some_and(|(_, one)| one.pin() == *pin)
+        };
+        match pins.iter().find(|pin| !is_there(pin)) {
+            Some(pin) => Err(changed(pin, self.unfit.take())),
+            None => Ok(()),
+        }
+    }
+
+    /// Those that are `named`, when each can do what it is named for.
+    fn those(
+        mut self,
+        named: &[Use<'_>],
+        finder: &Finder,
+        terminal: &(dyn Fn(&str) -> Option<OsString> + Sync),
+    ) -> Result<Extensions, ExtensionRefused> {
+        let mut extensions = BTreeMap::new();
+        for used in named {
+            let id = used.extension;
+            if self.twice.contains(id) {
+                return Err(ExtensionRefused::Twice(id.clone()));
+            }
+            let Some((source, one)) = self.installed.get(id) else {
+                // Its manifest may be the one that does not even say whose it is.
+                return Err(self.unfit.take().unwrap_or_else(|| unknown(used)));
+            };
+            does_all(one, used, source.map(|source| source.manifest.as_path()))?;
+            let accepted = one.settings().accept(used.settings);
+            accepted.map_err(|why| ExtensionRefused::Settings {
+                user: used.user.clone(),
+                id: id.clone(),
+                why,
+            })?;
+            let given: &[VariableName] = source.map_or(&[], |source| &source.variables);
+            let variables = variables_of(one, given, terminal)
+                .map_err(|why| ExtensionRefused::of_a_variable(id, why))?;
+            let found = Found {
+                manifest: source.map(|source| source.manifest.clone()),
+                finder: finder.clone(),
+                pin: one.pin(),
+                variables,
+            };
+            extensions.insert(id.clone(), found);
+        }
+        Ok(Extensions(extensions))
     }
 }
 

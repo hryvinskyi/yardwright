@@ -50,7 +50,7 @@ pub(super) struct CheckTable {
     settings: Option<Settings>,
 }
 
-/// A program that is plugged in. It is used when a check names it. Once a check names one of them, every
+/// A program that is plugged in. It is used when a check or an executor names it. Once one of them does, every
 /// manifest listed has to be there and in order.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

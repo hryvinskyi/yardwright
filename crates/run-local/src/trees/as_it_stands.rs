@@ -84,6 +84,23 @@ impl AsItStands {
     }
 }
 
+/// Why git cannot say whether the files of `tree` are as its commit has them; none when they are.
+///
+/// # Errors
+/// [`TreeError`] when they are not, or git cannot be asked.
+pub(crate) fn overlooked_in(tree: &Path) -> Result<Option<String>, TreeError> {
+    let stands = match AsItStands::of(tree) {
+        Err(error @ TreeError::Elsewhere) => return Ok(Some(error.to_string())),
+        stands => stands?,
+    };
+    if stands.as_ref().and_then(AsItStands::changed).is_some() {
+        return Err(TreeError::WorkChanged(
+            "the assigned worktree has uncommitted changes",
+        ));
+    }
+    Ok(stands.and_then(|stands| stands.overlooked()))
+}
+
 /// Whether `top` is the folder where the tree around `folder` begins by its files. The setting
 /// `core.worktree` can have git name any other folder.
 fn is_top_of(top: &Path, folder: &Path) -> io::Result<bool> {

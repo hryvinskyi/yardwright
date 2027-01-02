@@ -9,7 +9,7 @@ use std::process;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 use time::OffsetDateTime;
-use yw_extension::{ExtensionId, Offers};
+use yw_extension::{ExtensionId, Offers, Settings};
 use yw_run::ExecutorName;
 
 use crate::private_files::{PrivateFiles, UNFINISHED};
@@ -34,6 +34,9 @@ pub struct LentPlace {
     pub executor: ExecutorName,
     /// The program that lends it.
     pub extension: ExtensionId,
+    /// What that program was set to when it was asked. It is asked for this place by no others.
+    #[serde(default, skip_serializing_if = "Settings::is_empty")]
+    pub settings: Settings,
     /// The tree whose work it is for.
     pub tree: PathBuf,
     /// When it was asked for first.
@@ -82,6 +85,7 @@ impl LentPlace {
             name: format!("yw-{}-{digits}", executor.name),
             executor: executor.name.clone(),
             extension: executor.extension.clone(),
+            settings: executor.settings.clone(),
             tree: tree.to_owned(),
             since,
             handle: None,
@@ -131,7 +135,7 @@ impl LentPlaces {
         Ok(all)
     }
 
-    /// The place of the `executor` for work in the `tree`.
+    /// The place of the `executor`, as it is set now, for work in the `tree`.
     pub(super) fn of(
         &self,
         executor: &ExecutorSettings,
@@ -141,6 +145,7 @@ impl LentPlaces {
         Ok(all.find(|place| {
             place.executor == executor.name
                 && place.extension == executor.extension
+                && place.settings == executor.settings
                 && place.tree == tree
         }))
     }

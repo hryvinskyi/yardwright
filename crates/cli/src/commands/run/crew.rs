@@ -5,15 +5,15 @@ use std::path::Path;
 
 use yw_run::Pipeline;
 use yw_run_local::{
-    AgentEnvironments, ExtensionPin, ExtensionRefused, Extensions, Programs, RunSettings,
+    AgentEnvironments, ExtensionPin, ExtensionRefused, Extensions, Programs, RunSettings, Trees,
 };
 
 use super::super::agents::{Proofs, environments, programs};
 use super::super::journal::record::Record;
-use super::super::plugged_in::{plugged_in_again, unusable};
+use super::super::plugged_in::{lenders, plugged_in_again, unusable};
 use super::super::settings::run_file;
 use super::super::takeover::Looker;
-use super::layout::checkout_of;
+use super::layout::{checkout_of, runs_root};
 use super::policy::{extension_changed, is_reviewed};
 use crate::context::Context;
 use crate::failure::Failure;
@@ -70,7 +70,8 @@ impl RunPrograms<'static> {
 }
 
 /// The programs that judge the work of a run by the `pipeline`. One that began already did so with those of
-/// these `pins`. A run that makes no change has nothing judged.
+/// these `pins`. A run that makes no change has nothing judged, and its tree is prepared all the same: it has
+/// those that lend the places for that.
 ///
 /// # Errors
 /// [`ExtensionRefused`] when one of them cannot be used here, or is another one now.
@@ -82,7 +83,8 @@ pub(super) fn judges(
     ctx: &Context,
 ) -> Result<Extensions, ExtensionRefused> {
     if !pipeline.has_work() {
-        return Ok(Extensions::default());
+        let trees = Trees::new(checkout, &runs_root(checkout));
+        return lenders(settings, &trees, pins, &|name| ctx.var(name));
     }
     plugged_in_again(settings, checkout, pins, &|name| ctx.var(name))
 }

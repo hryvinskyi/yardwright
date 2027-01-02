@@ -17,10 +17,10 @@ use yw_run_local::{
 use super::super::journal::Journal;
 use super::super::journal::record::Record;
 use super::super::lease::UNHEARD_LIMIT;
-use super::super::plugged_in::{in_words, lenders};
+use super::super::plugged_in::{in_words, that_lent};
 use super::attempt::variable_of;
 use super::layout::run_trees;
-use super::opened::opened_path;
+use super::opened::{opened_path, settings_now};
 use super::stop::stop_on_signals;
 use super::tree::pooled;
 use crate::context::{Connection, Context};
@@ -66,9 +66,6 @@ pub(super) async fn clean_up_after(
         settings,
         records: &records,
     };
-    if !goes.has_something() {
-        return;
-    }
     let mut saved = None;
     if !settings.clean_up.is_empty() {
         if may_change(connection, record, ctx).await {
@@ -77,6 +74,9 @@ pub(super) async fn clean_up_after(
             journal
                 .note("nothing cleaned up: the run may not hold its worktree of the pool any more");
         }
+    }
+    if saved.is_none() && !goes.may_have_places() {
+        return;
     }
     say_it_cleans_up(key, ctx);
     // The signal that ended the run may not end these, and the next one does.
@@ -132,13 +132,13 @@ pub(super) fn clean_up_alone(
         settings,
         records: &records,
     };
-    if !goes.has_something() {
-        return Vec::new();
-    }
     let has_commands = !settings.clean_up.is_empty();
     let saved = has_commands
         .then(|| saved_in(tree, trees, journal))
         .flatten();
+    if saved.is_none() && !goes.may_have_places() {
+        return Vec::new();
+    }
     say_it_cleans_up(key, ctx);
     let (stop, _heard) = stop_on_signals(journal);
     let commands = saved.as_ref().map_or(&[][..], |_| &settings.clean_up);
@@ -178,7 +178,7 @@ pub(super) fn give_up_left_standing(
     record: &Record,
     ctx: &Context,
 ) -> Vec<String> {
-    let Some(settings) = settings_of(record) else {
+    let Some(began_with) = settings_of(record) else {
         return Vec::new();
     };
     let left = left_standing(journal, record).into_iter();
@@ -192,8 +192,12 @@ pub(super) fn give_up_left_standing(
     ));
     let (stop, _heard) = stop_on_signals(journal);
     let trees = run_trees(record);
+    // A tree opened for a person is prepared by the settings of its day, which may list other programs.
+    let now = settings_now(record).ok();
     let mut still = Vec::new();
     for tree in &gone {
+        let of_opened = now.as_ref().filter(|_| *tree == opened_path(record));
+        let settings = of_opened.unwrap_or(began_with);
         let goes = LetGo {
             run: key,
             tree,
@@ -276,7 +280,12 @@ async fn may_change(connection: &Connection, record: &Record, ctx: &Context) -> 
 impl LetGo<'_> {
     /// Whether commands clean up after the tree, or a place may be lent for its work.
     pub(super) fn has_something(&self) -> bool {
-        !self.settings.clean_up.is_empty() || self.lent().is_none_or(|lent| !lent.is_empty())
+        !self.settings.clean_up.is_empty() || self.may_have_places()
+    }
+
+    /// Whether a place may be lent for its work.
+    fn may_have_places(&self) -> bool {
+        self.lent().is_none_or(|lent| !lent.is_empty())
     }
 
     /// The places that are lent for the work in the tree; none when their notes cannot be read.
@@ -313,13 +322,22 @@ impl LetGo<'_> {
         let environment = Environment::new(&own, &self.settings.variables);
         let checker = Checker::new(environment, Agents::GRACE, stop);
         let told = |left: Vec<NotCleaned>| left.iter().map(ToString::to_string).collect();
-        let lenders = match lenders(self.settings, self.trees, &|name| ctx.var(name)) {
+        // When the notes cannot be read, whoever reads them next says so.
+        let lent = self.lent().unwrap_or_default();
+        let lenders = that_lent(&lent, self.settings, self.trees, &|name| ctx.var(name));
+        let lenders = match lenders {
             Ok(lenders) => lenders,
             Err(refused) => {
-                let mut commands = commands.to_vec();
-                commands.retain(|command| command.on.is_none());
-                let mut left: Vec<String> = told(checker.clean_up(&commands, place, CLEAN_UP_TIME));
-                left.extend(self.still_lent(&in_words(&refused)));
+                let why = in_words(&refused);
+                let there = |command: &CheckCommand| {
+                    lent.iter()
+                        .any(|lent| command.on.as_ref() == Some(&lent.executor))
+                };
+                let (elsewhere, others): (Vec<_>, Vec<_>) =
+                    commands.iter().cloned().partition(there);
+                let here: Vec<_> = others.into_iter().filter(|one| one.on.is_none()).collect();
+                let mut left: Vec<String> = told(checker.clean_up(&here, place, CLEAN_UP_TIME));
+                left.extend(self.nothing_done(&elsewhere, &why));
                 return left;
             }
         };

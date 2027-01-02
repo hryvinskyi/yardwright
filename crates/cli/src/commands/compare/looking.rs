@@ -88,7 +88,7 @@ impl Maker<'_> {
         }
         let own = folder.join("cut-off");
         let surrounded = surroundings(self.ctx, &self.prepared.checkout, &own)?;
-        for left in clean_up_left(key, &tree, &self.prepared.shared, &own, &surrounded) {
+        for left in clean_up_left(key, &tree, &self.prepared.shared, &own, &own, &surrounded) {
             let warning = format!("The look at the tasks: {left}.");
             self.ctx.printer.warn(&warning);
         }

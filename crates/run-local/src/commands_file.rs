@@ -73,6 +73,8 @@ impl Said {
         match (self, wanted) {
             (Self::Named(rows), WantedPart::Named(wanted)) => {
                 let rows = rows.iter().map(ProjectCheck::command);
+                // No form says where a command runs.
+                let rows = rows.map(|row| row.filter(|row| row.on.is_none()));
                 let rows = rows.map(|row| row.map(|row| (row.name.as_str(), &*row.command)));
                 rows.eq(wanted
                     .iter()
@@ -100,6 +102,10 @@ fn standing(settings: &RunSettings) -> MachineCommands {
         rows.map_or(StandingPart::InFile, StandingPart::Rows)
     }
     let named = |rows: Vec<&CheckCommand>| {
+        // The form has no field for where a command runs.
+        if rows.iter().any(|row| row.on.is_some()) {
+            return StandingPart::InFile;
+        }
         let rows = rows
             .iter()
             .map(|row| (row.name.clone(), row.command.clone()));

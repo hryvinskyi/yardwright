@@ -4,6 +4,7 @@ use std::os::unix::fs::PermissionsExt as _;
 use std::path::Path;
 use std::process::Output;
 
+use super::lent_places::{asked, lender};
 use super::*;
 
 #[path = "compare/languages.rs"]
@@ -620,6 +621,40 @@ fn every_tree_is_cleaned_up_after_whatever_cut_the_comparison_off() {
     let looked = check();
     assert!(looked.status.success(), "{}", text(&looked.stderr));
     bench.left_nothing_behind();
+}
+
+#[test]
+fn a_place_that_an_attempt_was_lent_is_given_up_after_the_attempt_was_cut_off() {
+    let bench = Bench::new("attempts = 1\nbudget_usd = 8");
+    let lab = &bench.lab;
+    let lender = lender(lab);
+    let at = lab.bin.join("cut-off");
+    fs::write(&at, "").unwrap();
+    let own = format!(
+        "allow_outside = ['example.places']
+run.implementer_profile.model = 'example-model'
+run.extensions = [{{ manifest = '{}' }}]
+run.executors = [{{ name = 'php', extension = 'example.places' }}]
+run.prepare = [
+  {{ name = 'install', command = 'true', on = 'php' }},
+  {{ name = 'cut', command = \"\"\"if [ -f '{1}' ]; then rm '{1}'; kill -9 $PPID; fi\"\"\" }},
+]",
+        lender.join("extension.toml").display(),
+        at.display()
+    );
+    let model = "run.implementer_profile.model = 'example-model'";
+    bench.change("comparison.toml", model, &own);
+    let killed = lab.yw(&["compare", "run", "models", "--yes"]);
+    assert!(!killed.status.success(), "{}", text(&killed.stdout));
+    assert_eq!(
+        asked(&lender),
+        ["provide", "execute"],
+        "{}",
+        text(&killed.stderr)
+    );
+    let resumed = bench.yw("resume");
+    assert!(resumed.status.success(), "{}", text(&resumed.stderr));
+    assert_eq!(asked(&lender)[2], "release");
 }
 
 #[test]

@@ -114,7 +114,7 @@ impl Report {
         }
         for (executor, names) in &self.checks.executors {
             let shown = if names.is_empty() {
-                "nothing".to_owned()
+                "no command of the run settings".to_owned()
             } else {
                 names.join(", ")
             };

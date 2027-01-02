@@ -30,7 +30,7 @@ def run(command, **means):
     if done.returncode != 0:
         last = said.strip().splitlines()[-1:] or ["it said nothing"]
         raise Failed(f"{command[0]} ended with status {done.returncode}: {last[0]}")
-    return done.stdout.decode(errors="replace")
+    return os.fsdecode(done.stdout)
 
 
 class Container:
@@ -76,13 +76,14 @@ class Remote:
         self.root = f"{settings['folder'].rstrip('/')}/{name}"
 
     def make(self, needs):
-        run(self.there("mkdir", "-p", self.root))
+        run(self.there("mkdir", "-p", "-m", "700", self.root))
 
     def network(self):
         return "open"
 
     def there(self, *command):
-        options = ["-o", "BatchMode=yes", "-o", "ServerAliveInterval=15"]
+        # What the host greets with is no part of what a command prints.
+        options = ["-o", "BatchMode=yes", "-o", "ServerAliveInterval=15", "-o", "LogLevel=ERROR"]
         return ["ssh", *options, "--", self.host, shlex.join(command)]
 
     def remove(self):
@@ -94,7 +95,7 @@ def packed(tree):
     names = run(["git", "-C", tree, "ls-files", "-z"]).split("\0")[:-1]
     # A submodule is a folder here. Its files are those of another repository.
     names = [name for name in names if not os.path.isdir(f"{tree}/{name}") or os.path.islink(f"{tree}/{name}")]
-    listed = "".join(f"{name}\0" for name in names).encode(errors="surrogateescape")
+    listed = os.fsencode("".join(f"{name}\0" for name in names))
     out = io.BytesIO()
 
     def nobodys(member):
@@ -173,6 +174,10 @@ exit
 
 
 def execute(place, work):
+    unfit = [name for name in work["variables"] if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name)]
+    if unfit:
+        # A shell would print its value with the complaint.
+        return {"outcome": "lost", "reason": f"no shell there takes a variable called {unfit[0]}"}
     variables = (f"export {name}={shlex.quote(value)}" for name, value in work["variables"].items())
     script = EXECUTE.format(
         work=shlex.quote(f"{place.root}/work"),

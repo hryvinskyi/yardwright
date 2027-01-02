@@ -92,7 +92,7 @@ fn run_commands(
     let locations = ctx.locations().ok();
     let own = |name: &str| run_variable(ctx, locations.as_ref(), name);
     let trees = trees(&found.record);
-    let lenders = lenders(settings, &trees, &|name| ctx.var(name))
+    let lenders = lenders(settings, &trees, &[], &|name| ctx.var(name))
         .map_err(|refused| unready(sentence(&in_words(&refused))))?;
     let kept = found.journal.records();
     let executors = Executors::new(settings, &lenders, &trees, &kept);

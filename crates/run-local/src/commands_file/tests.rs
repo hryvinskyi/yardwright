@@ -639,3 +639,17 @@ fn a_file_keeps_the_ends_of_its_lines() {
     ]);
     assert_eq!(ask(&mixed, &same), Ok(mixed));
 }
+
+/// The form would take the place away from the command, and the command would run here.
+#[test]
+fn a_part_whose_command_runs_in_another_place_is_changed_in_the_file_alone() {
+    let on = "command = \"./scripts/there\"\non = \"php\"\n";
+    let text = format!(
+        "{FILE}[[run.clean_up]]\nname = \"there\"\n{on}\
+         [[run.executors]]\nname = \"php\"\nextension = \"example.places\"\n"
+    );
+    let file = read(&text);
+    assert_eq!(file.standing().clean_up, StandingPart::InFile);
+    let here = read(&text.replace("on = \"php\"\n[[run.ex", "[[run.ex"));
+    assert!(matches!(here.standing().clean_up, StandingPart::Rows(_)));
+}

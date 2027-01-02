@@ -4,6 +4,9 @@ use std::os::unix::fs::PermissionsExt as _;
 use std::path::Path;
 
 use super::checks::append;
+use super::clean_up::log;
+use super::diagnostics::{prepared_slot, settings};
+use super::pipelines::answered::researching;
 use super::pipelines::{QUICK, describe};
 use super::*;
 
@@ -26,16 +29,22 @@ esac
 const MANIFEST: &str = "contract = 1\nid = \"example.places\"\nversion = \"1.0.0\"\nprotocols = [1]\n\
      program = \"lend\"\noperations = [\"provide\", \"execute\", \"release\"]\n";
 
-/// Has commands prepare and check the work of every run in a place whose PHP is to be of this `version`.
-/// Answers the folder of the program that lends it.
-fn lent(lab: &Lab, version: &str) -> PathBuf {
+/// A program of its own folder that lends a place. Answers the folder.
+pub(super) fn lender(lab: &Lab) -> PathBuf {
     let folder = lab.root.path().join("lender");
     fs::create_dir(&folder).unwrap();
     let program = folder.join("lend");
     fs::write(&program, LENDS).unwrap();
     fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+    fs::write(folder.join("extension.toml"), MANIFEST).unwrap();
+    folder
+}
+
+/// Has commands prepare and check the work of every run in a place whose PHP is to be of this `version`.
+/// Answers the folder of the program that lends it.
+fn lent(lab: &Lab, version: &str) -> PathBuf {
+    let folder = lender(lab);
     let manifest = folder.join("extension.toml");
-    fs::write(&manifest, MANIFEST).unwrap();
     let manifest = manifest.display();
     append(
         lab,
@@ -51,7 +60,7 @@ fn lent(lab: &Lab, version: &str) -> PathBuf {
     folder
 }
 
-fn asked(lender: &Path) -> Vec<String> {
+pub(super) fn asked(lender: &Path) -> Vec<String> {
     let asked = fs::read_to_string(lender.join("asked")).unwrap_or_default();
     asked.split_whitespace().map(str::to_owned).collect()
 }
@@ -139,5 +148,82 @@ fn a_run_whose_place_lacks_what_it_needs_waits_for_its_person_and_no_command_run
     assert_eq!((lab.calls("implement"), lab.creates()), (0, 0));
     assert!(!asked(&lender).contains(&"execute".to_owned()));
     lab.yw(&["run", "stop", &key]);
+    assert!(!lender.join("place").exists());
+}
+
+/// Nothing judges the work of such a run, and its tree is prepared as that of any other.
+#[test]
+fn a_run_that_only_answers_is_prepared_in_the_place_too() {
+    let lab = researching();
+    let lender = lent(&lab, "8.3");
+    let item = lab.item(814, "Skip refunds of zero");
+    let ran = lab.yw(&["run", &item, "--pipeline", "research"]);
+    assert!(ran.status.success(), "{}", text(&ran.stderr));
+    assert_eq!(asked(&lender), ["provide", "execute", "release"]);
+}
+
+/// What became of a program since that does something else is not in the way of the one that lends.
+#[test]
+fn a_place_of_a_tree_that_went_back_to_the_pool_is_told_of_and_given_up_whatever_else_is_broken() {
+    let lab = lab(true);
+    settings(&lab, "worktree = 'pool'");
+    prepared_slot(&lab);
+    let lender = lent(&lab, "8.3");
+    let other = lab.root.path().join("other.toml");
+    let manifest = MANIFEST.replace("example.places", "example.other");
+    fs::write(&other, manifest.replace("\"lend\"", "\"lender/lend\"")).unwrap();
+    let source = format!("[[run.extensions]]\nmanifest = '{}'\n", other.display());
+    append(&lab, &source);
+    fs::write(lender.join("stays"), "").unwrap();
+    let ran = lab.yw(&["run", &lab.item(815, "Skip refunds of zero")]);
+    assert!(ran.status.success(), "{}", text(&ran.stderr));
+    let key = Lab::key(&ran);
+    assert_eq!(lab.server.requests_to("/v1/worktrees/release"), 1);
+    let listed = text(&lab.yw(&["run", "status"]).stdout);
+    assert!(listed.contains("still stands. yw run resume"), "{listed}");
+
+    fs::remove_file(other).unwrap();
+    fs::remove_file(lender.join("stays")).unwrap();
+    lab.yw(&["run", "resume", &key]);
+    assert!(!lender.join("place").exists());
+}
+
+#[test]
+fn a_command_that_cannot_clean_up_in_the_place_is_told_of_with_the_place() {
+    let lab = lab(true);
+    let lender = lent(&lab, "8.3");
+    let cleans = "[[run.clean_up]]\nname = 'stack'\ncommand = 'true'\non = 'php'\n";
+    append(&lab, cleans);
+    let gone = lender.join("extension.toml");
+    let removes = format!("rm '{}'; exit 1", gone.display());
+    append(
+        &lab,
+        &format!("[[run.prepare]]\nname = 'fill'\ncommand = \"{removes}\"\n"),
+    );
+    let key = Lab::key(&lab.yw(&["run", &lab.item(816, "Skip refunds of zero")]));
+    let log = log(&lab, &key);
+    for told in [
+        "the clean-up command 'stack' could not be run",
+        "of the executor 'php' is not given up",
+    ] {
+        assert!(log.contains(told), "{log}");
+    }
+}
+
+/// The run itself began when the settings knew no place.
+#[test]
+fn a_place_for_a_tree_that_a_person_opened_is_given_up_by_the_settings_of_that_day() {
+    let lab = lab(true);
+    let ran = lab.yw(&["run", &lab.item(817, "Skip refunds of zero")]);
+    assert!(ran.status.success(), "{}", text(&ran.stderr));
+    let key = Lab::key(&ran);
+    let lender = lent(&lab, "8.3");
+    let opened = lab.yw(&["run", "tree", &key]);
+    assert!(opened.status.success(), "{}", text(&opened.stderr));
+    fs::write(lender.join("stays"), "").unwrap();
+    lab.yw(&["run", "tree", &key, "--close"]);
+    assert!(lender.join("place").exists());
+    fs::remove_file(lender.join("stays")).unwrap();
+    lab.yw(&["run", "resume", &key]);
     assert!(!lender.join("place").exists());
 }

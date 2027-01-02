@@ -3,7 +3,7 @@
 use std::borrow::Cow;
 use std::ffi::OsString;
 use std::fs::{self, File, OpenOptions};
-use std::io;
+use std::io::{self, Seek as _, Write as _};
 use std::os::unix::process::CommandExt as _;
 use std::path::Path;
 use std::process::ExitStatus;
@@ -116,7 +116,6 @@ impl Installed {
 
     /// Starts it on the request in this `line`, for which it `reads` these folders, and waits until it ended.
     fn follow(&self, line: &str, reads: &[&Path], call: Call<'_>) -> Result<Ended, Fault> {
-        fs::write(call.request, line).map_err(Fault::Files)?;
         let writes = |path: &Path| OpenOptions::new().append(true).open(path);
         let environment = call.environment.iter().map(|(name, value)| {
             if name == "PATH" {
@@ -125,10 +124,7 @@ impl Installed {
                 (name, Cow::Borrowed(value.as_os_str()))
             }
         });
-        let asked = File::open(call.request).map_err(Fault::Files)?;
-        if call.passes {
-            fs::remove_file(call.request).map_err(Fault::Files)?;
-        }
+        let asked = written(call.request, line, call.passes).map_err(Fault::Files)?;
         let mut command = self.command(reads, call.time).map_err(Fault::NotRun)?;
         command
             .env_clear()
@@ -148,6 +144,20 @@ impl Installed {
         }
         ended.map_err(Fault::NotRun)
     }
+}
+
+/// The `line` in the file at `path`, to be read from its beginning. The file of one that `passes` has no name
+/// any more when the line is written, so whatever breaks off, nobody finds it there.
+fn written(path: &Path, line: &str, passes: bool) -> io::Result<File> {
+    if !passes {
+        fs::write(path, line)?;
+        return File::open(path);
+    }
+    let mut file = OpenOptions::new().read(true).write(true).open(path)?;
+    fs::remove_file(path)?;
+    file.write_all(line.as_bytes())?;
+    file.rewind()?;
+    Ok(file)
 }
 
 /// The answer to the request known by `id` in the file at `path`.

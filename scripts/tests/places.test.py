@@ -26,6 +26,8 @@ WITH_DOCKER = "--docker" in sys.argv
 SSH = """#!/usr/bin/env python3
 import subprocess, sys
 host, command = sys.argv[sys.argv.index("--") + 1:]
+if "LogLevel=ERROR" not in sys.argv:
+    print("Host build.example.com, release 7.1", file=sys.stderr)
 if host == "lost":
     sys.exit("ssh: connect to host lost port 22: No route to host")
 sys.exit(subprocess.call(["sh", "-c", command], start_new_session=True))
@@ -129,6 +131,18 @@ class Place:
         self.assertEqual(seen, {"outcome": "ended", "status": 0})
         self.assertIn(f"<{value}>".encode(), self.printed)
 
+    def test_a_name_that_is_no_text_is_the_name_there_too(self):
+        name = b"caf\xe9.txt"
+        try:
+            pathlib.Path(os.fsdecode(os.fsencode(self.tree) + b"/" + name)).write_text("coffee")
+        except OSError:
+            self.skipTest("the files here have no such names")
+        self.commits(a="a")
+        seen = self.runs(self.is_ready(), "cat caf*.txt; ls | od -An -tx1")
+        self.assertEqual(seen["status"], 0)
+        self.assertIn(b"coffee", self.printed)
+        self.assertIn(b"e9", self.printed)
+
     def test_a_command_ends_with_the_program_that_was_stopped(self):
         self.commits(a="a")
         lent = self.is_ready()
@@ -180,7 +194,19 @@ class Guide(Place, unittest.TestCase):
         self.assertEqual(offers, {"isolation": "none", "network": "open"})
 
 
-class Remote(Place, unittest.TestCase):
+class ByShell(Place):
+    """A program that has a shell of the place set the variables."""
+
+    def test_a_variable_that_no_shell_takes_is_refused_by_its_name_alone(self):
+        self.commits(a="a")
+        seen = self.runs(self.is_ready(), "true", **{"SHOP.TOKEN": "t-4711"})
+        self.assertEqual(seen["outcome"], "lost")
+        self.assertIn("SHOP.TOKEN", seen["reason"])
+        self.assertNotIn("t-4711", seen["reason"])
+        self.assertNotIn(b"t-4711", self.printed)
+
+
+class Remote(ByShell, unittest.TestCase):
     arguments = ("remote",)
 
     def installed(self):
@@ -191,6 +217,16 @@ class Remote(Place, unittest.TestCase):
         self.assertEqual((offers["isolation"], offers["network"]), ("machine", "open"))
         self.assertEqual(list(offers["tools"]), ["tar"])
         self.assertRegex(offers["tools"]["tar"], r"^\d+\.\d+")
+
+    def test_nobody_else_on_the_host_reads_the_work(self):
+        self.commits(a="a")
+        self.is_ready()
+        self.assertEqual((self.dir / "on the host" / NAME).stat().st_mode & 0o777, 0o700)
+
+    def test_a_tool_that_says_no_version_is_not_taken_for_one_by_the_greeting_of_the_host(self):
+        self.commits(a="a")
+        tools = self.is_ready(tools={"true": "1"})["offers"]["tools"]
+        self.assertEqual(tools, {})
 
     def test_a_host_that_does_not_answer_is_no_verdict(self):
         self.commits(a="a")
@@ -205,7 +241,7 @@ class Remote(Place, unittest.TestCase):
 
 
 @unittest.skipUnless(WITH_DOCKER, "it takes --docker")
-class Container(Place, unittest.TestCase):
+class Container(ByShell, unittest.TestCase):
     arguments = ("container",)
     settings = {"image": "debian:stable-slim"}
 

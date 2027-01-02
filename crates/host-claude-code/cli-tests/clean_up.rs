@@ -129,7 +129,8 @@ fn nothing_cleans_up_after_a_tree_that_holds_what_no_commit_does_until_that_is_g
     git(&tree, &["worktree", "unlock", "."]);
     let unsaved = tree.join("unsaved.txt");
     fs::write(&unsaved, "mine\n").unwrap();
-    lab.yw(&["run", "resume", &key]);
+    let kept = lab.yw(&["run", "resume", &key]);
+    assert!(!text(&kept.stderr).contains("cleans up after its tree"));
     assert_eq!(fs::read_to_string(&unsaved).unwrap(), "mine\n");
     assert_eq!((times(), cleanup(&lab).as_str()), (1, "pending"));
 

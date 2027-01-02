@@ -78,6 +78,8 @@ struct Lab {
     bench: Bench,
     settings: RunSettings,
     place: Workplace,
+    /// The folder of the run.
+    run: &'static str,
 }
 
 /// What a process of yw does with the places: each has to find them again by itself.
@@ -91,7 +93,8 @@ impl Lab {
         fs::write(
             home.join("extension.toml"),
             "contract = 1\nid = \"example.place\"\nversion = \"1.0.0\"\nprotocols = [1]\n\
-             program = \"lend\"\noperations = [\"provide\", \"execute\", \"release\"]\n",
+             program = \"lend\"\noperations = [\"provide\", \"execute\", \"release\"]\n\
+             [settings]\nhost = { type = \"text\" }\n",
         )
         .unwrap();
         let manifest = home.join("extension.toml");
@@ -112,6 +115,7 @@ impl Lab {
             bench,
             settings,
             place,
+            run: "run",
         }
     }
 
@@ -120,7 +124,7 @@ impl Lab {
     }
 
     fn records(&self) -> PathBuf {
-        self.bench.dir.path().join("run/records")
+        self.bench.dir.path().join(self.run).join("records")
     }
 
     /// Does this in a new process of yw.
@@ -170,14 +174,33 @@ impl Lab {
         assert_eq!(said(&prepared), (true, String::new()));
     }
 
+    /// The requests that the program got so far.
+    fn requests(&self) -> Vec<Value> {
+        let asked = fs::read_to_string(self.home().join("asked")).unwrap_or_default();
+        let asked = asked
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap());
+        asked.collect()
+    }
+
     /// The operations that the program was asked for so far.
     fn asked(&self) -> Vec<String> {
-        let asked = fs::read_to_string(self.home().join("asked")).unwrap_or_default();
-        let asked = asked.lines().map(|line| {
-            let asked: Value = serde_json::from_str(line).unwrap();
-            asked["method"].as_str().unwrap().to_owned()
-        });
+        let asked = self.requests().into_iter();
+        let asked = asked.map(|asked| asked["method"].as_str().unwrap().to_owned());
         asked.collect()
+    }
+
+    /// What each request for this operation says of the place.
+    fn said_to(&self, operation: &str, key: &str) -> Vec<String> {
+        let asked = self.requests().into_iter();
+        let asked = asked.filter(|asked| asked["method"] == operation);
+        let said = asked.map(|asked| asked["params"][key].to_string());
+        said.collect()
+    }
+
+    fn is_set_to(&mut self, host: &str) {
+        let settings = serde_json::json!({ "host": host });
+        self.settings.executors[0].settings = serde_json::from_value(settings).unwrap();
     }
 
     fn lent(&self) -> usize {
@@ -337,4 +360,87 @@ fn a_place_that_was_asked_for_and_never_heard_of_is_given_up_too() {
     assert_eq!(lab.gives_up(), [""; 0]);
     assert_eq!(lab.asked().last().unwrap(), "release");
     assert_eq!(lab.lent(), 0);
+}
+
+#[test]
+fn a_command_that_prepares_the_place_and_fails_runs_once_and_keeps_no_other_from_running() {
+    let mut lab = Lab::new();
+    lab.settings.prepare[0].command = "exit 3".to_owned();
+    let mut second = lab.settings.prepare[0].clone();
+    "fill".clone_into(&mut second.name);
+    "touch filled".clone_into(&mut second.command);
+    lab.settings.prepare.push(second);
+    let prepared =
+        lab.by(|checker, place| checker.run(&lab.settings.prepare, place, Duration::from_secs(60)));
+    let CheckedOutcome::Ran(checks) = &prepared.outcome else {
+        panic!("{prepared:?}");
+    };
+    let passed: Vec<bool> = checks.all().iter().map(|check| check.passed).collect();
+    assert_eq!(passed, [false, true]);
+    assert_eq!(lab.asked(), ["provide", "execute", "execute"]);
+
+    // A check has nothing to judge in a place that is not prepared, and nobody asks for the place again.
+    let checked = lab.by(|checker, place| lab.checks(checker, place));
+    assert!(held_up(&checked).contains("'build', which prepares it, failed"));
+    assert_eq!(lab.said_to("execute", "command").len(), 3);
+}
+
+/// Git says that nothing changed there.
+#[test]
+fn work_that_git_is_told_to_overlook_changes_of_goes_to_no_place() {
+    let lab = Lab::new();
+    let marked = Command::new("git")
+        .args(["update-index", "--assume-unchanged", "refund.rs"])
+        .current_dir(&lab.place.tree)
+        .status();
+    assert!(marked.unwrap().success());
+    fs::write(lab.place.tree.join("refund.rs"), "never committed\n").unwrap();
+    let checked = lab.by(|checker, place| lab.checks(checker, place));
+    assert!(
+        held_up(&checked).contains("git is told not to look"),
+        "{checked:?}"
+    );
+    assert!(lab.asked().is_empty());
+}
+
+#[test]
+fn a_place_is_given_up_with_the_settings_it_was_lent_by_also_when_there_are_others_since() {
+    let mut lab = Lab::new();
+    lab.is_set_to("one");
+    lab.prepares();
+    lab.is_set_to("two");
+    lab.prepares();
+    let names = lab.said_to("provide", "name");
+    assert_ne!(names[0], names[1]);
+    assert_eq!(lab.gives_up(), [""; 0]);
+    assert_eq!(lab.said_to("release", "name"), names);
+    let hosts = [r#"{"host":"one"}"#, r#"{"host":"two"}"#];
+    assert_eq!(lab.said_to("release", "settings"), hosts);
+}
+
+/// They can have the same tree, one after the other.
+#[test]
+fn no_run_has_or_gives_up_the_place_of_another() {
+    let mut lab = Lab::new();
+    lab.prepares();
+    lab.run = "another run";
+    lab.prepares();
+    let names = lab.said_to("provide", "name");
+    assert_ne!(names[0], names[1]);
+    assert_eq!(lab.gives_up(), [""; 0]);
+    assert_eq!(lab.said_to("release", "name"), names[1..]);
+    lab.run = "run";
+    assert_eq!(lab.lent(), 1);
+}
+
+#[test]
+fn nothing_cleans_up_in_a_place_that_lacks_what_the_commands_need() {
+    let lab = Lab::new();
+    lab.is_told("lacks");
+    lab.by(|checker, place| lab.checks(checker, place));
+    let cleaned = lab.by(|checker, place| {
+        checker.clean_up(&lab.settings.clean_up, place, Duration::from_secs(60))
+    });
+    assert!(cleaned.is_empty(), "{cleaned:?}");
+    assert_eq!(lab.asked(), ["provide"]);
 }

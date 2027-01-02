@@ -711,7 +711,9 @@ fn the_checks_run_in_the_folder_one_after_another_once_the_person_agrees() {
         ("last", "true"),
     ]);
     let settings = desk.project().join(".git/yw/run.toml");
-    let by_extension = "[[run.checks]]\nname = \"licences\"\nextension = \"yw.headers\"\n";
+    let by_extension = "[[run.checks]]\nname = \"licences\"\nextension = \"yw.headers\"\n\
+        [[run.executors]]\nname = \"php\"\nextension = \"example.places\"\n\
+        [[run.checks]]\nname = \"there\"\ncommand = \"true\"\non = \"php\"\n";
     let text_now = fs::read_to_string(&settings).unwrap();
     fs::write(&settings, text_now + by_extension).unwrap();
     let run = desk.init(&["--run-checks", "--yes", "--json"]);
@@ -721,7 +723,11 @@ fn the_checks_run_in_the_folder_one_after_another_once_the_person_agrees() {
         each(&tried["checks"], "came"),
         ["failed", "no_verdict", "passed"]
     );
-    assert_eq!(each(&tried["skipped"], "name"), ["licences"]);
+    let skipped = serde_json::json!([
+        { "name": "licences", "extension": "yw.headers" },
+        { "name": "there", "executor": "php" },
+    ]);
+    assert_eq!(tried["skipped"], skipped);
     let broken = &tried["checks"][0];
     assert_eq!(broken["ending"], "3 of 40 do not hold");
     let printed = Path::new(broken["printed"].as_str().unwrap());

@@ -131,6 +131,21 @@ fn a_program_that_cannot_judge_the_work_is_refused_and_the_refusal_says_what_is_
 }
 
 #[test]
+fn what_is_built_in_and_lends_nothing_is_no_executor_and_the_refusal_says_that_it_does_something_else()
+ {
+    let bench = Bench::new();
+    let text = "[[run.checks]]\nname = \"tests\"\ncommand = \"true\"\n\
+                [[run.executors]]\nname = \"php\"\nextension = \"host.headers\"\n";
+    let settings = RunFile::parse(text).unwrap().settings;
+    let refused = Extensions::find(&settings, &bench.trees, &finder("1"), &[], &|_| None);
+    let leaves = refused.unwrap_err().diagnostic().into_owned();
+    assert!(
+        leaves.contains("an executor") && leaves.contains("does something else"),
+        "{leaves}"
+    );
+}
+
+#[test]
 fn a_program_among_the_work_does_not_judge_it() {
     let bench = Bench::new();
     let place = bench

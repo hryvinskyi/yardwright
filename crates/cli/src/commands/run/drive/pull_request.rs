@@ -6,13 +6,12 @@ use std::sync::atomic::Ordering;
 use std::time::Instant;
 
 use yw_run::State;
-use yw_run_local::{Agents, Checker, Environment, Executors, GhForge, Publisher};
+use yw_run_local::{Agents, Checker, Environment, GhForge, Publisher};
 
 use super::super::super::agents::run_variable;
 use super::super::super::journal::record::{
     Destination, PendingCode, PendingNotice, PublicationPending, Record,
 };
-use super::super::super::plugged_in::{lenders, unusable};
 use super::super::answer_note::put_answer;
 use super::super::destination::{GH, changed_destination};
 use super::super::policy::verify_active_policy;
@@ -64,16 +63,11 @@ pub(super) async fn publish(stretch: &Stretch<'_>, record: &mut Record) -> Resul
         let publisher = Publisher::new(trees, &forge).with_policy_check(&policy_check);
         let locations = ctx.locations().ok();
         let own = |name: &str| run_variable(ctx, locations.as_ref(), name);
-        let lenders = lenders(settings, trees, &|name| ctx.var(name))
-            .map_err(|refused| unusable(&refused))?;
-        let records = journal.records();
-        let executors = Executors::new(settings, &lenders, trees, &records);
         let checker = Checker::new(
             Environment::new(&own, &settings.variables),
             Agents::GRACE,
             Arc::clone(stop),
-        )
-        .with_executors(&executors);
+        );
         publication::advance(
             connection,
             journal,

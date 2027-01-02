@@ -53,7 +53,7 @@ pub struct RunSettings {
     pub clean_up: Vec<CheckCommand>,
     /// What judges the work, in the order it runs: one check at least.
     pub checks: Vec<ProjectCheck>,
-    /// The programs that are plugged in, which the checks name.
+    /// The programs that are plugged in, which the checks and the executors name.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub extensions: Vec<ExtensionSource>,
     /// The places beside this machine that commands of the run can run in.

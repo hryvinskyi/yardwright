@@ -175,7 +175,8 @@ yw can be killed, the network can fail and the computer can sleep, all in the mi
    container or on another machine, so end it there when the connection to it closes. Do not count on `SIGTERM`: a
    connection can break without one.
 7. **Keep the values of `variables` to yourself.** They can be secrets. Put them in no argument of a command, where a
-   list of processes shows them, in no file and in nothing that you print.
+   list of processes shows them, in no file and in nothing that you print. A shell that is told to `export` a name it
+   does not take, such as `SHOP.TOKEN`, prints the value with its complaint: refuse such a name first.
 8. **Give up only what has the name that you were given.** To be asked for that twice is no failure: nothing there is
    `released`.
 

@@ -122,6 +122,7 @@ fn what_can_write_outside_an_attempt_is_used_only_when_the_file_allows_each_of_i
             "allow_outside = [{allowed}]\n[configurations.run]\nrounds = 1\n\
              implementer_profile = {{ tool_servers = [\"docs\"] }}\n\
              [[configurations.run.checks]]\nname = \"licences\"\nextension = \"example.licences\"\n\
+             [[configurations.run.executors]]\nname = \"php\"\nextension = \"example.places\"\n\
              [[configurations.run.extensions]]\nmanifest = \"/opt/licences/extension.toml\"\n\
              [[configurations.run.tool_servers]]\nname = \"docs\"\ncommand = \"docs-tools\"\n"
         );
@@ -130,17 +131,21 @@ fn what_can_write_outside_an_attempt_is_used_only_when_the_file_allows_each_of_i
     for (allowed, missing) in [
         ("", "the tool server 'docs'"),
         ("\"docs\"", "the extension 'example.licences'"),
+        (
+            "\"docs\", \"example.licences\"",
+            "the extension 'example.places'",
+        ),
     ] {
         let said = allowing(allowed).unwrap_err().to_string();
         assert!(said.contains("`other`") && said.contains(missing), "{said}");
     }
-    let both = allowing("\"docs\", \"example.licences\", \"unused\"").unwrap();
+    let both = allowing("\"docs\", \"example.licences\", \"example.places\", \"unused\"").unwrap();
     let outside: Vec<_> = both
         .configurations
         .iter()
         .map(|one| one.outside.len())
         .collect();
-    assert_eq!(outside, [0, 2]);
+    assert_eq!(outside, [0, 3]);
 }
 
 /// A program of agents that tells what its work costs, or does not.

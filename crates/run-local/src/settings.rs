@@ -306,7 +306,7 @@ struct Table {
     /// What judges the work, in the order it is run. One at least.
     #[serde(default)]
     checks: Vec<CheckTable>,
-    /// The programs that are plugged in. A check names one by its `extension`.
+    /// The programs that are plugged in. A check or an executor names one by its `extension`.
     #[serde(default)]
     extensions: Vec<ExtensionSource>,
     /// Other places than this machine for commands. A command of `prepare`, `checks` or `clean_up` names

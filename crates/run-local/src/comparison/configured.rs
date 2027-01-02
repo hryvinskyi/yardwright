@@ -264,8 +264,10 @@ fn outside(
 ) -> Result<BTreeSet<String>, ConfigurationFault> {
     let servers = settings.implementer_profile.tool_servers.iter();
     let servers = servers.map(|server| ("tool server", server.name.to_string()));
-    let extensions = settings.checks.iter().filter_map(ProjectCheck::extension);
-    let extensions = extensions.map(|check| ("extension", check.extension.to_string()));
+    let judging = settings.checks.iter().filter_map(ProjectCheck::extension);
+    let lending = settings.executors.iter().map(|one| &one.extension);
+    let extensions = judging.map(|check| &check.extension).chain(lending);
+    let extensions = extensions.map(|id| ("extension", id.to_string()));
     let mut outside = BTreeSet::new();
     for (what, name) in servers.chain(extensions) {
         if !allowed.contains(&name) {

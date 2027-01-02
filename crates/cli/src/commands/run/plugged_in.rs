@@ -4,7 +4,7 @@ use std::ffi::OsString;
 use std::path::Path;
 
 use yw_domain::run::story::plain_line;
-use yw_run_local::{ExtensionPin, ExtensionRefused, Extensions, RunSettings, Trees};
+use yw_run_local::{ExtensionPin, ExtensionRefused, Extensions, LentPlace, RunSettings, Trees};
 
 use super::work::runs_root;
 use crate::built_in::finder;
@@ -39,25 +39,34 @@ pub(super) fn plugged_in_again(
     Extensions::find(settings, &trees, &finder(), pins, &terminal)
 }
 
-/// Those that lend places for the commands of `settings`, for work in `trees`, whichever versions are there
-/// now. One that judges work and cannot be used is not in their way.
+/// Those that lend the places where commands of `settings` prepare a tree, for work in `trees`. A run that
+/// began already did so with those of these `pins`. Nothing else that cannot be used is in their way.
 ///
 /// # Errors
 /// [`ExtensionRefused`] with the first thing that keeps one from lending.
 pub(super) fn lenders(
     settings: &RunSettings,
     trees: &Trees,
+    pins: &[ExtensionPin],
     lookup: &(dyn Fn(&str) -> Option<String> + Sync),
 ) -> Result<Extensions, ExtensionRefused> {
-    if settings.executors.is_empty() {
-        return Ok(Extensions::default());
-    }
-    let lending = RunSettings {
-        checks: Vec::new(),
-        ..settings.clone()
-    };
     let terminal = |name: &str| lookup(name).map(OsString::from);
-    Extensions::find(&lending, trees, &finder(), &[], &terminal)
+    Extensions::to_prepare(settings, trees, &finder(), pins, &terminal)
+}
+
+/// Those that have `lent` these places for work in `trees`, by the manifests of `settings` and whichever
+/// versions are there now.
+///
+/// # Errors
+/// [`ExtensionRefused`] with the first thing that keeps one from being asked for its place.
+pub(super) fn that_lent(
+    lent: &[LentPlace],
+    settings: &RunSettings,
+    trees: &Trees,
+    lookup: &(dyn Fn(&str) -> Option<String> + Sync),
+) -> Result<Extensions, ExtensionRefused> {
+    let terminal = |name: &str| lookup(name).map(OsString::from);
+    Extensions::that_lent(lent, settings, trees, &finder(), &terminal)
 }
 
 /// What keeps a program from judging work, as the failure of a command.
