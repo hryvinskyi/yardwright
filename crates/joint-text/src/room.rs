@@ -10,7 +10,7 @@ use crate::message::Message;
 use crate::presence::{Presence, told};
 use crate::text::{Damaged, JointText, Known, Writer};
 
-/// The longest text, in bytes, that somebody may still add to.
+/// The longest text, in bytes, that somebody may make longer.
 pub const MOST_TEXT: usize = 1024 * 1024;
 
 /// How many bytes of changes may wait to be stored.
@@ -220,10 +220,14 @@ impl Room {
         if !change.writers().iter().all(is_theirs) {
             return Ok(Err(Left::WriterTaken));
         }
-        if change.inserted() > 0
-            && self.text.length()?.saturating_add(change.inserted()) > MOST_TEXT
-        {
-            return Ok(Err(Left::TooLong));
+        let length = self.text.length()?;
+        // What it brings in may be taken out by it again, or take the place of something longer. Only when it
+        // might be too long is it tried.
+        if change.inserted() > 0 && length.saturating_add(change.inserted()) > MOST_TEXT {
+            let longer = self.text.length_with(&change)?;
+            if longer > MOST_TEXT && longer > length {
+                return Ok(Err(Left::TooLong));
+            }
         }
         let waiting: usize = self
             .unsaved

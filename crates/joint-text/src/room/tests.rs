@@ -360,3 +360,26 @@ fn a_room_is_empty_when_all_are_gone_and_everything_is_stored() {
     room.saved().unwrap();
     assert!(room.is_empty());
 }
+
+#[test]
+fn a_part_of_the_longest_text_is_replaced_by_one_that_is_no_longer() {
+    let long = "x".repeat(MOST_TEXT);
+    for (with, is_taken) in [("yyy", true), ("y", true), ("yyyy", false)] {
+        let (mut room, [alice]) = room(&long, [ALICE]);
+        let put = Put {
+            at: 5..8,
+            text: with.to_owned(),
+        };
+        let change = alice.text.replace(&[put]).unwrap().unwrap();
+        let out = room.take(ALICE, Message::Change(change)).unwrap();
+        let why: &[(GuestId, Left)] = if is_taken {
+            &[]
+        } else {
+            &[(ALICE, Left::TooLong)]
+        };
+        assert_eq!(left(&out), why, "{with}");
+        let length = MOST_TEXT - 3 + with.len();
+        let length = if is_taken { length } else { MOST_TEXT };
+        assert_eq!(room.text().length().unwrap(), length, "{with}");
+    }
+}

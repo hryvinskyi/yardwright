@@ -203,6 +203,16 @@ impl JointText {
         usize::try_from(length).map_err(|_| Damaged)
     }
 
+    /// How many bytes the words would take with a change that is not put in.
+    ///
+    /// # Errors
+    /// [`Damaged`] when the library fails on it.
+    pub fn length_with(&self, change: &TextChange) -> Result<usize, Damaged> {
+        let state = self.state()?;
+        let writer = Writer(self.doc.client_id().get());
+        Self::kept(&state, [change.bytes()], writer)?.length()
+    }
+
     /// Everything that is known of the text, to go on from with [`Self::kept`].
     ///
     /// # Errors
