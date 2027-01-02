@@ -1,0 +1,21 @@
+[package]
+name = "yw-code-evidence"
+description = "Where the code is that a text names, and the digest by which a change of it is seen"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+serde = { version = "1.0.230", features = ["derive"] }
+yw-code-engine = { path = "../code-engine" }
+yw-code-model = { path = "../code-model" }
+
+[dev-dependencies]
+yw-code-model = { path = "../code-model", features = ["fakes"] }
+yw-code-languages = { path = "../code-languages" }

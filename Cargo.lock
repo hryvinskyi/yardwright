@@ -6042,6 +6042,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "yw-code-evidence"
+version = "0.10.0"
+dependencies = [
+ "serde",
+ "yw-code-engine",
+ "yw-code-languages",
+ "yw-code-model",
+]
+
+[[package]]
 name = "yw-code-graph"
 version = "0.10.0"
 dependencies = [
@@ -6053,6 +6063,7 @@ dependencies = [
  "thiserror 2.0.27",
  "time",
  "yw-code-engine",
+ "yw-code-evidence",
  "yw-code-languages",
  "yw-code-model",
  "yw-code-store",

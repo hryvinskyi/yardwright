@@ -19,6 +19,7 @@ sha2 = "0.11.3"
 thiserror = "2.0.27"
 time = { version = "0.3.55", features = ["formatting"] }
 yw-code-engine = { path = "../code-engine" }
+yw-code-evidence = { path = "../code-evidence" }
 yw-code-languages = { path = "../code-languages" }
 yw-code-model = { path = "../code-model" }
 yw-code-store = { path = "../code-store" }

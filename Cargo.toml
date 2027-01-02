@@ -12,6 +12,7 @@ members = [
     "crates/code-graph",
     "crates/code-model",
     "crates/code-engine",
+    "crates/code-evidence",
     "crates/code-store",
     "crates/code-languages",
     "crates/code-team",

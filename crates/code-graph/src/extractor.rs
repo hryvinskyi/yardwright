@@ -1,8 +1,8 @@
 //! The adapters of the languages as what the store asks for facts.
 
+use yw_code_evidence::UnreadPart;
 use yw_code_languages::Languages;
 use yw_code_model::facts::{FactsVersion, FileFacts};
-use yw_code_model::gaps::GapReason;
 use yw_code_model::names::{Language, RelativePath};
 use yw_code_store::{ExtractError, Extractor, Versions};
 
@@ -63,38 +63,10 @@ impl Extractor for Adapters<'_> {
 
 /// Why a definition may stand in a file that its facts do not name; none when the file was read whole.
 pub(crate) fn unread_part(facts: &FileFacts) -> Option<&'static str> {
-    for gap in &facts.gaps {
-        match gap.reason {
-            GapReason::GrammarError => return Some("syntax_error"),
-            GapReason::FileTooLarge => return Some("too_large"),
-            GapReason::TooManyFacts => return Some("too_many_facts"),
-            GapReason::AdapterFailed => return Some("adapter_failed"),
-            GapReason::UnknownLanguage
-            | GapReason::TermTooLarge
-            | GapReason::Conditional
-            | GapReason::MacroCall
-            | GapReason::DynamicName
-            | GapReason::DynamicRegistration
-            | GapReason::UnknownReceiver
-            | GapReason::UnresolvedName
-            | GapReason::MemberNotHere
-            | GapReason::NotStated
-            | GapReason::ExternalPackage
-            | GapReason::SeveralTargets
-            | GapReason::TypeCycle
-            | GapReason::ConflictingEvidence
-            | GapReason::NoSemanticIndex
-            | GapReason::AdapterMissing
-            | GapReason::AdapterSilent
-            | GapReason::VersionUnknown
-            | GapReason::BaseMoved
-            | GapReason::NoSnapshot
-            | GapReason::TextUnavailable
-            | GapReason::Restricted
-            | GapReason::OperationsUnread
-            | GapReason::NamesUnread
-            | GapReason::Other => {}
-        }
-    }
-    None
+    yw_code_evidence::unread_part(facts).map(|part| match part {
+        UnreadPart::Syntax => "syntax_error",
+        UnreadPart::TooLarge => "too_large",
+        UnreadPart::TooManyFacts => "too_many_facts",
+        UnreadPart::AdapterFailed => "adapter_failed",
+    })
 }

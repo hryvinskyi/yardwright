@@ -3,9 +3,10 @@
 use std::collections::BTreeMap;
 
 use serde::Serialize;
+use yw_code_evidence::{definition_of, holder};
 use yw_code_languages::Languages;
-use yw_code_model::digest::{Digest, Digester};
-use yw_code_model::facts::{Declaration, DeclarationKind, FileFacts, LocalId};
+use yw_code_model::digest::Digest;
+use yw_code_model::facts::{Declaration, FileFacts};
 use yw_code_model::names::RelativePath;
 
 use super::citations::{Citations, Part};
@@ -127,7 +128,7 @@ fn functions<'f, V>(
 ) -> BTreeMap<String, Vec<&'f Declaration>> {
     let mut found: BTreeMap<_, Vec<_>> = BTreeMap::new();
     for one in &facts.declarations {
-        if !is_function(one.kind) {
+        if !one.kind.is_function() {
             continue;
         }
         let name = match holder(facts, one.container) {
@@ -141,36 +142,6 @@ fn functions<'f, V>(
     found
 }
 
-/// The type that holds a declaration, whatever functions stand between the two.
-fn holder(facts: &FileFacts, mut container: Option<LocalId>) -> Option<&Declaration> {
-    loop {
-        let above = facts
-            .declarations
-            .get(usize::try_from(container?.0).ok()?)?;
-        if !is_function(above.kind) {
-            return Some(above);
-        }
-        container = above.container;
-    }
-}
-
-const fn is_function(kind: DeclarationKind) -> bool {
-    match kind {
-        DeclarationKind::Function | DeclarationKind::Method => true,
-        DeclarationKind::Field
-        | DeclarationKind::Constant
-        | DeclarationKind::Type
-        | DeclarationKind::Interface
-        | DeclarationKind::Trait
-        | DeclarationKind::Enum
-        | DeclarationKind::Variant
-        | DeclarationKind::Alias
-        | DeclarationKind::Module
-        | DeclarationKind::Implementation
-        | DeclarationKind::Other => false,
-    }
-}
-
 fn part_of(function: &Declaration, part: Part, facts: &FileFacts) -> Evidence {
     let sha256 = match part {
         Part::Signature => function.signature,
@@ -179,12 +150,7 @@ fn part_of(function: &Declaration, part: Part, facts: &FileFacts) -> Evidence {
                 reason: "no_implementation",
             };
         }
-        Part::Definition => {
-            let mut digester = Digester::new();
-            digester.part(function.signature.as_bytes());
-            digester.part(function.body.as_bytes());
-            digester.finish()
-        }
+        Part::Definition => definition_of(function),
     };
     let extent = function.extent;
     match facts.lines.place(extent.start) {
