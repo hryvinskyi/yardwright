@@ -28,7 +28,9 @@ pub use admin::{
     AdminCommand, AdminSlotCommand, AdminThreadCommand, InviteAction, InviteArgs, MemberCommand,
     ProjectCommand, ProjectNewArgs, ProjectSetArgs, SettingsCommand, TokenCommand,
 };
-pub use candidate::{CandidateCommand, CheckCandidateArgs, ComposeArgs, PublishCandidateArgs};
+pub use candidate::CandidateCommand;
+#[cfg(unix)]
+pub use candidate::{CheckCandidateArgs, ComposeArgs, PublishCandidateArgs};
 pub use changes::{
     DoneArgs, EditArgs, HoldArgs, LabelArgs, LiftArgs, LinkArgs, MoveArgs, OrNone, QaArgs,
     ReasonArgs, StageArgs, UnlinkArgs,
