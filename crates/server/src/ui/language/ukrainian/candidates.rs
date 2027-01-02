@@ -33,8 +33,8 @@ pub const TEXTS: &[(&str, &str)] = &[
         "Жодного кандидата ще не подано.",
     ),
     (
-        "A candidate is a set of changes that a machine joined and checked together. Whoever checked it proposes it with {command}, and then it waits here for approval.",
-        "Кандидат — це набір змін, які машина склала й перевірила разом. Хто його перевірив, той подає його командою {command}, і тоді він чекає на схвалення тут.",
+        "A candidate is a set of changes that a machine joined and checked together. Whoever checked it proposes it above, while their machine listens, or with {command}, and then it waits here for approval.",
+        "Кандидат — це набір змін, які машина склала й перевірила разом. Хто його перевірив, той подає його вище, поки його машина слухає, або командою {command}, і тоді він чекає на схвалення тут.",
     ),
     ("Candidate", "Кандидат"),
     ("Candidate {id}", "Кандидат {id}"),
