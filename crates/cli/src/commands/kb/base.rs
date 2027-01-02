@@ -110,24 +110,7 @@ impl Base {
         &self,
         document: &DocumentName,
     ) -> Result<Vec<NoteParagraph>, Failure> {
-        for _ in 0..MOST_READINGS {
-            let first = self.paragraphs(document, 0).await?;
-            let version = first.document.version;
-            let (mut all, mut left_out) = (first.paragraphs, first.left_out);
-            loop {
-                if left_out == 0 {
-                    return Ok(all);
-                }
-                let mut part = self.paragraphs(document, all.len()).await?;
-                if part.document.version != version || part.paragraphs.is_empty() {
-                    break;
-                }
-                all.append(&mut part.paragraphs);
-                left_out = part.left_out;
-            }
-        }
-        let message = "Others change the note while it is read. Try again.";
-        Err(Failure::refused("document_busy", message))
+        joined(async |skip| self.paragraphs(document, skip).await).await
     }
 
     /// At most `limit` versions, the latest first.
@@ -295,6 +278,30 @@ impl Base {
     }
 }
 
+/// The paragraphs of all parts that `read` answers from a place on, when they are of one version.
+async fn joined(
+    read: impl AsyncFn(usize) -> Result<NoteParagraphs, Failure>,
+) -> Result<Vec<NoteParagraph>, Failure> {
+    for _ in 0..MOST_READINGS {
+        let first = read(0).await?;
+        let version = first.document.version;
+        let (mut all, mut left_out) = (first.paragraphs, first.left_out);
+        loop {
+            if left_out == 0 {
+                return Ok(all);
+            }
+            let mut part = read(all.len()).await?;
+            if part.document.version != version || part.paragraphs.is_empty() {
+                break;
+            }
+            all.append(&mut part.paragraphs);
+            left_out = part.left_out;
+        }
+    }
+    let message = "Others change the note while it is read. Try again.";
+    Err(Failure::refused("document_busy", message))
+}
+
 fn new_key() -> SendingKey {
     SendingKey::from_bytes(rand::rng().random())
 }
@@ -303,3 +310,6 @@ fn new_key() -> SendingKey {
 fn told<T>(answer: Result<T, ClientError>) -> Result<T, Failure> {
     answer.map_err(Failure::from)
 }
+
+#[cfg(test)]
+mod tests;

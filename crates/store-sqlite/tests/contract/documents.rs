@@ -385,8 +385,14 @@ async fn a_file_is_kept_once_for_all_that_hold_it(store: Arc<dyn Store>) {
     let both = BTreeSet::from([digest(&old), digest(&new)]);
     tx.drop_unheld_files(A, &both).await.unwrap();
     assert_eq!(tx.files_size(A).await.unwrap(), size, "both are held");
+    let holding = tx.conflicts_holding(A, &both).await.unwrap();
+    assert_eq!(holding, BTreeSet::from([conflict.id]));
+    let of_old = BTreeSet::from([digest(&old)]);
+    assert!(tx.conflicts_holding(A, &of_old).await.unwrap().is_empty());
+    assert!(tx.conflicts_holding(B, &both).await.unwrap().is_empty());
     conflict.state = settled(ConflictEnd::Dropped);
     tx.update_conflict(A, &conflict).await.unwrap();
+    assert!(tx.conflicts_holding(A, &both).await.unwrap().is_empty());
     tx.drop_unheld_files(A, &both).await.unwrap();
     assert_eq!(tx.document_file(A, &digest(&new)).await.unwrap(), None);
     let erased = BTreeSet::from([VersionId(801), VersionId(803)]);

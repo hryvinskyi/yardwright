@@ -344,7 +344,8 @@ impl ReadDocuments {
     }
 
     async fn look(&self, actor: &Actor) -> Result<Work, AppError> {
-        self.desk.look(Hand { actor, run: None }).await
+        let hand = Hand { actor, run: None };
+        self.desk.look_to_read(hand).await
     }
 
     /// What the document is to the project by what it says now.

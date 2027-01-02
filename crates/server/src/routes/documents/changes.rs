@@ -367,7 +367,8 @@ struct EraseAnswer {
     erased: BTreeSet<VersionId>,
     /// How many other versions in the project hold the same as one of them did.
     held_elsewhere: u64,
-    /// The open conflicts of the document that have a part of what one of them held.
+    /// The open conflicts that were made from one of them or against it, and those of any document whose file one
+    /// of them held until now: of an erasure sent again only the first.
     conflicts: BTreeSet<ConflictId>,
 }
 

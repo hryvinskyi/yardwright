@@ -124,12 +124,23 @@ impl Desk {
         self.clock.now()
     }
 
+    /// Looks at the documents for a change that is worked out before it is stored.
+    ///
+    /// # Errors
+    /// As [`Self::look_to_read`]; [`AppError::ProjectMoved`] or [`AppError::ProjectEnds`] when the project takes no
+    /// changes any more.
+    pub(super) async fn look(&self, hand: Hand<'_>) -> Result<Work, AppError> {
+        let mut work = self.look_to_read(hand).await?;
+        work.require_here().await?;
+        Ok(work)
+    }
+
     /// Looks at the documents, also in a project that takes no changes any more.
     ///
     /// # Errors
     /// [`AppError::Forbidden`] for an integration; [`DocumentRefused::Off`] without a knowledge base;
     /// [`AppError::NotFound`] for a run that is not the member's.
-    pub(super) async fn look(&self, hand: Hand<'_>) -> Result<Work, AppError> {
+    pub(super) async fn look_to_read(&self, hand: Hand<'_>) -> Result<Work, AppError> {
         hand.actor.require_person()?;
         let work = Work::begin_reading_for(&*self.store, hand.actor).await?;
         self.opened_by(work, hand).await

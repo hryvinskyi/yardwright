@@ -261,6 +261,11 @@ async fn the_documents_of_a_moved_project_are_read_there_and_not_changed() {
     let put = format!("{document}?path=a.md&key=second&from={from}");
     let refused = world.put_text(&alice, &put, "Half even.\n").await;
     assert_error(&refused, StatusCode::CONFLICT, "project_moved");
+    // Nothing is worked out for a change that cannot be stored.
+    let gone = json!({"do": "remove", "fingerprint": "0".repeat(64)});
+    let edit = json!({"path": "a.md", "key": "third", "edits": [gone]});
+    let refused = world.post(&alice, &format!("{document}/edit"), edit).await;
+    assert_error(&refused, StatusCode::CONFLICT, "project_moved");
 }
 
 #[tokio::test]
