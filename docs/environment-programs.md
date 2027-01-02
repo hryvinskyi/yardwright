@@ -22,20 +22,23 @@ checkout, and change what you need.
 | Manifest | `id` | Lends | Settings |
 |---|---|---|---|
 | `container.toml` | `example.container` | A container of an image, made with the `docker` command. | `image` |
-| `remote.toml` | `example.remote` | A folder on a Linux machine, reached with `ssh`. | `host`, as `ssh` takes it, and `folder`, where the places lie. A path that does not begin with `/` counts from the home folder there. |
+| `remote.toml` | `example.remote` | A folder on a Linux machine, reached with `ssh`. | `host`, as `ssh` takes it, and `folder`, where the places lie. A path that does not begin with `/` counts from the home folder there: write `places`, not `~/places`. |
 
 - The image, or the machine, has `sh`, `tar`, `xargs` and `setsid`. The user of the image may make the folder `/yw`:
   `root` may, and most images have that user.
-- `ssh` has to sign in without a question. Try it with `ssh -o BatchMode=yes <host> true`.
+- `ssh` has to sign in without a question and without your SSH agent. Try it with
+  `env -u SSH_AUTH_SOCK ssh -o BatchMode=yes <host> true`. To use the agent, name `SSH_AUTH_SOCK` as the last point says
+  of `DOCKER_HOST`.
 - The program answers for `isolation`, `network`, `tools` and `memory_mib`, but for no `services`. A container has the
   network, unless the project needs `network = "none"`. The machine always has it.
-- It copies the files that git knows. The files of a submodule are not among them.
+- It copies the files that git knows. The files of a submodule are not among them, and neither is `.git`: a command that
+  asks git for something fails there.
 - It asks a tool for its version with `--version`, and then with `version`.
+- A command ends when the program is stopped or the connection breaks. Something that the command left working behind
+  it goes on until the container is removed. On the other machine it goes on even after that: stop it with a command of
+  `[[run.clean_up]]` that has the same `on`.
 - It has the variables that yw passes on, and `DOCKER_HOST` is none of them. When your `docker` needs it, name it in
   `variables` of the manifest and of `[[run.extensions]]`.
-- A command ends when the program is stopped or the connection breaks. Something that the command left working behind
-  it goes on until the place is given up. On the other machine, such a process goes on even then: stop it with a
-  command of `[[run.clean_up]]`.
 
 ## Your first program
 
@@ -108,7 +111,7 @@ does. It takes Python 3.8 or newer and git.
    operations = ["provide", "execute", "release"]
    ```
 
-3. Have yw look at it. This starts nothing of it:
+3. In that folder, have yw look at it. This starts nothing of it:
 
    ```sh
    chmod +x lend
@@ -128,17 +131,29 @@ does. It takes Python 3.8 or newer and git.
    {"jsonrpc": "2.0", "id": "1", "result": {"outcome": "ready", "handle": "5f0c…", "offers": {"isolation": "none", "network": "open"}}}
    ```
 
-5. Give the place up again:
+5. Run a command there. `<handle>` is the one that was printed:
 
    ```sh
-   echo '{"jsonrpc": "2.0", "id": "2", "method": "release", "params": {"protocol": 1, "name": "yw-try-1", "settings": {}, "seconds_left": 60}}' | ./lend
+   echo '{"jsonrpc": "2.0", "id": "2", "method": "execute", "params": {"protocol": 1, "name": "yw-try-1", "handle": "<handle>", "command": "ls", "variables": {}, "settings": {}, "seconds_left": 60}}' | ./lend
+   ```
+
+   The files of the work are listed on the standard error, and this is the answer:
+
+   ```json
+   {"jsonrpc": "2.0", "id": "2", "result": {"outcome": "ended", "status": 0}}
+   ```
+
+6. Give the place up again:
+
+   ```sh
+   echo '{"jsonrpc": "2.0", "id": "3", "method": "release", "params": {"protocol": 1, "name": "yw-try-1", "settings": {}, "seconds_left": 60}}' | ./lend
    ```
 
    ```json
-   {"jsonrpc": "2.0", "id": "2", "result": {"outcome": "released"}}
+   {"jsonrpc": "2.0", "id": "3", "result": {"outcome": "released"}}
    ```
 
-6. Name the manifest in `.git/yw/run.toml`, as [Run commands in another
+7. Name the manifest in `.git/yw/run.toml`, as [Run commands in another
    place](operations.md#run-commands-in-another-place) shows.
 
 ## What the program has to keep to
@@ -155,9 +170,10 @@ yw can be killed, the network can fail and the computer can sleep, all in the mi
    not there. So ask a tool for its version instead of repeating the one in `needs`.
 5. **Say `ended` only when the command ended by itself.** A command whose end you do not know is `lost`. To answer with
    a status then would tell the agent that its work is wrong.
-6. **Let no command outlive the program.** yw kills the program, with all processes of its group, when the time is over
-   or the run is stopped. It gets no signal before that. A process in a container or on another machine is not in the
-   group, so end it there when the connection to it closes.
+6. **Let no command outlive the program.** When the time is over or the run is stopped, yw sends the program `SIGTERM`
+   and, 10 seconds later, `SIGKILL`, and kills what it started on this machine. That does not reach a process in a
+   container or on another machine, so end it there when the connection to it closes. Do not count on `SIGTERM`: a
+   connection can break without one.
 7. **Keep the values of `variables` to yourself.** They can be secrets. Put them in no argument of a command, where a
    list of processes shows them, in no file and in nothing that you print.
 8. **Give up only what has the name that you were given.** To be asked for that twice is no failure: nothing there is
@@ -205,7 +221,8 @@ standard error of the program, because the standard output is for the answer.
 | `ended`, with a `status` | The command ended by itself. `status` is its exit status, from 0 to 255; after a signal it is 128 and the number of the signal. | Takes the status as that of a command on this machine. |
 | `lost`, with a `reason` | You do not know how it ended: the place is gone or does not answer. | Asks for the place and runs the command again after 1 minute, and once more after another 5. Then the run is held up. |
 
-Commands can run in one place at the same time.
+Commands can run in one place at the same time. A command of `[[run.clean_up]]` runs once, and only where a place was
+ready: it is not tried again, and no place is made for it.
 
 ### `release`
 
@@ -221,7 +238,8 @@ yw asks for this also when it never heard that the place was ready. The request 
 ## The request
 
 One line of JSON, by [JSON-RPC 2.0](https://www.jsonrpc.org/specification). `id` is a text, and the answer repeats it.
-`method` is `provide`, `execute` or `release`. `params` holds:
+`method` is `provide`, `execute` or `release`. The [JSON Schemas](extensions.md#the-forms-as-json-schemas) describe each
+form. `params` holds:
 
 | Key | In | What it is |
 |---|---|---|
@@ -252,8 +270,8 @@ and whoever runs yw reads it: name no secret there.
 place, because it reaches nothing outside the work.
 
 A secret of the program itself, such as a token for the host, has to be named twice: in `variables` of the manifest,
-and in `variables` of its `[[run.extensions]]`. Settings are no place for one: they stand in a file and in the records
-of the calls.
+and in `variables` of its `[[run.extensions]]`. Settings are no place for one: they stand in `run.toml`, and yw keeps
+them with the run.
 
 A run keeps the program that it began with. Put a new version into a folder of its own, and keep the old one until the
 runs that use it are over and their places are given up.

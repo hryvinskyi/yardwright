@@ -403,7 +403,7 @@ impl<'a> Executors<'a> {
             }) => (handle, offers, stands_seconds),
             Called::Answered(ProvideAnswer::Unfit(why)) => return Err(unfit(on, &line(&why))),
             Called::Answered(ProvideAnswer::Broken(why)) => {
-                return Err(no_place(on, &format!("{}. {where_printed}", line(&why))));
+                return Err(no_place(on, &format!("{} {where_printed}", sentence(&why))));
             }
             Called::Failed(fault) => {
                 return Err(no_place(on, &format!("{fault}. {where_printed}")));
@@ -484,7 +484,7 @@ impl<'a> Executors<'a> {
                 });
             }
             Called::Answered(ExecuteAnswer::Lost(why)) => {
-                no_place(on, &format!("{}. {}", line(why), printed(&asked)))
+                no_place(on, &format!("{} {}", sentence(why), printed(&asked)))
             }
             Called::Failed(fault) => no_place(on, &format!("{fault}. {}", printed(&asked))),
             Called::OutOfTime => Unfinished::OutOfTime,
@@ -548,6 +548,15 @@ fn no_place(on: &ExecutorName, why: &str) -> Unfinished {
 
 fn unfit(on: &ExecutorName, why: &str) -> Unfinished {
     Unfinished::Unfit(format!("the executor '{on}' cannot run it: {why}"))
+}
+
+/// What a program says of a failure, with a full stop where it ends without one.
+fn sentence(why: &str) -> String {
+    let mut why = line(why);
+    if !why.ends_with(['.', '!', '?', '…']) {
+        why.push('.');
+    }
+    why
 }
 
 /// Where all that a program printed is.

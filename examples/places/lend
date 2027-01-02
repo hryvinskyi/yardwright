@@ -102,7 +102,8 @@ def packed(tree):
         member.uname = member.gname = ""
         return member
 
-    with tarfile.open(fileobj=out, mode="w") as archive:
+    # The tar of a small image knows long names and names in other alphabets in this form alone.
+    with tarfile.open(fileobj=out, mode="w", format=tarfile.GNU_FORMAT, errors="surrogateescape") as archive:
         member = tarfile.TarInfo("files")
         member.size = len(listed)
         archive.addfile(member, io.BytesIO(listed))
@@ -140,6 +141,9 @@ def provide(place, work):
         offers = {"isolation": place.isolation, "network": place.network()}
         tools = {tool: version(place, tool) for tool in needs.get("tools", {})}
         offers["tools"] = {tool: known for tool, known in tools.items() if known}
+        if None in tools.values():
+            # A tool is missing only when the place itself answers.
+            run(place.there("true"), stdin=subprocess.DEVNULL)
         if "memory_mib" in needs:
             memory = run(place.there("cat", "/proc/meminfo"), stdin=subprocess.DEVNULL)
             offers["memory_mib"] = int(re.search(r"MemTotal: +(\d+) kB", memory).group(1)) // 1024
@@ -154,9 +158,9 @@ def provide(place, work):
 EXECUTE = """{{
 cd {work} && [ "$(cat ../handle)" = {handle} ] || exit
 {variables}
-exec 3<&0
-setsid sh -c {command} </dev/null >&2 3<&- &
+setsid sh -c {command} </dev/null >&2 &
 job=$!
+exec 3<&0
 (cat <&3; kill -s KILL -- "-$job") >/dev/null 2>&1 &
 watch=$!
 wait "$job"
@@ -183,6 +187,12 @@ def execute(place, work):
         except BrokenPipeError:
             return {"outcome": "lost", "reason": "the place took no command"}
         ended = re.fullmatch(rb"ended (\d+)\n", shell.stdout.readline())
+        shell.stdin.close()
+        try:
+            shell.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            # Something that the command left at work there holds its output open.
+            shell.kill()
     if not ended:
         return {"outcome": "lost", "reason": "the place is gone, or the connection to it broke"}
     return {"outcome": "ended", "status": int(ended.group(1))}

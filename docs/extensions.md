@@ -599,6 +599,12 @@ An editor can check a file against these, and a program can make types from them
 | [`check-answer.schema.json`](schemas/check-answer.schema.json) | The line that it prints. |
 | [`discover-request.schema.json`](schemas/discover-request.schema.json) | The line that it reads when it is to look at a project. |
 | [`discover-answer.schema.json`](schemas/discover-answer.schema.json) | The line that it prints then. |
+| [`provide-request.schema.json`](schemas/provide-request.schema.json) | The line that it reads when it is to make a place ready. |
+| [`provide-answer.schema.json`](schemas/provide-answer.schema.json) | The line that it prints then. |
+| [`execute-request.schema.json`](schemas/execute-request.schema.json) | The line that it reads when it is to run a command there. |
+| [`execute-answer.schema.json`](schemas/execute-answer.schema.json) | The line that it prints then. |
+| [`release-request.schema.json`](schemas/release-request.schema.json) | The line that it reads when it is to give the place up. |
+| [`release-answer.schema.json`](schemas/release-answer.schema.json) | The line that it prints then. |
 
 A schema does not know every rule. That `findings` go with `violated` only, for example, stands in the description of
 the key. What is asked and answered when a release is published has no schema.

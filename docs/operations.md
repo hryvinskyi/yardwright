@@ -2811,20 +2811,22 @@ several executors. [The reference](run-settings.md#runexecutors) has every key.
 - **The place is compared with `needs` before anything runs in it.** When it has another version, is kept apart less
   than `needs` says, or the program says nothing of it, the run is `held up` and tells what is missing. The command
   never runs on your machine instead.
-- **The place gets the work as it is committed.** Files that git ignores, and those of `copy`, are not in it. What
+- **The place gets the work as it is committed.** Files that git ignores, and those of `copy`, are not in it. Whether a
+  command can ask git there depends on the program; in the two that are ready it cannot. What
   commands make there stays there between the checks of a run, and does not come back to your machine.
 - **Preparation follows the place.** When it had to be made anew, the commands of `[[run.prepare]]` with the same `on`
   run there again before the next command.
 - **A failure of the place is no verdict on the work.** When it does not answer, yw asks again after 1 minute, and once
-  more after another 5. Then the run is [`held up`](#tell-a-failure-of-the-machine-from-a-failure-of-the-work).
+  more after another 5. Then the run is [`held up`](#tell-a-failure-of-the-machine-from-a-failure-of-the-work). A
+  command of `[[run.clean_up]]` runs once, and only where a place was ready.
 - **The agent works on your machine.** It is told the names of the checks that yw makes elsewhere, and does not run them
   itself. A check that refuses the work takes a fix round, as always.
 - **Variables.** A command there gets those that `variables` of `[run]` names, and those that yw sets. It does not get
   your `PATH` or `HOME`. The values go to the program on its standard input, and yw writes them down nowhere.
 - **Runs share no place.** Each has its own, also when a worktree comes from the pool. The limits of the pool hold as
   they do without an executor.
-- The commands of `[[run.before_push]]` and of `[[run.views]]`, those of a candidate and those that judge the work of a
-  comparison run on your machine. A comparison refuses shared settings in which `prepare` or `clean_up` says `on`.
+- A check with an `extension`, the commands of `[[run.before_push]]` and of `[[run.views]]`, those of a candidate and
+  those that judge the work of a comparison run on your machine. A comparison refuses shared settings in which `prepare` or `clean_up` says `on`.
 
 #### Give a place back
 
@@ -2841,8 +2843,8 @@ place before it asks. So a place is known also when yw was killed while the plac
 Keep the executor and its program in `run.toml` until the runs that began with them are over: a run gives a place back
 with the program that lent it.
 
-A yw older than this one refuses a `run.toml` with `[[run.executors]]` or `on`. Update every yw that works in the
-checkout first.
+yw 0.10.0 and older refuses a `run.toml` with `[[run.executors]]` or `on`. Update every yw that works in the checkout
+first.
 
 ### Tell a failure of the machine from a failure of the work
 
@@ -5397,8 +5399,8 @@ releases). It also keeps the graphs that members publish in a new file beside th
    where it ran. Its member changes commands, worktrees and agent tools from the browser only when it is started with
    `--commands-from-browser` (see [Runs asked for in the browser](#runs-asked-for-in-the-browser)).
 7. An older yw refuses a `run.toml` with `copy`, `[[run.clean_up]]`, `environment`, `tool_servers`,
-   `[[run.tool_servers]]`, `[[run.extensions]]` or a check with `extension`. Use these only once every yw on that machine
-   is upgraded. A `base` that is no branch, such as `HEAD`, `origin/HEAD`, a tag or a commit, is refused now.
+   `[[run.tool_servers]]`, `[[run.extensions]]`, `[[run.executors]]`, `on` or a check with `extension`. Use these only
+   once every yw on that machine is upgraded. A `base` that is no branch, such as `HEAD`, `origin/HEAD`, a tag or a commit, is refused now.
 8. An older yw does not go on with a run that has a second session, another agent, a review that was asked for, a start
    from a pull request or from another run, an answer in place of a pull request, or a check by an extension. It may leave
    such a run out of `yw run status`. Nothing is lost: go on with it with 0.10.0.

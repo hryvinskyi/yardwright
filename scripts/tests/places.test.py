@@ -79,9 +79,12 @@ class Place:
         if method == "provide":
             commit = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=self.tree, text=True).strip()
             params = {"tree": str(self.tree), "commit": commit, "needs": {}, "context": {}, **params}
+        # A file, as yw gives it: something that is left at work can hold it open.
+        said = open(self.dir / "said", "wb")
+        self.addCleanup(said.close)
         begun = subprocess.Popen(
             [self.lender, *self.arguments], cwd=self.lender.parent, env=self.environment, start_new_session=True,
-            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=said)
         request = {"jsonrpc": "2.0", "id": "7", "method": method, "params": params}
         begun.stdin.write(json.dumps(request).encode() + b"\n")
         begun.stdin.close()
@@ -89,7 +92,8 @@ class Place:
         return begun
 
     def asks(self, method, **params):
-        answer, self.printed = self.begins(method, **params).communicate(timeout=300)
+        answer, _ = self.begins(method, **params).communicate(timeout=300)
+        self.printed = (self.dir / "said").read_bytes()
         answer = json.loads(answer)
         self.assertEqual(answer["id"], "7")
         return answer["result"]
@@ -103,11 +107,13 @@ class Place:
         return self.asks("execute", handle=lent["handle"], command=command, variables=variables)
 
     def test_the_place_follows_the_work_and_keeps_what_was_prepared(self):
-        self.commits(**{"old.txt": "old", "it's here.txt": "first"})
+        far = "глибоко/" * 12 + "далеко.txt"
+        (self.tree / far).parent.mkdir(parents=True)
+        self.commits(**{"old.txt": "old", "it's here.txt": "first", far: "far"})
         lent = self.is_ready()
-        made = self.runs(lent, "echo made > prepared; cat \"it's here.txt\"; exit 3")
+        made = self.runs(lent, f"echo made > prepared; cat {far} \"it's here.txt\"; exit 3")
         self.assertEqual(made, {"outcome": "ended", "status": 3})
-        self.assertIn(b"first", self.printed)
+        self.assertIn(b"farfirst", self.printed)
 
         self.commits(**{"old.txt": None, "it's here.txt": "second"})
         again = self.is_ready()
@@ -145,6 +151,13 @@ class Place:
         second = self.is_ready()
         self.assertNotEqual(second["handle"], first["handle"])
         self.assertEqual(self.runs(first, "true")["outcome"], "lost")
+
+    def test_what_a_command_leaves_at_work_does_not_keep_its_answer(self):
+        self.commits(a="a")
+        lent = self.is_ready()
+        begun = time.monotonic()
+        self.assertEqual(self.runs(lent, "sleep 60 & exit 4")["status"], 4)
+        self.assertLess(time.monotonic() - begun, 30)
 
     def test_it_says_what_is_there(self):
         self.commits(a="a")
@@ -214,6 +227,12 @@ class Container(Place, unittest.TestCase):
         again = self.is_ready(network="none")
         self.assertEqual(again["handle"], lent["handle"])
         self.assertEqual(self.runs(again, "cat prepared")["status"], 0)
+
+
+class SmallContainer(Container):
+    """An image whose tools are those of busybox."""
+
+    settings = {"image": "alpine:latest"}
 
 
 if __name__ == "__main__":
