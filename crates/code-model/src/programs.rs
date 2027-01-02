@@ -1,4 +1,4 @@
-//! Which plain files hold a program.
+//! Which files hold a program, by their names.
 
 /// The endings of files that hold code. The languages that an adapter reads are among them, because their
 /// files are read as plain text when the adapter gives out. Templates, pages, styles, markup and schemas

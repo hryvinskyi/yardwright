@@ -6,23 +6,23 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use yw_code_model::facts::{
+use crate::facts::{
     Condition, Declaration, DeclarationKind, FileFacts, FileModule, LocalId, ModuleRef, NamePath,
     ReferenceRole,
 };
-use yw_code_model::names::{Language, RelativePath};
-use yw_code_model::reader::{ModuleDigest, SymbolAddressDigest, Used};
+use crate::names::{Language, RelativePath};
+use crate::reader::{ModuleDigest, SymbolAddressDigest, Used};
 
 /// A file in one state of the view.
-pub(crate) struct Side<'a> {
+pub struct Side<'a> {
     /// What it says by itself.
-    pub(crate) facts: &'a FileFacts,
+    pub facts: &'a FileFacts,
     /// Under which conditions the files above put it.
-    pub(crate) conditions: &'a [Condition],
+    pub conditions: &'a [Condition],
 }
 
 /// The names of the declarations that a name may lead to.
-pub(crate) fn names_of(path: &NamePath) -> BTreeSet<&str> {
+pub fn names_of(path: &NamePath) -> BTreeSet<&str> {
     if path.candidates.is_empty() {
         return BTreeSet::from([path.written.as_str()]);
     }
@@ -34,7 +34,7 @@ pub(crate) fn names_of(path: &NamePath) -> BTreeSet<&str> {
 
 /// Everything that could be answered otherwise when the file at `path` turns from one state into the
 /// other. A side is none where the view does not hold the file.
-pub(crate) fn touched(
+pub fn touched(
     path: &RelativePath,
     before: Option<&Side<'_>>,
     after: Option<&Side<'_>>,

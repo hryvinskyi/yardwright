@@ -2,8 +2,6 @@
 //! said by its language, and by no gap. The names may be secrets, so the facts say of which text they are,
 //! and with that leave them out of what others are given.
 
-mod kinds;
-
 use std::collections::BTreeSet;
 
 use yw_code_model::digest::Digest;
@@ -17,7 +15,6 @@ use crate::adapter::{Capabilities, ExtractError, LanguageAdapter};
 use crate::parts::gathering::Gathering;
 use crate::parts::limits::{MOST_FILE_BYTES, is_name};
 use crate::parts::source::Unread;
-pub use kinds::is_program;
 
 /// How many bytes at the beginning of a file tell whether it is data.
 pub const TELLING_BYTES: usize = 8_000;

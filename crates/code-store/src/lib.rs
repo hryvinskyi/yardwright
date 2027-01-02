@@ -44,9 +44,6 @@ mod squeezed;
 mod store;
 mod synchronise;
 mod texts;
-mod touched;
-#[cfg(test)]
-mod touched_tests;
 mod vectors;
 mod view;
 mod words;

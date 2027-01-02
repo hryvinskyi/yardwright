@@ -7,6 +7,7 @@ use yw_code_model::digest::Digest;
 use yw_code_model::facts::{Condition, FileFacts};
 use yw_code_model::names::RelativePath;
 use yw_code_model::reader::Used;
+use yw_code_model::touched::{Side, touched};
 
 use super::files::{Member, settle_conditions};
 use super::preparing::{Files, Found, Job};
@@ -15,7 +16,6 @@ use crate::error::StoreError;
 use crate::facts::{self, Recipe};
 use crate::kept::used_bindings;
 use crate::report::{Reanalysis, Reason, SyncReport};
-use crate::touched::{Side, touched};
 use crate::view::{self, View};
 use crate::{evidence, kept, positions};
 

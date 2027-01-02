@@ -1,13 +1,13 @@
 //! The rules by which the path of a file decides whether it is read.
 
+use crate::names::RelativePath;
+use crate::programs::is_program;
+use crate::snapshot::SelectionVersion;
 use serde::Serialize;
-use yw_code_languages::is_program;
-use yw_code_model::names::RelativePath;
-use yw_code_model::snapshot::SelectionVersion;
 
 /// The version of these rules and of the limits of size. The number is raised with every change by which
 /// another file would be read: a graph that was made by other rules is made anew.
-pub(crate) const RULES: SelectionVersion = SelectionVersion(4);
+pub const RULES: SelectionVersion = SelectionVersion(4);
 
 /// The directories that hold what a tool put there: dependencies, and what was built.
 const NOT_WRITTEN_HERE: [&str; 9] = [
@@ -113,7 +113,7 @@ impl Exclusion {
 }
 
 /// The rule by which the path of a file leaves it out, whatever the file is.
-pub(crate) fn exclusion(path: &RelativePath, is_source: bool) -> Option<Exclusion> {
+pub fn exclusion(path: &RelativePath, is_source: bool) -> Option<Exclusion> {
     if path.as_str().contains(['\\', ':']) {
         return Some(Exclusion::Name);
     }
@@ -127,7 +127,7 @@ pub(crate) fn exclusion(path: &RelativePath, is_source: bool) -> Option<Exclusio
 }
 
 /// Whether every file below a directory is left out.
-pub(crate) fn is_apart_directory(path: &RelativePath) -> bool {
+pub fn is_apart_directory(path: &RelativePath) -> bool {
     path.as_str().contains(['\\', ':']) || path.parts().any(is_apart)
 }
 
@@ -170,7 +170,7 @@ fn without_copies(name: &str) -> &str {
 }
 
 /// Whether a file that nothing reads is known to hold no code, so that not even its names are told.
-pub(crate) fn is_without_code(path: &RelativePath) -> bool {
+pub fn is_without_code(path: &RelativePath) -> bool {
     let name = path.file_name().to_ascii_lowercase();
     let Some((stem, ending)) = name.rsplit_once('.') else {
         let whose = name

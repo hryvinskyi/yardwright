@@ -56,7 +56,7 @@ pub use place::place_in;
 pub use publishing::Snapshot;
 pub use restoring::{Distrust, Over, PublishedState, RestoreError};
 pub use scip::Artifact;
-pub use selection::Exclusion;
 pub use status::{Below, Kept, Reported, Status, Witnessed};
 pub use view::View;
 pub use yw_code_languages::Languages;
+pub use yw_code_model::selection::Exclusion;

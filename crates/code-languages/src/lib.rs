@@ -35,4 +35,4 @@ pub use adapter::{Capabilities, ExtractError, LanguageAdapter};
 pub use interfaces::{Described, InterfaceReader, InterfaceReport};
 pub use languages::{Census, LanguageEntry, Languages};
 pub use manifests::{ManifestFiles, ManifestReader, ManifestReport};
-pub use text::{TELLING_BYTES, is_data, is_program};
+pub use text::{TELLING_BYTES, is_data};

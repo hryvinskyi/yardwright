@@ -1,13 +1,13 @@
 use std::collections::BTreeSet;
 
-use yw_code_model::facts::{
+use crate::facts::{
     Condition, DeclarationKind, FileFacts, FileModule, ModuleRef, NameGround, ReferenceRole,
     Supertype, SupertypeRole, Target,
 };
-use yw_code_model::fakes::{FactsBuilder, leads_to, segments};
-use yw_code_model::gaps::GapReason;
-use yw_code_model::names::{Language, RelativePath};
-use yw_code_model::reader::{ModuleDigest, SymbolAddressDigest, Used};
+use crate::fakes::{FactsBuilder, leads_to, segments};
+use crate::gaps::GapReason;
+use crate::names::{Language, RelativePath};
+use crate::reader::{ModuleDigest, SymbolAddressDigest, Used};
 
 use super::touched::{Side, touched};
 
@@ -36,9 +36,9 @@ fn declare(file: &mut FactsBuilder) {
     store.supertypes.push(Supertype {
         role: SupertypeRole::Extends,
         path: bare("Base"),
-        site: yw_code_model::place::Site {
+        site: crate::place::Site {
             span: base,
-            place: yw_code_model::place::Place {
+            place: crate::place::Place {
                 line: 1,
                 column: base.start + 1,
             },

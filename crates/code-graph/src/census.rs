@@ -10,9 +10,8 @@ use yw_code_model::gaps::Gap;
 use yw_code_model::names::Language;
 use yw_code_model::packages::Package;
 use yw_code_model::reader::CoverageLevel;
+use yw_code_model::selection::Exclusion;
 use yw_code_model::snapshot::{Layer, Revision, SelectionVersion};
-
-use crate::selection::Exclusion;
 
 /// What would be read of a checkout.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]

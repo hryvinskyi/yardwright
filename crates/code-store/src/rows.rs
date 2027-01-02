@@ -8,13 +8,13 @@ use yw_code_model::digest::Digest;
 use yw_code_model::facts::{Declaration, DeclarationKind, FileFacts, Import, LocalId, Reference};
 use yw_code_model::gaps::{Gap, GapReason};
 use yw_code_model::place::Span;
+use yw_code_model::touched::names_of;
 
 use crate::blocks::{Block, blocks};
 use crate::codec::Hash;
 use crate::lean::{LeanDeclaration, LeanImport};
 use crate::numbers;
 use crate::squeezed::squeeze;
-use crate::touched::names_of;
 use crate::words::{shelf_word, words_of};
 
 /// What a row of `leads` leads to, and by which names.

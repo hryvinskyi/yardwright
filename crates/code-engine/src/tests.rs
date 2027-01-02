@@ -16,6 +16,7 @@ mod kept_names;
 mod macros;
 mod members;
 mod moved;
+mod named_member;
 mod names;
 mod needs;
 mod packages;

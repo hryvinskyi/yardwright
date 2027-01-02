@@ -200,10 +200,16 @@ impl<'a, R: GraphReader + ?Sized> Lookups<'a, R> {
         Ok(self.ask([])?.resolved(reference)?)
     }
 
+    /// Ends a question and gives everything that its answer rests on.
+    pub fn rested_on(self) -> BTreeSet<Used> {
+        self.used.into_inner()
+    }
+
     /// Ends a question: its answer gets everything it rests on and is offered to be kept.
     pub fn keep(self, mut resolution: Resolution) -> Result<Resolution, EngineError> {
-        resolution.used = self.used.into_inner();
-        self.reader.keep(&resolution)?;
+        let reader = self.reader;
+        resolution.used = self.rested_on();
+        reader.keep(&resolution)?;
         Ok(resolution)
     }
 

@@ -1,6 +1,5 @@
-use yw_code_model::names::RelativePath;
-
-use super::{Exclusion, exclusion, is_without_code};
+use super::names::RelativePath;
+use super::selection::{Exclusion, exclusion, is_without_code};
 
 fn path(text: &str) -> RelativePath {
     RelativePath::parse(text).unwrap()

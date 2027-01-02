@@ -16,6 +16,7 @@ use yw_code_model::gaps::Gap;
 use yw_code_model::names::{Language, RelativePath};
 use yw_code_model::packages::Package;
 use yw_code_model::reader::CoverageLevel;
+use yw_code_model::selection::RULES;
 use yw_code_model::snapshot::Layer;
 use yw_code_store::{DocumentKey, ListedFile, Listing, SourceError, ViewSource};
 
@@ -24,7 +25,7 @@ use crate::documents::{Documents, MOST_BYTES, to_keep};
 use crate::error::{Error, Result};
 use crate::git::Repo;
 use crate::local::WorkingTree;
-use crate::selection::{RULES, Selection};
+use crate::selection::Selection;
 use crate::texts::{Text, Texts};
 use crate::view::Fixed;
 

@@ -1,10 +1,5 @@
 //! Which files are read, and why the others are not.
 
-mod rules;
-#[cfg(test)]
-#[path = "selection_tests.rs"]
-mod tests;
-
 use std::collections::{BTreeMap, BTreeSet};
 
 use yw_code_languages::Languages;
@@ -12,16 +7,13 @@ use yw_code_languages::parts::limits::{MOST_DOCUMENT_BYTES, MOST_FILE_BYTES};
 use yw_code_model::digest::{Digest, Digester};
 use yw_code_model::gaps::{Gap, GapReason};
 use yw_code_model::names::{Language, RelativePath};
+use yw_code_model::selection::{Exclusion, exclusion, is_apart_directory, is_without_code};
 use yw_code_model::snapshot::Revision;
-
-pub use rules::Exclusion;
-pub(crate) use rules::{RULES, exclusion};
 
 use crate::error::Result;
 use crate::git::{OnDisk, Repo, Stands, list};
 use crate::texts::{Text, Texts};
 use crate::view::Fixed;
-use rules::{is_apart_directory, is_without_code};
 
 /// The largest manifest or lock file that is read, in bytes.
 const MOST_MANIFEST_BYTES: u64 = 64 * 1024 * 1024;

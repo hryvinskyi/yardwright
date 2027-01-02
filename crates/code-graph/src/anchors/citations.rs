@@ -7,9 +7,9 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 use yw_code_model::names::RelativePath;
+use yw_code_model::selection::{Exclusion, exclusion};
 
 use crate::error::{Error, Result};
-use crate::selection::{Exclusion, exclusion};
 
 const MOST_ANCHORS: usize = 4096;
 const MOST_LIST_BYTES: u64 = 2 * 1024 * 1024;
