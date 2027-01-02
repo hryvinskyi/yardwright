@@ -4,7 +4,7 @@ use yw_app::records::DocumentAt;
 use yw_domain::ids::DocumentId;
 
 use crate::testing::{Bases, Project};
-use crate::{FindRelated, Why};
+use crate::{FindRelated, MeaningUsed, Standing, Why};
 
 async fn around(bases: &Bases, project: &Project, id: DocumentId) -> Vec<(String, Vec<Why>)> {
     let find = FindRelated::new(&bases.deps);
@@ -38,14 +38,13 @@ async fn links_from_and_to_a_note_and_its_meaning_lead_to_what_is_near() {
     bases.index().await;
     let found = around(&bases, &bases.acme, id).await;
     assert_eq!(
-        found[..3],
+        found,
         [
             near("Two.md", &[Why::LinksHere, Why::LinkedFromHere]),
             near("Three.md", &[Why::LinksHere]),
             near("Four.md", &[Why::Close]),
         ]
     );
-    assert!(found.iter().all(|(path, _)| path != "Six.md"), "{found:?}");
 }
 
 #[tokio::test]
@@ -66,4 +65,26 @@ async fn a_link_leads_where_it_leads_now_although_its_note_was_not_changed() {
     assert_eq!(around(&bases, &bases.acme, second).await, links_here);
     let linked = [near("B/One.md", &[Why::LinkedFromHere])];
     assert_eq!(around(&bases, &bases.acme, linking).await, linked);
+
+    // The link still says the name that the document had.
+    bases.put_at(&bases.acme, second, "B/Other.md").await;
+    bases.index().await;
+    assert_eq!(around(&bases, &bases.acme, second).await, links_here);
+}
+
+#[tokio::test]
+async fn an_answer_says_that_nobody_looked_for_what_is_close() {
+    let mut bases = Bases::new().await;
+    let id = bases.write(&bases.acme, "One.md", "An apple.").await;
+    bases.write(&bases.acme, "Two.md", "An apple.").await;
+    bases.read_all().await;
+    let find = FindRelated::new(&bases.deps);
+    let at = DocumentAt::Id(id);
+    let found = find.execute(&bases.acme.alice, &at).await.unwrap();
+    assert_eq!(found.related, []);
+    assert_eq!(found.coverage.meaning, MeaningUsed::Used);
+    assert_eq!(found.coverage.sections_without_meaning, 2);
+    bases.meanings.put(Standing::Off);
+    let found = find.execute(&bases.acme.alice, &at).await.unwrap();
+    assert_eq!(found.coverage.meaning, MeaningUsed::Off);
 }

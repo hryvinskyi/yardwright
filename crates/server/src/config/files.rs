@@ -61,11 +61,15 @@ pub(super) fn parse_files(
 struct Taken(Vec<(PathBuf, String)>);
 
 impl Taken {
-    /// Takes the path of a database, and that of its lock file.
+    /// Takes the path of a database, and those of its lock file and of what SQLite keeps beside it.
     fn hold(&mut self, file: &Path, what: &str) {
         let lock = format!("the lock file of {what}");
         self.0.push((file.to_owned(), what.to_owned()));
         self.0.push((DatabaseHold::lock_path(file), lock));
+        for suffix in ["-wal", "-shm", "-journal"] {
+            let beside = format!("a file that SQLite keeps beside {what}");
+            self.0.push((with(file, suffix), beside));
+        }
     }
 
     fn find_place(

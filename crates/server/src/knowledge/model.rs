@@ -9,7 +9,7 @@ use tokio::task::spawn_blocking;
 use tokio::time::{Instant, timeout_at};
 
 use yw_app::ports::{EmbedError, Embedder, TextRole, Vector};
-use yw_knowledge::{Meanings, Model, Standing};
+use yw_knowledge::{Cosines, Meanings, Model, Standing};
 
 use crate::config::EmbedConfig;
 #[cfg(feature = "embed")]
@@ -40,7 +40,7 @@ enum State {
 #[derive(Clone)]
 struct Loaded {
     embedder: Arc<dyn Embedder>,
-    least_cosine: f64,
+    cosines: Cosines,
 }
 
 impl NotesModel {
@@ -49,12 +49,9 @@ impl NotesModel {
         Self::standing_at(config.map_or(State::Off, State::NotYet))
     }
 
-    /// A model that is loaded, and the least cosine at which by it a section answers a question.
-    pub fn loaded(embedder: Arc<dyn Embedder>, least_cosine: f64) -> Self {
-        Self::standing_at(State::On(Loaded {
-            embedder,
-            least_cosine,
-        }))
+    /// A model that is loaded, and from which cosine on two texts belong together by it.
+    pub fn loaded(embedder: Arc<dyn Embedder>, cosines: Cosines) -> Self {
+        Self::standing_at(State::On(Loaded { embedder, cosines }))
     }
 
     fn standing_at(state: State) -> Self {
@@ -89,7 +86,7 @@ impl Meanings for NotesModel {
             State::Failed => Standing::Failed,
             State::On(loaded) => Standing::On(Model {
                 id: loaded.embedder.model().to_string(),
-                least_cosine: loaded.least_cosine,
+                cosines: loaded.cosines,
             }),
         }
     }
@@ -135,14 +132,17 @@ impl Meanings for NotesModel {
 
 #[cfg(feature = "embed")]
 fn load(config: &EmbedConfig) -> Option<Loaded> {
-    use yw_embed_candle::{CandleEmbedder, FOR_NOTES};
+    use yw_embed_candle::{CandleEmbedder, FOR_NOTES, NOTE_ANSWERS_FROM, NOTE_IS_CLOSE_FROM};
 
     let threads = threads(config);
     match CandleEmbedder::load(FOR_NOTES, &config.dir, threads) {
         Ok(embedder) => {
             tracing::info!(model = %embedder.model(), threads = threads.get(), "notes are found by meaning");
             Some(Loaded {
-                least_cosine: embedder.least_cosine(),
+                cosines: Cosines {
+                    answers: NOTE_ANSWERS_FROM,
+                    close: NOTE_IS_CLOSE_FROM,
+                },
                 embedder: Arc::new(embedder),
             })
         }

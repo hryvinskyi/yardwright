@@ -250,12 +250,12 @@ impl Index {
     }
 
     /// Takes the words of what was removed or replaced out of the file and out of the log beside it. Until then
-    /// nothing finds them, but the bytes are there. It writes every full-text table anew, and while somebody
-    /// reads, the log stays for the next time.
+    /// nothing finds them, but the bytes are there. It writes every full-text table anew. Answers whether that
+    /// is all: while somebody reads what was there before, the log keeps it, and this has to be done again.
     ///
     /// # Errors
     /// [`IndexError`] when the index cannot be written.
-    pub fn purge(&self) -> Result<(), IndexError> {
+    pub fn purge(&self) -> Result<bool, IndexError> {
         let db = self.connect()?;
         let shelves = db
             .prepare("SELECT id FROM shelves")?
@@ -266,8 +266,10 @@ impl Index {
                 "INSERT INTO {words} ({words}) VALUES ('optimize')"
             ))?;
         }
-        db.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))?;
-        Ok(())
+        // Readers that are in the way are no error of it: its first number says that there were some.
+        let is_held_up: bool =
+            db.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |row| row.get(0))?;
+        Ok(!is_held_up)
     }
 
     /// How much of a shelf can be found by the vectors of `model`.

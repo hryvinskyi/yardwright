@@ -83,29 +83,38 @@ fn way_to(headings: &[String]) -> String {
     plain_line(&headings.join(" > "))
 }
 
-/// What the search could not look through, if anything.
+/// What a search could not look through, if anything.
 fn unseen(coverage: &SearchCoverage) -> Option<String> {
-    let mut lines = Vec::new();
-    if let Some(line) = to_come(coverage.notes_to_come) {
-        lines.push(line);
-    }
-    let meaning = match coverage.meaning.as_str() {
-        "used" if coverage.sections_without_meaning > 0 => Some(format!(
-            "{} of {} sections are found by their words alone so far.",
-            coverage.sections_without_meaning, coverage.sections
+    let without = coverage.sections_without_meaning;
+    let meaning = match not_asked(&coverage.meaning) {
+        Some(why) => Some(format!(
+            "{why}: notes were looked for by their words alone."
         )),
-        "used" => None,
-        "off" => Some("This server has no model, so notes are found by their words alone.".to_owned()),
-        "loading" => Some("The server's model is being loaded: this looked for the words alone. Ask again in a minute to look for the meaning too.".to_owned()),
-        "late" => Some("The server's model was busy: this looked for the words alone. Ask again to look for the meaning too.".to_owned()),
-        "failed" => Some("The server's model failed: this looked for the words alone. Whoever runs the server finds the reason in its log.".to_owned()),
-        _ => Some("This looked for the words alone.".to_owned()),
+        None if without > 0 => Some(format!(
+            "{without} of {} sections are found by their words alone so far.",
+            coverage.sections
+        )),
+        None => None,
     };
-    lines.extend(meaning);
+    let lines = to_come(coverage).into_iter().chain(meaning);
+    let lines: Vec<String> = lines.collect();
     (!lines.is_empty()).then(|| lines.join("\n"))
 }
 
-fn to_come(notes: u64) -> Option<String> {
+/// Why the meaning was not looked for; `None` when it was.
+fn not_asked(meaning: &str) -> Option<&'static str> {
+    match meaning {
+        "used" => None,
+        "off" => Some("This server has no model"),
+        "loading" => Some("The server's model is being loaded, ask again in a minute"),
+        "late" => Some("The server's model was busy, ask again"),
+        "failed" => Some("The server's model failed, and its log says why"),
+        _ => Some("The server did not use its model"),
+    }
+}
+
+fn to_come(coverage: &SearchCoverage) -> Option<String> {
+    let notes = coverage.notes_to_come;
     (notes > 0).then(|| {
         format!("Notes that the server has still to look through, as they are new or were changed: {notes}.")
     })
@@ -129,6 +138,15 @@ fn related_text(found: &RelatedDocuments) -> String {
     if found.more {
         lines.push("There are more links than these.".to_owned());
     }
-    lines.extend(to_come(found.notes_to_come));
+    lines.extend(to_come(&found.coverage));
+    let without = found.coverage.sections_without_meaning;
+    match not_asked(&found.coverage.meaning) {
+        Some(why) => lines.push(format!("{why}: what says something close was not looked for.")),
+        None if without > 0 => lines.push(format!(
+            "What says something close may be missing: {without} of {} sections are not ready for that yet.",
+            found.coverage.sections
+        )),
+        None => {}
+    }
     lines.join("\n")
 }

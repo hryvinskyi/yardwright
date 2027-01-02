@@ -2,11 +2,8 @@
 
 use std::collections::{BTreeMap, VecDeque};
 
-use sha2::{Digest as _, Sha256};
 use time::{Duration, OffsetDateTime};
 
-use yw_app::AppError;
-use yw_app::ports::StoreError;
 use yw_app::use_cases::{NoteAt, OpenKnowledge};
 use yw_domain::document::{ContentDigest, Document, DocumentKind};
 use yw_domain::ids::{DocumentId, ProjectId, VersionId};
@@ -16,8 +13,9 @@ use yw_note_index::{Digest, Facts};
 use crate::dependencies::{Dependencies, shelf_of};
 use crate::error::KnowledgeError;
 use crate::meanings::Standing;
-use crate::progress::Come;
-use crate::sections::{RULES, indexed, label, weight};
+use crate::progress::{Come, Reach};
+use crate::reading::said;
+use crate::sections::{indexed, label, rules_of, weight};
 
 /// How many documents are held against the index at once.
 const MOST_LISTED: u32 = 500;
@@ -105,29 +103,23 @@ impl Portion {
         self.notes.len() >= MOST_NOTES || self.bytes >= MOST_BYTES
     }
 
-    /// Takes a note in. One that cannot be read holds up no other.
+    /// Takes a note in. One that cannot be read is gone for the index.
     async fn take(
         &mut self,
         open: &mut OpenKnowledge,
         document: Document,
         digest: &ContentDigest,
     ) -> Result<(), KnowledgeError> {
-        match open.text(&document).await {
-            Ok(text) => {
-                self.bytes += text.len();
-                let digest = digest.to_bytes();
-                self.notes.push(Changed {
-                    document,
-                    digest,
-                    text,
-                });
-            }
-            Err(AppError::Store(error @ StoreError::Corrupt { .. })) => {
-                tracing::error!(project = %open.project(), document = %document.id, error = %error, "a note cannot be read and is not found by a search");
-                self.gone.push(document.id.get());
-            }
-            Err(error) => return Err(error.into()),
-        }
+        let Some(text) = said(open, &document).await? else {
+            self.gone.push(document.id.get());
+            return Ok(());
+        };
+        self.bytes += text.len();
+        self.notes.push(Changed {
+            document,
+            digest: digest.to_bytes(),
+            text,
+        });
         Ok(())
     }
 }
@@ -187,7 +179,7 @@ impl IndexNotes {
     }
 
     /// Has the model make the vectors of the next openings, and says whether that may not be all of them. The
-    /// first call loads the model.
+    /// first call that finds a note loads the model.
     ///
     /// # Errors
     /// [`KnowledgeError`] when the model fails or the index cannot be used.
@@ -195,15 +187,22 @@ impl IndexNotes {
         if self.known.is_empty() {
             return Ok(false);
         }
+        let shelves: Vec<String> = self.known.keys().copied().map(shelf_of).collect();
         let model = match self.deps.meanings.standing() {
             Standing::Off | Standing::Failed => return Ok(false),
             Standing::NotYet => {
+                // No vector is of a model without a name, so this finds whatever opening there is.
+                let any = self
+                    .deps
+                    .write(move |index| index.without_vector(&shelves, "", 1));
+                if any.await?.is_empty() {
+                    return Ok(false);
+                }
                 self.deps.meanings.load().await;
                 return Ok(true);
             }
             Standing::On(model) => model.id,
         };
-        let shelves: Vec<String> = self.known.keys().copied().map(shelf_of).collect();
         let (asked, most) = (model.clone(), self.openings);
         let openings = self
             .deps
@@ -239,8 +238,13 @@ impl IndexNotes {
         let now = self.deps.clock.now();
         let is_due = self.purged_at.is_none_or(|at| now - at >= PURGE_EVERY);
         if self.is_to_be_purged && is_due {
-            self.deps.write(|index| index.purge()).await?;
-            self.is_to_be_purged = false;
+            let is_all_gone = self.deps.write(|index| index.purge()).await?;
+            if !is_all_gone {
+                tracing::warn!(
+                    "somebody reads the index of the notes, so words of changed notes stay in its file until the next time"
+                );
+            }
+            self.is_to_be_purged = !is_all_gone;
             self.purged_at = Some(now);
         }
         Ok(())
@@ -269,15 +273,14 @@ impl IndexNotes {
         let notes = portion.notes.len();
         self.is_to_be_purged |= notes > 0 || !portion.gone.is_empty();
         self.keep(project, portion, settings, rules).await?;
-        self.deps.progress.set(
-            project,
-            match &stage {
-                Stage::Comparing(comparing) => Come::Comparing {
-                    compared: comparing.compared,
-                },
-                Stage::Following(version) => Come::Through(*version),
+        let reach = match &stage {
+            Stage::Comparing(comparing) => Reach::Comparing {
+                compared: comparing.compared,
+                began_at: comparing.began_at,
             },
-        );
+            Stage::Following(version) => Reach::Through(*version),
+        };
+        self.deps.progress.set(project, Come { rules, reach });
         self.known.insert(project, Known { rules, stage });
         Ok((notes, is_through))
     }
@@ -331,13 +334,6 @@ impl IndexNotes {
         });
         keep.await
     }
-}
-
-/// By what the notes of a project are worked out: the rules of this crate, and what the project says of its
-/// documents.
-fn rules_of(settings: &KnowledgeSettings) -> Digest {
-    let told = format!("{RULES} {:?} {:?}", settings.roles, settings.superseded);
-    Sha256::digest(told).into()
 }
 
 /// The next documents that are held against the index.

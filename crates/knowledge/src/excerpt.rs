@@ -35,7 +35,7 @@ pub(crate) fn excerpt(text: &str, question: &str) -> String {
     let from = if length <= LONGEST {
         0
     } else {
-        begin_of_word(text, best.0.saturating_sub(BEFORE))
+        begin_of_word(text, best.0.saturating_sub(BEFORE), best.0)
     };
     let shown: String = text.chars().skip(from).take(LONGEST).collect();
     let goes_on = from + LONGEST < length;
@@ -60,12 +60,13 @@ fn words(text: &str) -> impl Iterator<Item = (usize, String)> {
     })
 }
 
-/// The number of the character at which the next word begins, from this one on.
-fn begin_of_word(text: &str, from: usize) -> usize {
+/// The number of the character at which the next word begins, from `from` on, when that is not behind `until`.
+/// Otherwise `from`: an address is cut rather than left out.
+fn begin_of_word(text: &str, from: usize, until: usize) -> usize {
     if from == 0 {
         return 0;
     }
-    let mut behind = text.chars().enumerate().skip(from - 1);
+    let mut behind = text.chars().enumerate().take(until).skip(from - 1);
     let space = behind.find(|(_, sign)| sign.is_whitespace());
     space.map_or(from, |(at, _)| at + 1)
 }
@@ -85,5 +86,13 @@ mod tests {
         assert!(shown.chars().count() <= 602, "{shown}");
         assert!(excerpt(&text, "plum").starts_with("An apple."));
         assert_eq!(excerpt("Short.", "plum"), "Short.");
+    }
+
+    #[test]
+    fn a_word_within_a_long_address_is_shown() {
+        let filling = "filling ".repeat(50);
+        let address = format!("https://example.com/{}/refunds-guide", "a/".repeat(60));
+        let shown = excerpt(&format!("{filling}{address} {filling}{filling}"), "refunds");
+        assert!(shown.contains("/refunds-guide filling"), "{shown}");
     }
 }

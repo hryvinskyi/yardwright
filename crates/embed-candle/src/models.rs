@@ -20,8 +20,6 @@ pub struct Model {
     pub(crate) padding: Padding,
     /// Builds the network from the text of `config.json` and the weights.
     pub(crate) build: Build,
-    /// The least cosine at which a text answers a phrase.
-    pub(crate) least_cosine: f64,
 }
 
 /// The models that may stand in a directory.
@@ -67,7 +65,6 @@ pub const FOR_ITEMS: Models = Models {
             id: 0,
         },
         build: bert,
-        least_cosine: 0.55,
     },
     others: &[],
 };
@@ -93,6 +90,14 @@ pub const FOR_NOTES: Models = Models {
     }],
 };
 
+/// The least cosine at which, by one of [`FOR_NOTES`], a section answers a question.
+pub const NOTE_ANSWERS_FROM: f64 = 0.55;
+
+/// The least cosine at which, by one of them, a section says something close to what another note says on the
+/// whole. Sections of notes about one product lie at 0.74 from each other when they have nothing in common but
+/// that, and 19 of 20 such pairs below 0.81.
+pub const NOTE_IS_CLOSE_FROM: f64 = 0.82;
+
 /// What the two models of this family have in common.
 const GRANITE: Model = Model {
     name: "",
@@ -103,7 +108,6 @@ const GRANITE: Model = Model {
         id: 1,
     },
     build: xlm_roberta,
-    least_cosine: 0.55,
 };
 
 impl Models {

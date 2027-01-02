@@ -61,6 +61,7 @@ yw-app = { path = "../app", features = ["fakes"] }
 yw-code-model = { path = "../code-model", features = ["fakes"] }
 yw-fake-endpoints = { path = "../fake-endpoints" }
 http-body-util = "0.1.5"
+rusqlite = { version = "0.43", features = ["bundled", "fallible_uint"] }
 tempfile = "3.27.0"
 time = { version = "0.3.55", features = ["macros"] }
 

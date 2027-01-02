@@ -62,7 +62,8 @@ async fn a_service_that_begins_finds_what_changed_while_it_was_away() {
 #[tokio::test]
 async fn many_notes_are_looked_through_in_portions_and_none_is_left_out() {
     let mut bases = Bases::new().await;
-    for number in 0..120 {
+    let first_note = bases.write(&bases.acme, "First.md", "An apple.").await;
+    for number in 1..120 {
         let path = format!("Note {number}.md");
         bases.write(&bases.acme, &path, "An apple.").await;
     }
@@ -71,6 +72,9 @@ async fn many_notes_are_looked_through_in_portions_and_none_is_left_out() {
     assert_eq!(first.notes.unwrap(), 50);
     let some = bases.find(&bases.acme, asked("apple")).await;
     assert_eq!(some.coverage.notes_to_come, 70);
+    bases.overwrite(&bases.acme, first_note, "A plum.").await;
+    let some = bases.find(&bases.acme, asked("plum")).await;
+    assert_eq!(some.coverage.notes_to_come, 71);
     // Behind what was looked through already.
     bases.write(&bases.acme, "Late.md", "A pear.").await;
     bases.read_all().await;
@@ -96,6 +100,8 @@ async fn what_the_project_says_of_its_documents_reaches_notes_that_nobody_change
     let roles =
         r#"{"knowledge": {"enabled": true, "roles": [{"folder": "Plans", "role": "decision"}]}}"#;
     bases.set(&bases.acme, roles).await;
+    let behind = bases.find(&bases.acme, decisions()).await;
+    assert_eq!(behind.coverage.notes_to_come, 1);
     assert_eq!(bases.index().await, 1);
     let one = bases.find(&bases.acme, decisions()).await;
     assert_eq!(paths(&one), ["Plans/One.md"]);
@@ -143,17 +149,15 @@ async fn nothing_stays_of_a_project_that_was_erased() {
 }
 
 #[tokio::test]
-async fn the_model_is_loaded_once_a_project_has_a_base() {
+async fn the_model_is_loaded_once_there_is_a_note_in_a_base() {
     let mut bases = Bases::new().await;
     bases.meanings.put(Standing::NotYet);
-    bases.set(&bases.acme, "{}").await;
-    bases.set(&bases.globex, "{}").await;
     bases.index().await;
     assert_eq!(
         crate::Meanings::standing(&*bases.meanings),
         Standing::NotYet
     );
-    bases.set(&bases.acme, ON).await;
+    bases.write(&bases.acme, "One.md", "An apple.").await;
     bases.index().await;
     assert_eq!(
         crate::Meanings::standing(&*bases.meanings),
@@ -162,21 +166,35 @@ async fn the_model_is_loaded_once_a_project_has_a_base() {
 }
 
 #[tokio::test]
-async fn a_slow_model_gets_one_opening_at_a_time_and_a_quick_one_more_and_more() {
+async fn a_quick_model_gets_more_and_more_openings_and_one_that_became_slow_fewer() {
     let mut bases = Bases::new().await;
-    for number in 0..8 {
+    for number in 0..16 {
         let path = format!("Note {number}.md");
         bases.write(&bases.acme, &path, "An apple.").await;
     }
     bases.index().await;
-    assert_eq!(bases.meanings.portions(), [1, 2, 4, 1]);
+    assert_eq!(bases.meanings.portions(), [1, 2, 4, 8, 1]);
 
-    bases.restart();
     bases.fakes.clock.run_by(Duration::seconds(2));
-    for number in 0..3 {
+    for number in 0..64 {
         let path = format!("Later {number}.md");
         bases.write(&bases.acme, &path, "An apple.").await;
     }
     bases.index().await;
-    assert_eq!(bases.meanings.portions(), [1, 1, 1]);
+    assert_eq!(bases.meanings.portions(), [32, 16, 8, 4, 2, 1, 1]);
+}
+
+#[tokio::test]
+async fn words_that_are_gone_leave_the_file_within_an_hour() {
+    let mut bases = Bases::new().await;
+    let id = bases.write(&bases.acme, "One.md", "A zanzibarian.").await;
+    bases.index().await;
+    bases.indexing.purge_when_due().await.unwrap();
+    bases.overwrite(&bases.acme, id, "A pear.").await;
+    bases.index().await;
+    bases.indexing.purge_when_due().await.unwrap();
+    assert!(bases.file_holds("zanzibarian"));
+    bases.fakes.clock.advance(Duration::hours(1));
+    bases.indexing.purge_when_due().await.unwrap();
+    assert!(!bases.file_holds("zanzibarian"));
 }

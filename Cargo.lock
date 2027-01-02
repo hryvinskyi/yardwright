@@ -6358,6 +6358,7 @@ dependencies = [
  "http-body-util",
  "lru",
  "rand 0.10.3",
+ "rusqlite",
  "semver",
  "serde",
  "serde_json",

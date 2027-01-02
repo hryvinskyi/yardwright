@@ -6,6 +6,9 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use yw_app::ports::StoreResult;
 use yw_app::use_cases::OpenKnowledge;
 use yw_domain::ids::{ProjectId, VersionId};
+use yw_note_index::Digest;
+
+use crate::sections::rules_of;
 
 /// How far the index has come, for those who ask it. Nothing of it outlives the service: one that has just begun
 /// holds every note against the index again.
@@ -16,9 +19,17 @@ pub(crate) struct Progress {
 
 /// How far the index has come with one project.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Come {
-    /// Each note is being held against it, and so many are.
-    Comparing { compared: u64 },
+pub(crate) struct Come {
+    /// By which the notes were worked out.
+    pub(crate) rules: Digest,
+    pub(crate) reach: Reach,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Reach {
+    /// Each note is being held against the index, and so many are. What was changed since this version may have
+    /// been looked at before.
+    Comparing { compared: u64, began_at: VersionId },
     /// It has every change up to this version.
     Through(VersionId),
 }
@@ -35,13 +46,17 @@ impl Progress {
     /// How many notes of the project the index may not have as they are now.
     pub(crate) async fn unseen(&self, open: &mut OpenKnowledge) -> StoreResult<u64> {
         let come = self.locked().get(&open.project()).copied();
-        match come {
-            None => open.note_count_after(VersionId(0)).await,
-            Some(Come::Comparing { compared }) => {
+        let rules = rules_of(open.settings());
+        let Some(come) = come.filter(|come| come.rules == rules) else {
+            return open.note_count_after(VersionId(0)).await;
+        };
+        match come.reach {
+            Reach::Comparing { compared, began_at } => {
                 let all = open.note_count_after(VersionId(0)).await?;
-                Ok(all.saturating_sub(compared))
+                let changed = open.note_count_after(began_at).await?;
+                Ok(all.min(all.saturating_sub(compared) + changed))
             }
-            Some(Come::Through(version)) => open.note_count_after(version).await,
+            Reach::Through(version) => open.note_count_after(version).await,
         }
     }
 

@@ -33,7 +33,7 @@ impl Desk {
 
     /// A copy of the file as it stands, with nothing left in a log.
     pub fn copy(&self) -> PathBuf {
-        self.index.purge().unwrap();
+        assert!(self.index.purge().unwrap());
         let copy = self.directory.path().join("copy");
         std::fs::copy(self.file(), &copy).unwrap();
         copy

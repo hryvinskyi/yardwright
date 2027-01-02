@@ -1,5 +1,6 @@
 //! Finding notes by a question.
 
+use std::cmp::Reverse;
 use std::ops::Range;
 use std::sync::Arc;
 
@@ -9,17 +10,21 @@ use yw_app::use_cases::{NoteAt, OpenKnowledge};
 use yw_domain::document::{Document, DocumentKind, DocumentPath, DocumentRole, RoleSign};
 use yw_domain::ids::DocumentId;
 use yw_domain::settings::KnowledgeSettings;
-use yw_note_index::{Digest, Direction, Found, Hit, Query};
+use yw_note_index::{Digest, Direction, Found, Hit, Query, names_of};
 
 use crate::dependencies::{Dependencies, shelf_of};
 use crate::error::KnowledgeError;
 use crate::excerpt::excerpt;
 use crate::meanings::{Model, Standing};
 use crate::question::Question;
+use crate::reading::said;
 use crate::sections::{Cut, cut, label};
 
 /// How many more sections of a note are named beside the best one.
 const MOST_OTHERS: usize = 5;
+
+/// How many notes are read at once to see whether a name stands in them.
+const READ_AT_ONCE: usize = 10;
 
 /// What is looked for.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -47,7 +52,7 @@ pub struct NoteHit {
     pub headings: Vec<String>,
     /// The part of the section in which most words of the question stand.
     pub excerpt: String,
-    /// By what the section was found.
+    /// By what the section was found: by a name only when that stands in it as it is written in the question.
     pub found: Found,
     /// The headings of the next best sections of the note.
     pub others: Vec<Vec<String>>,
@@ -153,7 +158,7 @@ impl SearchNotes {
                 vector: direction.as_ref().map(|(model, vector)| Direction {
                     model: &model.id,
                     numbers: vector.values(),
-                    least: model.least_cosine,
+                    least: model.cosines.answers,
                 }),
                 label: role,
                 within: within.as_deref(),
@@ -201,6 +206,41 @@ impl SearchNotes {
         }
     }
 
+    /// The candidates, those first in which the names of a question stand as they are written in it.
+    async fn names_first(
+        &self,
+        open: &mut OpenKnowledge,
+        mut candidates: Vec<Candidate>,
+        question: &Question,
+    ) -> Result<Vec<Candidate>, KnowledgeError> {
+        let names: Arc<[String]> = names_of(question.text())
+            .into_iter()
+            .map(ToOwned::to_owned)
+            .collect();
+        let may_have = |candidate: &Candidate| candidate.sections.iter().any(|(_, by)| by.by_name);
+        let others = candidates.split_off(candidates.partition_point(may_have));
+        let mut judged = Vec::with_capacity(candidates.len());
+        let mut candidates = candidates.into_iter();
+        while candidates.len() > 0 {
+            let mut read = Vec::new();
+            for candidate in candidates.by_ref().take(READ_AT_ONCE) {
+                let text = candidate.text;
+                let one = unchanged(open, candidate).await?;
+                read.extend(one.map(|one| (one, text)));
+            }
+            let names = names.clone();
+            let some = self.deps.reader.aside(move || {
+                let some = read.into_iter();
+                let some = some.map(|(read, text)| as_written(read, &names, text));
+                some.collect::<Vec<_>>()
+            });
+            judged.extend(some.await?);
+        }
+        judged.sort_by_key(|(written, _)| Reverse(*written));
+        let judged = judged.into_iter().map(|(_, candidate)| candidate);
+        Ok(judged.chain(others).collect())
+    }
+
     /// The first `most` candidates that are still as they were found, and as they are wanted.
     async fn as_they_are(
         &self,
@@ -209,6 +249,7 @@ impl SearchNotes {
         wanted: Wanted,
         most: usize,
     ) -> Result<Vec<NoteHit>, KnowledgeError> {
+        let candidates = self.names_first(open, candidates, &wanted.question).await?;
         let wanted = Arc::new(wanted);
         let mut candidates = candidates.into_iter();
         let mut hits = Vec::new();
@@ -232,6 +273,46 @@ impl SearchNotes {
         }
         Ok(hits)
     }
+}
+
+/// The candidate with each of its sections in which more of the names stand as they are written before those
+/// with fewer, and how many that are in the first one.
+fn as_written(read: Read, names: &[String], text: Digest) -> (usize, Candidate) {
+    let note = NoteAt::read(&read.text, &read.document.path);
+    let cuts = cut(&read.text, &note);
+    let path = read.document.path.as_str();
+    let written = |place: &Range<usize>| {
+        let Some(cut) = cuts.iter().find(|cut| cut.place == *place) else {
+            return 0;
+        };
+        let is_in = |name: &&String| {
+            let name = name.as_str();
+            let mut headings = cut.headings.iter();
+            path.contains(name)
+                || cut.says.contains(name)
+                || headings.any(|heading| heading.contains(name))
+        };
+        names.iter().filter(is_in).count()
+    };
+    let sections = read.sections.into_iter().map(|(place, mut found)| {
+        let written = written(&place);
+        if found.by_name && written == 0 {
+            // Its words are there all the same.
+            found.by_name = false;
+            found.by_words = true;
+        }
+        (written, (place, found))
+    });
+    let mut sections: Vec<_> = sections.collect();
+    sections.sort_by_key(|(written, _)| Reverse(*written));
+    let most = sections.first().map_or(0, |(written, _)| *written);
+    let sections = sections.into_iter().map(|(_, section)| section).collect();
+    let candidate = Candidate {
+        document: read.document.id.get(),
+        text,
+        sections,
+    };
+    (most, candidate)
 }
 
 /// What was found, note by note, in the order of their best sections.
@@ -260,8 +341,9 @@ async fn unchanged(
     let Some(document) = present_note(open, candidate.document, &candidate.text).await? else {
         return Ok(None);
     };
-    Ok(Some(Read {
-        text: open.text(&document).await?,
+    let text = said(open, &document).await?;
+    Ok(text.map(|text| Read {
+        text,
         sections: candidate.sections,
         document,
     }))

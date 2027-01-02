@@ -4,8 +4,8 @@ use async_trait::async_trait;
 
 use yw_app::ports::{EmbedError, Vector};
 
-/// The model by which notes are found by what they mean. It is large, so it is loaded only when a project has
-/// notes.
+/// The model by which notes are found by what they mean. It is large, so it is loaded only when there are
+/// notes in a project with a knowledge base.
 #[async_trait]
 pub trait Meanings: Send + Sync {
     /// Where it stands now.
@@ -46,6 +46,14 @@ pub enum Standing {
 pub struct Model {
     /// Its name and version: vectors of two models are never compared.
     pub id: String,
-    /// The least cosine at which a section answers a question.
-    pub least_cosine: f64,
+    pub cosines: Cosines,
+}
+
+/// From which cosine on two texts belong together. That depends on the model.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Cosines {
+    /// A section answers a question.
+    pub answers: f64,
+    /// A section says something close to what another note says on the whole.
+    pub close: f64,
 }

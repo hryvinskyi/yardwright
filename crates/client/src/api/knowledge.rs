@@ -50,7 +50,7 @@ pub struct FoundNote {
     pub also: Vec<Vec<String>>,
 }
 
-/// What a search could not look through.
+/// What was looked through, and what could not be.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SearchCoverage {
     /// How many notes are new or were changed, and are not in the index as they are now.
@@ -73,8 +73,9 @@ pub struct RelatedDocuments {
     pub related: Vec<RelatedDocument>,
     /// Whether there are more links than are answered.
     pub more: bool,
-    /// How many notes are not in the index as they are now, so that their links may be missing.
-    pub notes_to_come: u64,
+    /// What was looked through. A note that is to come may have links that are missing, and what is close is
+    /// missing as far as the meaning is.
+    pub coverage: SearchCoverage,
 }
 
 /// A document near another one.

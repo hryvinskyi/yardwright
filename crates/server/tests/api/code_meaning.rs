@@ -18,8 +18,10 @@ use yw_domain::member::Role;
 use yw_search::Indexer;
 use yw_server::code_graphs::{CodeGraphs, GraphLimits};
 use yw_server::indexing::{AfterItems, run_indexer};
+use yw_server::knowledge::KnowledgeSearch;
 use yw_server::stream::Shutdown;
 
+use crate::knowledge_search::notes_model;
 use crate::publisher::{Machine, Publisher};
 use crate::support::{Person, World, assert_error, two_repositories};
 
@@ -210,6 +212,65 @@ async fn an_item_that_comes_while_definitions_wait_goes_before_the_next_batch_of
     let mut later = seen.iter().skip(so_far);
     let place = later.position(|text| text.contains("Refund"));
     assert_eq!(place, Some(DESCRIBE_BATCH));
+
+    shutdown.stop();
+    timeout(SOON, task).await.unwrap().unwrap();
+}
+
+#[tokio::test]
+async fn notes_and_definitions_get_their_vectors_in_turn() {
+    /// The first portions are small, so these are not done when the definitions have been looked through.
+    const NOTES: usize = 40;
+    let model = Arc::new(model());
+    let (world, alice) = keeping(Meaning::On(model.clone())).await;
+    let steps = (0..3 * DESCRIBE_BATCH).map(|number| format!("fn step{number}\n"));
+    let steps: String = steps.collect();
+    let machine = Machine::reads('a', &[("src/steps.rs", &steps)]);
+    publish(&world, &alice, &machine, None).await;
+    let describing = match &world.graphs {
+        CodeGraphs::On(graphs) => graphs.describing(),
+        CodeGraphs::Off | CodeGraphs::Unusable => panic!("no graphs are kept"),
+    };
+    let (world, search) = world.finding_notes(notes_model(model.clone()));
+    let KnowledgeSearch::On(knowledge) = &search else {
+        panic!("no notes are found");
+    };
+    let mut settings = two_repositories();
+    settings["knowledge"] = json!({"enabled": true});
+    world.settings(&alice, settings).await;
+    for number in 0..NOTES {
+        let path = format!("/v1/knowledge/document?path=Note{number}.md&key=note-{number}");
+        let made = world.put_text(&alice, &path, "A note.").await;
+        assert_eq!(made.status, StatusCode::CREATED, "{}", made.body);
+    }
+    let shutdown = Shutdown::new();
+    let task = tokio::spawn(run_indexer(
+        Arc::new(Indexer::new(world.store.clone(), Meaning::Off)),
+        AfterItems {
+            notes: Some(knowledge.indexing()),
+            definitions: describing,
+        },
+        Duration::from_millis(50),
+        world.wakeups(),
+        shutdown.signal(),
+    ));
+    let is_note = |text: &String| text.starts_with("Note");
+    let all = async {
+        loop {
+            let seen = model.embedded();
+            let notes = seen.iter().filter(|text| is_note(text)).count();
+            let definitions = seen.iter().filter(|text| is_definition(text)).count();
+            if notes == NOTES && definitions >= 3 * DESCRIBE_BATCH {
+                return seen;
+            }
+            sleep(Duration::from_millis(20)).await;
+        }
+    };
+    let seen = timeout(SOON, all).await.unwrap();
+    let last_definition = seen.iter().rposition(|text| is_definition(text));
+    let last_note = seen.iter().rposition(is_note);
+    assert!(seen.iter().position(is_note) < last_definition);
+    assert!(seen.iter().position(|text| is_definition(text)) < last_note);
 
     shutdown.stop();
     timeout(SOON, task).await.unwrap().unwrap();

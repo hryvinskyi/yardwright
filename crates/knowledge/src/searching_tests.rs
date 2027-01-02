@@ -74,11 +74,26 @@ async fn the_notes_of_another_project_change_nothing() {
     let alone = bases.find(&bases.acme, asked("apple pie tree")).await;
     for number in 0..60 {
         let path = format!("Note {number}.md");
-        bases.write(&bases.globex, &path, "An apple pie.").await;
+        // With the words of both counted together, the pie would be the rare one.
+        bases.write(&bases.globex, &path, "An apple tree.").await;
     }
     bases.read_all().await;
     let beside = bases.find(&bases.acme, asked("apple pie tree")).await;
     assert_eq!(beside, alone);
+}
+
+#[tokio::test]
+async fn a_name_as_it_is_written_comes_before_its_words() {
+    let mut bases = Bases::new().await;
+    let words = "The user name. Each user name is short.";
+    bases.write(&bases.acme, "Words.md", words).await;
+    let name = format!("{} Here stands user_name once.", "Filling. ".repeat(40));
+    bases.write(&bases.acme, "Name.md", &name).await;
+    bases.read_all().await;
+    let found = bases.find(&bases.acme, asked("`user_name`")).await;
+    assert_eq!(paths(&found), ["Name.md", "Words.md"]);
+    let by_name: Vec<bool> = found.hits.iter().map(|hit| hit.found.by_name).collect();
+    assert_eq!(by_name, [true, false]);
 }
 
 #[tokio::test]

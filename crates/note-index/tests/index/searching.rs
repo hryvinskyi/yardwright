@@ -167,9 +167,31 @@ fn documents_lie_close_by_their_closest_section() {
     desk.put(2, &["east", "north too"]);
     desk.put(3, &["east again"]);
     desk.give_vectors(direction);
-    let close = desk.index.close_to(SHELF, 1, MODEL, 9).unwrap();
+    let close = desk.index.close_to(SHELF, 1, MODEL, -1.0, 9).unwrap();
     let documents: Vec<u64> = close.iter().map(|(document, _)| *document).collect();
     assert_eq!(documents, [2, 3]);
     assert!(close[0].1 > 0.99 && close[1].1 < 0.01);
-    assert_eq!(desk.index.close_to(SHELF, 1, MODEL, 1).unwrap().len(), 1);
+    let only = |least, most| {
+        let close = desk.index.close_to(SHELF, 1, MODEL, least, most);
+        close.unwrap().len()
+    };
+    assert_eq!((only(-1.0, 1), only(0.5, 9)), (1, 1));
+}
+
+#[test]
+fn a_document_of_many_sections_leaves_room_for_the_others() {
+    let desk = Desk::new();
+    let many: Vec<String> = (0..60).map(|number| format!("north {number}")).collect();
+    let many: Vec<&str> = many.iter().map(String::as_str).collect();
+    desk.put(1, &many);
+    desk.put(
+        2,
+        &["a longer text in which the north is named once among others"],
+    );
+    desk.give_vectors(direction);
+    for query in [words("north"), alike("nowhere", &NORTH)] {
+        let mut found = desk.found(&query);
+        found.dedup();
+        assert_eq!(found, [1, 2]);
+    }
 }

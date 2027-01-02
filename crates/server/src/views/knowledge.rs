@@ -57,8 +57,8 @@ pub struct RelatedNotesView {
     pub related: Vec<RelatedView>,
     /// Whether there are more links than are answered.
     pub more: bool,
-    /// How many notes are not in the index as they are now.
-    pub notes_to_come: u64,
+    /// What was looked through.
+    pub coverage: CoverageView,
 }
 
 /// A document near another one.
@@ -128,7 +128,7 @@ impl RelatedNotesView {
             document: DocumentView::of(found.document),
             related: found.related.into_iter().map(RelatedView::of).collect(),
             more: found.is_cut,
-            notes_to_come: found.notes_to_come,
+            coverage: CoverageView::of(found.coverage),
         }
     }
 }

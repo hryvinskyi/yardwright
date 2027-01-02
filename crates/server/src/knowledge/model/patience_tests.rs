@@ -7,7 +7,7 @@ use tokio::sync::Semaphore;
 
 use yw_app::fakes::KeywordEmbedder;
 use yw_app::ports::{EmbedError, Embedder, ModelId, TextRole, Vector};
-use yw_knowledge::Meanings;
+use yw_knowledge::{Cosines, Meanings};
 
 use super::NotesModel;
 
@@ -39,9 +39,13 @@ async fn a_question_that_takes_too_long_is_given_up_and_holds_the_model_until_it
         may_go_on: Semaphore::new(0),
         begun: AtomicUsize::new(0),
     });
+    let cosines = Cosines {
+        answers: 0.5,
+        close: 0.5,
+    };
     let model = NotesModel {
         patience: Duration::from_millis(50),
-        ..NotesModel::loaded(held.clone(), 0.5)
+        ..NotesModel::loaded(held.clone(), cosines)
     };
     assert_eq!(model.of_question("apple").await.unwrap(), None);
     assert_eq!(model.of_question("apple").await.unwrap(), None);

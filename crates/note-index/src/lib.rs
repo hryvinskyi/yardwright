@@ -29,6 +29,7 @@ mod index;
 mod numbers;
 mod search;
 
+pub use asked::names_of;
 pub use error::IndexError;
 pub use index::{Digest, Facts, Index, Opening, Section, Standing};
 pub use search::{Direction, Found, Hit, Query};

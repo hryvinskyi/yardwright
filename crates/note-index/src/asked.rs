@@ -26,19 +26,28 @@ impl Asked {
             .take(MOST_WORDS)
             .map(phrase)
             .collect();
-        let named: Vec<&str> = question.split_whitespace().collect();
-        let is_names = named.len() <= MOST_NAMES && named.iter().any(|word| is_name(word));
-        let names = if is_names {
-            named
-                .iter()
-                .filter(|word| is_name(word))
-                .map(|word| phrase(&parts(word).collect::<Vec<_>>().join(" ")))
-                .collect()
-        } else {
-            Vec::new()
-        };
-        Self { words, names }
+        let names = names_of(question).into_iter();
+        let names = names.map(|name| phrase(&parts(name).collect::<Vec<_>>().join(" ")));
+        Self {
+            words,
+            names: names.collect(),
+        }
     }
+}
+
+/// The names of a question that is nothing but names, as they are written in it; none for any other question.
+pub fn names_of(question: &str) -> Vec<&str> {
+    let words: Vec<&str> = question.split_whitespace().collect();
+    if words.len() > MOST_NAMES {
+        return Vec::new();
+    }
+    let words = words.into_iter().map(bare);
+    words.filter(|word| is_name(word)).collect()
+}
+
+/// A word without the signs around it.
+fn bare(word: &str) -> &str {
+    word.trim_matches(|sign: char| !sign.is_alphanumeric() && sign != '_')
 }
 
 /// The words as the full-text search takes a text apart.
@@ -55,7 +64,6 @@ fn phrase(words: &str) -> String {
 /// Whether a word is written as names of code, of files and of settings are: `some_name`, `SomeName`,
 /// `Some::name`, `some/file.rs`.
 fn is_name(word: &str) -> bool {
-    let word = word.trim_matches(|sign: char| !sign.is_alphanumeric() && sign != '_');
     let signs: Vec<char> = word.chars().collect();
     signs.windows(2).any(|pair| {
         matches!(pair, [first, second] if first.is_lowercase() && second.is_uppercase())
@@ -67,7 +75,7 @@ fn is_name(word: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::Asked;
+    use super::{Asked, names_of};
 
     #[test]
     fn names_are_looked_for_only_in_a_question_of_names() {
@@ -98,6 +106,10 @@ mod tests {
             );
         }
         assert_eq!(Asked::of("Some::name other").names, ["\"Some name\""]);
+        assert_eq!(
+            names_of("`Some::name()` _other_name"),
+            ["Some::name", "_other_name"]
+        );
     }
 
     #[test]

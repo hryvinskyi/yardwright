@@ -2560,9 +2560,9 @@ knowledge::NoteHitView.excerpt
 knowledge::NoteHitView.headings[]
 knowledge::NoteHitView.role = living | decision | journal
 knowledge::NoteHitView.superseded
+knowledge::RelatedNotesView.coverage: knowledge::CoverageView
 knowledge::RelatedNotesView.document: documents::DocumentView
 knowledge::RelatedNotesView.more
-knowledge::RelatedNotesView.notes_to_come
 knowledge::RelatedNotesView.related[]: knowledge::RelatedView
 knowledge::RelatedView.document: documents::DocumentView
 knowledge::RelatedView.why[]

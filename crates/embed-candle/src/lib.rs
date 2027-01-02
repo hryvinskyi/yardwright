@@ -33,7 +33,7 @@ mod threads;
 
 pub use embedder::CandleEmbedder;
 pub use error::{DigestError, FileFault, LoadError};
-pub use models::{FOR_ITEMS, FOR_NOTES, Model, Models};
+pub use models::{FOR_ITEMS, FOR_NOTES, Model, Models, NOTE_ANSWERS_FROM, NOTE_IS_CLOSE_FROM};
 pub use threads::default_threads;
 
 #[cfg(test)]

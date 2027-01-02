@@ -12,7 +12,7 @@
 //! migration refuses that file meanwhile. The graphs of code stand in a file of their own, which is
 //! held in the same way; when it cannot be used, everything else is served (see
 //! [`crate::code_graphs`]). The same holds for the index by which notes are found (see
-//! [`crate::knowledge`]), whose model is loaded once a project has notes.
+//! [`crate::knowledge`]), whose model is loaded once there are notes.
 //!
 //! Stopping goes in this order: the listener closes, so no connection is accepted any more; the
 //! event streams end; the requests in flight are given [`SHUTDOWN_GRACE`] to finish; the sweep

@@ -3,6 +3,7 @@
 use std::collections::BTreeSet;
 use std::fs;
 
+use rusqlite::Connection;
 use yw_note_index::{Facts, Index, IndexError, Standing};
 
 use crate::support::{Desk, MODEL, SHELF, alike, facts, words};
@@ -39,8 +40,16 @@ fn the_words_of_a_text_that_is_gone_are_not_in_the_file() {
     desk.put(1, &["zanzibarian"]);
     desk.put(2, &["other"]);
     assert!(holds("zanzibarian"));
+    let mut reader = Connection::open(desk.file()).unwrap();
+    let reading = reader.transaction().unwrap();
+    let count = "SELECT count(*) FROM documents";
+    let seen: u32 = reading.query_row(count, [], |row| row.get(0)).unwrap();
+    assert_eq!(seen, 2);
     desk.index.remove(SHELF, &[1]).unwrap();
-    desk.index.purge().unwrap();
+    assert!(!desk.index.purge().unwrap());
+    assert!(holds("zanzibarian"));
+    drop(reading);
+    assert!(desk.index.purge().unwrap());
     assert!(!holds("zanzibarian"));
 }
 

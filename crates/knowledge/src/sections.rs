@@ -2,13 +2,15 @@
 
 use std::ops::Range;
 
+use sha2::{Digest as _, Sha256};
+
 use yw_app::use_cases::NoteAt;
 use yw_domain::document::{DocumentPath, DocumentRole};
 use yw_domain::settings::KnowledgeSettings;
-use yw_note_index::Section;
+use yw_note_index::{Digest, Section};
 
 /// The number of the rules in this file. Another one has every note worked out anew.
-pub(crate) const RULES: u32 = 1;
+const RULES: u32 = 1;
 
 /// How much of a section its vector is made of, in characters. What comes later is found by its words.
 const OPENING: usize = 400;
@@ -75,6 +77,13 @@ pub(crate) fn indexed(text: &str, read: &NoteAt<'_>, path: &DocumentPath) -> Vec
         },
     );
     sections.collect()
+}
+
+/// By what the notes of a project are worked out: the rules of this file, and what the project says of its
+/// documents.
+pub(crate) fn rules_of(settings: &KnowledgeSettings) -> Digest {
+    let told = format!("{RULES} {:?} {:?}", settings.roles, settings.superseded);
+    Sha256::digest(told).into()
 }
 
 /// How much what is found in a note counts. What was done once says less of how things are, and what was

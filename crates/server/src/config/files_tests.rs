@@ -43,7 +43,10 @@ fn a_file_takes_no_place_where_something_else_of_the_server_stands() {
         (code, "/data/yw.db.lock"),
         (code, "/snapshots"),
         (knowledge, "/data/yw.db"),
+        (knowledge, "/data/yw.db-wal"),
+        (knowledge, "/data/yw.db-shm"),
         (knowledge, "/data/yw.db.code"),
+        (knowledge, "/data/yw.db.code-wal"),
         (knowledge, "/data/yw.db.code.lock"),
     ] {
         let refused = parse(&[(var, taken), ("YW_SNAPSHOT_DIR", "/snapshots")]).unwrap_err();

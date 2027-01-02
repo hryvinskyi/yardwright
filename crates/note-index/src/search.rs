@@ -10,8 +10,11 @@ use crate::error::IndexError;
 use crate::index::{Index, shelf_id, words_of};
 use crate::numbers;
 
-/// How many sections each way of searching puts forward.
-const PUT_FORWARD: u32 = 50;
+/// How many documents each way of searching puts forward.
+const PUT_FORWARD: usize = 50;
+
+/// How many sections of one document it puts forward, so that a long one leaves room for the others.
+const OF_EACH: usize = 6;
 
 /// The constant of reciprocal rank fusion: a section counts `1 / (60 + rank)` in each list it stands in.
 const RANK_CONSTANT: f64 = 60.0;
@@ -56,7 +59,8 @@ pub struct Hit {
 /// By what a section was found.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Found {
-    /// A name of the question stands in it as it is written there.
+    /// The words of a name of the question stand in it side by side. The index keeps no text, so it cannot say
+    /// whether the signs between them are the same.
     pub by_name: bool,
     pub by_words: bool,
     pub by_meaning: bool,
@@ -75,7 +79,7 @@ impl Index {
     /// Two lists become one by their ranks: the sections in which the words of the question stand, and those
     /// whose vectors lie closest to its vector. The fewer words of the question the shelf knows, the less the
     /// first list counts: what is asked in another language than the documents have meets them by chance. When
-    /// the question is nothing but names, the sections that have them come first.
+    /// the question is nothing but names, the sections that may have them come first.
     ///
     /// # Errors
     /// [`IndexError`] when the index cannot be read.
@@ -116,8 +120,9 @@ impl Index {
         in_order(&reading, judged)
     }
 
-    /// The documents of a shelf that lie closest to one of them by the vectors of `model`, the closest first,
-    /// each with the cosine of its closest section to what the document says on the whole.
+    /// The documents of a shelf that lie close to one of them by the vectors of `model`, the closest first, each
+    /// with the cosine of its closest section to what the document says on the whole. `least` is the cosine from
+    /// which on that is close.
     ///
     /// # Errors
     /// [`IndexError`] when the index cannot be read.
@@ -126,6 +131,7 @@ impl Index {
         shelf: &str,
         document: u64,
         model: &str,
+        least: f64,
         most: usize,
     ) -> Result<Vec<(u64, f64)>, IndexError> {
         let mut db = self.connect()?;
@@ -140,6 +146,7 @@ impl Index {
         each_vector(&reading, shelf, model, &anything(), |_, other, kept| {
             if other != document
                 && let Some(cosine) = numbers::cosine(&whole, kept)
+                && cosine >= least
             {
                 let known = best.entry(other).or_insert(cosine);
                 *known = known.max(cosine);
@@ -166,6 +173,28 @@ const fn anything() -> Query<'static> {
 const LOOKED_IN: &str = "d.shelf = :shelf AND (:label IS NULL OR d.label = :label)
     AND (:within IS NULL OR substr(d.path, 1, length(:within)) = :within)";
 
+/// The sections that one way of searching puts forward.
+#[derive(Default)]
+struct PutForward {
+    sections: Vec<i64>,
+    of: HashMap<u64, usize>,
+}
+
+impl PutForward {
+    /// Takes the next best section, unless its document has enough of them.
+    fn take(&mut self, section: i64, document: u64) {
+        let count = self.of.entry(document).or_default();
+        if *count < OF_EACH {
+            *count += 1;
+            self.sections.push(section);
+        }
+    }
+
+    fn is_full(&self) -> bool {
+        self.of.len() >= PUT_FORWARD
+    }
+}
+
 /// The sections that a full-text expression matches, those it fits best first.
 fn with_phrases(
     db: &Connection,
@@ -175,18 +204,20 @@ fn with_phrases(
 ) -> rusqlite::Result<Vec<i64>> {
     let words = words_of(shelf);
     let mut asked = db.prepare(&format!(
-        "SELECT s.id FROM {words} JOIN sections s ON s.id = {words}.rowid JOIN documents d ON d.id = s.document
+        "SELECT s.id, d.document FROM {words} JOIN sections s ON s.id = {words}.rowid JOIN documents d ON d.id = s.document
             WHERE {words} MATCH :expression AND {LOOKED_IN}
-            ORDER BY bm25({words}), s.id LIMIT :most"
+            ORDER BY bm25({words}), s.id"
     ))?;
-    let found = asked.query_map(
-        named_params! {
-            ":expression": expression, ":shelf": shelf, ":label": query.label,
-            ":within": query.within, ":most": PUT_FORWARD,
-        },
-        |row| row.get(0),
-    )?;
-    found.collect()
+    let mut found = asked.query(named_params! {
+        ":expression": expression, ":shelf": shelf, ":label": query.label, ":within": query.within,
+    })?;
+    let mut forward = PutForward::default();
+    while !forward.is_full()
+        && let Some(row) = found.next()?
+    {
+        forward.take(row.get(0)?, row.get(1)?);
+    }
+    Ok(forward.sections)
 }
 
 /// The share of the words that stand anywhere on the shelf.
@@ -214,16 +245,30 @@ fn closest(
     query: &Query<'_>,
 ) -> rusqlite::Result<Vec<i64>> {
     let mut close = Vec::new();
-    each_vector(db, shelf, direction.model, query, |section, _, kept| {
-        if let Some(cosine) = numbers::cosine(vector, kept)
-            && cosine >= direction.least
-        {
-            close.push((section, cosine));
+    each_vector(
+        db,
+        shelf,
+        direction.model,
+        query,
+        |section, document, kept| {
+            if let Some(cosine) = numbers::cosine(vector, kept)
+                && cosine >= direction.least
+            {
+                close.push((section, document, cosine));
+            }
+        },
+    )?;
+    close.sort_by(|left: &(i64, u64, f64), right| {
+        right.2.total_cmp(&left.2).then(left.0.cmp(&right.0))
+    });
+    let mut forward = PutForward::default();
+    for (section, document, _) in close {
+        if forward.is_full() {
+            break;
         }
-    })?;
-    close.sort_by(|left: &(i64, f64), right| right.1.total_cmp(&left.1).then(left.0.cmp(&right.0)));
-    let first = close.into_iter().zip(0..PUT_FORWARD);
-    Ok(first.map(|((section, _), _)| section).collect())
+        forward.take(section, document);
+    }
+    Ok(forward.sections)
 }
 
 /// Shows `see` the section, the document and the vector of each section in which the query looks.

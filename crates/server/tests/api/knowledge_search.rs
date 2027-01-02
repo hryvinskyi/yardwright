@@ -4,13 +4,15 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use axum::http::StatusCode;
+use rusqlite::Connection;
 use serde_json::{Value, json};
 use tokio::task::JoinHandle;
 use tokio::time::{sleep, timeout};
 
 use yw_app::fakes::KeywordEmbedder;
-use yw_app::ports::{Meaning, ModelId};
+use yw_app::ports::{Embedder, Meaning, ModelId};
 use yw_domain::member::Role;
+use yw_knowledge::Cosines;
 use yw_search::Indexer;
 use yw_server::http::HttpOptions;
 use yw_server::indexing::{AfterItems, run_indexer};
@@ -37,7 +39,7 @@ impl Base {
     async fn new() -> Self {
         let id = ModelId::new("tiny-model", "1").unwrap();
         let embedder = KeywordEmbedder::new(id, &[&["invoice", "рахунок"]]);
-        let model = Arc::new(NotesModel::loaded(Arc::new(embedder), 0.5));
+        let model = notes_model(Arc::new(embedder));
         let (world, search) = World::new().await.finding_notes(model);
         let KnowledgeSearch::On(knowledge) = &search else {
             panic!("no notes are found");
@@ -89,6 +91,15 @@ impl Base {
         assert_eq!(answer.status, StatusCode::OK, "{}", answer.body);
         answer.body
     }
+}
+
+/// The model as one that finds notes.
+pub fn notes_model(embedder: Arc<dyn Embedder>) -> Arc<NotesModel> {
+    let cosines = Cosines {
+        answers: 0.5,
+        close: 0.5,
+    };
+    Arc::new(NotesModel::loaded(embedder, cosines))
 }
 
 fn switched_on() -> Value {
@@ -155,7 +166,7 @@ async fn what_is_around_a_note_is_told_with_the_reasons() {
     let around = base.read(&format!("{RELATED}?path=Two.md")).await;
     assert_eq!(around["document"]["path"], "Two.md");
     assert_eq!(around["more"], false);
-    assert_eq!(around["notes_to_come"], 0);
+    assert_eq!(around["coverage"]["notes_to_come"], 0);
     let related = around["related"].as_array().unwrap();
     let told = |path: &str| {
         let mut all = related.iter();
@@ -235,4 +246,27 @@ async fn a_server_without_the_search_says_so_to_a_project_that_keeps_notes() {
             "knowledge_search_unavailable",
         );
     }
+}
+
+#[tokio::test]
+async fn a_note_whose_text_is_damaged_keeps_no_other_from_being_found() {
+    let base = Base::new().await;
+    base.put("Damaged.md", "An invoice. [[Whole]]").await;
+    base.put("Linking.md", "An invoice. [[Whole]]").await;
+    base.put("Whole.md", "An invoice.").await;
+    base.read(&format!("{SEARCH}?q=invoice")).await;
+    let db = Connection::open(base.world.path("yw.db")).unwrap();
+    let damage = "UPDATE document_texts SET plain = 'another text' WHERE plain IS NOT NULL
+        AND document_id = (SELECT id FROM documents WHERE path = 'Damaged.md')";
+    assert_eq!(db.execute(damage, []).unwrap(), 1);
+
+    let found = base.read(&format!("{SEARCH}?q=invoice")).await;
+    let mut found = paths(&found);
+    found.sort_unstable();
+    assert_eq!(found, ["Linking.md", "Whole.md"]);
+    let around = base.read(&format!("{RELATED}?path=Whole.md")).await;
+    let related = around["related"].as_array().unwrap();
+    let linking = related.iter().filter(|one| one["why"][0] == "links_here");
+    let linking: Vec<&Value> = linking.map(|one| &one["document"]["path"]).collect();
+    assert_eq!(linking, ["Linking.md"]);
 }

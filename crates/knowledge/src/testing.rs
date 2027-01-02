@@ -25,8 +25,8 @@ use yw_domain::project::ProjectSlug;
 use yw_note_index::Index;
 
 use crate::{
-    Dependencies, FoundNotes, IndexNotes, Meanings, Model, Question, SearchNotes, SearchNotesInput,
-    Standing,
+    Cosines, Dependencies, FoundNotes, IndexNotes, Meanings, Model, Question, SearchNotes,
+    SearchNotesInput, Standing,
 };
 
 pub const ON: &str = r#"{"knowledge": {"enabled": true}}"#;
@@ -35,7 +35,10 @@ pub const ON: &str = r#"{"knowledge": {"enabled": true}}"#;
 pub fn model() -> Model {
     Model {
         id: "tiny-model@1".to_owned(),
-        least_cosine: 0.5,
+        cosines: Cosines {
+            answers: 0.5,
+            close: 0.5,
+        },
     }
 }
 
@@ -99,7 +102,7 @@ pub struct Bases {
     pub globex: Project,
     pub indexing: IndexNotes,
     keys: AtomicU32,
-    _directory: TempDir,
+    directory: TempDir,
 }
 
 pub fn path(text: &str) -> DocumentPath {
@@ -172,7 +175,7 @@ impl Bases {
             deps,
             meanings,
             keys: AtomicU32::new(0),
-            _directory: directory,
+            directory,
         };
         bases.set(&bases.acme, ON).await;
         bases.set(&bases.globex, ON).await;
@@ -262,6 +265,16 @@ impl Bases {
         let notes = self.read_all().await;
         while self.indexing.describe_next().await.unwrap() {}
         notes
+    }
+
+    /// Whether these letters stand in the file of the index or in the log beside it.
+    pub fn file_holds(&self, word: &str) -> bool {
+        let files = ["index", "index-wal"].map(|name| self.directory.path().join(name));
+        files.iter().any(|file| {
+            let bytes = std::fs::read(file).unwrap_or_default();
+            let mut parts = bytes.windows(word.len());
+            parts.any(|part| part == word.as_bytes())
+        })
     }
 
     /// Has the service begin anew, over the same index.

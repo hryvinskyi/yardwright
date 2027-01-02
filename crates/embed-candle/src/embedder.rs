@@ -95,11 +95,6 @@ impl CandleEmbedder {
         })
     }
 
-    /// The least cosine at which a text answers a phrase, by this model.
-    pub const fn least_cosine(&self) -> f64 {
-        self.known.least_cosine
-    }
-
     /// What goes before a text of this role.
     const fn prefix(&self, role: TextRole) -> &'static str {
         match role {
