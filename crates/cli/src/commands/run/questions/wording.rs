@@ -43,9 +43,18 @@ fn outcome_line(record: &Record) -> Option<String> {
     ))
 }
 
+/// What is said of a run that came to its end: what its answer comes to where that is all it came to, and
+/// what its agent told its person alone.
+pub(in crate::commands::run) fn said_at_the_end(record: &Record) -> Option<String> {
+    let answered = record.progress.run.comes_to_an_answer().then_some(record);
+    let said = [answered.and_then(outcome_line), said_beside(record)];
+    let said: String = said.into_iter().flatten().collect();
+    (!said.is_empty()).then_some(said)
+}
+
 /// The line that says what the agent told its person alone beside its answer; none when it told them
 /// nothing.
-pub(in crate::commands::run) fn said_beside(record: &Record) -> Option<String> {
+fn said_beside(record: &Record) -> Option<String> {
     let reply = StepText::said(&record.progress.reply)?;
     Some(format!("Its agent answered: {}\n", reply.start()))
 }

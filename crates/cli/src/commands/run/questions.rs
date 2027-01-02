@@ -30,7 +30,7 @@ use crate::failure::{Failure, Kind, sentence};
 #[path = "questions/wording.rs"]
 mod wording;
 
-pub(super) use wording::{said_beside, what_is_asked};
+pub(super) use wording::{said_at_the_end, what_is_asked};
 
 /// Answers what run `key`'s agent asked, in `answer` (`-` reads it from standard input), and goes
 /// on with the run.

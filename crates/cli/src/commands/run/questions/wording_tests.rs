@@ -113,6 +113,31 @@ fn a_person_reads_what_an_answer_comes_to_before_they_approve_it() {
 }
 
 #[test]
+fn a_person_reads_what_the_answer_comes_to_that_a_run_ends_with() {
+    let pipeline: Pipeline = serde_json::from_value(json!({
+        "name": "sorted", "title": "Sorted first", "steps": [
+            {"name": "sort", "does": "answer", "instructions": "Say what it is.", "outcomes": ["bug", "wish"]},
+            {"name": "fix", "does": "work", "when": {"sort": ["bug"]}},
+            {"name": "checks", "does": "checks", "when": {"sort": ["bug"]}},
+        ],
+    }))
+    .unwrap();
+    for (outcome, says) in [
+        ("wish", Some("The answer of step `sort` comes to `wish`.\n")),
+        ("bug", None),
+    ] {
+        let said = Step::Explained {
+            text: "It rounds twice.".to_owned(),
+            outcome: StepOutcome::parse(outcome).ok(),
+            said: None,
+        };
+        let mut record = record(vec![], true);
+        record.progress.run = after(pipeline.clone(), said);
+        assert_eq!(said_at_the_end(&record).as_deref(), says, "{outcome}");
+    }
+}
+
+#[test]
 fn a_person_whose_answer_the_run_has_is_not_asked_again() {
     let mut record = record(vec![], true);
     record.progress.run = waiting(Some("Which rate?"));

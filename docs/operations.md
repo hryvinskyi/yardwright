@@ -3211,9 +3211,10 @@ and `diff sorted 2 3` compares two versions. They lie in `.git/yw/pipeline-versi
 - **What yw checks before a run begins.** Each way through the pipeline has to follow the rules of the order above, and
   each step has to be on one of them. The refusal names the outcomes that lead to the mistake: `step 'fix': a step of
   checks comes right after each step that does work, when 'triage' comes to 'bug'`. There can be 64 ways at most.
-- **An approval cannot be passed by.** No way that does work has fewer of the approvals than another one that does: the
-  agent does not choose whether you are asked. Your own `decision` may: see the next section. A way that only answers
-  needs none.
+- **An approval cannot be passed by.** A way that does work cannot leave out an approval of another one that does, unless
+  it asks you for a different one instead: the agent does not choose whether you are asked. Two ways can each have
+  approvals of their own, and then the number of them may differ. Your own `decision` may leave one out: see the next
+  section. A way that only answers needs none.
 - **The review can be.** You may leave it out for some outcomes. The pull request says then that no second agent read
   the work, and the agent decided on that way. Give every way that works a step of `review` when that is not what you
   want.

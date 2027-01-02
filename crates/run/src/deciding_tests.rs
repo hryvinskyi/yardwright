@@ -236,6 +236,17 @@ fn only_a_decision_of_the_person_leads_past_an_approval() {
     ]
     .concat();
     assert!(read(&described(&decided)).is_ok());
+    // Either way asks for an approval that the other one does not.
+    let each_its_own = [
+        &[sorted()],
+        &plan("triage", "bug")[..],
+        &[
+            when("triage", "wish", answer("weigh")),
+            when("triage", "wish", step("weighed", "approval")),
+        ],
+        &work,
+    ];
+    assert!(read(&described(&each_its_own.concat())).is_ok());
 
     // The same decision is made on either way, so what the agent said is all that tells them apart.
     let by_the_agent = [
@@ -264,6 +275,21 @@ fn only_a_decision_of_the_person_leads_past_an_approval() {
             "{told}"
         );
     }
+}
+
+#[test]
+fn what_the_first_rules_took_is_still_read() {
+    let mut description = described(&[
+        step("fix", "work"),
+        step("checks", "checks"),
+        with(
+            step("style", "checks"),
+            "run",
+            json!([{"name": "one\u{2028}two", "command": "true"}]),
+        ),
+    ]);
+    description["title"] = json!("Mend\u{2028}it");
+    assert!(read(&description).is_ok(), "{:?}", read(&description));
 }
 
 #[test]

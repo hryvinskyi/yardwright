@@ -9,7 +9,7 @@ use super::super::journal::record::{KeptWork, NewBase, Record};
 use super::looked_over::give_back;
 use super::open_pull::stands_at;
 use super::publication;
-use super::questions::{lift_question, said_beside};
+use super::questions::{lift_question, said_at_the_end};
 use super::rescue::rescue_work;
 use super::saved::checkpoint;
 use crate::context::{Connection, Context};
@@ -46,7 +46,7 @@ pub(super) async fn leave_standing(
     } else {
         kept(record, trees)
     };
-    if let Some(said) = said_beside(record).filter(|_| was_heard || !cut_short) {
+    if let Some(said) = said_at_the_end(record).filter(|_| was_heard || !cut_short) {
         print!("{said}");
     }
     if !cut_short && record.kept.is_some() {

@@ -390,6 +390,34 @@ fn commands_that_judged_the_work_do_not_run_again_when_those_beside_them_could_n
 }
 
 #[test]
+fn what_a_kept_command_found_is_told_to_the_agent_once() {
+    let factory = Factory::new(RIGHT, APPROVE, 1);
+    let place = tempfile::tempdir().unwrap();
+    let (free, tried) = (place.path().join("free"), place.path().join("tried"));
+    let links = own(
+        "links",
+        format!(
+            "test -e '{0}' || {{ touch '{0}'; echo a dead link; exit 1; }}",
+            tried.display()
+        ),
+        Expect::Pass,
+    );
+    let steps = with_style_beside(
+        format!("test -e '{}' || exit 75", free.display()),
+        ("links", links),
+    );
+    let mut held_up = factory.go_on(factory.prepared(&steps), |_| {});
+    assert!(held_up.run.held_up().is_some());
+
+    fs::write(&free, "").unwrap();
+    held_up.run.go_on();
+    let progress = factory.go_on(held_up, |_| {});
+    assert_eq!(*progress.run.state(), published());
+    let told = factory.implementer.prompt(2);
+    assert_eq!(told.matches("a dead link").count(), 1, "{told}");
+}
+
+#[test]
 fn a_changed_tree_ends_the_run_also_when_a_command_beside_could_not_judge() {
     let factory = Factory::new(RIGHT, APPROVE, 0);
     let tried = factory.bench.dir.path().join("tried");

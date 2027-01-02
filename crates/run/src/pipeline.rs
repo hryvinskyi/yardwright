@@ -295,7 +295,7 @@ pub enum PipelineError {
     /// The agent could lead its own work past a person.
     #[error(
         "step '{step}': the agent could pass this approval by, as the run does not come to it when {outcomes}; \
-         only a decision of yours may lead to work with fewer approvals"
+         and nobody asks you for another one there; only a decision of yours may lead to work so"
     )]
     PastApproval {
         /// The approval.
@@ -684,7 +684,8 @@ impl PipelineStep {
         question: &str,
         outcomes: &[StepOutcome],
     ) -> Result<(), PipelineError> {
-        if !is_one_line(question, Pipeline::LONGEST_QUESTION) {
+        let breaks_a_line = question.contains(['\u{2028}', '\u{2029}']);
+        if breaks_a_line || !is_one_line(question, Pipeline::LONGEST_QUESTION) {
             return Err(PipelineError::Question(self.name.clone()));
         }
         let asked = Questions::decision(&self.name, question, outcomes);
@@ -729,9 +730,7 @@ impl PipelineStep {
 fn is_one_line(text: &str, longest: usize) -> bool {
     !text.trim().is_empty()
         && text.chars().count() <= longest
-        && !text
-            .chars()
-            .any(|c| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}'))
+        && !text.chars().any(char::is_control)
 }
 
 /// A pipeline as it is written, read back through [`Pipeline::new`].

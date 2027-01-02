@@ -144,6 +144,11 @@ impl Run {
         self.published.is_some() || self.way_from_here().may_work()
     }
 
+    /// Whether no step on its way does work, so that it ends with an answer also where a pull request is open.
+    pub fn comes_to_an_answer(&self) -> bool {
+        !self.way().may_work()
+    }
+
     /// Whether another agent judges its work before it is published, or may yet.
     pub fn may_be_reviewed(&self) -> bool {
         self.way_from_here().may_be_reviewed()
@@ -293,6 +298,10 @@ impl Run {
     /// Keeps what the judges of its step said. Only the required checks prove the work: what they say
     /// takes the place of what the commands of a step said before.
     pub(super) fn keep_what_was_checked(&mut self, checks: Checks) {
+        if let Some(step) = self.step_now().map(|step| step.name.clone()) {
+            // They may have waited there for a step beside them; from now on they are told as its own.
+            self.beside.retain(|judged| judged.step != step);
+        }
         let judge = self.step_now().map(|step| &step.does);
         if let Some(&Does::Checks(Judges::Own { expect, .. })) = judge {
             self.own_checks = Some(OwnChecks { checks, expect });

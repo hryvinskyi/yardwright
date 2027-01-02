@@ -5,10 +5,12 @@ import { isFocusLost } from './focus-lost.js';
 import { Lock, Refusal } from './kanban-form-sending.js';
 import { Told } from './machine-form-view.js';
 import { Changes, Versions } from './machine-pipelines-draft.js';
+import { stopOf } from './machine-pipelines-form.js';
 import { Graph } from './machine-pipelines-graph.js';
 import { PipelineList } from './machine-pipelines-list.js';
 import { needsCode } from './machine-pipelines-looks.js';
 import { Steps } from './machine-pipelines-steps.js';
+import { FAULTS } from './machine-pipelines-words.js';
 import { NotOpen, SealedForm, SealedWhy, obstacleOf, obstaclesOf } from './machine-sealed-view.js';
 import { TextBox } from './machine-setup-fields.js';
 import { h, useLayoutEffect, useRef, useState } from './preact.js';
@@ -65,13 +67,18 @@ const takingSaid = (taking) => (typeof taking === 'number'
  * @param {{ open: OpenForm, again: (() => void) | null }} props `again` asks the machine once more where it said nothing,
  *   `null` while its code is asked for, which does the same
  */
-const Verdict = ({ open: { card: { busy }, look, taking }, again }) => {
+const Verdict = ({ open: { card: { busy, form }, look, taking }, again }) => {
   const { looked, isCurrent, why } = look;
   if (taking !== null) {
     return h('p', { class: 'pipe__verdict hint', role: 'status' }, takingSaid(taking));
   }
   if (why !== null) {
     return h('div', { class: 'pipe__verdict', role: 'status' }, h('p', {}, tr('The machine did not say what this would be.'), ' ', h(Told, { obstacle: OBSTACLES.now[why] })), again === null ? null : h('button', { type: 'button', class: 'btn btn--small', onClick: again }, tr('Ask again')));
+  }
+  const stop = stopOf(form);
+  if (stop !== null) {
+    // The machine would take what the field lacks for something else.
+    return h('p', { class: 'pipe__verdict field-error', role: 'status' }, tr('No run can follow this yet: {why}', { why: FAULTS[stop.field] }));
   }
   const unfit = looked?.reads.unfit ?? null;
   return h('p', { class: `pipe__verdict${isCurrent && unfit !== null ? ' field-error' : ' hint'}`, role: 'status' }, busy !== null ? null : !isCurrent

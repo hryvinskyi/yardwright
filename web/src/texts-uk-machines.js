@@ -639,6 +639,7 @@ export const TEXTS = Object.freeze({
   'Reading {name} from the machine, to begin as a copy of it…': 'Читаємо пайплайн {name} з машини, щоб почати з його копії…',
   'Checking on the machine…': 'Перевіряємо на машині…',
   'A run can follow this.': 'Прогін може йти за цим пайплайном.',
+  'No run can follow this yet: {why}': 'Поки що жоден прогін не може йти за цим: {why}',
   'No run can follow this: {why}': 'Жоден прогін не може йти за цим: {why}',
   'There is nothing to draw until a run can follow it.': 'Намалювати нічого, доки за цим не може йти прогін.',
   'The text of the file': 'Текст файлу',

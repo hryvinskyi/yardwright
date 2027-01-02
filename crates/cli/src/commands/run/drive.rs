@@ -18,7 +18,7 @@ use super::crew::{Crew, RunPrograms, Team};
 use super::destination::checked_work_forge;
 use super::layout::run_trees;
 use super::policy::pin_policy;
-use super::questions::{said_beside, what_is_asked};
+use super::questions::{said_at_the_end, what_is_asked};
 use super::saved::checkpoint;
 use super::telling::line;
 use super::tree::release_tree;
@@ -215,7 +215,7 @@ async fn drive_once(
 fn print_where_it_stands(record: &Record, in_the_way: Option<&str>) {
     println!("{}", line(record));
     let more = if *record.progress.run.state() == State::Answered {
-        said_beside(record)
+        said_at_the_end(record)
     } else {
         what_is_asked(record)
     };
