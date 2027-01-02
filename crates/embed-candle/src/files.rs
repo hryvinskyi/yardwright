@@ -53,6 +53,12 @@ pub(crate) fn read_files(dir: &Path, files: [ModelFile<'_>; 3]) -> Result<ModelB
     }
 }
 
+/// The SHA-256 of a file in `dir`; none when it cannot be read.
+pub(crate) fn digest_in(dir: &Path, name: &str) -> Option<String> {
+    let bytes = std::fs::read(dir.join(name)).ok()?;
+    Some(hex(&Sha256::digest(&bytes)))
+}
+
 fn read_file(dir: &Path, file: ModelFile<'_>) -> Result<Vec<u8>, FileFault> {
     match std::fs::read(dir.join(file.name)) {
         Ok(bytes) if hex(&Sha256::digest(&bytes)) == file.sha256 => Ok(bytes),

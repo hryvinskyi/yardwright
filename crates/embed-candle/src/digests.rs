@@ -4,13 +4,6 @@
 use crate::error::DigestError;
 use crate::files::{CONFIG_FILE, ModelFile, TOKENIZER_FILE, WEIGHTS_FILE};
 
-/// The list of the model's files and their SHA-256, one `<digest>  <file>` line each, in the form
-/// `sha256sum -c` reads, as the repository's deploy files hold it.
-pub(crate) const EXPECTED: &str = include_str!(concat!(
-    env!("CARGO_MANIFEST_DIR"),
-    "/../../deploy/embed-model.sha256"
-));
-
 /// The model's three files with the digests `text` gives them, in the order they are checked.
 /// Blank lines are skipped, and lines naming other files are left alone.
 ///

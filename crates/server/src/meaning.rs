@@ -27,12 +27,12 @@ fn load(embed: &EmbedConfig) -> Meaning {
     use std::sync::Arc;
 
     use yw_app::ports::Embedder;
-    use yw_embed_candle::{CandleEmbedder, default_threads};
+    use yw_embed_candle::{CandleEmbedder, FOR_ITEMS, default_threads};
 
     let threads = embed.threads.unwrap_or_else(|| {
         default_threads(std::thread::available_parallelism().unwrap_or(NonZeroUsize::MIN))
     });
-    match CandleEmbedder::load(&embed.dir, threads) {
+    match CandleEmbedder::load(FOR_ITEMS, &embed.dir, threads) {
         Ok(embedder) => {
             tracing::info!(
                 model = %embedder.model(),

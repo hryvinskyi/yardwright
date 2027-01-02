@@ -6,7 +6,7 @@
 mod refusals {
     use std::num::NonZeroUsize;
 
-    use yw_embed_candle::{CandleEmbedder, FileFault, LoadError};
+    use yw_embed_candle::{CandleEmbedder, FOR_ITEMS, FOR_NOTES, FileFault, LoadError};
 
     #[test]
     fn every_file_that_is_missing_unreadable_or_not_the_expected_one_is_named() {
@@ -14,7 +14,7 @@ mod refusals {
         std::fs::create_dir(dir.path().join("tokenizer.json")).unwrap();
         std::fs::write(dir.path().join("model.safetensors"), b"not the weights").unwrap();
 
-        let Err(error) = CandleEmbedder::load(dir.path(), NonZeroUsize::MIN) else {
+        let Err(error) = CandleEmbedder::load(FOR_ITEMS, dir.path(), NonZeroUsize::MIN) else {
             panic!("a directory without the model's files was accepted");
         };
 
@@ -39,5 +39,34 @@ mod refusals {
         for file in ["config.json", "tokenizer.json", "model.safetensors"] {
             assert!(message.contains(file), "{file} is not named in: {message}");
         }
+    }
+
+    #[test]
+    fn the_configuration_says_which_of_the_models_the_other_files_must_be_of() {
+        let dir = tempfile::tempdir().unwrap();
+        let config = include_bytes!("files/granite-107m-config.json");
+        std::fs::write(dir.path().join("config.json"), config).unwrap();
+        let faults = |models| match CandleEmbedder::load(models, dir.path(), NonZeroUsize::MIN) {
+            Err(LoadError::Files(faults)) => faults,
+            Err(error) => panic!("refused for another reason: {error}"),
+            Ok(_) => panic!("a directory without the model's files was accepted"),
+        };
+
+        let of_notes = faults(FOR_NOTES);
+        assert!(
+            matches!(
+                of_notes.as_slice(),
+                [
+                    FileFault::Missing("tokenizer.json"),
+                    FileFault::Missing("model.safetensors"),
+                ]
+            ),
+            "{of_notes:?}"
+        );
+        let of_items = faults(FOR_ITEMS);
+        assert!(
+            matches!(of_items.first(), Some(FileFault::Mismatch("config.json"))),
+            "{of_items:?}"
+        );
     }
 }

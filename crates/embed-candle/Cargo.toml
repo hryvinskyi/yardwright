@@ -1,6 +1,6 @@
 [package]
 name = "yw-embed-candle"
-description = "The local embedding model of the yw server: bge-small-en-v1.5 on candle"
+description = "The local embedding models of the yw server, on candle"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
