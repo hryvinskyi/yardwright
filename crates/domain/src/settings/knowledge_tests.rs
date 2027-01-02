@@ -71,6 +71,38 @@ fn a_rule_of_a_role_that_tells_no_document_is_refused_by_its_number() {
 }
 
 #[test]
+fn the_project_says_by_which_words_a_document_is_superseded() {
+    let sign = |written: &str| {
+        let written = settings(written);
+        let again = ProjectSettings::parse(&written.to_document(), &HotRuleRegistry::standard());
+        assert_eq!(again.unwrap(), written);
+        written.knowledge().superseded.clone()
+    };
+    let usual = sign("{}");
+    assert_eq!(usual.field(), "status");
+    for (value, is_superseded) in [
+        ("superseded", true),
+        ("Superseded by [[Another]]", true),
+        ("supersededness", false),
+        ("accepted, superseded", false),
+        ("", false),
+    ] {
+        assert_eq!(usual.is_said_by(value), is_superseded, "{value}");
+    }
+    let own = sign(r#"{"knowledge":{"superseded":{"field":"state","value":"out of date"}}}"#);
+    assert_eq!(own.field(), "state");
+    assert!(own.is_said_by("out of date"));
+    assert!(!own.is_said_by("superseded"));
+
+    let empty = document(r#"{"knowledge":{"superseded":{"field":"state","value":" "}}}"#);
+    let refused = ProjectSettings::parse(&empty, &HotRuleRegistry::standard());
+    assert_eq!(
+        refused.unwrap_err().to_string(),
+        "knowledge superseded: \" \" is not 1 to 100 characters on one line"
+    );
+}
+
+#[test]
 fn without_knowledge_everything_else_stays() {
     let whole = settings(&ROLES.replacen('{', r#"{"stale_after":"2d","#, 1));
     let older = whole.without_knowledge();

@@ -32,6 +32,7 @@ yw-text-history = []
 
 # What a team does with the code graphs its server keeps.
 yw-code-team = ["yw-app", "yw-code-engine", "yw-code-model", "yw-domain"]
+yw-knowledge = ["yw-app", "yw-domain", "yw-note-index"]
 
 # What the server reaches the outside through.
 yw-embed-candle = ["yw-app"]

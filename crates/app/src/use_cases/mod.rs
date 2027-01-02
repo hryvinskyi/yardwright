@@ -201,10 +201,11 @@ pub use deliver::{ClaimDelivery, DeliveryAsk};
 pub use documents::{
     ChangeOutcome, DocumentAsOf, DocumentChange, DocumentFacts, DocumentHistory,
     DocumentParagraphs, DocumentPlace, EditDocument, EditDocumentInput, EraseDocumentTexts,
-    EraseDocumentTextsInput, ErasedTexts, MoveDocument, MoveDocumentInput, Naming, Portion,
-    ReadDocuments, RemoveDocument, RemoveDocumentInput, RestoreDocument, RestoreDocumentInput,
-    RestoredDocument, RewriteDocumentLinks, SettleConflictInput, SettleDocumentConflict, Signature,
-    SignedConflict, SignedVersion, WriteDocument, WriteDocumentInput,
+    EraseDocumentTextsInput, ErasedTexts, KnowledgeReader, MoveDocument, MoveDocumentInput, Naming,
+    NoteAt, OpenKnowledge, Portion, ReadDocuments, RemoveDocument, RemoveDocumentInput,
+    RestoreDocument, RestoreDocumentInput, RestoredDocument, RewriteDocumentLinks,
+    SettleConflictInput, SettleDocumentConflict, Signature, SignedConflict, SignedVersion,
+    WriteDocument, WriteDocumentInput,
 };
 pub use drop_item::{DropItem, DropItemInput, DroppedItem};
 pub use edit_check::{EditCheck, EditCheckInput, EditVerdicts};

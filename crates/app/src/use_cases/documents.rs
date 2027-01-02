@@ -10,6 +10,7 @@ mod editing;
 mod erasing;
 mod finding;
 mod links;
+mod looking;
 mod meaning;
 mod moving;
 mod reading;
@@ -27,6 +28,7 @@ use yw_domain::ids::{DocumentId, VersionId};
 pub use conflicts::{SettleConflictInput, SettleDocumentConflict};
 pub use editing::{EditDocument, EditDocumentInput};
 pub use erasing::{EraseDocumentTexts, EraseDocumentTextsInput, ErasedTexts};
+pub use looking::{KnowledgeReader, NoteAt, OpenKnowledge};
 pub use moving::{MoveDocument, MoveDocumentInput};
 pub use reading::{
     DocumentAsOf, DocumentFacts, DocumentHistory, DocumentParagraphs, Portion, ReadDocuments,

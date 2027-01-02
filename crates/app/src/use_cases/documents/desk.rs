@@ -187,6 +187,11 @@ impl Desk {
         self.opened(work).await
     }
 
+    /// Whether projects may have a knowledge base here.
+    pub(super) const fn is_offered(&self) -> bool {
+        self.is_offered
+    }
+
     /// The projects with links that are still to be rewritten.
     pub(super) async fn rewriting_projects(&self) -> StoreResult<Vec<ProjectId>> {
         if !self.is_offered {

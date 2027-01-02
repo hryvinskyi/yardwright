@@ -6171,6 +6171,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "yw-knowledge"
+version = "0.10.0"
+dependencies = [
+ "async-lock",
+ "async-trait",
+ "serde_json",
+ "sha2 0.11.3",
+ "tempfile",
+ "thiserror 2.0.27",
+ "time",
+ "tokio",
+ "tracing",
+ "yw-app",
+ "yw-domain",
+ "yw-note-index",
+]
+
+[[package]]
 name = "yw-note-index"
 version = "0.10.0"
 dependencies = [

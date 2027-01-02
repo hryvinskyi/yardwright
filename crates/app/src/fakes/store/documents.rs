@@ -288,6 +288,18 @@ impl DocumentRows for MemoryTx {
         Ok(most_of(found.into_iter(), most))
     }
 
+    async fn documents_after(
+        &mut self,
+        project: ProjectId,
+        version: VersionId,
+        most: u32,
+    ) -> StoreResult<Vec<Document>> {
+        let all = self.work.documents.documents_of(project);
+        let mut found: Vec<Document> = all.filter(|one| one.head > version).cloned().collect();
+        found.sort_by_key(|one| one.head);
+        Ok(most_of(found.into_iter(), most))
+    }
+
     async fn note_count_after(
         &mut self,
         project: ProjectId,

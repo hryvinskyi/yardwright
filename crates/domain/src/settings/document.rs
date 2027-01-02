@@ -112,6 +112,20 @@ pub struct KnowledgeDocument {
     /// fits is `living`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub roles: Vec<KnowledgeRoleDocument>,
+    /// What tells that another document took the place of one (default: its `status` begins with
+    /// `superseded`). Such a document counts less in a search.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub superseded: Option<KnowledgeSupersededDocument>,
+}
+
+/// What tells that another document took the place of one, as written (`[knowledge.superseded]`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct KnowledgeSupersededDocument {
+    /// The field of the metadata (`status`).
+    pub field: String,
+    /// What its value begins with (`superseded`).
+    pub value: String,
 }
 
 /// Which documents have a role, as written (`[[knowledge.roles]]`): those in a folder, or those with a value

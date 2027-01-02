@@ -22,8 +22,9 @@ program and a record that are given to it as well. `comparison` counts what seve
 tasks. `discovery` says what a project consists of and which commands judge it, by the names and texts of its files that
 are given to it. `notes` reads a Markdown document as its paragraphs, links and generated regions, each with its place,
 and puts two changes of one text together. `note-index` finds the sections of documents by their words, by the names in
-them and by vectors that are given to it, and keeps each shelf of them apart. `text-history` keeps an earlier text as what makes it of a later one. The
-toolchain is the current stable one (`rust-toolchain.toml`).
+them and by vectors that are given to it, and keeps each shelf of them apart. `text-history` keeps an earlier text as
+what makes it of a later one. `knowledge` stands on `app` beside the server: its use cases find the notes of a project
+and keep their index as the notes are. The toolchain is the current stable one (`rust-toolchain.toml`).
 
 `yw secret` has three crates of its own. `secret` holds its model, ports and use cases; `secret-host` is its host process,
 `yw-secretd`; `secret-macos` holds the keychain and the windows, and is empty on other systems. On a Mac the workspace

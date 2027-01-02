@@ -22,7 +22,7 @@ use time::Duration;
 pub use code::CodeSettings;
 pub use document::{
     AreaDocument, BoardDocument, CloseDocument, CodeDocument, ColumnsDocument, CommandDocument,
-    ContractDocument, FieldsDocument, HotRuleDocument, KnowledgeDocument, KnowledgeRoleDocument,
+    ContractDocument, FieldsDocument, HotRuleDocument, KnowledgeDocument, KnowledgeRoleDocument, KnowledgeSupersededDocument,
     ListsDocument, PrStatusDocument, ProtectedRefDocument, PublishDocument, RecipientDocument,
     RepoDocument, SettingsDocument, SlotDocument, TrackerDocument,
 };
@@ -329,6 +329,9 @@ pub enum SettingsError {
         #[source]
         error: RoleRuleError,
     },
+    /// What tells that a document of the knowledge base is superseded is no sign.
+    #[error("knowledge superseded: {0}")]
+    KnowledgeSuperseded(#[source] RoleRuleError),
     /// The knowledge base has more rules of roles than it may.
     #[error("knowledge names more than {most} roles")]
     KnowledgeRoles {

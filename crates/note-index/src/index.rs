@@ -23,8 +23,8 @@ pub struct Facts {
     pub label: String,
     /// How much what is found in the document counts, where 1 is the usual.
     pub weight: f64,
-    /// By which rules of the caller's the text was cut into sections.
-    pub cut: u32,
+    /// The rules of the caller's by which all of this was worked out from the text.
+    pub rules: Digest,
     pub text: Digest,
 }
 
@@ -100,7 +100,7 @@ impl Index {
     pub fn documents(&self, shelf: &str) -> Result<Vec<Facts>, IndexError> {
         let db = self.connect()?;
         let mut asked = db.prepare(
-            "SELECT d.document, d.path, d.label, d.weight, d.cut, d.text FROM documents d
+            "SELECT d.document, d.path, d.label, d.weight, d.rules, d.text FROM documents d
                 JOIN shelves s ON s.id = d.shelf WHERE s.name = ?1 ORDER BY d.document",
         )?;
         let documents = asked.query_map([shelf], |row| {
@@ -109,7 +109,7 @@ impl Index {
                 path: row.get(1)?,
                 label: row.get(2)?,
                 weight: row.get(3)?,
-                cut: row.get(4)?,
+                rules: row.get(4)?,
                 text: row.get(5)?,
             })
         })?;
@@ -134,7 +134,7 @@ impl Index {
         let begun = take_away(&writing, shelf, facts.document)?;
         writing
             .prepare_cached(
-                "INSERT INTO documents (shelf, document, path, label, weight, cut, text)
+                "INSERT INTO documents (shelf, document, path, label, weight, rules, text)
                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
             )?
             .execute(params![
@@ -143,7 +143,7 @@ impl Index {
                 facts.path,
                 facts.label,
                 facts.weight,
-                facts.cut,
+                facts.rules,
                 facts.text
             ])?;
         let document = writing.last_insert_rowid();
@@ -157,28 +157,6 @@ impl Index {
         }
         forget_openings(&writing, &begun)?;
         Ok(writing.commit()?)
-    }
-
-    /// Says where a document stands now, what it is and how much it counts. When its text is another
-    /// one than is kept, or is to be cut in another way, nothing happens, and the answer is false.
-    ///
-    /// # Errors
-    /// [`IndexError`] when the index cannot be written.
-    pub fn describe(&self, shelf: &str, facts: &Facts) -> Result<bool, IndexError> {
-        let changed = self.connect()?.execute(
-            "UPDATE documents SET path = ?3, label = ?4, weight = ?5
-                WHERE document = ?2 AND text = ?6 AND cut = ?7 AND shelf = (SELECT id FROM shelves WHERE name = ?1)",
-            params![
-                shelf,
-                facts.document,
-                facts.path,
-                facts.label,
-                facts.weight,
-                facts.text,
-                facts.cut
-            ],
-        )?;
-        Ok(changed > 0)
     }
 
     /// Takes documents from a shelf.
@@ -213,24 +191,38 @@ impl Index {
         Ok(writing.commit()?)
     }
 
-    /// At most `most` openings that no vector of `model` was made of yet, those that came first.
+    /// At most `most` openings on these shelves that no vector of `model` was made of yet, those that came
+    /// first.
     ///
     /// # Errors
     /// [`IndexError`] when the index cannot be read.
-    pub fn without_vector(&self, model: &str, most: u32) -> Result<Vec<Opening>, IndexError> {
+    pub fn without_vector(
+        &self,
+        shelves: &[String],
+        model: &str,
+        most: u32,
+    ) -> Result<Vec<Opening>, IndexError> {
         let db = self.connect()?;
         let mut asked = db.prepare(
-            "SELECT id, words FROM openings o
-                WHERE NOT EXISTS (SELECT 1 FROM vectors WHERE opening = o.id AND model = ?1)
-                ORDER BY id LIMIT ?2",
+            "SELECT o.id, o.words FROM openings o JOIN shelves s ON s.id = o.shelf
+                WHERE s.name = ?3
+                AND NOT EXISTS (SELECT 1 FROM vectors WHERE opening = o.id AND model = ?1)
+                ORDER BY o.id LIMIT ?2",
         )?;
-        let openings = asked.query_map(params![model, most], |row| {
-            Ok(Opening {
-                id: row.get(0)?,
-                words: row.get(1)?,
-            })
-        })?;
-        Ok(openings.collect::<Result<_, _>>()?)
+        let mut found = Vec::new();
+        for shelf in shelves {
+            for opening in asked.query_map(params![model, most, shelf], |row| {
+                Ok(Opening {
+                    id: row.get(0)?,
+                    words: row.get(1)?,
+                })
+            })? {
+                found.push(opening?);
+            }
+        }
+        found.sort_by_key(|opening| opening.id);
+        found.truncate(usize::try_from(most).unwrap_or(usize::MAX));
+        Ok(found)
     }
 
     /// Keeps the vectors that `model` made of openings, and forgets those of other models. An opening that is

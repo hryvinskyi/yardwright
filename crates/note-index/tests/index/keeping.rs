@@ -53,35 +53,26 @@ fn a_vector_stays_when_a_document_moves_and_goes_with_its_opening() {
         path: "Elsewhere/1.md".to_owned(),
         ..facts(1)
     };
-    assert!(desk.index.describe(SHELF, &moved).unwrap());
+    desk.put_on(SHELF, &moved, &["apples"]);
     assert_eq!(
         desk.index.documents(SHELF).unwrap(),
         std::slice::from_ref(&moved)
     );
-    desk.put(1, &["apples"]);
-    assert_eq!(desk.index.without_vector(MODEL, 9).unwrap(), []);
-    let other_text = Facts {
-        text: [8; 32],
-        ..moved.clone()
-    };
-    assert!(!desk.index.describe(SHELF, &other_text).unwrap());
-    assert!(
-        !desk
-            .index
-            .describe(SHELF, &Facts { cut: 2, ..moved })
-            .unwrap()
-    );
+    assert_eq!(desk.without_vector(SHELF, MODEL), 0);
 
     desk.index.remove(SHELF, &[1]).unwrap();
     desk.put(1, &["apples"]);
-    assert_eq!(desk.index.without_vector(MODEL, 9).unwrap().len(), 1);
+    assert_eq!(desk.without_vector(SHELF, MODEL), 1);
 }
 
 #[test]
 fn a_vector_made_of_an_opening_that_changed_meanwhile_is_not_kept() {
     let desk = Desk::new();
     desk.put(1, &["apples"]);
-    let asked = desk.index.without_vector(MODEL, 9).unwrap();
+    let asked = desk
+        .index
+        .without_vector(&[SHELF.to_owned()], MODEL, 9)
+        .unwrap();
     desk.put(1, &["pears"]);
     let made: Vec<_> = asked
         .into_iter()
@@ -103,10 +94,7 @@ fn vectors_of_another_model_are_no_vectors() {
             .without_vector,
         1
     );
-    assert_eq!(
-        desk.index.without_vector("other-model", 9).unwrap().len(),
-        1
-    );
+    assert_eq!(desk.without_vector(SHELF, "other-model"), 1);
 }
 
 #[test]
@@ -119,7 +107,7 @@ fn a_shelf_goes_with_all_that_stands_on_it_and_leaves_the_others() {
     assert_eq!(desk.index.shelves().unwrap(), [SHELF]);
     assert_eq!(desk.found(&alike("", &[1.0, 0.0])), [1]);
     desk.index.remove_shelf(SHELF).unwrap();
-    assert_eq!(desk.index.without_vector("other-model", 9).unwrap(), []);
+    assert_eq!(desk.without_vector(SHELF, "other-model"), 0);
 }
 
 #[test]
@@ -136,19 +124,15 @@ fn documents_are_found_by_what_they_link_to() {
 }
 
 #[test]
-fn an_opening_is_known_on_its_own_shelf_only() {
+fn an_opening_is_known_and_asked_for_on_its_own_shelf_only() {
     let desk = Desk::new();
     desk.put(1, &["apples", "apples"]);
     desk.give_vectors(|_| vec![1.0, 0.0]);
     desk.put_on("gadgets", &facts(1), &["apples"]);
-    assert_eq!(desk.index.standing(SHELF, MODEL).unwrap().without_vector, 0);
-    assert_eq!(
-        desk.index
-            .standing("gadgets", MODEL)
-            .unwrap()
-            .without_vector,
-        1
-    );
+    assert_eq!(desk.without_vector(SHELF, MODEL), 0);
+    assert_eq!(desk.without_vector("gadgets", MODEL), 1);
+    let standing = |shelf| desk.index.standing(shelf, MODEL).unwrap().without_vector;
+    assert_eq!((standing(SHELF), standing("gadgets")), (0, 1));
 }
 
 #[test]
@@ -156,7 +140,7 @@ fn a_vector_without_a_direction_is_asked_for_once_and_finds_nothing() {
     let desk = Desk::new();
     desk.put(1, &["apples"]);
     desk.give_vectors(|_| vec![0.0, 0.0]);
-    assert_eq!(desk.index.without_vector(MODEL, 9).unwrap(), []);
+    assert_eq!(desk.without_vector(SHELF, MODEL), 0);
     assert_eq!(desk.found(&alike("", &[1.0, 0.0])), Vec::<u64>::new());
 }
 

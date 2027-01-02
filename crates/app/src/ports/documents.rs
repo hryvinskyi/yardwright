@@ -56,6 +56,14 @@ pub trait DocumentRows: Send {
         version: VersionId,
         most: u32,
     ) -> StoreResult<Vec<Document>>;
+    /// At most `most` documents whose latest version came after `version`, files and removed ones too, in the
+    /// order of these versions.
+    async fn documents_after(
+        &mut self,
+        project: ProjectId,
+        version: VersionId,
+        most: u32,
+    ) -> StoreResult<Vec<Document>>;
     /// How many notes [`Self::notes_after`] has in all.
     async fn note_count_after(
         &mut self,

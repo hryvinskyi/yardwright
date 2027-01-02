@@ -22,6 +22,7 @@ members = [
     "crates/extension-kit",
     "crates/extension-module",
     "crates/extension-stand",
+    "crates/knowledge",
     "crates/note-index",
     "crates/notes",
     "crates/ratchet",

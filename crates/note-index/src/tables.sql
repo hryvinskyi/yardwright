@@ -12,7 +12,7 @@ CREATE TABLE documents (
     path TEXT NOT NULL,
     label TEXT NOT NULL,
     weight REAL NOT NULL,
-    cut INTEGER NOT NULL,
+    rules BLOB NOT NULL,
     text BLOB NOT NULL CHECK (length(text) = 32),
     UNIQUE (shelf, document)
 ) STRICT;

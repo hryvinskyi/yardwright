@@ -1027,6 +1027,9 @@ PUT /v1/admin/settings knowledge.roles[].field
 PUT /v1/admin/settings knowledge.roles[].folder
 PUT /v1/admin/settings knowledge.roles[].role = living | decision | journal (required)
 PUT /v1/admin/settings knowledge.roles[].value
+PUT /v1/admin/settings knowledge.superseded
+PUT /v1/admin/settings knowledge.superseded.field (required)
+PUT /v1/admin/settings knowledge.superseded.value (required)
 PUT /v1/admin/settings lists
 PUT /v1/admin/settings lists.environments[]
 PUT /v1/admin/settings lists.modules[]
@@ -1636,10 +1639,13 @@ document::HotRuleDocument.paths[]
 document::HotRuleDocument.recipe (may be absent)
 document::KnowledgeDocument.enabled (may be absent)
 document::KnowledgeDocument.roles[]: document::KnowledgeRoleDocument (may be absent)
+document::KnowledgeDocument.superseded: document::KnowledgeSupersededDocument (may be absent)
 document::KnowledgeRoleDocument.field (may be absent)
 document::KnowledgeRoleDocument.folder (may be absent)
 document::KnowledgeRoleDocument.role = living | decision | journal
 document::KnowledgeRoleDocument.value (may be absent)
+document::KnowledgeSupersededDocument.field
+document::KnowledgeSupersededDocument.value
 document::ListsDocument.environments[] (may be absent)
 document::ListsDocument.modules[] (may be absent)
 document::ListsDocument.work_types[] (may be absent)

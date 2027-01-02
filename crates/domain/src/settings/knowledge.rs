@@ -1,8 +1,8 @@
 //! What a project says of its knowledge base, validated and written back.
 
 use super::SettingsError;
-use super::document::{KnowledgeDocument, KnowledgeRoleDocument};
-use crate::document::{DocumentPath, DocumentRole, RoleRule, RoleSign};
+use super::document::{KnowledgeDocument, KnowledgeRoleDocument, KnowledgeSupersededDocument};
+use crate::document::{DocumentPath, DocumentRole, RoleRule, RoleSign, SupersededSign};
 
 /// The most rules of roles.
 const MOST_ROLES: usize = 100;
@@ -14,6 +14,8 @@ pub struct KnowledgeSettings {
     pub enabled: bool,
     /// Which documents have a role; the first rule that fits tells.
     pub roles: Vec<RoleRule>,
+    /// What tells that another document took the place of one.
+    pub superseded: SupersededSign,
 }
 
 impl KnowledgeSettings {
@@ -44,9 +46,15 @@ pub(super) fn parse_knowledge(
             })
             .map_err(|error| SettingsError::KnowledgeRole { number, error })
     });
+    let superseded = document.superseded.as_ref();
+    let superseded = superseded.map(|sign| SupersededSign::parse(&sign.field, &sign.value));
     Ok(KnowledgeSettings {
         enabled: document.enabled,
         roles: rules.collect::<Result<_, _>>()?,
+        superseded: superseded
+            .transpose()
+            .map_err(SettingsError::KnowledgeSuperseded)?
+            .unwrap_or_default(),
     })
 }
 
@@ -72,5 +80,11 @@ pub(super) fn knowledge_document(knowledge: &KnowledgeSettings) -> Option<Knowle
     (*knowledge != KnowledgeSettings::default()).then(|| KnowledgeDocument {
         enabled: knowledge.enabled,
         roles: rules.collect(),
+        superseded: (knowledge.superseded != SupersededSign::default()).then(|| {
+            KnowledgeSupersededDocument {
+                field: knowledge.superseded.field().to_owned(),
+                value: knowledge.superseded.begins().to_owned(),
+            }
+        }),
     })
 }

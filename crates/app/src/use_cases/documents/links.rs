@@ -77,8 +77,12 @@ fn target_of(link: &Link) -> Target<'_> {
 
 /// The names of the documents that the links of `text` can mean in a document at one of these paths.
 pub(super) fn names(text: &str, paths: &[DocumentPath]) -> BTreeSet<NameKey> {
-    let links = Note::read(text, &MARKS).links;
-    let targets = links.iter().map(target_of);
+    names_in(&Note::read(text, &MARKS), paths)
+}
+
+/// The same for a note that is read already.
+pub(super) fn names_in(note: &Note, paths: &[DocumentPath]) -> BTreeSet<NameKey> {
+    let targets = note.links.iter().map(target_of);
     targets
         .flat_map(|target| paths.iter().flat_map(move |path| target.names(path)))
         .collect()
@@ -167,6 +171,22 @@ pub(super) fn leading(text: &str, directory: &Directory, at: &DocumentPath) -> V
         }
     }
     found
+}
+
+/// The documents to which the links of a note at `at` lead.
+pub(super) fn leading_to(
+    note: &Note,
+    directory: &Directory,
+    at: &DocumentPath,
+) -> BTreeSet<DocumentId> {
+    let leads = note
+        .links
+        .iter()
+        .filter_map(|link| match directory.leads(target_of(link), at) {
+            Leads::To(document) => Some(document),
+            Leads::Among(_) | Leads::Nowhere => None,
+        });
+    leads.collect()
 }
 
 #[cfg(test)]

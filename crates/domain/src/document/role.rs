@@ -96,6 +96,53 @@ impl RoleSign {
     }
 }
 
+/// What tells that another document took the place of one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SupersededSign {
+    field: String,
+    begins: String,
+}
+
+impl Default for SupersededSign {
+    fn default() -> Self {
+        Self {
+            field: "status".to_owned(),
+            begins: "superseded".to_owned(),
+        }
+    }
+}
+
+impl SupersededSign {
+    /// Parses what is written: a field of the metadata, and the words with which its value begins.
+    ///
+    /// # Errors
+    /// [`RoleRuleError::Words`] for the one that is no such words.
+    pub fn parse(field: &str, begins: &str) -> Result<Self, RoleRuleError> {
+        Ok(Self {
+            field: words(field)?,
+            begins: words(begins)?,
+        })
+    }
+
+    /// The name of the field.
+    pub fn field(&self) -> &str {
+        &self.field
+    }
+
+    /// What its value begins with.
+    pub fn begins(&self) -> &str {
+        &self.begins
+    }
+
+    /// Whether the value of the field says it: it begins with whole words that are these, in letters of either
+    /// size, and may go on, as in `superseded by another one`.
+    pub fn is_said_by(&self, value: &str) -> bool {
+        let value = compared(value.trim());
+        let behind = value.strip_prefix(&compared(&self.begins));
+        behind.is_some_and(|behind| !behind.starts_with(char::is_alphanumeric))
+    }
+}
+
 fn words(text: &str) -> Result<String, RoleRuleError> {
     let words = text.trim();
     if words.is_empty() || words.chars().count() > LONGEST_WORDS || has_control(words) {

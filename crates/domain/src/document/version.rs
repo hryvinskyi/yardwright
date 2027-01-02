@@ -44,6 +44,16 @@ impl ContentDigest {
         }
         Self(digest)
     }
+
+    /// The bytes that the digits say.
+    pub fn to_bytes(&self) -> [u8; 32] {
+        let mut digits = self.0.bytes().map(|digit| match digit {
+            b'0'..=b'9' => digit - b'0',
+            letter => letter - b'a' + 10,
+        });
+        let mut next = move || digits.next().unwrap_or(0);
+        std::array::from_fn(|_| next() * 16 + next())
+    }
 }
 
 string_value!(ContentDigest, ContentDigestError);

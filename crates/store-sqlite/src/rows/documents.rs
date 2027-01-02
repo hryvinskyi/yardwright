@@ -228,6 +228,23 @@ impl DocumentRows for SqliteTx {
         self.all(statement).await?.iter().map(document).collect()
     }
 
+    async fn documents_after(
+        &mut self,
+        project: ProjectId,
+        version: VersionId,
+        most: u32,
+    ) -> StoreResult<Vec<Document>> {
+        let statement = sqlx::query(concat!(
+            "SELECT ",
+            document_columns!(),
+            " FROM documents d WHERE d.project_id = ?1 AND d.head > ?2 ORDER BY d.head LIMIT ?3"
+        ))
+        .bind(int(project.get())?)
+        .bind(int(version.get())?)
+        .bind(most);
+        self.all(statement).await?.iter().map(document).collect()
+    }
+
     async fn note_count_after(
         &mut self,
         project: ProjectId,

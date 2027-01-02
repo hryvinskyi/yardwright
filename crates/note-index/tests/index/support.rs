@@ -25,6 +25,12 @@ impl Desk {
         self.directory.path().join("index")
     }
 
+    /// How many openings on a shelf are still to get a vector of the model.
+    pub fn without_vector(&self, shelf: &str, model: &str) -> usize {
+        let asked = self.index.without_vector(&[shelf.to_owned()], model, 9);
+        asked.unwrap().len()
+    }
+
     /// A copy of the file as it stands, with nothing left in a log.
     pub fn copy(&self) -> PathBuf {
         self.index.purge().unwrap();
@@ -55,7 +61,10 @@ impl Desk {
 
     /// Gives each opening that has none the vector that `of` says of its words.
     pub fn give_vectors(&self, of: impl Fn(&str) -> Vec<f32>) {
-        let openings = self.index.without_vector(MODEL, 1000).unwrap();
+        let openings = self
+            .index
+            .without_vector(&[SHELF.to_owned()], MODEL, 1000)
+            .unwrap();
         let made: Vec<_> = openings
             .into_iter()
             .map(|opening| (opening.clone(), of(&opening.words)))
@@ -76,7 +85,7 @@ pub fn facts(document: u64) -> Facts {
         path: format!("Notes/{document}.md"),
         label: "living".to_owned(),
         weight: 1.0,
-        cut: 1,
+        rules: [1; 32],
         text: [7; 32],
     }
 }

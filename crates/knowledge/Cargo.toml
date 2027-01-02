@@ -1,0 +1,29 @@
+[package]
+name = "yw-knowledge"
+description = "Use cases that find the notes of a project, and keep the index they are found by"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+async-lock = "3.4.2"
+async-trait = "0.1.92"
+sha2 = "0.11.1"
+thiserror = "2.0.27"
+time = "0.3.55"
+tracing = "0.1.44"
+yw-app = { path = "../app" }
+yw-domain = { path = "../domain" }
+yw-note-index = { path = "../note-index" }
+
+[dev-dependencies]
+serde_json = "1.0.154"
+tempfile = "3.27.0"
+tokio = { version = "1.54.0", features = ["rt", "rt-multi-thread", "macros"] }
+yw-app = { path = "../app", features = ["fakes"] }

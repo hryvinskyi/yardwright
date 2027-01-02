@@ -2,16 +2,17 @@
 
 use yw_domain::document::{
     ConflictState, Document, DocumentAuthor, DocumentConflict, DocumentKind, DocumentPath,
-    DocumentRole, DocumentVersion, Editions, RoleSign,
+    DocumentRole, DocumentVersion, Editions,
 };
 use yw_domain::handle::Handle;
 use yw_domain::ids::{ConflictId, DocumentId, VersionId};
 use yw_domain::member::DisplayName;
-use yw_notes::{Note, Value};
+use yw_notes::Note;
 
 use super::content::{MARKS, Room, shown};
 use super::desk::{Desk, Hand};
 use super::finding::{ever_found, ever_of_version, lacks, latest_text, present};
+use super::looking::{role_asks_text, role_at};
 use crate::actor::Actor;
 use crate::dependencies::Dependencies;
 use crate::error::{AppError, DocumentRefused, Missing, ShownParagraphs};
@@ -351,33 +352,18 @@ impl ReadDocuments {
     /// What the document is to the project by what it says now.
     async fn role(&self, mut work: Work, document: &Document) -> Result<DocumentRole, AppError> {
         let settings = self.desk.settings(&mut work).await?;
-        let asks_text = |sign: &RoleSign| match sign {
-            RoleSign::Field { .. } => true,
-            RoleSign::Folder(_) => false,
-        };
         let is_note = document.path.kind() == DocumentKind::Note;
-        if !is_note || !settings.roles.iter().any(|rule| asks_text(&rule.sign)) {
-            return Ok(settings.role_of(&document.path, |_, _| false));
+        if !is_note || !role_asks_text(&settings) {
+            return Ok(role_at(&settings, &document.path, None));
         }
         let text = latest_text(&mut work, document).await?;
         drop(work);
         let path = document.path.clone();
         let role = self.desk.aside(move || {
             let front = Note::read(&text, &MARKS).front;
-            settings.role_of(&path, |field, value| {
-                let said = front.as_ref().and_then(|front| front.value(field));
-                said.is_some_and(|said| says(said, value))
-            })
+            role_at(&settings, &path, front.as_ref())
         });
         Ok(role.await?)
-    }
-}
-
-fn says(said: &Value, value: &str) -> bool {
-    match said {
-        Value::Word(word) => word == value,
-        Value::Words(words) => words.iter().any(|word| word == value),
-        Value::Raw => false,
     }
 }
 
