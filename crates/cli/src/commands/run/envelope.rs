@@ -52,8 +52,13 @@ const GOES_NOWHERE: u64 = 4;
 /// would say that the journal is damaged.
 const JUDGED_BY_EXTENSION: u64 = 5;
 
+/// The contract of a run whose pipeline takes some of its steps only after some of the outcomes of others,
+/// whatever else it is, also once it is over: its pipeline stays in it. A yw that has every run take every step
+/// cannot read such a pipeline, and would say that the journal is damaged.
+const CHOOSES_ITS_WAY: u64 = 6;
+
 /// The highest contract this yw knows. It reads the records of all up to it.
-pub(in crate::commands::run) const CONTRACT: u64 = JUDGED_BY_EXTENSION;
+pub(in crate::commands::run) const CONTRACT: u64 = CHOOSES_ITS_WAY;
 
 /// The stable code of a run that this yw cannot do anything with.
 pub(in crate::commands::run) const NEWER_YW_NEEDED: &str = "newer_yw_needed";
@@ -95,8 +100,10 @@ impl<'a> Written<'a> {
             let mut checks = policy.settings.checks.iter();
             checks.any(|check| check.extension().is_some())
         });
-        let goes_nowhere = record.destination.is_none() && !pipeline.has_work();
-        let contract = if is_judged_by_extension {
+        let goes_nowhere = record.destination.is_none() && !run.may_work();
+        let contract = if pipeline.contract() > 1 {
+            CHOOSES_ITS_WAY
+        } else if is_judged_by_extension {
             JUDGED_BY_EXTENSION
         } else if goes_nowhere && !record.known_state().is_over() {
             GOES_NOWHERE

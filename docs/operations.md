@@ -2939,7 +2939,7 @@ pipelines say.
 
 | Field | What it says |
 |---|---|
-| `contract` | Required. The version of the rules the file is written for: `1`. A yw that does not know the version refuses the file |
+| `contract` | Required. The version of the rules the file is written for: `1`, or `2` when a step has `outcomes` or `when`. A yw that does not know the version refuses the file |
 | `title` | Required. What the pipeline is for, one line of at most 80 characters |
 | `steps` | Required. 1 to 12 steps, in order |
 
@@ -2951,6 +2951,8 @@ The fields of a step:
 | `does` | Required. `work`: the implementer changes the files. `answer`: the implementer reads the files, changes none and answers in words. `approval`: you approve that answer, or say what to change in it. `checks`: commands judge the work. `review`: another agent judges it |
 | `instructions` | Required with `answer`, and with `work` where several steps do work; not for the other steps. What the agent is to do in this step, at most 4,000 characters. A step of `work` without it is the whole item |
 | `run` | Only with `checks`. The commands of this step, each with a `name` (one line, at most 100 characters) and a `command`. Without it the step has the required checks |
+| `outcomes` | Only with `answer`, and with `contract = 2`. What the answer can come to: 2 to 6 words of your own, each written as the name of a step is. [Later steps](#let-the-answer-choose-what-follows) are chosen by it |
+| `when` | Only with `contract = 2`. The outcomes that lead to this step, by the step that has them: `{ triage = ["bug"] }`. A step without it is taken every time |
 | `expect` | Only beside `run`. `"pass"` (the default): each command has to succeed. `"fail"`: each has to fail |
 
 The order of the steps follows these rules:
@@ -2963,6 +2965,8 @@ The order of the steps follows these rules:
 - `review` is the last step, and there is one at most.
 - Without a step of `work` there is nothing to judge: such a pipeline has neither `checks` nor `review`, and the run
   [ends with the answer](#end-a-run-with-an-answer).
+
+Where steps have a `when`, these rules hold for every way a run can take through the pipeline.
 
 yw knows no other field and refuses a file that holds one.
 
@@ -3070,6 +3074,65 @@ no fix round, and you can do it as often as the time and the budget of the run a
 
 Once you agree, the agent does the work, and is told that you agreed. It works in the same session, unless you asked for
 a new one or for another agent meanwhile. The reviewer reads what you approved, whole, as a part of what was asked for.
+
+#### Let the answer choose what follows
+
+An item does not always say what it needs. Have the agent find that out first, and give each case its own steps.
+`sorted.toml` mends a bug, and answers a question without a change:
+
+```toml
+contract = 2
+title = "Mend a bug, answer a question"
+
+[[steps]]
+name = "triage"
+does = "answer"
+instructions = "Find out whether this is a bug or a question. Name the files that show it."
+outcomes = ["bug", "question"]
+
+[[steps]]
+name = "reply"
+does = "answer"
+instructions = "Answer the question of the item for the person who asked."
+when = { triage = ["question"] }
+
+[[steps]]
+name = "fix"
+does = "work"
+when = { triage = ["bug"] }
+
+[[steps]]
+name = "checks"
+does = "checks"
+when = { triage = ["bug"] }
+
+[[steps]]
+name = "review"
+does = "review"
+when = { triage = ["bug"] }
+```
+
+`yw run pipelines` shows what leads to each step:
+
+```text
+  sorted: Mend a bug, answer a question
+    triage (answer), reply (answer) when triage is question, fix (work) when triage is bug, checks when triage is bug, review when triage is bug
+```
+
+- **Who decides.** The agent, with one word beside its answer. When the word is missing or is none of the `outcomes`,
+  the agent is asked again in the same step. After three times in a row without a word that counts, the run fails.
+- **Several conditions.** A step that names two steps in its `when` is taken when both came to one of the outcomes named
+  there. A step that the run passed over came to nothing, and leads to no step.
+- **What yw checks before a run begins.** Each way through the pipeline has to follow the rules of the order above, and
+  each step has to be on one of them. The refusal names the outcomes that lead to the mistake: `step 'fix': a step of
+  checks comes right after each step that does work, when 'triage' comes to 'bug'`. There can be 64 ways at most.
+- **An approval cannot be passed by.** When an `approval` is on one way that does work, it is on every one that does:
+  the agent does not choose whether you are asked. A way that only answers needs none.
+- **The review can be.** You may leave it out for some outcomes. The pull request says then that no second agent read
+  the work, and the agent decided on that way. Give every way that works a step of `review` when that is not what you
+  want.
+- **What a run that may only answer needs.** The run may come to work, so it needs the remote and `gh` from the start,
+  as any run that opens a pull request.
 
 #### End a run with an answer
 
@@ -3191,7 +3254,9 @@ A run with another pipeline than `feature` is written down in a form that such a
 of `yw run status` and does not go on with it. The same holds for a run with a second session, for one whose work
 another agent took over, for one that [went back to an earlier turn](#have-a-run-go-back-to-an-earlier-turn), for one
 that is yet to do any of these, and for one that began a [review you asked
-for](#have-a-reviewer-look-at-an-open-pull-request). The run is whole, and goes on once yw is updated. When a run is
+for](#have-a-reviewer-look-at-an-open-pull-request). A yw that knows no
+`outcomes` leaves out every run whose pipeline has them, also one that is over. The run is whole, and goes on once yw is
+updated. When a run is
 written down in a form that is newer than your yw, `yw run status` says that it `needs a newer yw`. `yw run stop` ends
 its process, and every other command leaves it as it is. While such a run names an open pull request that it works in,
 no other run goes on in that one. When it names none, a run that is to go on in a pull request begins, and says that

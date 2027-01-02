@@ -30,6 +30,7 @@ fn waiting(instead: Option<&str>) -> Run {
         Some(question) => Step::Asked(Questions::new(vec![question.to_owned()]).unwrap()),
         None => Step::Explained {
             text: "Round each line.".to_owned(),
+            outcome: None,
             said: None,
         },
     };

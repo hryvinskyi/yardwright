@@ -354,6 +354,7 @@ mod tests {
         before.progress.reply = REPLY.to_owned();
         let answer = |said| Step::Explained {
             text: "Each line is rounded by itself.".to_owned(),
+            outcome: None,
             said,
         };
         let words = SaidToRun {
@@ -395,6 +396,7 @@ mod tests {
         let wish = WordsWish::new(true, None).ok();
         let heard = Step::Explained {
             text: "Each line is rounded by itself.".to_owned(),
+            outcome: None,
             said: Some(Box::new(SaidToRun {
                 key: SendingKey::parse("w-1").unwrap(),
                 text: RunWords::parse("Name the files.").unwrap(),
@@ -447,6 +449,7 @@ mod tests {
         let looks = answering(false);
         let answer = Step::Explained {
             text: "Each line is rounded by itself.".to_owned(),
+            outcome: None,
             said: None,
         };
         let mut plans = looks.clone();

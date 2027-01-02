@@ -108,7 +108,7 @@ pub(super) async fn intent(
             .collect(),
         issues: issues.to_vec(),
         checks: checks.all().len(),
-        unreviewed: !run.pipeline().has_review(),
+        unreviewed: !run.may_be_reviewed(),
         account,
         story,
     };

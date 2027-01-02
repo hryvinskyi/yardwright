@@ -10,9 +10,9 @@ static USUAL: LazyLock<Pipeline> = LazyLock::new(|| Pipeline {
     name: PipelineName::feature(),
     title: "Work, the required checks and a review".to_owned(),
     steps: vec![
-        step(PipelineName::work(), Does::Work { instructions: None }),
-        step(PipelineName::checks(), Does::Checks(Judges::Required)),
-        step(PipelineName::review(), Does::Review),
+        PipelineStep::new(PipelineName::work(), Does::Work { instructions: None }),
+        PipelineStep::new(PipelineName::checks(), Does::Checks(Judges::Required)),
+        PipelineStep::new(PipelineName::review(), Does::Review),
     ],
 });
 
@@ -25,28 +25,25 @@ static PLAN_FIRST: LazyLock<Pipeline> = LazyLock::new(|| {
         name: PipelineName::plan_first(),
         title: "A plan you approve first".to_owned(),
         steps: vec![
-            step(
+            PipelineStep::new(
                 PipelineName::plan(),
                 Does::Answer {
                     instructions: plan.to_owned(),
+                    outcomes: Vec::new(),
                 },
             ),
-            step(PipelineName::agreed(), Does::Approval),
-            step(
+            PipelineStep::new(PipelineName::agreed(), Does::Approval),
+            PipelineStep::new(
                 PipelineName::build(),
                 Does::Work {
                     instructions: Some(build.to_owned()),
                 },
             ),
-            step(PipelineName::checks(), Does::Checks(Judges::Required)),
-            step(PipelineName::review(), Does::Review),
+            PipelineStep::new(PipelineName::checks(), Does::Checks(Judges::Required)),
+            PipelineStep::new(PipelineName::review(), Does::Review),
         ],
     }
 });
-
-const fn step(name: PipelineName, does: Does) -> PipelineStep {
-    PipelineStep { name, does }
-}
 
 impl Pipeline {
     /// The order every run follows when no other is chosen.

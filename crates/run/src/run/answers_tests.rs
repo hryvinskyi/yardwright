@@ -31,6 +31,7 @@ fn an_answer_nobody_reads_is_kept_until_a_later_one_of_its_step_takes_its_place_
     let other = "Skip them in the cache.";
     let again = || Step::Explained {
         text: other.to_owned(),
+        outcome: None,
         said: Some(Box::new(said("w-2", "And the label."))),
     };
     for (run, kept) in [

@@ -271,6 +271,7 @@ fn each_state_takes_its_own_steps_and_refuses_every_other() {
         Step::Implemented,
         Step::Explained {
             text: "Refunds of zero are charged.".to_owned(),
+            outcome: None,
             said: None,
         },
         Step::LeftAsItWas,
@@ -729,7 +730,7 @@ fn an_agent_that_breaks_off_is_started_again_three_times_in_a_row_and_takes_no_f
 #[test]
 fn an_implementers_closing_answer_is_read_or_refused_and_never_guessed() {
     let done = read_report(
-        r#"{"title":" Skip refunds of zero ","why":" They cost a fee. ","changes":[" Refunds of zero are free. "," "],"summary":" Skipped refunds of zero. ","assumptions":["A refund of exactly zero only."," "],"questions":[],"reply":" The finding holds. ","views":[{"name":" cart ","caption":" The empty cart. "},{"name":"bill"}],"no_views":" The rest is no page. "}"#,
+        r#"{"title":" Skip refunds of zero ","why":" They cost a fee. ","changes":[" Refunds of zero are free. "," "],"summary":" Skipped refunds of zero. ","assumptions":["A refund of exactly zero only."," "],"questions":[],"reply":" The finding holds. ","views":[{"name":" cart ","caption":" The empty cart. "},{"name":"bill"}],"no_views":" The rest is no page. ","outcome":" bug "}"#,
     )
     .unwrap();
     assert_eq!(
@@ -752,6 +753,7 @@ fn an_implementers_closing_answer_is_read_or_refused_and_never_guessed() {
                 },
             ],
             no_views: "The rest is no page.".to_owned(),
+            outcome: "bug".to_owned(),
         })
     );
     // A session that began before some of the fields were asked for answers without them.

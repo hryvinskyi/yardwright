@@ -54,7 +54,7 @@ pub(super) async fn prepare(
     }
     let begins_at = beginning.as_ref().and_then(begins_at);
     let begins_at = begins_at.as_ref();
-    let is_pushed = record.progress.run.pipeline().has_work();
+    let is_pushed = record.progress.run.may_work();
     if is_pushed && let Some(name) = &record.branch {
         let from = begins_at.map(StartCommit::commit);
         if let Some(ended) =

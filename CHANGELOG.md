@@ -16,6 +16,9 @@ takes its description from here.
 - **An approved candidate published from the browser.** *Publish it* stands beside the command, for whoever may publish
   and has a machine that checked the candidate and listens. It works once `release.toml` of that machine says
   `from_browser = true` under `[candidates.publication]`. Without that, publishing stays in the terminal.
+- **Pipelines that choose their way.** A step that answers can name what its answer may come to, and later steps can
+  say after which of these they are taken: a bug is mended, a question is answered without a change. The file of such a
+  pipeline says `contract = 2`. yw looks at every way before a run begins, and no way goes past your approval.
 - **Publish exactly the proposal you looked at.** `yw candidate publish <id> --proposal <number>` publishes nothing when
   the candidate has another proposal by now.
 
@@ -28,6 +31,8 @@ takes its description from here.
 ### Upgrading
 
 - An older `yw` refuses a `release.toml` with `from_browser`. Update every machine that has the file before you add it.
+- An older `yw` refuses a pipeline with `contract = 2`, and lists no run that follows one. Update every machine that uses
+  the checkout before you add the file.
 - For candidates in the browser, update `yw` on your machine too, and start `yw run listen` again.
 
 ## 0.10.0 (2026-12-31)

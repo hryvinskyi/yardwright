@@ -7,6 +7,8 @@ use super::already_there::item_and_work_there;
 use super::{
     ASKING, Given, ItemBrief, StepOfWork, agreed_block, asked_and_answered, fenced, words_block,
 };
+use yw_domain::run::pipeline::StepOutcome;
+
 use crate::run::{StepAnswer, Verdict};
 use crate::state::Assignment;
 
@@ -22,14 +24,24 @@ of its files, add none and commit nothing, also where you know what to change: y
 afterwards, and a run whose agent changed it ends there.";
 
 /// How the turn ends: when to ask instead of choosing, and what each field of the closing answer holds.
-fn closing() -> String {
+/// `outcomes` are what the answer can come to.
+fn closing(outcomes: &[StepOutcome]) -> String {
+    let names_one = if outcomes.is_empty() {
+        String::new()
+    } else {
+        format!(
+            " `outcome` is not one of those: write there what your answer comes to, as exactly one of \
+             these words: {}. What is done next depends on it.",
+            named(outcomes)
+        )
+    };
     format!(
         "{ASKING}\n\nEnd with the closing answer asked for: `summary`, your answer itself, whole and \
          for a person who has not read the code, with each file named by its path in this repository; \
          `assumptions`, each choice you made where the item left one open, which that person reads \
          below your answer; `questions`, empty when you answered; and `reply`, what only the people \
          who run this work need to know, such as what you could not look at. Leave the other fields \
-         empty: they tell of a change, and you make none."
+         empty: they tell of a change, and you make none.{names_one}"
     )
 }
 
@@ -112,7 +124,7 @@ pub(super) fn prompt(item: &ItemBrief<'_>, assignment: Assignment, given: Given<
             step.beside_words(),
         );
     }
-    let _ = write!(prompt, "{READS_ONLY}\n\n{}", closing());
+    let _ = write!(prompt, "{READS_ONLY}\n\n{}", closing(given.outcomes));
     prompt
 }
 
@@ -143,11 +155,25 @@ fn changes_block(answers: &[StepAnswer], is_new: bool, beside: &str) -> String {
     }
 }
 
+/// The words of `outcomes`, as the agent is to write them.
+fn named(outcomes: &[StepOutcome]) -> String {
+    let words = outcomes.iter().map(|outcome| format!("`{outcome}`"));
+    words.collect::<Vec<_>>().join(", ")
+}
+
 /// What the agent is told when its last turn ended without an answer: `prompt` is what it was asked
-/// then.
-pub fn after_a_cut_in_words(prompt: &str) -> String {
+/// then, and `outcomes` what the answer can come to.
+pub fn after_a_cut_in_words(prompt: &str, outcomes: &[StepOutcome]) -> String {
+    let or_named_none = if outcomes.is_empty() {
+        String::new()
+    } else {
+        format!(
+            ", or `outcome` was not one of the words {}",
+            named(outcomes)
+        )
+    };
     format!(
-        "Your last turn ended without an answer: it broke off, or `summary` said nothing. Go on where \
-         you stopped. This is what you were asked:\n\n{prompt}"
+        "Your last turn ended without an answer: it broke off, or `summary` said nothing{or_named_none}. \
+         Go on where you stopped. This is what you were asked:\n\n{prompt}"
     )
 }

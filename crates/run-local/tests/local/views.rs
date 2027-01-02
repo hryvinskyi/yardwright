@@ -327,7 +327,7 @@ fn work_that_fails_its_checks_or_is_not_the_last_is_not_pictured() {
 /// A pipeline whose only step answers and changes nothing.
 fn answering() -> Pipeline {
     let instructions = "Say why refunds are slow.".to_owned();
-    pipeline(vec![("research", Does::Answer { instructions })])
+    pipeline(vec![("research", Does::Answer { instructions, outcomes: Vec::new() })])
 }
 
 #[test]
@@ -644,7 +644,7 @@ fn a_step_that_answers_hears_nothing_of_views_and_the_next_work_is_given_none_to
     view(&mut factory, "cart", false, TAKEN);
     let instructions = "Say where refunds are.".to_owned();
     let steps = pipeline(vec![
-        ("look", Does::Answer { instructions }),
+        ("look", Does::Answer { instructions, outcomes: Vec::new() }),
         ("skip", work("Skip the refund.")),
         ("skipped", required()),
         ("log", work("Log the refund.")),

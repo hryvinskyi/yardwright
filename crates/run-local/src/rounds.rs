@@ -391,7 +391,11 @@ impl Rounds<'_> {
         };
         let (step, spent) =
             self.with_pictures(step, spent, checked_head.as_ref(), &mut progress, save)?;
-        let result = StageResult::step(&step);
+        let result = if progress.run.is_left_unanswered_by(&step) {
+            StageResult::AgentFailed
+        } else {
+            StageResult::step(&step)
+        };
         let heard = match &step {
             Step::Explained { said, .. } => said.as_ref().map(|said| said.key.clone()),
             Step::Assigned(_)

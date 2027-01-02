@@ -94,7 +94,8 @@ impl Run {
     pub fn may_leave_as_it_is(&self) -> bool {
         let is_shown = self.published.is_some();
         if self.owes_its_item || (!is_shown && self.began_from_other_work()) {
-            self.place() + 1 == self.pipeline().judged_from()
+            let way = self.way();
+            way.after(self.place()) == way.judged_from()
         } else {
             self.by_word && is_shown
         }

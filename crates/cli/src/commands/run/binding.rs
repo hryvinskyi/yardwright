@@ -98,7 +98,7 @@ impl Binding {
             lease.check_pool(&pool)?;
             Some(RunSession {
                 id: lease.session,
-                has_work: record.progress.run.pipeline().has_work(),
+                has_work: record.progress.run.may_work(),
             })
         } else {
             if record

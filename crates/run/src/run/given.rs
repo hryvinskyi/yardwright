@@ -10,8 +10,9 @@ impl Run {
         Given {
             instructions: self.step_now().and_then(PipelineStep::instructions),
             in_words: self.answers_in_words(),
+            outcomes: self.step_now().map_or(&[], PipelineStep::outcomes),
             answers: self.step_answers(),
-            unreviewed: !self.pipeline().has_review(),
+            unreviewed: !self.may_be_reviewed(),
             beyond_reach: &[],
             checks: self.last_checks(),
             expect: self.expected(),

@@ -8,13 +8,20 @@ use std::collections::BTreeSet;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-use yw_domain::run::pipeline::{PipelineName, PipelinePlace};
+use yw_domain::run::pipeline::{PipelineName, PipelinePlace, StepOutcome};
 
 mod built_in;
+mod ways;
+
+pub use ways::Condition;
+pub(crate) use ways::{CameTo, Way};
 
 /// The steps of a run and what they are called. Its agent may answer in words first, and a person
 /// approve that. From the first step that does work on, the checks judge the work of each step that does
 /// any, and the required checks judge the last of it. Without such a step the run ends with an answer.
+///
+/// An answer can come to one of several outcomes, and a later step be taken only after some of them. All
+/// that is said here holds on every way through the steps.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "PipelineFields", into = "PipelineFields")]
 pub struct Pipeline {
@@ -31,6 +38,8 @@ pub struct PipelineStep {
     pub name: PipelineName,
     /// What happens in it.
     pub does: Does,
+    /// What the steps before it have to come to for it to be taken.
+    pub when: Condition,
 }
 
 /// What happens in a step.
@@ -45,6 +54,8 @@ pub enum Does {
     Answer {
         /// What it is to answer.
         instructions: String,
+        /// What the answer can come to, of which the agent names one; none where nothing depends on it.
+        outcomes: Vec<StepOutcome>,
     },
     /// A person approves the answer right before it, or says what to change in it.
     Approval,
@@ -163,6 +174,69 @@ pub enum PipelineError {
     /// The agent would not know which part of the work the step is.
     #[error("step '{0}': where several steps do work, each of them has instructions")]
     NoInstructions(PipelineName),
+    /// Its answer cannot come to any of several things.
+    #[error(
+        "step '{0}': outcomes are 2 to {most}, each unlike the others",
+        most = Pipeline::MOST_OUTCOMES
+    )]
+    Outcomes(PipelineName),
+    /// Nothing but an answer comes to something.
+    #[error("step '{0}': only a step that answers has outcomes")]
+    OutcomesWithoutAnswer(PipelineName),
+    /// It is taken after something that nobody did by then.
+    #[error("step '{step}': when names '{named}', and no step before it has that name")]
+    NoSuchStepBefore {
+        /// The step with the condition.
+        step: PipelineName,
+        /// The step it names.
+        named: PipelineName,
+    },
+    /// It is taken after none of the outcomes of a step.
+    #[error("step '{step}': when names no outcome of '{named}'")]
+    NoOutcomeNamed {
+        /// The step with the condition.
+        step: PipelineName,
+        /// The step it names.
+        named: PipelineName,
+    },
+    /// It is taken after what the step never comes to.
+    #[error("step '{step}': when names '{outcome}', which is no outcome of '{named}'")]
+    UnknownOutcome {
+        /// The step with the condition.
+        step: PipelineName,
+        /// The step it names.
+        named: PipelineName,
+        /// What that step does not come to.
+        outcome: StepOutcome,
+    },
+    /// No run takes it.
+    #[error("step '{0}': no outcomes lead to it, so no run takes this step")]
+    NeverTaken(PipelineName),
+    /// The agent could lead its own work past a person.
+    #[error(
+        "step '{step}': the agent could pass this approval by, as no step asks for one when {outcomes}; \
+         every way to work has an approval, or none"
+    )]
+    PastApproval {
+        /// The approval.
+        step: PipelineName,
+        /// What leads past it.
+        outcomes: String,
+    },
+    /// There are more ways through it than anybody looks at.
+    #[error(
+        "the outcomes of the steps make more than {} ways through the pipeline",
+        Pipeline::MOST_WAYS
+    )]
+    ManyWays,
+    /// On one of the ways through it a rule is broken.
+    #[error("{rule}, when {outcomes}")]
+    OnAWay {
+        /// What leads there.
+        outcomes: String,
+        /// The rule.
+        rule: Box<PipelineError>,
+    },
     /// The agent would not know what to answer.
     #[error("step '{0}': a step that answers has instructions")]
     AnswerWithoutInstructions(PipelineName),
@@ -224,10 +298,28 @@ pub enum PipelineError {
     },
 }
 
+impl PipelineError {
+    /// This, of the way that `outcomes` lead to; as it is where there is one way alone.
+    fn where_it_came_to(self, outcomes: String) -> Self {
+        if outcomes.is_empty() {
+            return self;
+        }
+        Self::OnAWay {
+            outcomes,
+            rule: Box::new(self),
+        }
+    }
+}
+
 impl Pipeline {
-    /// The version of the rules that a description is written for. A run keeps its description for as
-    /// long as it lasts, so the rules of a version never become stricter.
-    pub const CONTRACT: u32 = 1;
+    /// The version of the rules that a description is written for, the latest this yw knows. It knows all
+    /// up to it. A run keeps its description for as long as it lasts, so the rules of a version never
+    /// become stricter.
+    pub const CONTRACT: u32 = 2;
+    /// The first version whose answers come to outcomes and whose steps are taken after some of them.
+    const OUTCOMES_SINCE: u32 = 2;
+    /// The most outcomes of a step.
+    pub const MOST_OUTCOMES: usize = 6;
     /// The longest title, in characters.
     pub const LONGEST_TITLE: usize = 80;
     /// The longest instructions of a step, in characters.
@@ -267,42 +359,18 @@ impl Pipeline {
             step.check()?;
         }
         let pipeline = Self { name, title, steps };
-        pipeline.check_order()?;
+        pipeline.check_ways()?;
         Ok(pipeline)
     }
 
-    /// Refuses an order in which some of the work would go on unjudged.
-    fn check_order(&self) -> Result<(), PipelineError> {
-        let judged_from = self.judged_from();
-        let works = self.steps.iter().filter(|step| step.does_work()).count();
-        for (place, step) in self.steps.iter().enumerate() {
-            let next = self.steps.get(place + 1);
-            let is_work_done = self.has_work_before(place);
-            let refused = match &step.does {
-                Does::Answer { .. } if is_work_done => PipelineError::AnswerAfterWork,
-                Does::Approval if !self.answers_before(place) => {
-                    PipelineError::ApprovalWithoutAnswer
-                }
-                Does::Checks(_) | Does::Review if !is_work_done => PipelineError::NothingToJudge,
-                Does::Work { .. }
-                    if !next.is_some_and(|next| matches!(next.does, Does::Checks(_))) =>
-                {
-                    PipelineError::Unchecked
-                }
-                Does::Work { instructions: None } if works > 1 => PipelineError::NoInstructions,
-                Does::Checks(Judges::Own { .. }) if place == judged_from => {
-                    PipelineError::NotRequired
-                }
-                Does::Review if next.is_some() => PipelineError::ReviewNotLast,
-                Does::Work { .. }
-                | Does::Answer { .. }
-                | Does::Approval
-                | Does::Checks(_)
-                | Does::Review => continue,
-            };
-            return Err(refused(step.name.clone()));
+    /// The earliest version of the rules that knows all it says.
+    pub fn contract(&self) -> u32 {
+        let has_ways = |step: &PipelineStep| !step.when.is_empty() || !step.outcomes().is_empty();
+        if self.steps.iter().any(has_ways) {
+            Self::OUTCOMES_SINCE
+        } else {
+            1
         }
-        Ok(())
     }
 
     /// What it is called.
@@ -326,30 +394,17 @@ impl Pipeline {
         self.name == Self::feature().name
     }
 
-    /// Whether another agent judges the work before it is published.
+    /// Whether on some way through it another agent judges the work before it is published.
     pub fn has_review(&self) -> bool {
         self.steps
             .iter()
             .any(|step| matches!(step.does, Does::Review))
     }
 
-    /// Whether a step of it changes the files. A run without one ends with an answer, and has nothing
-    /// to publish.
+    /// Whether on some way through it a step changes the files. A run without one ends with an answer, and
+    /// has nothing to publish.
     pub fn has_work(&self) -> bool {
-        self.has_work_before(self.steps.len())
-    }
-
-    /// Whether a step before `place` does work.
-    pub(crate) fn has_work_before(&self, place: usize) -> bool {
-        self.steps.iter().take(place).any(PipelineStep::does_work)
-    }
-
-    /// Whether the step right before `place` answers.
-    fn answers_before(&self, place: usize) -> bool {
-        place
-            .checked_sub(1)
-            .and_then(|before| self.steps.get(before))
-            .is_some_and(|before| matches!(before.does, Does::Answer { .. }))
+        self.steps.iter().any(PipelineStep::does_work)
     }
 
     /// The commands of every step's own checks, in order.
@@ -359,27 +414,18 @@ impl Pipeline {
             .flat_map(PipelineStep::commands)
             .map(|command| command.command.as_str())
     }
-
-    /// The nearest step of the agent, at `place` or before it. After work that is always work, for no
-    /// step answers then.
-    pub(crate) fn agent_for(&self, place: usize) -> usize {
-        self.steps
-            .iter()
-            .take(place.saturating_add(1))
-            .rposition(PipelineStep::is_an_agents)
-            .unwrap_or_default()
-    }
-
-    /// The first step that judges the last work; the end where none does any.
-    pub(crate) fn judged_from(&self) -> usize {
-        self.steps
-            .iter()
-            .rposition(PipelineStep::does_work)
-            .map_or(self.steps.len(), |last| last + 1)
-    }
 }
 
 impl PipelineStep {
+    /// The step called `name`, which every run takes.
+    pub fn new(name: PipelineName, does: Does) -> Self {
+        Self {
+            name,
+            does,
+            when: Condition::default(),
+        }
+    }
+
     const fn does_work(&self) -> bool {
         matches!(self.does, Does::Work { .. })
     }
@@ -394,8 +440,16 @@ impl PipelineStep {
     pub fn instructions(&self) -> Option<&str> {
         match &self.does {
             Does::Work { instructions } => instructions.as_deref(),
-            Does::Answer { instructions } => Some(instructions),
+            Does::Answer { instructions, .. } => Some(instructions),
             Does::Approval | Does::Checks(_) | Does::Review => None,
+        }
+    }
+
+    /// What its answer can come to; empty where nothing depends on it.
+    pub fn outcomes(&self) -> &[StepOutcome] {
+        match &self.does {
+            Does::Answer { outcomes, .. } => outcomes,
+            Does::Work { .. } | Does::Approval | Does::Checks(_) | Does::Review => &[],
         }
     }
 
@@ -417,11 +471,22 @@ impl PipelineStep {
             Does::Work {
                 instructions: Some(text),
             }
-            | Does::Answer { instructions: text }
-                if text.trim().is_empty()
-                    || text.chars().count() > Pipeline::LONGEST_INSTRUCTIONS =>
+            | Does::Answer {
+                instructions: text, ..
+            } if text.trim().is_empty()
+                || text.chars().count() > Pipeline::LONGEST_INSTRUCTIONS =>
             {
                 Err(PipelineError::Instructions(self.name.clone()))
+            }
+            Does::Answer { outcomes, .. } if !outcomes.is_empty() => {
+                let distinct: BTreeSet<_> = outcomes.iter().collect();
+                if (2..=Pipeline::MOST_OUTCOMES).contains(&outcomes.len())
+                    && distinct.len() == outcomes.len()
+                {
+                    Ok(())
+                } else {
+                    Err(PipelineError::Outcomes(self.name.clone()))
+                }
             }
             Does::Checks(Judges::Own { commands, .. }) => self.check_commands(commands),
             Does::Work { .. }
@@ -504,14 +569,20 @@ struct StepFields {
     run: Option<Vec<StepCommand>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     expect: Option<Expect>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    outcomes: Option<Vec<StepOutcome>>,
+    #[serde(default, skip_serializing_if = "Condition::is_empty")]
+    when: Condition,
 }
 
 impl From<PipelineStep> for StepFields {
     fn from(step: PipelineStep) -> Self {
         let does = step.does.kind().to_owned();
+        let outcomes = step.outcomes();
+        let outcomes = (!outcomes.is_empty()).then(|| outcomes.to_vec());
         let (instructions, run, expect) = match step.does {
             Does::Work { instructions } => (instructions, None, None),
-            Does::Answer { instructions } => (Some(instructions), None, None),
+            Does::Answer { instructions, .. } => (Some(instructions), None, None),
             Does::Checks(Judges::Own { commands, expect }) => (None, Some(commands), Some(expect)),
             Does::Approval | Does::Checks(Judges::Required) | Does::Review => (None, None, None),
         };
@@ -521,6 +592,8 @@ impl From<PipelineStep> for StepFields {
             instructions,
             run,
             expect,
+            outcomes,
+            when: step.when,
         }
     }
 }
@@ -535,10 +608,22 @@ impl TryFrom<StepFields> for PipelineStep {
             instructions,
             run,
             expect,
+            outcomes,
+            when,
         } = fields;
+        // An empty list says that there are some, and names none.
+        if outcomes.as_ref().is_some_and(Vec::is_empty) {
+            return Err(PipelineError::Outcomes(name));
+        }
+        if outcomes.is_some() && does != Does::ANSWER {
+            return Err(PipelineError::OutcomesWithoutAnswer(name));
+        }
         let does = match (does.as_str(), instructions, run, expect) {
             (Does::WORK, instructions, None, None) => Does::Work { instructions },
-            (Does::ANSWER, Some(instructions), None, None) => Does::Answer { instructions },
+            (Does::ANSWER, Some(instructions), None, None) => Does::Answer {
+                instructions,
+                outcomes: outcomes.unwrap_or_default(),
+            },
             (Does::APPROVAL, None, None, None) => Does::Approval,
             (Does::CHECKS, None, None, None) => Does::Checks(Judges::Required),
             (Does::CHECKS, None, Some(commands), expect) => Does::Checks(Judges::Own {
@@ -561,7 +646,7 @@ impl TryFrom<StepFields> for PipelineStep {
             }
             _ => return Err(PipelineError::UnknownKind { step: name, does }),
         };
-        Ok(Self { name, does })
+        Ok(Self { name, does, when })
     }
 }
 

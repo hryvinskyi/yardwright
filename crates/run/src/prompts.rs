@@ -4,6 +4,7 @@ use std::fmt::Write as _;
 use std::path::PathBuf;
 
 use yw_domain::ids::ItemId;
+use yw_domain::run::pipeline::StepOutcome;
 use yw_domain::run::story::Story;
 use yw_domain::run::view::ViewName;
 use yw_domain::run::words::SaidToRun;
@@ -278,6 +279,9 @@ pub struct Given<'a> {
     pub instructions: Option<&'a str>,
     /// Whether the agent answers in words in this step, and changes no file.
     pub in_words: bool,
+    /// What the answer of the step can come to, of which the agent names one; empty where nothing
+    /// depends on it.
+    pub outcomes: &'a [StepOutcome],
     /// What its steps answered for a person to read, each with what they said of it.
     pub answers: &'a [StepAnswer],
     /// Whether no other agent reviews the work before it is published.

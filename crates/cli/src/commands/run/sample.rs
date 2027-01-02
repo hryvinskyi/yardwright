@@ -12,6 +12,7 @@ use yw_domain::ids::ItemId;
 use yw_domain::item::SendingKey;
 use yw_domain::radar::BranchName;
 use yw_domain::review::PrRef;
+use yw_domain::run::pipeline::StepOutcome;
 use yw_domain::run::sessions::SessionNumber;
 use yw_domain::run::start_point::{Agreed, FromPull, PullWay};
 use yw_domain::run::turns::{FilesWentBack, GoBack};
@@ -96,12 +97,43 @@ pub(super) fn answered(told: bool) -> Record {
     .unwrap();
     let said = Step::Explained {
         text: "Each line is rounded by itself.".to_owned(),
+        outcome: None,
         said: None,
     };
     let new = new_run().following(pipeline);
     let mut record = record_of(new, place(), "widgets", vec![said], true);
     record.told = told;
     record
+}
+
+/// A run whose first answer came to `outcome`. Only a bug is worked on; anything else is answered, and the run
+/// is over with that.
+pub(super) fn sorted(outcome: &str) -> Record {
+    let for_bugs =
+        |name: &str, does: &str| json!({"name": name, "does": does, "when": {"triage": ["bug"]}});
+    let pipeline: Pipeline = serde_json::from_value(json!({
+        "name": "sorted", "title": "Sorted first",
+        "steps": [
+            {
+                "name": "triage", "does": "answer", "instructions": "Say what it is.",
+                "outcomes": ["bug", "question"],
+            },
+            for_bugs("fix", "work"), for_bugs("checks", "checks"),
+        ],
+    }))
+    .unwrap();
+    let said = Step::Explained {
+        text: "Each line is rounded by itself.".to_owned(),
+        outcome: Some(StepOutcome::parse(outcome).unwrap()),
+        said: None,
+    };
+    record_of(
+        new_run().following(pipeline),
+        place(),
+        "widgets",
+        vec![said],
+        true,
+    )
 }
 
 /// The record of a run whose pull request waits for its person. A wait for the forge's checks ended as

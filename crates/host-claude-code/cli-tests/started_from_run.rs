@@ -143,7 +143,7 @@ fn work_of_another_run_that_cannot_be_had_is_refused_by_its_reason_and_leaves_no
     refused(&key, "is not in this checkout");
 
     let newer = json!({
-        "contract": 6, "run": key, "item": item, "state": "stopped", "pipeline": "bug",
+        "contract": 7, "run": key, "item": item, "state": "stopped", "pipeline": "bug",
     });
     fs::write(lab.journal(&key), newer.to_string()).unwrap();
     refused(&key, "needs a newer yw");

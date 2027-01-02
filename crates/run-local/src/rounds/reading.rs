@@ -4,6 +4,7 @@
 use std::sync::atomic::Ordering;
 
 use yw_domain::commit::CommitSha;
+use yw_domain::run::pipeline::StepOutcome;
 use yw_domain::run::words::SaidToRun;
 use yw_run::{
     Assignment, BackRequest, Given, ItemBrief, Order, Spent, Step, Work, Workplace,
@@ -46,7 +47,7 @@ impl Rounds<'_> {
         };
         let prompt = implementer_prompt(item, assignment, &[], given);
         let prompt = if run.was_cut_off() {
-            after_a_cut_in_words(&prompt)
+            after_a_cut_in_words(&prompt, known.outcomes)
         } else {
             prompt
         };
@@ -92,14 +93,22 @@ impl Rounds<'_> {
         };
         progress.hear(&report);
         let text = answer_of(&report, &private);
-        (self.leave_with(text, progress, spent), spent)
+        let outcome = StepOutcome::parse(&report.outcome).ok();
+        (self.leave_with(text, outcome, progress, spent), spent)
     }
 
-    /// The step that leaves an answer with `text`, which took `spent`, and with what the person said
-    /// meanwhile. A run stopped by then leaves their words where they wait.
-    fn leave_with(&self, text: String, progress: &mut Progress, spent: Spent) -> Step {
+    /// The step that leaves an answer with `text`, which came to `outcome` and took `spent`, and with what
+    /// the person said meanwhile. A run stopped by then leaves their words where they wait.
+    fn leave_with(
+        &self,
+        text: String,
+        outcome: Option<StepOutcome>,
+        progress: &mut Progress,
+        spent: Spent,
+    ) -> Step {
         let left = Step::Explained {
             text: text.clone(),
+            outcome: outcome.clone(),
             said: None,
         };
         // Their words are asked for only while another agent may start. This one is counted by what it
@@ -116,7 +125,11 @@ impl Rounds<'_> {
         if self.stop.load(Ordering::Relaxed) {
             return Step::Stopped;
         }
-        Step::Explained { text, said }
+        Step::Explained {
+            text,
+            outcome,
+            said,
+        }
     }
 
     /// The end of a run whose agent was only to read and did not leave the tree at `at`: `ended`, once

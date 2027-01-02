@@ -132,7 +132,7 @@ fn the_first_work_after_an_answer_is_told_all_of_its_item_and_what_a_person_agre
 
 #[test]
 fn an_agent_cut_off_from_its_answer_is_not_told_that_it_changed_files() {
-    let prompt = after_a_cut_in_words("Say how.");
+    let prompt = after_a_cut_in_words("Say how.", &[]);
     assert!(prompt.ends_with("\n\nSay how."), "{prompt}");
     assert!(prompt.contains("ended without"), "{prompt}");
     assert!(!prompt.contains("file"), "{prompt}");

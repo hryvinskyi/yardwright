@@ -61,12 +61,12 @@ does = "checks"
 
 #[test]
 fn a_file_for_other_rules_is_refused_with_those_this_yw_knows_whatever_else_it_says() {
-    for contract in ["2", "0"] {
+    for contract in ["3", "0", "-1"] {
         let text = format!("contract = {contract}\nends = \"an answer\"\nsteps = 3\n");
         let refused = read(&text).unwrap_err().to_string();
         assert!(
             refused.contains(&format!("contract {contract}"))
-                && refused.contains("this yw knows contract 1"),
+                && refused.contains("this yw knows contracts 1 to 2"),
             "{refused}"
         );
     }
@@ -74,6 +74,23 @@ fn a_file_for_other_rules_is_refused_with_those_this_yw_knows_whatever_else_it_s
     for text in [unsaid.clone(), format!("contract = \"1\"\n{unsaid}")] {
         assert_eq!(read(&text), Err(PipelineFileError::NoContract), "{text}");
     }
+}
+
+#[test]
+fn a_file_says_what_an_answer_can_come_to_only_by_the_rules_that_know_it() {
+    let text = of_steps(
+        "[[steps]]\nname = \"triage\"\ndoes = \"answer\"\ninstructions = \"Say what it is.\"\n\
+         outcomes = [\"bug\", \"question\"]\n\
+         [[steps]]\nname = \"fix\"\ndoes = \"work\"\nwhen = { triage = [\"bug\"] }\n\
+         [[steps]]\nname = \"checks\"\ndoes = \"checks\"\nwhen.triage = [\"bug\"]\n",
+    );
+    let refused = read(&text).unwrap_err();
+    let (written, needed) = (1, 2);
+    assert_eq!(refused, PipelineFileError::Earlier { written, needed });
+    let read = read(&text.replace("contract = 1", "contract = 2")).unwrap();
+    let steps = &serde_json::to_value(read).unwrap()["steps"];
+    assert_eq!(steps[0]["outcomes"], json!(["bug", "question"]));
+    assert_eq!(steps[2]["when"], json!({ "triage": ["bug"] }));
 }
 
 #[test]

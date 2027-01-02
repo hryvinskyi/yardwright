@@ -12,8 +12,9 @@ use crate::agent::Said;
 /// The JSON schema an implementer's closing answer is asked to meet. Every property is required and
 /// none may be added, which is what a provider that enforces schemas takes. `why`, `changes`, `views`
 /// and `no_views` have no limit here: what is too long is shortened where it is shown, and costs no
-/// answer. The schema is the same for every run, so it says itself when there are no views to name.
-pub const IMPLEMENT_SCHEMA: &str = r#"{"type":"object","additionalProperties":false,"required":["title","why","changes","summary","assumptions","questions","reply","views","no_views"],"properties":{"title":{"type":"string"},"why":{"type":"string"},"changes":{"type":"array","items":{"type":"string"}},"summary":{"type":"string"},"assumptions":{"type":"array","items":{"type":"string"}},"questions":{"type":"array","maxItems":5,"items":{"type":"object","additionalProperties":false,"required":["question","choices"],"properties":{"question":{"type":"string","maxLength":300},"choices":{"type":"array","maxItems":4,"items":{"type":"string","maxLength":100}}}}},"reply":{"type":"string"},"views":{"type":"array","description":"The views that show the change. Leave it empty when the work names no list of pictures.","items":{"type":"object","additionalProperties":false,"required":["name","caption"],"properties":{"name":{"type":"string"},"caption":{"type":"string"}}}},"no_views":{"type":"string","description":"Why no view shows the change. Leave it empty when the work names no list of pictures."}}}"#;
+/// answer. The schema is the same for every run, so it says itself when there are no views or
+/// outcomes to name.
+pub const IMPLEMENT_SCHEMA: &str = r#"{"type":"object","additionalProperties":false,"required":["title","why","changes","summary","assumptions","questions","reply","views","no_views","outcome"],"properties":{"title":{"type":"string"},"why":{"type":"string"},"changes":{"type":"array","items":{"type":"string"}},"summary":{"type":"string"},"assumptions":{"type":"array","items":{"type":"string"}},"questions":{"type":"array","maxItems":5,"items":{"type":"object","additionalProperties":false,"required":["question","choices"],"properties":{"question":{"type":"string","maxLength":300},"choices":{"type":"array","maxItems":4,"items":{"type":"string","maxLength":100}}}}},"reply":{"type":"string"},"views":{"type":"array","description":"The views that show the change. Leave it empty when the work names no list of pictures.","items":{"type":"object","additionalProperties":false,"required":["name","caption"],"properties":{"name":{"type":"string"},"caption":{"type":"string"}}}},"no_views":{"type":"string","description":"Why no view shows the change. Leave it empty when the work names no list of pictures."},"outcome":{"type":"string","description":"The one of the outcomes named in this step that the answer comes to. Leave it empty when the step names none."}}}"#;
 
 /// A view that an implementer names as what shows its work, in its own words.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize)]
@@ -55,6 +56,9 @@ pub struct Report {
     pub views: Vec<NamedView>,
     /// Why there is nothing to see of the change. Empty when the program gave no reason.
     pub no_views: String,
+    /// What the answer comes to, in the word it gave; nobody checked yet that the step has such an outcome.
+    /// Empty when it named none.
+    pub outcome: String,
 }
 
 impl Report {
@@ -110,6 +114,8 @@ struct Written {
     views: Vec<NamedView>,
     #[serde(default)]
     no_views: String,
+    #[serde(default)]
+    outcome: String,
 }
 
 /// Reads an implementer's closing answer: [`Said::Asked`] when it asks anything, else
@@ -131,6 +137,7 @@ pub fn read_report(text: &str) -> Result<Said, ReportUnreadable> {
         assumptions: saying_something(&written.assumptions),
         views: written.views.into_iter().map(NamedView::trimmed).collect(),
         no_views: written.no_views.trim().to_owned(),
+        outcome: written.outcome.trim().to_owned(),
     }))
 }
 

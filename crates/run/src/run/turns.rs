@@ -459,7 +459,7 @@ impl Run {
     fn ends_a_turn(&self, step: &Step) -> bool {
         match step {
             Step::Implemented | Step::LeftAsItWas => true,
-            Step::Explained { text, .. } => !text.trim().is_empty(),
+            Step::Explained { text, outcome, .. } => self.is_answered_by(text, outcome.as_ref()),
             // Git may have brought the two together by itself.
             Step::BroughtIn => matches!(self.state, State::Implementing(_)),
             Step::Assigned(_)

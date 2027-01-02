@@ -23,10 +23,20 @@ pub enum PipelineFileError {
     NoContract,
     /// It is written for rules this yw does not know.
     #[error(
-        "it is written for contract {0}, and this yw knows contract {known}",
+        "it is written for contract {0}, and this yw knows contracts 1 to {known}",
         known = Pipeline::CONTRACT
     )]
     Contract(i64),
+    /// It says what the rules it is written for do not know.
+    #[error(
+        "outcomes and when belong to contract {needed}, and the file is written for contract {written}"
+    )]
+    Earlier {
+        /// The rules it is written for.
+        written: u32,
+        /// The earliest rules that know all it says.
+        needed: u32,
+    },
     /// The text is not the table asked for.
     #[error("{0}")]
     Form(String),
@@ -56,7 +66,8 @@ struct Described {
 ///
 /// # Errors
 /// [`PipelineFileError`] with the step and the rule it breaks. That a file is written for other rules
-/// than this yw knows comes before everything else that is wrong with it.
+/// than this yw knows comes before everything else that is wrong with it. One that says more than its
+/// rules know is not followed either, as a yw that knows those alone would not read it.
 pub fn read_pipeline(name: PipelineName, text: &str) -> Result<Pipeline, PipelineFileError> {
     let form = |error: toml::de::Error| PipelineFileError::Form(error.message().to_owned());
     let mut file: toml::Table = toml::from_str(text).map_err(form)?;
@@ -64,13 +75,18 @@ pub fn read_pipeline(name: PipelineName, text: &str) -> Result<Pipeline, Pipelin
         .remove(CONTRACT)
         .and_then(|contract| contract.as_integer())
         .ok_or(PipelineFileError::NoContract)?;
-    if contract != i64::from(Pipeline::CONTRACT) {
-        return Err(PipelineFileError::Contract(contract));
-    }
+    let known = u32::try_from(contract).ok();
+    let written = known.filter(|contract| (1..=Pipeline::CONTRACT).contains(contract));
+    let written = written.ok_or(PipelineFileError::Contract(contract))?;
     let Described { title, steps } = file.try_into().map_err(form)?;
     let steps = steps.into_iter().zip(1..).map(read_step);
     let steps = steps.collect::<Result<_, _>>()?;
-    Ok(Pipeline::new(name, title, steps)?)
+    let pipeline = Pipeline::new(name, title, steps)?;
+    let needed = pipeline.contract();
+    if needed > written {
+        return Err(PipelineFileError::Earlier { written, needed });
+    }
+    Ok(pipeline)
 }
 
 /// One step of the file and its number.

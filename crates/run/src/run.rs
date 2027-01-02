@@ -20,6 +20,7 @@ use yw_domain::commit::CommitSha;
 use yw_domain::ids::ItemId;
 use yw_domain::review::PrRef;
 use yw_domain::run::RunKey;
+use yw_domain::run::pipeline::StepOutcome;
 use yw_domain::run::questions::Questions;
 use yw_domain::run::wishes::WordsWish;
 use yw_domain::run::words::SaidToRun;
@@ -60,6 +61,9 @@ pub enum Step {
     Explained {
         /// The answer. One that says nothing is that of an agent which ended before its answer.
         text: String,
+        /// What it came to, as the agent named it. In a step that has outcomes, an answer that came to
+        /// none of them is taken as one that says nothing.
+        outcome: Option<StepOutcome>,
         /// What the person who runs it said meanwhile.
         said: Option<Box<SaidToRun>>,
     },
@@ -335,7 +339,8 @@ impl Run {
     /// answer when they are to approve it or when the run ends with it. What they said while the agent
     /// was at it is worked on before that, as long as a limit does not forbid it. Consent leads to the
     /// next step; any other words go back to the answer with no fix round used, and approval of the new
-    /// answer is asked anew. A run whose pipeline has no work is [`State::Answered`] after its last step.
+    /// answer is asked anew. What an answer came to can decide which steps follow it. A run that takes no
+    /// step of work is [`State::Answered`] after its last step.
     ///
     /// An agent that ends before its answer is started again, [`Run::MOST_CUTS`] times in a row at
     /// most. That uses no fix round, and what the agent took counts.
@@ -496,9 +501,14 @@ impl Run {
                 next.record_what_was_heard();
                 next.pass_on()
             }
-            (State::Implementing(_), Step::Explained { text, said }) if self.answers_in_words() => {
-                next.explained(text, said.map(|said| *said))
-            }
+            (
+                State::Implementing(_),
+                Step::Explained {
+                    text,
+                    outcome,
+                    said,
+                },
+            ) if self.answers_in_words() => next.explained(text, outcome, said.map(|said| *said)),
             (State::Implementing(assignment), Step::LeftAsItWas)
                 if *assignment != Assignment::Conflicts && self.may_leave_as_it_is() =>
             {

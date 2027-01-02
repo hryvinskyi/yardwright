@@ -121,7 +121,7 @@ pub(super) async fn claim_on(
     branch: &BranchName,
     session: SessionId,
 ) -> Result<Claimed, Failure> {
-    let branches = if record.progress.run.pipeline().has_work() {
+    let branches = if record.progress.run.may_work() {
         let named = NamedBranch::parse(branch.as_str())
             .map_err(|error| Failure::config("invalid_branch", error.to_string()))?;
         branch::branches(&[named], connection, &connection.me)?

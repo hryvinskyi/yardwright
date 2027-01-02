@@ -18,6 +18,7 @@ pub(super) fn says(summary: &str) -> String {
 pub(super) fn answers(instructions: &str) -> Does {
     Does::Answer {
         instructions: instructions.to_owned(),
+        outcomes: Vec::new(),
     }
 }
 
@@ -181,6 +182,64 @@ fn an_approved_plan_is_worked_on_in_its_session_with_all_a_first_work_gets_and_i
         assert!(agent.prompt(2).contains(of_work), "{}", agent.prompt(2));
     }
     assert!(factory.reviewer.prompt(1).contains(PLAN));
+}
+
+/// The branch of a script that closes its turn with `summary` and says that it came to `outcome`.
+fn comes_to(outcome: &str, summary: &str) -> String {
+    let outcome = format!(r#""outcome":"{outcome}","questions""#);
+    says(summary).replace(r#""questions""#, &outcome)
+}
+
+/// What is a bug is mended, and what is a question is answered.
+fn sorted() -> Pipeline {
+    serde_json::from_value(serde_json::json!({
+        "name": "sorted", "title": "Sorted first",
+        "steps": [
+            {
+                "name": "triage", "does": "answer", "instructions": "Say what it is.",
+                "outcomes": ["bug", "question"],
+            },
+            {
+                "name": "reply", "does": "answer", "instructions": "Say why.",
+                "when": {"triage": ["question"]},
+            },
+            {"name": "fix", "does": "work", "when": {"triage": ["bug"]}},
+            {"name": "checks", "does": "checks", "when": {"triage": ["bug"]}},
+        ],
+    }))
+    .unwrap()
+}
+
+#[test]
+fn what_an_agent_says_its_answer_came_to_leads_the_run_and_a_word_the_step_does_not_name_is_asked_for_again()
+ {
+    let bug = format!(
+        "1) {} ;;\n2) {} ;;\n{RIGHT}",
+        comes_to("feature", "It is new."),
+        comes_to("bug", "Zero is charged.")
+    );
+    let factory = Factory::new(&bug, APPROVE, 0);
+    let progress = factory.go_on(factory.prepared(&sorted()), |_| {});
+    assert_eq!(*progress.run.state(), published());
+    let agent = &factory.implementer;
+    let works: Vec<String> = (1..=agent.calls()).map(|call| agent.work(call)).collect();
+    assert_eq!(works, ["answer", "answer", "implement"]);
+    assert!(
+        agent.prompt(2).contains("`bug`, `question`"),
+        "{}",
+        agent.prompt(2)
+    );
+
+    let question = format!(
+        "1) {} ;;\n*) {} ;;",
+        comes_to("question", "They ask why."),
+        says("It is meant so.")
+    );
+    let factory = Factory::new(&question, APPROVE, 0);
+    let progress = factory.go_on(factory.prepared(&sorted()), |_| {});
+    assert_eq!(*progress.run.state(), State::Answered);
+    assert_eq!(texts(&progress), ["It is meant so."]);
+    assert_eq!(factory.implementer.calls(), 2);
 }
 
 #[test]

@@ -2,12 +2,12 @@
 
 use serde::{Deserialize, Serialize};
 
-use yw_domain::run::pipeline::PipelineName;
+use yw_domain::run::pipeline::{PipelineName, StepOutcome};
 use yw_domain::run::questions::Questions;
 use yw_domain::run::words::SaidToRun;
 
-use super::Run;
-use crate::pipeline::Does;
+use super::{Run, Step};
+use crate::pipeline::{Does, PipelineStep};
 use crate::state::{Assignment, State};
 
 /// What a step of a run said to its person.
@@ -19,6 +19,9 @@ pub struct StepAnswer {
     pub number: u32,
     /// What it says.
     pub text: String,
+    /// What it came to, where the step has outcomes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub outcome: Option<StepOutcome>,
     /// What the person said of it; none before they did, and where nobody is asked.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub verdict: Option<Verdict>,
@@ -31,6 +34,9 @@ pub struct UnreadAnswer {
     pub step: PipelineName,
     /// What it says.
     pub text: String,
+    /// What it came to, where the step has outcomes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub outcome: Option<StepOutcome>,
 }
 
 /// An answer of a step, whether or not a person was given it to read.
@@ -104,29 +110,55 @@ impl Run {
             .is_some_and(|step| matches!(step.does, Does::Answer { .. }))
     }
 
-    /// Where the run stands once its agent answered with `text`, its person having `said` something
-    /// meanwhile.
-    pub(super) fn explained(&mut self, text: String, said: Option<SaidToRun>) -> State {
-        if text.trim().is_empty() {
+    /// Whether `text`, which came to `outcome`, answers the step the run stands on: it says something, and
+    /// came to one of the outcomes that the step has.
+    pub(super) fn is_answered_by(&self, text: &str, outcome: Option<&StepOutcome>) -> bool {
+        let outcomes = self.step_now().map_or(&[][..], PipelineStep::outcomes);
+        !text.trim().is_empty()
+            && (outcomes.is_empty() || outcome.is_some_and(|outcome| outcomes.contains(outcome)))
+    }
+
+    /// Whether `step` is an answer that the step the run stands on cannot take for one.
+    pub fn is_left_unanswered_by(&self, step: &Step) -> bool {
+        matches!(
+            step,
+            Step::Explained { text, outcome, .. } if !self.is_answered_by(text, outcome.as_ref())
+        )
+    }
+
+    /// Where the run stands once its agent answered with `text`, which came to `outcome`, its person having
+    /// `said` something meanwhile.
+    pub(super) fn explained(
+        &mut self,
+        text: String,
+        outcome: Option<StepOutcome>,
+        said: Option<SaidToRun>,
+    ) -> State {
+        if !self.is_answered_by(&text, outcome.as_ref()) {
             self.hear(said);
             return self.cut_off();
         }
+        // An outcome that the step does not have decides nothing.
+        let has_outcomes = self
+            .step_now()
+            .is_some_and(|step| !step.outcomes().is_empty());
+        let outcome = outcome.filter(|_| has_outcomes);
         self.cuts = 0;
         self.by_word = false;
         self.record_what_was_heard();
-        if !self.is_read_next() {
+        if !self.is_read_after(outcome.as_ref()) {
             self.hear(said);
-            self.keep_unread(text);
+            self.keep_unread(text, outcome);
             return self.pass_on();
         }
         // A person reads the answer to what they said, unless no agent can start on that any more.
         if said.is_some() && self.limit_before_agent().is_none() {
             self.work_on(said);
-            self.keep_unread(text);
+            self.keep_unread(text, outcome);
             return State::Implementing(Assignment::Words);
         }
         self.hear(said);
-        self.keep_answer(text);
+        self.keep_answer(text, outcome);
         self.pass_on()
     }
 
@@ -150,18 +182,22 @@ impl Run {
         }
     }
 
-    /// Whether a person reads what the step the run stands on answers: they approve it, or the run
-    /// ends with it.
-    fn is_read_next(&self) -> bool {
-        self.pipeline()
-            .steps()
-            .get(self.place() + 1)
-            .is_none_or(|next| next.does == Does::Approval)
+    /// Whether a person reads what the step the run stands on answers when that comes to `outcome`: they
+    /// approve it, or the run ends with it.
+    fn is_read_after(&self, outcome: Option<&StepOutcome>) -> bool {
+        let mut outcomes = self.came_to();
+        if let (Some(step), Some(outcome)) = (self.step_now(), outcome) {
+            outcomes.insert(&step.name, outcome);
+        }
+        let pipeline = self.pipeline();
+        let next = pipeline.way(&outcomes).after(self.place());
+        let next = pipeline.steps().get(next);
+        next.is_none_or(|next| next.does == Does::Approval)
     }
 
     /// Keeps `text` as the latest answer of the step the run stands on, under a number that no answer had,
     /// one that the run went back before included: what is told of an answer goes by its number.
-    fn keep_answer(&mut self, text: String) {
+    fn keep_answer(&mut self, text: String, outcome: Option<StepOutcome>) {
         let given = self.step_answers.last().map_or(0, |answer| answer.number);
         let number = given.max(self.turns.last_answer()) + 1;
         self.keep(|step| {
@@ -169,6 +205,7 @@ impl Run {
                 step,
                 number,
                 text,
+                outcome,
                 verdict: None,
             })
         });
@@ -176,8 +213,14 @@ impl Run {
 
     /// Keeps `text` as the latest answer of the step the run stands on that no person is given to read.
     /// The agent goes on from it, and one in a new session knows it from here alone.
-    fn keep_unread(&mut self, text: String) {
-        self.keep(|step| Answered::Unread(UnreadAnswer { step, text }));
+    fn keep_unread(&mut self, text: String, outcome: Option<StepOutcome>) {
+        self.keep(|step| {
+            Answered::Unread(UnreadAnswer {
+                step,
+                text,
+                outcome,
+            })
+        });
     }
 
     /// Keeps what the step the run stands on answered.

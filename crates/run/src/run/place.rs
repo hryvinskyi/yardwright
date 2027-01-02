@@ -9,7 +9,7 @@ use yw_domain::run::questions::Questions;
 
 use super::Run;
 use crate::outcome::Checks;
-use crate::pipeline::{Does, Expect, Judges, Pipeline, PipelineStep};
+use crate::pipeline::{CameTo, Does, Expect, Judges, Pipeline, PipelineStep, Way};
 use crate::state::{Assignment, Failure, State};
 
 /// The pipeline that a run was told to follow, as it was described when the run began, and the place
@@ -106,6 +106,33 @@ impl Run {
             .map_or_else(|| Pipeline::feature(), |follows| &follows.pipeline)
     }
 
+    /// What its steps that answer came to so far.
+    pub(super) fn came_to(&self) -> CameTo<'_> {
+        let read = self.step_answers.iter();
+        let read = read.map(|answer| (&answer.step, answer.outcome.as_ref()));
+        let unread = self.unread_answers.iter();
+        let unread = unread.map(|answer| (&answer.step, answer.outcome.as_ref()));
+        read.chain(unread)
+            .filter_map(|(step, outcome)| Some((step, outcome?)))
+            .collect()
+    }
+
+    /// The way it takes through its pipeline, by what its steps came to so far.
+    pub(super) fn way(&self) -> Way<'_> {
+        self.pipeline().way(&self.came_to())
+    }
+
+    /// Whether it changes the files, or may yet: that can depend on what a step of it comes to. A run that
+    /// does not ends with an answer, and has nothing to publish.
+    pub fn may_work(&self) -> bool {
+        self.way().may_work()
+    }
+
+    /// Whether another agent judges its work before it is published, or may yet.
+    pub fn may_be_reviewed(&self) -> bool {
+        self.way().may_be_reviewed()
+    }
+
     /// The step it stands on; none once the last is behind it, and when it is over.
     pub fn step_now(&self) -> Option<&PipelineStep> {
         self.pipeline().steps().get(self.place())
@@ -148,23 +175,24 @@ impl Run {
     /// Leaves the step it stands on behind, and says what the next one makes of the run. The first work
     /// is told of the whole item, also after answers: they needed less of what it says.
     pub(super) fn pass_on(&mut self) -> State {
-        let place = self.place() + 1;
+        let way = self.way();
+        let place = way.after(self.place());
+        let is_first_work = !way.has_work_before(place);
+        let (may_work, answered) = (way.may_work(), way.agent_for(place));
         self.stand_at(place);
         let pipeline = self.pipeline();
         let Some(step) = pipeline.steps().get(place) else {
-            return if pipeline.has_work() {
+            return if may_work {
                 State::Publishing
             } else {
                 State::Answered
             };
         };
         match step.does {
-            Does::Work { .. } if !pipeline.has_work_before(place) => {
-                State::Implementing(Assignment::Item)
-            }
+            Does::Work { .. } if is_first_work => State::Implementing(Assignment::Item),
             Does::Work { .. } | Does::Answer { .. } => State::Implementing(Assignment::NextStep),
             Does::Approval => {
-                let answer = pipeline.steps().get(pipeline.agent_for(place));
+                let answer = pipeline.steps().get(answered);
                 let approval = Questions::approval(&answer.unwrap_or(step).name);
                 self.asked += 1;
                 State::WaitingForAnswer(approval)
@@ -176,7 +204,8 @@ impl Run {
 
     /// Moves it back to the nearest step of its agent, and everything after that step follows again.
     pub(super) fn back_to_the_nearest_agent(&mut self) {
-        self.stand_at(self.pipeline().agent_for(self.place()));
+        let place = self.way().agent_for(self.place());
+        self.stand_at(place);
     }
 
     /// The state of work that goes back with `assignment`: one fix round used, or the run's end
@@ -193,7 +222,8 @@ impl Run {
 
     /// Has the finished work proven once more, by every judge of the last of it.
     pub(super) fn judge_again(&mut self) -> State {
-        self.stand_at(self.pipeline().judged_from());
+        let place = self.way().judged_from();
+        self.stand_at(place);
         State::Rechecking
     }
 
@@ -218,12 +248,12 @@ impl Run {
     /// checks between two steps of work or after those.
     pub fn judges_last_work(&self) -> bool {
         matches!(self.state, State::Checking | State::Rechecking)
-            && self.place() == self.pipeline().judged_from()
+            && self.place() == self.way().judged_from()
     }
 
     /// Whether the required checks passed in the step right behind it.
     fn has_just_passed_the_required_checks(&self) -> bool {
-        let behind = self.place().checked_sub(1);
+        let behind = self.way().before(self.place());
         let judge = behind.and_then(|place| self.pipeline().steps().get(place));
         judge.is_some_and(|step| step.does == Does::Checks(Judges::Required))
             && self.checks.as_ref().is_some_and(Checks::passed)
@@ -243,7 +273,7 @@ impl Run {
     pub fn stands_on_proven_work(&self) -> bool {
         match self.state {
             State::Reviewing | State::Publishing => true,
-            State::Checking => self.place() > self.pipeline().judged_from(),
+            State::Checking => self.place() > self.way().judged_from(),
             State::Preparing
             | State::Implementing(_)
             | State::Rechecking

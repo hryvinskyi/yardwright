@@ -80,6 +80,39 @@ impl PipelineName {
 
 string_value!(PipelineName, PipelineNameError);
 
+/// What a step that answers came to, in a word that the description of its pipeline names.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub struct StepOutcome(String);
+
+/// Why a text names no outcome of a step.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+#[error(
+    "an outcome of a step is 1 to {} lowercase letters, digits and '-', and begins with a letter or a \
+     digit",
+    StepOutcome::MAX_CHARS
+)]
+pub struct StepOutcomeError;
+
+impl StepOutcome {
+    /// The longest outcome, in characters.
+    pub const MAX_CHARS: usize = 40;
+
+    /// Parses an outcome.
+    ///
+    /// # Errors
+    /// [`StepOutcomeError`] when the text breaks the rule above.
+    pub fn parse(text: &str) -> Result<Self, StepOutcomeError> {
+        if is_slug(text, Self::MAX_CHARS, &['-']) {
+            Ok(Self(text.to_owned()))
+        } else {
+            Err(StepOutcomeError)
+        }
+    }
+}
+
+string_value!(StepOutcome, StepOutcomeError);
+
 /// What a pipeline is for, as a person reads it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "String", into = "String")]

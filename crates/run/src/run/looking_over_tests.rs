@@ -219,6 +219,7 @@ fn a_request_for_a_review_and_one_to_go_back_never_go_to_the_agent_as_words() {
     for request in [to_a_reviewer("w-9"), to_go_back] {
         let explained = Step::Explained {
             text: "Read.".to_owned(),
+            outcome: None,
             said: Some(Box::new(request.clone())),
         };
         for (run, step) in [
@@ -240,6 +241,7 @@ fn a_request_for_a_review_and_one_to_go_back_never_go_to_the_agent_as_words() {
 fn answers() -> Does {
     Does::Answer {
         instructions: "Say how.".to_owned(),
+        outcomes: Vec::new(),
     }
 }
 

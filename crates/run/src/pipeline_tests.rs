@@ -360,13 +360,10 @@ fn a_description_is_kept_in_the_shape_it_is_written_in_and_read_back_as_it_was()
     });
     assert_eq!(
         serde_json::from_value::<PipelineStep>(unsaid).unwrap(),
-        PipelineStep {
-            name: PipelineName::parse("lint").unwrap(),
-            does: Does::Checks(Judges::Own {
+        PipelineStep::new(PipelineName::parse("lint").unwrap(), Does::Checks(Judges::Own {
                 commands: vec![command],
                 expect: Expect::Pass,
-            }),
-        },
+})),
         "commands are to pass where nothing else is said"
     );
 }

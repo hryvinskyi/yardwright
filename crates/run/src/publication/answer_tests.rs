@@ -16,6 +16,7 @@ fn an_answer_is_its_summary_with_the_choices_below_and_nothing_without_a_summary
             caption: "A caption.".to_owned(),
         }],
         no_views: "No page.".to_owned(),
+        outcome: "bug".to_owned(),
     };
     let choices = [
         "Only refunds of\nexactly zero.",

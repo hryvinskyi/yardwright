@@ -186,12 +186,10 @@ fn a_program_that_tells_no_cost_works_only_when_that_is_agreed_and_its_tokens_ha
 #[test]
 fn a_pipeline_is_followed_when_it_changes_code_and_needs_nobody() {
     let named = |name: &str| PipelineName::parse(name).unwrap();
-    let step = |name: &str, does| PipelineStep {
-        name: named(name),
-        does,
-    };
+    let step = |name: &str, does| PipelineStep::new(named(name), does);
     let answer = Does::Answer {
         instructions: "Say why.".to_owned(),
+        outcomes: Vec::new(),
     };
     let answers = vec![step("why", answer)];
     let answers = Pipeline::new(named("why"), "Say why".to_owned(), answers).unwrap();

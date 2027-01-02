@@ -9,6 +9,9 @@ use super::*;
 #[path = "answering_tests.rs"]
 mod answering_tests;
 
+#[path = "choosing_tests.rs"]
+mod choosing_tests;
+
 #[path = "last_work_tests.rs"]
 mod last_work_tests;
 
@@ -45,10 +48,7 @@ fn own(name: &str, expect: Expect) -> Does {
 fn pipeline(steps: Vec<(&str, Does)>) -> Pipeline {
     let steps = steps
         .into_iter()
-        .map(|(name, does)| PipelineStep {
-            name: PipelineName::parse(name).unwrap(),
-            does,
-        })
+        .map(|(name, does)| PipelineStep::new(PipelineName::parse(name).unwrap(), does))
         .collect();
     let name = PipelineName::parse("bug").unwrap();
     Pipeline::new(name, "A failing test first".to_owned(), steps).unwrap()

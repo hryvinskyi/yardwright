@@ -25,7 +25,7 @@ impl Rounds<'_> {
         let (Some(checks), Some(head)) = (run.checks(), run.checked_head()) else {
             return (Step::Recheck, Spent::default());
         };
-        if run.pipeline().has_review() {
+        if run.may_be_reviewed() {
             let Some(review) = run.review() else {
                 return (Step::Recheck, Spent::default());
             };
@@ -63,7 +63,7 @@ impl Rounds<'_> {
             &[item.id],
             &[],
             checks.all().len(),
-            !run.pipeline().has_review(),
+            !run.may_be_reviewed(),
         );
         let evidence = PushEvidence {
             head,

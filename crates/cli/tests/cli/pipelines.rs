@@ -11,6 +11,12 @@ const QUICK: &str = "contract = 1\ntitle = \"No review\"\n\
     [[steps]]\nname = \"write\"\ndoes = \"work\"\n\
     [[steps]]\nname = \"checks\"\ndoes = \"checks\"\n";
 
+const SORTED: &str = "contract = 2\ntitle = \"Sorted first\"\n\
+    [[steps]]\nname = \"triage\"\ndoes = \"answer\"\ninstructions = \"Say what it is.\"\n\
+    outcomes = [\"bug\", \"slow\", \"question\"]\n\
+    [[steps]]\nname = \"fix\"\ndoes = \"work\"\nwhen = { triage = [\"bug\", \"slow\"] }\n\
+    [[steps]]\nname = \"checks\"\ndoes = \"checks\"\nwhen = { triage = [\"bug\", \"slow\"] }\n";
+
 #[test]
 fn every_pipeline_is_listed_and_where_the_settings_lead_with_why_one_cannot_be_followed() {
     let place = tempfile::tempdir().unwrap();
@@ -28,6 +34,7 @@ fn every_pipeline_is_listed_and_where_the_settings_lead_with_why_one_cannot_be_f
     write(&api, ".git/yw/pipelines/quick.toml", QUICK);
     let unjudged = QUICK.replace("does = \"checks\"", "does = \"review\"");
     write(&api, ".git/yw/pipelines/unjudged.toml", &unjudged);
+    write(&api, ".git/yw/pipelines/sorted.toml", SORTED);
 
     let own_plan = ".git/yw/pipelines/plan-first.toml";
     write(&api, own_plan, QUICK);
@@ -37,7 +44,13 @@ fn every_pipeline_is_listed_and_where_the_settings_lead_with_why_one_cannot_be_f
     let unset = json(&unset);
     let files = unset["pipelines"].as_array().unwrap().iter();
     let files: Vec<_> = files.map(|pipeline| pipeline["file"].as_str()).collect();
-    let described = ["plan-first.toml", "quick.toml", "unjudged.toml"].map(Some);
+    let described = [
+        "plan-first.toml",
+        "quick.toml",
+        "sorted.toml",
+        "unjudged.toml",
+    ]
+    .map(Some);
     assert_eq!(files, [&[None], &described[..]].concat(), "{unset}");
     let why = unset["unusable_settings"].as_str().unwrap();
     assert!(why.contains("run.toml does not exist"), "{why}");
@@ -59,6 +72,8 @@ fn every_pipeline_is_listed_and_where_the_settings_lead_with_why_one_cannot_be_f
         "{directory}"
     );
     let step = |name: &str, does: &str| fields!({"name": name, "does": does});
+    let when = fields!({"triage": ["bug", "slow"]});
+    let sorted = |name: &str, does: &str| fields!({"name": name, "does": does, "when": when});
     assert_eq!(
         listed,
         fields!({
@@ -82,6 +97,13 @@ fn every_pipeline_is_listed_and_where_the_settings_lead_with_why_one_cannot_be_f
                     "steps": [step("write", "work"), step("checks", "checks")],
                 },
                 {
+                    "name": "sorted", "file": "sorted.toml", "unfit": null, "title": "Sorted first",
+                    "steps": [
+                        {"name": "triage", "does": "answer", "outcomes": ["bug", "slow", "question"]},
+                        sorted("fix", "work"), sorted("checks", "checks"),
+                    ],
+                },
+                {
                     "name": "unjudged", "file": "unjudged.toml", "unfit": rule, "title": null,
                     "steps": [],
                 },
@@ -98,6 +120,7 @@ fn every_pipeline_is_listed_and_where_the_settings_lead_with_why_one_cannot_be_f
         "work, checks, review",
         "quick: No review",
         "write (work), checks",
+        "triage (answer), fix (work) when triage is bug or slow, checks when triage is bug or slow\n",
         rule,
         "there is no gone.toml",
     ] {

@@ -29,6 +29,7 @@ fn asking_for(key: &str, wish: Option<WordsWish>) -> SaidToRun {
 fn answer_while_told(text: &str) -> Step {
     Step::Explained {
         text: text.to_owned(),
+        outcome: None,
         said: Some(Box::new(asking_for("w-1", Some(a_new_session())))),
     }
 }

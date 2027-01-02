@@ -8,8 +8,8 @@ use std::path::PathBuf;
 
 use serde::Serialize;
 use yw_client::git_dirs::GitDirs;
-use yw_domain::run::pipeline::PipelineName;
-use yw_run::Pipeline;
+use yw_domain::run::pipeline::{PipelineName, StepOutcome};
+use yw_run::{Condition, Pipeline};
 
 use super::super::settings::{pipelines, run_file};
 use super::super::work::checkout_here;
@@ -43,6 +43,28 @@ struct Listed {
 struct ListedStep {
     name: PipelineName,
     does: &'static str,
+    /// What its answer can come to.
+    #[serde(skip_serializing_if = "<[StepOutcome]>::is_empty")]
+    outcomes: Vec<StepOutcome>,
+    /// What the steps before it have to come to for it to be taken.
+    #[serde(skip_serializing_if = "Condition::is_empty")]
+    when: Condition,
+}
+
+impl ListedStep {
+    /// The step in words: its name, what happens in it, and when a run takes it.
+    fn words(&self) -> String {
+        let mut words = if self.name.as_str() == self.does {
+            self.does.to_owned()
+        } else {
+            format!("{} ({})", self.name, self.does)
+        };
+        for (step, outcomes) in self.when.all() {
+            let outcomes: Vec<_> = outcomes.iter().map(StepOutcome::as_str).collect();
+            let _ = write!(words, " when {step} is {}", outcomes.join(" or "));
+        }
+        words
+    }
 }
 
 #[derive(Serialize)]
@@ -57,6 +79,8 @@ impl Listed {
         let steps = pipeline.steps().iter().map(|step| ListedStep {
             name: step.name.clone(),
             does: step.does.kind(),
+            outcomes: step.outcomes().to_vec(),
+            when: step.when.clone(),
         });
         Self {
             name: Some(pipeline.name().clone()),
@@ -85,13 +109,7 @@ impl Listed {
             let _ = writeln!(out, "  {file} cannot be used: {unfit}");
         }
         if let (Some(name), Some(title)) = (&self.name, &self.title) {
-            let steps = self.steps.iter().map(|step| {
-                if step.name.as_str() == step.does {
-                    step.does.to_owned()
-                } else {
-                    format!("{} ({})", step.name, step.does)
-                }
-            });
+            let steps = self.steps.iter().map(ListedStep::words);
             let steps = steps.collect::<Vec<_>>().join(", ");
             let _ = writeln!(out, "  {name}: {title}\n    {steps}");
         }

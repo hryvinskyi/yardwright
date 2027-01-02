@@ -18,6 +18,7 @@ use crate::{Stage, StageMetric, StageResult};
 fn explained(text: &str) -> Step {
     Step::Explained {
         text: text.to_owned(),
+        outcome: None,
         said: None,
     }
 }

@@ -124,7 +124,7 @@ pub(super) async fn answer_record(
         return drive(connection, journal, record, team, ctx, caller).await;
     }
     if !ends {
-        if record.progress.run.pipeline().has_work() {
+        if record.progress.run.may_work() {
             let trees = run_trees(&record);
             checked_work_forge(&trees, &settings, &record)?;
         }

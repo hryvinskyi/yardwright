@@ -534,6 +534,7 @@ pub(in crate::commands::run) mod tests {
         let pipeline = json!({"name": "research", "title": "Answers", "steps": steps});
         let said = Step::Explained {
             text: "Each line is rounded by itself.".to_owned(),
+            outcome: None,
             said: None,
         };
         answered.progress.run = [Step::Prepared(place()), said].into_iter().fold(

@@ -25,6 +25,7 @@ const CHANGE: &str = "Approve, but skip the cache";
 fn answers(instructions: &str) -> Does {
     Does::Answer {
         instructions: instructions.to_owned(),
+        outcomes: Vec::new(),
     }
 }
 
@@ -66,6 +67,7 @@ fn at_its_approval() -> Run {
 fn explained(text: &str) -> Step {
     Step::Explained {
         text: text.to_owned(),
+        outcome: None,
         said: None,
     }
 }
@@ -74,6 +76,7 @@ fn explained(text: &str) -> Step {
 fn explained_while_told() -> Step {
     Step::Explained {
         text: PLAN.to_owned(),
+        outcome: None,
         said: Some(Box::new(meanwhile())),
     }
 }
@@ -92,6 +95,7 @@ fn kept(step: &str, number: u32, text: &str, verdict: Option<Verdict>) -> StepAn
         step: PipelineName::parse(step).unwrap(),
         number,
         text: text.to_owned(),
+        outcome: None,
         verdict,
     }
 }
@@ -290,6 +294,7 @@ fn words_said_during_an_answer_that_an_agent_goes_on_from_are_told_with_the_next
 fn an_answer_that_says_nothing_is_a_cut_and_the_next_work_starts_with_none() {
     let blank = || Step::Explained {
         text: " \n".to_owned(),
+        outcome: None,
         said: Some(Box::new(meanwhile())),
     };
     let plan = pipeline(vec![

@@ -91,7 +91,7 @@ pub(super) async fn watch_the_slot(
     } = *stretch;
     let watch = |lease: &Lease| {
         let stop = Arc::clone(&caller.stop);
-        let has_work = record.progress.run.pipeline().has_work();
+        let has_work = record.progress.run.may_work();
         lease.watch(connection, ctx, stop, journal, has_work, UNHEARD_LIMIT)
     };
     Ok(match &record.lease {

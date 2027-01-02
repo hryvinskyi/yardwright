@@ -146,7 +146,7 @@ async fn drive_once(
     };
     let trees = &stretch.trees;
     let at_work = crew.filter(|_| record.progress.run.state().is_working());
-    let forge = if at_work.is_some() && record.progress.run.pipeline().has_work() {
+    let forge = if at_work.is_some() && record.progress.run.may_work() {
         Some(checked_work_forge(trees, settings, &record)?.with_budget(deadline, Arc::clone(stop)))
     } else {
         None

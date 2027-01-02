@@ -23,7 +23,7 @@ fn shown_by(
     proven: Option<&CommitSha>,
 ) -> Option<(Side, CommitSha)> {
     match step {
-        Step::Prepared(place) if run.published().is_none() && run.pipeline().has_work() => {
+        Step::Prepared(place) if run.published().is_none() && run.may_work() => {
             let start = place.start();
             let is_at_the_start = landed.is_none_or(|landed| landed.commit == *start);
             is_at_the_start.then(|| (Side::Before, start.clone()))

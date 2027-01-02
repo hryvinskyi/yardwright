@@ -12,6 +12,7 @@ fn answer(step: &str, number: u32, text: &str) -> StepAnswer {
         step: PipelineName::parse(step).unwrap(),
         number,
         text: text.to_owned(),
+        outcome: None,
         verdict: None,
     }
 }

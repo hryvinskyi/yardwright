@@ -10,10 +10,9 @@ use super::*;
 
 pub(super) fn pipeline(steps: Vec<(&str, Does)>) -> Pipeline {
     let name = |name: &str| PipelineName::parse(name).unwrap();
-    let steps = steps.into_iter().map(|(step, does)| PipelineStep {
-        name: name(step),
-        does,
-    });
+    let steps = steps
+        .into_iter()
+        .map(|(step, does)| PipelineStep::new(name(step), does));
     Pipeline::new(
         name("own"),
         "An order of its own".to_owned(),

@@ -33,6 +33,7 @@ fn what_an_agent_is_given_reaches_its_work_and_its_answers_and_no_other_command(
             "look",
             Does::Answer {
                 instructions: "Say why refunds are slow.".to_owned(),
+                outcomes: Vec::new(),
             },
         ),
         ("work", work("Skip the refund.")),
