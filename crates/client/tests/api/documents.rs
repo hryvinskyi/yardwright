@@ -96,6 +96,7 @@ fn a_document_goes_through_all_that_a_member_can_do_with_it() {
             folder: None,
             removed: true,
             after: None,
+            limit: None,
         };
         let listed = bob.documents(&query).await.unwrap();
         assert_eq!(listed.documents[0].document, gone.document);
@@ -171,7 +172,10 @@ fn a_conflict_is_listed_read_and_settled() {
             let is_text = matches!(editions, OrNewer::Known(Editions::Text { .. }));
             let is_file = matches!(editions, OrNewer::Known(Editions::File { .. }));
             assert!(is_text || is_file, "{editions:?}");
-            assert_eq!(alice.conflict_content(&listed).await.unwrap(), b"His\n");
+            assert_eq!(
+                alice.conflict_content(listed.conflict.id).await.unwrap(),
+                b"His\n"
+            );
 
             let id = listed.conflict.id;
             let settle = SettleConflict {

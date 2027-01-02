@@ -39,7 +39,7 @@ fn parse_file(text: &str) -> Result<FileId, String> {
 }
 
 /// The number of a `what`, as `yw item` shows it.
-fn parse_number(text: &str, what: &str) -> Result<u64, String> {
+pub(super) fn parse_number(text: &str, what: &str) -> Result<u64, String> {
     text.parse::<u64>()
         .ok()
         .filter(|number| *number > 0)

@@ -1085,6 +1085,7 @@ mod tests {
             },
             repos: Vec::new(),
             settings: SettingsDocument::default(),
+            keeps_documents: false,
         }
     }
 

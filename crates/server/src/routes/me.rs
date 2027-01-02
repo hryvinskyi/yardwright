@@ -24,6 +24,8 @@ struct MeAnswer {
     project: ProjectView,
     repos: Vec<RepoView>,
     settings: SettingsDocument,
+    /// Whether the routes of `/v1/knowledge` serve the project.
+    keeps_documents: bool,
 }
 
 #[derive(Serialize)]
@@ -97,6 +99,7 @@ pub async fn me(
             })
             .collect(),
         settings: reads.settings(&view.settings),
+        keeps_documents: state.trial_knowledge && view.settings.knowledge().enabled,
     };
     Ok(reply(StatusCode::OK, &answer))
 }

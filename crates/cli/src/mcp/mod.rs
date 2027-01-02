@@ -11,6 +11,7 @@
 mod answer;
 pub mod code;
 pub mod inputs;
+mod kb;
 mod link;
 mod push;
 mod tools;

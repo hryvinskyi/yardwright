@@ -29,6 +29,7 @@ use crate::commands::work::branch::NamedBranch;
 use crate::failure::{Failure, sentence};
 
 mod code;
+pub mod kb;
 mod notify;
 mod tracker;
 mod work_items;

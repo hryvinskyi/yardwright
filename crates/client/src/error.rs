@@ -15,12 +15,13 @@ use time::OffsetDateTime;
 
 use yw_code_model::publication::Pointer;
 use yw_domain::area::QualifiedArea;
+use yw_domain::document::DocumentPath;
 use yw_domain::handle::Handle;
-use yw_domain::ids::ItemId;
+use yw_domain::ids::{ItemId, VersionId};
 use yw_domain::item::{ExternalRef, ItemStatus};
 use yw_domain::repo::RemoteUrl;
 
-use crate::api::FoundItem;
+use crate::api::{FoundItem, NoteParagraph};
 
 /// Why a call did not give its answer.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
@@ -291,6 +292,24 @@ pub struct ErrorDetails {
     /// Where the target of a code graph stands, when it moved meanwhile.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub now: Option<Pointer>,
+    /// Where the document lies that the refusal is about.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<DocumentPath>,
+    /// The version of it that the refusal names, such as the latest one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<VersionId>,
+    /// Which change of several was refused, the first being 0.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub edit: Option<usize>,
+    /// The paragraphs that are there, where the one that was named is not or is not the only one.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub paragraphs: Vec<NoteParagraph>,
+    /// How many more there are.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub left_out: Option<usize>,
+    /// The headings that fit, each with those above it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub headings: Vec<Vec<String>>,
 }
 
 #[derive(Deserialize)]

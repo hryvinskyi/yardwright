@@ -149,7 +149,7 @@ pub struct Sent {
 }
 
 /// The key of a sending of these parts: the same parts, the same key.
-fn key_of(parts: &[&[u8]]) -> SendingKey {
+pub fn key_of(parts: &[&[u8]]) -> SendingKey {
     let mut hash = Sha256::new();
     for part in parts {
         // Its length keeps a part from running into the next one.
@@ -368,7 +368,10 @@ fn local_name(name: &FileName) -> String {
 }
 
 /// Writes a file that is not there yet, whole or not at all.
-fn write_new(path: &Path, content: &[u8]) -> Result<(), Failure> {
+///
+/// # Errors
+/// A [`Failure`] when something is there, and when it cannot be written.
+pub fn write_new(path: &Path, content: &[u8]) -> Result<(), Failure> {
     let shown = path.display();
     let mut file = fs::File::create_new(path).map_err(|error| {
         if error.kind() != io::ErrorKind::AlreadyExists {

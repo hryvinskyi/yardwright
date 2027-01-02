@@ -9,6 +9,7 @@ mod compare;
 mod extension;
 mod init;
 mod items;
+mod kb;
 mod manner;
 mod messages;
 mod notes;
@@ -45,6 +46,10 @@ pub use extension::{CallExtensionArgs, ExtensionCommand, TestExtensionArgs};
 pub use init::InitArgs;
 pub use items::{
     DepArgs, DepCommand, HistoryArgs, ItemsArgs, KeyArgs, NewArgs, PageArgs, SearchArgs,
+};
+pub use kb::{
+    KbCommand, KbConflictsArgs, KbEditArgs, KbEraseArgs, KbGetArgs, KbHistoryArgs, KbListArgs,
+    KbMoveArgs, KbPutArgs, KbRemoveArgs, KbRestoreArgs, KbSettleArgs,
 };
 pub use messages::{
     AckArgs, EscalateArgs, FeedbackCommand, InboxArgs, NotifyArgs, NotifyCommand, ReadArgs,
@@ -185,6 +190,9 @@ pub enum Command {
     /// Attach files to a work item, read one of them, or remove one.
     #[command(subcommand)]
     File(FileCommand),
+    /// Read and write the documents of the project, each with all its versions.
+    #[command(subcommand, hide = true)]
+    Kb(KbCommand),
     /// Follow a work item: `yw news` tells you what others do to it.
     Follow(KeyArgs),
     /// Follow a work item no longer, until you follow it again.

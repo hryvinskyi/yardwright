@@ -2594,6 +2594,7 @@ manifest::Manifest.inputs: snapshot::SnapshotInputs
 manifest::Manifest.packs.<name>: pack::PackSummary
 manifest::Manifest.texts
 manifest::Manifest.unread
+me::MeAnswer.keeps_documents
 me::MeAnswer.member: views::MemberView
 me::MeAnswer.project: me::ProjectView
 me::MeAnswer.repos[]: me::RepoView
@@ -3948,6 +3949,51 @@ yw_items parent
 yw_items published
 yw_items stage[]
 yw_items status = open | claimed | done | dropped
+yw_kb_conflicts
+yw_kb_conflicts after
+yw_kb_conflicts document
+yw_kb_conflicts settled
+yw_kb_edit
+yw_kb_edit document (required)
+yw_kb_edit edits[] (required)
+yw_kb_edit edits[].do = replace | remove | after | under (required)
+yw_kb_edit edits[].fingerprint
+yw_kb_edit edits[].headings[]
+yw_kb_edit edits[].nth
+yw_kb_edit edits[].text
+yw_kb_get
+yw_kb_get document (required)
+yw_kb_get paragraphs
+yw_kb_get skip
+yw_kb_get version
+yw_kb_history
+yw_kb_history before
+yw_kb_history document (required)
+yw_kb_history limit
+yw_kb_list
+yw_kb_list after
+yw_kb_list folder
+yw_kb_list removed
+yw_kb_move
+yw_kb_move document (required)
+yw_kb_move from (required)
+yw_kb_move to (required)
+yw_kb_put
+yw_kb_put accept_loss
+yw_kb_put document (required)
+yw_kb_put from
+yw_kb_put text (required)
+yw_kb_remove
+yw_kb_remove document (required)
+yw_kb_remove from (required)
+yw_kb_restore
+yw_kb_restore document (required)
+yw_kb_restore from (required)
+yw_kb_restore to
+yw_kb_restore version
+yw_kb_settle
+yw_kb_settle conflict (required)
+yw_kb_settle end = taken | dropped (required)
 yw_labels
 yw_lift
 yw_lift hold (required)

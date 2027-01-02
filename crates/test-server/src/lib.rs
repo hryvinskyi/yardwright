@@ -406,6 +406,7 @@ impl Listening {
             versions: self.versions,
             new_projects: NewProjects::Admins,
             code: self.code,
+            trial_knowledge: true,
             ..HttpOptions::default()
         };
         let service = router(self.app, self.search, streams, options)

@@ -16,9 +16,8 @@ use yw_domain::ids::{ConflictId, VersionId};
 use super::{Client, Repeat};
 use crate::api::{
     Conflicts, DocumentChange, DocumentFacts, DocumentHistory, DocumentInVersion, DocumentList,
-    DocumentName, DocumentRestored, DocumentsQuery, EditNote, EraseVersions, ListedConflict,
-    MoveDocument, NoteParagraphs, RemoveDocument, RestoreDocument, SettleConflict, VersionsErased,
-    WriteDocument,
+    DocumentName, DocumentRestored, DocumentsQuery, EditNote, EraseVersions, MoveDocument,
+    NoteParagraphs, RemoveDocument, RestoreDocument, SettleConflict, VersionsErased, WriteDocument,
 };
 use crate::error::ClientError;
 
@@ -199,8 +198,8 @@ impl Client {
     ///
     /// # Errors
     /// `conflict_settled`; `too_many_downloads` from a busy server; [`ClientError`].
-    pub async fn conflict_content(&self, of: &ListedConflict) -> Result<Vec<u8>, ClientError> {
-        let path = format!("/v1/knowledge/conflicts/{}/content", of.conflict.id);
+    pub async fn conflict_content(&self, conflict: ConflictId) -> Result<Vec<u8>, ClientError> {
+        let path = format!("/v1/knowledge/conflicts/{conflict}/content");
         self.any_body(self.request(Method::GET, &path)).await
     }
 

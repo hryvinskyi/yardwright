@@ -59,6 +59,9 @@ pub struct Me {
     pub repos: Vec<RepoRef>,
     /// The settings in their normal form.
     pub settings: SettingsDocument,
+    /// Whether the server keeps documents for the project.
+    #[serde(default)]
+    pub keeps_documents: bool,
 }
 
 impl Me {

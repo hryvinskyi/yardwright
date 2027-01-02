@@ -125,6 +125,9 @@ pub struct DocumentsQuery {
     /// Those after this one.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub after: Option<DocumentId>,
+    /// At most this many; as many as the server lists at once when `None`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub limit: Option<u32>,
 }
 
 /// A part of the list of documents.

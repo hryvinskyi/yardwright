@@ -25,6 +25,7 @@ pub mod hook;
 pub mod init;
 pub mod item;
 mod items_table;
+pub mod kb;
 #[cfg(unix)]
 mod kept;
 mod kept_code;
@@ -83,6 +84,7 @@ pub async fn run(command: Command, ctx: &Context) -> Result<(), Failure> {
         Command::Note(args) => notes::note(args, ctx).await,
         Command::React(args) => notes::react(args, ctx).await,
         Command::File(command) => files::run(command, ctx).await,
+        Command::Kb(command) => kb::run(command, ctx).await,
         Command::Follow(args) => news::follow(args, ctx).await,
         Command::Unfollow(args) => news::unfollow(args, ctx).await,
         Command::News(args) => news::news(args, ctx).await,

@@ -47,6 +47,8 @@ mod init_readers;
 #[cfg(test)]
 mod invitations;
 #[cfg(test)]
+mod kb;
+#[cfg(test)]
 mod labels;
 #[cfg(test)]
 mod login;
