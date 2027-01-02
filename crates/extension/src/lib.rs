@@ -18,8 +18,10 @@
 mod asked;
 mod check;
 mod discovery;
+mod environment;
 mod found;
 mod manifest;
+mod needs;
 mod path;
 mod protocol;
 mod publication;
@@ -31,8 +33,12 @@ mod verdict;
 pub use asked::{Asked, NotAsked};
 pub use check::CheckRequest;
 pub use discovery::DiscoverRequest;
+pub use environment::{
+    ExecuteAnswer, ExecuteRequest, ProvideAnswer, ProvideRequest, ReleaseAnswer, ReleaseRequest,
+};
 pub use found::{CommandCertainty, CommandStage, DiscoverAnswer, FoundCommand, FoundComponent};
 pub use manifest::{ExtensionId, ExtensionVersion, Manifest, ManifestError, Runs};
+pub use needs::{Isolation, Needs, Network, Offers, Unmet};
 pub use path::lies_below;
 pub use protocol::{AnswerError, Answering, Asking, LONGEST_ANSWER, Operation, Protocol};
 pub use publication::{

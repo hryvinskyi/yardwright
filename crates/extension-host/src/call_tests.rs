@@ -64,6 +64,7 @@ impl Plugged {
             environment: &self.environment,
             barred: &barred,
             request: &asked,
+            passes: false,
             answer: &answer,
             errors: &errors,
             time,

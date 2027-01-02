@@ -107,7 +107,7 @@
       "type": "string"
     },
     "operations": {
-      "description": "What it can be asked to do, one at least: `check`, `discover`, `publish` or `published`.",
+      "description": "What it can be asked to do, one at least: `check`, `discover`, `publish` and `published`, or `provide`, `execute` and `release` together.",
       "items": {
         "type": "string"
       },

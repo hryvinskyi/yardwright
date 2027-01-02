@@ -24,14 +24,11 @@ impl Rounds<'_> {
             commands, expect, ..
         })) = step.map(|step| &step.does)
         {
-            let judge =
-                |own: &'j StepCommand| checker.by_command((&own.name, &own.command), *expect, None);
+            let judge = |own: &'j StepCommand| checker.by_command(own.into(), *expect, None);
             return commands.iter().map(judge).collect();
         }
         let judge = |check: &'j ProjectCheck| match check {
-            ProjectCheck::Command(check) => {
-                checker.by_command((&check.name, &check.command), Expect::Pass, None)
-            }
+            ProjectCheck::Command(check) => checker.by_command(check.into(), Expect::Pass, None),
             ProjectCheck::Extension(check) => checker.by_extension(check, work),
         };
         self.settings.checks.iter().map(judge).collect()

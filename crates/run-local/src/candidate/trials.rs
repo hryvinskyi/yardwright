@@ -281,6 +281,7 @@ impl<'a> TreeTrials<'a> {
             program: &step.name,
             kind: "output",
             command: &step.command,
+            on: None,
             variables: &[],
             evidence_head: None,
             time: step.timeout_ms.map(Duration::from_millis),
@@ -315,6 +316,9 @@ impl<'a> TreeTrials<'a> {
                 "'{}' could not be run: {error}",
                 step.name
             ))),
+            Err(Unfinished::NoPlace(why) | Unfinished::Unfit(why)) => Err(CutShort::NoAnswer(
+                format!("'{}' was not run: {why}", step.name),
+            )),
             Err(Unfinished::WorkChanged(error)) => Err(error.into()),
         }
     }

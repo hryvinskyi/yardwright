@@ -109,6 +109,7 @@ impl<'a> Photographer<'a> {
                 program: &format!("view {}, {}", view.name, side.word()),
                 kind: OUTPUT,
                 command: &view.command,
+                on: None,
                 variables: &[
                     (FILE_VAR, file.as_os_str()),
                     (SIDE_VAR, side.word().as_ref()),

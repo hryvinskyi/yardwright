@@ -11,7 +11,10 @@ use yw_domain::run::tools::{AgentPlace, AgentVariables};
 use yw_domain::run::wishes::ChosenAgents;
 use yw_run::{AgentProfile, Limits};
 
-use super::{CiSettings, ExtensionSource, ProjectCheck, RunLabels, ViewCommand};
+use super::{
+    CiSettings, ExecutorName, ExecutorSettings, ExtensionSource, ProjectCheck, RunLabels,
+    ViewCommand,
+};
 
 /// How runs work in one repository.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -56,6 +59,9 @@ pub struct RunSettings {
     /// The programs that are plugged in, which the checks name.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub extensions: Vec<ExtensionSource>,
+    /// The places beside this machine that commands of the run can run in.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub executors: Vec<ExecutorSettings>,
     /// Trusted external evidence checks, run outside the assigned tree before a push.
     pub before_push: Vec<CheckCommand>,
     /// What shows how something looks before the work and after it, in the order it is taken.
@@ -120,6 +126,10 @@ pub struct CheckCommand {
     /// The command, run by `sh` at the top of the tree. One of `before_push` runs in a private directory
     /// outside it.
     pub command: String,
+    /// The executor that it runs on, by its name in `[[run.executors]]`, and on this machine when none is
+    /// named. A command of `before_push` names none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub on: Option<ExecutorName>,
 }
 
 impl RunSettings {

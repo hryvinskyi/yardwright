@@ -10,7 +10,8 @@ use yw_run::output::OutputEnd;
 use yw_run::{Check, Expect};
 
 use super::{CheckedOutcome, Judge, Said, Sitting, last_lines};
-use crate::commands::{Commands, Exit, NOT_THE_WORK, ShellCommand, Unfinished};
+use crate::commands::{Commands, Exit, NOT_THE_WORK, On, ShellCommand, Unfinished};
+use crate::settings::ExecutorName;
 
 /// What the names of the files begin with that hold what a check printed.
 const OUTPUT: &str = "check";
@@ -23,6 +24,8 @@ pub(super) struct ByCommand<'c> {
     pub(super) name: &'c str,
     /// What `sh` runs.
     pub(super) command: &'c str,
+    /// The place that it runs in instead of this machine.
+    pub(super) on: Option<&'c ExecutorName>,
     /// How it has to end.
     pub(super) expect: Expect,
     /// The commit it looks for evidence of, outside the tree; none for one that judges the tree.
@@ -37,21 +40,42 @@ impl Judge for ByCommand<'_> {
             program: name,
             kind: OUTPUT,
             command: self.command,
+            on: self.on.map(|executor| On {
+                executor,
+                may_be_made: true,
+            }),
             variables: &[],
             evidence_head: self.evidence_head,
             time: None,
         };
         let end = |status| judged_end(verdict(status, self.expect), self.expect);
-        let ran = self
-            .commands
-            .run(
-                &command,
-                sitting.place,
-                sitting.left,
-                end,
-                sitting.verify_tree,
-            )
-            .map_err(unfinished)?;
+        let ran = self.commands.run(
+            &command,
+            sitting.place,
+            sitting.left,
+            end,
+            sitting.verify_tree,
+        );
+        let ran = match ran {
+            Ok(ran) => ran,
+            Err(Unfinished::NoPlace(why)) => {
+                return Ok(Said::NothingNow(format!(
+                    "The check '{name}' could not be run: {why}"
+                )));
+            }
+            Err(Unfinished::Unfit(why)) => {
+                return Ok(Said::Nothing(format!(
+                    "The check '{name}' was not run: {why}"
+                )));
+            }
+            Err(
+                why @ (Unfinished::OwnTimeUp(_)
+                | Unfinished::OutOfTime
+                | Unfinished::Stopped
+                | Unfinished::NotRun(_)
+                | Unfinished::WorkChanged(_)),
+            ) => return Err(unfinished(why)),
+        };
         let passed = match verdict(ran.status, self.expect) {
             Verdict::Passed => true,
             Verdict::Failed => false,

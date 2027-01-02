@@ -57,8 +57,13 @@ const JUDGED_BY_EXTENSION: u64 = 5;
 /// cannot read such a pipeline, and would say that the journal is damaged.
 const CHOOSES_ITS_WAY: u64 = 6;
 
+/// The contract of a run by settings that name a place beside this machine for commands, whatever else it is,
+/// also once it is over: a place may still be lent to it then. A yw that runs every command here would do so
+/// with one that is for that place.
+const RUNS_ELSEWHERE: u64 = 7;
+
 /// The highest contract this yw knows. It reads the records of all up to it.
-pub(in crate::commands::run) const CONTRACT: u64 = CHOOSES_ITS_WAY;
+pub(in crate::commands::run) const CONTRACT: u64 = RUNS_ELSEWHERE;
 
 /// The stable code of a run that this yw cannot do anything with.
 pub(in crate::commands::run) const NEWER_YW_NEEDED: &str = "newer_yw_needed";
@@ -101,7 +106,10 @@ impl<'a> Written<'a> {
             checks.any(|check| check.extension().is_some())
         });
         let goes_nowhere = record.destination.is_none() && !run.may_work();
-        let contract = if pipeline.contract() > 1 {
+        let runs_elsewhere = policy.is_some_and(|policy| !policy.settings.executors.is_empty());
+        let contract = if runs_elsewhere {
+            RUNS_ELSEWHERE
+        } else if pipeline.contract() > 1 {
             CHOOSES_ITS_WAY
         } else if is_judged_by_extension {
             JUDGED_BY_EXTENSION

@@ -141,6 +141,7 @@ impl<'a> ReleaseCalls<'a> {
                 files: kind.files,
                 environment: &environment,
                 barred: &barred,
+                passes: false,
                 time: kind.time.unsigned_abs(),
                 grace: Agents::GRACE,
                 stop,

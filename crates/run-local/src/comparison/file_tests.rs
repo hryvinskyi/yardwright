@@ -54,6 +54,7 @@ fn a_comparison_has_what_the_file_says_and_the_usual_where_it_says_nothing() {
     let command = |name: &str, command: &str| CheckCommand {
         name: name.to_owned(),
         command: command.to_owned(),
+        on: None,
     };
     let mut task = KnownTask {
         name: Name::parse("round").unwrap(),

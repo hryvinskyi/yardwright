@@ -21,7 +21,7 @@ use super::super::journal::{Journal, Opened, OpenedHold, OpenedStage, Removal};
 use super::super::order::{Refusal, places};
 use super::super::settings::run_file;
 use super::branch_names::BranchNames;
-use super::cleaning::run_commands_after;
+use super::cleaning::LetGo;
 use super::found::Found;
 use super::layout::runs_root;
 use super::reviewed::{settle_a_review, waits_for_a_review};
@@ -553,23 +553,29 @@ fn removed(
     }
 }
 
-/// Runs the commands that clean up after the opened tree at `path`. Why not all of them did; none when
-/// they did, or there are none.
+/// Cleans up after the opened tree at `path`. Why not all of it is done; none when it is, or there is
+/// nothing to do.
 fn clean_up(run: &Found, path: &Path, settings: &RunSettings, ctx: &Context) -> Option<Failure> {
-    if settings.clean_up.is_empty() {
+    let records = run.journal.records();
+    let goes = LetGo {
+        run: run.journal.key(),
+        tree: path,
+        trees: &trees(&run.record),
+        settings,
+        records: &records,
+    };
+    if !goes.has_something() {
         return None;
     }
-    let records = opening_records(&run.journal.records(), &run.record.progress.run);
+    let printed = opening_records(&records, &run.record.progress.run);
     let (stop, _heard) = signals();
-    let key = run.journal.key();
-    let uncleaned = run_commands_after(key, path, settings, records, stop, ctx);
+    let uncleaned = goes.clean_up(&settings.clean_up, printed, stop, ctx);
     if uncleaned.is_empty() {
         return None;
     }
-    let all: Vec<String> = uncleaned.iter().map(ToString::to_string).collect();
     Some(Failure::refused(
         "run_tree_not_cleaned_up",
-        format!("When the tree was to go, {}.", all.join(", ")),
+        format!("When the tree was to go, {}.", uncleaned.join(", ")),
     ))
 }
 

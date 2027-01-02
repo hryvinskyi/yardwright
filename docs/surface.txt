@@ -8,12 +8,14 @@ run.base
 run.before_push[]
 run.before_push[].command (required)
 run.before_push[].name (required)
+run.before_push[].on
 run.branch_prefix
 run.budget_usd
 run.checks[]
 run.checks[].command
 run.checks[].extension
 run.checks[].name (required)
+run.checks[].on
 run.checks[].settings
 run.ci
 run.ci.bring_in_base
@@ -26,9 +28,20 @@ run.ci.timeout
 run.clean_up[]
 run.clean_up[].command (required)
 run.clean_up[].name (required)
+run.clean_up[].on
 run.commands[]
 run.copy[]
 run.describe
+run.executors[]
+run.executors[].extension (required)
+run.executors[].name (required)
+run.executors[].needs
+run.executors[].needs.isolation = none | container | machine
+run.executors[].needs.memory_mib
+run.executors[].needs.network = none | open
+run.executors[].needs.services[]
+run.executors[].needs.tools.<name>
+run.executors[].settings
 run.extensions[]
 run.extensions[].manifest (required)
 run.extensions[].variables[]
@@ -58,6 +71,7 @@ run.pipelines[].use (required)
 run.prepare[]
 run.prepare[].command (required)
 run.prepare[].name (required)
+run.prepare[].on
 run.profiles.<name>
 run.profiles.<name>.implementer
 run.profiles.<name>.implementer_profile

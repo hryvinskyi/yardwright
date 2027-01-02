@@ -412,7 +412,11 @@ impl ConfigurationTable {
 
 impl From<AcceptCheckTable> for CheckCommand {
     fn from(AcceptCheckTable { name, command }: AcceptCheckTable) -> Self {
-        Self { name, command }
+        Self {
+            name,
+            command,
+            on: None,
+        }
     }
 }
 

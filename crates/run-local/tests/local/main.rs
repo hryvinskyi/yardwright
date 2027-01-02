@@ -38,6 +38,9 @@ mod copied_commits;
 mod copied_files;
 #[cfg(test)]
 #[cfg(unix)]
+mod executors;
+#[cfg(test)]
+#[cfg(unix)]
 mod extensions;
 #[cfg(test)]
 #[cfg(unix)]

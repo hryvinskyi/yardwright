@@ -15,7 +15,9 @@ use yw_run::output::{OutputEnd, OutputNumber, OutputStream};
 use yw_supervise::{Ended, follow};
 
 use crate::environment::Environment;
+use crate::executors::Executors;
 use crate::launch::Place;
+use crate::settings::ExecutorName;
 use crate::trees::TreeError;
 
 /// The exit status by which a command says that something other than the work made it fail:
@@ -61,6 +63,15 @@ const CHECKED: &str = "YW_CHECKED_SHA";
 /// How often a wait looks whether a person stopped the run.
 const POLL: Duration = Duration::from_millis(50);
 
+/// Another place than this machine for a command.
+#[derive(Clone, Copy)]
+pub(crate) struct On<'c> {
+    /// Who has it.
+    pub(crate) executor: &'c ExecutorName,
+    /// Whether it is made ready for the command where it is not.
+    pub(crate) may_be_made: bool,
+}
+
 /// A command, and what it is started with.
 pub(crate) struct ShellCommand<'c> {
     /// What the list of the run's outputs calls it.
@@ -69,6 +80,8 @@ pub(crate) struct ShellCommand<'c> {
     pub(crate) kind: &'c str,
     /// What `sh` runs.
     pub(crate) command: &'c str,
+    /// The place that it runs in instead of this machine, and nowhere else.
+    pub(crate) on: Option<On<'c>>,
     /// The variables it gets beside those of every command of a run.
     pub(crate) variables: &'c [(&'c str, &'c OsStr)],
     /// The commit it looks for evidence of, in the directory of its records and outside the tree; none
@@ -101,6 +114,11 @@ pub(crate) enum Unfinished {
     NotRun(io::Error),
     /// It changed the tree.
     WorkChanged(TreeError),
+    /// The place that it was to run in is not there, or was gone before it ended. The sentence says which
+    /// and why, and goes on from a colon.
+    NoPlace(String),
+    /// It can never run in the place that it was to run in. The same.
+    Unfit(String),
 }
 
 /// Runs commands.
@@ -108,6 +126,7 @@ pub(crate) struct Commands<'a> {
     environment: Environment<'a>,
     grace: Duration,
     stop: Arc<AtomicBool>,
+    executors: Option<&'a Executors<'a>>,
 }
 
 impl<'a> Commands<'a> {
@@ -122,7 +141,20 @@ impl<'a> Commands<'a> {
             environment,
             grace,
             stop,
+            executors: None,
         }
+    }
+
+    /// Has these `executors` run the commands that are for another place than this machine.
+    #[must_use]
+    pub(crate) const fn with_executors(mut self, executors: &'a Executors<'a>) -> Self {
+        self.executors = Some(executors);
+        self
+    }
+
+    /// Who runs the commands that are for another place than this machine.
+    pub(crate) const fn executors(&self) -> Option<&'a Executors<'a>> {
+        self.executors
     }
 
     /// Whether a person stopped the run.
@@ -161,6 +193,17 @@ impl<'a> Commands<'a> {
         }
         if left.is_zero() {
             return Err(Unfinished::OutOfTime);
+        }
+        if let Some(on) = command.on {
+            let ran = match self.executors {
+                Some(executors) => executors.run(self, on, command, place, left, end),
+                None => Err(Unfinished::Unfit(format!(
+                    "the executor '{}' runs no command of this kind",
+                    on.executor
+                ))),
+            };
+            verify_tree().map_err(Unfinished::WorkChanged)?;
+            return ran;
         }
         let ended = self.follow(command, place, left, end);
         verify_tree().map_err(Unfinished::WorkChanged)?;

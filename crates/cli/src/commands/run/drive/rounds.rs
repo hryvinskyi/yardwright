@@ -6,8 +6,8 @@ use std::sync::atomic::Ordering;
 
 use yw_run::{ItemBrief, Spent, State, Step};
 use yw_run_local::{
-    Agent, Agents, Checker, Environment, GhForge, Publisher, PullSaid, Rounds, Stage, StageEvent,
-    StageResult, WordPictureFiles,
+    Agent, Agents, Checker, Environment, Executors, GhForge, Publisher, PullSaid, Rounds, Stage,
+    StageEvent, StageResult, WordPictureFiles,
 };
 
 use super::super::super::agents::run_variable;
@@ -186,11 +186,14 @@ impl AtWork<'_> {
         )
         .with_isolations(&programs.isolations)
         .telling(&**journal.steps());
+        let records = journal.records();
+        let executors = Executors::new(settings, extensions, trees, &records);
         let checker = Checker::new(
             Environment::new(&own, &settings.variables),
             Agents::GRACE,
             Arc::clone(stop),
-        );
+        )
+        .with_executors(&executors);
         let checkout = record.checkout.clone();
         let pinned = policy(settings, programs, extensions, is_base_chosen(record));
         let pipeline = record.progress.run.pipeline().clone();
@@ -199,7 +202,6 @@ impl AtWork<'_> {
             let publisher = Publisher::new(trees, forge).with_policy_check(&policy_check);
             (forge, publisher)
         });
-        let records = journal.records();
         let kept = record.kept.as_ref().filter(|kept| kept.stays_off());
         let shown = publication::replaced(record);
         let began_at = kept.map(|kept| kept.head.clone()).or_else(|| shown.clone());

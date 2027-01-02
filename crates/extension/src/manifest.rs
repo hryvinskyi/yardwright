@@ -75,7 +75,21 @@ const ONE_FILE: &str = "it has to name what is run by one of the keys 'program' 
 const ONLY_A_MODULE: &str = "'limits' goes with 'module' only: a program uses as much of the machine as it wants, \
                              and nothing here holds it back";
 const REACHES_NOTHING: &str = "a module can do a 'check' and a 'discover' and nothing else, since it reaches nothing \
-                               outside; have a program publish";
+                               outside; have a program do the rest";
+const PLACE_IN_PART: &str = "'provide', 'execute' and 'release' go together: whoever makes a place ready also runs \
+                             commands there and gives it up";
+
+/// What only a program can do.
+const OUTSIDE: [Operation; 5] = [
+    Operation::Publish,
+    Operation::Published,
+    Operation::Provide,
+    Operation::Execute,
+    Operation::Release,
+];
+
+/// What a program that lends places does, all of it.
+const PLACE: [Operation; 3] = [Operation::Provide, Operation::Execute, Operation::Release];
 
 /// The memory of a module that says nothing of it, in MiB.
 const USUAL_MEMORY: u32 = 256;
@@ -106,7 +120,8 @@ pub(crate) struct Described {
     /// What it is started with.
     #[serde(default)]
     arguments: Vec<String>,
-    /// What it can be asked to do, one at least: `check`, `discover`, `publish` or `published`.
+    /// What it can be asked to do, one at least: `check`, `discover`, `publish` and `published`, or
+    /// `provide`, `execute` and `release` together.
     #[cfg_attr(feature = "schema", schemars(length(min = 1)))]
     operations: BTreeSet<String>,
     /// The names of the variables of the environment that it is given. Each has to be there for a call. A
@@ -195,6 +210,12 @@ impl Manifest {
             "operations",
             "one operation at least",
         )?;
+        let of_place = PLACE
+            .iter()
+            .filter(|one| table.operations.contains(one.name()));
+        if !matches!(of_place.count(), 0 | 3) {
+            return Err(ManifestError::Together(PLACE_IN_PART));
+        }
         let runs = match (table.program, table.module, table.limits) {
             (Some(program), None, None) => {
                 holds(lies_below(&program), "program", FILE)?;
@@ -205,7 +226,7 @@ impl Manifest {
                 let memory_mib = limits.and_then(|limits| limits.memory_mib);
                 let memory_mib = memory_mib.unwrap_or(USUAL_MEMORY);
                 holds((1..=1024).contains(&memory_mib), "memory_mib", MEMORY)?;
-                let mut outside = [Operation::Publish, Operation::Published].iter();
+                let mut outside = OUTSIDE.iter();
                 if outside.any(|operation| table.operations.contains(operation.name())) {
                     return Err(ManifestError::Together(REACHES_NOTHING));
                 }

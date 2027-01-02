@@ -63,6 +63,12 @@ pub enum Operation {
     Publish,
     /// To tell what became of a publication.
     Published,
+    /// To make a place ready that commands run in.
+    Provide,
+    /// To run a command in such a place.
+    Execute,
+    /// To give such a place up.
+    Release,
 }
 
 impl Operation {
@@ -73,6 +79,9 @@ impl Operation {
             Self::Discover => "discover",
             Self::Publish => "publish",
             Self::Published => "published",
+            Self::Provide => "provide",
+            Self::Execute => "execute",
+            Self::Release => "release",
         }
     }
 }

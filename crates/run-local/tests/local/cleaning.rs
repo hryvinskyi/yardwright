@@ -26,6 +26,7 @@ fn told(tree: &Path, time: Duration, commands: [(&str, &str); 2]) -> Vec<String>
     let commands = commands.map(|(name, command)| CheckCommand {
         name: name.to_owned(),
         command: command.to_owned(),
+        on: None,
     });
     Checker::new(environment, Duration::from_millis(300), Arc::default())
         .clean_up(&commands, place, time)

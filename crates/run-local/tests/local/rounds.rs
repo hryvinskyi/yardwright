@@ -572,6 +572,7 @@ fn on_a_sick_machine(factory: &Factory, name: &str, command: &str) -> (CheckComm
         CheckCommand {
             name: name.to_owned(),
             command,
+            on: None,
         },
         well,
     )
@@ -742,6 +743,7 @@ fn a_question_on_a_published_run_is_answered_in_a_tree_made_ready_again_and_chan
             "grep -q skip_zero refund.rs && echo ready >> '{}'",
             ready.display()
         ),
+        on: None,
     }];
     let head = CommitSha::parse(&git(&factory.tree(), &["rev-parse", "HEAD"])).unwrap();
     factory.began_at = Some(head);

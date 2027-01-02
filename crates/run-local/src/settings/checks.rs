@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use yw_domain::run::tools::VariableName;
 use yw_extension::{ExtensionId, Settings};
 
-use super::{CheckCommand, SettingsError};
+use super::{CheckCommand, ExecutorName, SettingsError};
 
 /// A check of the work.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -38,6 +38,9 @@ pub(super) struct CheckTable {
     name: String,
     /// The command, run by `sh` at the top of the tree. The work passes when it exits with status 0.
     command: Option<String>,
+    /// The executor that the command runs on, by its name in `[[run.executors]]`, and on this machine when
+    /// none is named. It goes with a `command`.
+    on: Option<ExecutorName>,
     /// The extension that judges the work, by its `id`: one of yw itself, such as `yw.headers`, or one whose
     /// manifest stands in `[[run.extensions]]`.
     extension: Option<String>,
@@ -99,12 +102,14 @@ impl TryFrom<CheckTable> for ProjectCheck {
         let CheckTable {
             name,
             command,
+            on,
             extension,
             settings,
         } = table;
         match (command, extension) {
             (Some(_), None) if settings.is_some() => Err(SettingsError::SettingsOfCommand(name)),
-            (Some(command), None) => Ok(Self::Command(CheckCommand { name, command })),
+            (Some(command), None) => Ok(Self::Command(CheckCommand { name, command, on })),
+            (None, Some(_)) if on.is_some() => Err(SettingsError::ExtensionOnExecutor(name)),
             (None, Some(id)) => match ExtensionId::try_from(id) {
                 Ok(extension) => Ok(Self::Extension(ExtensionCheck {
                     name,

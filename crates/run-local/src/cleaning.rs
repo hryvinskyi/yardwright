@@ -1,5 +1,6 @@
 //! The project's own commands that clean up after a tree before it goes.
 
+use std::io;
 use std::process::ExitStatus;
 use std::time::{Duration, Instant};
 
@@ -7,7 +8,8 @@ use thiserror::Error;
 use yw_run::output::OutputEnd;
 
 use crate::checks::Checker;
-use crate::commands::{ShellCommand, Unfinished};
+use crate::commands::{On, ShellCommand, Unfinished};
+use crate::executors::StillLent;
 use crate::launch::Place;
 use crate::settings::CheckCommand;
 
@@ -62,18 +64,43 @@ impl Checker<'_> {
         commands.iter().filter_map(run).collect()
     }
 
+    /// Gives up every place that the run was lent for the work at `place`, for `time` at most, all of them
+    /// together. Answers which of them are left.
+    ///
+    /// # Errors
+    /// What was lent cannot be read.
+    pub fn give_up_places(&self, place: Place<'_>, time: Duration) -> io::Result<Vec<StillLent>> {
+        self.commands().executors().map_or_else(
+            || Ok(Vec::new()),
+            |executors| executors.give_up(self.commands(), place, time),
+        )
+    }
+
     fn cleaned(
         &self,
         command: &CheckCommand,
         place: Place<'_>,
         left: Duration,
     ) -> Result<(), WhyNotCleaned> {
+        if let Some(on) = &command.on
+            && let Some(executors) = self.commands().executors()
+        {
+            let lent = executors.has_lent(on, place.tree);
+            // Nothing was ever there, or it is gone: there is nothing to clean up.
+            if !lent.map_err(|error| WhyNotCleaned::NotRun(error.to_string()))? {
+                return Ok(());
+            }
+        }
         // A command that prepares the tree may bear the same name, and the list has both.
         let listed = format!("clean-up: {}", command.name);
         let command = ShellCommand {
             program: &listed,
             kind: OUTPUT,
             command: &command.command,
+            on: command.on.as_ref().map(|executor| On {
+                executor,
+                may_be_made: false,
+            }),
             variables: &[],
             evidence_head: None,
             time: None,
@@ -92,6 +119,7 @@ impl Checker<'_> {
                 Unfinished::OwnTimeUp(_) | Unfinished::OutOfTime => WhyNotCleaned::OutOfTime,
                 Unfinished::Stopped => WhyNotCleaned::Stopped,
                 Unfinished::NotRun(error) => WhyNotCleaned::NotRun(error.to_string()),
+                Unfinished::NoPlace(why) | Unfinished::Unfit(why) => WhyNotCleaned::NotRun(why),
                 Unfinished::WorkChanged(error) => {
                     WhyNotCleaned::NotRun(error.diagnostic().into_owned())
                 }

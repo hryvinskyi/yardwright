@@ -1,7 +1,8 @@
 //! The environment an agent is started with, and the checks of its work, which run the code it
 //! wrote.
 
-use std::ffi::OsString;
+use std::collections::BTreeMap;
+use std::ffi::{OsStr, OsString};
 
 use yw_candidate::CandidateId;
 use yw_domain::run::tools::PASSED_ON;
@@ -104,6 +105,29 @@ impl<'a> Environment<'a> {
     /// The whole environment of a command of `owner` that is no agent.
     pub(crate) fn of_command(&self, owner: Owner<'_>) -> Vec<(String, OsString)> {
         self.of_agent(owner, &[], &AgentEnvironment::default())
+    }
+
+    /// The variables that a command of `owner` is given which runs in another place than this machine: those
+    /// that the person's configuration names, what yw sets, and `also` its own. What the terminal has beside
+    /// that says how things are here. Names the one that holds something other than text.
+    pub(crate) fn elsewhere(
+        &self,
+        owner: Owner<'_>,
+        also: &[(&str, &OsStr)],
+    ) -> Result<BTreeMap<String, String>, String> {
+        let named = self.also.iter();
+        let named = named.filter_map(|name| Some((name.clone(), (self.own)(name)?)));
+        let own = also
+            .iter()
+            .map(|(name, value)| ((*name).to_owned(), (*value).to_owned()));
+        named
+            .chain(set_by_yw(owner))
+            .chain(own)
+            .map(|(name, value)| match value.into_string() {
+                Ok(value) => Ok((name, value)),
+                Err(_) => Err(name),
+            })
+            .collect()
     }
 
     /// The whole environment of an agent of `owner` whose program itself needs the variables

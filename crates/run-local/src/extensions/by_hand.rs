@@ -303,6 +303,7 @@ impl OneCall<'_> {
                 environment: &environment_of(self.terminal, &variables),
                 barred: self.barred,
                 request: &asked,
+                passes: false,
                 answer: &answer,
                 errors: &errors,
                 time: self.time,

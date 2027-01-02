@@ -181,6 +181,8 @@ fn is_text(name: &str) -> bool {
         "String",
         "PathBuf",
         "EvidenceDigest",
+        "ExecutorName",
+        "ExtensionId",
         "IssueLabel",
         "PipelineName",
         "VariableName",

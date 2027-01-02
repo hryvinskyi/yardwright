@@ -116,6 +116,7 @@ impl Hosting {
             environment: &[],
             barred: &self.barred(),
             request: &request,
+            passes: false,
             answer: &answer,
             errors: &errors,
             time: Duration::from_secs(30),

@@ -24,6 +24,7 @@ mod commands_file;
 mod comparison;
 mod empty_place;
 mod environment;
+mod executors;
 mod extensions;
 mod gh;
 mod given;
@@ -76,11 +77,12 @@ pub use comparison::{
     RepositoryError, Room, Sum, TaskSource, ToJudge,
 };
 pub use environment::{CANDIDATE_VAR, Environment, Owner, RUN_VAR};
+pub use executors::{Executors, LentPlace, LentPlaces, StillLent};
 pub use extensions::by_hand::{
     CallByHand, JudgedByHand, NotCalled, SurroundingsByHand, WorkByHand,
 };
 pub use extensions::looking::{LookByHand, LookSaid, LookedAt, ProjectShown};
-pub use extensions::{ExtensionRefused, Extensions};
+pub use extensions::{ExtensionRefused, ExtensionUser, Extensions};
 pub use gh::{CheckedPrStatus, CiJob, GhForge, ObservedPull, Rerun};
 pub use given::{AgentEnvironments, NoValue, NotGiven};
 pub use init_answers::{
@@ -101,9 +103,10 @@ pub use rounds::{
 };
 pub use run_text::ChangeRefused;
 pub use settings::{
-    AgentEnvironment, CheckCommand, CiComment, CiSettings, ExtensionCheck, ExtensionSource,
-    LabelVerifier, LabelledPipeline, PipelineChoice, Pipelines, ProjectCheck, PullRequestSettings,
-    RunFile, RunSettings, SettingsError, ToolsError, ViewCommand, WorktreeMode,
+    AgentEnvironment, CheckCommand, CiComment, CiSettings, ExecutorName, ExecutorSettings,
+    ExtensionCheck, ExtensionSource, LabelVerifier, LabelledPipeline, PipelineChoice, Pipelines,
+    ProjectCheck, PullRequestSettings, RunFile, RunSettings, SettingsError, ToolsError,
+    ViewCommand, WorktreeMode,
 };
 pub use setup::{Catalogue, MachineProgram, SetupFile};
 pub use tools_file::{ToolsFile, ToolsUnread};

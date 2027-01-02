@@ -80,6 +80,11 @@ pub use taken_back::Saved;
 pub use turned::{NewFiles, Parts};
 pub use usual_base::{UsualBase, usual_base};
 
+/// The commit that `tree` stands at; none before its first one.
+pub(crate) fn commit_at(tree: &Path) -> Result<Option<CommitSha>, TreeError> {
+    brought_in::named(tree, "HEAD")
+}
+
 /// The trees of one checkout's runs.
 #[derive(Debug, Clone)]
 pub struct Trees {

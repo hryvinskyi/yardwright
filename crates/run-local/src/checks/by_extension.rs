@@ -61,7 +61,11 @@ impl Judge for ByExtension<'_> {
         if sitting.left.is_zero() {
             return Err(CheckedOutcome::OutOfTime);
         }
-        let ready = match self.work.extensions.ready(self.check, self.work.trees) {
+        let ready = match self
+            .work
+            .extensions
+            .ready(&self.check.into(), self.work.trees)
+        {
             Ok(ready) => ready,
             Err(why) => {
                 return Ok(Said::Nothing(format!(
@@ -172,6 +176,7 @@ impl ByExtension<'_> {
             files: [ANSWER, ERRORS],
             environment: &environment.of_extension(place.owner, ready.variables),
             barred: &ready.barred,
+            passes: false,
             time: left,
             grace: self.commands.grace(),
             stop,

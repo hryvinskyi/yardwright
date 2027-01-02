@@ -1,0 +1,209 @@
+{
+  "$defs": {
+    "Isolation": {
+      "description": "How far a place is kept apart from the machine of whoever asks for it. A later one keeps apart more.",
+      "oneOf": [
+        {
+          "const": "none",
+          "description": "Commands there see the files and the processes of the machine.",
+          "type": "string"
+        },
+        {
+          "const": "container",
+          "description": "Commands there see neither, and share the kernel of the machine.",
+          "type": "string"
+        },
+        {
+          "const": "machine",
+          "description": "It is another machine, virtual or not.",
+          "type": "string"
+        }
+      ]
+    },
+    "Needs": {
+      "additionalProperties": false,
+      "description": "What a place has to have. What is not said does not matter.",
+      "properties": {
+        "isolation": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Isolation"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "How far it is kept apart, at least."
+        },
+        "memory_mib": {
+          "description": "The memory, in MiB, at least.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "network": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Network"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What of the network it reaches, exactly."
+        },
+        "services": {
+          "description": "The services that commands reach there, by name.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "uniqueItems": true
+        },
+        "tools": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "The tools, each with the version that its own begins with: `8.3` takes `8.3.12` and not `8.30`.",
+          "type": "object"
+        }
+      },
+      "type": "object"
+    },
+    "Network": {
+      "description": "What of the network commands reach.",
+      "oneOf": [
+        {
+          "const": "none",
+          "description": "Nothing beyond the services of the place.",
+          "type": "string"
+        },
+        {
+          "const": "open",
+          "description": "What lies outside the place.",
+          "type": "string"
+        }
+      ]
+    },
+    "Protocol": {
+      "description": "A version of the calls that this side speaks.",
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "ProvideRequest": {
+      "description": "What a program is asked to make ready.",
+      "properties": {
+        "commit": {
+          "description": "The commit that the folder stands at.",
+          "type": "string"
+        },
+        "context": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "What the asking side tells of the work beside that, by names that it chooses.",
+          "type": "object"
+        },
+        "name": {
+          "description": "What tells this place from every other: letters, digits and hyphens. It is the same each time that this one is asked for.",
+          "type": "string"
+        },
+        "needs": {
+          "$ref": "#/$defs/Needs",
+          "description": "What the place has to have."
+        },
+        "protocol": {
+          "$ref": "#/$defs/Protocol",
+          "description": "The version of the calls that the rest is written by."
+        },
+        "seconds_left": {
+          "description": "How many seconds are left. The program is stopped after them.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "settings": {
+          "additionalProperties": {
+            "$ref": "#/$defs/Setting"
+          },
+          "description": "What the program is set to.",
+          "type": "object"
+        },
+        "tree": {
+          "description": "The folder with the work, as a full path on the machine of whoever asks.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "protocol",
+        "name",
+        "tree",
+        "commit",
+        "needs",
+        "settings",
+        "seconds_left",
+        "context"
+      ],
+      "type": "object"
+    },
+    "Setting": {
+      "anyOf": [
+        {
+          "description": "True or false.",
+          "type": "boolean"
+        },
+        {
+          "description": "A whole number.",
+          "format": "int64",
+          "type": "integer"
+        },
+        {
+          "description": "A text.",
+          "type": "string"
+        },
+        {
+          "description": "Several texts.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      ],
+      "description": "One value."
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "The line that a program reads on its standard input: a request of JSON-RPC 2.0. It passes over keys that it does not know, as more of them can be added.",
+  "properties": {
+    "id": {
+      "description": "What the answer names.",
+      "type": "string"
+    },
+    "jsonrpc": {
+      "const": "2.0",
+      "description": "The version of JSON-RPC.",
+      "type": "string"
+    },
+    "method": {
+      "const": "provide",
+      "description": "What the program is asked to do.",
+      "type": "string"
+    },
+    "params": {
+      "$ref": "#/$defs/ProvideRequest",
+      "description": "The request itself."
+    }
+  },
+  "required": [
+    "jsonrpc",
+    "id",
+    "method",
+    "params"
+  ],
+  "title": "Request for a place to run commands in",
+  "type": "object"
+}

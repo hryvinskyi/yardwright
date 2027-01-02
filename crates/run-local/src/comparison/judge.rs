@@ -299,6 +299,7 @@ impl Judge<'_> {
             program: &command.name,
             kind: of.what,
             command: &command.command,
+            on: None,
             variables: &[],
             evidence_head: None,
             time: None,
@@ -319,6 +320,10 @@ impl Judge<'_> {
                 }
                 Err(Unfinished::NotRun(error)) => {
                     let why = format!("{named} could not be run: {error}");
+                    return End::Environment { why };
+                }
+                Err(Unfinished::NoPlace(why) | Unfinished::Unfit(why)) => {
+                    let why = format!("{named} was not run: {why}");
                     return End::Environment { why };
                 }
                 Err(Unfinished::WorkChanged(error)) => {

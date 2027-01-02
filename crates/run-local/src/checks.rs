@@ -9,7 +9,7 @@ use std::sync::atomic::AtomicBool;
 use std::time::{Duration, Instant};
 
 use yw_domain::commit::CommitSha;
-use yw_run::{Check, Checks, Expect};
+use yw_run::{Check, Checks, Expect, StepCommand};
 
 use by_command::ByCommand;
 use by_extension::ByExtension;
@@ -18,8 +18,9 @@ pub use by_hand::{CameByHand, CheckByHand, ChecksByHand};
 
 use crate::commands::{Commands, Unfinished};
 use crate::environment::Environment;
+use crate::executors::Executors;
 use crate::launch::Place;
-use crate::settings::{CheckCommand, ExtensionCheck};
+use crate::settings::{CheckCommand, ExecutorName, ExtensionCheck};
 use crate::trees::TreeError;
 
 /// How much of the end of a check's output is kept: enough for an agent to see what failed.
@@ -66,6 +67,9 @@ impl CheckedOutcome {
             Unfinished::OwnTimeUp(_) | Unfinished::OutOfTime => Self::OutOfTime,
             Unfinished::Stopped => Self::Stopped,
             Unfinished::NotRun(error) => Self::NotRun(format!("{what} could not be run: {error}")),
+            Unfinished::NoPlace(why) | Unfinished::Unfit(why) => {
+                Self::HeldUp(format!("{what} was not run: {why}"))
+            }
             Unfinished::WorkChanged(error) => {
                 let why = error.diagnostic().into_owned();
                 if matches!(error, TreeError::NotIgnored { .. }) {
@@ -74,6 +78,36 @@ impl CheckedOutcome {
                     Self::WorkChanged(why)
                 }
             }
+        }
+    }
+}
+
+/// A command that judges the work, whoever asks for it.
+pub(crate) struct Ordered<'c> {
+    /// What a person calls it.
+    name: &'c str,
+    /// What is run.
+    command: &'c str,
+    /// The place that it runs in instead of this machine.
+    on: Option<&'c ExecutorName>,
+}
+
+impl<'c> From<&'c CheckCommand> for Ordered<'c> {
+    fn from(check: &'c CheckCommand) -> Self {
+        Self {
+            name: &check.name,
+            command: &check.command,
+            on: check.on.as_ref(),
+        }
+    }
+}
+
+impl<'c> From<&'c StepCommand> for Ordered<'c> {
+    fn from(own: &'c StepCommand) -> Self {
+        Self {
+            name: &own.name,
+            command: &own.command,
+            on: None,
         }
     }
 }
@@ -92,6 +126,14 @@ impl<'a> Checker<'a> {
             commands: Commands::new(environment, grace, stop),
             waits: WAITS.to_vec(),
         }
+    }
+
+    /// Has these `executors` run the commands that are for another place than this machine. Without them
+    /// such a command is not run.
+    #[must_use]
+    pub fn with_executors(mut self, executors: &'a Executors<'a>) -> Self {
+        self.commands = self.commands.with_executors(executors);
+        self
     }
 
     /// Asks a judge that says nothing of the work again after each of `waits`, in place of the usual ones.
@@ -126,16 +168,14 @@ impl<'a> Checker<'a> {
         expect: Expect,
         evidence_head: Option<&'j CommitSha>,
     ) -> Vec<Box<dyn Judge + 'j>> {
-        let judge = |check: &'j CheckCommand| {
-            self.by_command((&check.name, &check.command), expect, evidence_head)
-        };
+        let judge = |check: &'j CheckCommand| self.by_command(check.into(), expect, evidence_head);
         commands.iter().map(judge).collect()
     }
 
-    /// The judge that the `command` is, by its name and what is run.
+    /// The judge that this command is.
     pub(crate) fn by_command<'j>(
         &'j self,
-        (name, command): (&'j str, &'j str),
+        Ordered { name, command, on }: Ordered<'j>,
         expect: Expect,
         evidence_head: Option<&'j CommitSha>,
     ) -> Box<dyn Judge + 'j> {
@@ -143,6 +183,7 @@ impl<'a> Checker<'a> {
             commands: &self.commands,
             name,
             command,
+            on,
             expect,
             evidence_head,
         })

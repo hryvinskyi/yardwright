@@ -15,7 +15,7 @@ use yw_run::output::OutputStage;
 use yw_run::sessions::RunSessions;
 use yw_run::{ItemBrief, Pipeline, Run, RunKey, Spent, Step, Workplace};
 use yw_run_local::{
-    Agent, Agents, Checker, Environment, Heard, NotCleaned, Programs, Progress, Rounds, RunFile,
+    Agent, Agents, Checker, Environment, Executors, Heard, Programs, Progress, Rounds, RunFile,
     RunSettings, Stage, StageEvent, StageMetric, StageRecords, StageResult, StartBranch, TreeError,
     TreeStart, Trees, Words, cleaning_records,
 };
@@ -25,10 +25,10 @@ use super::super::journal::Journal;
 use super::super::journal::record::Record;
 use super::super::plugged_in::unusable;
 pub(in crate::commands) use super::cleaning::CLEAN_UP_TIME;
-use super::cleaning::run_commands_after;
+use super::cleaning::LetGo;
 use super::crew::{Crew, judges};
 use super::destination::Goes;
-use super::layout::run_trees;
+use super::layout::{run_trees, runs_root};
 use super::policy::policy;
 use super::refusals::{held, unwritable};
 use super::saved::{begin_stage, checkpoint};
@@ -125,22 +125,34 @@ fn crew(
     })
 }
 
-/// Runs the commands by which `settings` clean up after the `tree` that the attempt called `key`
-/// left, whose process was cut off. What they print goes into `records`. Which of them did not
-/// clean up.
+/// Cleans up by `settings` after the `tree` that the attempt called `key` left, whose process was cut
+/// off. What is printed goes into `records`. What was not cleaned up.
 pub(in crate::commands) fn clean_up_left(
     key: &RunKey,
     tree: &Path,
     settings: &RunSettings,
     records: &Path,
     ctx: &Context,
-) -> Vec<NotCleaned> {
-    if settings.clean_up.is_empty() || !tree.is_dir() {
+) -> Vec<String> {
+    let trees = Trees::new(&ctx.cwd, &runs_root(&ctx.cwd));
+    let goes = LetGo {
+        run: key,
+        tree,
+        trees: &trees,
+        settings,
+        records,
+    };
+    if !goes.has_something() {
         return Vec::new();
     }
+    let commands = if tree.is_dir() {
+        &settings.clean_up[..]
+    } else {
+        &[]
+    };
     let (stop, _heard) = signals();
-    let records = StageRecords::make(records, "cleaning".to_owned(), OutputStage::Preparing, 1);
-    run_commands_after(key, tree, settings, records, stop, ctx)
+    let printed = StageRecords::make(records, "cleaning".to_owned(), OutputStage::Preparing, 1);
+    goes.clean_up(commands, printed, stop, ctx)
 }
 
 /// Has nothing to say.
@@ -178,7 +190,7 @@ impl Attempt<'_> {
         let place = record.progress.run.workplace().cloned();
         let done = place.and_then(|place| {
             let done = trees.rescue(&place, LEFT);
-            self.take_away(&place, &around, &record, &mut left);
+            self.take_away(&place, &trees, &around, &record, &mut left);
             done.map_err(|error| {
                 let why = error.diagnostic();
                 left.push(format!("its work could not be committed: {why}"));
@@ -321,7 +333,10 @@ impl Attempt<'_> {
         let agents = Agents::new(environment(), Agents::GRACE, Arc::clone(stop))
             .with_isolations(&crew.programs.isolations)
             .telling(&**journal.steps());
-        let checker = Checker::new(environment(), Agents::GRACE, Arc::clone(stop));
+        let records = journal.records();
+        let executors = Executors::new(self.settings, &crew.extensions, trees, &records);
+        let checker =
+            Checker::new(environment(), Agents::GRACE, Arc::clone(stop)).with_executors(&executors);
         let rounds = Rounds {
             agents: &agents,
             checker: &checker,
@@ -338,7 +353,7 @@ impl Attempt<'_> {
             settings: self.settings,
             extensions: &crew.extensions,
             project,
-            records: &journal.records(),
+            records: &records,
             stop,
             words: &Silence,
             began_at: None,
@@ -363,18 +378,25 @@ impl Attempt<'_> {
     fn take_away(
         &self,
         place: &Workplace,
+        trees: &Trees,
         around: &Around<'_>,
         record: &Record,
         left: &mut Vec<String>,
     ) {
         let (tree, journal) = (&place.tree, &around.journal);
-        if !self.settings.clean_up.is_empty() {
+        let records = journal.records();
+        let goes = LetGo {
+            run: &self.key,
+            tree,
+            trees,
+            settings: self.settings,
+            records: &records,
+        };
+        if goes.has_something() {
             // The signal that ended the work may not end these, and the next one does.
             let (stop, _heard) = stop_on_signals(journal);
-            let records = cleaning_records(&journal.records(), &record.progress.run);
-            let uncleaned =
-                run_commands_after(&self.key, tree, self.settings, records, stop, around.ctx);
-            left.extend(uncleaned.iter().map(ToString::to_string));
+            let printed = cleaning_records(&records, &record.progress.run);
+            left.extend(goes.clean_up(&self.settings.clean_up, printed, stop, around.ctx));
         }
         if let Err(error) = fs::remove_dir_all(tree)
             && tree.exists()

@@ -8,6 +8,7 @@ use serde_json::{Value, json};
 use crate::asked::Answered;
 use crate::check::CheckRequest;
 use crate::discovery::DiscoverRequest;
+use crate::environment::{ExecuteRequest, ProvideRequest, ReleaseRequest};
 use crate::manifest::{CONTRACT, Described};
 use crate::protocol::{Answering, Request, VERSION};
 
@@ -43,6 +44,36 @@ pub fn discover_request() -> Value {
 /// The schema of the line that is printed by what looks at a project.
 pub fn discover_answer() -> Value {
     answer::<DiscoverRequest<'static>>("Answer to a look at a project")
+}
+
+/// The schema of the line that is read by what makes a place ready.
+pub fn provide_request() -> Value {
+    request::<ProvideRequest<'static>>("Request for a place to run commands in")
+}
+
+/// The schema of the line that is printed by what makes a place ready.
+pub fn provide_answer() -> Value {
+    answer::<ProvideRequest<'static>>("Answer to a request for a place")
+}
+
+/// The schema of the line that is read by what runs a command in a place.
+pub fn execute_request() -> Value {
+    request::<ExecuteRequest<'static>>("Request to run a command in a place")
+}
+
+/// The schema of the line that is printed by what runs a command in a place.
+pub fn execute_answer() -> Value {
+    answer::<ExecuteRequest<'static>>("Answer to a request to run a command")
+}
+
+/// The schema of the line that is read by what gives a place up.
+pub fn release_request() -> Value {
+    request::<ReleaseRequest<'static>>("Request to give a place up")
+}
+
+/// The schema of the line that is printed by what gives a place up.
+pub fn release_answer() -> Value {
+    answer::<ReleaseRequest<'static>>("Answer to a request to give a place up")
 }
 
 fn request<R: Answering + JsonSchema + 'static>(title: &str) -> Value {

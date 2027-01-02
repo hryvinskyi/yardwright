@@ -7,11 +7,12 @@ use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
 use yw_run_local::{
-    Agents, CheckedOutcome, Checker, CopyError, Environment, Owner, Place, RunSettings, Unfit,
-    opening_records,
+    Agents, CheckedOutcome, Checker, CopyError, Environment, Executors, Owner, Place, RunSettings,
+    Unfit, opening_records,
 };
 
 use super::super::super::agents::run_variable;
+use super::super::super::plugged_in::{in_words, lenders};
 use super::super::found::Found;
 use super::{trees, unready};
 use crate::commands::stop_signals::signals;
@@ -90,12 +91,18 @@ fn run_commands(
     })?;
     let locations = ctx.locations().ok();
     let own = |name: &str| run_variable(ctx, locations.as_ref(), name);
+    let trees = trees(&found.record);
+    let lenders = lenders(settings, &trees, &|name| ctx.var(name))
+        .map_err(|refused| unready(sentence(&in_words(&refused))))?;
+    let kept = found.journal.records();
+    let executors = Executors::new(settings, &lenders, &trees, &kept);
     // Somebody waits for the tree, and prepares it again when they like.
     let checker = Checker::new(
         Environment::new(&own, &settings.variables),
         Agents::GRACE,
         stop,
     )
+    .with_executors(&executors)
     .trying_again_after(Vec::new());
     let place = Place {
         owner: Owner::run(run.key()),

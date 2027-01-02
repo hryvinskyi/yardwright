@@ -7,6 +7,7 @@ mod checks;
 mod choice;
 mod ci;
 mod environment;
+mod executors;
 mod kept;
 mod labels;
 mod profiles;
@@ -34,6 +35,7 @@ pub use choice::{LabelledPipeline, PipelineChoice, Pipelines};
 use ci::CiTable;
 pub use ci::{CiComment, CiSettings};
 pub use environment::AgentEnvironment;
+pub use executors::{ExecutorName, ExecutorSettings};
 pub use kept::{CheckCommand, PullRequestSettings, RunSettings, WorktreeMode};
 pub use labels::{LabelVerifier, RunLabels};
 pub(crate) use profiles::Roles;
@@ -109,6 +111,43 @@ pub enum SettingsError {
         /// The rule for one.
         why: String,
     },
+    /// An extension that judges the work is to do that elsewhere than on this machine.
+    #[error("run.checks: the check '{0}' has 'on', which goes with a command")]
+    ExtensionOnExecutor(String),
+    /// An executor has a name that none may have.
+    #[error(
+        "run.executors: '{0}' is no name: it has 1 to 40 lowercase letters, digits and '-', and begins \
+         with a letter or a digit"
+    )]
+    ExecutorName(String),
+    /// Two executors have one name.
+    #[error("run.executors: two executors are named '{0}'")]
+    SameExecutor(ExecutorName),
+    /// An executor needs a tool of no version.
+    #[error("run.executors: '{executor}' needs the tool '{tool}' and does not say which version")]
+    NoVersion {
+        /// The executor.
+        executor: ExecutorName,
+        /// The tool.
+        tool: String,
+    },
+    /// A command is to run where the settings know no place.
+    #[error(
+        "run.{stage}: '{command}' runs on '{executor}', and run.executors has none of that name"
+    )]
+    UnknownExecutor {
+        /// The table of the command.
+        stage: &'static str,
+        /// The command, by its name.
+        command: String,
+        /// What it names.
+        executor: ExecutorName,
+    },
+    /// What looks for evidence outside the tree is to run elsewhere than on this machine.
+    #[error(
+        "run.before_push: '{0}' has 'on', and a command of this stage runs on this machine only"
+    )]
+    BeforePushOnExecutor(String),
     /// The time is no duration.
     #[error("run: time '{0}' is no duration like '60m'")]
     Time(String),
@@ -276,6 +315,10 @@ struct Table {
     /// The programs that are plugged in. A check names one by its `extension`.
     #[serde(default)]
     extensions: Vec<ExtensionSource>,
+    /// Other places than this machine for commands. A command of `prepare`, `checks` or `clean_up` names
+    /// one in `on`.
+    #[serde(default)]
+    executors: Vec<ExecutorSettings>,
     /// What judges the work once more before the branch is pushed, run outside the tree.
     #[serde(default)]
     before_push: Vec<CheckCommand>,
@@ -394,6 +437,15 @@ impl RunSettings {
             check_names(stage.iter().map(|one| (one.name.as_str(), Some(one))))?;
         }
         check_names(checks.iter().map(|one| (one.name(), one.command())))?;
+        if let Some(command) = table.before_push.iter().find(|one| one.on.is_some()) {
+            return Err(SettingsError::BeforePushOnExecutor(command.name.clone()));
+        }
+        let of_checks = checks.iter().filter_map(ProjectCheck::command);
+        let commands = (table.prepare.iter().map(|one| ("prepare", one)))
+            .chain(of_checks.map(|one| ("checks", one)))
+            .chain(table.clean_up.iter().map(|one| ("clean_up", one)))
+            .filter_map(|(stage, one)| Some((stage, one.name.as_str(), one.on.as_ref()?)));
+        executors::check(&table.executors, commands)?;
         if table.labels.pr.as_deref().is_some_and(|label| {
             label.is_empty() || label.trim() != label || label.chars().any(char::is_control)
         }) {
@@ -437,6 +489,7 @@ impl RunSettings {
             clean_up: table.clean_up,
             checks,
             extensions: table.extensions,
+            executors: table.executors,
             before_push: table.before_push,
             views: views::parse(table.views)?,
             refs: table.refs,

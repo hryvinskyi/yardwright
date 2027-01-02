@@ -33,6 +33,8 @@ pub struct Call<'a> {
     pub barred: &'a Barred,
     /// The file that the request is written to.
     pub request: &'a Path,
+    /// Whether that file is gone as soon as the program has it open. What it holds may be a secret then.
+    pub passes: bool,
     /// The file for the answer, which is its standard output.
     pub answer: &'a Path,
     /// The file for what it prints beside that, which is its standard error.
@@ -123,11 +125,15 @@ impl Installed {
                 (name, Cow::Borrowed(value.as_os_str()))
             }
         });
+        let asked = File::open(call.request).map_err(Fault::Files)?;
+        if call.passes {
+            fs::remove_file(call.request).map_err(Fault::Files)?;
+        }
         let mut command = self.command(reads, call.time).map_err(Fault::NotRun)?;
         command
             .env_clear()
             .envs(environment)
-            .stdin(File::open(call.request).map_err(Fault::Files)?)
+            .stdin(asked)
             .stdout(writes(call.answer).map_err(Fault::Files)?)
             .stderr(writes(call.errors).map_err(Fault::Files)?)
             .process_group(0);

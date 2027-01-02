@@ -139,6 +139,7 @@ fn compare(root: &Path) -> Result<Compared, SurfaceError> {
         &[
             "crates/run-local/src/settings.rs",
             "crates/run-local/src/settings",
+            "crates/extension/src/needs.rs",
         ],
     )?;
     let release = Source::read(

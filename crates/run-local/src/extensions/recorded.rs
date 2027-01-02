@@ -1,6 +1,7 @@
 //! A call of a program that is plugged in whose request, answer and errors are kept.
 
 use std::ffi::OsString;
+use std::fs;
 use std::io;
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
@@ -25,6 +26,8 @@ pub(crate) struct Means<'a> {
     pub(crate) environment: &'a [(String, OsString)],
     /// The folders where the work is done.
     pub(crate) barred: &'a Barred,
+    /// Whether the request is kept no longer than the program needs to open it.
+    pub(crate) passes: bool,
     /// How long it may work.
     pub(crate) time: Duration,
     /// How long it has to end by itself after that.
@@ -40,6 +43,8 @@ pub(crate) struct Recorded<A> {
     pub(crate) errors: PathBuf,
     /// The number of the answer among the records.
     pub(crate) number: OutputNumber,
+    /// The number of what it printed beside that.
+    pub(crate) errors_number: OutputNumber,
 }
 
 /// Has the `program` do what is in the `request`. `end_of` tells how that ended, for those who read what it
@@ -57,7 +62,7 @@ pub(crate) fn ask_recorded<R: Asking>(
     let [answer, errors] = means.files;
     let answer = records.begin(means.name, OutputStream::Out, answer)?;
     let errors = records.begin(means.name, OutputStream::Err, errors)?;
-    let number = answer.number();
+    let (number, errors_number) = (answer.number(), errors.number());
     let file = records.dir().join(format!("request-{}", number.get()));
     private_record(&file)?;
     let called = program.ask(
@@ -67,6 +72,7 @@ pub(crate) fn ask_recorded<R: Asking>(
             environment: means.environment,
             barred: means.barred,
             request: &file,
+            passes: means.passes,
             answer: answer.path(),
             errors: errors.path(),
             time: means.time,
@@ -74,6 +80,12 @@ pub(crate) fn ask_recorded<R: Asking>(
             stop: means.stop,
         },
     );
+    if means.passes
+        && let Err(error) = fs::remove_file(&file)
+        && error.kind() != io::ErrorKind::NotFound
+    {
+        return Err(error);
+    }
     let (answered, printed) = (answer.path().to_owned(), errors.path().to_owned());
     let end = end_of(&called);
     for recording in [answer, errors] {
@@ -84,5 +96,6 @@ pub(crate) fn ask_recorded<R: Asking>(
         answer: answered,
         errors: printed,
         number,
+        errors_number,
     })
 }

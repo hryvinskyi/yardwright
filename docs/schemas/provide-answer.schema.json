@@ -1,0 +1,148 @@
+{
+  "$defs": {
+    "Isolation": {
+      "description": "How far a place is kept apart from the machine of whoever asks for it. A later one keeps apart more.",
+      "oneOf": [
+        {
+          "const": "none",
+          "description": "Commands there see the files and the processes of the machine.",
+          "type": "string"
+        },
+        {
+          "const": "container",
+          "description": "Commands there see neither, and share the kernel of the machine.",
+          "type": "string"
+        },
+        {
+          "const": "machine",
+          "description": "It is another machine, virtual or not.",
+          "type": "string"
+        }
+      ]
+    },
+    "Network": {
+      "description": "What of the network commands reach.",
+      "oneOf": [
+        {
+          "const": "none",
+          "description": "Nothing beyond the services of the place.",
+          "type": "string"
+        },
+        {
+          "const": "open",
+          "description": "What lies outside the place.",
+          "type": "string"
+        }
+      ]
+    },
+    "Offers": {
+      "description": "What a place has, as the program that made it says.",
+      "properties": {
+        "isolation": {
+          "$ref": "#/$defs/Isolation",
+          "description": "How far it is kept apart."
+        },
+        "memory_mib": {
+          "description": "The memory that commands can use, in MiB.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "network": {
+          "$ref": "#/$defs/Network",
+          "description": "What of the network it reaches."
+        },
+        "services": {
+          "description": "The services that are up and answer, by name.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "uniqueItems": true
+        },
+        "tools": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "The tools that are there, each with its full version.",
+          "type": "object"
+        }
+      },
+      "type": "object"
+    },
+    "ProvideOutcome": {
+      "oneOf": [
+        {
+          "const": "ready",
+          "description": "The place stands ready with the work in it.",
+          "type": "string"
+        },
+        {
+          "const": "unfit",
+          "description": "The program cannot give a place like that.",
+          "type": "string"
+        },
+        {
+          "const": "broken",
+          "description": "The program itself failed.",
+          "type": "string"
+        }
+      ]
+    },
+    "ProvideSaid": {
+      "description": "The result of a request for a place as it is written.",
+      "properties": {
+        "handle": {
+          "description": "What the program calls the place. `ready` needs it, and each later call for the place has it. A place that had to be made anew has another one, so that what was made in the earlier one is made again.",
+          "type": "string"
+        },
+        "offers": {
+          "$ref": "#/$defs/Offers",
+          "description": "What the place has. What is not said here counts as not there."
+        },
+        "outcome": {
+          "$ref": "#/$defs/ProvideOutcome",
+          "description": "What became of the place, in one word."
+        },
+        "reason": {
+          "description": "Why there is no place. `unfit` and `broken` need it.",
+          "type": "string"
+        },
+        "stands_seconds": {
+          "description": "For how many seconds the place stands without being asked for again. Without it, until it is given up.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "outcome"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "The line that a program prints on its standard output: an answer of JSON-RPC 2.0, of 1 MiB at most and with nothing after it. One with `error` in place of `result` is taken for a failure of the program itself.",
+  "properties": {
+    "id": {
+      "description": "The `id` of the request.",
+      "type": "string"
+    },
+    "jsonrpc": {
+      "const": "2.0",
+      "description": "The version of JSON-RPC.",
+      "type": "string"
+    },
+    "result": {
+      "$ref": "#/$defs/ProvideSaid",
+      "description": "The answer itself."
+    }
+  },
+  "required": [
+    "jsonrpc",
+    "id",
+    "result"
+  ],
+  "title": "Answer to a request for a place",
+  "type": "object"
+}

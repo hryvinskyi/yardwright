@@ -1,0 +1,66 @@
+{
+  "$defs": {
+    "ExecuteOutcome": {
+      "oneOf": [
+        {
+          "const": "ended",
+          "description": "The command ended by itself.",
+          "type": "string"
+        },
+        {
+          "const": "lost",
+          "description": "Nobody knows how it ended.",
+          "type": "string"
+        }
+      ]
+    },
+    "ExecuteSaid": {
+      "description": "The result of a request to run a command as it is written.",
+      "properties": {
+        "outcome": {
+          "$ref": "#/$defs/ExecuteOutcome",
+          "description": "What became of the command, in one word."
+        },
+        "reason": {
+          "description": "Why nobody knows. `lost` needs it.",
+          "type": "string"
+        },
+        "status": {
+          "description": "Its exit status. `ended` needs it. A command that a signal ended has 128 and the signal.",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "outcome"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "The line that a program prints on its standard output: an answer of JSON-RPC 2.0, of 1 MiB at most and with nothing after it. One with `error` in place of `result` is taken for a failure of the program itself.",
+  "properties": {
+    "id": {
+      "description": "The `id` of the request.",
+      "type": "string"
+    },
+    "jsonrpc": {
+      "const": "2.0",
+      "description": "The version of JSON-RPC.",
+      "type": "string"
+    },
+    "result": {
+      "$ref": "#/$defs/ExecuteSaid",
+      "description": "The answer itself."
+    }
+  },
+  "required": [
+    "jsonrpc",
+    "id",
+    "result"
+  ],
+  "title": "Answer to a request to run a command",
+  "type": "object"
+}

@@ -344,6 +344,7 @@ impl Trial<'_> {
             environment: &environment,
             barred: &barred,
             request: &request,
+            passes: false,
             answer: &answer,
             errors: &errors,
             time: Duration::from_secs(self.case.seconds_left),

@@ -58,6 +58,7 @@ fn a_tree_made_ready_again_gets_its_files_anew_also_when_their_copying_was_cut_o
     factory.settings.prepare = vec![CheckCommand {
         name: "dependencies".to_owned(),
         command: "grep -q 2 config/local.toml".to_owned(),
+        on: None,
     }];
 
     let asked = asked_for(&mut factory, &base, progress);
@@ -112,6 +113,7 @@ fn a_check_after_which_git_would_take_a_copied_file_ends_the_work_as_the_work_it
         let tests = CheckCommand {
             name: "tests".to_owned(),
             command: format!(": > '{}'{changes}", ignored.display()),
+            on: None,
         };
         factory.settings.checks = vec![tests.into()];
         let ended = factory.work();
@@ -182,6 +184,7 @@ fn a_base_that_goes_with_the_work_is_merged_checked_and_reviewed_without_the_age
     factory.settings.prepare = vec![CheckCommand {
         name: "dependencies".to_owned(),
         command: "test -e other.rs".to_owned(),
+        on: None,
     }];
 
     let asked = asked_for(&mut factory, &base, progress);

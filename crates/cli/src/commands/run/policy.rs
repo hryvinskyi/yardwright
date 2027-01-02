@@ -493,7 +493,11 @@ mod tests {
         let commands = |command: &str| {
             let name = "stack".to_owned();
             let command = command.to_owned();
-            vec![CheckCommand { name, command }]
+            vec![CheckCommand {
+                name,
+                command,
+                on: None,
+            }]
         };
         policy.settings.clean_up = commands("make down");
         let mut current = policy.settings.clone();

@@ -19,6 +19,7 @@ fn check(name: &str, command: &str) -> CheckCommand {
     CheckCommand {
         name: name.to_owned(),
         command: command.to_owned(),
+        on: None,
     }
 }
 

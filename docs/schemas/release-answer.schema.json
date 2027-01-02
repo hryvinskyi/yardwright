@@ -1,0 +1,59 @@
+{
+  "$defs": {
+    "ReleaseOutcome": {
+      "oneOf": [
+        {
+          "const": "released",
+          "description": "Nothing is left of the place, or nothing was there.",
+          "type": "string"
+        },
+        {
+          "const": "kept",
+          "description": "Something is left or may be.",
+          "type": "string"
+        }
+      ]
+    },
+    "ReleaseSaid": {
+      "description": "The result of a request to give a place up as it is written.",
+      "properties": {
+        "outcome": {
+          "$ref": "#/$defs/ReleaseOutcome",
+          "description": "What became of the place, in one word."
+        },
+        "reason": {
+          "description": "What is left, and why. `kept` needs it.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "outcome"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "The line that a program prints on its standard output: an answer of JSON-RPC 2.0, of 1 MiB at most and with nothing after it. One with `error` in place of `result` is taken for a failure of the program itself.",
+  "properties": {
+    "id": {
+      "description": "The `id` of the request.",
+      "type": "string"
+    },
+    "jsonrpc": {
+      "const": "2.0",
+      "description": "The version of JSON-RPC.",
+      "type": "string"
+    },
+    "result": {
+      "$ref": "#/$defs/ReleaseSaid",
+      "description": "The answer itself."
+    }
+  },
+  "required": [
+    "jsonrpc",
+    "id",
+    "result"
+  ],
+  "title": "Answer to a request to give a place up",
+  "type": "object"
+}

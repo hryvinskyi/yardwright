@@ -8,14 +8,16 @@ use std::time::Duration;
 
 use yw_run::RunKey;
 use yw_run_local::{
-    Agents, Checker, Environment, NotCleaned, Owner, Place, RunSettings, Saved, StageRecords,
-    Trees, WhyNotCleaned, cleaning_records,
+    Agents, CheckCommand, Checker, Environment, Executors, LentPlace, LentPlaces, NotCleaned,
+    Owner, Place, RunSettings, Saved, StageRecords, StillLent, Trees, WhyNotCleaned,
+    cleaning_records,
 };
 
-use super::super::agents::run_variable;
 use super::super::journal::Journal;
 use super::super::journal::record::Record;
 use super::super::lease::UNHEARD_LIMIT;
+use super::super::plugged_in::{in_words, lenders};
+use super::attempt::variable_of;
 use super::stop::stop_on_signals;
 use crate::context::{Connection, Context};
 use crate::failure::sentence;
@@ -23,9 +25,24 @@ use crate::failure::sentence;
 /// How long the commands may take, all of them together.
 pub(in crate::commands) const CLEAN_UP_TIME: Duration = Duration::from_secs(5 * 60);
 
+/// How long the programs that lent places may take to get them back, all of them together. It is their own:
+/// a command that used up all of its time leaves no place standing.
+const GIVE_UP_TIME: Duration = Duration::from_secs(2 * 60);
+
+/// A tree that a run lets go of.
+pub(super) struct LetGo<'a> {
+    pub(super) run: &'a RunKey,
+    pub(super) tree: &'a Path,
+    pub(super) trees: &'a Trees,
+    /// The settings that its commands ran by.
+    pub(super) settings: &'a RunSettings,
+    /// The folder of the run's records.
+    pub(super) records: &'a Path,
+}
+
 /// Cleans up after `tree`, which the run is about to let go of, and takes it back to its commit. A
 /// command that fails is told of and keeps no tree. Nothing runs in a tree with work that no commit
-/// holds, since taking it back would erase that.
+/// holds, since taking it back would erase that; the places that the run was lent go all the same.
 pub(super) async fn clean_up_after(
     tree: &Path,
     connection: &Connection,
@@ -34,43 +51,58 @@ pub(super) async fn clean_up_after(
     record: &Record,
     ctx: &Context,
 ) {
-    let Some(settings) = cleans_up(record) else {
+    let Some(settings) = settings_of(record) else {
         return;
     };
-    if !may_change(connection, record, ctx).await {
-        journal.note("nothing cleaned up: the run may not hold its worktree of the pool any more");
+    let (key, records) = (record.progress.run.key(), journal.records());
+    let goes = LetGo {
+        run: key,
+        tree,
+        trees,
+        settings,
+        records: &records,
+    };
+    if !goes.has_something() {
         return;
     }
-    let Some(saved) = saved_in(tree, trees, journal) else {
-        return;
-    };
-    let key = record.progress.run.key();
+    let mut saved = None;
+    if !settings.clean_up.is_empty() {
+        if may_change(connection, record, ctx).await {
+            saved = saved_in(tree, trees, journal);
+        } else {
+            journal
+                .note("nothing cleaned up: the run may not hold its worktree of the pool any more");
+        }
+    }
     say_it_cleans_up(key, ctx);
     // The signal that ended the run may not end these, and the next one does.
     let (stop, _heard) = stop_on_signals(journal);
     // Nobody else may get the worktree while they run.
-    let watch = record.lease.as_ref().map(|lease| {
+    let lease = record.lease.as_ref().filter(|_| saved.is_some());
+    let watch = lease.map(|lease| {
         let stop = Arc::clone(&stop);
         let has_work = record.progress.run.may_work();
         lease.watch(connection, ctx, stop, journal, has_work, UNHEARD_LIMIT)
     });
-    let watch = match watch.transpose() {
-        Ok(watch) => watch,
-        Err(failure) => {
-            tracing::debug!(code = failure.code, "the hold on the slot is not kept up");
-            journal.note("nothing cleaned up: the hold on the worktree could not be kept up");
-            return;
-        }
-    };
-    let records = cleaning_records(&journal.records(), &record.progress.run);
-    for uncleaned in run_commands_after(key, tree, settings, records, stop, ctx) {
-        journal.note(&uncleaned.to_string());
+    let watch = watch.transpose().unwrap_or_else(|failure| {
+        tracing::debug!(code = failure.code, "the hold on the slot is not kept up");
+        journal.note("nothing cleaned up: the hold on the worktree could not be kept up");
+        saved = None;
+        None
+    });
+    let commands = saved.as_ref().map_or(&[][..], |_| &settings.clean_up);
+    let printed = cleaning_records(&records, &record.progress.run);
+    for left in goes.clean_up(commands, printed, stop, ctx) {
+        journal.note(&left);
         ctx.printer.warn(&format!(
             "{} yw run log {key} lists what it printed.",
-            sentence(&uncleaned.to_string())
+            sentence(&left)
         ));
     }
     drop(watch);
+    let Some(saved) = saved else {
+        return;
+    };
     if may_change(connection, record, ctx).await {
         take_back(tree, trees, &saved, journal);
     } else {
@@ -80,37 +112,49 @@ pub(super) async fn clean_up_after(
     }
 }
 
-/// The same for a tree that the run has for itself alone and nobody else can get. Which commands did not
-/// clean up.
+/// The same for a tree that the run has for itself alone and nobody else can get. What was not cleaned up.
 pub(super) fn clean_up_alone(
     tree: &Path,
     trees: &Trees,
     journal: &Journal,
     record: &Record,
     ctx: &Context,
-) -> Vec<NotCleaned> {
-    let Some(settings) = cleans_up(record) else {
+) -> Vec<String> {
+    let Some(settings) = settings_of(record) else {
         return Vec::new();
     };
-    let Some(saved) = saved_in(tree, trees, journal) else {
-        return Vec::new();
+    let (key, records) = (record.progress.run.key(), journal.records());
+    let goes = LetGo {
+        run: key,
+        tree,
+        trees,
+        settings,
+        records: &records,
     };
-    let key = record.progress.run.key();
+    if !goes.has_something() {
+        return Vec::new();
+    }
+    let has_commands = !settings.clean_up.is_empty();
+    let saved = has_commands
+        .then(|| saved_in(tree, trees, journal))
+        .flatten();
     say_it_cleans_up(key, ctx);
     let (stop, _heard) = stop_on_signals(journal);
-    let records = cleaning_records(&journal.records(), &record.progress.run);
-    let uncleaned = run_commands_after(key, tree, settings, records, stop, ctx);
-    for uncleaned in &uncleaned {
-        journal.note(&uncleaned.to_string());
+    let commands = saved.as_ref().map_or(&[][..], |_| &settings.clean_up);
+    let printed = cleaning_records(&records, &record.progress.run);
+    let left = goes.clean_up(commands, printed, stop, ctx);
+    for left in &left {
+        journal.note(left);
     }
-    take_back(tree, trees, &saved, journal);
-    uncleaned
+    if let Some(saved) = saved {
+        take_back(tree, trees, &saved, journal);
+    }
+    left
 }
 
-/// The settings the run began by, when commands of theirs clean up after a tree.
-fn cleans_up(record: &Record) -> Option<&RunSettings> {
-    let settings = record.policy.as_ref().map(|policy| &policy.settings);
-    settings.filter(|settings| !settings.clean_up.is_empty())
+/// The settings the run began by.
+fn settings_of(record: &Record) -> Option<&RunSettings> {
+    record.policy.as_ref().map(|policy| &policy.settings)
 }
 
 fn say_it_cleans_up(key: &RunKey, ctx: &Context) {
@@ -156,38 +200,83 @@ async fn may_change(connection: &Connection, record: &Record, ctx: &Context) -> 
     }
 }
 
-/// Runs what cleans up after `tree` by `settings`, in the environment of the commands that prepare
-/// one, until `stop` is raised. What they print goes to `records`. Answers which did not clean up.
-pub(super) fn run_commands_after(
-    run: &RunKey,
-    tree: &Path,
-    settings: &RunSettings,
-    records: io::Result<StageRecords>,
-    stop: Arc<AtomicBool>,
-    ctx: &Context,
-) -> Vec<NotCleaned> {
-    let records = match records {
-        Ok(records) => records,
-        Err(error) => {
-            let why = format!("no place could be made for what it prints: {error}");
-            let not_run = settings.clean_up.iter().map(|command| NotCleaned {
-                command: command.name.clone(),
-                why: WhyNotCleaned::NotRun(why.clone()),
-            });
-            return not_run.collect();
+impl LetGo<'_> {
+    /// Whether commands clean up after the tree, or a place may be lent for its work.
+    pub(super) fn has_something(&self) -> bool {
+        !self.settings.clean_up.is_empty() || self.lent().is_none_or(|lent| !lent.is_empty())
+    }
+
+    /// The places that are lent for the work in the tree; none when their notes cannot be read.
+    fn lent(&self) -> Option<Vec<LentPlace>> {
+        let lent = LentPlaces::beside(self.records).all();
+        let lent = lent.inspect_err(|error| tracing::debug!(%error, "what was lent is not known"));
+        let here = lent.ok()?.into_iter();
+        Some(here.filter(|lent| lent.tree == self.tree).collect())
+    }
+
+    /// Runs the `commands`, in the environment of those that prepare a tree, and gives up the places that
+    /// were lent for its work, until `stop` is raised. What is printed goes to `printed`. Answers what is
+    /// not cleaned up.
+    pub(super) fn clean_up(
+        &self,
+        commands: &[CheckCommand],
+        printed: io::Result<StageRecords>,
+        stop: Arc<AtomicBool>,
+        ctx: &Context,
+    ) -> Vec<String> {
+        let printed = match printed {
+            Ok(printed) => printed,
+            Err(error) => {
+                let why = format!("no place could be made for what it prints: {error}");
+                return self.nothing_done(commands, &why);
+            }
+        };
+        let place = Place {
+            owner: Owner::run(self.run),
+            tree: self.tree,
+            records: &printed,
+        };
+        let own = variable_of(ctx);
+        let environment = Environment::new(&own, &self.settings.variables);
+        let checker = Checker::new(environment, Agents::GRACE, stop);
+        let told = |left: Vec<NotCleaned>| left.iter().map(ToString::to_string).collect();
+        let lenders = match lenders(self.settings, self.trees, &|name| ctx.var(name)) {
+            Ok(lenders) => lenders,
+            Err(refused) => {
+                let mut commands = commands.to_vec();
+                commands.retain(|command| command.on.is_none());
+                let mut left: Vec<String> = told(checker.clean_up(&commands, place, CLEAN_UP_TIME));
+                left.extend(self.still_lent(&in_words(&refused)));
+                return left;
+            }
+        };
+        let executors = Executors::new(self.settings, &lenders, self.trees, self.records);
+        let checker = checker.with_executors(&executors);
+        let mut left: Vec<String> = told(checker.clean_up(commands, place, CLEAN_UP_TIME));
+        match checker.give_up_places(place, GIVE_UP_TIME) {
+            Ok(lent) => left.extend(lent.iter().map(ToString::to_string)),
+            Err(error) => left.push(format!(
+                "which places the run was lent is not known: {error}"
+            )),
         }
-    };
-    let locations = ctx.locations().ok();
-    let own = |name: &str| run_variable(ctx, locations.as_ref(), name);
-    let environment = Environment::new(&own, &settings.variables);
-    let place = Place {
-        owner: Owner::run(run),
-        tree,
-        records: &records,
-    };
-    Checker::new(environment, Agents::GRACE, stop).clean_up(
-        &settings.clean_up,
-        place,
-        CLEAN_UP_TIME,
-    )
+        left
+    }
+
+    fn nothing_done(&self, commands: &[CheckCommand], why: &str) -> Vec<String> {
+        let not_run = commands.iter().map(|command| {
+            let command = command.name.clone();
+            let why = WhyNotCleaned::NotRun(why.to_owned());
+            NotCleaned { command, why }.to_string()
+        });
+        not_run.chain(self.still_lent(why)).collect()
+    }
+
+    fn still_lent(&self, why: &str) -> Vec<String> {
+        let lent = self.lent().unwrap_or_default().into_iter();
+        let still = lent.map(|place| StillLent {
+            place,
+            why: why.to_owned(),
+        });
+        still.map(|still| still.to_string()).collect()
+    }
 }

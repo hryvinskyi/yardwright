@@ -1,0 +1,535 @@
+//! Running commands of a run in another place than this machine: a program that is plugged in lends the
+//! place, and what a command comes to there is taken as what it comes to here.
+//!
+//! A command that is to run there never runs on this machine instead. Where there is no such place, the
+//! command says nothing of the work.
+
+mod lent;
+
+use std::borrow::Cow;
+use std::collections::BTreeMap;
+use std::io;
+use std::os::unix::process::ExitStatusExt as _;
+use std::path::Path;
+use std::process::ExitStatus;
+use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant};
+
+use thiserror::Error;
+use time::OffsetDateTime;
+use yw_domain::commit::CommitSha;
+use yw_domain::run::story::{cut_at_word, plain_line};
+use yw_extension::{
+    Asking, ExecuteAnswer, ExecuteRequest, ProvideAnswer, ProvideRequest, ReleaseAnswer,
+    ReleaseRequest,
+};
+use yw_extension_host::Called;
+use yw_run::output::OutputEnd;
+
+pub use self::lent::{LentPlace, LentPlaces};
+use crate::commands::{Commands, On, Ran, ShellCommand, Unfinished};
+use crate::extensions::recorded::{Means, Recorded, ask_recorded};
+use crate::extensions::{Extensions, Ready};
+use crate::launch::Place;
+use crate::settings::{CheckCommand, ExecutorName, ExecutorSettings, RunSettings};
+use crate::trees::{Trees, commit_at};
+
+/// What the names of the files begin with that hold what a program said of a place, and what else it
+/// printed.
+const PLACE: [&str; 2] = ["place", "place-errors"];
+
+/// The same of a command that ran there. What it printed is in the second.
+const COMMAND: [&str; 2] = ["placed", "placed-output"];
+
+/// How many characters of a text of a program are told.
+const LONGEST: usize = 500;
+
+/// Why a place is not given up when nothing is asked in time.
+const NO_TIME: &str = "the time for it was over";
+
+/// The places that commands of one run can run in.
+pub struct Executors<'a> {
+    settings: &'a RunSettings,
+    extensions: &'a Extensions,
+    trees: &'a Trees,
+    lent: LentPlaces,
+    /// The places that were asked for since this began, each with the commit whose work it has.
+    standing: Mutex<Vec<(LentPlace, CommitSha)>>,
+    /// Held while a place is made ready, so that commands that run at the same time share one.
+    turn: Mutex<()>,
+}
+
+/// What is not given up, or may not be.
+#[derive(Debug, Error)]
+#[error("the place {} of the executor '{}' is not given up: {why}", place.name, place.executor)]
+pub struct StillLent {
+    /// The place.
+    pub place: LentPlace,
+    /// Why.
+    pub why: String,
+}
+
+/// Who has something done in a place, where the work lies, and until when.
+struct Caller<'c> {
+    commands: &'c Commands<'c>,
+    place: Place<'c>,
+    until: Instant,
+}
+
+impl<'a> Executors<'a> {
+    /// The places of these `settings`, which the `extensions` lend, for work in `trees`. What is lent is
+    /// noted beside `records`, the folder of the run's records.
+    pub fn new(
+        settings: &'a RunSettings,
+        extensions: &'a Extensions,
+        trees: &'a Trees,
+        records: &Path,
+    ) -> Self {
+        Self {
+            settings,
+            extensions,
+            trees,
+            lent: LentPlaces::beside(records),
+            standing: Mutex::default(),
+            turn: Mutex::default(),
+        }
+    }
+
+    /// Runs the `command` in the place that it names, for the work at `place` and for as long as is `left`.
+    /// `end` says for the list of the outputs what the way it ended means.
+    pub(crate) fn run(
+        &self,
+        commands: &Commands<'_>,
+        on: On<'_>,
+        command: &ShellCommand<'_>,
+        place: Place<'_>,
+        left: Duration,
+        end: impl Fn(ExitStatus) -> OutputEnd,
+    ) -> Result<Ran, Unfinished> {
+        let caller = Caller {
+            commands,
+            place,
+            until: Instant::now() + left,
+        };
+        let mut executors = self.settings.executors.iter();
+        let executor = executors.find(|executor| executor.name == *on.executor);
+        let executor =
+            executor.ok_or_else(|| unfit(on.executor, "the run settings name no such executor"))?;
+        if command.evidence_head.is_some() {
+            return Err(unfit(
+                on.executor,
+                "it looks for evidence in the records of the run, which are on this machine alone",
+            ));
+        }
+        let lent = if on.may_be_made {
+            self.ready(&caller, executor, command)?
+        } else {
+            let lent = self.lent.of(executor, place.tree);
+            let lent = lent.map_err(Unfinished::NotRun)?;
+            lent.ok_or_else(|| no_place(on.executor, "none is lent to the run"))?
+        };
+        let ran = self.execute(&caller, executor, &lent, command, end)?;
+        if ran.status.success()
+            && let Some(prepares) = self
+                .settings
+                .prepare
+                .iter()
+                .find(|one| one.on.as_ref() == Some(&executor.name) && is_same(one, command))
+        {
+            self.is_prepared_by(&lent, prepares)
+                .map_err(Unfinished::NotRun)?;
+        }
+        Ok(ran)
+    }
+
+    /// Whether a place of the executor `on` was ready for the work in the `tree` and is not given up yet.
+    pub(crate) fn has_lent(&self, on: &ExecutorName, tree: &Path) -> io::Result<bool> {
+        let lent = self.lent.all()?;
+        let mut lent = lent.iter();
+        Ok(lent.any(|lent| lent.executor == *on && lent.tree == tree && lent.handle.is_some()))
+    }
+
+    /// Gives up every place that the run was lent for the work at `place`, for `time` at most, all of them
+    /// together. Only what the run itself asked for is given up. What is left can be given up by asking once
+    /// more.
+    pub(crate) fn give_up(
+        &self,
+        commands: &Commands<'_>,
+        place: Place<'_>,
+        time: Duration,
+    ) -> io::Result<Vec<StillLent>> {
+        let caller = Caller {
+            commands,
+            place,
+            until: Instant::now() + time,
+        };
+        let lent = self.lent.all()?.into_iter();
+        let here = lent.filter(|lent| lent.tree == place.tree);
+        Ok(here
+            .filter_map(|lent| {
+                let why = self.release(&caller, &lent).err()?;
+                Some(StillLent { place: lent, why })
+            })
+            .collect())
+    }
+
+    fn release(&self, caller: &Caller<'_>, lent: &LentPlace) -> Result<(), String> {
+        let mut executors = self.settings.executors.iter();
+        let executor = executors
+            .find(|one| one.name == lent.executor && one.extension == lent.extension)
+            .ok_or("the run settings do not name it any more")?;
+        if caller.left().is_zero() {
+            return Err(NO_TIME.to_owned());
+        }
+        let ready = self.found(executor)?;
+        let release = ReleaseRequest {
+            protocol: ready.installed.protocol(),
+            name: Cow::Borrowed(&lent.name),
+            handle: lent.handle.as_deref().map(Cow::Borrowed),
+            settings: Cow::Borrowed(&executor.settings),
+            seconds_left: caller.left().as_secs(),
+        };
+        let asked = caller.ask(
+            &ready,
+            &release,
+            &format!("give up {}", executor.name),
+            PLACE,
+            |said| match said {
+                ReleaseAnswer::Released => OutputEnd::Passed,
+                ReleaseAnswer::Kept(_) => OutputEnd::Failed,
+            },
+        );
+        let asked = asked.map_err(|error| format!("it could not be asked for: {error}"))?;
+        match &asked.called {
+            Called::Answered(ReleaseAnswer::Released) => {
+                let mut standing = self.standing();
+                standing.retain(|(one, _)| one.name != lent.name);
+                let forgotten = self.lent.forget(lent);
+                forgotten.map_err(|error| format!("its note could not be deleted: {error}"))
+            }
+            Called::Answered(ReleaseAnswer::Kept(why)) => Err(line(why)),
+            Called::Failed(fault) => Err(format!("{fault}. {}", printed(&asked))),
+            Called::OutOfTime => Err(NO_TIME.to_owned()),
+            Called::Stopped => Err("it was stopped".to_owned()),
+        }
+    }
+
+    /// The program that lends the place, when it is still the one that the run began with.
+    fn found(&self, executor: &ExecutorSettings) -> Result<Ready<'_>, String> {
+        let ready = self.extensions.ready(&executor.into(), self.trees);
+        ready.map_err(|why| why.diagnostic().into_owned())
+    }
+
+    fn standing(&self) -> MutexGuard<'_, Vec<(LentPlace, CommitSha)>> {
+        self.standing.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Writes down that the place stands with the work of this `commit`.
+    fn stands(&self, lent: &LentPlace, commit: &CommitSha) -> io::Result<()> {
+        let mut standing = self.standing();
+        self.lent.write(lent)?;
+        standing.retain(|(one, _)| one.name != lent.name);
+        standing.push((lent.clone(), commit.clone()));
+        Ok(())
+    }
+
+    /// Writes down that the place, as it stands, is prepared by this `command`.
+    fn is_prepared_by(&self, lent: &LentPlace, command: &CheckCommand) -> io::Result<()> {
+        let mut standing = self.standing();
+        let mut there = standing.iter_mut().map(|(one, _)| one);
+        let Some(one) = there.find(|one| one.name == lent.name && one.handle == lent.handle) else {
+            return Ok(());
+        };
+        if !one.prepared_by.contains(command) {
+            one.prepared_by.push(command.clone());
+            self.lent.write(one)?;
+        }
+        Ok(())
+    }
+
+    /// Has the place asked for again before the next command.
+    fn may_be_gone(&self, lent: &LentPlace) {
+        self.standing().retain(|(one, _)| one.name != lent.name);
+    }
+
+    /// The place with the work in it, prepared for the `command`.
+    fn ready(
+        &self,
+        caller: &Caller<'_>,
+        executor: &ExecutorSettings,
+        command: &ShellCommand<'_>,
+    ) -> Result<LentPlace, Unfinished> {
+        let _turn = self.turn.lock().unwrap_or_else(PoisonError::into_inner);
+        let (on, tree) = (&executor.name, caller.place.tree);
+        let commit = commit_at(tree).map_err(Unfinished::WorkChanged)?;
+        let commit = commit.ok_or_else(|| unfit(on, "the work has no commit"))?;
+        let now = OffsetDateTime::now_utc();
+        let standing = self.standing().iter().find_map(|(lent, has)| {
+            let stands = lent.executor == *on
+                && lent.tree == tree
+                && *has == commit
+                && lent.until.is_none_or(|until| now < until);
+            stands.then(|| lent.clone())
+        });
+        let lent = match standing {
+            Some(lent) => lent,
+            None => self.provide(caller, executor, &commit)?,
+        };
+        // A place that was made anew has nothing of what prepared the earlier one.
+        let here = self.settings.prepare.iter();
+        let here = here.filter(|one| one.on.as_ref() == Some(on));
+        for before in here.take_while(|one| !is_same(one, command)) {
+            if !lent.prepared_by.contains(before) {
+                self.prepare_again(caller, executor, &lent, before)?;
+            }
+        }
+        Ok(lent)
+    }
+
+    fn prepare_again(
+        &self,
+        caller: &Caller<'_>,
+        executor: &ExecutorSettings,
+        lent: &LentPlace,
+        command: &CheckCommand,
+    ) -> Result<(), Unfinished> {
+        let again = ShellCommand {
+            program: &command.name,
+            kind: COMMAND[1],
+            command: &command.command,
+            on: None,
+            variables: &[],
+            evidence_head: None,
+            time: None,
+        };
+        let ran = self.execute(caller, executor, lent, &again, |status| {
+            if status.success() {
+                OutputEnd::Passed
+            } else {
+                OutputEnd::Failed
+            }
+        })?;
+        if !ran.status.success() {
+            let why = format!(
+                "'{}', which prepares it, failed there ({}). What it printed is in {}",
+                command.name,
+                ran.status,
+                ran.printed.display()
+            );
+            return Err(no_place(&executor.name, &why));
+        }
+        self.is_prepared_by(lent, command)
+            .map_err(Unfinished::NotRun)
+    }
+
+    /// Has the program make the place ready with the work of this `commit`.
+    fn provide(
+        &self,
+        caller: &Caller<'_>,
+        executor: &ExecutorSettings,
+        commit: &CommitSha,
+    ) -> Result<LentPlace, Unfinished> {
+        let (on, tree) = (&executor.name, caller.place.tree);
+        let ready = self.found(executor).map_err(|why| unfit(on, &why))?;
+        let before = self.lent.of(executor, tree).map_err(Unfinished::NotRun)?;
+        let (_, owner) = caller.place.owner.variable();
+        let mut lent = before.unwrap_or_else(|| LentPlace::new(executor, tree, owner));
+        {
+            // Noted first: what is made and not noted is never given up.
+            let _standing = self.standing();
+            self.lent.write(&lent).map_err(Unfinished::NotRun)?;
+        }
+        let tree = tree.to_str();
+        let tree = tree.ok_or_else(|| unfit(on, "the path of the tree is not UTF-8"))?;
+        let context = BTreeMap::from([("run".to_owned(), owner.to_owned())]);
+        let provide = ProvideRequest {
+            protocol: ready.installed.protocol(),
+            name: Cow::Borrowed(&lent.name),
+            tree: Cow::Borrowed(tree),
+            commit: Cow::Borrowed(commit.as_str()),
+            needs: Cow::Borrowed(&executor.needs),
+            settings: Cow::Borrowed(&executor.settings),
+            seconds_left: caller.left().as_secs(),
+            context: Cow::Borrowed(&context),
+        };
+        let asked = caller.ask(
+            &ready,
+            &provide,
+            &format!("make {on} ready"),
+            PLACE,
+            |said| match said {
+                ProvideAnswer::Ready { .. } => OutputEnd::Passed,
+                ProvideAnswer::Unfit(_) => OutputEnd::Failed,
+                ProvideAnswer::Broken(_) => OutputEnd::Disturbed,
+            },
+        );
+        let asked = asked.map_err(Unfinished::NotRun)?;
+        let where_printed = printed(&asked);
+        let (handle, offers, stands) = match asked.called {
+            Called::Answered(ProvideAnswer::Ready {
+                handle,
+                offers,
+                stands_seconds,
+            }) => (handle, offers, stands_seconds),
+            Called::Answered(ProvideAnswer::Unfit(why)) => return Err(unfit(on, &line(&why))),
+            Called::Answered(ProvideAnswer::Broken(why)) => {
+                return Err(no_place(on, &format!("{}. {where_printed}", line(&why))));
+            }
+            Called::Failed(fault) => {
+                return Err(no_place(on, &format!("{fault}. {where_printed}")));
+            }
+            Called::OutOfTime => return Err(Unfinished::OutOfTime),
+            Called::Stopped => return Err(Unfinished::Stopped),
+        };
+        if lent.handle.as_ref() != Some(&handle) {
+            lent.prepared_by.clear();
+        }
+        lent.handle = Some(handle);
+        lent.offers = offers;
+        let until = stands.map(|seconds| {
+            let seconds = i64::try_from(seconds).unwrap_or(i64::MAX);
+            OffsetDateTime::now_utc().checked_add(time::Duration::seconds(seconds))
+        });
+        lent.until = until.flatten();
+        self.stands(&lent, commit).map_err(Unfinished::NotRun)?;
+        let unmet = executor.needs.unmet_by(&lent.offers);
+        if !unmet.is_empty() {
+            self.may_be_gone(&lent);
+            let unmet: Vec<String> = unmet.iter().map(ToString::to_string).collect();
+            return Err(unfit(on, &line(&unmet.join("; "))));
+        }
+        Ok(lent)
+    }
+
+    /// Runs the `command` in the place that was `lent`.
+    fn execute(
+        &self,
+        caller: &Caller<'_>,
+        executor: &ExecutorSettings,
+        lent: &LentPlace,
+        command: &ShellCommand<'_>,
+        end: impl Fn(ExitStatus) -> OutputEnd,
+    ) -> Result<Ran, Unfinished> {
+        let on = &executor.name;
+        if caller.left().is_zero() {
+            return Err(Unfinished::OutOfTime);
+        }
+        let ready = self.found(executor).map_err(|why| unfit(on, &why))?;
+        let handle = lent.handle.as_deref();
+        let handle = handle.ok_or_else(|| no_place(on, "it was never ready"))?;
+        let environment = caller.commands.environment();
+        let variables = environment.elsewhere(caller.place.owner, command.variables);
+        let variables = variables.map_err(|name| {
+            unfit(
+                on,
+                &format!("the variable {name} holds something that is not UTF-8"),
+            )
+        })?;
+        let execute = ExecuteRequest {
+            protocol: ready.installed.protocol(),
+            name: Cow::Borrowed(&lent.name),
+            handle: Cow::Borrowed(handle),
+            command: Cow::Borrowed(command.command),
+            variables: Cow::Borrowed(&variables),
+            settings: Cow::Borrowed(&executor.settings),
+            seconds_left: caller.left().as_secs(),
+        };
+        let asked = caller.ask(
+            &ready,
+            &execute,
+            command.program,
+            [COMMAND[0], command.kind],
+            |said| match said {
+                ExecuteAnswer::Ended(status) => end(exit_status(*status)),
+                ExecuteAnswer::Lost(_) => OutputEnd::Disturbed,
+            },
+        );
+        let asked = asked.map_err(Unfinished::NotRun)?;
+        let why = match &asked.called {
+            Called::Answered(ExecuteAnswer::Ended(status)) => {
+                return Ok(Ran {
+                    status: exit_status(*status),
+                    number: asked.errors_number,
+                    printed: asked.errors,
+                });
+            }
+            Called::Answered(ExecuteAnswer::Lost(why)) => {
+                no_place(on, &format!("{}. {}", line(why), printed(&asked)))
+            }
+            Called::Failed(fault) => no_place(on, &format!("{fault}. {}", printed(&asked))),
+            Called::OutOfTime => Unfinished::OutOfTime,
+            Called::Stopped => Unfinished::Stopped,
+        };
+        // The command may still be at work there, or the place be gone.
+        self.may_be_gone(lent);
+        Err(why)
+    }
+}
+
+impl Caller<'_> {
+    fn left(&self) -> Duration {
+        self.until.saturating_duration_since(Instant::now())
+    }
+
+    /// Asks the program something that the list of the outputs calls `name`. `end_of` says there what its
+    /// answer means.
+    fn ask<R: Asking>(
+        &self,
+        ready: &Ready<'_>,
+        request: &R,
+        name: &str,
+        files: [&str; 2],
+        end_of: impl FnOnce(&R::Answer) -> OutputEnd,
+    ) -> io::Result<Recorded<R::Answer>> {
+        let environment = self.commands.environment();
+        let means = Means {
+            records: self.place.records,
+            name,
+            files,
+            environment: &environment.of_extension(self.place.owner, ready.variables),
+            barred: &ready.barred,
+            passes: true,
+            time: self.left(),
+            grace: self.commands.grace(),
+            stop: self.commands.stop(),
+        };
+        ask_recorded(&ready.installed, request, &means, |called| match called {
+            Called::Answered(said) => end_of(said),
+            Called::Failed(_) => OutputEnd::Disturbed,
+            Called::OutOfTime => OutputEnd::OutOfTime,
+            Called::Stopped => OutputEnd::Stopped,
+        })
+    }
+}
+
+/// Whether the `command` is the one of the settings, by its name and what is run.
+fn is_same(one: &CheckCommand, command: &ShellCommand<'_>) -> bool {
+    one.name == command.program && one.command == command.command
+}
+
+/// The status of a command that ended with this number.
+fn exit_status(number: u8) -> ExitStatus {
+    ExitStatus::from_raw(i32::from(number) << 8)
+}
+
+fn no_place(on: &ExecutorName, why: &str) -> Unfinished {
+    Unfinished::NoPlace(format!("the executor '{on}' has no place for it: {why}"))
+}
+
+fn unfit(on: &ExecutorName, why: &str) -> Unfinished {
+    Unfinished::Unfit(format!("the executor '{on}' cannot run it: {why}"))
+}
+
+/// Where all that a program printed is.
+fn printed<A>(asked: &Recorded<A>) -> String {
+    format!(
+        "What it printed is in {} and {}",
+        asked.answer.display(),
+        asked.errors.display()
+    )
+}
+
+/// A text of a program as others are told it.
+fn line(text: &str) -> String {
+    cut_at_word(&plain_line(text), LONGEST)
+}

@@ -1,4 +1,4 @@
-//! What judges the work of a run by an identifier: the programs and modules that are plugged in, and the
+//! What does something for a run by an identifier: the programs and modules that are plugged in, and the
 //! checks that are built in. Whether they can do that on this machine, and whether they are still the ones
 //! that were found.
 
@@ -10,11 +10,13 @@ use std::path::{Path, PathBuf};
 
 use thiserror::Error;
 use yw_domain::run::tools::VariableName;
-use yw_extension::{ExtensionId, Operation, SettingsRefused};
+use yw_extension::{ExtensionId, SettingsRefused};
 use yw_extension_host::{Barred, Finder, Installed, MadeOf, NotInstalled, Pin};
 
+pub use self::uses::ExtensionUser;
+pub(crate) use self::uses::Use;
 use self::variables::{VariableRefused, variables_of};
-use crate::settings::{ExtensionCheck, ProjectCheck, RunSettings};
+use crate::settings::RunSettings;
 use crate::trees::{TreeError, Trees};
 
 pub(crate) mod asked;
@@ -22,9 +24,10 @@ pub(crate) mod by_hand;
 pub(crate) mod file_list;
 pub(crate) mod looking;
 pub(crate) mod recorded;
+mod uses;
 pub(crate) mod variables;
 
-/// Those that the checks of a run name.
+/// Those that the checks and the executors of a run name.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Extensions(BTreeMap<ExtensionId, Found>);
 
@@ -70,32 +73,30 @@ pub enum ExtensionRefused {
     /// Two manifests are of one program.
     #[error("run.extensions names two manifests of the extension '{0}'; keep one of them")]
     Twice(ExtensionId),
-    /// A check names one that has no manifest.
-    #[error(
-        "the check '{check}' names the extension '{id}', and no manifest in run.extensions is of it"
-    )]
+    /// The settings name one that has no manifest.
+    #[error("the {user} names the extension '{id}', and no manifest in run.extensions is of it")]
     Unknown {
-        /// The check.
-        check: String,
+        /// Who names it.
+        user: ExtensionUser,
         /// What it names.
         id: ExtensionId,
     },
-    /// A check names one that can only be built in, and it cannot be used.
-    #[error("the check '{check}' names the extension '{id}', which cannot be used: {why}")]
+    /// The settings name one that can only be built in, and it cannot be used.
+    #[error("the {user} names the extension '{id}', which cannot be used: {why}")]
     NotBuiltIn {
-        /// The check.
-        check: String,
+        /// Who names it.
+        user: ExtensionUser,
         /// What it names.
         id: ExtensionId,
         /// What is in the way.
         #[source]
         why: NotInstalled,
     },
-    /// It does not take what a check sets it to.
-    #[error("the extension '{id}' does not take the settings of the check '{check}': {why}")]
+    /// It does not take what it is set to.
+    #[error("the extension '{id}' does not take the settings of the {user}: {why}")]
     Settings {
-        /// The check.
-        check: String,
+        /// Who names it.
+        user: ExtensionUser,
         /// The program.
         id: ExtensionId,
         /// Why not.
@@ -162,20 +163,29 @@ impl ExtensionRefused {
             Self::Folders(_) => "the folders of the work could not be looked at".into(),
             Self::Unfit { .. } => "an extension that run.extensions names cannot be used".into(),
             Self::Twice(_) => "run.extensions names two manifests of one extension".into(),
-            Self::Unknown { .. } => {
-                "a check names an extension, and no manifest in run.extensions is of it".into()
-            }
+            Self::Unknown { user, .. } => format!(
+                "{} names an extension, and no manifest in run.extensions is of it",
+                one(user)
+            )
+            .into(),
             Self::NotBuiltIn {
+                user,
                 why: NotInstalled::NotBuiltIn(_),
                 ..
-            } => "a check names an extension that is not built into this yw".into(),
+            } => format!(
+                "{} names an extension that is not built into this yw",
+                one(user)
+            )
+            .into(),
             Self::NotBuiltIn { .. } => {
                 "yw cannot start its own checks: the file of yw is not known, or it lies where the work is done"
                     .into()
             }
-            Self::Settings { .. } => {
-                "an extension does not take the settings of the check that names it".into()
-            }
+            Self::Settings { user, .. } => format!(
+                "an extension does not take the settings of the {} that names it",
+                user.kind()
+            )
+            .into(),
             Self::NotGiven { .. } | Self::NotExported { .. } => {
                 "an extension lacks a variable that it asks for".into()
             }
@@ -185,6 +195,14 @@ impl ExtensionRefused {
             Self::Changed { pin, .. } => not_the_same(pin).into(),
             Self::Trees(_) => self.to_string().into(),
         }
+    }
+}
+
+/// One of those that the `user` is among, which goes unnamed.
+fn one(user: &ExtensionUser) -> &'static str {
+    match user {
+        ExtensionUser::Check(_) => "a check",
+        ExtensionUser::Executor(_) => "an executor",
     }
 }
 
@@ -207,9 +225,9 @@ fn in_brackets(why: Option<&ExtensionRefused>) -> String {
 }
 
 impl Extensions {
-    /// Those that the checks of `settings` name, as the `finder` finds them, for the work in `trees`. They
-    /// get their variables of the `terminal`. None of them is started, and nothing is looked at when no
-    /// check names one. A run that began already did so with those of these `pins`.
+    /// Those that the checks and the executors of `settings` name, as the `finder` finds them, for the work in `trees`. They
+    /// get their variables of the `terminal`. None of them is started, and nothing is looked at when
+    /// nothing names one. A run that began already did so with those of these `pins`.
     ///
     /// # Errors
     /// [`ExtensionRefused`] with the first thing that is in the way. A program that is another one than its
@@ -221,12 +239,8 @@ impl Extensions {
         pins: &[Pin],
         terminal: &(dyn Fn(&str) -> Option<OsString> + Sync),
     ) -> Result<Self, ExtensionRefused> {
-        let mut named = settings
-            .checks
-            .iter()
-            .filter_map(ProjectCheck::extension)
-            .peekable();
-        if named.peek().is_none() {
+        let named = uses::of(settings);
+        if named.is_empty() {
             return Ok(Self::default());
         }
         let barred = Barred::of(trees.places_of_work()?)?;
@@ -245,12 +259,9 @@ impl Extensions {
                 return Err(ExtensionRefused::Twice(id));
             }
         }
-        for check in named
-            .clone()
-            .filter(|check| finder.is_own(&check.extension))
-        {
-            match built_in(finder, check, &barred) {
-                Ok(one) => drop(installed.insert(check.extension.clone(), (None, one))),
+        for used in named.iter().filter(|used| finder.is_own(used.extension)) {
+            match built_in(finder, used, &barred) {
+                Ok(one) => drop(installed.insert(used.extension.clone(), (None, one))),
                 Err(why) => drop(unfit.get_or_insert(why)),
             }
         }
@@ -265,12 +276,13 @@ impl Extensions {
             return Err(why);
         }
         let mut extensions = BTreeMap::new();
-        for check in named {
-            let id = &check.extension;
-            let (source, one) = installed.get(id).ok_or_else(|| unknown(check))?;
-            let accepted = one.settings().accept(&check.settings);
+        for used in &named {
+            let id = used.extension;
+            let (source, one) = installed.get(id).ok_or_else(|| unknown(used))?;
+            does_all(one, used, source.map(|source| source.manifest.as_path()))?;
+            let accepted = one.settings().accept(used.settings);
             accepted.map_err(|why| ExtensionRefused::Settings {
-                check: check.name.clone(),
+                user: used.user.clone(),
                 id: id.clone(),
                 why,
             })?;
@@ -293,21 +305,20 @@ impl Extensions {
         self.0.values().map(|found| found.pin.clone()).collect()
     }
 
-    /// The one that this `check` names as it lies there now, to judge the work in `trees`.
+    /// The one of this use as it lies there now, for the work in `trees`.
     ///
     /// # Errors
     /// [`ExtensionRefused`] when it is not the same any more.
     pub(crate) fn ready(
         &self,
-        check: &ExtensionCheck,
+        used: &Use<'_>,
         trees: &Trees,
     ) -> Result<Ready<'_>, ExtensionRefused> {
-        let id = &check.extension;
-        let found = self.0.get(id).ok_or_else(|| unknown(check))?;
+        let found = self.0.get(used.extension).ok_or_else(|| unknown(used))?;
         let barred = Barred::of(trees.places_of_work()?)?;
         let now = match &found.manifest {
             Some(manifest) => find(&found.finder, manifest, &barred),
-            None => built_in(&found.finder, check, &barred),
+            None => built_in(&found.finder, used, &barred),
         };
         let installed = now.map_err(|why| changed(&found.pin, Some(why)))?;
         if installed.pin() != found.pin {
@@ -329,32 +340,57 @@ fn changed(pin: &Pin, why: Option<ExtensionRefused>) -> ExtensionRefused {
     }
 }
 
-fn unknown(check: &ExtensionCheck) -> ExtensionRefused {
+fn unknown(used: &Use<'_>) -> ExtensionRefused {
     ExtensionRefused::Unknown {
-        check: check.name.clone(),
-        id: check.extension.clone(),
+        user: used.user.clone(),
+        id: used.extension.clone(),
     }
+}
+
+/// That `one`, which is built in when it has no `manifest`, does everything that it is `used` for.
+fn does_all(
+    one: &Installed,
+    used: &Use<'_>,
+    manifest: Option<&Path>,
+) -> Result<(), ExtensionRefused> {
+    let does = one.operations();
+    let mut wanted = used.operations.iter();
+    let Some(lacking) = wanted.find(|operation| !does.contains(operation.name())) else {
+        return Ok(());
+    };
+    let why = NotInstalled::DoesNot(*lacking);
+    Err(match manifest {
+        Some(manifest) => ExtensionRefused::Unfit {
+            manifest: manifest.to_owned(),
+            why,
+        },
+        None => ExtensionRefused::NotBuiltIn {
+            user: used.user.clone(),
+            id: used.extension.clone(),
+            why,
+        },
+    })
 }
 
 /// What the `manifest` is of, outside the `barred` folders.
 fn find(finder: &Finder, manifest: &Path, barred: &Barred) -> Result<Installed, ExtensionRefused> {
-    let found = finder.find(manifest, &[Operation::Check], barred);
+    let found = finder.find(manifest, &[], barred);
     found.map_err(|why| ExtensionRefused::Unfit {
         manifest: manifest.to_owned(),
         why,
     })
 }
 
-/// The one that is built in and that the `check` names, when what runs it lies outside the `barred` folders.
+/// The one of this use that is built in, when what runs it lies outside the `barred` folders.
 fn built_in(
     finder: &Finder,
-    check: &ExtensionCheck,
+    used: &Use<'_>,
     barred: &Barred,
 ) -> Result<Installed, ExtensionRefused> {
-    let found = finder.built_in(&check.extension, barred);
+    let found = finder.built_in(used.extension, barred);
     found.map_err(|why| ExtensionRefused::NotBuiltIn {
-        check: check.name.clone(),
-        id: check.extension.clone(),
+        user: used.user.clone(),
+        id: used.extension.clone(),
         why,
     })
 }

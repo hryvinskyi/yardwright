@@ -49,6 +49,12 @@ pub const RUN: Page = Page {
             "settings",
             "a table of texts, lists of texts, whole numbers and `true` or `false`",
         ),
+        (
+            "ExecutorSettings",
+            "settings",
+            "a table of texts, lists of texts, whole numbers and `true` or `false`",
+        ),
+        ("Needs", "tools", "a table of texts"),
         ("ProfileTable", "environment", "a table of texts"),
         ("ServerTable", "command", "a text"),
         ("ServerTable", "arguments", "a list of texts"),

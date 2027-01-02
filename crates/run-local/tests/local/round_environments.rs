@@ -25,6 +25,7 @@ fn what_an_agent_is_given_reaches_its_work_and_its_answers_and_no_other_command(
     factory.settings.prepare = vec![CheckCommand {
         name: "prepare".to_owned(),
         command: sees("preparation"),
+        on: None,
     }];
     factory.also_checks_by(&sees("check"));
 

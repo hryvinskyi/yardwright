@@ -73,7 +73,7 @@ impl Rounds<'_> {
             let judges: Vec<_> = step
                 .commands
                 .iter()
-                .map(|own| checker.by_command((&own.name, &own.command), step.expect, None))
+                .map(|own| checker.by_command(own.into(), step.expect, None))
                 .collect();
             let at = step_place(run, place, &step.records);
             checker.run_stage(&judges, at, time, &|| trees.require_at(place, head))

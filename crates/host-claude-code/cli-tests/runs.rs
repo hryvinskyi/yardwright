@@ -32,6 +32,8 @@ mod diagnostics;
 mod environments;
 #[path = "extension_checks.rs"]
 mod extension_checks;
+#[path = "lent_places.rs"]
+mod lent_places;
 #[path = "listen.rs"]
 mod listen;
 #[path = "managed_guest.rs"]

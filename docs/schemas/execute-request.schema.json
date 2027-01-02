@@ -1,0 +1,116 @@
+{
+  "$defs": {
+    "ExecuteRequest": {
+      "description": "What a program is asked to run in a place that it made ready.",
+      "properties": {
+        "command": {
+          "description": "What a shell runs there, at the top of the work. What it prints goes to the standard error of the program.",
+          "type": "string"
+        },
+        "handle": {
+          "description": "What the program itself called the place when it was ready.",
+          "type": "string"
+        },
+        "name": {
+          "description": "The name by which the place was asked for.",
+          "type": "string"
+        },
+        "protocol": {
+          "$ref": "#/$defs/Protocol",
+          "description": "The version of the calls that the rest is written by."
+        },
+        "seconds_left": {
+          "description": "How many seconds are left. The program is stopped after them, and the command ends with it.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "settings": {
+          "additionalProperties": {
+            "$ref": "#/$defs/Setting"
+          },
+          "description": "What the program is set to.",
+          "type": "object"
+        },
+        "variables": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "The variables that the command gets beside those of the place. A value can be a secret: it stands in no list of processes and in nothing that the program prints or keeps.",
+          "type": "object"
+        }
+      },
+      "required": [
+        "protocol",
+        "name",
+        "handle",
+        "command",
+        "variables",
+        "settings",
+        "seconds_left"
+      ],
+      "type": "object"
+    },
+    "Protocol": {
+      "description": "A version of the calls that this side speaks.",
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "Setting": {
+      "anyOf": [
+        {
+          "description": "True or false.",
+          "type": "boolean"
+        },
+        {
+          "description": "A whole number.",
+          "format": "int64",
+          "type": "integer"
+        },
+        {
+          "description": "A text.",
+          "type": "string"
+        },
+        {
+          "description": "Several texts.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      ],
+      "description": "One value."
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "The line that a program reads on its standard input: a request of JSON-RPC 2.0. It passes over keys that it does not know, as more of them can be added.",
+  "properties": {
+    "id": {
+      "description": "What the answer names.",
+      "type": "string"
+    },
+    "jsonrpc": {
+      "const": "2.0",
+      "description": "The version of JSON-RPC.",
+      "type": "string"
+    },
+    "method": {
+      "const": "execute",
+      "description": "What the program is asked to do.",
+      "type": "string"
+    },
+    "params": {
+      "$ref": "#/$defs/ExecuteRequest",
+      "description": "The request itself."
+    }
+  },
+  "required": [
+    "jsonrpc",
+    "id",
+    "method",
+    "params"
+  ],
+  "title": "Request to run a command in a place",
+  "type": "object"
+}

@@ -39,6 +39,27 @@ pub(super) fn plugged_in_again(
     Extensions::find(settings, &trees, &finder(), pins, &terminal)
 }
 
+/// Those that lend places for the commands of `settings`, for work in `trees`, whichever versions are there
+/// now. One that judges work and cannot be used is not in their way.
+///
+/// # Errors
+/// [`ExtensionRefused`] with the first thing that keeps one from lending.
+pub(super) fn lenders(
+    settings: &RunSettings,
+    trees: &Trees,
+    lookup: &(dyn Fn(&str) -> Option<String> + Sync),
+) -> Result<Extensions, ExtensionRefused> {
+    if settings.executors.is_empty() {
+        return Ok(Extensions::default());
+    }
+    let lending = RunSettings {
+        checks: Vec::new(),
+        ..settings.clone()
+    };
+    let terminal = |name: &str| lookup(name).map(OsString::from);
+    Extensions::find(&lending, trees, &finder(), &[], &terminal)
+}
+
 /// What keeps a program from judging work, as the failure of a command.
 pub(super) fn unusable(refused: &ExtensionRefused) -> Failure {
     Failure::config("extension_unusable", sentence(&in_words(refused)))

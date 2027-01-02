@@ -220,6 +220,7 @@ fn what_git_does_not_hold_stays_and_the_tree_is_made_ready_again() {
     factory.settings.prepare = vec![CheckCommand {
         name: "dependencies".to_owned(),
         command: "echo ready >> made.log".to_owned(),
+        on: None,
     }];
     let says = [(1, more()), (2, back_after(1, true))];
     let progress = go_on_told(

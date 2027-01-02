@@ -75,10 +75,20 @@ fn a_manifest_names_a_module_with_the_memory_that_it_may_have() {
         assert!(refused.contains(why), "{new}: {refused}");
     }
     let module = LICENCES.replace(program, named);
-    for operation in ["publish", "published"] {
+    for operation in ["publish", "published", "provide\", \"execute\", \"release"] {
         let publishes = module.replace("report", operation);
         let refused = Manifest::parse(&publishes).unwrap_err().to_string();
         assert!(refused.contains("a module can do a 'check'"), "{refused}");
+    }
+}
+
+#[test]
+fn a_program_lends_places_by_all_three_operations_or_by_none() {
+    let doing = |operations: &str| with("report", operations);
+    assert!(doing(r#"provide", "execute", "release"#).is_ok());
+    for part in ["provide", r#"execute", "release"#] {
+        let refused = doing(part).unwrap_err().to_string();
+        assert!(refused.contains("go together"), "{part}: {refused}");
     }
 }
 

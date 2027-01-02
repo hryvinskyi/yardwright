@@ -129,6 +129,7 @@ fn a_view_is_pictured_on_the_base_before_the_first_agent_and_on_the_checked_comm
     factory.settings.prepare = vec![CheckCommand {
         name: "dependencies".to_owned(),
         command: format!("touch '{}'", ready.display()),
+        on: None,
     }];
     view(
         &mut factory,
