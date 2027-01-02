@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { bodyOf, choiceAt, lackingOf, pick, pickPull, scenarioOf, stopsOf } from '../src/candidate-choice.js';
-import { takesNames } from '../src/candidate-check-changes.js';
+import { takesNames, whyTyped } from '../src/candidate-check-changes.js';
 import { here, process, scenario } from './candidate-sample.js';
 import { offeredPull, toldOf } from './kanban-starts-sample.js';
 
@@ -34,6 +34,8 @@ test('the field for the name of a branch stays once something was typed in it, a
   const known = toldOf({ allBranches: true });
   const shown = (/** @type {Partial<import('../src/candidate-choice.js').Choice>} */ over) => takesNames(known, opened(here(), over));
   assert.deepEqual([shown({}), shown({ typed: '', hasTyped: true })], [false, true]);
+  const named = (/** @type {boolean} */ allBranches) => whyTyped(toldOf({ allBranches }).told);
+  assert.deepEqual([named(true), named(false), whyTyped(null)], ['The name of a branch', 'Not every branch is here. Type the name of another one.', 'The branches are not read, so type the name.']);
 });
 
 test('a pull request and its branch are one change, and one from a fork cannot be picked', () => {

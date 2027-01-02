@@ -71,12 +71,20 @@ const Pickable = ({ on, out = false, turn, children }) => h(
   h('span', {}, children),
 );
 
-/** A branch by its name, for one that the machine did not name. @param {Choosing & { isOther: boolean, why: string | null }} props `isOther`: whether the machine named some */
-function TypedBranch({ choice, change, isOther, why }) {
+/** What the field for the name of a branch is called. @param {StartsKnown['told']} told */
+export function whyTyped(told) {
+  if (told === null) {
+    return tr('The branches are not read, so type the name.');
+  }
+  return told.allBranches ? tr('The name of a branch') : tr('Not every branch is here. Type the name of another one.');
+}
+
+/** A branch by its name. @param {Choosing & { told: StartsKnown['told'], why: string | null }} props */
+function TypedBranch({ choice, change, told, why }) {
   const add = () => change(addTyped(choice));
   return h(Field, {
     id: 'check-branch',
-    label: isOther ? tr('Not every branch is here. Type the name of another one.') : tr('The branches are not read, so type the name.'),
+    label: whyTyped(told),
     children: [
       h(
         'div',
@@ -145,7 +153,7 @@ function Branches({ choice, change, known, why }) {
           children: h(Theirs, { text: name }),
         }))),
       ),
-      takesNames(known, choice) ? h(TypedBranch, { choice, change, isOther: told !== null, why }) : null,
+      takesNames(known, choice) ? h(TypedBranch, { choice, change, told, why }) : null,
     ),
   );
 }

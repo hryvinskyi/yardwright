@@ -367,6 +367,12 @@ fn the_end_of_what_was_printed_starts_with_a_line_and_holds_nothing_a_terminal_a
             false,
         ),
         (
+            "a last line that is too long, with nothing but an empty one after it",
+            format!("{}\n\n", "a".repeat(most)),
+            format!("{}\n\n", "a".repeat(most - 2)),
+            true,
+        ),
+        (
             "a link, the name of a window and the letters of another set",
             "\u{1b}]8;;https://example.com/1\u{1b}\\log\u{1b}]8;;\u{7} \u{1b}]0;make test\u{7}is \u{1b}(Bhere\u{1b}7\n\
              \u{1b}]0;make\nlint\n"

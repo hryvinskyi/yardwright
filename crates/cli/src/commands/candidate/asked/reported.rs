@@ -385,9 +385,10 @@ fn printed_in(trial: &Trial, ran: &StepRan, outputs: &Path, ctx: &Context) -> Op
     let (end, has_more) = end_of(&file, LOOKED_AT).ok()?;
     // What was looked at begins in the middle of a line, or of a sequence that colours it. A last line that
     // is longer than all of it is told as it is.
-    let whole_lines = end.split_once('\n');
-    let whole_lines = whole_lines.filter(|(_, rest)| has_more && !rest.is_empty());
-    let (tail, is_cut) = OutputTail::of(whole_lines.map_or(&end, |(_, rest)| rest));
+    let whole_lines = end.split_once('\n').filter(|_| has_more);
+    let whole_lines = whole_lines.map(|(_, rest)| OutputTail::of(rest));
+    let whole_lines = whole_lines.filter(|(tail, _)| !tail.as_str().trim().is_empty());
+    let (tail, is_cut) = whole_lines.unwrap_or_else(|| OutputTail::of(&end));
     Some(PrintedTail {
         trial: trial.number,
         step: ShortLine::of(&ran.step),

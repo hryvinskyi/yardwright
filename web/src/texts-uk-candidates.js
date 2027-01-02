@@ -40,6 +40,7 @@ export const TEXTS = Object.freeze({
   'Its branch is not in the repository of the project, so it cannot be picked.': 'Його гілка не в репозиторії проєкту, тож вибрати його не можна.',
   'Search the branches': 'Шукати серед гілок',
   'No branch fits.': 'Жодна гілка не підходить.',
+  'The name of a branch': 'Назва гілки',
   'Not every branch is here. Type the name of another one.': 'Тут не всі гілки. Введіть назву іншої.',
   'Choose a scenario.': 'Виберіть сценарій.',
   'Pick at least one change.': 'Виберіть принаймні одну зміну.',
@@ -83,6 +84,7 @@ export const TEXTS = Object.freeze({
   'Putting the changes of {name} together': 'Зміни для {name} складаються докупи',
   'Nothing was checked:': 'Нічого не перевірено:',
   'It was stopped before the changes were put together.': 'Її зупинили, перш ніж зміни склали докупи.',
+  'It was stopped.': 'Її зупинили.',
   'It was stopped, and nothing is kept of it.': 'Її зупинили, і нічого з неї не збереглося.',
   'The base or a change moved meanwhile, so this is another candidate, and it is checked from the beginning.': 'База або одна зі змін тим часом зрушила, тож це інший кандидат, і його перевіряють із самого початку.',
 

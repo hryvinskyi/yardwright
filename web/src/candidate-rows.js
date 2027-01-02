@@ -229,7 +229,9 @@ function namelessRow(process, scenario, { here, host, asks }) {
     }
     return wasStopped(process) ? tr('Stopped') : tr('Not begun');
   };
-  const stopped = candidate === null ? tr('It was stopped before the changes were put together.') : tr('It was stopped, and nothing is kept of it.');
+  const mayBeKept = candidate !== null && here.hasMore;
+  const stopped = candidate === null ? tr('It was stopped before the changes were put together.')
+    : mayBeKept ? tr('It was stopped.') : tr('It was stopped, and nothing is kept of it.');
   const ended = scenario === null ? tr('A check') : tr('The check of {name}', { name: scenario });
   const working = scenario === null ? tr('Putting changes together') : tr('Putting the changes of {name} together', { name: scenario });
   return {

@@ -450,17 +450,14 @@ fn an_end_is_told_as_cut_also_when_all_that_was_looked_at_fits() {
 fn a_last_line_longer_than_all_that_is_looked_at_is_told_by_its_end() {
     let bench = Bench::new();
     bench.keep(record('a', &failing_together(&[])));
-    printed(
-        &bench,
-        "1-tests",
-        &format!("{}mismatch\n", "x".repeat(40_000)),
-    );
-    let told = bench.report('a')["printed"][0].take();
-    assert!(
-        told["tail"].as_str().unwrap().ends_with("xmismatch\n"),
-        "{told}"
-    );
-    assert_eq!(told["is_cut"], true);
+    for after in ["\n", "\n\n", "\n\u{1b}[0m"] {
+        let line = format!("{}mismatch{after}", "x".repeat(40_000));
+        printed(&bench, "1-tests", &line);
+        let told = bench.report('a')["printed"][0].take();
+        let tail = told["tail"].as_str().unwrap().trim_end();
+        assert!(tail.ends_with("xmismatch"), "{after:?}: {told}");
+        assert_eq!(told["is_cut"], true);
+    }
 }
 
 #[test]

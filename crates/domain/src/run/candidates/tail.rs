@@ -42,7 +42,7 @@ impl OutputTail {
         let (before, end) = seen.split_at(from);
         let starts_a_line = before.is_empty() || before.ends_with('\n');
         let next_line = end.split_once('\n').map(|(_, rest)| rest);
-        let end = match next_line.filter(|rest| !rest.is_empty()) {
+        let end = match next_line.filter(|rest| !rest.trim().is_empty()) {
             Some(rest) if !starts_a_line => rest,
             Some(_) | None => end,
         };

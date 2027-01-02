@@ -135,6 +135,8 @@ test('a check whose candidate is not told has no row while others are kept too, 
   const ask = asked({ id: 'check gone', want: { do: 'check', key: 'gone', scenario: 'release', changes: 'listed' }, of: null, standing: 'began', isSettled: true });
   const shown = (/** @type {Partial<Here>} */ there, /** @type {Parameters<typeof rows>[1]} */ over = {}) => told(rows({ processes: [gone], hasMore: true, ...there }, over)).length;
   assert.deepEqual([shown({}), shown({ hasMore: false }), shown({ processes: [process({ candidate: candidateOf('9') })] }), shown({}, { asks: [ask] })], [0, 1, 1, 1]);
+  const why = (/** @type {boolean} */ hasMore) => said(rows({ processes: [gone], hasMore }, { asks: [ask] }));
+  assert.deepEqual([why(false), why(true)], [[['It was stopped, and nothing is kept of it.', null]], [['It was stopped.', null]]]);
 });
 
 test('a check that was asked to stop before its candidate was known says so in the row of the candidate', () => {
