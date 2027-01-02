@@ -15,6 +15,10 @@ ignore = [
     # of its code reaches the binary, and no release of those crates drops it. Accepted on
     # 2026-12-14: remove this entry when they do.
     { id = "RUSTSEC-2024-0436", reason = "paste is a build-time proc-macro that candle's matrix kernels and tokenizers need; none of its code reaches the binary and no release drops it" },
+    # smallstr holds the short texts of yrs, the library of joint texts: every release of yrs up to
+    # 0.28.2 needs it. The advisory says that nobody maintains it, and names no fault in it. Accepted
+    # on 2027-01-02 until yrs drops it: remove this entry then.
+    { id = "RUSTSEC-2026-0215", reason = "unmaintained smallstr comes only through yrs, with no release that drops it" },
 ]
 
 [licenses]

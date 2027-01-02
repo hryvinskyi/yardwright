@@ -38,6 +38,7 @@ use yw_server::adapters::{BroadcastNotifier, Wakeup};
 use yw_server::code_graphs::{CodeGraphs, GraphLimits};
 use yw_server::config::{NotifyConfig, SlackConfig, TelegramConfig};
 use yw_server::http::{HttpOptions, router};
+use yw_server::joint_texts::YjsTexts;
 use yw_server::knowledge::{KnowledgeSearch, NotesModel};
 use yw_server::notify::notify_parts;
 use yw_server::stream::{EventStreams, Shutdown, StreamOptions};
@@ -735,6 +736,7 @@ impl Wiring<'_> {
             tracker_tokens: self.tracker.clone(),
             files_limit: self.files_limit,
             packing: self.store.clone(),
+            joint_texts: Arc::new(YjsTexts),
             trial_knowledge: options.trial_knowledge,
             ..self.fakes.dependencies()
         };

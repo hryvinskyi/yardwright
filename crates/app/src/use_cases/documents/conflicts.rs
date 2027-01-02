@@ -18,6 +18,7 @@ use super::meaning::Meant;
 use crate::actor::Actor;
 use crate::dependencies::Dependencies;
 use crate::error::{AppError, DocumentRefused, Missing};
+use crate::records::DocumentAt;
 use crate::work::Work;
 
 /// How a member settles a conflict.
@@ -56,6 +57,13 @@ impl SettleDocumentConflict {
     ) -> Result<DocumentChange, AppError> {
         let run = input.run.as_ref();
         let hand = Hand { actor, run };
+        if input.end == ConflictEnd::Taken {
+            let mut work = self.desk.look(hand).await?;
+            let (_, document) = conflict_of(&mut work, input.conflict).await?;
+            drop(work);
+            let at = DocumentAt::Id(document.id);
+            self.desk.gather_at(hand, &at).await?;
+        }
         for _ in 0..MOST_TRIES {
             let mut work = self.desk.look(hand).await?;
             let (conflict, document) = conflict_of(&mut work, input.conflict).await?;

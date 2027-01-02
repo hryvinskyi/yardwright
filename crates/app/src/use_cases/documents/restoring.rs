@@ -70,6 +70,12 @@ impl RestoreDocument {
     ) -> Result<RestoredDocument, AppError> {
         let run = input.run.as_ref();
         let hand = Hand { actor, run };
+        self.desk.gather_since(hand, input.from).await?;
+        let mut work = self.desk.look(hand).await?;
+        let (document, _) = ever_of_version(&mut work, &input.document, input.from).await?;
+        drop(work);
+        let to = input.to.as_ref().unwrap_or(&document.path);
+        self.desk.gather_before_naming(hand, to).await?;
         for _ in 0..MOST_TRIES {
             let mut work = self.desk.look(hand).await?;
             let (document, _) = ever_of_version(&mut work, &input.document, input.from).await?;

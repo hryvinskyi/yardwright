@@ -59,6 +59,7 @@ impl EditDocument {
             key: &input.key,
             asked: &asked,
         };
+        self.desk.gather_at(request.hand, &input.document).await?;
         for _ in 0..MOST_TRIES {
             let mut work = self.desk.look(request.hand).await?;
             if let Some(done) = request.done_before(&mut work).await? {

@@ -60,6 +60,8 @@ impl MoveDocument {
     ) -> Result<DocumentChange, AppError> {
         let run = input.run.as_ref();
         let hand = Hand { actor, run };
+        self.desk.gather_since(hand, input.from).await?;
+        self.desk.gather_before_naming(hand, &input.to).await?;
         for _ in 0..MOST_TRIES {
             let mut work = self.desk.look(hand).await?;
             let (document, seen) = of_version(&mut work, &input.document, input.from).await?;

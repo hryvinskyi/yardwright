@@ -55,6 +55,7 @@ use crate::config::{Config, EmbedConfig};
 use crate::hold::{DatabaseHold, HoldError};
 use crate::http::{HttpOptions, router};
 use crate::indexing::{AfterItems, INDEX_EVERY, run_indexer};
+use crate::joint_texts::YjsTexts;
 use crate::knowledge::{KnowledgeSearch, NotesModel};
 use crate::meaning::meaning;
 use crate::notifier::{NOTIFY_EVERY, run_notifier};
@@ -175,6 +176,7 @@ fn dependencies(
         similarity: Arc::new(StoredSimilarity::new(store.clone(), meaning)),
         erasing: store.clone(),
         packing: store.clone(),
+        joint_texts: Arc::new(YjsTexts),
         store,
         clock: Arc::new(SystemClock),
         ids: Arc::new(TimeIds::default()),

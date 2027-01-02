@@ -17,6 +17,7 @@ use yw_search::StoredSimilarity;
 use yw_server::adapters::{
     BlockingThreads, BroadcastNotifier, OsTokens, Sha256Hasher, TimeIds, TimerPacer,
 };
+use yw_server::joint_texts::YjsTexts;
 use yw_server::notify::notify_parts;
 use yw_store_sqlite::SqliteStore;
 
@@ -49,6 +50,7 @@ pub fn dependencies(store: &Arc<SqliteStore>, notifier: &Arc<BroadcastNotifier>)
         files_limit: 0,
         offload: Arc::new(BlockingThreads),
         packing: store.clone(),
+        joint_texts: Arc::new(YjsTexts),
         trial_knowledge: false,
     }
 }

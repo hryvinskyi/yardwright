@@ -22,9 +22,9 @@ use crate::actor::Actor;
 use crate::dependencies::Dependencies;
 use crate::error::{AppError, DocumentRefused};
 use crate::ports::{
-    Clock, EventNotifier, HistoryPacking, IdGen, Offload, Store, StoreResult, aside,
+    Clock, EventNotifier, HistoryPacking, IdGen, JointTexts, Offload, Store, StoreResult, aside,
 };
-use crate::records::{DocumentSending, VersionContent};
+use crate::records::{DocumentSending, LiveDue, VersionContent};
 use crate::use_cases::run_steps::own_run;
 use crate::work::Work;
 
@@ -101,6 +101,7 @@ pub(super) struct Desk {
     hot_rules: Arc<HotRuleRegistry>,
     offload: Arc<dyn Offload>,
     packing: Arc<dyn HistoryPacking>,
+    pub(super) joint_texts: Arc<dyn JointTexts>,
     files_limit: u64,
     is_offered: bool,
 }
@@ -115,6 +116,7 @@ impl Desk {
             hot_rules: deps.hot_rules.clone(),
             offload: deps.offload.clone(),
             packing: deps.packing.clone(),
+            joint_texts: deps.joint_texts.clone(),
             files_limit: deps.files_limit,
             is_offered: deps.trial_knowledge,
         }
@@ -198,6 +200,17 @@ impl Desk {
             return Ok(Vec::new());
         }
         self.store.read().await?.rewriting_projects().await
+    }
+
+    /// The documents in which what was written live has waited long enough.
+    pub(super) async fn live_documents_due(
+        &self,
+        due: LiveDue,
+    ) -> StoreResult<Vec<(ProjectId, DocumentId)>> {
+        if !self.is_offered {
+            return Ok(Vec::new());
+        }
+        self.store.read().await?.live_documents_due(due).await
     }
 
     async fn opened_by(&self, work: Work, hand: Hand<'_>) -> Result<Work, AppError> {

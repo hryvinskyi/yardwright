@@ -94,6 +94,11 @@ impl Content {
         Self::text(text, false)
     }
 
+    /// A text that several people wrote at the same time. Whatever length it comes to, it is kept.
+    pub(super) fn gathered(text: String) -> Self {
+        Self::text(text, false)
+    }
+
     /// What `latest`, the latest version of the document, holds, with the digest that it has of that.
     pub(super) fn as_before(latest: &DocumentVersion, digest: ContentDigest) -> Self {
         Self {

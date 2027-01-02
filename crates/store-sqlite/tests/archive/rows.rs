@@ -44,6 +44,8 @@ INSERT INTO document_files VALUES ({p}, 'digest-b', 4, x'89504e47');
 INSERT INTO document_conflicts VALUES
     ({p}, ~76, ~71, ~73, ~74, '[{"member":~12}]', 'r-archive', 1173, '{"kind":"file"}', NULL, NULL, NULL),
     ({p}, ~77, ~71, ~73, ~74, '[]', NULL, 1174, NULL, 'taken', ~11, 1175);
+INSERT INTO document_live VALUES ({p}, ~71, 501, ~74, 2, 502, x'0200');
+INSERT INTO document_live_edits VALUES ({p}, ~71, 3, ~12, 1176, x'0201');
 INSERT INTO document_sendings VALUES ({p}, ~12, 'key-71', 'digest-c', ~71, ~74, '[~76]');
 INSERT INTO member_calls VALUES ({p}, ~11, 1905);
 INSERT INTO items (project_id, id, external_ref, title, status, repo, remote, created_by,

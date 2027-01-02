@@ -5918,6 +5918,7 @@ dependencies = [
  "tracing-subscriber",
  "yw-app",
  "yw-domain",
+ "yw-joint-text",
  "yw-notes",
  "zeroize",
 ]
@@ -6237,6 +6238,7 @@ dependencies = [
  "fastrand",
  "serde",
  "serde_json",
+ "similar",
  "thiserror 2.0.27",
  "yrs",
 ]
@@ -6449,6 +6451,7 @@ dependencies = [
  "yw-domain",
  "yw-embed-candle",
  "yw-fake-endpoints",
+ "yw-joint-text",
  "yw-knowledge",
  "yw-notes",
  "yw-notify",

@@ -125,6 +125,7 @@ mod sent_status;
 mod set_stage;
 mod sign_in_by_mail;
 mod sign_in_tickets;
+mod signed_in;
 mod slots;
 mod start_thread;
 mod status;
@@ -201,11 +202,12 @@ pub use deliver::{ClaimDelivery, DeliveryAsk};
 pub use documents::{
     ChangeOutcome, DocumentAsOf, DocumentChange, DocumentFacts, DocumentHistory,
     DocumentParagraphs, DocumentPlace, EditDocument, EditDocumentInput, EraseDocumentTexts,
-    EraseDocumentTextsInput, ErasedTexts, KnowledgeReader, MoveDocument, MoveDocumentInput, Naming,
-    NoteAt, OpenKnowledge, Portion, ReadDocuments, RemoveDocument, RemoveDocumentInput,
-    RestoreDocument, RestoreDocumentInput, RestoredDocument, RewriteDocumentLinks,
-    SettleConflictInput, SettleDocumentConflict, Signature, SignedConflict, SignedVersion,
-    WriteDocument, WriteDocumentInput,
+    EraseDocumentTextsInput, ErasedTexts, GatherLiveDocuments, KnowledgeReader, LiveDocument,
+    LiveRefused, LiveWriting, MoveDocument, MoveDocumentInput, Naming, NoteAt, OpenKnowledge,
+    Portion, ReadDocuments, RemoveDocument, RemoveDocumentInput, RestoreDocument,
+    RestoreDocumentInput, RestoredDocument, RewriteDocumentLinks, SettleConflictInput,
+    SettleDocumentConflict, Signature, SignedConflict, SignedVersion, WriteDocument,
+    WriteDocumentInput, WriteLive,
 };
 pub use drop_item::{DropItem, DropItemInput, DroppedItem};
 pub use edit_check::{EditCheck, EditCheckInput, EditVerdicts};
@@ -329,6 +331,7 @@ pub use sign_in_by_mail::SignInByMail;
 pub use sign_in_tickets::{
     Chosen, IssuedTicket, LetIn, LinkSource, SignInTickets, TICKET_LIFETIME,
 };
+pub use signed_in::SignedIn;
 pub use slots::{
     EndedHold, ForceReleaseSlot, ForceReleaseSlotInput, ForcedHold, HoldMode, LeaveSlotQueue,
     NamedHold, NamedOffer, NamedWaiter, ReleaseSlot, ReleaseSlotInput, RunFinishedInput, SlotLine,
@@ -593,6 +596,10 @@ pub struct UseCases {
     pub restore_document: RestoreDocument,
     /// See [`EraseDocumentTexts`].
     pub erase_document_texts: EraseDocumentTexts,
+    /// See [`WriteLive`].
+    pub write_live: WriteLive,
+    /// See [`GatherLiveDocuments`].
+    pub gather_live_documents: GatherLiveDocuments,
     /// See [`RewriteDocumentLinks`].
     pub rewrite_document_links: RewriteDocumentLinks,
     /// See [`JoinProject`].
@@ -825,6 +832,8 @@ impl UseCases {
             remove_document: RemoveDocument::new(deps),
             restore_document: RestoreDocument::new(deps),
             erase_document_texts: EraseDocumentTexts::new(deps),
+            write_live: WriteLive::new(deps),
+            gather_live_documents: GatherLiveDocuments::new(deps),
             rewrite_document_links: RewriteDocumentLinks::new(deps),
             join_project: JoinProject::new(deps),
             member_holdings: MemberHoldings::new(deps),

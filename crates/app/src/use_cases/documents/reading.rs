@@ -157,6 +157,9 @@ impl ReadDocuments {
         at: &DocumentAt,
         version: Option<VersionId>,
     ) -> Result<DocumentFacts, AppError> {
+        if version.is_none() {
+            self.gather(actor, at).await;
+        }
         let mut work = self.look(actor).await?;
         let (document, version) = in_version(&mut work, at, version).await?;
         let names = Names::load(&mut work).await?;
@@ -179,8 +182,11 @@ impl ReadDocuments {
         at: &DocumentAt,
         version: Option<VersionId>,
     ) -> Result<DocumentVersion, AppError> {
-        let mut work = self.look(actor).await?;
         let is_latest = version.is_none();
+        if is_latest {
+            self.gather(actor, at).await;
+        }
+        let mut work = self.look(actor).await?;
         let (document, version) = in_version(&mut work, at, version).await?;
         if is_latest {
             present(document)?;
@@ -226,6 +232,7 @@ impl ReadDocuments {
         at: &DocumentAt,
         skip: usize,
     ) -> Result<DocumentParagraphs, AppError> {
+        self.gather(actor, at).await;
         let mut work = self.look(actor).await?;
         let document = present(ever_found(&mut work, at).await?)?;
         match document.path.kind() {
@@ -342,6 +349,18 @@ impl ReadDocuments {
             }
         };
         Ok((document.path, edition))
+    }
+
+    /// Makes a version of what was written live, so that it is read too. Where that fails, the latest version is
+    /// read.
+    async fn gather(&self, actor: &Actor, at: &DocumentAt) {
+        let hand = Hand { actor, run: None };
+        if let Err(error) = self.desk.gather_at(hand, at).await {
+            tracing::debug!(
+                code = error.code(),
+                "a document is read without what was written live"
+            );
+        }
     }
 
     async fn look(&self, actor: &Actor) -> Result<Work, AppError> {

@@ -130,6 +130,57 @@ impl Desk {
         let Some(last) = portion.last().map(|(document, _)| document.head) else {
             return self.close(project, paths, least).await;
         };
+        let (mut meant, mut seen) = self.see(project, portion).await?;
+        if self.gather_changed(project, &seen).await? {
+            let portion = self.again(project, &seen).await?;
+            (meant, seen) = self.see(project, portion).await?;
+        }
+        self.rewrite(project, paths, last, &meant, seen)
+            .await
+            .map(Some)
+    }
+
+    /// Makes versions of what was written live into those notes that are to hold something else, and answers
+    /// whether there was any. Without that, a new name could come into a place that somebody has just deleted.
+    async fn gather_changed(&self, project: ProjectId, seen: &[Seen]) -> Result<bool, AppError> {
+        let mut is_any = false;
+        for note in seen.iter().filter(|note| note.content.is_some()) {
+            let id = note.document.id;
+            let mut work = self.look_unattended(project).await?;
+            let is_written = work.last_live_edit(project, id).await?.is_some();
+            drop(work);
+            if is_written {
+                self.gather(project, id).await?;
+                is_any = true;
+            }
+        }
+        Ok(is_any)
+    }
+
+    /// The same notes as they are now.
+    async fn again(
+        &self,
+        project: ProjectId,
+        seen: &[Seen],
+    ) -> Result<Vec<(Document, String)>, AppError> {
+        let mut work = self.look_unattended(project).await?;
+        let mut notes = Vec::with_capacity(seen.len());
+        for note in seen {
+            let document = work.document(project, note.document.id).await?;
+            if let Some(document) = document.filter(|document| document.removed_at.is_none()) {
+                let text = latest_text(&mut work, &document).await?;
+                notes.push((document, text));
+            }
+        }
+        Ok(notes)
+    }
+
+    /// Looks for links in these notes that have to say something else.
+    async fn see(
+        &self,
+        project: ProjectId,
+        portion: Vec<(Document, String)>,
+    ) -> Result<(Meant, Vec<Seen>), AppError> {
         let read = self.aside(move || {
             let said = portion.iter();
             let said =
@@ -147,10 +198,7 @@ impl Desk {
             let seen = notes.map(|(document, text)| Seen::through(document, &text, &directory));
             seen.collect::<Vec<Seen>>()
         });
-        let seen = seen.await?;
-        self.rewrite(project, paths, last, &meant, seen)
-            .await
-            .map(Some)
+        Ok((meant, seen.await?))
     }
 
     /// Stores what the notes up to the version `last` are to hold, and answers `paths` with how far they were

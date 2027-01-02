@@ -1,0 +1,48 @@
+//! The joint texts of documents, put together by the rules of Yjs.
+
+use rand::Rng;
+
+use yw_app::ports::{JointText as Gathered, JointTexts, StoreError, StoreResult};
+use yw_joint_text::{Damaged, JointText, Writer};
+
+/// Puts them together with [`JointText`].
+#[derive(Debug, Default, Clone, Copy)]
+pub struct YjsTexts;
+
+impl YjsTexts {
+    fn writer(self) -> Writer {
+        Writer::of(self.number())
+    }
+}
+
+impl JointTexts for YjsTexts {
+    fn number(&self) -> u64 {
+        Writer::of(rand::rng().next_u64()).number()
+    }
+
+    fn begin(&self, text: &str) -> StoreResult<Vec<u8>> {
+        let begun = JointText::begun(text, self.writer()).map_err(corrupt)?;
+        begun.state().map_err(corrupt)
+    }
+
+    fn turn_into(&self, state: &[u8], text: &str, writer: u64) -> StoreResult<Vec<u8>> {
+        let joint = JointText::kept(state, [], Writer::of(writer)).map_err(corrupt)?;
+        joint.turn_into(text).map_err(corrupt)?;
+        joint.state().map_err(corrupt)
+    }
+
+    fn gather(&self, state: &[u8], edits: &[&[u8]]) -> StoreResult<Gathered> {
+        let edits = edits.iter().copied();
+        let joint = JointText::kept(state, edits, self.writer()).map_err(corrupt)?;
+        Ok(Gathered {
+            text: joint.text().map_err(corrupt)?,
+            state: joint.state().map_err(corrupt)?,
+        })
+    }
+}
+
+fn corrupt(damaged: Damaged) -> StoreError {
+    StoreError::Corrupt {
+        what: format!("a document that is written live: {damaged}"),
+    }
+}

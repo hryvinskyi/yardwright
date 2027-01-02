@@ -38,10 +38,10 @@ use yw_domain::ref_scheme::RefSchemeRegistry;
 use crate::dependencies::Dependencies;
 use crate::ports::{
     ChannelRegistry, ChannelSender, Clock, EmbedError, Embedder, EventNotifier, FailureReason,
-    IdGen, ItemScope, ItemSimilarity, Letter, LinkInbox, LinkUpdate, Mailer, ModelId, Offload,
-    Outgoing, Pacer, SendFailure, SimilarItem, SimilarTo, SimilarityError, TextRole,
-    TokenGenerator, TokenHasher, TokenVerifier, TrackerOff, TrackerTokens, Vector, Verified,
-    VerifyError,
+    IdGen, ItemScope, ItemSimilarity, JointText, JointTexts, Letter, LinkInbox, LinkUpdate, Mailer,
+    ModelId, Offload, Outgoing, Pacer, SendFailure, SimilarItem, SimilarTo, SimilarityError,
+    StoreError, StoreResult, TextRole, TokenGenerator, TokenHasher, TokenVerifier, TrackerOff,
+    TrackerTokens, Vector, Verified, VerifyError,
 };
 use crate::token::{SecretToken, TokenHash};
 use crate::tracker_token::TrackerToken;
@@ -132,6 +132,36 @@ pub struct InPlace;
 impl Offload for InPlace {
     async fn run(&self, work: Box<dyn FnOnce() + Send>) {
         work();
+    }
+}
+
+/// Takes no joint text, for whoever tests nothing that is written live.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct NoJointTexts;
+
+impl NoJointTexts {
+    fn refused<T>() -> StoreResult<T> {
+        Err(StoreError::Corrupt {
+            what: "a joint text where none is expected".to_owned(),
+        })
+    }
+}
+
+impl JointTexts for NoJointTexts {
+    fn number(&self) -> u64 {
+        0
+    }
+
+    fn begin(&self, _: &str) -> StoreResult<Vec<u8>> {
+        Self::refused()
+    }
+
+    fn turn_into(&self, _: &[u8], _: &str, _: u64) -> StoreResult<Vec<u8>> {
+        Self::refused()
+    }
+
+    fn gather(&self, _: &[u8], _: &[&[u8]]) -> StoreResult<JointText> {
+        Self::refused()
     }
 }
 
@@ -640,6 +670,7 @@ impl Fakes {
             files_limit: AttachedFile::MOST_IN_PROJECT,
             offload: Arc::new(InPlace),
             packing: self.store.clone(),
+            joint_texts: Arc::new(NoJointTexts),
             trial_knowledge: true,
         }
     }

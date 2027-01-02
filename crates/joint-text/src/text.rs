@@ -9,6 +9,7 @@ use yrs::updates::encoder::Encode;
 use yrs::{Doc, GetString, ReadTxn, StateVector, Text, TextRef, Transact, Update};
 
 use crate::change::TextChange;
+use crate::difference::between;
 use crate::wire::{MOST, Malformed, Reader};
 
 /// The name that the text has in a document of Yjs, which can hold many things.
@@ -163,6 +164,15 @@ impl JointText {
             }
             Ok(Some(txn.encode_update_v1()))
         })
+    }
+
+    /// Makes `text` of the text by replacing no more than differs, and answers that change; `None` when it is so
+    /// already.
+    ///
+    /// # Errors
+    /// [`Damaged`] when the library fails.
+    pub fn turn_into(&self, text: &str) -> Result<Option<Vec<u8>>, Damaged> {
+        self.replace(&between(&self.text()?, text))
     }
 
     /// The words.

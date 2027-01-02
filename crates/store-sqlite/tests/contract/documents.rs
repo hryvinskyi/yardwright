@@ -7,7 +7,8 @@ use sha2::{Digest, Sha256};
 
 use yw_app::ports::{HistoryPacking, Tx};
 use yw_app::records::{
-    ConflictFilter, DocumentFilter, DocumentSending, DocumentsWithPaths, VersionContent,
+    ConflictFilter, DocumentFilter, DocumentSending, DocumentsWithPaths, LiveDue, LiveEdit,
+    LiveMark, LiveState, Moved, VersionContent,
 };
 use yw_domain::document::{
     ConflictEnd, ConflictState, ContentDigest, Document, DocumentAuthor, DocumentConflict,
@@ -28,6 +29,8 @@ contract!(
     a_file_is_kept_once_for_all_that_hold_it,
     a_conflict_keeps_its_editions_until_it_is_settled,
     what_was_sent_is_kept_once_for_each_member_and_goes_with_an_erased_version,
+    what_is_written_live_is_kept_in_its_order_until_it_is_gathered,
+    what_was_written_live_is_due_by_its_age_its_count_and_its_length,
     a_record_of_a_document_that_names_a_missing_one_fails_the_commit,
 );
 
@@ -530,7 +533,7 @@ async fn a_record_of_a_document_that_names_a_missing_one_fails_the_commit(store:
     put_note(tx.as_mut(), A, &note, "one").await;
     tx.commit().await.unwrap();
     let missing = document(OTHER, "b.md", 809);
-    for n in 0..6 {
+    for n in 0..8 {
         let mut tx = store.begin().await.unwrap();
         match n {
             0 => put_note(tx.as_mut(), ProjectId(9), &missing, "of no project").await,
@@ -554,6 +557,19 @@ async fn a_record_of_a_document_that_names_a_missing_one_fails_the_commit(store:
                 let conflict = conflict(901, NOTE, (801, 809));
                 tx.insert_conflict(A, &conflict).await.unwrap();
             }
+            5 => {
+                let state = live_state(809, b"state");
+                tx.put_live_state(A, NOTE, &state).await.unwrap();
+            }
+            6 => {
+                let state = live_state(801, b"state");
+                tx.put_live_state(A, NOTE, &state).await.unwrap();
+                let by_dave = LiveEdit {
+                    by: DAVE,
+                    ..live_edit(1, 5)
+                };
+                tx.insert_live_edit(A, NOTE, by_dave).await.unwrap();
+            }
             _ => {
                 let sending = DocumentSending {
                     by: ALICE,
@@ -567,6 +583,124 @@ async fn a_record_of_a_document_that_names_a_missing_one_fails_the_commit(store:
             }
         }
         assert!(tx.commit().await.is_err(), "record {n}");
+    }
+}
+
+fn live_state(through: u64, state: &[u8]) -> LiveState {
+    LiveState {
+        mark: LiveMark {
+            lineage: 51,
+            through: VersionId(through),
+            gathered: 0,
+            writer: 61,
+        },
+        state: state.to_vec(),
+    }
+}
+
+fn live_edit(number: u64, second: i64) -> LiveEdit {
+    LiveEdit {
+        number,
+        by: BOB,
+        at: at(second),
+        change: vec![7; 10],
+    }
+}
+
+/// Stores a note that somebody has open, with these edits of it.
+async fn put_live(
+    tx: &mut dyn Tx,
+    project: ProjectId,
+    note: &Document,
+    edits: impl IntoIterator<Item = LiveEdit>,
+) {
+    put_note(tx, project, note, "one").await;
+    let state = live_state(note.head.get(), b"state");
+    tx.put_live_state(project, note.id, &state).await.unwrap();
+    for edit in edits {
+        tx.insert_live_edit(project, note.id, edit).await.unwrap();
+    }
+}
+
+async fn what_is_written_live_is_kept_in_its_order_until_it_is_gathered(store: Arc<dyn Store>) {
+    seed(&store).await;
+    let mut tx = store.begin().await.unwrap();
+    let (note, other) = (document(NOTE, "a.md", 801), document(OTHER, "b.md", 802));
+    let edits = [live_edit(2, 5), live_edit(10, 6), live_edit(3, 7)];
+    put_live(tx.as_mut(), A, &note, edits).await;
+    put_live(tx.as_mut(), A, &other, [live_edit(1, 5)]).await;
+    let again = tx.insert_live_edit(A, NOTE, live_edit(3, 8)).await;
+    assert!(matches!(again, Err(StoreError::Duplicate)), "{again:?}");
+    tx.commit().await.unwrap();
+
+    let mut tx = store.begin().await.unwrap();
+    let all = [live_edit(2, 5), live_edit(3, 7), live_edit(10, 6)];
+    assert_eq!(tx.live_edits(A, NOTE).await.unwrap(), all);
+    assert_eq!(tx.last_live_edit(A, NOTE).await.unwrap(), Some(10));
+    assert_eq!(tx.documents_written_live(A).await.unwrap(), [NOTE, OTHER]);
+    assert_eq!(tx.documents_written_live(B).await.unwrap(), []);
+    tx.delete_live_edits(A, NOTE, 3).await.unwrap();
+    assert_eq!(tx.live_edits(A, NOTE).await.unwrap(), [live_edit(10, 6)]);
+    tx.delete_live_edits(A, NOTE, 10).await.unwrap();
+    assert_eq!(tx.last_live_edit(A, NOTE).await.unwrap(), None);
+    assert_eq!(tx.live_edits(A, OTHER).await.unwrap(), [live_edit(1, 5)]);
+
+    let mut later = live_state(801, b"later");
+    later.mark.gathered = 10;
+    later.mark.writer = 62;
+    tx.put_live_state(A, NOTE, &later).await.unwrap();
+    assert_eq!(tx.live_state(A, NOTE).await.unwrap().unwrap(), later);
+    assert_eq!(tx.live_mark(A, NOTE).await.unwrap(), Some(later.mark));
+    assert_eq!(tx.live_mark(A, PICTURE).await.unwrap(), None);
+    tx.commit().await.unwrap();
+}
+
+async fn what_was_written_live_is_due_by_its_age_its_count_and_its_length(store: Arc<dyn Store>) {
+    seed(&store).await;
+    let mut tx = store.begin().await.unwrap();
+    let edits = [live_edit(1, 100), live_edit(2, 200)];
+    let note = document(NOTE, "a.md", 801);
+    put_live(tx.as_mut(), A, &note, edits.clone()).await;
+    let edits = edits.map(|edit| LiveEdit { by: DAVE, ..edit });
+    put_live(tx.as_mut(), B, &document(OTHER, "a.md", 802), edits).await;
+    let moved = Moved {
+        at: at(100),
+        to: None,
+    };
+    tx.set_project_moved(B, Some(&moved)).await.unwrap();
+    tx.commit().await.unwrap();
+
+    let mut tx = store.read().await.unwrap();
+    let not_yet = LiveDue {
+        quiet_since: at(199),
+        begun_by: at(99),
+        more_than: 2,
+        longer_than: 20,
+    };
+    assert_eq!(tx.live_documents_due(not_yet).await.unwrap(), []);
+    for due in [
+        LiveDue {
+            quiet_since: at(200),
+            ..not_yet
+        },
+        LiveDue {
+            begun_by: at(100),
+            ..not_yet
+        },
+        LiveDue {
+            more_than: 1,
+            ..not_yet
+        },
+        LiveDue {
+            longer_than: 19,
+            ..not_yet
+        },
+    ] {
+        assert_eq!(
+            tx.live_documents_due(due).await.unwrap(),
+            [(A, NOTE)],
+            "{due:?}"
+        );
     }
 }
 

@@ -30,6 +30,7 @@ use yw_search::StoredSimilarity;
 use yw_server::adapters::{
     BlockingThreads, BroadcastNotifier, OsTokens, Sha256Hasher, TimeIds, TimerPacer,
 };
+use yw_server::joint_texts::YjsTexts;
 use yw_server::notify::notify_parts;
 use yw_server::retention::run_retention;
 use yw_server::stream::Shutdown;
@@ -80,6 +81,7 @@ impl Served {
             files_limit: 0,
             offload: Arc::new(BlockingThreads),
             packing: store.clone(),
+            joint_texts: Arc::new(YjsTexts),
             trial_knowledge: false,
         };
         let created = InitProject::new(&deps)

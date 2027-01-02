@@ -4,6 +4,7 @@
 mod documents;
 mod grants;
 mod items;
+mod live;
 mod members;
 mod news;
 mod notes;
@@ -25,6 +26,7 @@ pub use items::{
     CompletionRecord, GivenEvidence, ItemFilter, ItemRecord, ItemTimes, KeptLabel, KeptQa,
     PublishedFilter,
 };
+pub use live::{LiveDue, LiveEdit, LiveMark, LiveState};
 pub use members::{MemberRecord, TokenRecord, UiSessionRecord};
 pub use news::{FollowedBy, StoredNews, WhichNews};
 pub use notes::{GivenReaction, StoredNote};

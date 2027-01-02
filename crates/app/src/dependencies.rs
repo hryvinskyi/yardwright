@@ -7,8 +7,9 @@ use yw_domain::ref_scheme::RefSchemeRegistry;
 
 use crate::ports::{
     BoardCatalog, ChannelRegistry, Clock, EventNotifier, HistoryPacking, IdGen, ItemSimilarity,
-    LinkInbox, Mailer, Offload, Pacer, ProjectErasing, ReviewReader, Store, TokenGenerator,
-    TokenHasher, Tracker, TrackerCredentials, TrackerForge, TrackerIngest, TrackerTokens,
+    JointTexts, LinkInbox, Mailer, Offload, Pacer, ProjectErasing, ReviewReader, Store,
+    TokenGenerator, TokenHasher, Tracker, TrackerCredentials, TrackerForge, TrackerIngest,
+    TrackerTokens,
 };
 use crate::public_url::PublicUrl;
 use crate::use_cases::StoredCredentials;
@@ -77,6 +78,8 @@ pub struct Dependencies {
     pub offload: Arc<dyn Offload>,
     /// What makes the earlier texts of documents small.
     pub packing: Arc<dyn HistoryPacking>,
+    /// What several people wrote into one document at the same time, put together.
+    pub joint_texts: Arc<dyn JointTexts>,
     /// Whether projects may have a knowledge base here.
     pub trial_knowledge: bool,
 }

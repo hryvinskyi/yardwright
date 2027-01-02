@@ -54,6 +54,7 @@ mod index;
 mod ingest;
 mod invitations;
 mod labels;
+mod live;
 mod news;
 mod notes;
 mod outbox;
@@ -76,6 +77,7 @@ use index::IndexState;
 use ingest::IngestState;
 use invitations::InvitationState;
 use labels::LabelState;
+use live::LiveDocumentsState;
 use news::NewsState;
 use outbox::OutboxState;
 use proposals::ProposalsState;
@@ -140,6 +142,7 @@ struct State {
     notes: Vec<(ProjectId, StoredNote)>,
     reactions: Vec<(ProjectId, GivenReaction)>,
     documents: DocumentsState,
+    live: LiveDocumentsState,
     files: Vec<(ProjectId, StoredFile)>,
     news: NewsState,
     links: Vec<(ProjectId, Link)>,
@@ -773,6 +776,11 @@ impl State {
             .find(|(_, holds)| !holds)
             .map(|(what, _)| what)
             .or_else(|| self.documents.dangling(project, member))
+            .or_else(|| {
+                let document = |of, id| self.documents.has_document(of, id);
+                let version = |of, id| self.documents.has_version(of, id);
+                self.live.dangling(document, version, member)
+            })
     }
 }
 

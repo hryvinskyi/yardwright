@@ -115,6 +115,22 @@ async fn signed_in(
     }))
 }
 
+/// Whether the browser session of this hash signs in `actor` at `now`.
+pub(crate) async fn session_signs_in(
+    work: &mut Work,
+    hash: &TokenHash,
+    actor: &Actor,
+    now: OffsetDateTime,
+) -> Result<bool, AppError> {
+    let project = work.project_id();
+    let found = work.ui_session(hash).await?;
+    let Some(found) = found.filter(|found| found.project == project) else {
+        return Ok(false);
+    };
+    let who = signed_in(work, &found.record, now).await?;
+    Ok(who.is_some_and(|who| who.member == actor.member && who.token == actor.token))
+}
+
 #[cfg(test)]
 mod tests {
     use time::Duration;

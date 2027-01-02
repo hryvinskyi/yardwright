@@ -2,7 +2,7 @@
 
 use std::collections::VecDeque;
 use std::fmt;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
@@ -11,6 +11,7 @@ use yw_domain::document::{Document, DocumentConflict, DocumentPath, DocumentVers
 use yw_domain::event::{DocumentChanged, EventKind};
 use yw_domain::ids::{DocumentId, VersionId};
 use yw_domain::item::SendingKey;
+use yw_joint_text::{Damaged, JointText, Writer};
 use yw_notes::{Edit, Fingerprint, Note, ParagraphAt};
 
 use super::content::MARKS;
@@ -22,7 +23,7 @@ use super::{
 use crate::actor::Actor;
 use crate::dependencies::Dependencies;
 use crate::error::{AppError, DocumentRefused};
-use crate::ports::Offload;
+use crate::ports::{self, JointTexts, Offload, StoreError, StoreResult};
 use crate::records::{ConflictFilter, DocumentAt};
 use crate::use_cases::testing::Env;
 
@@ -71,8 +72,10 @@ pub(super) fn paragraph(text: &str, number: usize) -> ParagraphAt {
 
 impl Base {
     pub(super) async fn new() -> Self {
+        let mut env = Env::with_settings(ON).await;
+        env.deps.joint_texts = Arc::new(YjsTexts::default());
         Self {
-            env: Env::with_settings(ON).await,
+            env,
             keys: AtomicU32::new(0),
         }
     }
@@ -258,8 +261,43 @@ impl Base {
         };
         Dependencies {
             offload: Arc::new(meddling),
-            ..self.env.fakes.dependencies()
+            ..self.env.deps.clone()
         }
+    }
+}
+
+/// Puts joint texts together with the block that the service has for it, under numbers in a row.
+#[derive(Default)]
+struct YjsTexts(AtomicU64);
+
+fn sound<T>(made: Result<T, Damaged>) -> StoreResult<T> {
+    made.map_err(|damaged| StoreError::Corrupt {
+        what: damaged.to_string(),
+    })
+}
+
+impl JointTexts for YjsTexts {
+    fn number(&self) -> u64 {
+        1_000_000 + self.0.fetch_add(1, Ordering::Relaxed)
+    }
+
+    fn begin(&self, text: &str) -> StoreResult<Vec<u8>> {
+        sound(JointText::begun(text, Writer::of(self.number())).and_then(|begun| begun.state()))
+    }
+
+    fn turn_into(&self, state: &[u8], text: &str, writer: u64) -> StoreResult<Vec<u8>> {
+        let joint = sound(JointText::kept(state, [], Writer::of(writer)))?;
+        sound(joint.turn_into(text))?;
+        sound(joint.state())
+    }
+
+    fn gather(&self, state: &[u8], edits: &[&[u8]]) -> StoreResult<ports::JointText> {
+        let writer = Writer::of(self.number());
+        let joint = sound(JointText::kept(state, edits.iter().copied(), writer))?;
+        Ok(ports::JointText {
+            text: sound(joint.text())?,
+            state: sound(joint.state())?,
+        })
     }
 }
 

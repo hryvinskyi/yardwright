@@ -49,14 +49,22 @@ impl DocumentsState {
         files.map(|(_, content)| content.len() as u64).sum()
     }
 
+    pub(super) fn has_document(&self, project: ProjectId, id: DocumentId) -> bool {
+        self.documents.contains_key(&(project, id))
+    }
+
+    pub(super) fn has_version(&self, project: ProjectId, id: VersionId) -> bool {
+        self.versions.contains_key(&(project, id))
+    }
+
     /// The first kind of record that refers to something that is not there.
     pub(super) fn dangling(
         &self,
         has_project: impl Fn(&ProjectId) -> bool,
         has_member: impl Fn(ProjectId, MemberId) -> bool,
     ) -> Option<&'static str> {
-        let document = |of: &ProjectId, id: &DocumentId| self.documents.contains_key(&(*of, *id));
-        let version = |of: &ProjectId, id: &VersionId| self.versions.contains_key(&(*of, *id));
+        let document = |of: &ProjectId, id: &DocumentId| self.has_document(*of, *id);
+        let version = |of: &ProjectId, id: &VersionId| self.has_version(*of, *id);
         let checks = [
             (
                 "a document",

@@ -94,8 +94,16 @@ impl WriteDocument {
             asked: &asked,
         };
         match input.from {
-            None => self.create(request, &input.document, content).await,
-            Some(from) => self.change(request, &input, from, content).await,
+            None => {
+                if let DocumentAt::Path(path) = &input.document {
+                    self.desk.gather_before_naming(hand, path).await?;
+                }
+                self.create(request, &input.document, content).await
+            }
+            Some(from) => {
+                self.desk.gather_since(hand, from).await?;
+                self.change(request, &input, from, content).await
+            }
         }
     }
 

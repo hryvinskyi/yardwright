@@ -320,6 +320,7 @@ fn cause_words(cause: &VersionCause) -> String {
     match cause {
         VersionCause::Written => "written".to_owned(),
         VersionCause::Edited => "edited".to_owned(),
+        VersionCause::Live => "written live".to_owned(),
         VersionCause::Moved => "moved".to_owned(),
         VersionCause::LinksRewritten { .. } => {
             "links rewritten after a move of other documents".to_owned()

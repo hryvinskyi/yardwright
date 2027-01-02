@@ -53,6 +53,7 @@ use super::item_links::ItemLinkRows;
 use super::item_states::ItemStateRows;
 use super::items::{ItemFacts, ItemRows};
 use super::labels::LabelRows;
+use super::live::LiveDocumentRows;
 use super::members::{MemberRows, TokenRows, UiSessionRows};
 use super::news::NewsRows;
 use super::notes::NoteRows;
@@ -148,6 +149,7 @@ pub trait Tx:
     + DocumentRows
     + DocumentVersionRows
     + DocumentConflictRows
+    + LiveDocumentRows
     + ClaimRows
     + RadarRows
     + DependencyRows

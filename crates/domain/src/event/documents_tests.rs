@@ -73,6 +73,7 @@ fn a_change_is_written_with_its_authors_and_cause_and_without_what_it_has_not() 
     for (cause, written) in [
         (VersionCause::Written, json!({"kind": "written"})),
         (VersionCause::Edited, json!({"kind": "edited"})),
+        (VersionCause::Live, json!({"kind": "live"})),
         (VersionCause::Moved, json!({"kind": "moved"})),
         (
             VersionCause::LinksRewritten {

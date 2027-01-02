@@ -21,6 +21,7 @@
 )]
 
 mod change;
+mod difference;
 mod message;
 mod presence;
 mod room;

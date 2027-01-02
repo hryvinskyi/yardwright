@@ -70,6 +70,8 @@ pub(crate) const TABLES: &[(&str, Handling)] = &[
     ("document_conflicts", AS_IT_IS),
     ("document_files", AS_IT_IS),
     ("document_links_left", AS_IT_IS),
+    ("document_live", AS_IT_IS),
+    ("document_live_edits", AS_IT_IS),
     ("document_paths", AS_IT_IS),
     ("document_sendings", AS_IT_IS),
     ("document_texts", AS_IT_IS),

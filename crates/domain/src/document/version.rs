@@ -76,6 +76,8 @@ pub enum VersionCause {
     Written,
     /// Some of its paragraphs were changed by themselves.
     Edited,
+    /// Its authors had it open at the same time and wrote into it.
+    Live,
     /// It got another path.
     Moved,
     /// Its links got the new paths of other documents.

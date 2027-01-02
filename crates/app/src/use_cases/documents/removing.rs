@@ -8,7 +8,7 @@ use yw_domain::run::RunKey;
 
 use super::admission::naming;
 use super::content::Content;
-use super::desk::{Desk, Hand, outcome};
+use super::desk::{Desk, Hand, MOST_TRIES, outcome};
 use super::finding::{ever_of_version, latest, named};
 use super::meaning::directory_of;
 use super::{DocumentChange, Naming};
@@ -54,10 +54,27 @@ impl RemoveDocument {
         let run = input.run.as_ref();
         let hand = Hand { actor, run };
         let desk = &self.desk;
+        for _ in 0..MOST_TRIES {
+            desk.gather_since(hand, input.from).await?;
+            if let Some(done) = self.remove(hand, &input).await? {
+                return Ok(done);
+            }
+        }
+        Err(DocumentRefused::Busy.into())
+    }
+
+    /// Removes it at once; `None` when somebody has written into it live since that was gathered.
+    async fn remove(
+        &self,
+        hand: Hand<'_>,
+        input: &RemoveDocumentInput,
+    ) -> Result<Option<DocumentChange>, AppError> {
+        let desk = &self.desk;
         let mut work = desk.begin(hand).await?;
+        let project = work.project_id();
         let (mut document, _) = ever_of_version(&mut work, &input.document, input.from).await?;
         if document.removed_at.is_some() {
-            return Ok(DocumentChange::none(document));
+            return Ok(Some(DocumentChange::none(document)));
         }
         if document.head != input.from {
             return Err(DocumentRefused::Outdated {
@@ -65,6 +82,9 @@ impl RemoveDocument {
                 version: document.head,
             }
             .into());
+        }
+        if work.last_live_edit(project, document.id).await?.is_some() {
+            return Ok(None);
         }
         let (version, digest) = latest(&mut work, &document).await?;
         let content = Content::as_before(&version, digest);
@@ -79,14 +99,14 @@ impl RemoveDocument {
         let left = naming(&directory, &document.path, document.id, BTreeSet::new());
         // Links lead to the document itself while others in it are rewritten, and then nowhere.
         let leads_to = left.leads_to.filter(|place| place.id != document.id);
-        Ok(DocumentChange {
+        Ok(Some(DocumentChange {
             version: document.head,
             document,
             outcome: outcome(true),
             conflicts: Vec::new(),
             naming: None,
             left_name: Some(Naming { leads_to, ..left }),
-        })
+        }))
     }
 }
 

@@ -695,7 +695,9 @@ mod archive {
         source.export(&file).await.unwrap();
         run(
             &file,
-            "DROP TABLE document_sendings; \
+            "DROP TABLE document_live_edits; \
+             DROP TABLE document_live; \
+             DROP TABLE document_sendings; \
              DROP TABLE document_conflicts; \
              DROP TABLE document_files; \
              DROP TABLE document_texts; \
