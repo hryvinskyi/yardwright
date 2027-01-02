@@ -165,6 +165,7 @@ fn what_a_document_says_does_nothing_to_the_terminal() {
     assert!(!refused.contains('\u{202e}'), "{refused:?}");
 }
 
+#[cfg(unix)]
 #[test]
 fn a_run_that_is_not_the_members_own_changes_nothing() {
     let desk = Desk::new();

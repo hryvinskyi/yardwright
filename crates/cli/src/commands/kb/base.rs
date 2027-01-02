@@ -18,6 +18,7 @@ use yw_domain::document::{ConflictEnd, DocumentPath};
 use yw_domain::ids::{ConflictId, VersionId};
 use yw_domain::item::SendingKey;
 use yw_domain::run::RunKey;
+#[cfg(unix)]
 use yw_run_local::RUN_VAR;
 
 use crate::commands::files::{key_of, transfers};
@@ -62,9 +63,10 @@ impl Base {
     /// # Errors
     /// A [`Failure`] for a run that cannot be one, and when no client can be made.
     pub fn of(connection: &Connection, ctx: &Context) -> Result<Self, Failure> {
-        let run = ctx.var(RUN_VAR).map(|run| {
+        let run = named_run(ctx).map(|run| {
             RunKey::parse(&run).map_err(|error| {
-                Failure::config("invalid_run", format!("{RUN_VAR} names no run: {error}."))
+                let message = format!("The environment names a run that cannot be one: {error}.");
+                Failure::config("invalid_run", message)
             })
         });
         Ok(Self {
@@ -300,6 +302,18 @@ async fn joined(
     }
     let message = "Others change the note while it is read. Try again.";
     Err(Failure::refused("document_busy", message))
+}
+
+/// What the environment says the run is.
+#[cfg(unix)]
+fn named_run(ctx: &Context) -> Option<String> {
+    ctx.var(RUN_VAR)
+}
+
+/// Nothing: yw runs agents on Unix systems only.
+#[cfg(not(unix))]
+const fn named_run(_ctx: &Context) -> Option<String> {
+    None
 }
 
 fn new_key() -> SendingKey {
