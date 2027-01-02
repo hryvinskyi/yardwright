@@ -16,7 +16,10 @@ struct Desk {
 
 impl Desk {
     fn new() -> Self {
-        let setup = Setup::new();
+        Self::on(Setup::new())
+    }
+
+    fn on(setup: Setup) -> Self {
         let settings = json!({"knowledge": {"enabled": true}});
         setup.server.settings(&setup.alice, settings).unwrap();
         let api = setup.checkout("api", None, API_REMOTE);
@@ -187,7 +190,7 @@ fn an_agent_has_the_tools_of_the_documents_only_where_the_project_keeps_some() {
         names.filter(|name| name.starts_with("yw_kb_")).count()
     };
     let mut mcp = Mcp::start(&desk.setup, "bob", &desk.api);
-    assert_eq!(named(&mut mcp), 10);
+    assert_eq!(named(&mut mcp), 12);
     assert_eq!(mcp.finish(), Some(0));
 
     let off = json!({"knowledge": {"enabled": false}});
@@ -270,4 +273,41 @@ fn an_agent_reads_and_changes_a_document() {
 
     let file = mcp.tool("yw_kb_put", json!({"document": "Ideas", "text": "One"}));
     assert_eq!(file.structured["error"]["code"], "invalid_input");
+}
+
+#[test]
+fn a_note_is_found_by_a_person_and_by_an_agent() {
+    let desk = Desk::on(Setup::finding_notes());
+    let text = "---\nstatus: superseded\n---\nAbove.\n\n# Export\n\n## Rows\n\nEach invoice is \u{1b}[2Ja row.\n\n## Names\n\nA row has a name.\n";
+    desk.done("alice", &["put", "Billing/Exports.md"], text);
+    desk.done("alice", &["put", "Index.md"], "[[Exports]]\n");
+
+    let search = ["search", "invoice", "--also", "a row", "--in", "Billing"];
+    let waits = shown(&desk.run("bob", &search));
+    assert!(waits.starts_with("No note was found."), "{waits}");
+    assert!(waits.contains("has still to look through"), "{waits}");
+    desk.setup.server.index_notes().unwrap();
+    let found = shown(&desk.run("bob", &search));
+    let (_, note) = found.split_once("\n\n").unwrap();
+    let place = "Billing/Exports.md, superseded by another one: Export > Rows\n";
+    assert!(note.starts_with(place), "{found}");
+    assert!(found.contains("Also there: Export > Names"), "{found}");
+    assert!(found.contains("by their words alone"), "{found}");
+    assert!(!found.contains('\u{1b}'), "{found:?}");
+    let around = shown(&desk.run("bob", &["related", "Billing/Exports.md"]));
+    assert!(around.starts_with("Index.md  links here"), "{around}");
+
+    let mut mcp = Mcp::start(&desk.setup, "bob", &desk.api);
+    let questions = json!({"questions": ["invoice", "a row"], "role": "living"});
+    let found = mcp.tool("yw_kb_search", questions).ok().clone();
+    assert!(found["texts"].as_str().unwrap().contains("data"));
+    assert_eq!(found["notes"][0]["document"]["path"], "Billing/Exports.md");
+    let related = json!({"document": "Index.md"});
+    let related = mcp.tool("yw_kb_related", related).ok().clone();
+    assert_eq!(related["related"][0]["why"], json!(["linked_from_here"]));
+}
+
+fn shown(output: &Output) -> String {
+    assert_eq!(status(output), 0, "{}", text(&output.stderr));
+    text(&output.stdout)
 }

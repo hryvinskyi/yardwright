@@ -51,7 +51,7 @@ pub use items::{
 };
 pub use kb::{
     KbCommand, KbConflictsArgs, KbEditArgs, KbEraseArgs, KbGetArgs, KbHistoryArgs, KbListArgs,
-    KbMoveArgs, KbPutArgs, KbRemoveArgs, KbRestoreArgs, KbSettleArgs,
+    KbMoveArgs, KbPutArgs, KbRelatedArgs, KbRemoveArgs, KbRestoreArgs, KbSearchArgs, KbSettleArgs,
 };
 pub use messages::{
     AckArgs, EscalateArgs, FeedbackCommand, InboxArgs, NotifyArgs, NotifyCommand, ReadArgs,

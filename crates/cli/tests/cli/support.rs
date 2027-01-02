@@ -45,6 +45,11 @@ impl Setup {
         Self::on(TestServer::with_code_graphs().unwrap())
     }
 
+    /// As [`new`](Self::new), on a server that finds the notes it was told to index.
+    pub fn finding_notes() -> Self {
+        Self::on(TestServer::finding_notes().unwrap())
+    }
+
     fn on(server: TestServer) -> Self {
         let alice = server.project("acme", "alice").unwrap();
         let bob = server.member(&alice, "bob", Role::Member).unwrap();

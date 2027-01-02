@@ -4,6 +4,7 @@
 //! beside a line that calls it data: an agent may read it here.
 
 pub mod base;
+pub mod finding;
 
 use std::fs;
 use std::io::{self, IsTerminal as _, Read};
@@ -40,6 +41,8 @@ pub async fn run(command: KbCommand, ctx: &Context) -> Result<(), Failure> {
     let base = Base::of(&connection, ctx)?;
     let answer = match command {
         KbCommand::List(args) => list(args, &base, ctx).await,
+        KbCommand::Search(args) => finding::search(args, &base, ctx).await,
+        KbCommand::Related(args) => finding::related(args, &base, ctx).await,
         KbCommand::Get(args) => get(args, &base, ctx).await,
         KbCommand::Put(args) => put(args, &base, ctx).await,
         KbCommand::Edit(args) => edit(args, &base, ctx).await,

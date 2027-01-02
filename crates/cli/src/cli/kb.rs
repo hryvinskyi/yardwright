@@ -2,10 +2,10 @@
 
 use std::path::PathBuf;
 
-use clap::{Args, Subcommand};
+use clap::{Args, Subcommand, ValueEnum};
 
 use yw_client::api::DocumentName;
-use yw_domain::document::DocumentPath;
+use yw_domain::document::{DocumentPath, DocumentRole};
 use yw_domain::ids::{ConflictId, DocumentId, VersionId};
 
 use super::notes::parse_number;
@@ -15,6 +15,10 @@ use super::notes::parse_number;
 pub enum KbCommand {
     /// Show the documents, each with its latest version.
     List(KbListArgs),
+    /// Find notes by the words of a question, by what it means and by names.
+    Search(KbSearchArgs),
+    /// Show what is around a document: what links to it, where its links lead, and what says something close.
+    Related(KbRelatedArgs),
     /// Show what a document holds, or write it to this machine.
     Get(KbGetArgs),
     /// Write a whole document, a new one or over a version that you read.
@@ -68,6 +72,54 @@ pub struct KbListArgs {
     /// Those that are removed, instead of those that are there.
     #[arg(long)]
     pub removed: bool,
+}
+
+/// `yw kb search`.
+#[derive(Debug, Args)]
+pub struct KbSearchArgs {
+    /// The question, or its words.
+    pub question: String,
+    /// Another way to ask the same, such as in the language of the notes. It can be given several times.
+    #[arg(long, value_name = "QUESTION")]
+    pub also: Vec<String>,
+    /// Only notes that are this to the project.
+    #[arg(long, value_enum)]
+    pub role: Option<RoleArg>,
+    /// Only the notes in this folder.
+    #[arg(long = "in", value_name = "FOLDER", value_parser = parse_path)]
+    pub folder: Option<DocumentPath>,
+    /// How many notes to show, 1 to 50; 10 when absent.
+    #[arg(long)]
+    pub limit: Option<u32>,
+}
+
+/// What a document is to the project.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum RoleArg {
+    /// It says how things are now.
+    Living,
+    /// It says what was decided and why.
+    Decision,
+    /// It says what was done once.
+    Journal,
+}
+
+impl From<RoleArg> for DocumentRole {
+    fn from(role: RoleArg) -> Self {
+        match role {
+            RoleArg::Living => Self::Living,
+            RoleArg::Decision => Self::Decision,
+            RoleArg::Journal => Self::Journal,
+        }
+    }
+}
+
+/// `yw kb related`.
+#[derive(Debug, Args)]
+pub struct KbRelatedArgs {
+    /// The document: its path, or `id:` and its number.
+    #[arg(value_parser = parse_document)]
+    pub document: DocumentName,
 }
 
 /// `yw kb get`.

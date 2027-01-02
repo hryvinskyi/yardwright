@@ -4,7 +4,7 @@ use rmcp::schemars::{self, JsonSchema};
 use serde::Deserialize;
 
 use yw_client::api::{DocumentName, NamedParagraph, NoteEdit};
-use yw_domain::document::{ConflictEnd, DocumentPath};
+use yw_domain::document::{ConflictEnd, DocumentPath, DocumentRole};
 use yw_domain::ids::DocumentId;
 
 use super::invalid;
@@ -52,6 +52,50 @@ pub struct KbListInput {
     pub removed: bool,
     /// The `next` of the answer before, for the ones after it.
     pub after: Option<u64>,
+}
+
+/// `yw_kb_search`.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct KbSearchInput {
+    /// The question in 1 to 8 ways that mean the same, each of at most 500 characters.
+    pub questions: Vec<String>,
+    /// Only notes that are this to the project.
+    pub role: Option<NoteRole>,
+    /// Only the notes in this folder.
+    pub folder: Option<String>,
+    /// How many notes, 1 to 50; 10 unless given.
+    pub limit: Option<u32>,
+}
+
+/// What a document is to the project.
+#[derive(Debug, Clone, Copy, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum NoteRole {
+    /// It says how things are now.
+    Living,
+    /// It says what was decided and why.
+    Decision,
+    /// It says what was done once.
+    Journal,
+}
+
+impl From<NoteRole> for DocumentRole {
+    fn from(role: NoteRole) -> Self {
+        match role {
+            NoteRole::Living => Self::Living,
+            NoteRole::Decision => Self::Decision,
+            NoteRole::Journal => Self::Journal,
+        }
+    }
+}
+
+/// `yw_kb_related`.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct KbRelatedInput {
+    /// The document: its path or its id.
+    pub document: DocumentInput,
 }
 
 /// `yw_kb_get`.

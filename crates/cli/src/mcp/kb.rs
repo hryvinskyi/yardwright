@@ -6,19 +6,21 @@ use time::OffsetDateTime;
 
 use yw_client::api::{
     Conflicts, DocumentChange, DocumentFacts, DocumentHistory, DocumentInVersion, DocumentName,
-    DocumentRestored, DocumentsQuery, ListedConflict, NoteParagraph, NoteParagraphs, OrNewer,
-    WrittenBy,
+    DocumentRestored, DocumentsQuery, FoundNotes, ListedConflict, NoteParagraph, NoteParagraphs,
+    NotesSearch, OrNewer, RelatedDocuments, WrittenBy,
 };
 use yw_domain::document::{DocumentKind, DocumentPath, Editions};
 use yw_domain::ids::{ConflictId, DocumentId, VersionId};
 use yw_domain::item::FileSize;
 
 use crate::commands::kb::base::{Base, Quoting};
+use crate::commands::kb::finding::one_question;
 use crate::failure::Failure;
 use crate::mcp::inputs::invalid;
 use crate::mcp::inputs::kb::{
     DocumentInput, KbConflictsInput, KbEditInput, KbGetInput, KbHistoryInput, KbListInput,
-    KbMoveInput, KbPutInput, KbRemoveInput, KbRestoreInput, KbSettleInput, path,
+    KbMoveInput, KbPutInput, KbRelatedInput, KbRemoveInput, KbRestoreInput, KbSearchInput,
+    KbSettleInput, path,
 };
 
 /// How many bytes of documents one answer has.
@@ -91,6 +93,28 @@ impl Base {
             documents: documents.collect(),
             next: found.next,
         })
+    }
+
+    pub(super) async fn tool_search(
+        &self,
+        input: KbSearchInput,
+    ) -> Result<Quoting<FoundNotes>, Failure> {
+        let folder = input.folder.as_deref();
+        let search = NotesSearch {
+            q: one_question(&input.questions),
+            role: input.role.map(Into::into),
+            folder: folder.map(|folder| path("folder", folder)).transpose()?,
+            limit: input.limit,
+        };
+        self.search(&search).await.map(Quoting::of)
+    }
+
+    pub(super) async fn tool_related(
+        &self,
+        input: KbRelatedInput,
+    ) -> Result<Quoting<RelatedDocuments>, Failure> {
+        let document = input.document.name()?;
+        self.related(&document).await.map(Quoting::of)
     }
 
     pub(super) async fn tool_get(&self, input: KbGetInput) -> Result<Quoting<Read>, Failure> {

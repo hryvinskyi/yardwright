@@ -4017,6 +4017,8 @@ yw_kb_put accept_loss
 yw_kb_put document (required)
 yw_kb_put from
 yw_kb_put text (required)
+yw_kb_related
+yw_kb_related document (required)
 yw_kb_remove
 yw_kb_remove document (required)
 yw_kb_remove from (required)
@@ -4025,6 +4027,11 @@ yw_kb_restore document (required)
 yw_kb_restore from (required)
 yw_kb_restore to
 yw_kb_restore version
+yw_kb_search
+yw_kb_search folder
+yw_kb_search limit
+yw_kb_search questions[] (required)
+yw_kb_search role = living | decision | journal
 yw_kb_settle
 yw_kb_settle conflict (required)
 yw_kb_settle end = taken | dropped (required)

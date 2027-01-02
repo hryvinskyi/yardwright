@@ -9,9 +9,9 @@ use rand::RngExt as _;
 use serde::Serialize;
 use yw_client::api::{
     Conflicts, DocumentChange, DocumentFacts, DocumentHistory, DocumentList, DocumentName,
-    DocumentRestored, DocumentsQuery, EditNote, EraseVersions, KnownDocument, MoveDocument,
-    NoteEdit, NoteParagraph, NoteParagraphs, RemoveDocument, RestoreDocument, SettleConflict,
-    VersionsErased, WriteDocument,
+    DocumentRestored, DocumentsQuery, EditNote, EraseVersions, FoundNotes, KnownDocument,
+    MoveDocument, NoteEdit, NoteParagraph, NoteParagraphs, NotesSearch, RelatedDocuments,
+    RemoveDocument, RestoreDocument, SettleConflict, VersionsErased, WriteDocument,
 };
 use yw_client::{Client, ClientError};
 use yw_domain::document::{ConflictEnd, DocumentPath};
@@ -78,6 +78,16 @@ impl Base {
     /// A part of the list of documents.
     pub async fn list(&self, query: &DocumentsQuery) -> Result<DocumentList, Failure> {
         told(self.client.documents(query).await)
+    }
+
+    /// The notes that answer a question.
+    pub async fn search(&self, search: &NotesSearch) -> Result<FoundNotes, Failure> {
+        told(self.client.search_notes(search).await)
+    }
+
+    /// What is around a document.
+    pub async fn related(&self, document: &DocumentName) -> Result<RelatedDocuments, Failure> {
+        told(self.client.related_documents(document).await)
     }
 
     /// What is known of a document in a version, or in its latest one.
