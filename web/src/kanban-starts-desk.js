@@ -1,7 +1,7 @@
 // @ts-check
 /**
- * Asking a machine what a run can begin from, while the form of a start is open: the pull requests that
- * are listed there, and the one a person typed. What comes for another machine, for another search or for a
+ * Asking a machine for its pull requests, its branches and its runs, while a form that chooses among them is open: the
+ * pull requests that are listed there, and the one a person typed. What comes for another machine, for another search or for a
  * form that was closed is not taken.
  */
 

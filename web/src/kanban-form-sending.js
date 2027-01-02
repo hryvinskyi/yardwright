@@ -1,7 +1,7 @@
 // @ts-check
 /**
- * Sending a form of the board: how its request goes, the lock of its fields meanwhile, and the words of
- * a refusal. A form reads its fields when it is sent and shows why it was refused above its buttons.
+ * Sending a form: how a request of the board goes, and, for the forms of every page, the lock of the fields
+ * meanwhile and the words of a refusal. A form reads its fields when it is sent and shows why it was refused above its buttons.
  */
 
 import { filledWith } from './kanban-filled.js';

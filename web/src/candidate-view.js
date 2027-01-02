@@ -3,6 +3,8 @@
 
 import { ageText } from './age-text.js';
 import { AskFirst } from './ask-first.js';
+import { CheckForm } from './candidate-check-form.js';
+import { canCheckAt, scenariosOf } from './candidate-choice.js';
 import { Command } from './candidate-command.js';
 import { Report, StepButtons, shortOf } from './candidate-report-view.js';
 import { rowsOf } from './candidate-rows.js';
@@ -11,7 +13,7 @@ import { SendButton } from './connection-view.js';
 import { ToRun } from './kanban-claim-agents.js';
 import { LISTEN, tooOld } from './kanban-control.js';
 import { h } from './preact.js';
-import { tr, trOf } from './translate.js';
+import { tr, trOf, trWith } from './translate.js';
 
 /** @typedef {import('./candidate-desk.js').DeskState} DeskState */
 /** @typedef {DeskState['places'][number]} PlaceState */
@@ -31,7 +33,16 @@ import { tr, trOf } from './translate.js';
  * @property {(place: string, candidate: string) => void} reread asks for the report once more
  * @property {() => void} agree
  * @property {() => void} leave closes the question
+ * @property {(place: PlaceState) => void} openCheck opens the form that has changes checked together
+ * @property {(place: string, check: import('./candidate-rows.js').CheckOf) => string} check sends it, and answers the id of the ask
+ * @property {(key: string) => void} began closes the form, and goes to the row of what was begun
+ * @property {() => void} leaveCheck
  */
+
+/** The form that has changes checked together, while it is open. @typedef {{ opensAt: PlaceState, starts: import('./candidate-check-changes.js').Starts }} Checking */
+
+/** The file of a checkout that says how its changes are joined and checked. */
+const SCENARIO_FILE = '.git/yw/release.toml';
 
 /** @type {Readonly<Record<Row['state']['tone'], string>>} */
 const TAGS = Object.freeze({ plain: 'tag', busy: 'tag tag--review', bad: 'tag tag--bad', warn: 'tag tag--warn' });
@@ -57,6 +68,9 @@ function AskedFirst({ question, actions }) {
   const { title, send, ends, says } = QUESTIONS[question.asks](question);
   return h(AskFirst, { title, send, ends, making: { busy: false, why: '' }, submit: actions.agree, close: actions.leave, children: h('p', {}, says) });
 }
+
+/** The id of the title of a row, by its candidate or by the key of what has none yet. @param {string} row */
+export const rowId = (row) => `candidate-${row}`;
 
 /** What is said in a row. @param {{ notes: Row['notes'], actions: Actions }} props */
 const Notes = ({ notes, actions }) => h('div', { class: 'candidate-desk__says', role: 'status' }, notes.map(({ lead, words, repeats, putsAway }) => h(
@@ -85,8 +99,8 @@ function Candidate({ place, row, state, now, copies, actions }) {
         'div',
         {},
         candidate === null
-          ? h('span', { class: 'row__t', title: row.title }, row.title)
-          : h('button', { type: 'button', class: 'row__t', id: `candidate-${candidate}`, title: row.title, 'aria-expanded': isOpen ? 'true' : 'false', 'aria-controls': isOpen ? inside : undefined, onClick: () => actions.toggle(place.id, row) }, row.title),
+          ? h('span', { class: 'row__t', id: rowId(row.id), tabIndex: -1, title: row.title }, row.title)
+          : h('button', { type: 'button', class: 'row__t', id: rowId(candidate), title: row.title, 'aria-expanded': isOpen ? 'true' : 'false', 'aria-controls': isOpen ? inside : undefined, onClick: () => actions.toggle(place.id, row) }, row.title),
         row.standing === 'nameless' ? null : h('div', { class: 'row__m' }, h('span', { class: 'mono' }, shortOf(row.id))),
       ),
       h('div', { class: 'row__e' }, h('span', { class: TAGS[row.state.tone] }, row.state.words), row.at === null ? null : h('span', { class: 'age' }, ageText(row.at, now))),
@@ -96,6 +110,26 @@ function Candidate({ place, row, state, now, copies, actions }) {
     isOpen
       ? h('div', { class: 'candidate-desk__in candidate-desk__report', id: inside }, h(Report, { row, host: place.host, seat, steps, now, copies, take, again: () => actions.reread(place.id, candidate) }))
       : null,
+  );
+}
+
+/** Opens the form that has changes checked together. @param {{ place: PlaceState, size: string, actions: Actions }} props */
+const CheckButton = ({ place, size, actions }) => h('button', { type: 'button', class: size, onClick: () => actions.openCheck(place) }, tr('Check changes together…'));
+
+/** Why no changes can be checked from here, where the file of the checkout names no way to. @param {{ scenarios: import('./candidate-scenarios.js').Scenarios }} props */
+function NoScenario({ scenarios }) {
+  if (scenarios.is === 'unusable') {
+    return h('p', {}, tr('The file of candidates there cannot be used:'), ' ', h('span', { class: 'candidate__words' }, scenarios.why));
+  }
+  const file = h('span', { class: 'mono' }, SCENARIO_FILE);
+  return h(
+    'p',
+    {},
+    scenarios.is === 'no_file'
+      ? trWith('To check changes together from here, the checkout needs the file {file}, which says how.', { file })
+      : trWith('The file {file} there names no scenario to check changes by.', { file }),
+    ' ',
+    h('a', { class: 'lnk lnk--named', href: '/ui/help/candidates' }, tr('What a candidate is')),
   );
 }
 
@@ -109,23 +143,30 @@ function Standing({ place: { id, host, standing, here, why }, actions }) {
     standing === 'asking' ? h('p', {}, tr('Asking {host}…', { host })) : null,
     isSilent ? h('p', {}, tr('{host} did not answer.', { host }), ' ', again) : null,
     standing === 'refused' ? h('p', {}, why, ' ', again) : null,
-    here?.scenarios.is === 'unusable' ? h('p', {}, tr('The file of candidates there cannot be used:'), ' ', h('span', { class: 'candidate__words' }, here.scenarios.why)) : null,
+    here === null || scenariosOf(here).length > 0 ? null : h(NoScenario, { scenarios: here.scenarios }),
     here?.isBusyInTerminal === true ? h('p', {}, tr('A command in the terminal of {host} is at work on the candidates.', { host })) : null,
   );
 }
 
-/** @param {{ place: PlaceState, isOnly: boolean, state: DeskState, isPutAway: (key: string) => boolean, now: Date, copies: boolean, actions: Actions }} props */
-function PlaceRows({ place, isOnly, state, isPutAway, now, copies, actions }) {
-  const { here, host, label } = place;
+/** The rows of a place, and whether nothing was checked there. @param {PlaceState} place @param {DeskState} state @param {(key: string) => boolean} isPutAway */
+function drawnOf(place, state, isPutAway) {
+  const { here, host } = place;
   const reports = new Map([...state.reports].flatMap(([candidate, { report }]) => (report === null ? [] : [/** @type {const} */ ([candidate, report])])));
   const rows = here === null ? [] : rowsOf({ here, host, proposals: state.proposals, asks: state.asks.filter((ask) => ask.place === place.id), isPutAway, reports });
-  const isEmpty = here !== null && here.kept.length === 0 && rows.length === 0 && place.standing === 'told';
+  return { place, rows, isEmpty: here !== null && here.kept.length === 0 && rows.length === 0 && place.standing === 'told' };
+}
+
+/** @param {ReturnType<typeof drawnOf> & { isOnly: boolean, isFirst: boolean, state: DeskState, now: Date, copies: boolean, actions: Actions }} props `isFirst`: whether the first check is begun from here */
+function PlaceRows({ place, rows, isEmpty, isOnly, isFirst, state, now, copies, actions }) {
+  const { here, label } = place;
   return h(
     'section',
     { 'aria-label': isOnly ? undefined : label, class: 'candidate-desk__of' },
     isOnly ? null : h('h3', { class: 'candidate-desk__name' }, label),
     h(Standing, { place, actions }),
-    isEmpty ? h('div', { class: 'candidate-desk__place' }, h('p', {}, tr('Nothing was checked here yet.'), h(ToRun, { remedy: { words: tr('To check changes together, run there:'), command: 'yw candidate check <scenario>' } }))) : null,
+    isEmpty
+      ? h('div', { class: 'candidate-desk__place candidate-desk__empty' }, h('p', {}, tr('Nothing was checked here yet.')), isFirst ? h(CheckButton, { place, size: 'btn btn--pri', actions }) : null)
+      : null,
     rows.length === 0 ? null : h('ul', { class: 'candidate-desk__rows' }, rows.map((row) => h(Candidate, { key: row.id, place, row, state, now, copies, actions }))),
     here?.hasMore === true ? h('div', { class: 'candidate-desk__place candidate-desk__older' }, h('p', {}, tr('Older ones:')), h(Command, { command: 'yw candidate list', copies })) : null,
   );
@@ -138,31 +179,48 @@ const Nobody = () => h('p', { class: 'candidate-desk__place candidate-desk__nobo
  * @param {{
  *   state: DeskState,
  *   question: Question | null,
+ *   checking: Checking | null,
  *   isPutAway: (key: string) => boolean,
  *   now: Date,
  *   copies: boolean,
  *   actions: Actions,
  * }} props `copies`: whether the browser lets the page write to the clipboard
  */
-export function CandidateDeskView({ state, question, isPutAway, now, copies, actions }) {
+export function CandidateDeskView({ state, question, checking, isPutAway, now, copies, actions }) {
   const { control, places, tooOld: old, closed } = state;
   const [only] = places;
   const isOnly = places.length === 1;
-  if (control === 'reading' && places.length === 0) {
+  // Its picks stay where the last machine that listens has left.
+  const form = checking === null || closed !== null ? null : h(CheckForm, {
+    key: 'check',
+    places,
+    opensAt: checking.opensAt,
+    asks: state.asks,
+    starts: checking.starts,
+    check: actions.check,
+    began: actions.began,
+    leave: actions.leaveCheck,
+  });
+  if (form === null && control === 'reading' && places.length === 0) {
     return null;
   }
   if (control === 'shown' && places.length === 0 && old.length === 0) {
-    return h(Nobody, {});
+    return form === null ? h(Nobody, {}) : h('section', { 'aria-labelledby': 'candidate-desk' }, form, h(Nobody, { key: 'nobody' }));
   }
   const hosts = [...new Map(old.map((machine) => [machine.host, machine])).values()];
+  const drawn = places.map((place) => drawnOf(place, state, isPutAway));
+  // One button opens the form, which asks where. It stands in the place itself until something was checked.
+  const opensAt = places.find(canCheckAt);
+  const isFirst = drawn.every(({ place, isEmpty }) => !canCheckAt(place) || isEmpty);
   return h(
     'section',
     { 'aria-labelledby': 'candidate-desk' },
+    form,
     question === null ? null : h(AskedFirst, { key: 'question', question, actions }),
-    h('div', { key: 'title', class: 'grp' }, h('h2', { id: 'candidate-desk', tabIndex: -1 }, tr('On your machines')), isOnly && only !== undefined ? h('span', { class: 'r' }, only.label) : null),
+    h('div', { key: 'title', class: 'grp' }, h('h2', { id: 'candidate-desk', tabIndex: -1 }, tr('On your machines')), isOnly && only !== undefined ? h('span', { class: 'r' }, only.label) : null, closed !== null || isFirst || opensAt === undefined ? null : h(CheckButton, { place: opensAt, size: 'btn btn--small', actions })),
     closed === null ? null : h('p', { key: 'closed', class: 'candidate-desk__place', role: 'status' }, closed),
     control === 'failed' ? h('p', { key: 'failed', class: 'candidate-desk__place', role: 'status' }, tr('Which of your machines listen is not known now.'), ' ', h('button', { type: 'button', class: 'btn btn--small', onClick: () => actions.again() }, tr('Ask again'))) : null,
     hosts.map((machine) => h('p', { key: `old ${machine.host}`, class: 'candidate-desk__place' }, tooOld(machine))),
-    closed === null ? places.map((place) => h(PlaceRows, { key: place.id, place, isOnly, state, isPutAway, now, copies, actions })) : null,
+    closed === null ? drawn.map((one) => h(PlaceRows, { key: one.place.id, ...one, isOnly, isFirst: isFirst && one.place === opensAt, state, now, copies, actions })) : null,
   );
 }

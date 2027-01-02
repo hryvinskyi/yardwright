@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
+import { progressOf } from '../src/candidate-asked.js';
 import { candidateDesk } from '../src/candidate-desk.js';
 import { record } from '../src/shape.js';
 import { C, here, kept, process, report } from './candidate-sample.js';
@@ -148,6 +149,58 @@ test('an ask that got no answer keeps its key, which the next look finds or a se
   await at.ring();
   await at.ring();
   assert.deepEqual(at.one.state().asks.map(({ isSettled }) => isSettled), [true]);
+});
+
+test('a check that got no answer keeps its key while it is the same check, and has a new one once anything in it is another', async () => {
+  const at = await desk({ says: saying(here(), 'silent') });
+  await at.ring();
+  at.asks();
+  const keys = [];
+  for (const branches of [['taxes', 'totals'], ['taxes', 'totals'], ['totals', 'taxes']]) {
+    at.one.check(at.id(), { scenario: 'release', changes: { branches } });
+    await settle();
+    keys.push(...at.asks());
+    await at.ring();
+    await at.ring();
+    at.asks();
+  }
+  assert.deepEqual(keys, [['mac', 'check', 'key-1'], ['mac', 'check', 'key-1'], ['mac', 'check', 'key-2']]);
+});
+
+test('a name that the server takes for no branch is told of in the words of the page, and as a fault of the names', async () => {
+  const at = await desk();
+  await at.ring();
+  at.now.refuses = 'invalid_request';
+  const sent = at.one.check(at.id(), { scenario: 'release', changes: { branches: ['-totals'] } });
+  await settle();
+  const progress = progressOf(at.one.state().asks.find(({ id }) => id === sent), { standing: 'told', listens: true, host: 'bob-mac' });
+  assert.deepEqual(progress, { is: 'refused', why: 'One of these names is no name of a branch.', isOfNames: true });
+});
+
+test('a check that got no answer from a checkout that left is sent under its key to the one that was started there again', async () => {
+  const at = await desk({ says: saying(here(), 'silent') });
+  await at.ring();
+  const check = () => at.one.check(at.id(), { scenario: 'release', changes: { branches: ['totals'] } });
+  const sent = check();
+  await settle();
+  at.now.says = () => 'silent';
+  at.now.machines = [];
+  await at.ring();
+  await at.ring();
+  check();
+  await settle();
+  const [place] = at.one.state().places;
+  assert.ok(place !== undefined);
+  assert.deepEqual(progressOf(at.one.state().asks.find(({ id }) => id === sent), place), {
+    is: 'unknown', why: 'It is not known whether bob-mac began it, and no checkout listens there now. Once one does, send it again as it is: it is begun once.',
+  });
+  at.asks();
+  at.now.machines = [TWIN];
+  at.now.says = saying(here(), { kind: 'began' });
+  check();
+  await settle();
+  await at.ring();
+  assert.deepEqual(at.asks(), [['twin', 'look'], ['twin', 'check', 'key-1']]);
 });
 
 test('what was begun is looked at once, and not only when the next look is due', async () => {

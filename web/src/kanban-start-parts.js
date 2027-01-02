@@ -1,7 +1,7 @@
 // @ts-check
 /**
- * What the fields of a start share: the words of others, a field a person types into and why it is refused,
- * and how a question to the machine stands.
+ * What the forms share that choose among what a machine tells of: the words of others, a field a person types or
+ * searches in and why it is refused, and how a question to the machine stands.
  */
 
 import { withSignsShown } from './hidden-signs.js';
@@ -30,6 +30,26 @@ export const typedInto = (take) => ({ currentTarget }) => {
     take(currentTarget.value);
   }
 };
+
+/**
+ * A search over a list of a form. `Enter` in a field of a form sends the form; whoever searches has not chosen yet.
+ * @param {{ label: string, value: string, take: (value: string) => void }} props
+ */
+export const SearchField = ({ label, value, take }) => h('input', {
+  type: 'search',
+  class: 'input',
+  'aria-label': label,
+  placeholder: tr('Search'),
+  autocomplete: 'off',
+  maxLength: 200,
+  value,
+  onInput: typedInto(take),
+  onKeyDown: (/** @type {KeyboardEvent} */ event) => {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+    }
+  },
+});
 
 /** Why a field is refused. @param {{ id: string, why: string | null, children?: Children }} props */
 export const FieldError = ({ id, why, children }) => (why === null ? null : h('p', { class: 'field-error', id, role: 'alert' }, withSignsShown(why), children));

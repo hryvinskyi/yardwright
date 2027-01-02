@@ -1,6 +1,6 @@
 // @ts-check
 /**
- * The labelled fields the forms of the board share, and the box that sends something to the tracker as
+ * The labelled fields that forms share, why one cannot be sent, and the box that sends something to the tracker as
  * well.
  */
 

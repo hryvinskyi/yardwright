@@ -6,10 +6,11 @@
  */
 
 import { candidateDesk } from './candidate-desk.js';
-import { CandidateDeskView } from './candidate-view.js';
+import { CandidateDeskView, rowId } from './candidate-view.js';
 import { connected } from './connection-view.js';
 import { isFocusLost } from './focus-lost.js';
 import { kanbanGateway } from './kanban-gateway.js';
+import { createStartsDesk } from './kanban-starts-desk.js';
 import { keptText } from './kept-choice.js';
 import { newKeyOf } from './new-key.js';
 import { PAGE_TIMER } from './page-timer.js';
@@ -68,6 +69,8 @@ export function mountCandidates(root, app, { window, connection, door, clock, fo
   const leaving = new AbortController();
   /** @type {import('./candidate-view.js').Question | null} */
   let question = null;
+  /** @type {import('./candidate-view.js').Checking & { end: () => void } | null} */
+  let checking = null;
   /** The row that the person was in last. @type {string | null} */
   let lastRow = null;
 
@@ -119,12 +122,38 @@ export function mountCandidates(root, app, { window, connection, door, clock, fo
       question = null;
       draw();
     },
+    openCheck(opensAt) {
+      // The form asks while it is being drawn, and the page is drawn anew at every change.
+      const starts = createStartsDesk({ send: gateway.send, read: gateway.starts, timer: PAGE_TIMER, onChange: () => queueMicrotask(draw), onSignedOut });
+      checking = { opensAt, starts, end: starts.leave };
+      draw();
+    },
+    check: desk.check,
+    began(key) {
+      // The form tells of it while it is being drawn.
+      queueMicrotask(() => {
+        actions.leaveCheck();
+        rowAt(rowId(key))?.focus();
+      });
+    },
+    leaveCheck() {
+      const left = checking;
+      checking = null;
+      left?.end();
+      draw();
+    },
+  };
+
+  /** The title of a row. What was begun without a candidate has the row of its candidate once that is known. @param {string} id */
+  const rowAt = (id) => {
+    const begun = desk.state().places.flatMap(({ here }) => here?.processes ?? []).find(({ key }) => rowId(key) === id);
+    return document.getElementById(id) ?? (begun === undefined || begun.candidate === null ? null : document.getElementById(rowId(begun.candidate)));
   };
 
   /** Keeps the focus near where it was, when what had it is gone. */
   const keepFocus = () => {
     if (isFocusLost()) {
-      const row = lastRow === null ? null : document.getElementById(lastRow);
+      const row = lastRow === null ? null : rowAt(lastRow);
       (row ?? root.querySelector('h2'))?.focus();
     }
   };
@@ -136,11 +165,12 @@ export function mountCandidates(root, app, { window, connection, door, clock, fo
     const before = document.activeElement;
     const hadFocus = root.contains(before);
     if (hadFocus) {
-      lastRow = before?.closest('li')?.querySelector('button.row__t')?.id ?? lastRow;
+      lastRow = before?.closest('li')?.querySelector('.row__t')?.id ?? lastRow;
     }
     render(connected(connection, h(CandidateDeskView, {
       state: desk.state(),
       question,
+      checking,
       isPutAway: putAway.has,
       now: clock.now(),
       copies: navigator.clipboard !== undefined,
@@ -165,6 +195,7 @@ export function mountCandidates(root, app, { window, connection, door, clock, fo
   return () => {
     leaves.forEach((leave) => leave());
     desk.stop();
+    checking?.end();
     leaving.abort();
     render(null, root);
   };

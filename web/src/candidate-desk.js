@@ -6,6 +6,7 @@
  * again only while something can come of it, and never while nobody can see the page.
  */
 
+import { cameOf, isSameWish, settledBy, wantedOf } from './candidate-asked.js';
 import { placesOf } from './candidate-places.js';
 import { proposalsOf } from './candidate-rows.js';
 import { refusedWords } from './candidate-words.js';
@@ -19,7 +20,6 @@ import { tr } from './translate.js';
 /** @typedef {import('./candidate-report.js').CandidateReport} CandidateReport */
 /** @typedef {import('./candidate-rows.js').Ask} Ask */
 /** @typedef {import('./candidate-rows.js').Want} Want */
-/** @typedef {import('./candidate-rows.js').Wanted} Wanted */
 /** @typedef {import('./kanban-control.js').Machine} Machine */
 /** @typedef {import('./machine-ask.js').Heard<CandidateAnswer>} Heard */
 
@@ -40,7 +40,7 @@ const ENDS_ALL = Object.freeze(['project_moved', 'project_ends']);
 /**
  * @typedef {object} DeskState
  * @property {'reading' | 'shown' | 'failed'} control whether it is known which machines listen
- * @property {readonly (Place & Seat)[]} places
+ * @property {readonly (Place & Seat & { listens: boolean })[]} places `listens`: whether a checkout listens there
  * @property {readonly Machine[]} tooOld those that cannot be asked, as their yw is too old
  * @property {readonly (Ask & { place: string })[]} asks
  * @property {ReadonlyMap<string, ReportSeat>} reports by the candidate
@@ -60,18 +60,6 @@ function signOf({ kept }, candidate) {
   }
   return one.standing === 'checking' ? one.standing : `${one.standing} ${one.trials} ${one.beganAt.getTime()}`;
 }
-
-/** Why the server passed nothing on. @param {Extract<Heard, { kind: 'refused' }>} refusal */
-const unpassed = (refusal) => (refusal.code === 'nobody_listens' ? tr('No checkout listens there now.') : refusalText(refusal));
-
-/** Whether two things are the same wish, under whatever key. @param {Wanted} one @param {Want} other */
-const isSameWish = (one, other) => one.do === other.do && JSON.stringify('how' in one ? one.how : null) === JSON.stringify('how' in other ? other.how : null);
-
-/** @param {Want} want @param {string} candidate @param {() => string} newKey @returns {Wanted} */
-const wantedOf = (want, candidate, newKey) => (want.do === 'stop' ? want : { ...want, key: newKey(), candidate });
-
-/** @param {Here} here @param {string} key */
-const isRunning = ({ processes }, key) => processes.some((process) => process.key === key && process.state.kind === 'runs');
 
 /**
  * @template H
@@ -249,22 +237,6 @@ export function candidateDesk({ control, send, read, newKey, timer, hidden, onCh
     }
   };
 
-  /**
-   * Settles what was asked for by what is there now.
-   * @param {string} id @param {Here} here @param {ReadonlySet<string>} begun the asks that the machine had begun before it was looked at
-   */
-  const settle = (id, here, begun) => {
-    asks = asks.map((one) => {
-      if (one.place !== id || one.isSettled || one.standing === 'refused' || one.standing === 'sending') {
-        return one;
-      }
-      const isThere = one.want.do === 'stop'
-        ? !isRunning(here, one.want.key)
-        : begun.has(one.id) || here.processes.some(({ key }) => key === one.want.key);
-      return isThere ? { ...one, standing: 'began', isSettled: true } : one;
-    });
-  };
-
   /** Reads the report of a candidate. @param {string} id @param {string} candidate */
   const readReport = async (id, candidate) => {
     const machine = askedAt(id);
@@ -322,7 +294,7 @@ export function candidateDesk({ control, send, read, newKey, timer, hidden, onCh
     if (there !== id) {
       seats.delete(id);
     }
-    settle(there, here, begun);
+    asks = asks.map((one) => (one.place === there ? settledBy(one, here, begun) : one));
     seat(there, { standing: 'told', here, why: null });
     freshen(there, here);
     return there;
@@ -378,21 +350,6 @@ export function candidateDesk({ control, send, read, newKey, timer, hidden, onCh
     }
   };
 
-  /** What came of something that was asked for. @param {Heard} heard @param {string} host @param {boolean} wasSent whether it may have been heard of before @returns {Partial<Ask>} */
-  const cameOf = (heard, host, wasSent) => {
-    if (heard.kind === 'refused') {
-      return wasSent ? { standing: 'silent' } : { standing: 'refused', why: unpassed(heard) };
-    }
-    if (heard.kind !== 'answered') {
-      return { standing: 'silent' };
-    }
-    const { answer } = heard;
-    if (answer.kind === 'refused') {
-      return { standing: 'refused', why: refusedWords(answer.why, host) };
-    }
-    return answer.kind === 'here' || answer.kind === 'report' ? { standing: 'silent' } : { standing: 'began', isSettled: answer.kind === 'over' };
-  };
-
   /** Sends something that was asked for, and looks what became of it. @param {string} id */
   const deliver = async (id) => {
     const asked = asks.find((one) => one.id === id);
@@ -401,22 +358,49 @@ export function candidateDesk({ control, send, read, newKey, timer, hidden, onCh
     }
     const { place, want, standing: before } = asked;
     const wasSent = before === 'silent';
+    setAsk(id, { standing: 'sending' });
+    if (askedAt(place) === undefined) {
+      // One that was started again is another listener, and is known for this place once it told its folder.
+      await lookAround();
+    }
     const machine = askedAt(place);
     if (machine === undefined) {
-      setAsk(id, wasSent ? {} : { standing: 'refused', why: tr('No checkout listens there now.') });
+      setAsk(id, wasSent ? { standing: 'silent' } : { standing: 'refused', why: tr('No checkout listens there now.') });
       return;
     }
-    setAsk(id, { standing: 'sending' });
     const heard = await ask(machine, want, () => false);
     if (heard === null) {
       setAsk(id, { standing: 'silent' });
       return;
     }
-    const became = cameOf(heard, machine.host, wasSent);
+    const became = cameOf(heard, { want, host: machine.host, wasSent });
     setAsk(id, became);
     if (became.standing !== 'refused' || heard.kind === 'answered') {
       await look(place);
     }
+  };
+
+  /**
+   * Asks for something in a row, or for a check, which has none yet. What was asked for there before, and may have
+   * been heard of, is sent again as it was.
+   * @param {string} place @param {{ id: string | null, scenario: string | null }} row @param {Want} want
+   * @returns {string} the id of the ask
+   */
+  const press = (place, { id: of, scenario }, want) => {
+    const before = asks.find((one) => one.of === of && one.place === place && one.standing === 'silent' && !one.isSettled && isSameWish(one.want, want));
+    if (before !== undefined) {
+      unattended(deliver(before.id));
+      return before.id;
+    }
+    const wanted = wantedOf(want, of, newKey);
+    const id = `${wanted.do} ${wanted.key}`;
+    asks = [
+      ...asks.filter((one) => one.id !== id && (one.of !== of || one.standing !== 'refused')),
+      { id, place, want: wanted, of, scenario, standing: 'sending', why: null, isOfNames: false, isSettled: false },
+    ];
+    unattended(deliver(id));
+    onChange();
+    return id;
   };
 
   /** Asks for the machines and then each place. */
@@ -436,7 +420,7 @@ export function candidateDesk({ control, send, read, newKey, timer, hidden, onCh
     /** @returns {DeskState} */
     state: () => ({
       control: known,
-      places: places().map((place) => ({ ...place, ...seatOf(place.id) })),
+      places: places().map((place) => ({ ...place, ...seatOf(place.id), listens: askedAt(place.id) !== undefined })),
       tooOld: machines.filter(({ keepsCandidates }) => !keepsCandidates),
       asks,
       reports,
@@ -480,25 +464,10 @@ export function candidateDesk({ control, send, read, newKey, timer, hidden, onCh
       onChange();
     },
 
-    /**
-     * Asks for something in a row. What was asked for there before, and may have been heard of, is sent again as it was.
-     * @param {string} place @param {{ id: string, scenario: string | null }} row @param {Want} want
-     */
-    press(place, { id: of, scenario }, want) {
-      const before = asks.find((one) => one.of === of && one.place === place && one.standing === 'silent' && !one.isSettled && isSameWish(one.want, want));
-      if (before !== undefined) {
-        unattended(deliver(before.id));
-        return;
-      }
-      const wanted = wantedOf(want, of, newKey);
-      const id = `${wanted.do} ${wanted.key}`;
-      asks = [
-        ...asks.filter((one) => one.id !== id && (one.of !== of || one.standing !== 'refused')),
-        { id, place, want: wanted, of, scenario, standing: 'sending', why: null, isSettled: false },
-      ];
-      unattended(deliver(id));
-      onChange();
-    },
+    press,
+
+    /** Has changes checked together. @param {string} place @param {import('./candidate-rows.js').CheckOf} check @returns {string} the id of the ask */
+    check: (place, check) => press(place, { id: null, scenario: check.scenario }, { do: 'check', ...check }),
 
     /** Sends again what nobody knows to be heard of, under its key. @param {string} id */
     repeat(id) {

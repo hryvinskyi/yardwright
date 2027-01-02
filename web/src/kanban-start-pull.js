@@ -7,8 +7,9 @@
 import { withSignsShown } from './hidden-signs.js';
 import { ChoiceRows } from './kanban-choice-rows.js';
 import { Field } from './kanban-form-parts.js';
+import { PullFacts, PullTitle } from './kanban-pull-facts.js';
 import { pullNamed, shortNameOf } from './kanban-pull-names.js';
-import { AskAgain, FieldError, Standing, Theirs, typedInto } from './kanban-start-parts.js';
+import { AskAgain, FieldError, SearchField, Standing, Theirs, typedInto } from './kanban-start-parts.js';
 import { NO_PULL_NAMED, markOf, pullAt, secondOf } from './kanban-start-point.js';
 import { listNote } from './kanban-starts.js';
 import { h, useState } from './preact.js';
@@ -17,18 +18,6 @@ import { tr, trWith } from './translate.js';
 /** @typedef {import('./kanban-parts.js').Children} Children */
 /** @typedef {import('./kanban-start-parts.js').PlaceProps} PlaceProps */
 /** @typedef {import('./kanban-starts.js').OfferedPull} OfferedPull */
-
-/** What is told of a pull request beside its title. @param {{ pull: OfferedPull }} props */
-const PullFacts = ({ pull: { author, base, branch, isDraft, isFork, whyNot } }) => [
-  h('small', {}, author === null ? null : [trWith('by {author}', { author: h(Theirs, { text: author }) }), ' · '], trWith('into {branch}', { branch: h(Theirs, { text: base }) }), ' · ', trWith('from {branch}', { branch: h(Theirs, { text: branch }) })),
-  isDraft || isFork
-    ? h('small', { class: 'choice__tags' }, isDraft ? h('span', { class: 'tag' }, tr('Draft')) : null, isDraft && isFork ? ' ' : null, isFork ? h('span', { class: 'tag tag--warn' }, tr('From a fork')) : null)
-    : null,
-  whyNot === null ? null : h('small', {}, withSignsShown(whyNot)),
-];
-
-/** @param {{ pull: OfferedPull }} props */
-const PullTitle = ({ pull: { pr, title } }) => h('b', {}, `${shortNameOf(pr)} `, h(Theirs, { text: title }));
 
 /**
  * One pull request by its number, for one that is not listed or while the list cannot be read.
@@ -70,7 +59,7 @@ function TypedPull({ kanban, known: { one }, on, point, setPoint }) {
         'div',
         { class: 'pull-found', role: 'status' },
         standing === 'asking' ? tr('Looking for it on {host}…', { host: on.host }) : null,
-        found === undefined ? null : [h(PullTitle, { pull: found }), h(PullFacts, { pull: found })],
+        found === undefined ? null : [h(PullTitle, { pull: found }), h(PullFacts, { pull: found, whyNot: found.whyNot })],
       ),
     ],
   });
@@ -91,22 +80,7 @@ export function WhichPull({ search, setSearch, ...place }) {
     'fieldset',
     { class: 'choices' },
     h('legend', {}, tr('Which pull request')),
-    h('input', {
-      type: 'search',
-      class: 'input',
-      'aria-label': tr('Search the pull requests'),
-      placeholder: tr('Search'),
-      autocomplete: 'off',
-      maxLength: 200,
-      value: search,
-      onInput: typedInto(setSearch),
-      onKeyDown: (/** @type {KeyboardEvent} */ event) => {
-        // `Enter` in a field of a form sends the form; whoever searches does not start a run yet.
-        if (event.key === 'Enter') {
-          event.preventDefault();
-        }
-      },
-    }),
+    h(SearchField, { label: tr('Search the pull requests'), value: search, take: setSearch }),
     h(Standing, {
       look: list, asking: tr('Looking at the pull requests on {host}…', { host: on.host }), note: listNote(list), again: () => kanban.starts.again('list'),
     }),
@@ -121,7 +95,7 @@ export function WhichPull({ search, setSearch, ...place }) {
         disabled: pull.whyNot !== null,
         onInput: () => setPoint({ ...point, pull, typed: '', agreed: null, isCopied: false }),
       }),
-      h('span', {}, h(PullTitle, { pull }), h(PullFacts, { pull })),
+      h('span', {}, h(PullTitle, { pull }), h(PullFacts, { pull, whyNot: pull.whyNot })),
     ))),
     h(TypedPull, place),
   );

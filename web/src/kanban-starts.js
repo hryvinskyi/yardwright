@@ -126,6 +126,9 @@ const UNASKED = Object.freeze({ sought: '', standing: 'unasked', why: null, pull
 /** @type {Readonly<StartsKnown>} */
 export const NOT_ASKED = Object.freeze({ listener: null, told: null, list: UNASKED, one: UNASKED });
 
+/** What the machine chosen said; what another one did is nothing of it. @param {{ listener: string } | null} on @param {StartsKnown} known */
+export const saidOn = (on, known) => (on !== null && known.listener === on.listener ? known : NOT_ASKED);
+
 /** What the pull request typed into the form is sought for, or the list. @typedef {'list' | 'one'} Of */
 
 /** Why one pull request was not found. @param {string} host @param {string} sought */

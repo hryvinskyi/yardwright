@@ -558,10 +558,10 @@ a.sq:hover { transform: scale(1.2); }
 .btn--icon { width: 30px; padding: 0; }
 .btn--bad { background: var(--danger); border-color: var(--danger); color: var(--surface); font-weight: 600; }
 .board .acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; }
-:is(.board, .agents-page, .project-page) .x { padding: 2px 6px; font-size: 20px; line-height: 1; color: var(--text-2); }
-:is(.board, .agents-page, .project-page) .x:hover { color: var(--text); }
+:is(.board, .agents-page, .project-page, .candidate-desk) .x { padding: 2px 6px; font-size: 20px; line-height: 1; color: var(--text-2); }
+:is(.board, .agents-page, .project-page, .candidate-desk) .x:hover { color: var(--text); }
 :is(.board, .agents-page) .mini:hover { text-decoration: underline; text-underline-offset: 2px; }
-:is(.board, .agents-page, .project-page, .settings__form) [role="alert"]:empty { position: absolute; }
+:is(.board, .agents-page, .project-page, .settings__form, .candidate-desk) [role="alert"]:empty { position: absolute; }
 .form-error { font-size: 13px; font-weight: 500; color: var(--danger); overflow-wrap: anywhere; }
 .form-error a { font-weight: 600; color: var(--accent); }
 .form-error a:hover { text-decoration: underline; text-underline-offset: 2px; }
@@ -718,7 +718,7 @@ a.sq:hover { transform: scale(1.2); }
 .dlg__body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; padding: 12px 20px 18px; }
 .dlg__item { font-weight: 500; overflow-wrap: anywhere; }
 .dlg__foot { display: flex; justify-content: flex-end; gap: 8px; padding: 12px 20px; border-top: 1px solid var(--line); }
-:is(.board, .agents-page, .project-page) .hint { font-size: 12px; color: var(--text-3); }
+:is(.board, .agents-page, .project-page, .candidate-desk) .hint { font-size: 12px; color: var(--text-3); }
 .board .hint .mono { color: var(--text-2); }
 .fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; }
 .lock { display: contents; }
@@ -1626,6 +1626,8 @@ span.impact__place { color: var(--text-2); }
 .candidate-desk { overflow-wrap: anywhere; font-size: 13px; }
 .candidate-desk[hidden] { display: none; }
 .candidate-desk .grp h2 { font-size: 14px; font-weight: 600; }
+.candidate-desk .grp > h2 + .btn { margin-left: auto; }
+.candidate-desk__empty .btn { justify-self: start; }
 .candidate-desk__name { padding: 12px 24px 2px; font-size: 13px; font-weight: 500; color: var(--text-2); }
 .candidate-desk__place { display: grid; gap: 6px; padding-inline: 24px; color: var(--text-2); }
 .candidate-desk__place > p, p.candidate-desk__place { display: block; padding-block: 6px; }
@@ -1647,6 +1649,18 @@ p.candidate-desk__nobody { padding-block: 20px 0; }
 .candidate-desk__more { display: grid; gap: 4px; list-style: none; }
 .candidate-desk__printed { max-height: calc(12lh + 20px); margin: 0; padding: 10px 12px; border-radius: 7px; background: var(--sunk); font: 400 12px/1.5 var(--mono); white-space: pre; overflow-wrap: normal; overflow: auto; }
 .candidate-desk__printed:focus-visible { outline-offset: -2px; }
+/* A long form keeps its buttons in reach, and what has the focus is not left under them. */
+.candidate-desk .dlg--wide { scroll-padding-bottom: 64px; }
+.candidate-desk .dlg--wide .dlg__foot { position: sticky; bottom: 0; background: var(--surface); }
+.candidate-check__scenario { color: var(--text-2); text-wrap: pretty; }
+.candidate-check__picked { display: grid; gap: 6px; }
+.candidate-check__picked ol { display: flex; flex-wrap: wrap; gap: 6px; list-style: none; }
+.candidate-check__picked li { display: inline-flex; align-items: center; gap: 4px; min-width: 0; padding: 2px 4px 2px 10px; border: 1px solid var(--line-2); border-radius: 8px; }
+.candidate-check__picked li > span { min-width: 0; }
+.candidate-check__typed { display: flex; gap: 8px; }
+.candidate-check__typed .btn { flex: none; height: 34px; }
+.candidate-check__picked .x:disabled { opacity: .5; cursor: not-allowed; }
+.candidate-check__lacks:empty, .candidate-check__why:has(> :empty) { position: absolute; }
 @media (max-width: 760px) {
   .row--candidate { grid-template-columns: minmax(0, 1fr); }
   .row--candidate .row__e { grid-column: 1; }

@@ -4,7 +4,8 @@
  * word on what it was told to do. Pure: nothing here asks or draws.
  */
 
-import { candidateReport, shownText, some } from './candidate-report.js';
+import { candidateReport, shownText } from './candidate-report.js';
+import { scenarios } from './candidate-scenarios.js';
 import { count, flag, instant, list, nullable, ofKind, oneOf, oneWay, record, text } from './shape.js';
 
 /** @template T @typedef {import('./shape.js').Parse<T>} Parse */
@@ -30,13 +31,11 @@ import { count, flag, instant, list, nullable, ofKind, oneOf, oneWay, record, te
  * @typedef {{ key: string, kind: ProcessKind, candidate: string | null, beganAt: Date, state: ProcessState }} Process
  */
 
-/** What the file there says of the ways to make a candidate. @typedef {{ is: 'told', names: readonly string[] } | { is: 'no_file' } | { is: 'unusable', why: string }} Scenarios */
-
 /**
  * What a checkout has of candidates.
  * @typedef {object} Here
  * @property {string} place the folder of the records: the checkouts of a machine with the same one share all of this
- * @property {Scenarios} scenarios
+ * @property {import('./candidate-scenarios.js').Scenarios} scenarios
  * @property {readonly Kept[]} kept the last begun first
  * @property {boolean} hasMore whether others are kept than these
  * @property {readonly Process[]} processes the last begun first
@@ -98,12 +97,6 @@ const process = (value, path) => {
     state: state(raw.state, `${path}.state`),
   };
 };
-
-const scenarios = oneWay(/** @type {Ways<Scenarios>} */ ({
-  told: (value, path) => ({ is: 'told', names: some((one, at) => shownText(record(one, at).name, `${at}.name`))(value, path).first }),
-  no_file: () => ({ is: 'no_file' }),
-  unusable: (value, path) => ({ is: 'unusable', why: shownText(value, path) }),
-}));
 
 /** @type {Parse<Here>} */
 const here = (value, path) => {

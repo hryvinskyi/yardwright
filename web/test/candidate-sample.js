@@ -4,6 +4,7 @@
 /** @typedef {import('../src/candidate-answers.js').Here} Here */
 /** @typedef {Extract<import('../src/candidate-answers.js').Kept, { kind: 'read' }>} Read */
 /** @typedef {import('../src/candidate-answers.js').Process} Process */
+/** @typedef {import('../src/candidate-scenarios.js').Scenario} Scenario */
 /** @typedef {import('../src/candidate-report.js').CandidateReport} CandidateReport */
 /** @typedef {Extract<import('../src/candidate-report.js').Verdict, { kind: 'broken' }>} Broken */
 
@@ -34,9 +35,15 @@ export const process = (over = {}) => ({
   key: 'check-1', kind: 'check', candidate: C, beganAt: new Date('2026-03-02T09:20:00Z'), state: { kind: 'runs' }, ...over,
 });
 
+/** A way to make a candidate, whose changes the person names. @param {Partial<Scenario>} [over] @returns {Scenario} */
+export const scenario = (over = {}) => ({
+  name: 'release', base: { is: 'ref', name: 'origin/main' }, recipient: 'production', listsChanges: false, checks: { first: ['test'], more: 0 },
+  trials: 25, minutes: 120, lacks: { changes: { first: [], more: 0 }, checks: { first: [], more: 0 } }, ...over,
+});
+
 /** @param {Partial<Here>} [over] @returns {Here} */
 export const here = (over = {}) => ({
-  place: PLACE, scenarios: { is: 'told', names: ['release'] }, kept: [], hasMore: false, processes: [], isBusyInTerminal: false, ...over,
+  place: PLACE, scenarios: { is: 'told', first: [scenario()], more: 0 }, kept: [], hasMore: false, processes: [], isBusyInTerminal: false, ...over,
 });
 
 /** @param {string} name @param {Partial<import('../src/candidate-report.js').Change>} [over] */

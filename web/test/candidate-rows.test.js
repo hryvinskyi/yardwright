@@ -30,7 +30,7 @@ const refused = (code, words) => ({ kind: 'refused', said: { code, words } });
 
 /** What this page asked for. @param {Partial<Ask>} [over] @returns {Ask} */
 const asked = (over = {}) => ({
-  id: 'propose asked-1', want: { do: 'propose', key: 'asked-1', candidate: C }, of: C, scenario: 'release', standing: 'sending', why: null, isSettled: false, ...over,
+  id: 'propose asked-1', want: { do: 'propose', key: 'asked-1', candidate: C }, of: C, scenario: 'release', standing: 'sending', why: null, isOfNames: false, isSettled: false, ...over,
 });
 
 test('each standing of a candidate has its words, and the step that it calls for comes first', () => {
@@ -93,7 +93,7 @@ test('a candidate that was just proposed is not offered again before the page sh
 });
 
 test('a check whose changes are put together still has a row of its own, and one of a candidate that is not kept has none', () => {
-  const ask = asked({ id: 'check check-1', want: { do: 'check', key: 'check-1' }, of: null, standing: 'began', isSettled: true });
+  const ask = asked({ id: 'check check-1', want: { do: 'check', key: 'check-1', scenario: 'release', changes: 'listed' }, of: null, standing: 'began', isSettled: true });
   const processes = [process({ candidate: null }), process({ key: 'gone', candidate: candidateOf('9') })];
   assert.deepEqual(told(rows({ kept: [kept()], processes }, { asks: [ask] })), [
     ['Putting the changes of release together', 'At work', 'Stop the check'],
@@ -105,7 +105,7 @@ test('a check whose changes are put together still has a row of its own, and one
 test('a check that was refused before there was a candidate stays until it is put away or a later one of its scenario succeeds', () => {
   const first = process({ key: 'first', candidate: null, state: refused('conflict', 'taxes is no branch.') });
   const later = process({ key: 'later', beganAt: new Date('2026-03-02T09:30:00Z'), state: { kind: 'done' } });
-  const ask = (/** @type {string} */ scenario) => asked({ id: 'check first', want: { do: 'check', key: 'first' }, of: null, scenario, standing: 'began', isSettled: true });
+  const ask = (/** @type {string} */ scenario) => asked({ id: 'check first', want: { do: 'check', key: 'first', scenario, changes: 'listed' }, of: null, scenario, standing: 'began', isSettled: true });
   const shown = (/** @type {Partial<Here>} */ there, /** @type {Parameters<typeof rows>[1]} */ over) => {
     const all = rows(there, over);
     return [told(all).map(([title, words]) => [title, words]), said(all)];

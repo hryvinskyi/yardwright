@@ -15,7 +15,7 @@ import { FieldError, Standing, Theirs } from './kanban-start-parts.js';
 import { goesOnIn, moreOf, onAnother, pointRows, pointStops, runNote } from './kanban-start-point.js';
 import { AboutPull, WhichPull } from './kanban-start-pull.js';
 import { pointEntries } from './kanban-start-sent.js';
-import { NOT_ASKED } from './kanban-starts.js';
+import { saidOn } from './kanban-starts.js';
 import { h, useLayoutEffect, useState } from './preact.js';
 import { tr } from './translate.js';
 
@@ -23,9 +23,6 @@ import { tr } from './translate.js';
 /** @typedef {import('./kanban-control.js').Machine} Machine */
 /** @typedef {import('./kanban-starts.js').StartsKnown} StartsKnown */
 /** @typedef {import('./kanban-start-parts.js').PlaceProps} PlaceProps */
-
-/** What the machine chosen said; what another one did is nothing of it. @param {Machine | null} on @param {StartsKnown} starts */
-const saidOn = (on, starts) => (on !== null && starts.listener === on.listener ? starts : NOT_ASKED);
 
 /**
  * Where the run begins, as the person says it. It outlives the choice of a machine, and what was asked of the

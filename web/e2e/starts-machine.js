@@ -41,6 +41,19 @@ function found(pulls, word) {
 }
 
 /**
+ * What a machine tells of where a run can begin there.
+ * @param {{ pulls: readonly Pull[], rest: string, unread: string | null, runs: readonly Record<string, unknown>[], allRuns: boolean }} has
+ * @param {string} search
+ */
+export const startsSaid = ({ pulls, rest, unread, runs, allRuns }, search) => ({
+  pulls: unread === null ? { listed: { pulls: found(pulls, search), rest } } : { unread: { why: unread } },
+  branches: ['main', 'release/2'],
+  all_branches: true,
+  runs,
+  all_runs: allRuns,
+});
+
+/**
  * Has a machine listen until it is stopped.
  * @param {string} baseUrl
  * @param {string} token the member's token
@@ -63,12 +76,7 @@ export async function offeringStarts(baseUrl, token, { checkout = CHECKOUT, mach
       }
       answered.add(ask.id);
       machine.asked.push(ask.search ?? '');
-      const pulls = machine.unread === null
-        ? { listed: { pulls: found(machine.pulls, ask.search ?? ''), rest: machine.rest } }
-        : { unread: { why: machine.unread } };
-      await answerSetupAsk(baseUrl, token, checkout, ask.id, {
-        starts: { pulls, branches: ['main', 'release/2'], all_branches: true, runs: machine.runs, all_runs: machine.allRuns },
-      });
+      await answerSetupAsk(baseUrl, token, checkout, ask.id, { starts: startsSaid(machine, ask.search ?? '') });
     }
   };
   const stop = await keepsAsking(look);

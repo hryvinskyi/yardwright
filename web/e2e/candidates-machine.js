@@ -6,6 +6,7 @@
 
 import { answerSetupAsk, hearAll } from './machine-api.js';
 import { CHECKOUT, keepsAsking } from './run-machine.js';
+import { startsSaid } from './starts-machine.js';
 
 /** The machine as it names itself. */
 export const MACHINE = Object.freeze({ id: '00000000000000000000000000000b0b', host: 'bob-mac' });
@@ -27,6 +28,12 @@ export const kept = (digit, over = {}) => ({
 /** Something that was begun there and is at work. @param {string} key @param {string} kind @param {string | null} digit @param {Record<string, unknown>} [over] */
 export const process = (key, kind, digit, over = {}) => ({
   key, kind, candidate: digit === null ? null : candidateOf(digit), proposal: null, began_at: ago(1), state: { kind: 'runs' }, ...over,
+});
+
+/** A way to make a candidate, whose changes the person names. @param {string} name @param {Record<string, unknown>} [over] */
+export const scenario = (name, over = {}) => ({
+  name, base: { ref: 'origin/main' }, recipient: 'production', lists_changes: false, checks: { first: ['build', 'tests'], more: 0 }, trials: 25, minutes: 120,
+  publication: 'browser', lacks: { changes: NONE, checks: NONE, publication: NONE }, ...over,
 });
 
 /** What is there. @param {Record<string, unknown>} [over] */
@@ -81,6 +88,7 @@ export const report = (digit, over = {}) => ({
  * @property {Record<string, unknown>} here
  * @property {Map<string, Record<string, unknown>>} reports by the candidate
  * @property {(want: Want) => unknown} answer what comes of anything but a look and a report; `undefined` for nothing
+ * @property {import('./starts-machine.js').Pull[]} pulls those that are open there
  * @property {Want[]} asked what was asked but for looks and reports, in order
  * @property {() => Promise<void>} stop
  */
@@ -95,10 +103,11 @@ export const report = (digit, over = {}) => ({
 export async function keepingCandidates(baseUrl, token, { checkout = CHECKOUT, machine: as = MACHINE } = {}) {
   /** @type {CandidatesMachine} */
   const machine = {
-    says: { repository: 'widgets', keeps_candidates: true },
+    says: { repository: 'widgets', keeps_candidates: true, begins_from: true },
     here: here(),
     reports: new Map(),
     answer: () => 'began',
+    pulls: [],
     asked: [],
     stop: async () => stop(),
   };
@@ -107,10 +116,15 @@ export async function keepingCandidates(baseUrl, token, { checkout = CHECKOUT, m
   const stop = await keepsAsking(async () => {
     const { setupAsks } = await hearAll(baseUrl, token, checkout, as, machine.says);
     for (const ask of setupAsks) {
-      if (ask.want !== 'candidates' || heard.has(ask.id)) {
+      if ((ask.want !== 'candidates' && ask.want !== 'starts') || heard.has(ask.id)) {
         continue;
       }
       heard.add(ask.id);
+      if (ask.want === 'starts') {
+        const has = { pulls: machine.pulls, rest: 'nothing', unread: null, runs: [], allRuns: true };
+        await answerSetupAsk(baseUrl, token, checkout, ask.id, { starts: startsSaid(has, ask.search ?? '') });
+        continue;
+      }
       const { candidates: want } = ask;
       if (want.do === 'look') {
         await answerSetupAsk(baseUrl, token, checkout, ask.id, { candidates: { here: machine.here } });

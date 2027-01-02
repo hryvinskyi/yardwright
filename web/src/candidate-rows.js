@@ -18,9 +18,11 @@ import { tr, trCount } from './translate.js';
 
 /** How a candidate is checked once more; `without` names the changes to leave out by their places. @typedef {'go_on' | 'all_over' | { without: readonly number[] }} How */
 
-/** What a person wants done about a candidate. To stop a check its own key is given. @typedef {{ do: 'propose' | 'tell' | 'remove' } | { do: 'again', how: How } | { do: 'stop', key: string }} Want */
+/** Changes that are to be checked together: by which scenario, and those that the project lists or these branches, in the order in which they are joined. @typedef {{ scenario: string, changes: 'listed' | { branches: readonly string[] } }} CheckOf */
 
-/** The same as it is asked of a machine, under its key. @typedef {{ do: 'propose' | 'tell' | 'remove', key: string, candidate: string } | { do: 'again', key: string, candidate: string, how: How } | { do: 'stop' | 'check', key: string }} Wanted */
+/** What a person wants done about a candidate, or to have one made. To stop a check its own key is given. @typedef {{ do: 'propose' | 'tell' | 'remove' } | { do: 'again', how: How } | { do: 'stop', key: string } | ({ do: 'check' } & CheckOf)} Want */
+
+/** The same as it is asked of a machine, under its key. @typedef {{ do: 'propose' | 'tell' | 'remove', key: string, candidate: string } | { do: 'again', key: string, candidate: string, how: How } | { do: 'stop', key: string } | ({ do: 'check', key: string } & CheckOf)} Wanted */
 
 /**
  * Something this page asked of a machine: it is on its way; the machine has begun it; nobody knows whether the
@@ -28,10 +30,11 @@ import { tr, trCount } from './translate.js';
  * @typedef {object} Ask
  * @property {string} id
  * @property {Wanted} want
- * @property {string | null} of the row it was asked for in
+ * @property {string | null} of the row it was asked for in; `null` for a check, which has none before it is begun
  * @property {string | null} scenario the one that the candidate is made by
  * @property {'sending' | 'began' | 'silent' | 'refused'} standing
  * @property {string | null} why
+ * @property {boolean} isOfNames whether it was refused for the name of a branch
  * @property {boolean} isSettled whether what came of it stands among what the machine tells
  */
 

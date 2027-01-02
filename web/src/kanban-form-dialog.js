@@ -1,6 +1,6 @@
 // @ts-check
 /**
- * The frame of a form that stands over the board: its title, its buttons, and how it goes. `Escape`, its
+ * The frame of a form that stands over a page: its title, its buttons, and how it goes. `Escape`, its
  * close button and a press beside it all close it. A form that cannot be sent as it is says why in its
  * body, and its button names that reason and does nothing. One that stays for now when it is closed, as
  * one that is sent item by item does, takes no press beside it, which could be a slip.
