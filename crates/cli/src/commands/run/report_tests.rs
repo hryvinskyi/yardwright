@@ -58,6 +58,9 @@ fn a_run_that_cleans_up_is_waited_for_until_its_commands_are_done() {
     assert_eq!(waits(rows, StageResult::Running), 350);
     assert_eq!(waits(rows, StageResult::Passed), 40);
     assert_eq!(waits("", StageResult::Running), 40);
+    let lent = "[[run.extensions]]\nmanifest = '/opt/places/extension.toml'\n\
+        [[run.executors]]\nname = 'php'\nextension = 'example.places'";
+    assert_eq!(waits(lent, StageResult::Running), 170);
 }
 
 #[test]

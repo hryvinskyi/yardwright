@@ -11,7 +11,7 @@ import { withLast } from './machine-rows.js';
 /** @typedef {import('./machine-pipelines.js').Step} Step */
 /** What a text is, and what it means. @typedef {Pick<Standing, 'text' | 'reads'>} Read */
 
-/** A command as it is typed. @typedef {import('./machine-rows.js').Row<{ name: string, command: string }>} TypedCommand */
+/** A command as it is typed. @typedef {import('./machine-rows.js').Row<{ name: string, command: string, on: string | null }>} TypedCommand */
 
 /**
  * Outcomes of an earlier step that lead to a step. `of` is the key of that step, whatever it is called, and `null`
@@ -166,7 +166,7 @@ const wantedStep = (step, steps) => {
     ...((does === 'work' || does === 'answer') && instructions.trim() !== '' ? { instructions } : {}),
     ...(does === 'decision' ? { question: question.trim() } : {}),
     ...(outcomes.length > 0 ? { outcomes } : {}),
-    ...(own ? { run: run.map((one) => ({ name: one.name.trim(), command: one.command })) } : {}),
+    ...(own ? { run: run.map((one) => ({ name: one.name.trim(), command: one.command, ...(one.on === null ? {} : { on: one.on }) })) } : {}),
     ...(own && expect !== 'pass' ? { expect } : {}),
     ...(Object.keys(when).length > 0 ? { when } : {}),
     ...(files.length > 0 ? { when_changed: files } : {}),
@@ -309,7 +309,7 @@ export const withSupposed = (typed, named, outcome) => {
 const withRun = (typed, key, change) => withStep(typed, key, { run: change(typed.steps.find((step) => step.key === key)?.run ?? []) });
 
 /** A command more. @param {Typed} typed @param {string} key @returns {Typed} */
-export const withNewCommand = (typed, key) => withRun(typed, key, (run) => withLast(run, { was: null, name: '', command: '' }));
+export const withNewCommand = (typed, key) => withRun(typed, key, (run) => withLast(run, { was: null, name: '', command: '', on: null }));
 
 /** @param {Typed} typed @param {string} key @param {string} row @param {Partial<Pick<TypedCommand, 'name' | 'command'>>} words @returns {Typed} */
 export const withCommand = (typed, key, row, words) => withRun(typed, key, (run) => run.map((one) => (one.key === row ? { ...one, ...words } : one)));

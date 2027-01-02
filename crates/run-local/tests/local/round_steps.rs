@@ -37,6 +37,7 @@ fn own(name: &str, command: String, expect: Expect) -> Does {
     let commands = vec![StepCommand {
         name: name.to_owned(),
         command,
+        on: None,
     }];
     Does::Checks(Judges::Own {
         commands,
@@ -245,6 +246,7 @@ fn commands_for_files_that_the_work_left_alone_do_not_run() {
         let commands = vec![StepCommand {
             name: "style".to_owned(),
             command: judged.command("style"),
+            on: None,
         }];
         let style = Does::Checks(Judges::Own {
             commands,

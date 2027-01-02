@@ -324,7 +324,10 @@ fn a_description_is_kept_in_the_shape_it_is_written_in_and_read_back_as_it_was()
     let pipeline = read(&kept).unwrap();
     assert_eq!(serde_json::to_value(&pipeline).unwrap(), kept);
     assert_eq!(
-        pipeline.commands().collect::<Vec<_>>(),
+        pipeline
+            .commands()
+            .map(|own| &*own.command)
+            .collect::<Vec<_>>(),
         ["scripts/new.sh", "make css", "make js"]
     );
     assert!(pipeline.has_review() && !pipeline.is_feature());
@@ -352,6 +355,7 @@ fn a_description_is_kept_in_the_shape_it_is_written_in_and_read_back_as_it_was()
     let command = StepCommand {
         name: "css".to_owned(),
         command: "make css".to_owned(),
+        on: None,
     };
     let unsaid = json!({
         "name": "lint",

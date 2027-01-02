@@ -11,6 +11,7 @@ use super::super::journal::Journal;
 use super::super::journal::driving::Driving;
 use super::super::journal::envelope::NewerRun;
 use super::super::report::{ReportedWork, stopping};
+use super::cleaning::tidy_places;
 use super::end_here;
 use super::refusals::driven;
 use super::saved::{lock_run, principal, read};
@@ -51,6 +52,7 @@ pub(in crate::commands::run) async fn stop(key: &RunKey, ctx: &Context) -> Resul
         },
     };
     let mut record = read(&journal, key)?;
+    tidy_places(&journal, &record, ctx);
     let state = record.progress.run.state().clone();
     if record.publication.is_some() && !matches!(state, State::WaitingForCi(_)) {
         return Err(Failure::refused(

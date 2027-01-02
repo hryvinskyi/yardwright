@@ -10,6 +10,7 @@ use super::super::order::Carrying;
 use super::super::settings::usable_file;
 use super::caller::Caller;
 use super::claims::{claim_held_up, verify_answered_claims};
+use super::cleaning::tidy_places;
 use super::crew::{Crew, RunPrograms, Team};
 use super::drive::drive;
 use super::layout::checkout_of;
@@ -111,6 +112,7 @@ pub async fn resume(
     let driving = lock_run(&connection, &journal, key).await?;
     let mut record = read(&journal, key)?;
     agent_copies::clear(&journal, &record);
+    tidy_places(&journal, &record, ctx);
     require_recorded_worktree(&record)?;
     if aim.is_about_the_pull()
         && (record.publication.is_none()

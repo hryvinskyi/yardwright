@@ -129,8 +129,11 @@ impl ShownStep {
             Some(Expect::Fail) => "has to fail",
             Some(Expect::Pass) | None => "has to pass",
         };
-        for StepCommand { name, command } in &self.run {
-            let _ = writeln!(out, "     {} {has_to}: {}", shown(name), shown(command));
+        for StepCommand { name, command, on } in &self.run {
+            let on = on
+                .as_ref()
+                .map_or_else(String::new, |on| format!(" on {on}"));
+            let _ = writeln!(out, "     {} {has_to}{on}: {}", shown(name), shown(command));
         }
     }
 }

@@ -300,6 +300,11 @@ fn what_is_new_is_kept_as_it_is_written_and_needs_the_rules_that_know_it() {
         judged(style(&["web/**", "*.css"])),
         judged(with(step("review", "review"), "attempts", json!(2))),
         reviewed_beside_style(),
+        judged(with(
+            with(step("style", "checks"), "expect", json!("pass")),
+            "run",
+            json!([{ "name": "style", "command": "make style", "on": "php" }]),
+        )),
     ] {
         let pipeline = read(&description).unwrap();
         assert_eq!(serde_json::to_value(&pipeline).unwrap(), description);

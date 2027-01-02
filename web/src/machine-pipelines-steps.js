@@ -57,6 +57,7 @@ const OwnCommands = ({ filling, step: { key, run }, goTo }) => {
             key: 'command', filling, place: `${place}.command`, named: { 'aria-label': tr('{label} of row {at}', { label: tr('Command'), at: at + 1 }) }, placeholder: tr('Command'), value: one.command, isLong: true, isMono: true,
             type: (value) => filling.type((typed) => withCommand(typed, key, one.key, { command: value })),
           }),
+          one.on === null ? null : h('p', { key: 'on', class: 'hint' }, tr('Runs on the executor {name}. The text of the pipeline says so.', { name: one.on })),
         ),
         h('div', { class: 'setup__moves' }, h(RowButton, {
           filling, place: `${place}.remove`, icon: 'cross', words: tr('Remove {called}', { called }),

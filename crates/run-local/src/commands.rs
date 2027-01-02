@@ -17,8 +17,8 @@ use yw_supervise::{Ended, follow};
 use crate::environment::Environment;
 use crate::executors::Executors;
 use crate::launch::Place;
-use crate::settings::ExecutorName;
 use crate::trees::TreeError;
+use yw_run::ExecutorName;
 
 /// The exit status by which a command says that something other than the work made it fail:
 /// `EX_TEMPFAIL` of sysexits.h, a failure that may be gone when the command runs again.

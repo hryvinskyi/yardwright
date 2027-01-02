@@ -5,8 +5,9 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 use yw_domain::run::tools::VariableName;
 use yw_extension::{ExtensionId, Settings};
+use yw_run::ExecutorName;
 
-use super::{CheckCommand, ExecutorName, SettingsError};
+use super::{CheckCommand, SettingsError};
 
 /// A check of the work.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

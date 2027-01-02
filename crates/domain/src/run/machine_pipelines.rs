@@ -46,6 +46,9 @@ pub struct DescribedCommand {
     pub name: String,
     /// What runs.
     pub command: String,
+    /// The executor that it runs on; the machine itself when none is named.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub on: Option<String>,
 }
 
 /// A step by the fields that the file has for it, as it is told and as a person types it. Only the machine

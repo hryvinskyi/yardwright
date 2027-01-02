@@ -9,7 +9,7 @@ use std::sync::atomic::AtomicBool;
 use std::time::{Duration, Instant};
 
 use yw_domain::commit::CommitSha;
-use yw_run::{Check, Checks, Expect, StepCommand};
+use yw_run::{Check, Checks, ExecutorName, Expect, StepCommand};
 
 use by_command::ByCommand;
 use by_extension::ByExtension;
@@ -20,7 +20,7 @@ use crate::commands::{Commands, Unfinished};
 use crate::environment::Environment;
 use crate::executors::Executors;
 use crate::launch::Place;
-use crate::settings::{CheckCommand, ExecutorName, ExtensionCheck};
+use crate::settings::{CheckCommand, ExtensionCheck};
 use crate::trees::TreeError;
 
 /// How much of the end of a check's output is kept: enough for an agent to see what failed.
@@ -107,7 +107,7 @@ impl<'c> From<&'c StepCommand> for Ordered<'c> {
         Self {
             name: &own.name,
             command: &own.command,
-            on: None,
+            on: own.on.as_ref(),
         }
     }
 }

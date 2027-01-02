@@ -10,9 +10,10 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 use time::OffsetDateTime;
 use yw_extension::{ExtensionId, Offers};
+use yw_run::ExecutorName;
 
 use crate::private_files::{PrivateFiles, UNFINISHED};
-use crate::settings::{CheckCommand, ExecutorName, ExecutorSettings};
+use crate::settings::{CheckCommand, ExecutorSettings};
 
 /// Where the notes are in the folder of a run's records.
 const FOLDER: &str = "lent";

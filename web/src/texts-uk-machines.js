@@ -639,6 +639,7 @@ export const TEXTS = Object.freeze({
   'Reading {name} from the machine, to begin as a copy of it…': 'Читаємо пайплайн {name} з машини, щоб почати з його копії…',
   'Checking on the machine…': 'Перевіряємо на машині…',
   'A run can follow this.': 'Прогін може йти за цим пайплайном.',
+  'Runs on the executor {name}. The text of the pipeline says so.': 'Виконується в середовищі {name}. Так сказано в тексті пайплайна.',
   'No run can follow this yet: step {step} has no command.': 'Поки що жоден прогін не може йти за цим: крок {step} не має команди.',
   'No run can follow this yet: how many times step {step} may refuse the work is no number from 1 to 10.': 'Поки що жоден прогін не може йти за цим: скільки разів крок {step} може відхилити роботу, має бути числом від 1 до 10.',
   'No run can follow this: {why}': 'Жоден прогін не може йти за цим: {why}',

@@ -25,13 +25,14 @@ use yw_extension::{
 };
 use yw_extension_host::Called;
 use yw_run::output::OutputEnd;
+use yw_run::{ExecutorName, Pipeline};
 
 pub use self::lent::{LentPlace, LentPlaces};
 use crate::commands::{Commands, On, Ran, ShellCommand, Unfinished};
 use crate::extensions::recorded::{Means, Recorded, ask_recorded};
 use crate::extensions::{Extensions, Ready};
 use crate::launch::Place;
-use crate::settings::{CheckCommand, ExecutorName, ExecutorSettings, RunSettings};
+use crate::settings::{CheckCommand, ExecutorSettings, RunSettings};
 use crate::trees::{Trees, commit_at};
 
 /// What the names of the files begin with that hold what a program said of a place, and what else it
@@ -57,6 +58,35 @@ pub struct Executors<'a> {
     standing: Mutex<Vec<(LentPlace, CommitSha)>>,
     /// Held while a place is made ready, so that commands that run at the same time share one.
     turn: Mutex<()>,
+}
+
+/// A command of a pipeline is to run where the settings know no place.
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+#[error("its command '{command}' runs on '{executor}', and run.executors has none of that name")]
+pub struct UnknownExecutor {
+    command: String,
+    executor: ExecutorName,
+}
+
+/// Whether the `settings` have every executor that the commands of the `pipeline` run on.
+///
+/// # Errors
+/// The first command whose executor they have not.
+pub fn knows_executors_of(
+    settings: &RunSettings,
+    pipeline: &Pipeline,
+) -> Result<(), UnknownExecutor> {
+    for command in pipeline.commands() {
+        if let Some(executor) = &command.on
+            && !settings.executors.iter().any(|one| one.name == *executor)
+        {
+            return Err(UnknownExecutor {
+                command: command.name.clone(),
+                executor: executor.clone(),
+            });
+        }
+    }
+    Ok(())
 }
 
 /// What is not given up, or may not be.

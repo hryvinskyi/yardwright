@@ -27,7 +27,7 @@ use yw_domain::run::setup::{BranchPrefix, BranchPrefixError, TemplateUse};
 use yw_domain::run::tools::{AgentPlace, ToolServer};
 use yw_domain::run::view::{ViewName, ViewNameError};
 use yw_domain::settings::parse_duration;
-use yw_run::{AgentProfile, Limits, LimitsError, Money, ProfileError};
+use yw_run::{AgentProfile, ExecutorName, Limits, LimitsError, Money, ProfileError};
 
 use checks::CheckTable;
 pub use checks::{ExtensionCheck, ExtensionSource, ProjectCheck};
@@ -35,7 +35,7 @@ pub use choice::{LabelledPipeline, PipelineChoice, Pipelines};
 use ci::CiTable;
 pub use ci::{CiComment, CiSettings};
 pub use environment::AgentEnvironment;
-pub use executors::{ExecutorName, ExecutorSettings};
+pub use executors::ExecutorSettings;
 pub use kept::{CheckCommand, PullRequestSettings, RunSettings, WorktreeMode};
 pub use labels::{LabelVerifier, RunLabels};
 pub(crate) use profiles::Roles;
@@ -114,12 +114,6 @@ pub enum SettingsError {
     /// An extension that judges the work is to do that elsewhere than on this machine.
     #[error("run.checks: the check '{0}' has 'on', which goes with a command")]
     ExtensionOnExecutor(String),
-    /// An executor has a name that none may have.
-    #[error(
-        "run.executors: '{0}' is no name: it has 1 to 40 lowercase letters, digits and '-', and begins \
-         with a letter or a digit"
-    )]
-    ExecutorName(String),
     /// Two executors have one name.
     #[error("run.executors: two executors are named '{0}'")]
     SameExecutor(ExecutorName),

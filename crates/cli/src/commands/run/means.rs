@@ -15,7 +15,7 @@ use yw_run::Pipeline;
 use yw_run_local::{GhForge, NotBeside, PipelineChoice, Pipelines, RunSettings, TreeError, Trees};
 
 use super::super::agents::begins_by;
-use super::super::pipelines::Descriptions;
+use super::super::pipelines::{Descriptions, fits_settings};
 use super::super::reconcile::named_issue;
 use super::super::settings::{chosen, own_template, pipelines, require_pool, usable_file};
 use super::crew::RunPrograms;
@@ -266,6 +266,7 @@ impl Followed {
         ctx: &Context,
     ) -> Result<Self, Failure> {
         let pipeline = descriptions.begun_with(name)?;
+        fits_settings(&pipeline, settings)?;
         let programs = RunPrograms::of(&pipeline, settings, checkout, ctx)?;
         Ok(Self { pipeline, programs })
     }

@@ -25,7 +25,7 @@ use yw_run_local::{Closed, GhForge, LetGo, OnlyHere, TreeError, Trees, branch_at
 use super::super::journal::record::{BranchDeletion, Record};
 use super::super::journal::{Deletion, Journal};
 use super::branch_names::BranchNames;
-use super::cleaning::clean_up_alone;
+use super::cleaning::{clean_up_alone, give_up_left_standing};
 use super::destination::GH;
 use super::found::Found;
 use super::layout::{checkout_of, run_trees};
@@ -302,6 +302,8 @@ async fn deleted(
     checkout_of(&run.record)?;
     let _opened = opened::hold(&run, in_turn)?;
     let work = Work::of(&run)?;
+    let left = give_up_left_standing(journal, &run.record, ctx);
+    let mut still: Vec<String> = left.iter().map(|left| sentence(left)).collect();
     let uncleaned = if work.is_gone()? {
         Vec::new()
     } else {
@@ -322,7 +324,8 @@ async fn deleted(
         uncleaned
     };
     all_is_gone(journal, run.record)?;
-    Ok(Ended::Gone(uncleaned))
+    still.extend(uncleaned);
+    Ok(Ended::Gone(still))
 }
 
 /// Writes down that nothing is left here of the work of the run in `record`.

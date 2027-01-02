@@ -207,6 +207,11 @@ fn shared_settings_that_no_run_could_follow_are_told_apart_from_those_of_a_confi
         said.starts_with("the settings that all configurations share: run: checks"),
         "{said}"
     );
+    let lent = "[[run.extensions]]\nmanifest = '/opt/places/extension.toml'\n\
+        [[run.executors]]\nname = 'php'\nextension = 'example.places'\n\
+        [[run.prepare]]\nname = 'install'\ncommand = 'true'\non = 'php'\n";
+    let said = shared(&format!("{SHARED}\n{lent}"));
+    assert!(said.contains("'install' run on an executor"), "{said}");
     let said = refused(
         "name = \"quick\"",
         "name = \"quick\"\nrun = { rounds = 1, time = \"soon\" }",

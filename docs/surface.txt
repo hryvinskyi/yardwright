@@ -201,6 +201,7 @@ steps[].question
 steps[].run[]
 steps[].run[].command (required)
 steps[].run[].name (required)
+steps[].run[].on
 steps[].when
 steps[].when_changed[]
 title (required)

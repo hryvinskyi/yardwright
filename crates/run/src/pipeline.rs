@@ -13,6 +13,8 @@ use yw_domain::paths::{PathGlob, PathGlobError, RelPath};
 use yw_domain::run::pipeline::{PipelineName, PipelinePlace, StepOutcome};
 use yw_domain::run::questions::{Question, Questions};
 
+use crate::executor_name::ExecutorName;
+
 mod built_in;
 mod ways;
 
@@ -133,6 +135,9 @@ pub struct StepCommand {
     pub name: String,
     /// What runs.
     pub command: String,
+    /// The executor of the run settings that it runs on; this machine when none is named.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub on: Option<ExecutorName>,
 }
 
 /// How the commands of a step have to end for the work to pass.
@@ -513,11 +518,8 @@ impl Pipeline {
     }
 
     /// The commands of every step's own checks, in order.
-    pub fn commands(&self) -> impl Iterator<Item = &str> {
-        self.steps
-            .iter()
-            .flat_map(PipelineStep::commands)
-            .map(|command| command.command.as_str())
+    pub fn commands(&self) -> impl Iterator<Item = &StepCommand> {
+        self.steps.iter().flat_map(PipelineStep::commands)
     }
 }
 
@@ -547,6 +549,8 @@ impl PipelineStep {
             Some("attempts")
         } else if self.beside {
             Some("beside")
+        } else if self.commands().iter().any(|command| command.on.is_some()) {
+            Some("on")
         } else {
             None
         }
@@ -705,7 +709,7 @@ impl PipelineStep {
             return Err(PipelineError::NoCommands(self.name.clone()));
         }
         let mut names = BTreeSet::new();
-        for StepCommand { name, command } in commands {
+        for StepCommand { name, command, .. } in commands {
             if !is_one_line(name, Pipeline::LONGEST_COMMAND_NAME) {
                 return Err(PipelineError::CommandName(self.name.clone()));
             }

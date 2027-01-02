@@ -9,12 +9,9 @@ use yw_domain::run::copied::CopiedPaths;
 use yw_domain::run::setup::{BranchPrefix, RunRole, TemplateText};
 use yw_domain::run::tools::{AgentPlace, AgentVariables};
 use yw_domain::run::wishes::ChosenAgents;
-use yw_run::{AgentProfile, Limits};
+use yw_run::{AgentProfile, ExecutorName, Limits};
 
-use super::{
-    CiSettings, ExecutorName, ExecutorSettings, ExtensionSource, ProjectCheck, RunLabels,
-    ViewCommand,
-};
+use super::{CiSettings, ExecutorSettings, ExtensionSource, ProjectCheck, RunLabels, ViewCommand};
 
 /// How runs work in one repository.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

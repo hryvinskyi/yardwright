@@ -77,7 +77,9 @@ pub use comparison::{
     RepositoryError, Room, Sum, TaskSource, ToJudge,
 };
 pub use environment::{CANDIDATE_VAR, Environment, Owner, RUN_VAR};
-pub use executors::{Executors, LentPlace, LentPlaces, StillLent};
+pub use executors::{
+    Executors, LentPlace, LentPlaces, StillLent, UnknownExecutor, knows_executors_of,
+};
 pub use extensions::by_hand::{
     CallByHand, JudgedByHand, NotCalled, SurroundingsByHand, WorkByHand,
 };
@@ -103,10 +105,10 @@ pub use rounds::{
 };
 pub use run_text::ChangeRefused;
 pub use settings::{
-    AgentEnvironment, CheckCommand, CiComment, CiSettings, ExecutorName, ExecutorSettings,
-    ExtensionCheck, ExtensionSource, LabelVerifier, LabelledPipeline, PipelineChoice, Pipelines,
-    ProjectCheck, PullRequestSettings, RunFile, RunSettings, SettingsError, ToolsError,
-    ViewCommand, WorktreeMode,
+    AgentEnvironment, CheckCommand, CiComment, CiSettings, ExecutorSettings, ExtensionCheck,
+    ExtensionSource, LabelVerifier, LabelledPipeline, PipelineChoice, Pipelines, ProjectCheck,
+    PullRequestSettings, RunFile, RunSettings, SettingsError, ToolsError, ViewCommand,
+    WorktreeMode,
 };
 pub use setup::{Catalogue, MachineProgram, SetupFile};
 pub use tools_file::{ToolsFile, ToolsUnread};

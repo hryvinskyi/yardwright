@@ -4,9 +4,9 @@ use std::{fs, io};
 
 use yw_domain::commit::CommitSha;
 use yw_run::{
-    Assignment, Failure, Given, ItemBrief, Limit, Order, Report, Run, Said, Spent, Step, Template,
-    Work, Workplace, after_a_cut, commit_message, implementer_prompt, public_questions,
-    work_subject, work_title,
+    Assignment, Failure, Given, ItemBrief, Limit, Order, Report, Run, Said, Spent, Step,
+    StepCommand, Template, Work, Workplace, after_a_cut, commit_message, implementer_prompt,
+    public_questions, work_subject, work_title,
 };
 
 use super::ends::{agent_commit, agent_outcome, broken, brought, limit, time_left, tree_failure};
@@ -33,7 +33,7 @@ impl Rounds<'_> {
             return (tree_failure(error), Spent::default());
         }
         let commands = self.agent_commands(run);
-        let beyond_reach = self.beyond_reach();
+        let beyond_reach = self.beyond_reach(run);
         let changed = self.files_to_hand_over(run, place);
         let handing_over = progress.handing_over(changed.as_deref());
         // Only the first work of a session reads the template, and what follows goes on with that text.
@@ -268,22 +268,29 @@ impl Rounds<'_> {
             .checks
             .iter()
             .filter_map(ProjectCheck::command)
+            .filter(|check| check.on.is_none())
             .map(|check| check.command.clone())
             .chain(self.settings.commands.iter().cloned())
             .collect();
-        for command in run.pipeline().commands() {
-            if !commands.iter().any(|known| known == command) {
-                commands.push(command.to_owned());
+        let here = run.pipeline().commands().filter(|own| own.on.is_none());
+        for StepCommand { command, .. } in here {
+            if !commands.contains(command) {
+                commands.push(command.clone());
             }
         }
         commands
     }
 
     /// The checks that the implementer has no command for.
-    fn beyond_reach(&self) -> Vec<String> {
-        let checks = self.settings.checks.iter();
-        let made_by_yw = checks.filter_map(ProjectCheck::extension);
-        made_by_yw.map(|check| check.name.clone()).collect()
+    fn beyond_reach(&self, run: &Run) -> Vec<String> {
+        let is_here = |check: &&ProjectCheck| check.command().is_some_and(|here| here.on.is_none());
+        let elsewhere = self.settings.checks.iter().filter(|check| !is_here(check));
+        let own = run.pipeline().commands().filter(|own| own.on.is_some());
+        let names = elsewhere.map(ProjectCheck::name);
+        names
+            .chain(own.map(|own| own.name.as_str()))
+            .map(ToOwned::to_owned)
+            .collect()
     }
 
     /// Whether `head` holds just what the work of `run` began at, or that with what the pull request held

@@ -112,6 +112,14 @@ impl Report {
                 let _ = writeln!(out, "    {stage} {shown}");
             }
         }
+        for (executor, names) in &self.checks.executors {
+            let shown = if names.is_empty() {
+                "nothing".to_owned()
+            } else {
+                names.join(", ")
+            };
+            let _ = writeln!(out, "    executor {executor} runs {shown}");
+        }
         let local = match self.pool.local {
             PoolLocal::Absent => "absent",
             PoolLocal::Invalid => "invalid",

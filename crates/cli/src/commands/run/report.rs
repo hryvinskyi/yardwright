@@ -11,7 +11,7 @@ use yw_run_local::{Agents, Stage, StageResult};
 
 use super::journal::Journal;
 use super::journal::driving::Driving;
-use super::work::cleaning::CLEAN_UP_TIME;
+use super::work::cleaning::{CLEAN_UP_TIME, GIVE_UP_TIME};
 use crate::context::Connection;
 
 mod changes;
@@ -123,25 +123,32 @@ pub(super) fn stopping(journal: &Journal) -> Duration {
         .saturating_add(cleaning_up(journal))
 }
 
-/// Whether the project's commands clean up after the tree of the run in `journal` now, as far as the
-/// process at its work wrote down.
+/// Whether the run in `journal` cleans up after its tree now, as far as the process at its work wrote down.
 pub(super) fn is_cleaning_up(journal: &Journal) -> bool {
-    journal.read().is_ok_and(|record| {
-        let policy = record.policy.as_ref();
-        policy.is_some_and(|policy| !policy.settings.clean_up.is_empty())
-            && record.stages.last().is_some_and(|last| {
-                last.stage == Stage::Cleanup && last.result == StageResult::Running
-            })
-    })
+    !cleaning_up(journal).is_zero()
 }
 
-/// How long those commands may still go on.
+/// How long that may still go on: the project's commands, and the programs that take back what they lent.
 fn cleaning_up(journal: &Journal) -> Duration {
-    if is_cleaning_up(journal) {
-        CLEAN_UP_TIME.saturating_add(Agents::GRACE)
-    } else {
-        Duration::ZERO
-    }
+    let Ok(record) = journal.read() else {
+        return Duration::ZERO;
+    };
+    let is_at_it = record
+        .stages
+        .last()
+        .is_some_and(|last| last.stage == Stage::Cleanup && last.result == StageResult::Running);
+    let Some(policy) = record.policy.as_ref().filter(|_| is_at_it) else {
+        return Duration::ZERO;
+    };
+    let settings = &policy.settings;
+    let parts = [
+        (settings.clean_up.is_empty(), CLEAN_UP_TIME),
+        (settings.executors.is_empty(), GIVE_UP_TIME),
+    ];
+    let parts = parts.into_iter().filter(|(is_nothing, _)| !is_nothing);
+    parts
+        .map(|(_, time)| time.saturating_add(Agents::GRACE))
+        .sum()
 }
 
 /// The hold [`Journal::settle`] gives: another process that only settles the run is waited for.

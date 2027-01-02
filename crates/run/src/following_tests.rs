@@ -28,6 +28,7 @@ fn command(name: &str) -> Vec<StepCommand> {
     vec![StepCommand {
         name: name.to_owned(),
         command: format!("make {name}"),
+        on: None,
     }]
 }
 

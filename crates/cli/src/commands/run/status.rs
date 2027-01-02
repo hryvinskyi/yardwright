@@ -1,16 +1,21 @@
 //! The listing of the runs on this machine, each settled and told to the server on the way.
 
+use std::fmt::Write as _;
+
 use serde::Serialize;
+use time::OffsetDateTime;
 use tokio::sync::OnceCell;
 
 use yw_client::credentials::CredentialKey;
 use yw_client::state::StateDir;
+use yw_run_local::LentPlace;
 
 use super::super::agent_copies;
 use super::super::journal::Journal;
 use super::super::journal::envelope::{NewerRun, Unread};
 use super::super::journal::record::Record;
 use super::super::report::{LastWord, ReportedWork, is_unheard, settle_in_turn};
+use super::cleaning::left_standing;
 use super::passing::{give_back_later, owes_it_back};
 use super::printed;
 use super::reviewed::{Seen, waits_for_a_review};
@@ -27,6 +32,8 @@ enum Listed {
         record: Box<Record>,
         /// Whether another process is at it.
         is_driven: bool,
+        /// The places that still stand for it though its work has gone from them.
+        left: Vec<LentPlace>,
     },
     /// One of a newer yw, which is left as it is and of which the server is told nothing.
     Newer(NewerRun),
@@ -36,8 +43,35 @@ enum Listed {
 #[derive(Serialize)]
 #[serde(untagged)]
 enum ListedSummary<'a> {
-    Run(Box<Summary<'a>>),
+    Run(Box<RunSummary<'a>>),
     Newer(NewerSummary<'a>),
+}
+
+#[derive(Serialize)]
+struct RunSummary<'a> {
+    #[serde(flatten)]
+    run: Summary<'a>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    places_left: Vec<PlaceLeft<'a>>,
+}
+
+/// A place that is to be given up once more.
+#[derive(Serialize)]
+struct PlaceLeft<'a> {
+    executor: &'a str,
+    name: &'a str,
+    #[serde(with = "time::serde::rfc3339")]
+    since: OffsetDateTime,
+}
+
+impl<'a> PlaceLeft<'a> {
+    fn of(place: &'a LentPlace) -> Self {
+        Self {
+            executor: place.executor.as_str(),
+            name: &place.name,
+            since: place.since,
+        }
+    }
 }
 
 impl Listed {
@@ -51,6 +85,7 @@ impl Listed {
                     record.interrupt_stage();
                 }
                 Some(Self::Run {
+                    left: left_standing(journal, &record),
                     record: Box::new(record),
                     is_driven,
                 })
@@ -65,16 +100,31 @@ impl Listed {
 
     fn summary(&self) -> ListedSummary<'_> {
         match self {
-            Self::Run { record, .. } => ListedSummary::Run(Box::new(summary(record))),
+            Self::Run { record, left, .. } => ListedSummary::Run(Box::new(RunSummary {
+                run: summary(record),
+                places_left: left.iter().map(PlaceLeft::of).collect(),
+            })),
             Self::Newer(newer) => ListedSummary::Newer(newer_summary(newer)),
         }
     }
 
     fn text(&self) -> String {
         match self {
-            Self::Run { record, is_driven } => {
+            Self::Run {
+                record,
+                is_driven,
+                left,
+            } => {
                 let mut shown = standing_line(record, *is_driven);
                 shown.push('\n');
+                let key = record.progress.run.key();
+                for place in left {
+                    let _ = writeln!(
+                        shown,
+                        "  The place {} of the executor '{}' still stands. yw run resume {key} gives it up.",
+                        place.name, place.executor
+                    );
+                }
                 write_stages(&mut shown, record);
                 shown
             }

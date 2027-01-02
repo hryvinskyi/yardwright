@@ -21,8 +21,8 @@ use yw_run_local::{
 
 use super::inputs::{Inputs, RULES, UNKNOWN};
 use super::surroundings::{in_an_attempt, surroundings};
-use crate::commands::run::Descriptions;
 use crate::commands::run::attempt::{programs_here, variable_of};
+use crate::commands::run::{Descriptions, fits_settings};
 use crate::context::Context;
 use crate::failure::{Failure, sentence};
 
@@ -214,6 +214,7 @@ impl Way {
         let pipeline = descriptions.named(&configured.pipeline)?;
         configured.follows(&pipeline).map_err(unfit)?;
         let settings = in_an_attempt(&configured.run.settings);
+        fits_settings(&pipeline, &settings)?;
         let programs = programs_here(&configured.run, &settings, &pipeline, ctx)?;
         let of_the_roles = [programs.implementer, programs.reviewer];
         let unpriced = configured

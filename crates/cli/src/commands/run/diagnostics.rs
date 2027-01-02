@@ -13,7 +13,8 @@ use yw_domain::run::agents::ProfileName;
 use yw_domain::run::setup::RunRole;
 use yw_run::{AgentKind, AgentProfile, Spent};
 use yw_run_local::{
-    AgentEnvironments, Environment, ProgramError, RunFile, RunSettings, Trees, WorktreeMode,
+    AgentEnvironments, Environment, ProgramError, ProjectCheck, RunFile, RunSettings, Trees,
+    WorktreeMode,
 };
 
 pub(in crate::commands) use super::agents::Proven;
@@ -143,6 +144,10 @@ struct Checks {
     views: usize,
     clean_up: usize,
     stages: BTreeMap<&'static str, Vec<String>>,
+    /// The commands of each place beside this machine, by the name of its executor. Only a run asks for the
+    /// place.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    executors: BTreeMap<String, Vec<String>>,
 }
 
 #[derive(Serialize)]
@@ -255,6 +260,19 @@ fn checks(path: Option<&OsStr>, unusable: Option<&Failure>, only_answer: bool) -
     finding
 }
 
+/// The commands of these `settings` that run on each of their executors.
+fn elsewhere(settings: &RunSettings) -> BTreeMap<String, Vec<String>> {
+    let executors = settings.executors.iter().map(|executor| {
+        let checks = settings.checks.iter().filter_map(ProjectCheck::command);
+        let commands = settings.prepare.iter().chain(checks);
+        let commands = commands.chain(&settings.clean_up);
+        let here = commands.filter(|command| command.on.as_ref() == Some(&executor.name));
+        let here = here.map(|command| command.name.clone()).collect();
+        (executor.name.to_string(), here)
+    });
+    executors.collect()
+}
+
 /// What can be established without starting another program than git or contacting the server.
 #[derive(Serialize)]
 pub(in crate::commands) struct Report {
@@ -360,6 +378,7 @@ pub(in crate::commands) fn inspect(cwd: &Path, env: &HashMap<String, String>) ->
                 before_push: settings.before_push.len(),
                 views: settings.views.len(),
                 clean_up: settings.clean_up.len(),
+                executors: elsewhere(&settings),
                 stages: BTreeMap::from([
                     (
                         "preparation",
@@ -400,6 +419,7 @@ pub(in crate::commands) fn inspect(cwd: &Path, env: &HashMap<String, String>) ->
                 views: 0,
                 clean_up: 0,
                 stages: BTreeMap::new(),
+                executors: BTreeMap::new(),
             },
             None,
             None,

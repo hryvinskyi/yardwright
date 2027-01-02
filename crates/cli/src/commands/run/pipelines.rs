@@ -13,7 +13,7 @@ use yw_client::git_dirs::GitDirs;
 use yw_client::paths::{own_dir, plain};
 use yw_domain::run::pipeline::PipelineName;
 use yw_run::Pipeline;
-use yw_run_local::{PipelineFileError, Pipelines, read_pipeline};
+use yw_run_local::{PipelineFileError, Pipelines, RunSettings, knows_executors_of, read_pipeline};
 
 use crate::failure::{Failure, sentence};
 
@@ -262,6 +262,21 @@ impl Descriptions {
             "The pipeline {name} of this checkout cannot be used."
         ))
     }
+}
+
+/// Whether the `settings` know every place that a command of the `pipeline` runs in.
+///
+/// # Errors
+/// The [`Failure`] a run that was to follow it ends with.
+pub(in crate::commands) fn fits_settings(
+    pipeline: &Pipeline,
+    settings: &RunSettings,
+) -> Result<(), Failure> {
+    knows_executors_of(settings, pipeline).map_err(|unknown| {
+        let name = pipeline.name();
+        let why = format!("the pipeline {name} cannot be used here: {unknown}");
+        Failure::config("invalid_run_pipeline", sentence(&why))
+    })
 }
 
 /// `names` with those of yw's own that a file can replace.

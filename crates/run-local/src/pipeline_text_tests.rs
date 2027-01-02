@@ -56,6 +56,7 @@ fn steps_that_say_what_the_text_says_leave_it_as_it_is_and_a_change_touches_its_
         run: vec![DescribedCommand {
             name: "style".to_owned(),
             command: "lint \"web\"".to_owned(),
+            on: Some("php".to_owned()),
         }],
         when_changed: vec!["web/**".to_owned()],
         attempts: Some(2),

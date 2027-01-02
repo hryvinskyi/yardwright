@@ -11,7 +11,7 @@ use yw_run::{Check, Expect};
 
 use super::{CheckedOutcome, Judge, Said, Sitting, last_lines};
 use crate::commands::{Commands, Exit, NOT_THE_WORK, On, ShellCommand, Unfinished};
-use crate::settings::ExecutorName;
+use yw_run::ExecutorName;
 
 /// What the names of the files begin with that hold what a check printed.
 const OUTPUT: &str = "check";

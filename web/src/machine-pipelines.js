@@ -18,7 +18,7 @@ export const KINDS = Object.freeze(/** @type {const} */ (['answer', 'approval', 
  *   instructions: string | null,
  *   question: string | null,
  *   outcomes: readonly string[],
- *   run: readonly { name: string, command: string }[],
+ *   run: readonly { name: string, command: string, on: string | null }[],
  *   expect: string,
  *   when: Readonly<Record<string, readonly string[]>>,
  *   whenChanged: readonly string[],
@@ -100,7 +100,7 @@ const step = (value, path) => {
     outcomes: some(text)(raw.outcomes, `${path}.outcomes`),
     run: some((one, at) => {
       const command = record(one, at);
-      return { name: text(command.name, `${at}.name`), command: text(command.command, `${at}.command`) };
+      return { name: text(command.name, `${at}.name`), command: text(command.command, `${at}.command`), on: nullable(text)(command.on, `${at}.on`) };
     })(raw.run, `${path}.run`),
     expect: nullable(text)(raw.expect, `${path}.expect`) ?? 'pass',
     when: nullable(byName(list(text)))(raw.when, `${path}.when`) ?? {},

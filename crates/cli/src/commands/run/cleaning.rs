@@ -1,7 +1,8 @@
 //! The project's own commands that clean up after a tree of a run, before the tree goes.
 
+use std::collections::BTreeSet;
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use std::time::Duration;
@@ -18,7 +19,10 @@ use super::super::journal::record::Record;
 use super::super::lease::UNHEARD_LIMIT;
 use super::super::plugged_in::{in_words, lenders};
 use super::attempt::variable_of;
+use super::layout::run_trees;
+use super::opened::opened_path;
 use super::stop::stop_on_signals;
+use super::tree::pooled;
 use crate::context::{Connection, Context};
 use crate::failure::sentence;
 
@@ -27,7 +31,7 @@ pub(in crate::commands) const CLEAN_UP_TIME: Duration = Duration::from_secs(5 * 
 
 /// How long the programs that lent places may take to get them back, all of them together. It is their own:
 /// a command that used up all of its time leaves no place standing.
-const GIVE_UP_TIME: Duration = Duration::from_secs(2 * 60);
+pub(in crate::commands) const GIVE_UP_TIME: Duration = Duration::from_secs(2 * 60);
 
 /// A tree that a run lets go of.
 pub(super) struct LetGo<'a> {
@@ -94,10 +98,7 @@ pub(super) async fn clean_up_after(
     let printed = cleaning_records(&records, &record.progress.run);
     for left in goes.clean_up(commands, printed, stop, ctx) {
         journal.note(&left);
-        ctx.printer.warn(&format!(
-            "{} yw run log {key} lists what it printed.",
-            sentence(&left)
-        ));
+        warn_of(key, &left, ctx);
     }
     drop(watch);
     let Some(saved) = saved else {
@@ -150,6 +151,78 @@ pub(super) fn clean_up_alone(
         take_back(tree, trees, &saved, journal);
     }
     left
+}
+
+/// The places that the run was lent and that still stand though it has no tree any more for whose work they
+/// were.
+pub(super) fn left_standing(journal: &Journal, record: &Record) -> Vec<LentPlace> {
+    let lent = LentPlaces::beside(&journal.records()).all();
+    let lent = lent.unwrap_or_else(|error| {
+        tracing::debug!(%error, "what the run was lent is not known");
+        Vec::new()
+    });
+    let of_pool = record.lease.as_ref().map(|lease| lease.path.as_path());
+    let has = |tree: &Path| {
+        if pooled(record) && tree != opened_path(record) {
+            of_pool == Some(tree)
+        } else {
+            tree.exists()
+        }
+    };
+    lent.into_iter().filter(|lent| !has(&lent.tree)).collect()
+}
+
+/// Gives those places up. What is left all the same.
+pub(super) fn give_up_left_standing(
+    journal: &Journal,
+    record: &Record,
+    ctx: &Context,
+) -> Vec<String> {
+    let Some(settings) = settings_of(record) else {
+        return Vec::new();
+    };
+    let left = left_standing(journal, record).into_iter();
+    let gone: BTreeSet<PathBuf> = left.map(|lent| lent.tree).collect();
+    if gone.is_empty() {
+        return Vec::new();
+    }
+    let (key, records) = (record.progress.run.key(), journal.records());
+    ctx.printer.note(&format!(
+        "run {key} gives up the places that still stand for it. Ctrl-C ends that."
+    ));
+    let (stop, _heard) = stop_on_signals(journal);
+    let trees = run_trees(record);
+    let mut still = Vec::new();
+    for tree in &gone {
+        let goes = LetGo {
+            run: key,
+            tree,
+            trees: &trees,
+            settings,
+            records: &records,
+        };
+        let printed = cleaning_records(&records, &record.progress.run);
+        still.extend(goes.clean_up(&[], printed, Arc::clone(&stop), ctx));
+    }
+    for still in &still {
+        journal.note(still);
+    }
+    still
+}
+
+/// The same for a run that somebody goes on with or stops, who is told what is left.
+pub(super) fn tidy_places(journal: &Journal, record: &Record, ctx: &Context) {
+    let key = record.progress.run.key();
+    for still in give_up_left_standing(journal, record, ctx) {
+        warn_of(key, &still, ctx);
+    }
+}
+
+fn warn_of(key: &RunKey, left: &str, ctx: &Context) {
+    ctx.printer.warn(&format!(
+        "{} yw run log {key} lists what it printed.",
+        sentence(left)
+    ));
 }
 
 /// The settings the run began by.

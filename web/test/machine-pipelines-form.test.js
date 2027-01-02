@@ -20,7 +20,7 @@ const WHOLE = [
   step('plan', 'answer', { instructions: 'Say how.', outcomes: ['small', 'large'] }),
   step('ask', 'decision', { question: 'Go on?', outcomes: ['yes', 'no'] }),
   step('build', 'work', { instructions: 'Do it.', when: { ask: ['yes'] } }),
-  step('quick', 'checks', { run: [{ name: 'unit', command: './check unit' }], expect: 'fail', when_changed: ['web/**', 'src/**'], attempts: 3 }),
+  step('quick', 'checks', { run: [{ name: 'unit', command: './check unit', on: 'php' }], expect: 'fail', when_changed: ['web/**', 'src/**'], attempts: 3 }),
   step('read', 'review', { beside: true, attempts: 2 }),
 ];
 

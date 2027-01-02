@@ -25,6 +25,7 @@
 mod agent;
 mod answer;
 mod ci;
+mod executor_name;
 mod forge;
 #[cfg(test)]
 mod forge_tests;
@@ -44,6 +45,7 @@ pub use agent::{
 };
 pub use answer::{REVIEW_SCHEMA, ReviewUnreadable, read_review};
 pub use ci::{CiCheck, CiStanding, judge_ci, mended_on_the_base, refused_for_a_person};
+pub use executor_name::{ExecutorName, ExecutorNameError};
 pub use forge::{
     Forge, ForgeBranch, ForgeError, HeadRepository, NamedPullError, NamedPullRequest,
     NewPullRequest, OpenPullRequests, PrState, PullRequest, PullRequests, RetargetError,

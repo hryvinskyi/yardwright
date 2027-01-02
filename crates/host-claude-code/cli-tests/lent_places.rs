@@ -4,6 +4,7 @@ use std::os::unix::fs::PermissionsExt as _;
 use std::path::Path;
 
 use super::checks::append;
+use super::pipelines::{QUICK, describe};
 use super::*;
 
 /// Lends the folder `place` beside itself, which has a copy of the work, and keeps in `asked` what it was
@@ -59,6 +60,12 @@ fn asked(lender: &Path) -> Vec<String> {
 fn work_is_prepared_and_checked_in_the_place_that_is_lent_and_that_is_given_up_with_the_tree() {
     let lab = lab(true);
     let lender = lent(&lab, "8.3");
+    let preflight = text(&lab.yw(&["run", "preflight"]).stdout);
+    assert!(
+        preflight.contains("executor php runs install, suite"),
+        "{preflight}"
+    );
+    assert!(asked(&lender).is_empty());
     let ran = lab.yw(&["run", &lab.item(810, "Skip refunds of zero")]);
     assert!(ran.status.success(), "{}", text(&ran.stderr));
     assert_eq!(lab.creates(), 1);
@@ -67,6 +74,34 @@ fn work_is_prepared_and_checked_in_the_place_that_is_lent_and_that_is_given_up_w
     assert_eq!(first, ["provide", "execute", "provide", "execute"]);
     assert_eq!(asked.last().unwrap(), "release");
     assert!(!lender.join("place").exists());
+}
+
+/// Only the place has the file that the command looks for.
+#[test]
+fn a_step_of_a_pipeline_has_its_own_command_run_in_the_place() {
+    let lab = lab(true);
+    let lender = lent(&lab, "8.3");
+    let style = |on: &str| {
+        let run = format!("[{{ name = 'style', command = 'test -f installed', on = '{on}' }}]");
+        QUICK.replace("contract = 1", "contract = 2")
+            + &format!("[[steps]]\nname = 'style'\ndoes = 'checks'\nrun = {run}\n")
+    };
+    describe(&lab, "quick", &style("ruby"));
+    let item = lab.item(813, "Skip refunds of zero");
+    let refused = lab.yw(&["run", &item, "--pipeline", "quick"]);
+    let why = text(&refused.stderr);
+    assert!(why.contains("'style' runs on 'ruby'"), "{why}");
+    assert!(asked(&lender).is_empty());
+
+    describe(&lab, "quick", &style("php"));
+    let ran = lab.yw(&["run", &item, "--pipeline", "quick"]);
+    assert!(ran.status.success(), "{}", text(&ran.stderr));
+    assert_eq!(lab.creates(), 1);
+    let prompt = fs::read_to_string(lab.bin.join("implement-prompt-1")).unwrap();
+    assert!(
+        prompt.contains("yw makes them itself: suite, style."),
+        "{prompt}"
+    );
 }
 
 #[test]
@@ -81,6 +116,17 @@ fn a_place_that_is_not_given_up_is_told_of_and_keeps_the_work_from_nobody() {
     for part in ["the executor 'php' is not given up", "the host is busy"] {
         assert!(said.contains(part), "{said}");
     }
+    let key = Lab::key(&ran);
+    let stands = || {
+        let listed = lab.yw(&["run", "status"]);
+        text(&listed.stdout).contains(&format!("still stands. yw run resume {key}"))
+    };
+    assert!(stands());
+    lab.yw(&["run", "resume", &key]);
+    assert!(stands(), "the host is busy still");
+    fs::remove_file(lender.join("stays")).unwrap();
+    lab.yw(&["run", "resume", &key]);
+    assert!(!stands() && !lender.join("place").exists());
 }
 
 #[test]

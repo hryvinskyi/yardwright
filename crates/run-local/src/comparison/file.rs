@@ -26,6 +26,12 @@ use crate::settings::{CheckCommand, RunFile, RunSettings, SettingsError};
 /// Why nothing is compared by a file.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum ComparisonError {
+    /// A command around the checks would not run where they do.
+    #[error(
+        "the shared settings have '{0}' run on an executor, and the work of a comparison is judged on this machine \
+         alone. Name a file of settings in which it runs here"
+    )]
+    Elsewhere(String),
     /// It does not say which rules it is written for.
     #[error(
         "contract is required: 'contract = {}' says which rules the file is written for",
@@ -349,6 +355,10 @@ impl ComparisonFile {
         let settings = RunFile::parse(shared)
             .map_err(ComparisonError::Shared)?
             .settings;
+        let mut around = settings.prepare.iter().chain(&settings.clean_up);
+        if let Some(elsewhere) = around.find(|command| command.on.is_some()) {
+            return Err(ComparisonError::Elsewhere(elsewhere.name.clone()));
+        }
         let form = |error: toml::de::Error| {
             ComparisonError::Shared(SettingsError::Form(error.message().to_owned()))
         };
