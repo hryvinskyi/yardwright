@@ -85,6 +85,7 @@ yw-server = [
     "yw-code-team",
     "yw-domain",
     "yw-embed-candle",
+    "yw-knowledge",
     "yw-notes",
     "yw-notify",
     "yw-search",

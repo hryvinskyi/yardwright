@@ -19,7 +19,10 @@ pub struct World {
 
 impl World {
     pub fn new() -> Self {
-        let server = TestServer::start().unwrap();
+        Self::on(TestServer::start().unwrap())
+    }
+
+    pub fn on(server: TestServer) -> Self {
         let alice = server.project("acme", "alice").unwrap();
         let bob = server.member(&alice, "bob", Role::Member).unwrap();
         server.settings(&alice, two_repositories()).unwrap();

@@ -9,7 +9,7 @@ use yw_app::use_cases::{CreateItemInput, UseCases};
 use yw_domain::item::Title;
 use yw_search::{Indexer, SearchItems};
 use yw_server::adapters::BroadcastNotifier;
-use yw_server::indexing::run_indexer;
+use yw_server::indexing::{AfterItems, run_indexer};
 use yw_server::stream::Shutdown;
 use yw_store_sqlite::SqliteStore;
 
@@ -27,7 +27,7 @@ async fn a_write_wakes_the_indexer_long_before_its_schedule_and_it_stops_when_to
     let shutdown = Shutdown::new();
     let task = tokio::spawn(run_indexer(
         Arc::new(Indexer::new(store.clone(), Meaning::Off)),
-        None,
+        AfterItems::default(),
         Duration::from_secs(3600),
         notifier.subscribe(),
         shutdown.signal(),

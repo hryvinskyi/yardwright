@@ -14,6 +14,7 @@ use crate::adapters::{OsTokens, SystemClock};
 use crate::client_ip::ClientIpPolicy;
 use crate::code_graphs::CodeGraphs;
 use crate::file_traffic::{FileTraffic, FileTrafficOptions};
+use crate::knowledge::KnowledgeSearch;
 use crate::rate_limit::{AuthLimiter, LimitPolicy};
 use crate::stream::EventStreams;
 use crate::versions::ClientVersions;
@@ -54,6 +55,8 @@ pub struct HttpOptions {
     pub forges: Arc<ForgeRegistry>,
     /// The graphs of code that the team shares.
     pub code: CodeGraphs,
+    /// The search of notes.
+    pub knowledge: KnowledgeSearch,
 }
 
 impl Default for HttpOptions {
@@ -73,6 +76,7 @@ impl Default for HttpOptions {
             ref_schemes: Arc::new(RefSchemeRegistry::standard()),
             forges: Arc::new(ForgeRegistry::standard()),
             code: CodeGraphs::default(),
+            knowledge: KnowledgeSearch::default(),
         }
     }
 }
@@ -128,6 +132,8 @@ pub struct AppState {
     pub(crate) files: Arc<FileTraffic>,
     /// The graphs of code that the team shares.
     pub(crate) code: CodeGraphs,
+    /// The search of notes.
+    pub(crate) knowledge: KnowledgeSearch,
 }
 
 impl AppState {
@@ -155,6 +161,7 @@ impl AppState {
             forges: options.forges,
             files: Arc::new(FileTraffic::new(options.files)),
             code: options.code,
+            knowledge: options.knowledge,
         }
     }
 }

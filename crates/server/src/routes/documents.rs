@@ -1,10 +1,11 @@
 //! The documents of a project under `/v1/knowledge`: listed, read in any version, and what two people made of one
-//! place of them. [`changes`] has what changes them.
+//! place of them. [`changes`] has what changes them, and [`finding`] what finds them.
 //!
 //! A document is named by its `path`, also by one that it has left, or by its `id`. Every route refuses an
 //! integration before it reads the request, and answers `knowledge_off` in a project without a knowledge base.
 
 pub mod changes;
+pub mod finding;
 
 use axum::extract::rejection::{PathRejection, QueryRejection};
 use axum::extract::{Path, Query, State};

@@ -18,15 +18,15 @@ use yw_domain::item::AttachedFile;
 use crate::client_ip::{Cidr, ProxyTrust};
 use crate::versions::ClientVersions;
 
-mod code;
 mod embed;
+mod files;
 mod notify;
 
 #[cfg(test)]
-mod code_tests;
+mod embed_tests;
 
 #[cfg(test)]
-mod embed_tests;
+mod files_tests;
 
 #[cfg(test)]
 mod github_tests;
@@ -69,6 +69,9 @@ pub struct Config {
     /// The SQLite file of the graphs of code that the team shares, when the server keeps them
     /// (`YW_CODE_DATABASE`).
     pub code_database: Option<PathBuf>,
+    /// The SQLite file of the index by which notes are found, when the server keeps one
+    /// (`YW_KNOWLEDGE_DATABASE`).
+    pub knowledge_database: Option<PathBuf>,
     /// The address to listen on (`YW_LISTEN`).
     pub listen: SocketAddr,
     /// The reverse proxies whose word on the client's address is taken, when there are any
@@ -88,6 +91,9 @@ pub struct Config {
     /// The local embedding model items are matched by meaning with, when it is configured
     /// (`YW_EMBED_MODEL_DIR`, `YW_EMBED_THREADS`).
     pub embed: Option<EmbedConfig>,
+    /// The local embedding model notes are found by meaning with, when it is configured
+    /// (`YW_KNOWLEDGE_MODEL_DIR`, `YW_EMBED_THREADS`).
+    pub knowledge_model: Option<EmbedConfig>,
     /// The file of the key members' tracker tokens are encrypted under, when the server keeps
     /// them (`YW_TOKEN_KEY_FILE`).
     pub token_key: Option<PathBuf>,
@@ -231,16 +237,11 @@ impl Config {
                 })?,
         };
         let snapshots = parse_snapshots(&get)?;
-        let code_database = code::parse_code_database(
-            &get,
-            &code::Taken {
-                database: &database,
-                snapshots: snapshots.as_ref().map(|snapshots| &*snapshots.dir),
-            },
-        )?;
+        let snapshot_dir = snapshots.as_ref().map(|snapshots| &*snapshots.dir);
+        let files = files::parse_files(&get, &database, snapshot_dir)?;
         let versions = parse_versions(&get)?;
         let notify = notify::parse_notify(&get)?;
-        let embed = embed::parse_embed(&get)?;
+        let models = embed::parse_models(&get)?;
         let token_key = get("YW_TOKEN_KEY_FILE").map(|text| PathBuf::from(text.trim()));
         let github_api = parse_github_api(get("YW_GITHUB_API_URL"))?;
         let new_projects = match get("YW_NEW_PROJECTS").as_deref().map(str::trim) {
@@ -285,14 +286,16 @@ impl Config {
         };
         Ok(Self {
             database,
-            code_database,
+            code_database: files.code,
+            knowledge_database: files.knowledge,
             listen,
             proxy,
             log,
             snapshots,
             versions,
             notify,
-            embed,
+            embed: models.items,
+            knowledge_model: models.notes,
             token_key,
             github_api,
             new_projects,

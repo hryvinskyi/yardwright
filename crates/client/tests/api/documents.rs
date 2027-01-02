@@ -6,13 +6,14 @@ use serde_json::json;
 
 use yw_client::api::{
     ChangeOutcome, DocumentName, DocumentsQuery, EditNote, EraseVersions, KnownVersion,
-    MoveDocument, NamedParagraph, NoteEdit, OrNewer, RemoveDocument, RestoreDocument,
+    MoveDocument, NamedParagraph, NoteEdit, NotesSearch, OrNewer, RemoveDocument, RestoreDocument,
     SettleConflict, WriteDocument, WrittenBy,
 };
 use yw_client::{Client, ClientError, ClientOptions, server_url::ServerUrl, token::Token};
-use yw_domain::document::{ConflictEnd, DocumentPath, Editions, VersionCause};
+use yw_domain::document::{ConflictEnd, DocumentPath, DocumentRole, Editions, VersionCause};
 use yw_domain::ids::VersionId;
 use yw_domain::item::SendingKey;
+use yw_test_server::TestServer;
 
 use crate::support::{World, client, run};
 
@@ -243,4 +244,45 @@ fn a_reason_or_an_edition_that_only_a_newer_server_knows_does_not_hide_the_rest(
     .unwrap();
     let kind = "translated".to_owned();
     assert_eq!(version.cause, OrNewer::Newer { kind });
+}
+
+#[test]
+fn notes_are_found_by_a_question_and_around_a_document() {
+    let world = World::on(TestServer::finding_notes().unwrap());
+    let settings = json!({"knowledge": {"enabled": true}});
+    world.server.settings(&world.alice, settings).unwrap();
+    let alice = world.client(&world.alice);
+    run(async {
+        for (at, text, sent) in [
+            (
+                "Plans/Export.md",
+                "# Table\n\nAn invoice is a row.\n",
+                "one",
+            ),
+            ("Index.md", "[[Export]]\n", "two"),
+        ] {
+            let new = writing(at, None, sent);
+            let written = alice.write_document(&new, text.into()).await;
+            written.unwrap();
+        }
+    });
+    world.server.index_notes().unwrap();
+    run(async {
+        let search = NotesSearch {
+            q: "invoice\nrow & column".to_owned(),
+            role: Some(DocumentRole::Living),
+            folder: Some(path("Plans")),
+            limit: Some(3),
+        };
+        let found = alice.search_notes(&search).await.unwrap();
+        assert_eq!(found.notes.len(), 1);
+        assert_eq!(found.notes[0].document.path, path("Plans/Export.md"));
+        assert_eq!(found.notes[0].headings, ["Table"]);
+        assert_eq!(found.coverage.meaning, "off");
+
+        let around = alice.related_documents(&named("Plans/Export.md")).await;
+        let around = around.unwrap();
+        assert_eq!(around.related[0].document.path, path("Index.md"));
+        assert_eq!(around.related[0].why, ["links_here"]);
+    });
 }

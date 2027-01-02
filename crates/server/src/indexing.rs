@@ -2,9 +2,10 @@
 //! members write, once the burst of writes has gone quiet for [`QUIET_FOR`], so what they change
 //! is searchable within seconds without a pass per write.
 //!
-//! Between two passes the definitions of the published code are given their vectors, one batch
-//! after another. The model works for the items first: a write ends this after the batch that is
-//! under way.
+//! After a pass over the items, the index of the notes is brought up to what they say. Then, until
+//! the next pass, notes and the definitions of the published code are given their vectors, a portion
+//! of the one and a portion of the other in turn. A write ends this after the portions that are under
+//! way.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -14,6 +15,7 @@ use tokio::sync::broadcast::error::{RecvError, TryRecvError};
 use tokio::time::Instant;
 
 use yw_code_team::DescribeDefinitions;
+use yw_knowledge::IndexNotes;
 use yw_search::Indexer;
 
 use crate::adapters::Wakeup;
@@ -24,6 +26,15 @@ pub const INDEX_EVERY: Duration = Duration::from_secs(10);
 
 /// How long the writes that woke the indexer must have stopped before it runs.
 pub const QUIET_FOR: Duration = Duration::from_millis(250);
+
+/// What the indexer does when the items are done.
+#[derive(Default)]
+pub struct AfterItems {
+    /// The notes, when the server finds them.
+    pub notes: Option<IndexNotes>,
+    /// The definitions of the published code, when they are found by meaning.
+    pub definitions: Option<DescribeDefinitions>,
+}
 
 /// What woke the indexer.
 enum Woken {
@@ -38,11 +49,11 @@ enum Woken {
 /// something logs the model and how many items it indexed and embedded; a project that fails is
 /// logged and the others are indexed.
 ///
-/// After a pass `definitions` goes on, as long as nothing wakes the indexer and `stop` is not
-/// given. When it is done or has failed, it looks again for something to do after `every`.
+/// After a pass it goes on with `after`, as long as nothing wakes it and `stop` is not given. Once the
+/// definitions are done or have failed, they are looked through again after `every`.
 pub async fn run_indexer(
     indexer: Arc<Indexer>,
-    mut definitions: Option<DescribeDefinitions>,
+    mut after: AfterItems,
     every: Duration,
     mut wakeups: broadcast::Receiver<Wakeup>,
     mut stop: StopSignal,
@@ -75,41 +86,100 @@ pub async fn run_indexer(
             return;
         }
         index(&indexer).await;
-        if let Some(definitions) = &mut definitions
-            && Instant::now() >= due
+        let is_wanted = || !wakeups.is_empty() || stop.is_given();
+        let mut notes = after.notes.as_mut();
+        if let Some(notes) = notes.as_mut() {
+            read_notes(notes, is_wanted).await;
+        }
+        let is_due = Instant::now() >= due;
+        let mut definitions = after.definitions.as_mut().filter(|_| is_due);
+        if let Some(some) = definitions.as_mut()
+            && !look_for_definitions(some).await
         {
-            let is_wanted = || !wakeups.is_empty() || stop.is_given();
-            if describe(definitions, is_wanted).await {
+            definitions = None;
+            due = Instant::now() + every;
+        }
+        while notes.is_some() || definitions.is_some() {
+            if let Some(some) = notes.as_mut()
+                && !describe_notes(some).await
+            {
+                notes = None;
+            }
+            if let Some(some) = definitions.as_mut()
+                && !describe_definitions(some).await
+            {
+                definitions = None;
                 due = Instant::now() + every;
+            }
+            if is_wanted() {
+                break;
             }
         }
     }
 }
 
-/// Gives definitions their vectors until none is without or the indexer is wanted for something
-/// else, and says whether this came to an end. One step is done in any case, so that writes which
-/// never pause do not hold the work back for good. A failure ends it too, and is logged once.
-async fn describe(definitions: &mut DescribeDefinitions, is_wanted: impl Fn() -> bool) -> bool {
+/// Brings the index up to what the notes say now, until the indexer is wanted for something else. One
+/// portion is looked through in any case, so that writes which never pause do not hold this back for
+/// good.
+async fn read_notes(notes: &mut IndexNotes, is_wanted: impl Fn() -> bool) {
+    if let Err(error) = notes.look().await {
+        tracing::error!(error = ?error, "the index of the notes could not be held against the projects");
+        return;
+    }
+    let mut indexed = 0;
+    while let Some(portion) = notes.read_next().await {
+        match portion.notes {
+            Ok(notes) => indexed += notes,
+            Err(error) => {
+                tracing::error!(project = %portion.project, error = ?error, "the index of a project's notes could not be brought up to date; the next pass tries again");
+            }
+        }
+        if is_wanted() {
+            break;
+        }
+    }
+    if indexed > 0 {
+        tracing::info!(indexed, "the index of the notes was brought up to date");
+    }
+    if let Err(error) = notes.purge_when_due().await {
+        tracing::error!(error = ?error, "the words of changed notes could not be taken out of the file of the index");
+    }
+}
+
+/// Gives a portion of notes their vectors, and says whether there may be more to do now.
+async fn describe_notes(notes: &mut IndexNotes) -> bool {
+    match notes.describe_next().await {
+        Ok(is_more) => is_more,
+        Err(error) => {
+            tracing::error!(error = ?error, "notes could not be given their vectors; the next pass tries again");
+            false
+        }
+    }
+}
+
+/// Looks for the definitions there are, and says whether that worked.
+async fn look_for_definitions(definitions: &mut DescribeDefinitions) -> bool {
     match definitions.look().await {
         Ok(failed) => {
             for (project, error) in failed {
                 tracing::error!(project = %project, code = error.code(), error = ?error, "the definitions of a project could not be looked through for matching by meaning");
             }
+            true
         }
         Err(error) => {
             tracing::error!(code = error.code(), error = ?error, "the published code could not be looked through for matching by meaning");
-            return true;
+            false
         }
     }
-    loop {
-        match definitions.step().await {
-            Ok(true) if is_wanted() => return false,
-            Ok(true) => {}
-            Ok(false) => return true,
-            Err(error) => {
-                tracing::error!(code = error.code(), error = ?error, "definitions of the published code could not be given their vectors; the next pass tries again");
-                return true;
-            }
+}
+
+/// Gives a batch of definitions their vectors, and says whether there may be more to do now.
+async fn describe_definitions(definitions: &mut DescribeDefinitions) -> bool {
+    match definitions.step().await {
+        Ok(is_more) => is_more,
+        Err(error) => {
+            tracing::error!(code = error.code(), error = ?error, "definitions of the published code could not be given their vectors; the next pass tries again");
+            false
         }
     }
 }

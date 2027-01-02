@@ -1,11 +1,11 @@
-//! Where the embedding model's files are, and how many threads its work may take.
+//! Where the files of the embedding models are, and how many threads the work of one may take.
 
 use std::num::NonZeroUsize;
 use std::path::PathBuf;
 
 use super::ConfigError;
 
-/// The local embedding model, when it is configured (`YW_EMBED_MODEL_DIR`, `YW_EMBED_THREADS`).
+/// A local embedding model.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EmbedConfig {
     /// The directory holding the model's files.
@@ -14,15 +14,20 @@ pub struct EmbedConfig {
     pub threads: Option<NonZeroUsize>,
 }
 
-/// The model's configuration, `None` when `YW_EMBED_MODEL_DIR` is not set: items are then matched
-/// by their words alone.
+/// The models of the server. What has none is found by its words alone.
+pub(super) struct Models {
+    /// Matches items and definitions of code.
+    pub items: Option<EmbedConfig>,
+    /// Finds notes.
+    pub notes: Option<EmbedConfig>,
+}
+
+/// The models whose directories `YW_EMBED_MODEL_DIR` and `YW_KNOWLEDGE_MODEL_DIR` name.
 ///
 /// # Errors
 /// [`ConfigError::Invalid`] when `YW_EMBED_THREADS` is not a whole number of at least one;
-/// [`ConfigError::Missing`] when it is set without `YW_EMBED_MODEL_DIR`.
-pub(super) fn parse_embed(
-    get: &impl Fn(&str) -> Option<String>,
-) -> Result<Option<EmbedConfig>, ConfigError> {
+/// [`ConfigError::Missing`] when it is set without a model.
+pub(super) fn parse_models(get: &impl Fn(&str) -> Option<String>) -> Result<Models, ConfigError> {
     let threads = get("YW_EMBED_THREADS")
         .map(|text| {
             text.trim()
@@ -33,15 +38,21 @@ pub(super) fn parse_embed(
                 })
         })
         .transpose()?;
-    match get("YW_EMBED_MODEL_DIR") {
-        Some(dir) => Ok(Some(EmbedConfig {
+    let model = |var| {
+        get(var).map(|dir| EmbedConfig {
             dir: PathBuf::from(dir.trim()),
             threads,
-        })),
-        None if threads.is_some() => Err(ConfigError::Missing {
+        })
+    };
+    let models = Models {
+        items: model("YW_EMBED_MODEL_DIR"),
+        notes: model("YW_KNOWLEDGE_MODEL_DIR"),
+    };
+    if threads.is_some() && models.items.is_none() && models.notes.is_none() {
+        return Err(ConfigError::Missing {
             var: "YW_EMBED_MODEL_DIR",
-            hint: "YW_EMBED_THREADS needs the directory of the embedding model's files",
-        }),
-        None => Ok(None),
+            hint: "YW_EMBED_THREADS needs the directory of an embedding model's files, here or in YW_KNOWLEDGE_MODEL_DIR",
+        });
     }
+    Ok(models)
 }

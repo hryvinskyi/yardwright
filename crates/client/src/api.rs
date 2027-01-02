@@ -20,6 +20,7 @@ mod invitations;
 mod item_changes;
 mod item_context;
 mod items;
+mod knowledge;
 mod labels;
 mod members;
 mod news;
@@ -89,6 +90,9 @@ pub use items::{
     IssuePending, Item, ItemFilter, ItemName, Items, ItemsPage, ItemsQuery, ListedItem, NewItem,
     NotReady, PublishOutcome, Published, ReadyItem, ReadyList, SearchFound, SearchRequest,
     SimilarAnswerRequest, SimilarClosed,
+};
+pub use knowledge::{
+    FoundNote, FoundNotes, NotesSearch, RelatedDocument, RelatedDocuments, SearchCoverage,
 };
 pub use labels::{LabelDeleted, Labels, ProjectLabel, SaveLabelRequest};
 pub use members::{

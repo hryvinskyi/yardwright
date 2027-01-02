@@ -52,7 +52,21 @@ fn the_models_threads_are_a_whole_number_of_at_least_one() {
 }
 
 #[test]
-fn the_models_threads_without_its_directory_are_refused() {
+fn the_threads_are_of_either_model_and_refused_without_one() {
+    let notes = parse(&[
+        ("YW_DATABASE", "yw.db"),
+        ("YW_KNOWLEDGE_MODEL_DIR", "/models/notes"),
+        ("YW_EMBED_THREADS", "2"),
+    ])
+    .unwrap();
+    assert_eq!(notes.embed, None);
+    assert_eq!(
+        notes.knowledge_model,
+        Some(EmbedConfig {
+            dir: PathBuf::from("/models/notes"),
+            threads: NonZeroUsize::new(2),
+        })
+    );
     let error = parse(&[("YW_DATABASE", "yw.db"), ("YW_EMBED_THREADS", "2")]).unwrap_err();
     assert!(
         error.to_string().starts_with("YW_EMBED_MODEL_DIR"),

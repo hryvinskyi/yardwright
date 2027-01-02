@@ -6377,6 +6377,7 @@ dependencies = [
  "yw-domain",
  "yw-embed-candle",
  "yw-fake-endpoints",
+ "yw-knowledge",
  "yw-notes",
  "yw-notify",
  "yw-search",

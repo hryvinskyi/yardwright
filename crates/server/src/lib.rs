@@ -37,6 +37,7 @@ pub mod hold;
 pub mod http;
 pub mod incoming;
 pub mod indexing;
+pub mod knowledge;
 pub mod meaning;
 pub mod notifier;
 pub mod notify;

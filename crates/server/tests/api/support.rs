@@ -38,6 +38,7 @@ use yw_server::adapters::{BroadcastNotifier, Wakeup};
 use yw_server::code_graphs::{CodeGraphs, GraphLimits};
 use yw_server::config::{NotifyConfig, SlackConfig, TelegramConfig};
 use yw_server::http::{HttpOptions, router};
+use yw_server::knowledge::{KnowledgeSearch, NotesModel};
 use yw_server::notify::notify_parts;
 use yw_server::stream::{EventStreams, Shutdown, StreamOptions};
 use yw_store_sqlite::SqliteStore;
@@ -353,6 +354,27 @@ impl World {
             router,
             ..self
         }
+    }
+
+    /// The same database, clock and ids, served by a server that finds notes by the model, with the search.
+    pub fn finding_notes(self, model: Arc<NotesModel>) -> (Self, KnowledgeSearch) {
+        let deps = Dependencies {
+            store: self.store.clone(),
+            ..self.fakes.dependencies()
+        };
+        let search = KnowledgeSearch::open(&deps, &self.path("notes.db"), model);
+        let tracker = TrackerTokens::Off(TrackerOff::NoKey);
+        let mut wiring = self.wiring(&tracker, true);
+        wiring.options.trial_knowledge = true;
+        wiring.options.knowledge = search.clone();
+        let (app, credentials, router) = wiring.wire();
+        let world = Self {
+            app,
+            credentials,
+            router,
+            ..self
+        };
+        (world, search)
     }
 
     /// The wiring of this world's database, clock and ids with the tracker tokens `tracker` says,

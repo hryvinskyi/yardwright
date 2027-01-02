@@ -50,6 +50,8 @@ mod items;
 #[cfg(test)]
 mod join;
 #[cfg(test)]
+mod knowledge_search;
+#[cfg(test)]
 mod labels;
 #[cfg(test)]
 mod mail_sign_in;

@@ -82,6 +82,7 @@ use yw_server::adapters::BroadcastNotifier;
 use yw_server::code_graphs::{CodeGraphs, GraphLimits};
 use yw_server::config::{NotifyConfig, SlackConfig, TelegramConfig};
 use yw_server::http::{HttpOptions, router};
+use yw_server::knowledge::{KnowledgeSearch, NotesModel};
 use yw_server::notify::notify_parts;
 use yw_server::stream::{EventStreams, Shutdown, StreamOptions};
 use yw_server::versions::ClientVersions;
@@ -357,6 +358,7 @@ pub struct TestServer {
     notifier: Arc<BroadcastNotifier>,
     versions: ClientVersions,
     code: CodeGraphs,
+    knowledge: KnowledgeSearch,
     shutdown: Mutex<Arc<Shutdown>>,
     address: SocketAddr,
     traffic: Arc<Traffic>,
@@ -375,6 +377,8 @@ struct Setting {
     verifier: Option<Arc<ScriptedVerifier>>,
     /// Whether it keeps graphs of code.
     keeps_graphs: bool,
+    /// Whether it finds notes.
+    finds_notes: bool,
 }
 
 /// What one listener serves: the router over the use cases, with its own shutdown.
@@ -384,6 +388,7 @@ struct Listening {
     notifier: Arc<BroadcastNotifier>,
     versions: ClientVersions,
     code: CodeGraphs,
+    knowledge: KnowledgeSearch,
     fakes: Fakes,
     traffic: Arc<Traffic>,
 }
@@ -406,6 +411,7 @@ impl Listening {
             versions: self.versions,
             new_projects: NewProjects::Admins,
             code: self.code,
+            knowledge: self.knowledge,
             trial_knowledge: true,
             ..HttpOptions::default()
         };
@@ -456,6 +462,36 @@ impl TestServer {
         Self::serving(Setting {
             keeps_graphs: true,
             ..Setting::default()
+        })
+    }
+
+    /// Starts a server, as [`start`](Self::start) does, that finds the notes of a project by their words,
+    /// those that [`index_notes`](Self::index_notes) has seen.
+    ///
+    /// # Errors
+    /// When the runtime, one of the files or the port cannot be set up.
+    pub fn finding_notes() -> Setup<Self> {
+        Self::serving(Setting {
+            finds_notes: true,
+            ..Setting::default()
+        })
+    }
+
+    /// Brings the index of the notes up to what they say now.
+    ///
+    /// # Errors
+    /// When the server was not started to [find notes](Self::finding_notes), or the index cannot be used.
+    pub fn index_notes(&self) -> Setup<()> {
+        let KnowledgeSearch::On(knowledge) = &self.knowledge else {
+            return Err(SetupError("this server finds no notes".to_owned()));
+        };
+        let mut indexing = knowledge.indexing();
+        self.runtime.block_on(async {
+            indexing.look().await.map_err(failed("the index"))?;
+            while let Some(portion) = indexing.read_next().await {
+                portion.notes.map_err(failed("the index of a project"))?;
+            }
+            Ok(())
         })
     }
 
@@ -522,6 +558,7 @@ impl TestServer {
             endpoints,
             verifier,
             keeps_graphs,
+            finds_notes,
         } = setting;
         let config = endpoints.as_ref().map(Endpoints::config).transpose()?;
         let tracker_tokens = match &verifier {
@@ -543,58 +580,69 @@ impl TestServer {
         let fakes = Fakes::new(START);
         let path = dir.path().join("yw.db");
         let graphs = dir.path().join("code.db");
+        let notes = dir.path().join("notes.db");
         let traffic = Arc::new(Traffic::default());
         let logged = traffic.clone();
-        let (app, search, notifier, code, shutdown, address) = runtime.block_on(async {
-            let result: Setup<_> = async {
-                let store = Arc::new(
-                    SqliteStore::open(&path)
+        let (app, search, notifier, code, knowledge, shutdown, address) =
+            runtime.block_on(async {
+                let result: Setup<_> = async {
+                    let store = Arc::new(
+                        SqliteStore::open(&path)
+                            .await
+                            .map_err(failed("the database opens"))?,
+                    );
+                    let notifier = Arc::new(BroadcastNotifier::new(64));
+                    let notify = notify_parts(config.as_ref())
+                        .map_err(failed("the notification channels"))?;
+                    let search = Arc::new(SearchItems::new(store.clone(), Meaning::Off));
+                    let deps = Dependencies {
+                        similarity: Arc::new(StoredSimilarity::new(store.clone(), Meaning::Off)),
+                        store,
+                        notifier: notifier.clone(),
+                        channels: notify.channels,
+                        link_inbox: notify.link_inbox,
+                        mailer: notify.mailer,
+                        public_url: notify.public_url,
+                        tracker_tokens,
+                        ..fakes.dependencies()
+                    };
+                    let app = Arc::new(UseCases::new(&deps));
+                    let code = if keeps_graphs {
+                        CodeGraphs::open(&deps, &graphs, GraphLimits::default(), Meaning::Off)
+                    } else {
+                        CodeGraphs::Off
+                    };
+                    if matches!(code, CodeGraphs::Unusable) {
+                        return Err(SetupError("the file of the code graphs opens".to_owned()));
+                    }
+                    let knowledge = if finds_notes {
+                        KnowledgeSearch::open(&deps, &notes, Arc::new(NotesModel::of(None)))
+                    } else {
+                        KnowledgeSearch::Off
+                    };
+                    if matches!(knowledge, KnowledgeSearch::Unusable) {
+                        return Err(SetupError("the index of the notes opens".to_owned()));
+                    }
+                    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
                         .await
-                        .map_err(failed("the database opens"))?,
-                );
-                let notifier = Arc::new(BroadcastNotifier::new(64));
-                let notify =
-                    notify_parts(config.as_ref()).map_err(failed("the notification channels"))?;
-                let search = Arc::new(SearchItems::new(store.clone(), Meaning::Off));
-                let deps = Dependencies {
-                    similarity: Arc::new(StoredSimilarity::new(store.clone(), Meaning::Off)),
-                    store,
-                    notifier: notifier.clone(),
-                    channels: notify.channels,
-                    link_inbox: notify.link_inbox,
-                    mailer: notify.mailer,
-                    public_url: notify.public_url,
-                    tracker_tokens,
-                    ..fakes.dependencies()
-                };
-                let app = Arc::new(UseCases::new(&deps));
-                let code = if keeps_graphs {
-                    CodeGraphs::open(&deps, &graphs, GraphLimits::default(), Meaning::Off)
-                } else {
-                    CodeGraphs::Off
-                };
-                if matches!(code, CodeGraphs::Unusable) {
-                    return Err(SetupError("the file of the code graphs opens".to_owned()));
+                        .map_err(failed("an ephemeral port"))?;
+                    let address = listener.local_addr().map_err(failed("the bound address"))?;
+                    let shutdown = Listening {
+                        app: app.clone(),
+                        search: search.clone(),
+                        notifier: notifier.clone(),
+                        versions: versions.clone(),
+                        code: code.clone(),
+                        knowledge: knowledge.clone(),
+                        fakes: fakes.clone(),
+                        traffic: logged,
+                    }
+                    .serve(listener);
+                    Ok((app, search, notifier, code, knowledge, shutdown, address))
                 }
-                let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
-                    .await
-                    .map_err(failed("an ephemeral port"))?;
-                let address = listener.local_addr().map_err(failed("the bound address"))?;
-                let shutdown = Listening {
-                    app: app.clone(),
-                    search: search.clone(),
-                    notifier: notifier.clone(),
-                    versions: versions.clone(),
-                    code: code.clone(),
-                    fakes: fakes.clone(),
-                    traffic: logged,
-                }
-                .serve(listener);
-                Ok((app, search, notifier, code, shutdown, address))
-            }
-            .await;
-            result
-        })?;
+                .await;
+                result
+            })?;
         Ok(Self {
             runtime,
             fakes,
@@ -603,6 +651,7 @@ impl TestServer {
             notifier,
             versions,
             code,
+            knowledge,
             shutdown: Mutex::new(shutdown),
             address,
             traffic,
@@ -835,6 +884,7 @@ impl TestServer {
             notifier: self.notifier.clone(),
             versions: self.versions.clone(),
             code: self.code.clone(),
+            knowledge: self.knowledge.clone(),
             fakes: self.fakes.clone(),
             traffic: self.traffic.clone(),
         }

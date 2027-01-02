@@ -17,7 +17,7 @@ use yw_code_team::DESCRIBE_BATCH;
 use yw_domain::member::Role;
 use yw_search::Indexer;
 use yw_server::code_graphs::{CodeGraphs, GraphLimits};
-use yw_server::indexing::run_indexer;
+use yw_server::indexing::{AfterItems, run_indexer};
 use yw_server::stream::Shutdown;
 
 use crate::publisher::{Machine, Publisher};
@@ -179,7 +179,10 @@ async fn an_item_that_comes_while_definitions_wait_goes_before_the_next_batch_of
     let shutdown = Shutdown::new();
     let task = tokio::spawn(run_indexer(
         Arc::new(Indexer::new(world.store.clone(), world.meaning.clone())),
-        graphs.describing(),
+        AfterItems {
+            definitions: graphs.describing(),
+            ..AfterItems::default()
+        },
         Duration::from_secs(3600),
         world.wakeups(),
         shutdown.signal(),

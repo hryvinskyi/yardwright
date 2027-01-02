@@ -447,6 +447,14 @@ pub fn router(
             "/v1/knowledge/document/erase",
             post(routes::documents::changes::erase),
         )
+        .route(
+            "/v1/knowledge/document/related",
+            get(routes::documents::finding::related),
+        )
+        .route(
+            "/v1/knowledge/search",
+            get(routes::documents::finding::search),
+        )
         .route("/v1/knowledge/conflicts", get(routes::documents::conflicts))
         .route(
             "/v1/knowledge/conflicts/{id}/settle",

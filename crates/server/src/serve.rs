@@ -11,16 +11,17 @@
 //! database file for as long as it runs (see [`crate::hold`]), so a second server, a restore or a
 //! migration refuses that file meanwhile. The graphs of code stand in a file of their own, which is
 //! held in the same way; when it cannot be used, everything else is served (see
-//! [`crate::code_graphs`]).
+//! [`crate::code_graphs`]). The same holds for the index by which notes are found (see
+//! [`crate::knowledge`]), whose model is loaded once a project has notes.
 //!
 //! Stopping goes in this order: the listener closes, so no connection is accepted any more; the
 //! event streams end; the requests in flight are given [`SHUTDOWN_GRACE`] to finish; the sweep
 //! stops, finishing a sweep it is running, the tracker worker stops, finishing a pass it is
 //! running, the tracker ingest and the forge stop, each finishing a pass it is running, the checks
 //! and the sweep of the code graphs stop, each finishing a pass it is running, the search indexer
-//! stops, finishing a pass over the items or the batch of definitions it is at, the rewriting
-//! of links stops where it is, the notifier stops,
-//! finishing a pass it is running and recording what it sent, the retention stops, finishing a pass
+//! stops, finishing a pass over the items or the portion of notes and definitions it is at, the
+//! rewriting of links stops where it is, the notifier stops, finishing a pass it is running and
+//! recording what it sent, the retention stops, finishing a pass
 //! it is running, and the snapshot schedule stops, finishing a snapshot it is writing; the
 //! write-ahead log is checkpointed into the database; the store closes.
 
@@ -50,10 +51,11 @@ use crate::client_ip::ClientIpPolicy;
 use crate::code_graphs::{
     CHECK_AGAIN, CodeGraphs, GraphLimits, SWEEP_GRAPHS_EVERY, run_checks, run_graph_sweep,
 };
-use crate::config::Config;
+use crate::config::{Config, EmbedConfig};
 use crate::hold::{DatabaseHold, HoldError};
 use crate::http::{HttpOptions, router};
-use crate::indexing::{INDEX_EVERY, run_indexer};
+use crate::indexing::{AfterItems, INDEX_EVERY, run_indexer};
+use crate::knowledge::{KnowledgeSearch, NotesModel};
 use crate::meaning::meaning;
 use crate::notifier::{NOTIFY_EVERY, run_notifier};
 use crate::notify::{ChannelSetupError, NotifyParts, notify_parts};
@@ -278,6 +280,8 @@ pub async fn serve(
         },
     );
     let app = Arc::new(UseCases::new(&deps));
+    let file = config.knowledge_database.filter(|_| config.trial_knowledge);
+    let knowledge = knowledge_search(deps.clone(), file, config.knowledge_model).await;
     let code = code_graphs(deps, config.code_database, meaning.clone()).await;
     let search = Arc::new(SearchItems::new(store.clone(), meaning.clone()));
     let stopping = Shutdown::new();
@@ -323,9 +327,13 @@ pub async fn serve(
         CodeGraphs::On(graphs) => graphs.describing(),
         CodeGraphs::Off | CodeGraphs::Unusable => None,
     };
+    let notes = match &knowledge {
+        KnowledgeSearch::On(knowledge) => Some(knowledge.indexing()),
+        KnowledgeSearch::Off | KnowledgeSearch::Unusable => None,
+    };
     let indexer = tokio::spawn(run_indexer(
         Arc::new(Indexer::new(store.clone(), meaning)),
-        definitions,
+        AfterItems { notes, definitions },
         INDEX_EVERY,
         notifier.subscribe(),
         stopping.signal(),
@@ -367,6 +375,7 @@ pub async fn serve(
         trial_knowledge: config.trial_knowledge,
         ref_schemes,
         code,
+        knowledge,
         ..HttpOptions::default()
     };
     let listener = TcpListener::bind(config.listen)
@@ -466,6 +475,23 @@ async fn code_graphs(deps: Dependencies, file: Option<PathBuf>, meaning: Meaning
     spawn_blocking(open).await.unwrap_or_else(|error| {
         tracing::error!(error = %error, "opening the graphs of code ended abnormally; everything else is served");
         CodeGraphs::Unusable
+    })
+}
+
+/// The search of notes over the index in this file, when the server has one.
+async fn knowledge_search(
+    deps: Dependencies,
+    file: Option<PathBuf>,
+    model: Option<EmbedConfig>,
+) -> KnowledgeSearch {
+    let Some(file) = file else {
+        return KnowledgeSearch::Off;
+    };
+    let model = Arc::new(NotesModel::of(model));
+    let open = move || KnowledgeSearch::open(&deps, &file, model);
+    spawn_blocking(open).await.unwrap_or_else(|error| {
+        tracing::error!(error = %error, "opening the index of the notes ended abnormally; everything else is served");
+        KnowledgeSearch::Unusable
     })
 }
 

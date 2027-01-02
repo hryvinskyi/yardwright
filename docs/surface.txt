@@ -380,9 +380,11 @@ contract = 1 (required)
 /v1/knowledge/document/history GET
 /v1/knowledge/document/move POST
 /v1/knowledge/document/paragraphs GET
+/v1/knowledge/document/related GET
 /v1/knowledge/document/remove POST
 /v1/knowledge/document/restore POST
 /v1/knowledge/documents GET
+/v1/knowledge/search GET
 /v1/labels DELETE GET PUT
 /v1/me GET
 /v1/me/notify GET
@@ -533,10 +535,16 @@ GET /v1/knowledge/document/history ?path
 GET /v1/knowledge/document/paragraphs ?id
 GET /v1/knowledge/document/paragraphs ?path
 GET /v1/knowledge/document/paragraphs ?skip
+GET /v1/knowledge/document/related ?id
+GET /v1/knowledge/document/related ?path
 GET /v1/knowledge/documents ?after
 GET /v1/knowledge/documents ?folder
 GET /v1/knowledge/documents ?limit
 GET /v1/knowledge/documents ?removed
+GET /v1/knowledge/search ?folder
+GET /v1/knowledge/search ?limit
+GET /v1/knowledge/search ?q
+GET /v1/knowledge/search ?role
 GET /v1/news ?unread
 GET /v1/pr-status ?base
 GET /v1/pr-status ?repo
@@ -2537,6 +2545,25 @@ items::Unlinked.from
 items::Unlinked.kind = same | follow_up | sibling | twin | found_at | differs
 items::Unlinked.reason
 items::Unlinked.to
+knowledge::CoverageView.meaning
+knowledge::CoverageView.notes_to_come
+knowledge::CoverageView.sections
+knowledge::CoverageView.sections_without_meaning
+knowledge::FoundNotesView.coverage: knowledge::CoverageView
+knowledge::FoundNotesView.notes[]: knowledge::NoteHitView
+knowledge::NoteHitView.also[][]
+knowledge::NoteHitView.by[]
+knowledge::NoteHitView.document: documents::DocumentView
+knowledge::NoteHitView.excerpt
+knowledge::NoteHitView.headings[]
+knowledge::NoteHitView.role = living | decision | journal
+knowledge::NoteHitView.superseded
+knowledge::RelatedNotesView.document: documents::DocumentView
+knowledge::RelatedNotesView.more
+knowledge::RelatedNotesView.notes_to_come
+knowledge::RelatedNotesView.related[]: knowledge::RelatedView
+knowledge::RelatedView.document: documents::DocumentView
+knowledge::RelatedView.why[]
 label::LabelChange(created).colour = gray | red | orange | green | teal | blue | violet | pink
 label::LabelChange(deleted).items
 label::LabelChange(recoloured).after = gray | red | orange | green | teal | blue | violet | pink
@@ -3680,6 +3707,7 @@ key_taken
 kind_changed
 kind_fixed
 knowledge_off
+knowledge_search_unavailable
 label_name_taken
 labels_full
 last_admin

@@ -14,6 +14,7 @@ use serde_json::{Map, Value, json};
 use yw_app::AppError;
 use yw_code_team::CodeError;
 use yw_domain::item::FileSize;
+use yw_knowledge::KnowledgeError;
 
 use crate::ui::language::{refusal_words, too_large_words, tr, unfit_words};
 use refusals::{details_of, status_of, told};
@@ -164,6 +165,24 @@ impl ApiError {
         )
     }
 
+    /// This server finds no notes, because it was told not to.
+    pub fn knowledge_search_off() -> Self {
+        Self::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "knowledge_search_unavailable",
+            "this server has no search of notes; whoever runs it turns it on with YW_KNOWLEDGE_DATABASE",
+        )
+    }
+
+    /// The index of the notes cannot be read, for a reason that the log has.
+    pub fn knowledge_search_unusable() -> Self {
+        Self::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "knowledge_search_unavailable",
+            "notes cannot be searched now; whoever runs the server finds the reason in its log",
+        )
+    }
+
     /// As many files are on their way in as the service, or the member, may have.
     pub fn too_many_uploads() -> Self {
         Self::new(
@@ -242,6 +261,18 @@ impl From<AppError> for ApiError {
 impl From<CodeError> for ApiError {
     fn from(error: CodeError) -> Self {
         told(error)
+    }
+}
+
+impl From<KnowledgeError> for ApiError {
+    fn from(error: KnowledgeError) -> Self {
+        match error {
+            KnowledgeError::App(error) => Self::from_app(error),
+            error @ (KnowledgeError::Index(_) | KnowledgeError::Model(_)) => {
+                tracing::error!(error = ?error, "notes could not be looked for");
+                Self::knowledge_search_unusable()
+            }
+        }
     }
 }
 

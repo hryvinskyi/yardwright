@@ -162,7 +162,13 @@ impl IndexNotes {
         });
         self.is_to_be_purged |= has_removed.await?;
         self.known.retain(|project, _| projects.contains(project));
-        self.queue = projects.into();
+        // Those that wait keep their turns, so that one which changes all the time holds up no other.
+        self.queue.retain(|project| projects.contains(project));
+        for project in projects {
+            if !self.queue.contains(&project) {
+                self.queue.push_back(project);
+            }
+        }
         Ok(())
     }
 

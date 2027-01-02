@@ -11,7 +11,7 @@ mod support;
 #[cfg(test)]
 mod admin;
 #[cfg(test)]
-mod code_graphs;
+mod files_beside;
 #[cfg(test)]
 mod indexing;
 #[cfg(test)]

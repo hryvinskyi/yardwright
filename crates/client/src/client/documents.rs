@@ -16,8 +16,9 @@ use yw_domain::ids::{ConflictId, VersionId};
 use super::{Client, Repeat};
 use crate::api::{
     Conflicts, DocumentChange, DocumentFacts, DocumentHistory, DocumentInVersion, DocumentList,
-    DocumentName, DocumentRestored, DocumentsQuery, EditNote, EraseVersions, MoveDocument,
-    NoteParagraphs, RemoveDocument, RestoreDocument, SettleConflict, VersionsErased, WriteDocument,
+    DocumentName, DocumentRestored, DocumentsQuery, EditNote, EraseVersions, FoundNotes,
+    MoveDocument, NoteParagraphs, NotesSearch, RelatedDocuments, RemoveDocument, RestoreDocument,
+    SettleConflict, VersionsErased, WriteDocument,
 };
 use crate::error::ClientError;
 
@@ -43,6 +44,29 @@ impl Client {
     pub async fn documents(&self, query: &DocumentsQuery) -> Result<DocumentList, ClientError> {
         let request = self.request(Method::GET, "/v1/knowledge/documents");
         self.newer_route(self.send(request.query(query)).await)
+    }
+
+    /// `GET /v1/knowledge/search`: the notes that answer a question.
+    ///
+    /// # Errors
+    /// `knowledge_off`; `knowledge_search_unavailable` from a server that cannot search; [`ClientError`].
+    pub async fn search_notes(&self, search: &NotesSearch) -> Result<FoundNotes, ClientError> {
+        let request = self.request(Method::GET, "/v1/knowledge/search");
+        self.newer_route(self.send(request.query(search)).await)
+    }
+
+    /// `GET /v1/knowledge/document/related`: what links to a document, where its links lead, and what is close
+    /// by its meaning.
+    ///
+    /// # Errors
+    /// `knowledge_off`, `not_found`, `document_removed`; `knowledge_search_unavailable` from a server that
+    /// cannot search; [`ClientError`].
+    pub async fn related_documents(
+        &self,
+        document: &DocumentName,
+    ) -> Result<RelatedDocuments, ClientError> {
+        let request = self.request(Method::GET, "/v1/knowledge/document/related");
+        self.newer_route(self.send(request.query(&Of::one(document))).await)
     }
 
     /// `GET /v1/knowledge/document`: what is known of a document, in its latest version or in `version`.
