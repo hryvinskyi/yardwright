@@ -527,10 +527,16 @@ async fn settle(args: KbSettleArgs, base: &Base, ctx: &Context) -> Result<(), Fa
 async fn erase(args: KbEraseArgs, base: &Base, ctx: &Context) -> Result<(), Failure> {
     let document = base.facts(&args.document, None).await?.at.document;
     let count = args.versions.len();
-    let what = format!(
-        "What {count} earlier version(s) of {} held is erased for good. Their places in the history stay, and snapshots of the database keep the content until their time is over.",
-        document.path
-    );
+    let path = &document.path;
+    let what = if args.begin_anew {
+        format!(
+            "What the open editors of {path} share is begun anew from its text. What they wrote and the server cannot read is lost."
+        )
+    } else {
+        format!(
+            "What {count} earlier version(s) of {path} held is erased for good. Their places in the history stay, and snapshots of the database keep the content until their time is over."
+        )
+    };
     agreed(&what, args.yes, ctx)?;
     let versions = EraseVersions {
         document: args.document,
@@ -538,6 +544,9 @@ async fn erase(args: KbEraseArgs, base: &Base, ctx: &Context) -> Result<(), Fail
     };
     let erased = base.erase(&versions).await?;
     show(ctx, &erased, || {
+        if args.begin_anew {
+            return "Begun anew.".to_owned();
+        }
         let count = erased.erased.len();
         let mut text = format!("Erased what {count} version(s) held.");
         if erased.held_elsewhere > 0 {

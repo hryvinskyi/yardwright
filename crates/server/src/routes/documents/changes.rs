@@ -139,12 +139,11 @@ pub struct RejoinBody {
 
 /// Takes in the whole text of a note from a program that was away too long to go on with the joint one. It was
 /// made from the text `base`, which the document said once, or from the version `from`; with neither of them, all
-/// of it becomes a conflict. So does a text for a note that was removed.
+/// of it becomes a conflict. So does a text for a note that was removed, and one that the note has no room for.
 ///
 /// # Errors
 /// `forbidden`, `knowledge_off`, `not_found`; `invalid_request` naming `path`, `id`, `key`, `text`, `base`, `from`
-/// or `run`; `not_a_note`, `version_elsewhere`, `key_taken`, `document_too_large`, `text_lost` without
-/// `accept_loss`, `document_busy`.
+/// or `run`; `not_a_note`, `version_elsewhere`, `key_taken`, `text_lost` without `accept_loss`, `document_busy`.
 pub async fn rejoin(
     State(state): State<AppState>,
     Authed(actor): Authed,

@@ -296,8 +296,12 @@ pub struct KbEraseArgs {
     #[arg(value_parser = parse_document)]
     pub document: DocumentName,
     /// The versions, as `yw kb history` shows them; not the latest one.
-    #[arg(required = true, value_name = "VERSION", value_parser = parse_version)]
+    #[arg(required_unless_present = "begin_anew", value_name = "VERSION", value_parser = parse_version)]
     pub versions: Vec<VersionId>,
+    /// Erase no version. Have only what the open editors of the note share begun anew, for a note that nobody can
+    /// open or write because that is damaged.
+    #[arg(long, conflicts_with = "versions")]
+    pub begin_anew: bool,
     /// Go ahead without asking.
     #[arg(long)]
     pub yes: bool,

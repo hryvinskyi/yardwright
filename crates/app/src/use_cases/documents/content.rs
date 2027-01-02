@@ -123,7 +123,7 @@ impl Content {
 
     /// A text that was put together for a document that says `current`. It can have become longer than one that is
     /// sent may be, and is taken then when the document was no shorter.
-    fn put_together(
+    pub(super) fn put_together(
         text: String,
         was_straightened: bool,
         current: &str,

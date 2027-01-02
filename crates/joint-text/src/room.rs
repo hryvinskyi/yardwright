@@ -91,7 +91,7 @@ struct Guest {
 pub struct Room {
     text: JointText,
     guests: BTreeMap<GuestId, Guest>,
-    /// Whose each number is. Somebody can come back with more that they wrote under it.
+    /// Whose each number is, since the room was made. Somebody can come back with more that they wrote under it.
     owners: BTreeMap<Writer, PersonId>,
     /// Those who wait until what the others sent is stored.
     arriving: Vec<Arrival>,
@@ -253,7 +253,9 @@ impl Room {
             count: guest.sent,
         };
         let are_awaiting = !self.arriving.is_empty() || !self.asking.is_empty();
-        if are_awaiting && self.waiting.is_any() {
+        // Nothing overtakes what is held back, also when whoever it was for has left.
+        let is_held = are_awaiting || self.waiting.held().next().is_some();
+        if is_held && self.waiting.is_any() {
             self.waiting.hold(sent);
             return Ok(Ok(Vec::new()));
         }

@@ -57,7 +57,7 @@ async fn look(shared: &Arc<Shared>, project: Option<ProjectId>) {
             let room = shared.rooms().get(&(project, document)).cloned();
             if let Some(room) = room {
                 // A room that is gone needs to know nothing.
-                drop(room.send(Inside::Look(look)).await);
+                drop(room.send(Inside::Look(look.ok())).await);
             }
         }
     }

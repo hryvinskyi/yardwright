@@ -84,11 +84,12 @@ impl SettleDocumentConflict {
                     return Err(DocumentRefused::ConflictSettled { end: *end }.into());
                 }
             };
-            if let (ConflictEnd::Taken, Editions::Removed { other, .. }, Some(_)) =
+            if let (ConflictEnd::Taken, Editions::Removed { common, other }, Some(_)) =
                 (input.end, editions, document.removed_at)
             {
                 drop(work);
                 let text = other.clone();
+                Content::put_together(text.clone(), false, common)?;
                 match self.bring_back(hand, document, &conflict, text).await? {
                     Some(done) => return Ok(done),
                     None => continue,

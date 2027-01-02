@@ -4,7 +4,7 @@ use tokio::task::spawn_blocking;
 
 use yw_app::AppError;
 use yw_app::records::LiveMark;
-use yw_app::use_cases::{Joined, LiveDocument, LiveLook, LiveRefused, RejoinBase};
+use yw_app::use_cases::{Joined, LiveDocument, LiveLook, RejoinBase};
 use yw_domain::document::Document;
 use yw_joint_text::{Arrival, Damaged, JointText, Known, Message, PersonId, Room, Writer};
 
@@ -115,19 +115,23 @@ impl RoomTask {
             state,
             edits,
         } = live;
-        if let Some(text) = &mut self.text
+        if let Some(text) = &self.text
             && text.mark.lineage == state.mark.lineage
         {
-            let is_new = text.mark != state.mark;
+            let (is_new, is_all_in_it) = (text.mark != state.mark, edits.is_empty());
             if is_new {
-                let stored = edits.iter().map(|edit| edit.change.as_slice());
-                let stored = std::iter::once(state.state.as_slice()).chain(stored);
-                let out = text.room.catch_up(stored);
-                self.carry_out(out);
+                let (state, edits) = (state.state, edits);
+                let catch_up = move |room: &mut Room| {
+                    let edits = edits.iter().map(|edit| edit.change.as_slice());
+                    room.catch_up(std::iter::once(state.as_slice()).chain(edits))
+                };
+                if let Some(out) = self.in_room(true, catch_up).await {
+                    self.carry_out(out);
+                }
             }
             self.stands(document, state.mark);
             if is_new {
-                self.tell_version(edits.is_empty());
+                self.tell_version(is_all_in_it);
             }
             return if self.text.is_some() {
                 Ok(())
@@ -151,11 +155,12 @@ impl RoomTask {
         Ok(())
     }
 
-    pub(super) async fn looked(&mut self, look: Result<LiveLook, LiveRefused>) {
+    /// Goes on from where a look found the document; `None` when it was refused.
+    pub(super) async fn looked(&mut self, look: Option<LiveLook>) {
         let Some(text) = &self.text else {
             return;
         };
-        if let Ok(LiveLook { document, mark }) = look
+        if let Some(LiveLook { document, mark }) = look
             && mark == text.mark
             && document.head == text.document.head
         {

@@ -265,7 +265,7 @@ fn what_somebody_wrote_who_was_never_here_comes_with_an_exchange_only() {
 }
 
 #[test]
-fn a_number_stays_the_persons_who_opened_the_text_under_it() {
+fn in_one_room_a_number_stays_the_persons_who_opened_the_text_under_it() {
     let (mut room, [_, bob]) = room("one", [ALICE, BOB]);
     room.leave(BOB);
     let forged = {
@@ -362,6 +362,24 @@ fn whoever_arrives_comes_in_though_another_one_writes_all_the_time() {
     bob.hears(&out);
     assert_eq!(bob.says(), "abcd", "what was held back is not lost");
     assert!(out.contains(&Out::Kept(ALICE, 5)));
+}
+
+#[test]
+fn what_was_held_back_for_somebody_who_left_is_overtaken_by_nothing() {
+    let (mut room, [alice]) = room("", [ALICE]);
+    let state = room.text().state().unwrap();
+    let text = JointText::kept(&state, [], Writer::of(200)).unwrap();
+    let bob = Person { guest: BOB, text };
+    room.take(ALICE, alice.types(0, "a")).unwrap();
+    room.to_save().unwrap();
+    room.arrive(bob.arrival()).unwrap();
+    room.take(ALICE, alice.types(1, "b")).unwrap();
+    room.leave(BOB);
+    assert_eq!(room.take(ALICE, alice.types(2, "c")).unwrap(), []);
+    assert_eq!(room.saved().unwrap(), [Out::Kept(ALICE, 2)]);
+    room.to_save().unwrap();
+    assert_eq!(room.saved().unwrap(), [Out::Kept(ALICE, 4)]);
+    assert_eq!(room.text().text().unwrap(), "abc");
 }
 
 #[test]

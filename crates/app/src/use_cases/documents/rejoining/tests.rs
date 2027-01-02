@@ -180,6 +180,21 @@ async fn what_was_written_into_a_note_that_is_back_goes_onto_what_it_says() {
 }
 
 #[tokio::test]
+async fn a_removed_note_does_not_come_back_longer_than_a_note_may_be() {
+    let base = Base::new().await;
+    let id = base.begin("a.md", SPEC).await;
+    base.remove(id).await;
+    let long = SPEC.replace("Two", &"Two ".repeat(300_000));
+    let kept = sent(&base, &input(&base, id, of_spec()), &long).await;
+    let conflict = kept.unwrap().conflicts.remove(0);
+
+    let taken = settle(&base, conflict.id, ConflictEnd::Taken).await;
+
+    assert_eq!(refusal(taken).code(), "document_too_large");
+    assert_eq!(base.conflicts(id).await, [conflict]);
+}
+
+#[tokio::test]
 async fn a_lost_answer_is_given_again_once_the_document_is_removed() {
     let base = Base::new().await;
     let id = base.begin("a.md", SPEC).await;

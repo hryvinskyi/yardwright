@@ -55,7 +55,7 @@ pub struct LiveOptions {
     pub documents_of_member: usize,
     /// How many documents may be open.
     pub documents: usize,
-    /// How many whole texts may be on their way at once.
+    /// How many whole texts may set out at once. One that is taken slowly soon counts for its connection only.
     pub exchanges: usize,
     /// How many bytes may wait for a connection that takes them slowly.
     pub most_waiting: usize,

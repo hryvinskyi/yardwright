@@ -40,8 +40,8 @@ pub(super) enum Inside {
     Said(GuestId, Message),
     /// Somebody closed it.
     Leave(GuestId),
-    /// The document stands here, or takes nothing any more.
-    Look(Result<LiveLook, LiveRefused>),
+    /// The document stands here; `None` when it may not be open any more, which the room finds out itself.
+    Look(Option<LiveLook>),
 }
 
 /// Somebody who opens a document.
@@ -452,6 +452,8 @@ impl RoomTask {
 
     /// Lets the document go out of memory, unless somebody is about to open it.
     async fn leave_memory(&mut self) -> bool {
+        // Whoever opens the document next reads it from the database.
+        self.finish_storing().await;
         let had_text = self.text.take().is_some();
         self.empty_since = Instant::now();
         let write = &self.shared.app.write_live;

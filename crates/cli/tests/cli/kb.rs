@@ -103,6 +103,8 @@ fn a_document_is_written_read_changed_moved_removed_and_brought_back() {
     assert_eq!(status(&asked), 2, "{}", text(&asked.stdout));
     let erased = desk.done("alice", &["erase", "Back.md", &edited, "--yes"], "");
     assert_eq!(erased["erased"][0].to_string(), edited);
+    let freed = desk.done("alice", &["erase", "Back.md", "--begin-anew", "--yes"], "");
+    assert_eq!(freed["erased"], serde_json::json!([]));
 }
 
 #[test]
