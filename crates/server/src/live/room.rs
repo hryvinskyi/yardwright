@@ -224,9 +224,14 @@ impl RoomTask {
                 let joined = write.join(self.project, self.id, held).await;
                 let (live, joined) = joined.map_err(|error| self.why(&error))?;
                 if let Joined::Rejoin(base) = joined {
-                    let text_follows = live.state.mark.lineage == lineage;
-                    line.tell(&rejoin(channel, base, text_follows));
-                    if text_follows {
+                    let is_same_text = live.state.mark.lineage == lineage;
+                    let follow = if is_same_text {
+                        1 + live.edits.len()
+                    } else {
+                        0
+                    };
+                    line.tell(&rejoin(channel, base, follow));
+                    if is_same_text {
                         line.say(channel, &Message::Missing(live.state.state), Some(exchange));
                         for edit in live.edits {
                             line.say(channel, &Message::Change(edit.change), None);
@@ -669,7 +674,7 @@ fn digest(text: &JointText) -> Option<ContentDigest> {
     ))
 }
 
-const fn rejoin(channel: u32, base: RejoinBase, text_follows: bool) -> Tells {
+const fn rejoin(channel: u32, base: RejoinBase, follow: usize) -> Tells {
     let (base, version) = match base {
         RejoinBase::Confirmed => ("confirmed", None),
         RejoinBase::Version(version) => ("version", Some(version)),
@@ -679,7 +684,7 @@ const fn rejoin(channel: u32, base: RejoinBase, text_follows: bool) -> Tells {
         channel,
         base,
         version,
-        text_follows,
+        follow,
     }
 }
 

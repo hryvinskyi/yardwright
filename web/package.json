@@ -14,7 +14,10 @@
     "@playwright/test": "^1.64.1",
     "@types/node": "^26.6.5",
     "esbuild": "0.28.2",
+    "lib0": "0.2.121",
     "preact": "11.3.0",
-    "typescript": "^7.0.2"
+    "typescript": "^7.0.2",
+    "y-protocols": "1.0.7",
+    "yjs": "13.6.33"
   }
 }

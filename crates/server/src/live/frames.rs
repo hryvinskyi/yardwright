@@ -120,9 +120,9 @@ pub enum Tells {
         /// The version, when it was made from one.
         #[serde(skip_serializing_if = "Option::is_none")]
         version: Option<VersionId>,
-        /// Whether the text that is here follows on the channel: a program that it has everything of sends
-        /// nothing.
-        text_follows: bool,
+        /// How many messages follow on the channel with the text that is here. A program that finds in it
+        /// everything of its own sends nothing.
+        follow: usize,
     },
     /// The document of the channel, or the whole connection, is closed.
     Closed {

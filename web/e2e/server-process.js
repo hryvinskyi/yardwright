@@ -7,7 +7,8 @@
 
 import { execFile, spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { copyFile, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
@@ -38,6 +39,10 @@ export const ADMINS_MAKE_PROJECTS = Object.freeze({ YW_NEW_PROJECTS: 'admins' })
  * @property {string} adminToken the admin `alice`'s token
  * @property {string} memberToken the member `bob`'s token
  * @property {string} database the path of the server's database file
+ * @property {() => Promise<void>} kill ends the server outright, as a machine that loses its power does
+ * @property {() => Promise<void>} startAgain starts it over the same database, at another address
+ * @property {(copy: string) => Promise<void>} copyDatabase keeps a copy of the database of a server that was killed
+ * @property {(copy: string) => Promise<void>} restoreDatabase puts that copy in the place of the database
  * @property {() => Promise<void>} stop ends the server and removes its database
  */
 
@@ -87,6 +92,19 @@ function listeningAddress(child) {
 }
 
 /**
+ * Copies a database that no server has open, with what was not yet moved into its main file.
+ * @param {string} from
+ * @param {string} to
+ */
+async function copyOver(from, to) {
+  await Promise.all(['-wal', '-shm'].map((part) => rm(`${to}${part}`, { force: true })));
+  await copyFile(from, to);
+  if (existsSync(`${from}-wal`)) {
+    await copyFile(`${from}-wal`, `${to}-wal`);
+  }
+}
+
+/**
  * Starts a server with the project `widgets`, its admin `alice` and its member `bob`.
  * @param {string} binary the path of the built `yw-server`
  * @param {Readonly<Record<string, string>>} [settings] what else its environment says
@@ -101,32 +119,47 @@ export async function startServer(binary, settings = {}) {
       ['admin', 'init', '--project', PROJECT, '--admin', 'alice', '--name', 'Alice Example'],
       { env },
     );
-    const child = spawn(binary, ['serve'], {
-      env: { ...env, YW_LISTEN: '127.0.0.1:0', ...settings },
-      stdio: ['ignore', 'pipe', 'ignore'],
-    });
-    const gone = once(child, 'exit');
+    const serve = () => {
+      const child = spawn(binary, ['serve'], {
+        env: { ...env, YW_LISTEN: '127.0.0.1:0', ...settings },
+        stdio: ['ignore', 'pipe', 'ignore'],
+      });
+      return { child, gone: once(child, 'exit') };
+    };
+    let running = serve();
+    const kill = async () => {
+      running.child.kill('SIGKILL');
+      await running.gone;
+    };
     const stop = async () => {
       // Outright, as nothing of the database is kept; and waited for, as a server that still runs
       // can write a file into the folder while that is being removed.
-      child.kill('SIGKILL');
-      await gone;
+      await kill();
       await rm(scratch, { recursive: true, force: true });
     };
     try {
-      const address = await listeningAddress(child);
+      const address = await listeningAddress(running.child);
       const member = await run(
         binary,
         ['admin', 'member', 'add', 'bob', '--project', PROJECT, '--name', 'Bob Example'],
         { env },
       );
-      return {
+      /** @type {RunningServer} */
+      const server = {
         url: `http://${address}`,
         adminToken: tokenOf(init.stdout),
         memberToken: tokenOf(member.stdout),
         database: env.YW_DATABASE,
+        kill,
+        startAgain: async () => {
+          running = serve();
+          server.url = `http://${await listeningAddress(running.child)}`;
+        },
+        copyDatabase: (copy) => copyOver(env.YW_DATABASE, join(scratch, copy)),
+        restoreDatabase: (copy) => copyOver(join(scratch, copy), env.YW_DATABASE),
         stop,
       };
+      return server;
     } catch (error) {
       await stop();
       throw error;
