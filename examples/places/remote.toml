@@ -1,0 +1,11 @@
+contract = 1
+id = "example.remote"
+version = "1.0.0"
+protocols = [1]
+program = "lend"
+arguments = ["remote"]
+operations = ["provide", "execute", "release"]
+
+[settings]
+host = { type = "text", required = true }
+folder = { type = "text", required = true }

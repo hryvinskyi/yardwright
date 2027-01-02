@@ -1,0 +1,10 @@
+contract = 1
+id = "example.container"
+version = "1.0.0"
+protocols = [1]
+program = "lend"
+arguments = ["container"]
+operations = ["provide", "execute", "release"]
+
+[settings]
+image = { type = "text", required = true }

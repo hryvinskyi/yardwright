@@ -41,6 +41,9 @@ pub fn run(
                 Operation::Discover,
                 Operation::Publish,
                 Operation::Published,
+                Operation::Provide,
+                Operation::Execute,
+                Operation::Release,
             ];
             let names = installed.operations();
             if !known.iter().any(|known| names.contains(known.name())) {

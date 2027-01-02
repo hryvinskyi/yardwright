@@ -18,8 +18,9 @@ allowed licences.
 
 This page is for whoever writes an extension. It needs a yw newer than 0.9.1 and macOS or Linux. Whoever runs yw plugs
 it in, as [Have a program judge the work](operations.md#have-a-program-judge-the-work) tells. An extension can also
-publish a release: [Write a program that publishes a release](release-programs.md) is about that. And it can [say what a
-project consists of](#say-what-a-project-consists-of), for `yw init`.
+publish a release: [Write a program that publishes a release](release-programs.md) is about that. It can lend a place
+for commands: [Write a program that lends a place for commands](environment-programs.md) is about that. And it can [say
+what a project consists of](#say-what-a-project-consists-of), for `yw init`.
 
 - For a first result, go through [Your first check](#your-first-check). Its first six steps take Python 3.8 or newer and
   `git`, and no server.
@@ -525,7 +526,7 @@ A TOML file of 64 KiB at most. It takes no other keys than these.
 | `program` | a text | The file to start, by its path from the folder of the manifest, in it or below it. It is executable and no link. yw does not look for it in `PATH`. |
 | `module` | a text | The WebAssembly module to run, by its path from the folder of the manifest, in it or below it. It is no link. A manifest names either a `program` or a `module`. |
 | `arguments` | a list of texts | What it is started with. |
-| `operations` | a list of texts, required | What it can do: `check` to judge the work of a run, `discover` to [say what a project consists of](#say-what-a-project-consists-of), `publish` and `published` together to [publish a release](release-programs.md). A module can `check` and `discover`. |
+| `operations` | a list of texts, required | What it can do: `check` to judge the work of a run, `discover` to [say what a project consists of](#say-what-a-project-consists-of), `publish` and `published` together to [publish a release](release-programs.md), and `provide`, `execute` and `release` together to [lend a place for commands](environment-programs.md). A module can `check` and `discover`. |
 | `variables` | a list of texts | The names of the environment variables that it needs. |
 | `[limits]` | a table | For a module: `memory_mib`, the memory that it may have, from 1 to 1024 MiB. Without it, 256. yw refuses `[limits]` beside a `program`, because it cannot hold a program to them. |
 | `[settings]` | a table | The settings that it takes: the name of each, with its `type` and whether it is `required`. |

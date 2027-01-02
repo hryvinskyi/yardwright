@@ -7,6 +7,11 @@ takes its description from here.
 
 ### New
 
+- **Commands of a run in a container or on another machine.** `[[run.executors]]` in `run.toml` names a place that a
+  program lends, and what that place has to have: a version of PHP, a container, memory. Commands that prepare and check
+  the work say `on = "<name>"` and run there, and so do a pipeline's own commands. When the place lacks something, the
+  run waits for you, and nothing runs on your machine instead. The run gives the place back, and `yw run status` shows
+  one that still stands. Two programs are ready in `examples/places`, for docker and for ssh.
 - **Run settings made in the browser.** *Look at the project…* in the settings shows which commands of the project would
   judge the work of a run on that machine, and writes those you take, as `yw init` does in the terminal. It works also
   where a machine has no run settings yet, and asks for the code of its terminal.

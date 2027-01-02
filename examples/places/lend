@@ -1,0 +1,203 @@
+#!/usr/bin/env python3
+"""Lends yw a place to run the commands of a run in: a container, or a folder on another machine.
+
+`lend container` makes a container of the image in the settings with the docker command. `lend remote` makes a
+folder on a Linux machine that ssh signs in to without a question. Both need sh, tar, xargs and setsid there.
+
+In the place, `work` holds the files of the commit, `files` names them, and `handle` tells this place from one
+that was made anew under the same name.
+"""
+import io
+import json
+import os
+import re
+import shlex
+import subprocess
+import sys
+import tarfile
+import uuid
+
+
+class Failed(Exception):
+    """Something did not work, and why."""
+
+
+def run(command, **means):
+    """What the command prints. What it says of a failure is told, and shown on the standard error too."""
+    done = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, **means)
+    said = done.stderr.decode(errors="replace")
+    sys.stderr.write(said)
+    if done.returncode != 0:
+        last = said.strip().splitlines()[-1:] or ["it said nothing"]
+        raise Failed(f"{command[0]} ended with status {done.returncode}: {last[0]}")
+    return done.stdout.decode(errors="replace")
+
+
+class Container:
+    isolation = "container"
+    root = "/yw"
+
+    def __init__(self, name, settings):
+        self.name, self.image = name, settings["image"]
+
+    def known(self):
+        """The id of the container with this name, when this program made one, and whether it runs."""
+        label = f"label=yw.place={self.name}"
+        seen = run(["docker", "ps", "--all", "--no-trunc", "--filter", label, "--format", "{{.ID}} {{.State}}"])
+        return seen.split()
+
+    def make(self, needs):
+        known = self.known()
+        if not known:
+            network = "none" if needs.get("network") == "none" else "bridge"
+            run(["docker", "run", "--detach", "--init", "--name", self.name, "--label", f"yw.place={self.name}",
+                 "--network", network, "--entrypoint", "sleep", self.image, "infinity"])
+        elif known[1] != "running":
+            run(["docker", "start", known[0]])
+
+    def network(self):
+        mode = run(["docker", "inspect", "--format", "{{.HostConfig.NetworkMode}}", self.name])
+        return "none" if mode.strip() == "none" else "open"
+
+    def there(self, *command):
+        return ["docker", "exec", "--interactive", self.name, *command]
+
+    def remove(self):
+        known = self.known()
+        if known:
+            run(["docker", "rm", "--force", "--volumes", known[0]])
+
+
+class Remote:
+    isolation = "machine"
+
+    def __init__(self, name, settings):
+        self.host = settings["host"]
+        self.root = f"{settings['folder'].rstrip('/')}/{name}"
+
+    def make(self, needs):
+        run(self.there("mkdir", "-p", self.root))
+
+    def network(self):
+        return "open"
+
+    def there(self, *command):
+        options = ["-o", "BatchMode=yes", "-o", "ServerAliveInterval=15"]
+        return ["ssh", *options, "--", self.host, shlex.join(command)]
+
+    def remove(self):
+        run(self.there("rm", "-rf", self.root))
+
+
+def packed(tree):
+    """The files that git knows in the tree, and their names, as a tar archive."""
+    names = run(["git", "-C", tree, "ls-files", "-z"]).split("\0")[:-1]
+    # A submodule is a folder here. Its files are those of another repository.
+    names = [name for name in names if not os.path.isdir(f"{tree}/{name}") or os.path.islink(f"{tree}/{name}")]
+    listed = "".join(f"{name}\0" for name in names).encode(errors="surrogateescape")
+    out = io.BytesIO()
+
+    def nobodys(member):
+        member.uid = member.gid = 0
+        member.uname = member.gname = ""
+        return member
+
+    with tarfile.open(fileobj=out, mode="w") as archive:
+        member = tarfile.TarInfo("files")
+        member.size = len(listed)
+        archive.addfile(member, io.BytesIO(listed))
+        for name in names:
+            archive.add(f"{tree}/{name}", f"work/{name}", recursive=False, filter=nobodys)
+    return out.getvalue()
+
+
+# The files of the earlier work go, and what commands made beside them stays.
+BRING = """
+mkdir -p "$1/work" && cd "$1" || exit
+if [ -f files ]; then (cd work && xargs -0 rm -f -- < ../files) || exit; fi
+tar -xf - || exit
+[ -s handle ] || printf %s "$2" > handle || exit
+cat handle
+"""
+
+
+def version(place, tool):
+    """The version of the tool there, or None."""
+    for asks in ("--version", "version"):
+        asked = subprocess.run(place.there(tool, asks), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                               stderr=subprocess.STDOUT)
+        found = re.search(r"\d+(\.\d+)*", asked.stdout.decode(errors="replace"))
+        if asked.returncode == 0 and found:
+            return found.group()
+    return None
+
+
+def provide(place, work):
+    needs = work["needs"]
+    try:
+        place.make(needs)
+        handle = run(place.there("sh", "-c", BRING, "sh", place.root, uuid.uuid4().hex), input=packed(work["tree"]))
+        offers = {"isolation": place.isolation, "network": place.network()}
+        tools = {tool: version(place, tool) for tool in needs.get("tools", {})}
+        offers["tools"] = {tool: known for tool, known in tools.items() if known}
+        if "memory_mib" in needs:
+            memory = run(place.there("cat", "/proc/meminfo"), stdin=subprocess.DEVNULL)
+            offers["memory_mib"] = int(re.search(r"MemTotal: +(\d+) kB", memory).group(1)) // 1024
+    except (Failed, OSError) as why:
+        return {"outcome": "broken", "reason": str(why)}
+    return {"outcome": "ready", "handle": handle, "offers": offers}
+
+
+# It is read from the standard input, so that no value stands in a list of processes. That input stays open
+# while the command works. When it ends before, because this program was stopped or the connection broke, the
+# command is ended there.
+EXECUTE = """{{
+cd {work} && [ "$(cat ../handle)" = {handle} ] || exit
+{variables}
+exec 3<&0
+setsid sh -c {command} </dev/null >&2 3<&- &
+job=$!
+(cat <&3; kill -s KILL -- "-$job") >/dev/null 2>&1 &
+watch=$!
+wait "$job"
+status=$?
+kill "$watch"
+echo "ended $status"
+exit
+}}
+"""
+
+
+def execute(place, work):
+    variables = (f"export {name}={shlex.quote(value)}" for name, value in work["variables"].items())
+    script = EXECUTE.format(
+        work=shlex.quote(f"{place.root}/work"),
+        handle=shlex.quote(work["handle"]),
+        variables="\n".join(variables),
+        command=shlex.quote(work["command"]),
+    )
+    with subprocess.Popen(place.there("sh", "-s"), stdin=subprocess.PIPE, stdout=subprocess.PIPE) as shell:
+        try:
+            shell.stdin.write(script.encode())
+            shell.stdin.flush()
+        except BrokenPipeError:
+            return {"outcome": "lost", "reason": "the place took no command"}
+        ended = re.fullmatch(rb"ended (\d+)\n", shell.stdout.readline())
+    if not ended:
+        return {"outcome": "lost", "reason": "the place is gone, or the connection to it broke"}
+    return {"outcome": "ended", "status": int(ended.group(1))}
+
+
+def release(place, work):
+    try:
+        place.remove()
+    except (Failed, OSError) as why:
+        return {"outcome": "kept", "reason": str(why)}
+    return {"outcome": "released"}
+
+
+request = json.loads(sys.stdin.readline())
+asked = request["params"]
+lent = {"container": Container, "remote": Remote}[sys.argv[1]](asked["name"], asked["settings"])
+result = {"provide": provide, "execute": execute, "release": release}[request["method"]](lent, asked)
+print(json.dumps({"jsonrpc": "2.0", "id": request["id"], "result": result}))

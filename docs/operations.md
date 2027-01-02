@@ -2762,6 +2762,88 @@ A command that fails keeps no tree here either. `yw run tree <run> --close` says
 item shows the same reason where the tree was, and the terminal of `yw run listen` has it too. The output is listed
 among those of `opening its tree`.
 
+### Run commands in another place
+
+The commands that prepare and check the work usually run on your machine. A project can need another place for them: a
+container with its version of PHP, or a machine with more memory. An *executor* is such a place. A program that is
+plugged in makes it for a run, and the run gives it back.
+
+yw brings none. [Two that are ready](environment-programs.md#two-that-are-ready) make a container, or a folder on
+another machine. [Write a program that lends a place for commands](environment-programs.md) is for whoever makes
+another.
+
+1. Install the program in a folder outside the checkout and its worktrees, and have yw look at it:
+
+   ```sh
+   yw extension check /opt/widgets/places/container.toml
+   ```
+
+2. Name it in `.git/yw/run.toml`, describe the executor, and say `on` for each command that runs there:
+
+   ```toml
+   [[run.extensions]]
+   manifest = "/opt/widgets/places/container.toml"
+
+   [[run.executors]]
+   name = "php"
+   extension = "example.container"
+   settings = { image = "registry.example.com/widgets/php:8.3" }
+   needs = { isolation = "container", tools = { php = "8.3", composer = "2" } }
+
+   [[run.prepare]]
+   name = "install"
+   command = "composer install --no-interaction"
+   on = "php"
+
+   [[run.checks]]
+   name = "tests"
+   command = "vendor/bin/phpunit"
+   on = "php"
+   ```
+
+3. Run `yw run preflight` in the checkout. It starts no program, and lists what runs where: *executor php runs install,
+   tests*.
+
+Commands of `[[run.prepare]]`, `[[run.checks]]`, `[[run.clean_up]]` and of [a pipeline's own
+steps](#give-runs-an-order-of-their-own) can say `on`. A command without it runs on your machine. One project can have
+several executors. [The reference](run-settings.md#runexecutors) has every key.
+
+- **The place is compared with `needs` before anything runs in it.** When it has another version, is kept apart less
+  than `needs` says, or the program says nothing of it, the run is `held up` and tells what is missing. The command
+  never runs on your machine instead.
+- **The place gets the work as it is committed.** Files that git ignores, and those of `copy`, are not in it. What
+  commands make there stays there between the checks of a run, and does not come back to your machine.
+- **Preparation follows the place.** When it had to be made anew, the commands of `[[run.prepare]]` with the same `on`
+  run there again before the next command.
+- **A failure of the place is no verdict on the work.** When it does not answer, yw asks again after 1 minute, and once
+  more after another 5. Then the run is [`held up`](#tell-a-failure-of-the-machine-from-a-failure-of-the-work).
+- **The agent works on your machine.** It is told the names of the checks that yw makes elsewhere, and does not run them
+  itself. A check that refuses the work takes a fix round, as always.
+- **Variables.** A command there gets those that `variables` of `[run]` names, and those that yw sets. It does not get
+  your `PATH` or `HOME`. The values go to the program on its standard input, and yw writes them down nowhere.
+- **Runs share no place.** Each has its own, also when a worktree comes from the pool. The limits of the pool hold as
+  they do without an executor.
+- The commands of `[[run.before_push]]` and of `[[run.views]]`, those of a candidate and those that judge the work of a
+  comparison run on your machine. A comparison refuses shared settings in which `prepare` or `clean_up` says `on`.
+
+#### Give a place back
+
+A run gives its places back when it lets go of its tree, after the commands of `[[run.clean_up]]`. That has 2 minutes
+of its own. When a place is not given back, the terminal warns and `yw run status` shows it:
+
+```text
+  The place yw-php-3f9a61c07b2e48d5 of the executor 'php' still stands. yw run resume r-4f2a… gives it up.
+```
+
+`yw run stop` and `yw run delete` try it once more too. yw gives up only what the run itself asked for, and notes a
+place before it asks. So a place is known also when yw was killed while the place was made.
+
+Keep the executor and its program in `run.toml` until the runs that began with them are over: a run gives a place back
+with the program that lent it.
+
+A yw older than this one refuses a `run.toml` with `[[run.executors]]` or `on`. Update every yw that works in the
+checkout first.
+
 ### Tell a failure of the machine from a failure of the work
 
 A command can fail for a reason the work has nothing to do with: the machine ran out of memory, or a service the tests
@@ -2982,7 +3064,7 @@ pipelines say.
 
 | Field | What it says |
 |---|---|
-| `contract` | Required. The version of the rules the file is written for: `1`, or `2` when a step has `outcomes`, `when`, `attempts`, `when_changed` or `beside`. A yw that does not know the version refuses the file |
+| `contract` | Required. The version of the rules the file is written for: `1`, or `2` when a step has `outcomes`, `when`, `attempts`, `when_changed` or `beside`, or one of its commands has `on`. A yw that does not know the version refuses the file |
 | `title` | Required. What the pipeline is for, one line of at most 80 characters |
 | `steps` | Required. 1 to 12 steps, in order |
 
@@ -2993,7 +3075,7 @@ The fields of a step:
 | `name` | Required. Unlike the other steps of the pipeline. Like the name of a pipeline, it is 1 to 40 lowercase letters, digits and `-`, and begins with a letter or a digit |
 | `does` | Required. `work`: the implementer changes the files. `answer`: the implementer reads the files, changes none and answers in words. `approval`: you approve that answer, or say what to change in it. `decision`: you read that answer and [decide what follows](#decide-what-follows-yourself). `checks`: commands judge the work. `review`: another agent judges it |
 | `instructions` | Required with `answer`, and with `work` where several steps do work; not for the other steps. What the agent is to do in this step, at most 4,000 characters. A step of `work` without it is the whole item |
-| `run` | Only with `checks`. The commands of this step, each with a `name` (one line, at most 100 characters) and a `command`. Without it the step has the required checks |
+| `run` | Only with `checks`. The commands of this step, each with a `name` (one line, at most 100 characters) and a `command`, and with `contract = 2` also [`on`](#run-commands-in-another-place). Without it the step has the required checks |
 | `when_changed` | Only beside `run`, and with `contract = 2`. 1 to 20 patterns of files, such as `["web/**"]`. The commands run only [when such a file changed](#checks-for-some-files-alone) |
 | `attempts` | Only with `checks` and `review`, and with `contract = 2`. 1 to 10. How many times this step may refuse the work of a run. The run ends [with the last of them](#end-a-run-that-one-judge-keeps-refusing) |
 | `beside` | Only with `review` and with `checks` that have `run`, and with `contract = 2`. `true`: the step judges the work [at the same time as the step before it](#judge-the-work-in-two-steps-at-once) |

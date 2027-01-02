@@ -159,8 +159,14 @@ fn a_manifest_is_found_by_whatever_name_it_has_and_does_something_that_yw_asks_f
     let refused = check.output().unwrap();
     assert_eq!(status(&refused), 2, "{refused:?}");
     let said = text(&refused.stderr);
-    let known = "it asks for: check, discover, publish, published";
+    let known = "it asks for: check, discover, publish, published, provide, execute, release";
     assert!(said.contains(known), "{said}");
+
+    let lends = "\"provide\", \"execute\", \"release\"";
+    fs::write(&manifest, later.replace("\"check\"", lends)).unwrap();
+    let mut check = desk.command(&["check", "../licences/extension.toml"]);
+    let lends = check.output().unwrap();
+    assert_eq!(status(&lends), 0, "{lends:?}");
 }
 
 #[test]

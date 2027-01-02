@@ -64,6 +64,8 @@ jobs:
         run: |
           rustup target add wasm32-wasip1
           scripts/tests/extension-guide.test.sh target/debug/yw
+      - name: The programs that lend a place for commands do what their guide says, one of them with a real container
+        run: scripts/tests/places.test.py --docker
 
   client:
     name: client (${{ matrix.os }})
