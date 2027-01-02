@@ -39,7 +39,10 @@ pub(crate) fn excerpt(text: &str, question: &str) -> String {
     };
     let shown: String = text.chars().skip(from).take(LONGEST).collect();
     let goes_on = from + LONGEST < length;
-    let whole_words = shown.rsplit_once(char::is_whitespace).filter(|_| goes_on);
+    let whole_words = shown.rsplit_once(char::is_whitespace).filter(|(words, _)| {
+        let has_best = words.chars().count() > best.0 - from;
+        goes_on && has_best
+    });
     let shown = whole_words.map_or(shown.as_str(), |(words, _)| words);
     let before = if from > 0 { "…" } else { "" };
     let after = if goes_on { "…" } else { "" };
@@ -94,5 +97,9 @@ mod tests {
         let address = format!("https://example.com/{}/refunds-guide", "a/".repeat(60));
         let shown = excerpt(&format!("{filling}{address} {filling}{filling}"), "refunds");
         assert!(shown.contains("/refunds-guide filling"), "{shown}");
+
+        let address = format!("https://example.com/refunds-{}", "a".repeat(700));
+        let shown = excerpt(&format!("{filling}{address} {filling}"), "refunds");
+        assert!(shown.contains("/refunds-a"), "{shown}");
     }
 }

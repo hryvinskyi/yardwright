@@ -55,7 +55,7 @@ pub struct RelatedNotesView {
     pub document: DocumentView,
     /// What is near it.
     pub related: Vec<RelatedView>,
-    /// Whether there are more links than are answered.
+    /// Whether there may be more links than are answered.
     pub more: bool,
     /// What was looked through.
     pub coverage: CoverageView,

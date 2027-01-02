@@ -156,12 +156,7 @@ impl FindRelated {
             document,
             related: near.in_order(),
             is_cut,
-            coverage: Coverage {
-                notes_to_come,
-                sections: standing.sections,
-                sections_without_meaning: standing.without_vector,
-                meaning,
-            },
+            coverage: Coverage::of(notes_to_come, standing, meaning),
         })
     }
 
@@ -200,7 +195,7 @@ impl FindRelated {
         Ok(!others.is_empty())
     }
 
-    /// Adds the documents to which the links of this one lead, and says whether there are more.
+    /// Adds the documents to which the links of this one lead, and says whether there may be more.
     async fn linked_from(
         &self,
         open: &mut OpenKnowledge,
@@ -211,7 +206,7 @@ impl FindRelated {
             return Ok(false);
         }
         let Some(text) = said(open, document).await? else {
-            return Ok(false);
+            return Ok(true);
         };
         let led = self.leading(open, vec![(document.clone(), text)]).await?;
         let mut left = MOST;

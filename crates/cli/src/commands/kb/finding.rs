@@ -136,7 +136,7 @@ fn related_text(found: &RelatedDocuments) -> String {
         lines.push(format!("Nothing is near {}.", found.document.path));
     }
     if found.more {
-        lines.push("There are more links than these.".to_owned());
+        lines.push("There may be more links than these.".to_owned());
     }
     lines.extend(to_come(&found.coverage));
     let without = found.coverage.sections_without_meaning;

@@ -10,7 +10,7 @@ use yw_app::use_cases::{NoteAt, OpenKnowledge};
 use yw_domain::document::{Document, DocumentKind, DocumentPath, DocumentRole, RoleSign};
 use yw_domain::ids::DocumentId;
 use yw_domain::settings::KnowledgeSettings;
-use yw_note_index::{Digest, Direction, Found, Hit, Query, names_of};
+use yw_note_index::{Digest, Direction, Found, Hit, Query, Standing as Kept, names_of};
 
 use crate::dependencies::{Dependencies, shelf_of};
 use crate::error::KnowledgeError;
@@ -83,7 +83,7 @@ pub struct Coverage {
 /// Whether the meaning of a question was looked for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MeaningUsed {
-    /// It was.
+    /// It was, or there is no section yet that it could be compared with.
     Used,
     /// This server has no model.
     Off,
@@ -120,6 +120,23 @@ struct Wanted {
     role: Option<DocumentRole>,
     folder: Option<RoleSign>,
     question: Question,
+}
+
+impl Coverage {
+    pub(crate) fn of(notes_to_come: u64, kept: Kept, meaning: MeaningUsed) -> Self {
+        // A model is loaded only once there is a section, so nobody would wait for it here with success.
+        let is_nothing_missed = kept.sections == 0 && meaning == MeaningUsed::Loading;
+        Self {
+            notes_to_come,
+            sections: kept.sections,
+            sections_without_meaning: kept.without_vector,
+            meaning: if is_nothing_missed {
+                MeaningUsed::Used
+            } else {
+                meaning
+            },
+        }
+    }
 }
 
 impl SearchNotes {
@@ -179,12 +196,7 @@ impl SearchNotes {
         let hits = self.as_they_are(&mut open, by_note(hits), wanted, input.most);
         Ok(FoundNotes {
             hits: hits.await?,
-            coverage: Coverage {
-                notes_to_come,
-                sections: standing.sections,
-                sections_without_meaning: standing.without_vector,
-                meaning,
-            },
+            coverage: Coverage::of(notes_to_come, standing, meaning),
         })
     }
 
@@ -206,14 +218,16 @@ impl SearchNotes {
         }
     }
 
-    /// The candidates, those first in which the names of a question stand as they are written in it.
+    /// The candidates, those first in which the names of a question stand as they are written in it. Once `most`
+    /// of them have every name, the others have no place in the answer and are left out.
     async fn names_first(
         &self,
         open: &mut OpenKnowledge,
         mut candidates: Vec<Candidate>,
-        question: &Question,
+        wanted: &Arc<Wanted>,
+        most: usize,
     ) -> Result<Vec<Candidate>, KnowledgeError> {
-        let names: Arc<[String]> = names_of(question.text())
+        let names: Arc<[String]> = names_of(wanted.question.text())
             .into_iter()
             .map(ToOwned::to_owned)
             .collect();
@@ -221,20 +235,28 @@ impl SearchNotes {
         let others = candidates.split_off(candidates.partition_point(may_have));
         let mut judged = Vec::with_capacity(candidates.len());
         let mut candidates = candidates.into_iter();
-        while candidates.len() > 0 {
+        let mut with_all = 0;
+        while candidates.len() > 0 && with_all < most {
             let mut read = Vec::new();
             for candidate in candidates.by_ref().take(READ_AT_ONCE) {
                 let text = candidate.text;
                 let one = unchanged(open, candidate).await?;
                 read.extend(one.map(|one| (one, text)));
             }
-            let names = names.clone();
+            let (names_read, wanted) = (names.clone(), wanted.clone());
             let some = self.deps.reader.aside(move || {
                 let some = read.into_iter();
-                let some = some.map(|(read, text)| as_written(read, &names, text));
+                let some = some.filter(|(read, _)| {
+                    let note = NoteAt::read(&read.text, &read.document.path);
+                    wanted.is_met_by(&read.document, &note)
+                });
+                let some = some.map(|(read, text)| as_written(read, &names_read, text));
                 some.collect::<Vec<_>>()
             });
-            judged.extend(some.await?);
+            let some = some.await?;
+            let has_all = some.iter().filter(|(written, _)| *written == names.len());
+            with_all += has_all.count();
+            judged.extend(some);
         }
         judged.sort_by_key(|(written, _)| Reverse(*written));
         let judged = judged.into_iter().map(|(_, candidate)| candidate);
@@ -249,8 +271,8 @@ impl SearchNotes {
         wanted: Wanted,
         most: usize,
     ) -> Result<Vec<NoteHit>, KnowledgeError> {
-        let candidates = self.names_first(open, candidates, &wanted.question).await?;
         let wanted = Arc::new(wanted);
+        let candidates = self.names_first(open, candidates, &wanted, most).await?;
         let mut candidates = candidates.into_iter();
         let mut hits = Vec::new();
         while hits.len() < most {
@@ -275,12 +297,35 @@ impl SearchNotes {
     }
 }
 
+impl Wanted {
+    fn is_met_by(&self, document: &Document, note: &NoteAt<'_>) -> bool {
+        let folder = self.folder.as_ref();
+        folder.is_none_or(|folder| folder.is_of(&document.path, |_, _| false))
+            && self
+                .role
+                .is_none_or(|role| role == note.role(&self.settings))
+    }
+}
+
 /// The candidate with each of its sections in which more of the names stand as they are written before those
-/// with fewer, and how many that are in the first one.
+/// with fewer, and how many that are in the first one. A section in which one stands is among them also when the
+/// search put only others of the note forward.
 fn as_written(read: Read, names: &[String], text: Digest) -> (usize, Candidate) {
     let note = NoteAt::read(&read.text, &read.document.path);
     let cuts = cut(&read.text, &note);
     let path = read.document.path.as_str();
+    let found: Vec<Range<usize>> = read.sections.iter().map(|(at, _)| at.clone()).collect();
+    let passed_over = cuts.iter().filter(|cut| !found.contains(&cut.place));
+    let passed_over = passed_over.filter(|cut| {
+        let heading = cut.headings.last().copied().unwrap_or_default();
+        let has = |name: &String| cut.says.contains(name) || heading.contains(name.as_str());
+        names.iter().any(has)
+    });
+    let by_name = Found {
+        by_name: true,
+        ..Found::default()
+    };
+    let passed_over = passed_over.map(|cut| (cut.place.clone(), by_name));
     let written = |place: &Range<usize>| {
         let Some(cut) = cuts.iter().find(|cut| cut.place == *place) else {
             return 0;
@@ -294,7 +339,8 @@ fn as_written(read: Read, names: &[String], text: Digest) -> (usize, Candidate) 
         };
         names.iter().filter(is_in).count()
     };
-    let sections = read.sections.into_iter().map(|(place, mut found)| {
+    let sections = read.sections.into_iter().chain(passed_over);
+    let sections = sections.map(|(place, mut found)| {
         let written = written(&place);
         if found.by_name && written == 0 {
             // Its words are there all the same.
@@ -377,9 +423,7 @@ fn shown(read: Read, wanted: &Wanted) -> Option<NoteHit> {
     } = read;
     let note = NoteAt::read(&text, &document.path);
     let role = note.role(&wanted.settings);
-    let is_there = wanted.folder.as_ref();
-    let is_there = is_there.is_none_or(|folder| folder.is_of(&document.path, |_, _| false));
-    if !is_there || wanted.role.is_some_and(|wanted| wanted != role) {
+    if !wanted.is_met_by(&document, &note) {
         return None;
     }
     let cuts = cut(&text, &note);

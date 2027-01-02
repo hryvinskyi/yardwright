@@ -71,7 +71,7 @@ pub struct RelatedDocuments {
     pub document: KnownDocument,
     /// What is near it.
     pub related: Vec<RelatedDocument>,
-    /// Whether there are more links than are answered.
+    /// Whether there may be more links than are answered.
     pub more: bool,
     /// What was looked through. A note that is to come may have links that are missing, and what is close is
     /// missing as far as the meaning is.

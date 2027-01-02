@@ -61,15 +61,12 @@ pub(super) fn parse_files(
 struct Taken(Vec<(PathBuf, String)>);
 
 impl Taken {
-    /// Takes the path of a database, and those of its lock file and of what SQLite keeps beside it.
+    /// Takes the path of a database, and those of the files beside it.
     fn hold(&mut self, file: &Path, what: &str) {
-        let lock = format!("the lock file of {what}");
+        let beside = files_beside(file).into_iter();
+        let beside = beside.map(|path| (path, format!("a file that is kept beside {what}")));
         self.0.push((file.to_owned(), what.to_owned()));
-        self.0.push((DatabaseHold::lock_path(file), lock));
-        for suffix in ["-wal", "-shm", "-journal"] {
-            let beside = format!("a file that SQLite keeps beside {what}");
-            self.0.push((with(file, suffix), beside));
-        }
+        self.0.extend(beside);
     }
 
     fn find_place(
@@ -83,13 +80,13 @@ impl Taken {
             Some(text) => PathBuf::from(text.trim()),
             None => with(database, kept.suffix),
         };
-        let lock = DatabaseHold::lock_path(&file);
+        let beside = files_beside(&file);
         let mut taken = self.0.iter();
-        if let Some((_, what)) = taken.find(|(path, _)| *path == file || *path == lock) {
+        if let Some((_, what)) = taken.find(|(path, _)| *path == file || beside.contains(path)) {
             return Err(ConfigError::Invalid {
                 var: kept.var,
                 reason: format!(
-                    "{} or its lock file is {what}; name a file of its own, or 'off'",
+                    "{} or a file that is kept beside it is {what}; name a file of its own, or 'off'",
                     file.display()
                 ),
             });
@@ -97,6 +94,17 @@ impl Taken {
         self.hold(&file, &format!("the file named by {}", kept.var));
         Ok(Some(file))
     }
+}
+
+/// The lock file of a database, and what SQLite keeps beside it while it works.
+fn files_beside(file: &Path) -> [PathBuf; 4] {
+    let of_sqlite = |suffix| with(file, suffix);
+    [
+        DatabaseHold::lock_path(file),
+        of_sqlite("-wal"),
+        of_sqlite("-shm"),
+        of_sqlite("-journal"),
+    ]
 }
 
 fn with(path: &Path, suffix: &str) -> PathBuf {

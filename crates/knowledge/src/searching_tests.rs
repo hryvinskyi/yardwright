@@ -94,6 +94,18 @@ async fn a_name_as_it_is_written_comes_before_its_words() {
     assert_eq!(paths(&found), ["Name.md", "Words.md"]);
     let by_name: Vec<bool> = found.hits.iter().map(|hit| hit.found.by_name).collect();
     assert_eq!(by_name, [true, false]);
+
+    let mut many = "# Short\n\nThe user name.\n\n".repeat(8);
+    many.push_str(&format!("# Long\n\n{} user_name\n", "Filling. ".repeat(40)));
+    bases.write(&bases.acme, "Many.md", &many).await;
+    bases.read_all().await;
+    let found = bases.find(&bases.acme, asked("user_name")).await;
+    let many = found
+        .hits
+        .iter()
+        .find(|hit| hit.document.path == path("Many.md"));
+    assert_eq!(many.unwrap().headings, ["Long"]);
+    assert!(many.unwrap().found.by_name);
 }
 
 #[tokio::test]

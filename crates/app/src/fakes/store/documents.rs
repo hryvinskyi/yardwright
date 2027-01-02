@@ -308,6 +308,19 @@ impl DocumentRows for MemoryTx {
         Ok(self.notes_after(project, version, u32::MAX).await?.len() as u64)
     }
 
+    async fn note_count_beyond(
+        &mut self,
+        project: ProjectId,
+        document: DocumentId,
+        version: VersionId,
+    ) -> StoreResult<u64> {
+        let all = self.notes_after(project, VersionId(0), u32::MAX).await?;
+        let beyond = all
+            .iter()
+            .filter(|one| one.id > document || one.head > version);
+        Ok(beyond.count() as u64)
+    }
+
     async fn put_former_path(&mut self, project: ProjectId, path: &FormerPath) -> StoreResult<()> {
         let key = (project, path.document, path.path.key());
         self.work.documents.former.insert(key, path.clone());

@@ -183,6 +183,21 @@ impl OpenKnowledge {
         self.work.note_count_after(project, version).await
     }
 
+    /// How many notes have a number above `document`, or a latest version after `version`, without the removed
+    /// ones.
+    ///
+    /// # Errors
+    /// When the store fails.
+    pub async fn note_count_beyond(
+        &mut self,
+        document: DocumentId,
+        version: VersionId,
+    ) -> StoreResult<u64> {
+        let project = self.project();
+        let counted = self.work.note_count_beyond(project, document, version);
+        counted.await
+    }
+
     /// Where every document lies, or lay, that has or had one of these names.
     ///
     /// # Errors

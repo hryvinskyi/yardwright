@@ -70,6 +70,14 @@ pub trait DocumentRows: Send {
         project: ProjectId,
         version: VersionId,
     ) -> StoreResult<u64>;
+    /// How many notes have a number above `document`, or a latest version after `version`, without the removed
+    /// ones.
+    async fn note_count_beyond(
+        &mut self,
+        project: ProjectId,
+        document: DocumentId,
+        version: VersionId,
+    ) -> StoreResult<u64>;
     /// Stores a path that a document has left, or how far its links are rewritten.
     async fn put_former_path(&mut self, project: ProjectId, path: &FormerPath) -> StoreResult<()>;
     /// Forgets that a document ever left a path.

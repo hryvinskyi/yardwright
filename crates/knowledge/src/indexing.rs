@@ -78,7 +78,6 @@ struct Comparing {
     /// The latest version when this began. What comes after it is looked at once more.
     began_at: VersionId,
     after: Option<DocumentId>,
-    compared: u64,
     /// What the index has and no note was found for yet.
     kept: BTreeMap<u64, Facts>,
 }
@@ -275,7 +274,7 @@ impl IndexNotes {
         self.keep(project, portion, settings, rules).await?;
         let reach = match &stage {
             Stage::Comparing(comparing) => Reach::Comparing {
-                compared: comparing.compared,
+                up_to: comparing.after.unwrap_or(DocumentId(0)),
                 began_at: comparing.began_at,
             },
             Stage::Following(version) => Reach::Through(*version),
@@ -293,7 +292,6 @@ impl IndexNotes {
         Ok(Comparing {
             began_at,
             after: None,
-            compared: 0,
             kept: kept.map(|facts| (facts.document, facts)).collect(),
         })
     }
@@ -351,7 +349,6 @@ async fn compared(
         let Some(digest) = of_note(&document, listed.head.content.as_ref()) else {
             continue;
         };
-        comparing.compared += 1;
         let kept = comparing.kept.remove(&document.id.get());
         let is_there = kept.is_some_and(|kept| {
             kept.text == digest.to_bytes()

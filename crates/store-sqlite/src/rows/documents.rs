@@ -260,6 +260,23 @@ impl DocumentRows for SqliteTx {
         Fields::of(&row, "documents").number("count")
     }
 
+    async fn note_count_beyond(
+        &mut self,
+        project: ProjectId,
+        document: DocumentId,
+        version: VersionId,
+    ) -> StoreResult<u64> {
+        let statement = sqlx::query(
+            "SELECT COUNT(*) AS count FROM documents \
+             WHERE project_id = ?1 AND kind = 'note' AND (id > ?2 OR head > ?3) AND removed_at IS NULL",
+        )
+        .bind(int(project.get())?)
+        .bind(int(document.get())?)
+        .bind(int(version.get())?);
+        let row = self.one(statement).await?;
+        Fields::of(&row, "documents").number("count")
+    }
+
     async fn put_former_path(&mut self, project: ProjectId, path: &FormerPath) -> StoreResult<()> {
         let statement = sqlx::query(
             "INSERT INTO document_paths \

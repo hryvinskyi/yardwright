@@ -5,7 +5,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use yw_app::ports::StoreResult;
 use yw_app::use_cases::OpenKnowledge;
-use yw_domain::ids::{ProjectId, VersionId};
+use yw_domain::ids::{DocumentId, ProjectId, VersionId};
 use yw_note_index::Digest;
 
 use crate::sections::rules_of;
@@ -27,9 +27,12 @@ pub(crate) struct Come {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Reach {
-    /// Each note is being held against the index, and so many are. What was changed since this version may have
-    /// been looked at before.
-    Comparing { compared: u64, began_at: VersionId },
+    /// Each note is being held against the index, in the order of their numbers, and those up to this one are.
+    /// What was changed since this version may have been looked at before.
+    Comparing {
+        up_to: DocumentId,
+        began_at: VersionId,
+    },
     /// It has every change up to this version.
     Through(VersionId),
 }
@@ -51,11 +54,7 @@ impl Progress {
             return open.note_count_after(VersionId(0)).await;
         };
         match come.reach {
-            Reach::Comparing { compared, began_at } => {
-                let all = open.note_count_after(VersionId(0)).await?;
-                let changed = open.note_count_after(began_at).await?;
-                Ok(all.min(all.saturating_sub(compared) + changed))
-            }
+            Reach::Comparing { up_to, began_at } => open.note_count_beyond(up_to, began_at).await,
             Reach::Through(version) => open.note_count_after(version).await,
         }
     }

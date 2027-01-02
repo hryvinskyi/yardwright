@@ -4,7 +4,7 @@ use yw_domain::document::DocumentRole;
 use yw_domain::ids::ProjectId;
 
 use crate::testing::{Bases, ON, asked, paths};
-use crate::{SearchNotesInput, Standing};
+use crate::{MeaningUsed, SearchNotesInput, Standing};
 
 #[tokio::test]
 async fn a_change_is_never_answered_as_it_was_and_is_found_after_the_next_pass() {
@@ -75,11 +75,14 @@ async fn many_notes_are_looked_through_in_portions_and_none_is_left_out() {
     bases.overwrite(&bases.acme, first_note, "A plum.").await;
     let some = bases.find(&bases.acme, asked("plum")).await;
     assert_eq!(some.coverage.notes_to_come, 71);
+    bases.remove(&bases.acme, first_note).await;
+    let some = bases.find(&bases.acme, asked("plum")).await;
+    assert_eq!(some.coverage.notes_to_come, 70);
     // Behind what was looked through already.
     bases.write(&bases.acme, "Late.md", "A pear.").await;
     bases.read_all().await;
     let all = bases.find(&bases.acme, asked("pear")).await;
-    assert_eq!(all.coverage.sections, 121);
+    assert_eq!(all.coverage.sections, 120);
     assert_eq!(all.coverage.notes_to_come, 0);
     assert_eq!(paths(&all), ["Late.md"]);
 }
@@ -157,6 +160,8 @@ async fn the_model_is_loaded_once_there_is_a_note_in_a_base() {
         crate::Meanings::standing(&*bases.meanings),
         Standing::NotYet
     );
+    let nothing = bases.find(&bases.acme, asked("apple")).await;
+    assert_eq!(nothing.coverage.meaning, MeaningUsed::Used);
     bases.write(&bases.acme, "One.md", "An apple.").await;
     bases.index().await;
     assert_eq!(

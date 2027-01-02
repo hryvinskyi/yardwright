@@ -54,4 +54,6 @@ fn a_file_takes_no_place_where_something_else_of_the_server_stands() {
         let begins = format!("{var} is not valid");
         assert!(told.starts_with(&begins), "{taken}: {told}");
     }
+    let beside = parse(&[(code, "/data/notes-journal"), (knowledge, "/data/notes")]);
+    assert!(beside.is_err());
 }

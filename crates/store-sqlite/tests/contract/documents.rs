@@ -236,16 +236,22 @@ async fn notes_come_in_the_order_of_their_latest_versions(store: Arc<dyn Store>)
     let found = tx.notes_after(A, VersionId(819), 9).await.unwrap();
     assert_eq!(found, every);
     let one = tx.notes_after(A, VersionId(0), 1).await.unwrap();
-    assert_eq!(one, [early]);
+    assert_eq!(one, std::slice::from_ref(&early));
     let rest = tx.notes_after(A, VersionId(820), 9).await.unwrap();
     assert_eq!(rest, std::slice::from_ref(&late));
     let changed = tx.documents_after(A, VersionId(820), 9).await.unwrap();
-    assert_eq!(changed, [gone.clone(), picture, late]);
+    assert_eq!(changed, [gone.clone(), picture, late.clone()]);
     let one = tx.documents_after(A, VersionId(820), 1).await.unwrap();
     assert_eq!(one, [gone]);
     for (after, count) in [(819, 2), (820, 1), (830, 0)] {
         let counted = tx.note_count_after(A, VersionId(after)).await.unwrap();
         assert_eq!(counted, count, "after {after}");
+    }
+    let all = [&early, &late].map(|note| note.id.get());
+    let (least, most) = (DocumentId(all[0].min(all[1]) - 1), DocumentId(9999));
+    for (document, version, count) in [(most, 830, 0), (most, 820, 1), (least, 830, 2)] {
+        let counted = tx.note_count_beyond(A, document, VersionId(version));
+        assert_eq!(counted.await.unwrap(), count, "{document} {version}");
     }
 }
 
