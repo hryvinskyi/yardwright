@@ -23,6 +23,8 @@ takes its description from here.
 - **Pipelines that ask you what follows.** A step `decision` puts a question of yours on the item after the agent
   answered, and the run goes the way you choose. In such a file a step of checks can also be for some files alone
   (`when_changed`), and a judge can have a limit of its own (`attempts`).
+- **Two steps that judge at once.** With `beside = true` the review, or a step with commands of its own, begins together
+  with the commands of the step before it. The agent is told of everything they refuse in one fix round.
 - **Try a pipeline without a run.** `yw run pipelines show <name>` prints the steps of a pipeline and every way through
   it. `yw run pipelines try <name> --outcome <step>=<outcome>` tells which steps a run would take and why it leaves the
   others out.

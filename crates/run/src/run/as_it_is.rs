@@ -2,6 +2,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use yw_domain::run::pipeline::PipelineName;
+
 use super::{Assignment, Failure, Run, State};
 use crate::outcome::Checks;
 
@@ -21,16 +23,17 @@ impl Run {
         self.as_it_is
     }
 
-    /// The state of work that a check or a review refused: back with the agent for this `assignment`, or
-    /// over with that for its reason.
+    /// The state of work that these steps refused, by a check or a review: back with the agent for this
+    /// `assignment`, or over with that for its reason.
     pub(super) fn refused(
         &mut self,
         assignment: Assignment,
+        by: &[PipelineName],
         why: impl FnOnce() -> String,
     ) -> State {
         match self.as_it_is {
             Some(AsItIs::OrNotAtAll) => State::Failed(Failure::Broken(why())),
-            Some(AsItIs::OrMended) | None => self.refused_by_its_step(assignment),
+            Some(AsItIs::OrMended) | None => self.refused_by_steps(by, assignment),
         }
     }
 

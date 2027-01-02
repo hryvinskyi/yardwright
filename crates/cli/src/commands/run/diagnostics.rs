@@ -165,7 +165,11 @@ struct PoolReport {
 type Roles = BTreeMap<RunRole, Profile>;
 
 /// The agents of a run by `settings`, which are of `file`.
-fn roles(file: &RunFile, settings: &RunSettings, lookup: &dyn Fn(&str) -> Option<String>) -> Roles {
+fn roles(
+    file: &RunFile,
+    settings: &RunSettings,
+    lookup: &(dyn Fn(&str) -> Option<String> + Sync),
+) -> Roles {
     let selected = select(
         settings.implementer.as_deref(),
         settings.reviewer.as_deref(),

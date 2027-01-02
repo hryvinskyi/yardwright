@@ -177,6 +177,7 @@ changes[].title
 contract = 2 (required)
 steps[]
 steps[].attempts
+steps[].beside
 steps[].does = work | answer | approval | decision | checks | review (required)
 steps[].expect = pass | fail
 steps[].instructions

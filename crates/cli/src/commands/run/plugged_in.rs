@@ -18,7 +18,7 @@ use crate::failure::{Failure, sentence};
 pub(super) fn plugged_in(
     settings: &RunSettings,
     checkout: &Path,
-    lookup: &dyn Fn(&str) -> Option<String>,
+    lookup: &(dyn Fn(&str) -> Option<String> + Sync),
 ) -> Result<Extensions, Failure> {
     plugged_in_again(settings, checkout, &[], lookup).map_err(|refused| unusable(&refused))
 }
@@ -32,7 +32,7 @@ pub(super) fn plugged_in_again(
     settings: &RunSettings,
     checkout: &Path,
     pins: &[ExtensionPin],
-    lookup: &dyn Fn(&str) -> Option<String>,
+    lookup: &(dyn Fn(&str) -> Option<String> + Sync),
 ) -> Result<Extensions, ExtensionRefused> {
     let trees = Trees::new(checkout, &runs_root(checkout));
     let terminal = |name: &str| lookup(name).map(OsString::from);

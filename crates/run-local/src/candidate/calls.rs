@@ -57,7 +57,7 @@ impl Leave {
 pub struct ReleaseCalls<'a> {
     program: &'a ReleaseProgram,
     trees: &'a Trees,
-    terminal: &'a dyn Fn(&str) -> Option<OsString>,
+    terminal: &'a (dyn Fn(&str) -> Option<OsString> + Sync),
     key: &'a str,
     approved: &'a ProposedCandidate,
     /// The git folder that has the commit.
@@ -73,7 +73,7 @@ pub struct Calling<'a> {
     /// The checkout whose commits are published.
     pub trees: &'a Trees,
     /// The variables of the person's terminal.
-    pub terminal: &'a dyn Fn(&str) -> Option<OsString>,
+    pub terminal: &'a (dyn Fn(&str) -> Option<OsString> + Sync),
     /// The directory for the files of the calls.
     pub records: &'a Path,
     /// The leave to have it publish.

@@ -21,7 +21,7 @@ pub(crate) enum VariableRefused {
 pub(crate) fn variables_of(
     program: &Installed,
     given: &[VariableName],
-    terminal: &dyn Fn(&str) -> Option<OsString>,
+    terminal: &(dyn Fn(&str) -> Option<OsString> + Sync),
 ) -> Result<Vec<String>, VariableRefused> {
     let asked = program.variables();
     let mut names = given.iter().map(VariableName::as_str);

@@ -33,7 +33,7 @@ pub struct LookByHand<'a> {
     /// How long it may work.
     pub time: Duration,
     /// The variables of the terminal.
-    pub terminal: &'a dyn Fn(&str) -> Option<OsString>,
+    pub terminal: &'a (dyn Fn(&str) -> Option<OsString> + Sync),
     /// Raised when the person stops it.
     pub stop: &'a AtomicBool,
 }

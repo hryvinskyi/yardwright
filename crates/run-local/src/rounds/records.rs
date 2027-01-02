@@ -4,6 +4,7 @@ use std::fmt::Write as _;
 use std::io;
 use std::path::Path;
 
+use yw_domain::run::pipeline::PipelineName;
 use yw_run::output::OutputStage;
 use yw_run::{Run, Workplace};
 
@@ -13,6 +14,38 @@ use crate::outputs::StageRecords;
 
 /// Each state and round keeps its records in its own directory.
 pub(super) fn records_of(root: &Path, run: &Run) -> Result<StageRecords, String> {
+    records_at(
+        root,
+        name_of(run),
+        OutputStage::of(run.state().plain()),
+        run,
+    )
+}
+
+/// The same for the commands of `step`, which judge the work beside the step that the run stands on.
+pub(super) fn records_beside(
+    root: &Path,
+    run: &Run,
+    step: &PipelineName,
+) -> Result<StageRecords, String> {
+    let name = format!("{}-beside-{step}", name_of(run));
+    records_at(root, name, OutputStage::Checking, run)
+}
+
+fn records_at(
+    root: &Path,
+    name: String,
+    stage: OutputStage,
+    run: &Run,
+) -> Result<StageRecords, String> {
+    let round = run.fixes().saturating_add(1);
+    let dir = root.join(&name);
+    StageRecords::make(root, name, stage, round)
+        .map_err(|error| format!("{} could not be made: {error}", dir.display()))
+}
+
+/// What the directory is called of the work that `run` does now.
+fn name_of(run: &Run) -> String {
     let mut name = format!("{}-{}", run.fixes(), run.state().name());
     if run.asked() > 0 {
         let _ = write!(name, "-after-{}-answers", run.asked());
@@ -29,11 +62,7 @@ pub(super) fn records_of(root: &Path, run: &Run) -> Result<StageRecords, String>
     if reviews > 0 {
         let _ = write!(name, "-after-{reviews}-requests");
     }
-    let stage = OutputStage::of(run.state().plain());
-    let round = run.fixes().saturating_add(1);
-    let dir = root.join(&name);
-    StageRecords::make(root, name, stage, round)
-        .map_err(|error| format!("{} could not be made: {error}", dir.display()))
+    name
 }
 
 /// Where the commands print to that prepare the tree opened for the member of `run`.

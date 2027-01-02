@@ -129,7 +129,7 @@ impl ReleaseProgram {
         publication: &ReleasePublication,
         trees: &Trees,
         finder: &Finder,
-        terminal: &dyn Fn(&str) -> Option<OsString>,
+        terminal: &(dyn Fn(&str) -> Option<OsString> + Sync),
     ) -> Result<Self, ReleaseProgramRefused> {
         let (installed, _) = found(finder, &publication.manifest, trees)?;
         let settings = &publication.settings;

@@ -437,8 +437,9 @@ impl Factory {
 
     /// The run's work from where `progress` stands to where it stops.
     fn go_on(&self, progress: Progress, mut checkpoint: impl FnMut(&Progress)) -> Progress {
+        let terminal = &self.terminal;
         let own = |name: &str| {
-            let here = self.terminal.iter().find(|(known, _)| *known == name);
+            let here = terminal.iter().find(|(known, _)| *known == name);
             here.map_or_else(|| std::env::var_os(name), |(_, value)| Some(value.into()))
         };
         let variables = &self.settings.variables;

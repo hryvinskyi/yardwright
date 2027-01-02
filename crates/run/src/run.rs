@@ -3,6 +3,7 @@
 mod answers;
 mod as_it_is;
 mod begun;
+mod beside;
 mod given;
 mod going_back;
 mod looking_over;
@@ -34,6 +35,8 @@ use crate::state::{Assignment, Failure, State, Unfinished};
 pub use answers::{Decided, StepAnswer, UnreadAnswer, Verdict};
 pub use as_it_is::AsItIs;
 use as_it_is::refused_by;
+pub use beside::JudgedBeside;
+use beside::KeptReview;
 pub use going_back::{BackRequest, GoingBack, NoBackRequest, PutBack};
 use looking_over::Looks;
 pub use looking_over::{LookOver, LookedOver, NoReviewRequest, ReviewRequest};
@@ -216,6 +219,12 @@ pub struct Run {
     /// What the commands of a step's own said of the work since the required checks did.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     own_checks: Option<OwnChecks>,
+    /// What the steps said that judge the work beside the one it stands on, and after one refused it what
+    /// the agent is told of that.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    beside: Vec<JudgedBeside>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    kept_review: Option<KeptReview>,
     review: Option<Review>,
     /// The latest answer of each step whose answer a person reads.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -311,6 +320,8 @@ impl Run {
             checks: None,
             checked_head: None,
             own_checks: None,
+            beside: Vec::new(),
+            kept_review: None,
             review: None,
             step_answers: Vec::new(),
             unread_answers: Vec::new(),
@@ -585,26 +596,20 @@ impl Run {
             (_, Step::GoesBack(going)) if self.can_go_back(&going) => next.is_to_go_back(*going),
             (State::Preparing, Step::WentBack { at }) => next.went_back(at)?,
             (State::Checking | State::Rechecking, Step::Checked(checks)) => {
-                if checks.passed() {
-                    next.keep_what_was_checked(checks);
-                    next.pass_on()
-                } else {
-                    next.keep_what_was_checked(checks.clone());
-                    next.refused(Assignment::FailedChecks, || refused_by(&checks))
-                }
+                next.keep_what_was_checked(checks.clone());
+                next.all_judged(checks.passed(), Assignment::FailedChecks, || {
+                    refused_by(&checks)
+                })
             }
             (State::Checking, Step::NothingToCheck) if self.may_have_nothing_to_check() => {
-                next.pass_on()
+                next.all_judged(true, Assignment::FailedChecks, String::new)
             }
             (State::Reviewing, Step::Reviewed(review)) => {
-                let decision = review.decision();
+                let approves = review.decision() == Decision::Approve;
                 next.review = Some(review);
-                match decision {
-                    Decision::Approve => next.pass_on(),
-                    Decision::Revise => next.refused(Assignment::Findings, || {
-                        "the review sent the work back as it is".to_owned()
-                    }),
-                }
+                next.all_judged(approves, Assignment::Findings, || {
+                    "the review sent the work back as it is".to_owned()
+                })
             }
             (State::Publishing, Step::Rebased(base)) => {
                 next.work_changed_from(Some(base));
@@ -646,7 +651,9 @@ impl Run {
             }
             (state, Step::HeldUp(why))
                 if state.is_working()
-                    && (!state.is_an_agents() || self.awaits_agents().is_some()) =>
+                    && (!state.is_an_agents()
+                        || self.awaits_agents().is_some()
+                        || !self.steps_beside().is_empty()) =>
             {
                 next.held_up = Some(why);
                 state.clone()
@@ -735,6 +742,7 @@ impl Run {
         self.checked_head = None;
         self.own_checks = None;
         self.review = None;
+        self.forget_what_was_beside();
         self.looks.forget_the_end();
     }
 

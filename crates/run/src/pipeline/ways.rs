@@ -242,16 +242,42 @@ impl<'a> Way<'a> {
         self.steps.len()
     }
 
-    /// The place of the first step that is taken after `place`; the end when none is.
+    /// The place where a run stands once it leaves `place` behind; the end when no step is taken after it.
+    /// Of steps that are done at the same time it stands on the last.
     pub(crate) fn after(&self, place: usize) -> usize {
-        self.places()
-            .find(|next| *next > place)
-            .unwrap_or_else(|| self.end())
+        let mut next = self.places().find(|next| *next > place);
+        while let Some(later) = next.map(|next| next + 1).filter(|at| self.joins(*at)) {
+            next = Some(later);
+        }
+        next.unwrap_or_else(|| self.end())
     }
 
-    /// The place of the last step that was taken before `place`.
+    /// The place of the last step that was done before the one at `place` and all beside it.
     pub(crate) fn before(&self, place: usize) -> Option<usize> {
-        self.places().rfind(|before| *before < place)
+        let first = self.first_beside(place);
+        self.places().rfind(|before| *before < first)
+    }
+
+    /// The steps that are done at the same time as the last of them, which is at `place`, without that one.
+    pub(crate) fn beside(&self, place: usize) -> Vec<&'a PipelineStep> {
+        let places = self.first_beside(place)..place;
+        places.filter_map(|place| self.step(place)).collect()
+    }
+
+    fn first_beside(&self, place: usize) -> usize {
+        let mut first = place;
+        while self.joins(first) {
+            first -= 1;
+        }
+        first
+    }
+
+    /// Whether the step at `place` is done at the same time as the one before it: a run takes both.
+    fn joins(&self, place: usize) -> bool {
+        self.step(place).is_some_and(|step| step.beside)
+            && place
+                .checked_sub(1)
+                .is_some_and(|before| self.step(before).is_some())
     }
 
     /// Whether the run does work that changes the files, or may yet.
@@ -308,7 +334,8 @@ impl<'a> Way<'a> {
 
     /// The step taken right before `place`.
     fn step_before(&self, place: usize) -> Option<&'a PipelineStep> {
-        self.before(place).and_then(|before| self.step(before))
+        let before = self.places().rfind(|before| *before < place);
+        before.and_then(|before| self.step(before))
     }
 
     /// Refuses an order in which some of the work would go on unjudged.

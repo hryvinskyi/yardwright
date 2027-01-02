@@ -45,7 +45,7 @@ pub struct CallByHand<'a> {
     /// empty or not there yet. With none, they are gone after the call.
     pub keep: Option<&'a Path>,
     /// The variables of the terminal.
-    pub terminal: &'a dyn Fn(&str) -> Option<OsString>,
+    pub terminal: &'a (dyn Fn(&str) -> Option<OsString> + Sync),
     /// Raised when the person stops it.
     pub stop: &'a AtomicBool,
 }
@@ -65,7 +65,7 @@ impl SurroundingsByHand {
     /// Those on this `terminal`, of whose variables an extension gets the `named` ones beside what every one
     /// gets, for work in this `project`.
     pub fn of(
-        terminal: &dyn Fn(&str) -> Option<OsString>,
+        terminal: &(dyn Fn(&str) -> Option<OsString> + Sync),
         named: &[String],
         project: &str,
     ) -> Self {
@@ -254,7 +254,7 @@ impl WorkByHand {
 
 /// That the terminal has each variable that `installed` asks for.
 pub(super) fn has_variables(
-    terminal: &dyn Fn(&str) -> Option<OsString>,
+    terminal: &(dyn Fn(&str) -> Option<OsString> + Sync),
     installed: &Installed,
 ) -> Result<(), NotCalled> {
     let is_missing = |name: &&String| terminal(name).is_none_or(|value| value.is_empty());
@@ -278,7 +278,7 @@ pub(super) struct OneCall<'a> {
     pub(super) barred: &'a Barred,
     /// Where the files of the call go.
     pub(super) folder: &'a Path,
-    pub(super) terminal: &'a dyn Fn(&str) -> Option<OsString>,
+    pub(super) terminal: &'a (dyn Fn(&str) -> Option<OsString> + Sync),
     pub(super) time: Duration,
     pub(super) stop: &'a AtomicBool,
 }
@@ -319,7 +319,7 @@ impl OneCall<'_> {
 /// The environment of an extension on this `terminal`, of whose variables it gets the `named` ones beside what
 /// every one gets.
 fn environment_of(
-    terminal: &dyn Fn(&str) -> Option<OsString>,
+    terminal: &(dyn Fn(&str) -> Option<OsString> + Sync),
     named: &[String],
 ) -> Vec<(String, OsString)> {
     Environment::new(terminal, &[]).of_extension(Owner::NOBODY, named)

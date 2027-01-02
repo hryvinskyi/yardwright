@@ -282,3 +282,74 @@ fn each_step_of_work_is_a_commit_of_the_work_by_one_session_and_all_of_it_is_rev
         "Work item 42\nWork item 42"
     );
 }
+
+/// Steps of a run whose `style`, which `command` is, judges the work at the same time as `last`.
+fn with_style_beside(command: String, last: (&str, Does)) -> Pipeline {
+    let name = |name: &str| PipelineName::parse(name).unwrap();
+    let steps = [
+        ("work", work("Skip the refund.")),
+        ("checks", required()),
+        ("style", own("style", command, Expect::Pass)),
+        last,
+    ];
+    let mut steps = steps.map(|(step, does)| PipelineStep::new(name(step), does));
+    steps.last_mut().unwrap().beside = true;
+    Pipeline::new(name("own"), "At the same time".to_owned(), steps.to_vec()).unwrap()
+}
+
+/// What a program does that says it is there as `own` and waits until the `other` is there too.
+fn meets(at: &Path, own: &str, other: &str) -> String {
+    format!(
+        "touch '{0}/{own}'; until test -e '{0}/{other}'; do sleep 0.05; done",
+        at.display()
+    )
+}
+
+#[test]
+fn steps_beside_each_other_judge_at_the_same_time_and_the_agent_is_told_of_both_at_once() {
+    let place = tempfile::tempdir().unwrap();
+    let at = place.path();
+    let review = meets(at, "review", "style");
+    let mut factory = Factory::new(RIGHT, &format!("1) {review}; {REVISE}\n{APPROVE}"), 1);
+    factory.settings.limits = Limits::new(time::Duration::MINUTE, 1, None).unwrap();
+    let fails_once = format!(
+        "{}; test -e '{1}/again' || {{ touch '{1}/again'; echo 'two spaces'; exit 1; }}",
+        meets(at, "style", "review"),
+        at.display()
+    );
+    let steps = with_style_beside(fails_once, ("review", Does::Review));
+    let progress = factory.go_on(factory.prepared(&steps), |_| {});
+    assert_eq!(*progress.run.state(), published());
+    assert_eq!((factory.reviewer.calls(), progress.run.fixes()), (2, 1));
+    let told = factory.implementer.prompt(2);
+    for part in ["name the rule", "## style", "two spaces"] {
+        assert!(told.contains(part), "{part}: {told}");
+    }
+
+    let mut factory = Factory::new(RIGHT, APPROVE, 0);
+    factory.settings.limits = Limits::new(time::Duration::MINUTE, 0, None).unwrap();
+    let links = own("links", meets(at, "links", "spelling"), Expect::Pass);
+    let steps = with_style_beside(meets(at, "spelling", "links"), ("links", links));
+    let progress = factory.go_on(factory.prepared(&steps), |_| {});
+    assert_eq!(*progress.run.state(), published());
+}
+
+#[test]
+fn a_review_is_not_paid_for_again_when_a_command_beside_it_could_not_judge() {
+    let factory = Factory::new(RIGHT, APPROVE, 0);
+    let free = factory.bench.dir.path().join("free");
+    let steps = with_style_beside(
+        format!("test -e '{}' || exit 75", free.display()),
+        ("review", Does::Review),
+    );
+    let mut held_up = factory.go_on(factory.prepared(&steps), |_| {});
+    let why = held_up.run.held_up().unwrap();
+    assert!(why.contains("'style'"), "{why}");
+    assert_eq!(stands_on(&held_up), Some("review"));
+
+    fs::write(&free, "").unwrap();
+    held_up.run.go_on();
+    let progress = factory.go_on(held_up, |_| {});
+    assert_eq!(*progress.run.state(), published());
+    assert_eq!(factory.reviewer.calls(), 1);
+}

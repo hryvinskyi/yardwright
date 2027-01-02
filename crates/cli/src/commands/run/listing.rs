@@ -58,6 +58,9 @@ pub(super) struct ListedStep {
     /// How many times it may refuse the work.
     #[serde(skip_serializing_if = "Option::is_none")]
     attempts: Option<u32>,
+    /// Whether it judges the work at the same time as the step before it.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    beside: bool,
 }
 
 impl ListedStep {
@@ -81,6 +84,7 @@ impl ListedStep {
                 .map(ToString::to_string)
                 .collect(),
             attempts: step.attempts,
+            beside: step.beside,
         }
     }
 
@@ -91,6 +95,9 @@ impl ListedStep {
         } else {
             format!("{} ({})", self.name, self.does)
         };
+        if self.beside {
+            words.push_str(" at the same time");
+        }
         for (step, outcomes) in self.when.all() {
             let outcomes: Vec<_> = outcomes.iter().map(StepOutcome::as_str).collect();
             let _ = write!(words, " when {step} is {}", outcomes.join(" or "));

@@ -219,7 +219,7 @@ impl Extensions {
         trees: &Trees,
         finder: &Finder,
         pins: &[Pin],
-        terminal: &dyn Fn(&str) -> Option<OsString>,
+        terminal: &(dyn Fn(&str) -> Option<OsString> + Sync),
     ) -> Result<Self, ExtensionRefused> {
         let mut named = settings
             .checks

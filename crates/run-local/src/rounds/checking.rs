@@ -5,8 +5,8 @@ use std::collections::BTreeMap;
 use yw_domain::commit::CommitSha;
 use yw_run::{Does, Expect, Judges, PipelineStep, Run, Spent, Step, StepCommand, Workplace};
 
-use super::Rounds;
 use super::ends::{broken, check_failure, elapsed, time_left, tree_failure};
+use super::{Progress, Rounds};
 use crate::checks::{CheckedOutcome, Judge, Work};
 use crate::settings::ProjectCheck;
 use crate::trees::TreeError;
@@ -51,40 +51,62 @@ impl Rounds<'_> {
         .collect()
     }
 
-    /// Whether the run's step is for files of which the work at `head` changed none: what its branch holds
-    /// beside its base, also of work that it began from.
-    fn has_nothing_to_check(
+    /// Whether `step` is for files of which the work at `head` changed none: what its branch holds beside its
+    /// base, also of work that it began from.
+    pub(super) fn is_for_other_files(
         &self,
+        step: &PipelineStep,
         place: &Workplace,
-        run: &Run,
         head: &CommitSha,
     ) -> Result<bool, TreeError> {
-        let Some(step) = run
-            .step_now()
-            .filter(|step| !step.when_changed().is_empty())
-        else {
+        if step.when_changed().is_empty() {
             return Ok(false);
-        };
+        }
         let changed = self.trees.changed_files(place, None, Some(head))?;
         Ok(!step.is_for(&changed))
     }
 
-    /// The judges of the run's step on the work.
+    /// The judges of the run's step on the work, and those of the steps beside it.
     pub(super) fn check(
         &self,
         place: &Workplace,
-        run: &Run,
+        progress: &mut Progress,
         proof: &mut Option<CommitSha>,
     ) -> (Step, Spent) {
+        let run = &progress.run;
         let head = match self.trees.clean_head(place) {
             Ok(head) => head,
             Err(error) => return (tree_failure(error), Spent::default()),
         };
-        match self.has_nothing_to_check(place, run, &head) {
-            Ok(true) => return (Step::NothingToCheck, Spent::default()),
-            Ok(false) => {}
+        let has_nothing_to_check = run.step_now().map_or(Ok(false), |step| {
+            self.is_for_other_files(step, place, &head)
+        });
+        let has_nothing_to_check = match has_nothing_to_check {
+            Ok(has_nothing) => has_nothing,
             Err(error) => return (tree_failure(error), Spent::default()),
-        }
+        };
+        let beside = match self.beside(place, run, &head) {
+            Ok(beside) => beside,
+            Err(ended) => return (ended, Spent::default()),
+        };
+        let (done, came) = self.while_beside(beside, (run, place, &head), || {
+            if has_nothing_to_check {
+                (Step::NothingToCheck, Spent::default())
+            } else {
+                self.check_here(place, run, &head, proof)
+            }
+        });
+        came.written_into(&mut progress.run, &head, done)
+    }
+
+    /// The judges of the run's step on the work at `head`.
+    fn check_here(
+        &self,
+        place: &Workplace,
+        run: &Run,
+        head: &CommitSha,
+        proof: &mut Option<CommitSha>,
+    ) -> (Step, Spent) {
         let records = match self.records_of(run) {
             Ok(records) => records,
             Err(why) => return (broken(why), Spent::default()),
@@ -93,7 +115,7 @@ impl Rounds<'_> {
         let work = Work {
             extensions: self.extensions,
             trees: self.trees,
-            commit: &head,
+            commit: head,
             context: &context,
         };
         let judges = self.judges(run.step_now(), work);
@@ -101,7 +123,7 @@ impl Rounds<'_> {
             &judges,
             self.place(run, place, &records),
             self.trees.time_left(time_left(run)),
-            &|| self.trees.require_at(place, &head),
+            &|| self.trees.require_at(place, head),
         );
         let spent = Spent::time(elapsed(checked.took));
         let step = match checked.outcome {

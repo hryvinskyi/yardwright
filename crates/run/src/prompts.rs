@@ -11,7 +11,7 @@ use yw_domain::run::words::SaidToRun;
 
 use crate::outcome::{Checks, Review};
 use crate::pipeline::Expect;
-use crate::run::{Bringing, Decided, Exchange, FilesSince, StepAnswer, Verdict};
+use crate::run::{Bringing, Decided, Exchange, FilesSince, JudgedBeside, StepAnswer, Verdict};
 
 mod already_there;
 mod answering;
@@ -308,6 +308,8 @@ pub struct Given<'a> {
     pub checks: Option<&'a Checks>,
     /// How the commands of those checks had to end.
     pub expect: Expect,
+    /// What the steps said that judged the work at the same time as the one which sent it back.
+    pub beside: &'a [JudgedBeside],
     /// What the reviewer said of it.
     pub review: Option<&'a Review>,
     /// What the agent asked last, and the answer.

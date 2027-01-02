@@ -67,8 +67,9 @@ pub use publication::{
 pub use report::{IMPLEMENT_SCHEMA, NamedView, Report, ReportUnreadable, read_report};
 pub use run::{
     AsItIs, BackRequest, Bringing, Conflict, Decided, Exchange, FilesOf, FilesSince, GoesOnIn,
-    GoingBack, LookOver, LookedOver, NoBackRequest, NoReviewRequest, PutBack, ReviewRequest, Run,
-    StartCommit, Step, StepAnswer, StepRefused, TakenUp, UnreadAnswer, Verdict, Worked, Workplace,
+    GoingBack, JudgedBeside, LookOver, LookedOver, NoBackRequest, NoReviewRequest, PutBack,
+    ReviewRequest, Run, StartCommit, Step, StepAnswer, StepRefused, TakenUp, UnreadAnswer, Verdict,
+    Worked, Workplace,
 };
 pub use state::{Assignment, Failure, State, Unfinished};
 pub use steps::{Silent, StepReader, StepSink, ToldStep};

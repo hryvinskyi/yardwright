@@ -3,10 +3,11 @@
 
 use yw_domain::commit::CommitSha;
 use yw_run::{
-    AskedFor, Failure, ItemBrief, Limit, Order, PicturesAtHand, Requested, Said, Spent, Step,
-    WordPicturesAtHand, Work, Workplace, requested_review_prompt, reviewer_prompt,
+    Answer, AskedFor, Failure, ItemBrief, Limit, Order, PicturesAtHand, Requested, Said, Spent,
+    Step, WordPicturesAtHand, Work, Workplace, requested_review_prompt, reviewer_prompt,
 };
 
+use super::beside::Beside;
 use super::ends::{agent_outcome, broken, limit, time_left, tree_failure};
 use super::named::readable;
 use super::{Progress, Rounds};
@@ -45,6 +46,15 @@ impl Rounds<'_> {
         if let Err(error) = self.trees.require_at(place, &at) {
             return (tree_failure(error), Spent::default());
         }
+        let beside = match self.beside(place, run, &at) {
+            Ok(beside) => beside,
+            Err(ended) => return (ended, Spent::default()),
+        };
+        if let Some(review) = run.kept_review(&at).cloned() {
+            let kept = || (Step::Reviewed(review), Spent::default());
+            let (done, came) = self.while_beside(beside, (run, place, &at), kept);
+            return came.written_into(&mut progress.run, &at, done);
+        }
         let seen = match self.under_review(progress, place, &at) {
             Ok(seen) => seen,
             Err(why) => return (broken(why), Spent::default()),
@@ -60,7 +70,7 @@ impl Rounds<'_> {
             &progress.reply,
             seen.pictures.as_ref(),
         );
-        self.judged(item, &prompt, &seen, progress, metric)
+        self.judged(item, &prompt, (&seen, beside), progress, metric)
     }
 
     /// The review that the person of the run asked for, of the branch as it stands: also of work that the
@@ -102,7 +112,7 @@ impl Rounds<'_> {
             &progress.reply,
             seen.pictures.as_ref(),
         );
-        self.judged(item, &prompt, &seen, progress, metric)
+        self.judged(item, &prompt, (&seen, Vec::new()), progress, metric)
     }
 
     /// The commit `at` of the work at `place`, as a reviewer is given it, or why it could not be read.
@@ -127,12 +137,13 @@ impl Rounds<'_> {
         })
     }
 
-    /// What the reviewer answers to `prompt` about the work it is given in `seen`.
+    /// What the reviewer answers to `prompt` about the work it is given in `seen`, while the steps `beside`
+    /// judge that work too.
     fn judged(
         &self,
         item: &ItemBrief<'_>,
         prompt: &str,
-        seen: &UnderReview<'_>,
+        (seen, beside): (&UnderReview<'_>, Vec<Beside>),
         progress: &mut Progress,
         metric: &mut StageMetric,
     ) -> (Step, Spent) {
@@ -144,26 +155,36 @@ impl Rounds<'_> {
             profile: &self.settings.reviewer_profile,
             readable: &readable(item, seen.pictures.as_ref(), &seen.word_pictures),
         };
-        let launched = self.agents.launch(
-            self.reviewer,
-            &order,
-            self.place(run, seen.place, &seen.records),
-            self.trees.time_left(time_left(run)),
-        );
+        let (launched, came) = self.while_beside(beside, (run, seen.place, seen.at), || {
+            self.agents.launch(
+                self.reviewer,
+                &order,
+                self.place(run, seen.place, &seen.records),
+                self.trees.time_left(time_left(run)),
+            )
+        });
         let (answer, spent) = agent_outcome(launched, metric);
-        if let Some(step) = self.changed_by_a_reader(
-            seen.place,
-            seen.at,
-            "the reviewer changed the work",
-            Step::Failed(Failure::ReviewerChangedTheWork),
-        ) {
-            return (step, spent);
-        }
-        let answer = match answer {
-            Ok(answer) => answer,
-            Err(step) => return (step, spent),
+        // Looked at once nothing runs there any more, for a command may leave a file for a while.
+        let changed = if came.found_the_tree_changed() {
+            None
+        } else {
+            self.changed_by_a_reader(
+                seen.place,
+                seen.at,
+                "the reviewer changed the work",
+                Step::Failed(Failure::ReviewerChangedTheWork),
+            )
         };
-        let step = match answer.said {
+        let step = match (changed, answer) {
+            (Some(step), _) | (None, Err(step)) => step,
+            (None, Ok(answer)) => self.verdict(answer, progress),
+        };
+        came.written_into(&mut progress.run, seen.at, (step, spent))
+    }
+
+    /// What the `answer` of a reviewer that left the tree as it was makes of the run.
+    fn verdict(&self, answer: Answer, progress: &mut Progress) -> Step {
+        match answer.said {
             Said::Reviewed(review) => {
                 progress.reviews = progress.reviews.saturating_add(1);
                 Step::Reviewed(review)
@@ -174,7 +195,6 @@ impl Rounds<'_> {
                 self.reviewer.program.name()
             )),
             Said::Broken(_) => Step::CutOff,
-        };
-        (step, spent)
+        }
     }
 }

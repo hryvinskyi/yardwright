@@ -295,7 +295,7 @@ pub(super) fn programs(
 pub(super) fn selected(
     settings: &RunSettings,
     reviewed: bool,
-    lookup: &dyn Fn(&str) -> Option<String>,
+    lookup: &(dyn Fn(&str) -> Option<String> + Sync),
 ) -> Result<Programs<'static>, Unusable> {
     let implementer = settings.implementer.as_deref();
     let reviewer = if reviewed {
@@ -337,7 +337,7 @@ fn takes_its_options(
 pub(super) fn select(
     implementer: Option<&str>,
     reviewer: Option<&str>,
-    lookup: &dyn Fn(&str) -> Option<String>,
+    lookup: &(dyn Fn(&str) -> Option<String> + Sync),
 ) -> Result<Programs<'static>, ProgramError> {
     let path = lookup("PATH").map(OsString::from);
     let (explicit, refused) = if hosts::opted_in(lookup) {

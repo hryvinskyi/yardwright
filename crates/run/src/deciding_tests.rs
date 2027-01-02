@@ -54,8 +54,37 @@ fn style(files: &[&str]) -> Value {
     )
 }
 
+/// `step` done at the same time as the one before it.
+fn beside(step: Value) -> Value {
+    with(step, "beside", json!(true))
+}
+
 fn read(description: &Value) -> Result<Pipeline, String> {
     serde_json::from_value(description.clone()).map_err(|error| error.to_string())
+}
+
+/// The review goes on while the style is looked at, which may refuse the work twice.
+fn reviewed_beside_style() -> Value {
+    let style = with(style(&["web/**"]), "attempts", json!(2));
+    described(&[
+        step("fix", "work"),
+        step("checks", "checks"),
+        style,
+        beside(step("review", "review")),
+    ])
+}
+
+/// What the style said of the work at the commit `at`.
+fn style_said(passed: bool, at: &str) -> JudgedBeside {
+    let Step::Checked(checks) = checked(&[passed]) else {
+        unreachable!("checks that ran");
+    };
+    JudgedBeside {
+        step: PipelineName::parse("style").unwrap(),
+        commit: sha(at),
+        checks,
+        expect: Expect::Pass,
+    }
 }
 
 fn begun(description: &Value, rounds: u32, steps: impl IntoIterator<Item = Step>) -> Run {
@@ -166,6 +195,18 @@ fn what_nobody_could_decide_or_judge_is_refused() {
             ]),
             "step 'style': the first checks after work always run",
         ),
+        (
+            after_work(beside(step("review", "review"))),
+            "step 'review': beside is for a review or",
+        ),
+        (
+            after_work(beside(style(&["web/**"]))),
+            "step 'style': beside is for a review or",
+        ),
+        (
+            described(&[step("fix", "work"), beside(step("checks", "checks"))]),
+            "step 'checks': beside is for a review or",
+        ),
     ] {
         let told = read(&description).expect_err(&description.to_string());
         assert!(told.contains(rule), "{told}");
@@ -214,6 +255,7 @@ fn what_is_new_is_kept_as_it_is_written_and_needs_the_rules_that_know_it() {
         mend_or_tell(),
         judged(style(&["web/**", "*.css"])),
         judged(with(step("review", "review"), "attempts", json!(2))),
+        reviewed_beside_style(),
     ] {
         let pipeline = read(&description).unwrap();
         assert_eq!(serde_json::to_value(&pipeline).unwrap(), description);
@@ -368,4 +410,82 @@ fn commands_for_some_files_are_passed_over_when_none_of_these_changed_and_no_oth
         let changed: Vec<String> = changed.iter().map(ToString::to_string).collect();
         assert_eq!(style.is_for(&changed), is_for, "{changed:?}");
     }
+}
+
+#[test]
+fn a_run_goes_on_from_steps_beside_each_other_once_all_of_them_passed_the_work() {
+    let mut judged = begun(&reviewed_beside_style(), 3, [Step::Implemented, passed()]);
+    judged.record_checked_head(sha("abcdef0"));
+    assert_eq!(judged.checked_head(), Some(&sha("abcdef0")));
+    assert_eq!(*judged.state(), State::Reviewing);
+    let beside: Vec<_> = judged
+        .steps_beside()
+        .iter()
+        .map(|step| step.name.as_str())
+        .collect();
+    assert_eq!(beside, ["style"]);
+
+    for (style, review, state, told) in [
+        (true, approved(), State::Publishing, &[][..]),
+        (
+            false,
+            approved(),
+            State::Implementing(Assignment::FailedChecks),
+            &["checks failed on your work"],
+        ),
+        (
+            true,
+            sent_back(),
+            State::Implementing(Assignment::Findings),
+            &["asks for changes"],
+        ),
+        (
+            false,
+            sent_back(),
+            State::Implementing(Assignment::Findings),
+            &["asks for changes", "checks failed on your work"],
+        ),
+    ] {
+        let mut run = judged.clone();
+        run.record_beside(style_said(style, "abcdef0"));
+        let run = walk(run, [review]);
+        assert_eq!(*run.state(), state);
+        if !told.is_empty() {
+            let prompt = prompt(&run);
+            for part in ["asks for changes", "checks failed on your work"] {
+                let times = usize::from(told.contains(&part));
+                assert_eq!(prompt.matches(part).count(), times, "{part}: {prompt}");
+            }
+        }
+    }
+
+    let refused = |mut run: Run| {
+        run.record_beside(style_said(false, "abcdef0"));
+        walk(run, [approved()])
+    };
+    let once = walk(refused(judged), [Step::Implemented, passed()]);
+    assert!(!once.is_judged_beside(&style_said(true, "abcdef0").step, &sha("abcdef0")));
+    let twice = refused(once);
+    assert!(
+        matches!(twice.failure(), Some(Failure::NoAttemptsLeft(step)) if step.as_str() == "style"),
+        "{:?}",
+        twice.state()
+    );
+}
+
+#[test]
+fn a_step_whose_neighbour_is_left_out_judges_alone() {
+    let description = described(&[
+        answer("look"),
+        decide("way"),
+        step("fix", "work"),
+        step("checks", "checks"),
+        when("way", "mend", style(&["web/**"])),
+        beside(step("review", "review")),
+    ]);
+    let steps = [says("Stale."), answers("tell"), Step::Implemented, passed()];
+    let run = begun(&description, 0, steps);
+    assert_eq!(*run.state(), State::Reviewing);
+    assert!(run.steps_beside().is_empty());
+    assert_eq!(*walk(run, [approved()]).state(), State::Publishing);
 }

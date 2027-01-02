@@ -17,6 +17,7 @@ impl Run {
             beyond_reach: &[],
             checks: self.last_checks(),
             expect: self.expected(),
+            beside: &self.beside,
             review: self.review(),
             exchange: self.exchange(),
             said: self.told(),

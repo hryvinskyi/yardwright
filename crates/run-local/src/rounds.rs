@@ -22,6 +22,7 @@ use crate::views::ViewFiles;
 use crate::word_pictures::WordPictureFiles;
 use crate::words::Words;
 
+mod beside;
 mod checking;
 mod ends;
 mod going_back;
@@ -375,7 +376,7 @@ impl Rounds<'_> {
                 (self.ends_what_shows_copies(step, &place), spent)
             }
             State::Checking | State::Rechecking => {
-                self.check(&place, &progress.run, &mut checked_head)
+                self.check(&place, &mut progress, &mut checked_head)
             }
             State::Reviewing => self.review(item, &place, &mut progress, metric),
             State::LookingOver => self.look_over(item, &place, &mut progress, metric),

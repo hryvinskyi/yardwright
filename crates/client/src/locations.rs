@@ -11,7 +11,7 @@ use thiserror::Error;
 use crate::paths::own_dir;
 
 /// A lookup of an environment variable: its value, or `None` when it is not set.
-pub type Lookup<'a> = &'a dyn Fn(&str) -> Option<String>;
+pub type Lookup<'a> = &'a (dyn Fn(&str) -> Option<String> + Sync);
 
 /// The variable that moves the configuration directory.
 pub const CONFIG_DIR_VAR: &str = "YW_CONFIG_DIR";

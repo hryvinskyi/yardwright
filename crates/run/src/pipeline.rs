@@ -4,6 +4,7 @@
 //! description whose work nobody would judge is refused before any run follows it.
 
 use std::collections::BTreeSet;
+use std::iter;
 
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -47,6 +48,8 @@ pub struct PipelineStep {
     /// How many times it judges the work in one run when it refuses it each time: the run ends with the last
     /// of them. `None` where the fix rounds of the run alone are the limit.
     pub attempts: Option<u32>,
+    /// Whether it judges the work at the same time as the step before it, where a run takes that one.
+    pub beside: bool,
 }
 
 /// What happens in a step.
@@ -350,6 +353,11 @@ pub enum PipelineError {
         /// What the command is called.
         command: String,
     },
+    /// It stands beside what it cannot wait for, or is none that judges.
+    #[error(
+        "step '{0}': beside is for a review or for checks with run, right after a step of checks with run"
+    )]
+    Beside(PipelineName),
     /// The required checks are expected to do something.
     #[error("step '{0}': expect stands beside run, for the required checks always have to pass")]
     ExpectWithoutRun(PipelineName),
@@ -394,7 +402,7 @@ impl Pipeline {
     /// become stricter.
     pub const CONTRACT: u32 = 2;
     /// The first version whose answers come to outcomes, whose steps are taken after some of them, whose
-    /// person decides, and whose judges have attempts of their own or files that they are for.
+    /// person decides, and whose judges have attempts of their own, files that they are for or others beside them.
     const WAYS_SINCE: u32 = 2;
     /// The most outcomes of a step.
     pub const MOST_OUTCOMES: usize = 6;
@@ -442,6 +450,13 @@ impl Pipeline {
             }
             step.check()?;
         }
+        let before = iter::once(None).chain(steps.iter().map(Some));
+        for (step, before) in steps.iter().zip(before) {
+            if step.beside && !(step.may_join() && before.is_some_and(PipelineStep::may_be_joined))
+            {
+                return Err(PipelineError::Beside(step.name.clone()));
+            }
+        }
         let pipeline = Self { name, title, steps };
         pipeline.check_ways()?;
         Ok(pipeline)
@@ -454,6 +469,7 @@ impl Pipeline {
                 || !step.outcomes().is_empty()
                 || step.attempts.is_some()
                 || !step.when_changed().is_empty()
+                || step.beside
         };
         if self.steps.iter().any(is_newer) {
             Self::WAYS_SINCE
@@ -513,11 +529,23 @@ impl PipelineStep {
             does,
             when: Condition::default(),
             attempts: None,
+            beside: false,
         }
     }
 
     const fn does_work(&self) -> bool {
         matches!(self.does, Does::Work { .. })
+    }
+
+    /// Whether it can judge the work while another step does.
+    const fn may_join(&self) -> bool {
+        self.may_be_joined() || matches!(self.does, Does::Review)
+    }
+
+    /// Whether another step can judge the work while it does: what the required checks say has to be known
+    /// before anything else is done with the work.
+    const fn may_be_joined(&self) -> bool {
+        matches!(self.does, Does::Checks(Judges::Own { .. }))
     }
 
     /// Whether the agent of the run does it.
@@ -732,6 +760,8 @@ struct StepFields {
     when_changed: Option<Vec<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     attempts: Option<u32>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    beside: bool,
     #[serde(default, skip_serializing_if = "Condition::is_empty")]
     when: Condition,
 }
@@ -753,6 +783,7 @@ impl From<PipelineStep> for StepFields {
             question: None,
             when_changed: (!patterns.is_empty()).then_some(patterns),
             attempts: step.attempts,
+            beside: step.beside,
             when: step.when,
         };
         match step.does {
@@ -794,6 +825,7 @@ impl TryFrom<StepFields> for PipelineStep {
             question,
             when_changed,
             attempts,
+            beside,
             when,
         } = fields;
         if outcomes.is_some() && !matches!(does.as_str(), Does::ANSWER | Does::DECISION) {
@@ -850,6 +882,7 @@ impl TryFrom<StepFields> for PipelineStep {
             does,
             when,
             attempts,
+            beside,
         })
     }
 }

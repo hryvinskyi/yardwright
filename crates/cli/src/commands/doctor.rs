@@ -163,7 +163,7 @@ fn report(cwd: &Path, checkout: Option<&Checkout>, env: &HashMap<String, String>
 fn checkout_report(
     checkout: &Checkout,
     locations: Option<&Locations>,
-    lookup: &dyn Fn(&str) -> Option<String>,
+    lookup: &(dyn Fn(&str) -> Option<String> + Sync),
 ) -> CheckoutReport {
     let key = CredentialKey {
         server: checkout.config().server.clone(),

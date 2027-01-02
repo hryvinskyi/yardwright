@@ -15,7 +15,11 @@ const SORTED: &str = "contract = 2\ntitle = \"Sorted first\"\n\
     [[steps]]\nname = \"triage\"\ndoes = \"answer\"\ninstructions = \"Say what it is.\"\n\
     outcomes = [\"bug\", \"slow\", \"question\"]\n\
     [[steps]]\nname = \"fix\"\ndoes = \"work\"\nwhen = { triage = [\"bug\", \"slow\"] }\n\
-    [[steps]]\nname = \"checks\"\ndoes = \"checks\"\nwhen = { triage = [\"bug\", \"slow\"] }\n";
+    [[steps]]\nname = \"checks\"\ndoes = \"checks\"\nwhen = { triage = [\"bug\", \"slow\"] }\n\
+    [[steps]]\nname = \"links\"\ndoes = \"checks\"\nrun = [{ name = \"links\", command = \"true\" }]\n\
+    when = { triage = [\"bug\", \"slow\"] }\n\
+    [[steps]]\nname = \"review\"\ndoes = \"review\"\nbeside = true\n\
+    when = { triage = [\"bug\", \"slow\"] }\n";
 
 const DECIDED: &str = "contract = 2\ntitle = \"You decide\"\n\
     [[steps]]\nname = \"look\"\ndoes = \"answer\"\ninstructions = \"Say what is wrong.\"\n\
@@ -127,7 +131,8 @@ fn every_pipeline_is_listed_and_where_the_settings_lead_with_why_one_cannot_be_f
                     "name": "sorted", "file": "sorted.toml", "unfit": null, "title": "Sorted first",
                     "steps": [
                         {"name": "triage", "does": "answer", "outcomes": ["bug", "slow", "question"]},
-                        sorted("fix", "work"), sorted("checks", "checks"),
+                        sorted("fix", "work"), sorted("checks", "checks"), sorted("links", "checks"),
+                        {"name": "review", "does": "review", "when": when, "beside": true},
                     ],
                 },
                 {
@@ -147,7 +152,8 @@ fn every_pipeline_is_listed_and_where_the_settings_lead_with_why_one_cannot_be_f
         "work, checks, review",
         "quick: No review",
         "write (work), checks",
-        "triage (answer), fix (work) when triage is bug or slow, checks when triage is bug or slow\n",
+        "triage (answer), fix (work) when triage is bug or slow, checks when triage is bug or slow, \
+         links (checks) when triage is bug or slow, review at the same time when triage is bug or slow\n",
         "look (answer), way (decision), fix (work) when way is mend, checks when way is mend at most 3 times, \
          style (checks) when way is mend for web/** and *.css\n",
         rule,

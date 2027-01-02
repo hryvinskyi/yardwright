@@ -46,6 +46,26 @@ const fn failed_checks(expect: Expect) -> &'static str {
     }
 }
 
+/// The end of what each of these `checks` printed that refused the work.
+fn printed(checks: &Checks) -> String {
+    let refused = checks.all().iter().filter(|check| !check.passed);
+    refused
+        .map(|check| format!("\n## {}\n\n{}\n", check.name, fenced(&check.output, "")))
+        .collect()
+}
+
+/// What every step asks of the agent whose commands did not end as they had to: the step that the run stood
+/// on, with its `own` checks, and those beside it. Empty where all did.
+fn refusals(own: Option<(&Checks, Expect)>, given: &Given<'_>) -> String {
+    let beside = given.beside.iter();
+    let beside = beside.map(|judged| (&judged.checks, judged.expect));
+    let refused = beside.chain(own).filter(|(checks, _)| !checks.passed());
+    let asks: Vec<_> = refused
+        .map(|(checks, expect)| format!("{}{}", failed_checks(expect), printed(checks)))
+        .collect();
+    asks.join("\n")
+}
+
 /// What an implementer whose last turn ended before its answer is told, in the same session: `prompt`
 /// is what it was asked then.
 pub fn after_a_cut(prompt: &str) -> String {
@@ -135,23 +155,17 @@ fn asks(assignment: Assignment, step: &StepOfWork<'_>, given: &Given<'_>) -> Str
         ),
         Assignment::FailedChecks | Assignment::RefusedOnForge => {
             let mut asks = step.again();
-            asks.push_str(if assignment == Assignment::FailedChecks {
-                failed_checks(given.expect)
+            if assignment == Assignment::FailedChecks {
+                let own = given.checks.map(|checks| (checks, given.expect));
+                asks.push_str(&refusals(own, given));
             } else {
-                "Your work is on a pull request, and checks there refuse it, though the same work \
-                 passed the checks here. Fix the work so that they pass; do not change a check to \
-                 make it pass. Where the cause is not in your work, leave the files as they are \
-                 and say so in `reply`. The end of what each refusing check printed:\n"
-            });
-            for check in given.checks.into_iter().flat_map(Checks::all) {
-                if !check.passed {
-                    let _ = write!(
-                        asks,
-                        "\n## {}\n\n{}\n",
-                        check.name,
-                        fenced(&check.output, "")
-                    );
-                }
+                asks.push_str(
+                    "Your work is on a pull request, and checks there refuse it, though the same \
+                     work passed the checks here. Fix the work so that they pass; do not change a \
+                     check to make it pass. Where the cause is not in your work, leave the files as \
+                     they are and say so in `reply`. The end of what each refusing check printed:\n",
+                );
+                asks.extend(given.checks.map(printed));
             }
             asks
         }
@@ -163,6 +177,10 @@ fn asks(assignment: Assignment, step: &StepOfWork<'_>, given: &Given<'_>) -> Str
             );
             for finding in given.review.into_iter().flat_map(Review::findings) {
                 let _ = writeln!(asks, "- {finding}");
+            }
+            let refused = refusals(None, given);
+            if !refused.is_empty() {
+                let _ = write!(asks, "\n{refused}");
             }
             asks
         }

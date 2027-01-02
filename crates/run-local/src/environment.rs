@@ -74,14 +74,14 @@ const NO_REMOTE: [(&str, &str); 5] = [
 
 /// The environment yw was started with, and what of it a run's commands get.
 pub struct Environment<'a> {
-    own: &'a dyn Fn(&str) -> Option<OsString>,
+    own: &'a (dyn Fn(&str) -> Option<OsString> + Sync),
     also: &'a [String],
 }
 
 impl<'a> Environment<'a> {
     /// An environment read through `own`, of which these commands also get the variables named in
     /// `also`: what the person's configuration says their tools need.
-    pub fn new(own: &'a dyn Fn(&str) -> Option<OsString>, also: &'a [String]) -> Self {
+    pub fn new(own: &'a (dyn Fn(&str) -> Option<OsString> + Sync), also: &'a [String]) -> Self {
         Self { own, also }
     }
 

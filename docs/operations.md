@@ -186,7 +186,7 @@ variable, or remove it.
 | Variable | Default | Meaning |
 |---|---|---|
 | `YW_DATABASE` | none; required | The path of the SQLite database file. Created by `admin init` when it does not exist. When it names a `yw.db` that does not exist and a `dibs.db` sits beside it, every command but `restore` opens that `dibs.db`, logs at start-up that it does, and never renames it. |
-| `YW_CODE_DATABASE` | the path in `YW_DATABASE` with `.code` added | The file of the [code graphs](#code-graphs) members share, or `off` to keep none. Refused when it is the database, its lock file or the snapshot directory. |
+| `YW_CODE_DATABASE` | the path in `YW_DATABASE` with `.code` added | The file of the [code graphs](#code-graphs) members share, or `off` to keep none. Refused when it, or a file that is kept beside it (`.lock`, `-wal`, `-shm`, `-journal`), is the database, a file beside that, or the snapshot directory. |
 | `YW_LISTEN` | `0.0.0.0:8080` | The address and port to listen on. |
 | `YW_TRUST_PROXY` | `0` | `1` to take the client's address from a proxy; needs `YW_TRUSTED_PROXIES`. |
 | `YW_TRUSTED_PROXIES` | none | The proxies' addresses, comma-separated, each an IP or a CIDR block (`172.31.250.0/24`). |
@@ -2939,7 +2939,7 @@ pipelines say.
 
 | Field | What it says |
 |---|---|
-| `contract` | Required. The version of the rules the file is written for: `1`, or `2` when a step has `outcomes`, `when`, `attempts` or `when_changed`. A yw that does not know the version refuses the file |
+| `contract` | Required. The version of the rules the file is written for: `1`, or `2` when a step has `outcomes`, `when`, `attempts`, `when_changed` or `beside`. A yw that does not know the version refuses the file |
 | `title` | Required. What the pipeline is for, one line of at most 80 characters |
 | `steps` | Required. 1 to 12 steps, in order |
 
@@ -2953,6 +2953,7 @@ The fields of a step:
 | `run` | Only with `checks`. The commands of this step, each with a `name` (one line, at most 100 characters) and a `command`. Without it the step has the required checks |
 | `when_changed` | Only beside `run`, and with `contract = 2`. 1 to 20 patterns of files, such as `["web/**"]`. The commands run only [when such a file changed](#checks-for-some-files-alone) |
 | `attempts` | Only with `checks` and `review`, and with `contract = 2`. 1 to 10. How many times this step may refuse the work of a run. The run ends [with the last of them](#end-a-run-that-one-judge-keeps-refusing) |
+| `beside` | Only with `review` and with `checks` that have `run`, and with `contract = 2`. `true`: the step judges the work [at the same time as the step before it](#judge-the-work-in-two-steps-at-once) |
 | `question` | Required with `decision`, and only there. What you are asked, one line of at most 200 characters |
 | `outcomes` | Only with `answer` and `decision`, and with `contract = 2`. What the answer can come to: 2 to 6 words of your own, each written as the name of a step is. For a decision, which needs them, 2 to 4. [Later steps](#let-the-answer-choose-what-follows) are chosen by them |
 | `when` | Only with `contract = 2`. The outcomes that lead to this step, by the step that has them: `{ triage = ["bug"] }`. A step without it is taken every time |
@@ -2967,6 +2968,7 @@ The order of the steps follows these rules:
 - The required checks, a `checks` step without `run`, come right after the last `work`. More steps of `checks` may
   follow.
 - A step with `when_changed` does not come right after `work`: the first checks after it always run.
+- A step with `beside` comes right after a step of `checks` with `run`.
 - `review` is the last step, and there is one at most.
 - Without a step of `work` there is nothing to judge: such a pipeline has neither `checks` nor `review`, and the run
   [ends with the answer](#end-a-run-with-an-answer).
@@ -3230,6 +3232,34 @@ when_changed = ["web/**", "templates/**/*.html"]
 - **When none of the files changed** the run goes on to the next step, and its checks name none of this step.
 - **The required checks and the review always run.** They are what a pull request rests on, so they take no
   `when_changed`.
+
+#### Judge the work in two steps at once
+
+A review and slow tests take their time one after the other. With `beside = true` a step begins together with the step
+before it:
+
+```toml
+[[steps]]
+name = "pages"
+does = "checks"
+run = [{ name = "browser tests", command = "/opt/widgets/bin/browser-tests" }]
+
+[[steps]]
+name = "review"
+does = "review"
+beside = true
+```
+
+- **Which steps.** The step before it is one of `checks` with `run`. The step itself is another such step, or the
+  review. Several in a row all begin together. Work is never done beside anything: there is one tree.
+- **The required checks come first.** Nothing begins before they passed.
+- **The run goes on when all of them are done.** When more than one refuses the work, the agent is told of all in one
+  fix round. The review is done to its end and paid for, also when the commands beside it fail.
+- **When a command could not judge the work**, as when it ends with the exit status 75 each time, the run is held up as
+  ever. What the others said of this commit counts after `yw run resume`, the review included.
+- **Your commands share the tree and the machine.** They may write only what git ignores, and two of them must not
+  write the same files or use the same port. Put those one after the other.
+- **Time** counts once, as long as the longest of them took. The card of the run names the last of the steps.
 
 #### End a run that one judge keeps refusing
 

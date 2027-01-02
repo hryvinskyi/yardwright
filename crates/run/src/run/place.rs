@@ -189,6 +189,7 @@ impl Run {
         let place = way.after(self.place());
         let is_first_work = !way.has_work_before(place);
         let (may_work, answered) = (way.may_work(), way.agent_for(place));
+        self.forget_what_was_beside();
         self.stand_at(place);
         let pipeline = self.pipeline();
         let Some(step) = pipeline.steps().get(place) else {
@@ -237,17 +238,24 @@ impl Run {
         State::Implementing(assignment)
     }
 
-    /// The state of work that the judge of the step it stands on refused: as of any work that goes back with
-    /// `assignment`, unless the step refused it as many times as it may.
-    pub(super) fn refused_by_its_step(&mut self, assignment: Assignment) -> State {
-        let limited = self
-            .step_now()
-            .and_then(|step| Some((step.name.clone(), step.attempts?)));
-        if let Some((step, attempts)) = limited {
-            let refusals = self.refusals.entry(step.clone()).or_default();
-            *refusals += 1;
-            if *refusals >= attempts {
-                return State::Failed(Failure::NoAttemptsLeft(step));
+    /// The state of work that the judges of the steps `by` refused: as of any work that goes back with
+    /// `assignment`, unless one of them refused it as many times as it may.
+    pub(super) fn refused_by_steps(
+        &mut self,
+        by: &[PipelineName],
+        assignment: Assignment,
+    ) -> State {
+        for refuser in by {
+            let mut steps = self.pipeline().steps().iter();
+            let attempts = steps
+                .find(|step| step.name == *refuser)
+                .and_then(|step| step.attempts);
+            if let Some(attempts) = attempts {
+                let refusals = self.refusals.entry(refuser.clone()).or_default();
+                *refusals += 1;
+                if *refusals >= attempts {
+                    return State::Failed(Failure::NoAttemptsLeft(refuser.clone()));
+                }
             }
         }
         self.back_to_the_agent(assignment)

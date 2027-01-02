@@ -325,7 +325,7 @@ impl Setups {
 }
 
 /// The programs a run can work in here, as the run settings name them, and which of them are installed.
-fn programs(lookup: &dyn Fn(&str) -> Option<String>) -> Vec<MachineProgram> {
+fn programs(lookup: &(dyn Fn(&str) -> Option<String> + Sync)) -> Vec<MachineProgram> {
     let path = lookup("PATH").map(OsString::from);
     let machine = |id: &str, program: &dyn AgentKind, is_explicit| {
         Some(MachineProgram {
