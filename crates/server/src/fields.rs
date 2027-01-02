@@ -14,8 +14,8 @@ use yw_app::AppError;
 use yw_app::error::Missing;
 use yw_app::use_cases::EventCursor;
 use yw_domain::ids::{
-    ActionId, EventId, FileId, GrantId, HoldId, InvitationId, ItemId, MessageId, NoteId,
-    ProposalId, RunAskId, RunOrderId, SessionId, SetupAskId, ThreadId,
+    ActionId, ConflictId, EventId, FileId, GrantId, HoldId, InvitationId, ItemId, MessageId,
+    NoteId, ProposalId, RunAskId, RunOrderId, SessionId, SetupAskId, ThreadId,
 };
 use yw_domain::label::LabelName;
 use yw_domain::member::{PersonRole, Role};
@@ -118,6 +118,15 @@ fn record_id(number: u64) -> Option<u64> {
     (1..=MAX_RECORD_ID).contains(&number).then_some(number)
 }
 
+/// The record a field names by its number.
+///
+/// # Errors
+/// [`ApiError::invalid_field`] for a number that is no id.
+pub fn record_in_field<T>(field: &str, number: u64, record: fn(u64) -> T) -> Result<T, ApiError> {
+    let number = record_id(number).map(record);
+    number.ok_or_else(|| ApiError::invalid_field(field, &RECORD_ID_RULE))
+}
+
 /// The record a path segment names by its id. Text that is not an id names none, and the refusal calls
 /// it `what`.
 fn record_in_path<T>(text: &str, record: fn(u64) -> T, what: &str) -> Result<T, ApiError> {
@@ -159,6 +168,14 @@ pub fn parse_person_role(text: &str) -> Result<PersonRole, &'static str> {
 /// The not-found refusal for text that is not an id.
 pub fn invitation_in_path(text: &str) -> Result<InvitationId, ApiError> {
     record_in_path(text, InvitationId, "invitation")
+}
+
+/// The conflict in a document that a path segment names. Text that is not an id names no conflict.
+///
+/// # Errors
+/// The not-found refusal for text that is not an id.
+pub fn conflict_in_path(text: &str) -> Result<ConflictId, ApiError> {
+    record_in_path(text, ConflictId, "conflict in a document")
 }
 
 /// The proposal a path segment names. Text that is not an id names no proposal.

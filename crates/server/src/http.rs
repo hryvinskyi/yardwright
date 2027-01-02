@@ -52,6 +52,10 @@ pub const BODY_LIMIT: usize = 128 * 1024;
 /// each with a long title, its hints and its blockers.
 pub const IMPORT_BODY_LIMIT: usize = 2 * 1024 * 1024;
 
+/// The largest body of a change of paragraphs, in bytes: room for the longest note, whose quotes and ends of
+/// lines JSON writes in two bytes each.
+pub const NOTE_BODY_LIMIT: usize = 2 * 1024 * 1024;
+
 /// The router over these use cases and this search, its event streams woken and ended through
 /// `streams`.
 pub fn router(
@@ -413,11 +417,58 @@ pub fn router(
             "/v1/code/{repo}/snapshots/{digest}/packs/{kind}",
             get(routes::code::packs::give),
         )
+        .route("/v1/knowledge/documents", get(routes::documents::list))
+        .route("/v1/knowledge/document", get(routes::documents::facts))
+        .route(
+            "/v1/knowledge/document/paragraphs",
+            get(routes::documents::paragraphs),
+        )
+        .route(
+            "/v1/knowledge/document/history",
+            get(routes::documents::history),
+        )
+        .route(
+            "/v1/knowledge/document/edit",
+            post(routes::documents::changes::edit).layer(DefaultBodyLimit::max(NOTE_BODY_LIMIT)),
+        )
+        .route(
+            "/v1/knowledge/document/move",
+            post(routes::documents::changes::relocate),
+        )
+        .route(
+            "/v1/knowledge/document/remove",
+            post(routes::documents::changes::remove),
+        )
+        .route(
+            "/v1/knowledge/document/restore",
+            post(routes::documents::changes::restore),
+        )
+        .route(
+            "/v1/knowledge/document/erase",
+            post(routes::documents::changes::erase),
+        )
+        .route("/v1/knowledge/conflicts", get(routes::documents::conflicts))
+        .route(
+            "/v1/knowledge/conflicts/{id}/settle",
+            post(routes::documents::changes::settle),
+        )
         .merge(ui::routes(state.clone()))
         .layer(DefaultBodyLimit::max(BODY_LIMIT));
     let files = Router::new()
         .route("/v1/items/{id}/files", post(routes::files::attach))
         .route("/v1/items/{id}/files/{file}", get(routes::files::open))
+        .route(
+            "/v1/knowledge/document",
+            put(routes::documents::changes::write),
+        )
+        .route(
+            "/v1/knowledge/document/content",
+            get(routes::documents::content),
+        )
+        .route(
+            "/v1/knowledge/conflicts/{id}/content",
+            get(routes::documents::edition),
+        )
         .route("/v1/project/items.csv", get(routes::project_items::table))
         .route(
             "/v1/project/items.json",

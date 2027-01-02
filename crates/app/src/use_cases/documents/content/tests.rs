@@ -95,7 +95,13 @@ fn a_refusal_shows_no_more_paragraphs_than_an_answer_holds() {
     let short: String = (0..60).map(|n| format!("Paragraph {n}\n\n")).collect();
     let long = format!("{}\n\n", "long ".repeat(8_000)).repeat(3);
     let longer = format!("{}\n\nShort\n", "long ".repeat(20_000));
-    for (text, there, left) in [(short, 50, 10), (long, 1, 2), (longer, 1, 1)] {
+    let titled = format!("# {}\n\nOne\n\nTwo\n", "long ".repeat(8_000));
+    for (text, there, left) in [
+        (short, 50, 10),
+        (long, 1, 2),
+        (longer, 1, 1),
+        (titled, 1, 1),
+    ] {
         let gone = replace(paragraph("Gone\n", 0), "Changed");
         let refused = by_paragraphs(&text, vec![gone]).unwrap_err();
         let DocumentRefused::ParagraphUnknown { there: shown, .. } = refused else {

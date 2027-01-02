@@ -8,6 +8,7 @@ pub use crate::client::{Followed, ItemsTable, PackedPack};
 
 mod claims;
 mod code;
+mod documents;
 mod edit_check;
 mod escalations;
 mod events;
@@ -49,6 +50,13 @@ pub use code::{
     CodeRepository, CodeTarget, DefaultBranch, ExploreCode, GoBackRequest, ImpactOfBranch,
     MissingBase, PublishState, RelatedBranch, RelatedWork, SharedGround, SharedPlace, TeamAnswer,
     TypeInCode,
+};
+pub use documents::{
+    ChangeOutcome, Conflict, Conflicts, DocumentChange, DocumentFacts, DocumentHistory,
+    DocumentInVersion, DocumentList, DocumentName, DocumentPlace, DocumentRestored, DocumentsQuery,
+    EditNote, EraseVersions, KnownDocument, KnownVersion, ListedConflict, MoveDocument,
+    NamedParagraph, Naming, NoteEdit, NoteParagraph, NoteParagraphs, OrNewer, RemoveDocument,
+    RestoreDocument, SettleConflict, VersionsErased, WriteDocument, WrittenBy,
 };
 pub use edit_check::{
     EditCheck, EditCheckRequest, HeldReason, InWorktree, OnBranch, PathVerdict, RuleKind, Toucher,

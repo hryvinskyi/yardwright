@@ -21,9 +21,19 @@ pub(super) const MARKS: Marks<'static> = Marks {
     ends: "/yw:generated",
 };
 
-/// The most paragraphs, and bytes of them, that a refusal names. The first one is always there.
-const MOST_SHOWN: usize = 50;
-const MOST_SHOWN_BYTES: usize = 64 * 1024;
+/// How many paragraphs an answer holds, and how many bytes of them and of the titles above them. The first
+/// paragraph is always there.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Room {
+    pub(super) paragraphs: usize,
+    pub(super) bytes: usize,
+}
+
+/// That of a refusal.
+const REFUSAL: Room = Room {
+    paragraphs: 50,
+    bytes: 64 * 1024,
+};
 
 /// What a version is to hold.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -318,12 +328,12 @@ fn explained(text: &str, refused: EditRefused) -> DocumentRefused {
     match refused {
         EditRefused::ParagraphUnknown { edit, paragraphs } => DocumentRefused::ParagraphUnknown {
             edit,
-            there: shown(text, &note, &paragraphs),
+            there: shown(text, &note, &paragraphs, REFUSAL),
         },
         EditRefused::ParagraphAmbiguous { edit, paragraphs } => {
             DocumentRefused::ParagraphAmbiguous {
                 edit,
-                there: shown(text, &note, &paragraphs),
+                there: shown(text, &note, &paragraphs, REFUSAL),
             }
         }
         EditRefused::HeadingUnknown { edit } => DocumentRefused::HeadingUnknown { edit },
@@ -345,25 +355,26 @@ fn titles(note: &Note, section: Option<usize>) -> Vec<String> {
     path.map(str::to_owned).collect()
 }
 
-/// The paragraphs with these numbers, as many of them as a refusal holds.
-fn shown(text: &str, note: &Note, numbers: &[usize]) -> ShownParagraphs {
-    let found = numbers.iter().filter_map(|at| note.paragraphs.get(*at));
+/// The paragraphs with these numbers, as many of them as there is room for.
+pub(super) fn shown(text: &str, note: &Note, numbers: &[usize], room: Room) -> ShownParagraphs {
+    let mut paragraphs: Vec<ShownParagraph> = Vec::new();
     let mut bytes = 0;
-    let paragraphs: Vec<ShownParagraph> = found
-        .take(MOST_SHOWN)
-        .take_while(|paragraph| {
-            let is_first = bytes == 0;
-            bytes += paragraph.span.of(text).len();
-            is_first || bytes <= MOST_SHOWN_BYTES
-        })
-        .map(|paragraph| ShownParagraph {
+    for paragraph in numbers.iter().filter_map(|at| note.paragraphs.get(*at)) {
+        let path = note.path(paragraph.section);
+        let said = paragraph.span.of(text);
+        bytes += said.len() + path.iter().map(|title| title.len()).sum::<usize>();
+        let is_full = paragraphs.len() == room.paragraphs || bytes > room.bytes;
+        if is_full && !paragraphs.is_empty() {
+            break;
+        }
+        paragraphs.push(ShownParagraph {
             fingerprint: paragraph.fingerprint,
-            headings: titles(note, paragraph.section),
+            headings: path.into_iter().map(str::to_owned).collect(),
             nth: paragraph.nth,
             kind: paragraph.kind,
-            text: paragraph.span.of(text).to_owned(),
-        })
-        .collect();
+            text: said.to_owned(),
+        });
+    }
     ShownParagraphs {
         left_out: numbers.len() - paragraphs.len(),
         paragraphs,

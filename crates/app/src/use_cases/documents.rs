@@ -1,4 +1,4 @@
-//! The documents of a project: written as a whole, changed by their paragraphs, moved, removed and brought back,
+//! The documents of a project: read, written as a whole, changed by their paragraphs, moved, removed and brought back,
 //! with the links between them, and what two people made of one place settled.
 
 mod admission;
@@ -12,6 +12,7 @@ mod finding;
 mod links;
 mod meaning;
 mod moving;
+mod reading;
 mod removing;
 mod restoring;
 mod rewriting;
@@ -27,6 +28,10 @@ pub use conflicts::{SettleConflictInput, SettleDocumentConflict};
 pub use editing::{EditDocument, EditDocumentInput};
 pub use erasing::{EraseDocumentTexts, EraseDocumentTextsInput, ErasedTexts};
 pub use moving::{MoveDocument, MoveDocumentInput};
+pub use reading::{
+    DocumentAsOf, DocumentFacts, DocumentHistory, DocumentParagraphs, Portion, ReadDocuments,
+    Signature, SignedConflict, SignedVersion,
+};
 pub use removing::{RemoveDocument, RemoveDocumentInput};
 pub use restoring::{RestoreDocument, RestoreDocumentInput, RestoredDocument};
 pub use rewriting::RewriteDocumentLinks;

@@ -71,16 +71,26 @@ impl Client {
         request: RequestBuilder,
         size: u64,
     ) -> Result<Vec<u8>, ClientError> {
+        let body = self.any_body(request).await?;
+        if u64::try_from(body.len()) == Ok(size) {
+            return Ok(body);
+        }
+        Err(ClientError::Unexpected {
+            server: self.server.to_string(),
+            status: 200,
+        })
+    }
+
+    /// What `request` reads, however long it is.
+    ///
+    /// # Errors
+    /// [`ClientError::ServerTooOld`] from a server without the route; [`ClientError`].
+    pub(super) async fn any_body(&self, request: RequestBuilder) -> Result<Vec<u8>, ClientError> {
         let answer = self.answered(request, Repeat::Read).await?;
-        let whole = u64::try_from(answer.body.len()) == Ok(size);
-        if answer.status == 200 && whole {
+        if answer.status == 200 {
             return Ok(answer.body);
         }
-        let refused = if answer.status == 200 {
-            None
-        } else {
-            self.newer_route(self.decoded::<IgnoredAny>(&answer)).err()
-        };
+        let refused = self.newer_route(self.decoded::<IgnoredAny>(&answer)).err();
         Err(refused.unwrap_or_else(|| ClientError::Unexpected {
             server: self.server.to_string(),
             status: answer.status,

@@ -12,6 +12,7 @@ use yw_domain::event::{DocumentChanged, EventKind};
 use yw_domain::hot_rule::HotRuleRegistry;
 use yw_domain::ids::{ConflictId, DocumentId, ProjectId, VersionId};
 use yw_domain::run::RunKey;
+use yw_domain::settings::KnowledgeSettings;
 
 use super::content::{Content, Made};
 use super::meaning::Meant;
@@ -189,11 +190,16 @@ impl Desk {
 
     async fn opened(&self, mut work: Work) -> Result<Work, AppError> {
         work.require_here().await?;
-        let settings = work.project_settings(&self.hot_rules).await?;
-        if !self.is_offered || !settings.knowledge().enabled {
+        if !self.is_offered || !self.settings(&mut work).await?.enabled {
             return Err(DocumentRefused::Off.into());
         }
         Ok(work)
+    }
+
+    /// What the project says of its knowledge base.
+    pub(super) async fn settings(&self, work: &mut Work) -> Result<KnowledgeSettings, AppError> {
+        let settings = work.project_settings(&self.hot_rules).await?;
+        Ok(settings.knowledge().clone())
     }
 
     /// What `work` comes to, away from the threads that answer requests.

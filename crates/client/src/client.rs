@@ -16,6 +16,7 @@
 
 mod claims;
 mod code;
+mod documents;
 mod escalations;
 mod event_stream;
 mod events;

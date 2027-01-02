@@ -6,6 +6,7 @@ pub mod admin;
 pub mod claims;
 pub mod code;
 pub mod dependencies;
+pub mod documents;
 pub mod edit_check;
 pub mod escalations;
 pub mod events;

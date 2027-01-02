@@ -199,11 +199,12 @@ pub use create_member::{CreateMember, CreateMemberInput, CreatedMember};
 pub use delete_thread::{DeleteThread, DeletedThread};
 pub use deliver::{ClaimDelivery, DeliveryAsk};
 pub use documents::{
-    ChangeOutcome, DocumentChange, DocumentPlace, EditDocument, EditDocumentInput,
-    EraseDocumentTexts, EraseDocumentTextsInput, ErasedTexts, MoveDocument, MoveDocumentInput,
-    Naming, RemoveDocument, RemoveDocumentInput, RestoreDocument, RestoreDocumentInput,
-    RestoredDocument, RewriteDocumentLinks, SettleConflictInput, SettleDocumentConflict,
-    WriteDocument, WriteDocumentInput,
+    ChangeOutcome, DocumentAsOf, DocumentChange, DocumentFacts, DocumentHistory,
+    DocumentParagraphs, DocumentPlace, EditDocument, EditDocumentInput, EraseDocumentTexts,
+    EraseDocumentTextsInput, ErasedTexts, MoveDocument, MoveDocumentInput, Naming, Portion,
+    ReadDocuments, RemoveDocument, RemoveDocumentInput, RestoreDocument, RestoreDocumentInput,
+    RestoredDocument, RewriteDocumentLinks, SettleConflictInput, SettleDocumentConflict, Signature,
+    SignedConflict, SignedVersion, WriteDocument, WriteDocumentInput,
 };
 pub use drop_item::{DropItem, DropItemInput, DroppedItem};
 pub use edit_check::{EditCheck, EditCheckInput, EditVerdicts};
@@ -577,6 +578,8 @@ pub struct UseCases {
     pub proposals: Proposals,
     /// See [`WriteDocument`].
     pub write_document: WriteDocument,
+    /// Reads the documents of a project.
+    pub read_documents: ReadDocuments,
     /// See [`EditDocument`].
     pub edit_document: EditDocument,
     /// See [`SettleDocumentConflict`].
@@ -813,6 +816,7 @@ impl UseCases {
             change_role: ChangeRole::new(deps),
             invitations: Invitations::new(deps),
             proposals: Proposals::new(deps),
+            read_documents: ReadDocuments::new(deps),
             write_document: WriteDocument::new(deps),
             edit_document: EditDocument::new(deps),
             settle_document_conflict: SettleDocumentConflict::new(deps),

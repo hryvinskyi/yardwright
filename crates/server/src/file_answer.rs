@@ -1,4 +1,4 @@
-//! How a file somebody attached, or a picture of a run, is served: always as data. A browser shows a
+//! How a file somebody attached, a document, or a picture of a run is served: always as data. A browser shows a
 //! picture and saves everything else, and nothing in a file runs in a page of this service, whatever it
 //! is called and whatever address it is opened at.
 
@@ -12,7 +12,8 @@ use tokio::time::{Instant, timeout_at};
 
 use yw_app::ports::KeptWordPicture;
 use yw_app::{Actor, AppError};
-use yw_domain::ids::ProjectId;
+use yw_domain::document::{DocumentKind, DocumentPath, DocumentVersion};
+use yw_domain::ids::{ConflictId, ProjectId};
 use yw_domain::item::{AttachedFile, FileKind};
 use yw_domain::run::RunKey;
 use yw_domain::run::view::PictureDigest;
@@ -45,6 +46,28 @@ impl Served {
             name: Some(file.name.as_str().to_owned()),
             kind: file.kind,
             tag: format!("\"{project}-{}\"", file.id),
+        }
+    }
+
+    /// What a version of a document holds, always to be saved.
+    pub fn version(project: ProjectId, version: &DocumentVersion) -> Self {
+        Self::of_document(&version.path, format!("\"{project}-v{}\"", version.id))
+    }
+
+    /// The edition of a conflict that is not in its document, which lies at `path`.
+    pub fn edition(project: ProjectId, conflict: ConflictId, path: &DocumentPath) -> Self {
+        Self::of_document(path, format!("\"{project}-c{conflict}\""))
+    }
+
+    fn of_document(path: &DocumentPath, tag: String) -> Self {
+        let name = path.as_str().rsplit('/').next();
+        Self {
+            name: name.map(str::to_owned),
+            kind: match path.kind() {
+                DocumentKind::Note => FileKind::Text,
+                DocumentKind::File => FileKind::Other,
+            },
+            tag,
         }
     }
 

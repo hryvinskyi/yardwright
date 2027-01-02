@@ -26,6 +26,8 @@ mod code_read;
 #[cfg(test)]
 mod deliveries;
 #[cfg(test)]
+mod documents;
+#[cfg(test)]
 mod edit_check;
 #[cfg(test)]
 mod enter;

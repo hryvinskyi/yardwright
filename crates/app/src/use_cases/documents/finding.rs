@@ -30,6 +30,15 @@ pub(super) async fn named(work: &mut Work, path: &DocumentPath) -> StoreResult<D
 /// # Errors
 /// [`AppError::NotFound`] when there is none; [`DocumentRefused::Removed`] when it is removed.
 pub(super) async fn found(work: &mut Work, at: &DocumentAt) -> Result<Document, AppError> {
+    present(ever_found(work, at).await?)
+}
+
+/// The same, whether the document is removed or not: of several removed ones that lay at the path, the one that
+/// was there last.
+///
+/// # Errors
+/// [`AppError::NotFound`] when there is none.
+pub(super) async fn ever_found(work: &mut Work, at: &DocumentAt) -> Result<Document, AppError> {
     let project = work.project_id();
     let document = match at {
         DocumentAt::Id(id) => work.document(project, *id).await?,
@@ -43,7 +52,7 @@ pub(super) async fn found(work: &mut Work, at: &DocumentAt) -> Result<Document, 
             named.documents.into_iter().max_by_key(|one| one.head)
         }
     };
-    present(document.ok_or_else(|| AppError::NotFound(Missing::Document(at.clone())))?)
+    document.ok_or_else(|| AppError::NotFound(Missing::Document(at.clone())))
 }
 
 /// The version from which a change goes out, and its document.
@@ -97,7 +106,11 @@ pub(super) async fn ever_of_version(
     Ok((document, version))
 }
 
-fn present(document: Document) -> Result<Document, AppError> {
+/// The document, when it is not removed.
+///
+/// # Errors
+/// [`DocumentRefused::Removed`] when it is.
+pub(super) fn present(document: Document) -> Result<Document, AppError> {
     if document.removed_at.is_some() {
         return Err(DocumentRefused::Removed {
             path: document.path,

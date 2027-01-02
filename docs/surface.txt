@@ -370,6 +370,19 @@ contract = 1 (required)
 /v1/items/{id}/run-question-hold GET POST
 /v1/items/{id}/stage POST
 /v1/items/{id}/takeover POST
+/v1/knowledge/conflicts GET
+/v1/knowledge/conflicts/{id}/content GET
+/v1/knowledge/conflicts/{id}/settle POST
+/v1/knowledge/document GET PUT
+/v1/knowledge/document/content GET
+/v1/knowledge/document/edit POST
+/v1/knowledge/document/erase POST
+/v1/knowledge/document/history GET
+/v1/knowledge/document/move POST
+/v1/knowledge/document/paragraphs GET
+/v1/knowledge/document/remove POST
+/v1/knowledge/document/restore POST
+/v1/knowledge/documents GET
 /v1/labels DELETE GET PUT
 /v1/me GET
 /v1/me/notify GET
@@ -502,6 +515,28 @@ GET /v1/items/{id}/history ?cursor
 GET /v1/items/{id}/history ?limit
 GET /v1/items/{id}/run-question-hold ?run (required)
 GET /v1/items/{id}/run-question-hold ?turn (required)
+GET /v1/knowledge/conflicts ?after
+GET /v1/knowledge/conflicts ?id
+GET /v1/knowledge/conflicts ?limit
+GET /v1/knowledge/conflicts ?path
+GET /v1/knowledge/conflicts ?settled
+GET /v1/knowledge/document ?id
+GET /v1/knowledge/document ?path
+GET /v1/knowledge/document ?version
+GET /v1/knowledge/document/content ?id
+GET /v1/knowledge/document/content ?path
+GET /v1/knowledge/document/content ?version
+GET /v1/knowledge/document/history ?before
+GET /v1/knowledge/document/history ?id
+GET /v1/knowledge/document/history ?limit
+GET /v1/knowledge/document/history ?path
+GET /v1/knowledge/document/paragraphs ?id
+GET /v1/knowledge/document/paragraphs ?path
+GET /v1/knowledge/document/paragraphs ?skip
+GET /v1/knowledge/documents ?after
+GET /v1/knowledge/documents ?folder
+GET /v1/knowledge/documents ?limit
+GET /v1/knowledge/documents ?removed
 GET /v1/news ?unread
 GET /v1/pr-status ?base
 GET /v1/pr-status ?repo
@@ -731,6 +766,36 @@ POST /v1/items/{id}/takeover areas[]
 POST /v1/items/{id}/takeover kind
 POST /v1/items/{id}/takeover reason
 POST /v1/items/{id}/takeover session_id
+POST /v1/knowledge/conflicts/{id}/settle end = taken | dropped
+POST /v1/knowledge/conflicts/{id}/settle run
+POST /v1/knowledge/document/edit edits[]
+POST /v1/knowledge/document/edit edits[].do = replace | remove | after | under (required)
+POST /v1/knowledge/document/edit edits[].fingerprint
+POST /v1/knowledge/document/edit edits[].headings[]
+POST /v1/knowledge/document/edit edits[].nth
+POST /v1/knowledge/document/edit edits[].text
+POST /v1/knowledge/document/edit id
+POST /v1/knowledge/document/edit key
+POST /v1/knowledge/document/edit path
+POST /v1/knowledge/document/edit run
+POST /v1/knowledge/document/erase id
+POST /v1/knowledge/document/erase path
+POST /v1/knowledge/document/erase versions[]
+POST /v1/knowledge/document/move from
+POST /v1/knowledge/document/move id
+POST /v1/knowledge/document/move path
+POST /v1/knowledge/document/move run
+POST /v1/knowledge/document/move to
+POST /v1/knowledge/document/remove from
+POST /v1/knowledge/document/remove id
+POST /v1/knowledge/document/remove path
+POST /v1/knowledge/document/remove run
+POST /v1/knowledge/document/restore from
+POST /v1/knowledge/document/restore id
+POST /v1/knowledge/document/restore path
+POST /v1/knowledge/document/restore run
+POST /v1/knowledge/document/restore to
+POST /v1/knowledge/document/restore version
 POST /v1/me/notify/confirm code
 POST /v1/messages/{id}/deliver session_id
 POST /v1/news/read events[]
@@ -1065,6 +1130,13 @@ PUT /v1/items/{id}/footprint branch
 PUT /v1/items/{id}/footprint paths[]
 PUT /v1/items/{id}/footprint repo
 PUT /v1/items/{id}/footprint truncated
+PUT /v1/knowledge/document (bytes)
+PUT /v1/knowledge/document ?accept_loss
+PUT /v1/knowledge/document ?from
+PUT /v1/knowledge/document ?id
+PUT /v1/knowledge/document ?key
+PUT /v1/knowledge/document ?path
+PUT /v1/knowledge/document ?run
 PUT /v1/labels colour
 PUT /v1/labels instead_of
 PUT /v1/labels name
@@ -1295,6 +1367,11 @@ catalogue::TargetEntry.generations[]: catalogue::Generation (may be absent)
 catalogue::TargetEntry.moves[]: catalogue::MoveEntry (may be absent)
 catalogue::TargetEntry.pointer: target::Pointer
 catalogue::TargetEntry.target: target::Target
+changes::EraseAnswer.conflicts[]
+changes::EraseAnswer.erased[]
+changes::EraseAnswer.held_elsewhere
+changes::RestoreAnswer has the keys of documents::ChangeView
+changes::RestoreAnswer.led_elsewhere[]: documents::PlaceView
 checking::PublishState(checking)
 checking::PublishState(published).generation
 checking::PublishState(published).pointer: target::Pointer
@@ -1421,6 +1498,13 @@ claims::TakenOver.previous
 claims::TakenOver.session
 claims::WideScopeView.areas[]
 claims::WideScopeView.reason
+conflict::Editions(file).other
+conflict::Editions(text).begins
+conflict::Editions(text).common
+conflict::Editions(text).current
+conflict::Editions(text).other
+conflict::Editions.kind = file
+conflict::Editions.kind = text
 conflicts::BaseConflicts(in_files).files: tree_files::TreeFiles
 conflicts::BaseConflicts(none)
 conflicts::BaseConflicts(reckoning)
@@ -1620,6 +1704,25 @@ document::TrackerDocument.kind
 document::TrackerDocument.publish: document::PublishDocument (may be absent)
 document::TrackerDocument.reader
 document::TrackerDocument.repos[]
+documents::ChangeView.conflicts[]: documents::ConflictView
+documents::ChangeView.document: documents::DocumentView
+documents::ChangeView.left_name: documents::NamingView (may be absent)
+documents::ChangeView.naming: documents::NamingView (may be absent)
+documents::ChangeView.outcome
+documents::ChangeView.version
+documents::ConflictView.against
+documents::ConflictView.at
+documents::ConflictView.document
+documents::ConflictView.editions: conflict::Editions (may be absent)
+documents::ConflictView.end = taken | dropped (may be absent)
+documents::ConflictView.from
+documents::ConflictView.id
+documents::ConflictView.run (may be absent)
+documents::ConflictView.settled_at (may be absent)
+documents::ConflictsAnswer.conflicts[]: documents::ListedConflictView
+documents::ConflictsAnswer.next (may be absent)
+documents::DocumentAsOfView.document: documents::DocumentView
+documents::DocumentAsOfView.shown: documents::VersionView
 documents::DocumentChanged.authors[]: version::DocumentAuthor
 documents::DocumentChanged.cause: version::VersionCause (may be absent)
 documents::DocumentChanged.document
@@ -1629,11 +1732,47 @@ documents::DocumentChanged.run (may be absent)
 documents::DocumentChanged.settled[] (may be absent)
 documents::DocumentChanged.version
 documents::DocumentChanged.was (may be absent)
+documents::DocumentView.id
+documents::DocumentView.kind
+documents::DocumentView.path
+documents::DocumentView.removed_at (may be absent)
+documents::DocumentView.version
+documents::FactsAnswer has the keys of documents::DocumentAsOfView
+documents::FactsAnswer.role = living | decision | journal
+documents::HistoryAnswer.document: documents::DocumentView
+documents::HistoryAnswer.next (may be absent)
+documents::HistoryAnswer.versions[]: documents::VersionView
+documents::ListAnswer.documents[]: documents::DocumentAsOfView
+documents::ListAnswer.next (may be absent)
+documents::ListedConflictView has the keys of documents::ConflictView
+documents::ListedConflictView.authors[]: documents::SignatureView
+documents::ListedConflictView.path
+documents::ListedConflictView.settled_by (may be absent)
+documents::NamingView.before[]: documents::PlaceView
+documents::NamingView.leads_to: documents::PlaceView (may be null)
+documents::NamingView.others[]: documents::PlaceView
 documents::ParagraphView.fingerprint
 documents::ParagraphView.headings[]
 documents::ParagraphView.kind
 documents::ParagraphView.nth
 documents::ParagraphView.text
+documents::ParagraphsAnswer.document: documents::DocumentView
+documents::ParagraphsAnswer.left_out
+documents::ParagraphsAnswer.paragraphs[]: documents::ParagraphView
+documents::PlaceView.id
+documents::PlaceView.path
+documents::SignatureView.member
+documents::SignatureView.name
+documents::VersionView.at
+documents::VersionView.authors[]: documents::SignatureView
+documents::VersionView.cause: version::VersionCause
+documents::VersionView.id
+documents::VersionView.path
+documents::VersionView.previous (may be absent)
+documents::VersionView.run (may be absent)
+documents::VersionView.sha256 (may be absent)
+documents::VersionView.size
+documents::VersionView.straightened
 edit_check::CheckAnswer.verdicts[]: verdicts::PathVerdictView
 envelope::Answer.actual: snapshot::Version
 envelope::Answer.also[]: snapshot::Version (may be absent)
