@@ -1,8 +1,9 @@
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::fs::{self, File};
-use std::os::unix::fs::{PermissionsExt as _, symlink};
-use std::path::PathBuf;
+use std::os::unix::fs::symlink;
+use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
@@ -26,6 +27,21 @@ fn version(text: &str) -> ExtensionVersion {
     text.to_owned().try_into().unwrap()
 }
 
+/// Writes a program that is run at once. Another process does it: a program that another test starts
+/// meanwhile would hold a file of this one open for writing, and Linux runs no such file.
+fn write_program(at: &Path, script: &str) {
+    let written = Command::new("/bin/sh")
+        .args([
+            "-c",
+            "printf %s \"$1\" > \"$2\" && chmod 755 \"$2\"",
+            "sh",
+            script,
+        ])
+        .arg(at)
+        .status();
+    assert!(written.unwrap().success());
+}
+
 /// A host that keeps what it is told and lets all work pass, the folder `work`, and a module in `plugged`.
 struct Hosting {
     root: TempDir,
@@ -45,8 +61,7 @@ impl Hosting {
              echo '{{\"jsonrpc\":\"2.0\",\"id\":\"1\",\"result\":{{\"outcome\":\"passed\",\"covered\":\"all\"}}}}'\n",
             records.display()
         );
-        fs::write(&program, script).unwrap();
-        fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+        write_program(&program, &script);
         fs::write(root.path().join("plugged/extension.toml"), MODULE).unwrap();
         fs::write(root.path().join("plugged/licences.wasm"), "a module").unwrap();
         let finder = Finder {
