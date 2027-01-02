@@ -22,9 +22,10 @@ use time::Duration;
 pub use code::CodeSettings;
 pub use document::{
     AreaDocument, BoardDocument, CloseDocument, CodeDocument, ColumnsDocument, CommandDocument,
-    ContractDocument, FieldsDocument, HotRuleDocument, KnowledgeDocument, KnowledgeRoleDocument, KnowledgeSupersededDocument,
-    ListsDocument, PrStatusDocument, ProtectedRefDocument, PublishDocument, RecipientDocument,
-    RepoDocument, SettingsDocument, SlotDocument, TrackerDocument,
+    ContractDocument, FieldsDocument, HotRuleDocument, KnowledgeDocument, KnowledgeRoleDocument,
+    KnowledgeSupersededDocument, ListsDocument, PrStatusDocument, ProtectedRefDocument,
+    PublishDocument, RecipientDocument, RepoDocument, SettingsDocument, SlotDocument,
+    TrackerDocument,
 };
 pub use duration::{DurationError, format_duration, parse_duration};
 pub use knowledge::KnowledgeSettings;
