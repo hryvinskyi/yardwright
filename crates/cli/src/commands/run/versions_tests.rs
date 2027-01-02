@@ -29,7 +29,7 @@ fn each_text_that_runs_begin_with_is_one_version_and_is_compared_with_the_file_a
     };
     assert_eq!(
         Listed::of(&of()).text(),
-        "No run began with the pipeline quick here yet.\n"
+        "No run began with the pipeline quick here yet, and nobody saved it from the browser.\n"
     );
     assert_eq!(told(None, None).unwrap_err().code, "no_pipeline_versions");
 

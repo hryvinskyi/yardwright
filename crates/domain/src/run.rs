@@ -31,6 +31,7 @@ pub mod listener;
 pub mod listing;
 pub mod machine_ask;
 pub mod machine_check;
+pub mod machine_pipelines;
 pub mod machine_project;
 pub mod machine_want;
 pub mod marks;

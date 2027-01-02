@@ -94,7 +94,7 @@ export const isLocked = ({ busy, unsaved }) => busy !== null || unsaved?.is === 
 
 /**
  * What one kind of form knows of itself.
- * @template {{ digest: string, made: readonly string[] }} S
+ * @template {{ digest: string | null, made: readonly string[] }} S
  * @template T
  * @template C
  * @template {{ is: string }} R
@@ -118,7 +118,7 @@ export const isLocked = ({ busy, unsaved }) => busy !== null || unsaved?.is === 
  */
 
 /**
- * @template {{ digest: string, made: readonly string[] }} S
+ * @template {{ digest: string | null, made: readonly string[] }} S
  * @template T
  * @template C
  * @template {{ is: string }} R
@@ -133,7 +133,7 @@ export const isLocked = ({ busy, unsaved }) => busy !== null || unsaved?.is === 
  */
 
 /**
- * @template {{ digest: string, made: readonly string[] }} S
+ * @template {{ digest: string | null, made: readonly string[] }} S
  * @template T
  * @template C
  * @template {{ is: string }} R

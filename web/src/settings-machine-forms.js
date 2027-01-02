@@ -4,6 +4,7 @@
 import { MachineCheck } from './machine-check-view.js';
 import { MachineCommands } from './machine-commands-view.js';
 import { MachineEnd } from './machine-end-view.js';
+import { MachinePipelines } from './machine-pipelines-view.js';
 import { MachinePool } from './machine-pool-view.js';
 import { ProjectSaved } from './machine-project-fields.js';
 import { MachineProject } from './machine-project-view.js';
@@ -15,12 +16,13 @@ import { tr } from './translate.js';
 /** @typedef {import('./kanban-control.js').Machine} Machine */
 
 /**
- * What is done with a machine here: how its runs work is changed, the commands they execute, the worktrees they
- * work in and what their agents are given; what its project proposes is taken; it looks itself over; and it
+ * What is done with a machine here: how its runs work is changed, the commands they execute, the orders of steps
+ * they follow, the worktrees they work in and what their agents are given; what its project proposes is taken; it looks itself over; and it
  * listens no more.
  * @typedef {{
  *   setups: import('./machine-setup-desk.js').SetupDesk,
  *   commands: import('./machine-commands-desk.js').CommandsDesk,
+ *   pipelines: import('./machine-pipelines-desk.js').PipelinesDesk,
  *   pools: import('./machine-pool-desk.js').PoolDesk,
  *   tools: import('./machine-tools-desk.js').ToolsDesk,
  *   projects: import('./machine-project-desk.js').ProjectDesk,
@@ -116,6 +118,9 @@ export const FORMS = Object.freeze({
   }),
   commands: form({
     id: 'commands', button: tr('Commands…'), does: tr('Change the commands'), saved: () => tr('Saved. The runs that begin next use these commands.'), isOffered: isSealed, deskIn: ({ commands }) => commands, view: (props) => h(MachineCommands, props),
+  }),
+  pipelines: opens({
+    id: 'pipelines', button: tr('Pipelines…'), does: tr('Look at the pipelines'), isOffered: isSealed, deskIn: ({ pipelines }) => pipelines, view: (props) => h(MachinePipelines, props),
   }),
   pools: form({
     id: 'pool', button: tr('Worktrees…'), does: tr('Change the worktrees'), saved: () => tr('Saved. The runs that begin next work in this pool.'), isOffered: isSealed, deskIn: ({ pools }) => pools, view: (props) => h(MachinePool, props),

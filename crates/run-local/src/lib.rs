@@ -34,6 +34,7 @@ mod metrics;
 #[cfg(test)]
 mod metrics_tests;
 mod outputs;
+mod pipeline_text;
 mod pipelines;
 #[cfg(test)]
 mod pipelines_tests;
@@ -89,6 +90,7 @@ pub use item_files::ItemFiles;
 pub use launch::{Agent, Agents, Launched, Outcome, Place};
 pub use metrics::{Stage, StageEvent, StageMetric, StageResult};
 pub use outputs::{Outputs, StageRecords};
+pub use pipeline_text::{described_step, description_digest, drafted_text, text_of_pipeline};
 pub use pipelines::{PipelineFileError, read_pipeline};
 pub use programs::{ProgramError, Programs, choose, choose_explicit, program_in, version_of};
 pub use project_files::{NoLook, ProjectFiles, ProjectLook};

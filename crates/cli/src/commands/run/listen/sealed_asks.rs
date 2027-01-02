@@ -9,6 +9,7 @@ use ring::rand::SystemRandom;
 use yw_client::sealing::{AskNumber, Code, Seal, SealingError};
 use yw_domain::run::commands::{CommandsAnswer, CommandsClosed};
 use yw_domain::run::machine_ask::{MachineAnswer, MachineAsk};
+use yw_domain::run::machine_pipelines::{PipelinesAnswer, PipelinesClosed};
 use yw_domain::run::machine_project::{ProjectAnswer, ProjectClosed};
 use yw_domain::run::setup::SealedText;
 use yw_domain::run::tools::{ToolsAnswer, ToolsClosed};
@@ -70,7 +71,7 @@ impl SealedAsks {
     /// Shows the code on the terminal, and what it is for.
     pub fn show_code(&self) {
         println!(
-            "The commands that runs execute on this machine, what their agents are given and the pool of worktrees they work in can be read and changed in the browser, and the project here can be looked at for commands to take, with this code: {}",
+            "The commands that runs execute on this machine, what their agents are given, the pipelines they follow and the pool of worktrees they work in can be read and changed in the browser, and the project here can be looked at for commands to take, with this code: {}",
             *self.code.grouped()
         );
         println!(
@@ -154,6 +155,9 @@ fn unusable(answer: &MachineAnswer) -> MachineAnswer {
         MachineAnswer::Tools(_) => MachineAnswer::Tools(ToolsAnswer::Closed(ToolsClosed::Unusable)),
         MachineAnswer::Project(_) => {
             MachineAnswer::Project(ProjectAnswer::Closed(ProjectClosed::TooLong))
+        }
+        MachineAnswer::Pipelines(_) => {
+            MachineAnswer::Pipelines(PipelinesAnswer::Closed(PipelinesClosed::TooLong))
         }
         MachineAnswer::Check(check) => MachineAnswer::Check(check.without_reasons()),
         MachineAnswer::NotUnderstood => MachineAnswer::NotUnderstood,

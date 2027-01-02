@@ -1486,14 +1486,14 @@ to the machine.
   whoever types the code of its terminal into the web *Settings* (see [Change the commands of runs from the
   browser](#change-the-commands-of-runs-from-the-browser), [Change what agents are given from the
   browser](#change-what-agents-are-given-from-the-browser) and [Change the worktree pool from the
-  browser](#change-the-worktree-pool-from-the-browser)). With *Look at the project…* it [reads the files of the project
-  that say how it is judged](#take-the-commands-of-the-project-in-the-browser), and tells the commands in them, the
-  beginning of the scripts behind these, and the names of the files. With *Check this machine…* it looks at what `yw
-  doctor` and `yw run preflight` look at, for 20 seconds at most, changes nothing, and tells what it found: whether yw
-  and `gh` are
-  signed in, which programs are missing, and why an agent of your settings cannot work, with the names and the paths
-  that such a reason holds. Both the ask and the answer pass through the server sealed with that code, and it cannot
-  open them.
+  browser](#change-the-worktree-pool-from-the-browser)). So it does with the files that describe its pipelines (see
+  [Change pipelines from the browser](#change-pipelines-from-the-browser)). With *Look at the project…* it [reads the
+  files of the project that say how it is judged](#take-the-commands-of-the-project-in-the-browser), and tells the
+  commands in them, the beginning of the scripts behind these, and the names of the files. With *Check this machine…* it
+  looks at what `yw doctor` and `yw run preflight` look at, for 20 seconds at most, changes nothing, and tells what it
+  found: whether yw and `gh` are signed in, which programs are missing, and why an agent of your settings cannot work,
+  with the names and the paths that such a reason holds. Both the ask and the answer pass through the server sealed with
+  that code, and it cannot open them.
 - **What it reads out while you look.** While a page of yours shows the output of a run or where its files are, the
   server passes on what you ask of the run's machine: the list of what its programs printed, up to 256 KiB of one of
   them at a time, the paths of the run's worktrees, and that a worktree be opened for you or removed. The listener
@@ -1760,7 +1760,8 @@ tab. No list holds the same row twice.
   does not show*, and leaves it as it is. Change that part in the file. The other parts can be changed all the same.
 - **What stays in the file alone.** Whoever has the code does not reach the rest of `run.toml` with it either, such as
   the views, `[run.ci]`, `[run.labels]` and the limits. The commands that the steps of a
-  [pipeline](#give-runs-an-order-of-their-own) bring lie in the file of the pipeline and are in no form. The [variables
+  [pipeline](#give-runs-an-order-of-their-own) bring lie in the file of the pipeline, which has [a form of its
+  own](#change-pipelines-from-the-browser). The [variables
   and tool servers of agents](#change-what-agents-are-given-from-the-browser) and the [worktree
   pool](#change-the-worktree-pool-from-the-browser) have forms of their own, with the same code.
 - **What is written.** Only the parts you changed. A row you move takes the comments beside it, right above it and
@@ -2045,6 +2046,47 @@ them when you save, but `yw worktree upkeep` does. To remove one, in the checkou
 | *Not ready: 1 of 3 worktrees. None is being prepared now.* | Look in the terminal, or run `yw worktree list`, for the reason. Put the command right in the form, or, when the reason lies elsewhere, run `yw worktree prepare <name>` once it is gone. With `--all` those that are ready are prepared again too. |
 | Anything else | As for [the commands](#change-the-commands-of-runs-from-the-browser). |
 
+#### Change pipelines from the browser
+
+The files that [describe the pipelines](#describe-a-pipeline) of a checkout are read and written in the browser with the
+code of the listener, started with `--commands-from-browser`: without it there is no button for this. In the web
+*Settings*, under *My machines*, press *Pipelines…* at the machine, type the code and press *Open*.
+
+The list shows every pipeline of the checkout, those that come with yw too, and why no run can follow one that breaks a
+rule. *New pipeline* begins one with no steps or as a copy of another. Nothing is written before you press *Save*.
+
+One that is open can be seen in three ways:
+
+- **Graph**: the steps from the top down, with what leads to each. Choose what a step comes to, and which files the work
+  changes, to see which steps a run takes, which it leaves out and why, as `yw run pipelines try` tells it.
+- **Steps**: the fields of each step. What you change goes into the text that is there: its comments stay, and so does
+  every step you did not touch.
+- **Text**: the file itself.
+
+How it works:
+
+- **The machine reads every draft.** A moment after you stop typing it reads the draft by the rules a run goes by, and
+  the page shows what it said. Steps and text are made of that one reading. *Steps* opens from a text only once a run
+  can follow it.
+- **What is written.** Only the file of that pipeline, in `.git/yw/pipelines/`. A draft that no run can follow is not
+  written. The pipeline `feature` cannot be changed. Saving `plan-first` makes a file that takes the place of the one
+  that comes with yw.
+- **Versions.** The text that was there before and the one you saved are kept beside those that runs began with. *Take*
+  puts an earlier text into the form.
+- **When somebody else changed the file meanwhile**, nothing is written. The form keeps what you have, and *What saving
+  changes in the file* compares it with the file as it stands by then.
+- **Which runs follow it.** Those that begin after you saved. A run at work keeps the description it began with.
+
+| The page says | What it means, and what to do |
+|---|---|
+| *No run can follow this: …* | The rule that the draft breaks, in the words of `yw run pipelines`. Put it right, and wait for the line to change. |
+| *The machine did not say what this would be.* | No answer came, or the machine could not read its pipelines. The reason stands behind it. Press *Ask again*. |
+| *The pipelines there cannot be read.* | `yw run pipelines` on the machine says what is wrong. |
+| *This is too long to be told here.* | The answer is longer than one that passes through the server. Use the file or `yw run pipelines` on the machine. |
+| *Not saved. The file there is a link, and yw does not write through one.* | Put a file in its place on the machine. |
+| *The yw that listens there is too old to change this from here.* | Run `yw self-update` on the machine, then start the listener again. |
+| Anything else | As for [the commands](#change-the-commands-of-runs-from-the-browser). |
+
 #### Who can start a run on your machine
 
 While `yw run listen` runs, whoever is signed in to the web pages as you can start, stop and resume runs in that
@@ -2126,9 +2168,10 @@ program that reads your token and calls the server.
 
 What a run may do is decided on the machine, by `.git/yw/run.toml` and the settings of the agent's program (see
 [What an agent of a run may do](../README.md#what-an-agent-of-a-run-may-do)). Words said to a run change neither. Of the
-five forms, *Commands…* and *Look at the project…* change the commands around the work: what prepares it, the checks and
+six forms, *Commands…* and *Look at the project…* change the commands around the work: what prepares it, the checks and
 what runs before the push. *Commands…* also changes those that an agent may run, and *Agent tools…* the programs that
-are started for it as [tool servers](#what-a-tool-server-can-do). All three ask for the code.
+are started for it as [tool servers](#what-a-tool-server-can-do). *Pipelines…* changes what the agent is told in each
+step and the commands that judge a step. All four ask for the code.
 
 To limit what can happen:
 
@@ -2136,23 +2179,23 @@ To limit what can happen:
   of one project, so listeners of two projects allow twice as many;
 - leave [`from_browser`](release-settings.md#candidatespublication) out of `release.toml`, so that candidates are
   published from a terminal only, or start the listener without the variables that publishing takes;
-- give the listener `--commands-from-browser` only while you want to change commands, what agents are given or the
-  worktree pool from the browser, or have the project looked at or the machine checked there;
+- give the listener `--commands-from-browser` only while you want to change commands, pipelines, what agents are given
+  or the worktree pool from the browser, or have the project looked at or the machine checked there;
 - keep `time` and `budget_usd` in `run.toml` at what one run may cost you: they hold for each run, not for all of them;
-- read the terminal: every request the machine took has a line there, and so has every change of `run.toml` and
-  `worktrees.toml`;
+- read the terminal: every request the machine took has a line there, and so has every change of `run.toml`,
+  `worktrees.toml` and the files in `pipelines`;
 - if a token may have leaked, stop the listener and have an admin rotate the token (see [Rotating a
   token](#rotating-a-token)). That also forgets every request no run began for. A listener with a revoked token ends by
-  itself. Look at `yw run status` for runs you did not ask for, and at `run.toml`, `init.toml`, `pull_request.md` and
-  `worktrees.toml` for changes you did not make: a new token takes none of them back.
+  itself. Look at `yw run status` for runs you did not ask for, and at `run.toml`, `init.toml`, `pull_request.md`,
+  `worktrees.toml` and the files in `pipelines` for changes you did not make: a new token takes none of them back.
 
 #### What the code of the terminal protects
 
-The code of `yw run listen --commands-from-browser` keeps the forms *Commands…*, *Look at the project…*, *Agent tools…*
-and *Worktrees…*, and what *Check this machine…* finds, from whoever has your token and nothing more: somebody who got
-the token elsewhere, or a program of an agent that reads files and uses the network but writes nothing outside its tree.
-Without the code they can neither make a change of their own nor read what the forms show. What passes between the page
-and the machine is sealed, and shows only its time and its length.
+The code of `yw run listen --commands-from-browser` keeps the forms *Commands…*, *Pipelines…*, *Look at the project…*,
+*Agent tools…* and *Worktrees…*, and what *Check this machine…* finds, from whoever has your token and nothing more:
+somebody who got the token elsewhere, or a program of an agent that reads files and uses the network but writes nothing
+outside its tree. Without the code they can neither make a change of their own nor read what the forms show. What passes
+between the page and the machine is sealed, and shows only its time and its length.
 
 Whoever has both your sign-in and the code reads the value of every variable that `run.toml` gives an agent, passwords
 too. A password that stays in the terminal and is only named in `variables` is in no form.
@@ -3146,7 +3189,8 @@ each step that has outcomes, and `--changed <file>` for each file that the work 
 did not say is `not known`. With `--json` both give fields.
 
 A run keeps the description it began with, whatever you change in the file while it goes on. yw also keeps each text
-that a run on this machine began with, the last 100 of each file. You can see what you changed and take it back:
+that a run on this machine began with or that was [saved in the browser](#change-pipelines-from-the-browser), the last
+100 of each file. You can see what you changed and take it back:
 
 ```sh
 yw run pipelines versions sorted
@@ -3154,9 +3198,9 @@ yw run pipelines diff sorted
 yw run pipelines versions sorted 2
 ```
 
-`versions` lists them with the time of the first run, and with a number it prints that text. `diff` shows the lines
-that changed since the last version that differs from the file. `diff sorted 2` compares version 2 with the file, and
-`diff sorted 2 3` compares two versions. They lie in `.git/yw/pipeline-versions/`, where no branch can carry them.
+`versions` lists them with the time from which each is kept, and with a number it prints that text. `diff` shows the
+lines that changed since the last version that differs from the file. `diff sorted 2` compares version 2 with the file,
+and `diff sorted 2 3` compares two versions. They lie in `.git/yw/pipeline-versions/`, where no branch can carry them.
 
 - **Who decides.** The agent, with one word beside its answer. When the word is missing or is none of the `outcomes`,
   the agent is asked again in the same step. After three times in a row without a word that counts, the run fails.

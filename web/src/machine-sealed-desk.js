@@ -11,7 +11,7 @@ import { askingWithCode } from './machine-with-code.js';
 /**
  * What a kind of sealed form knows of itself; what it does with a machine that tells nothing sure is the
  * same for all of them.
- * @template {{ digest: string, made: readonly string[] }} S
+ * @template {{ digest: string | null, made: readonly string[] }} S
  * @template T
  * @template {string} C
  * @template {{ is: string }} R
@@ -50,7 +50,7 @@ const ALIKE = Object.freeze({
 
 /**
  * @template H
- * @template {{ digest: string, made: readonly string[] }} S
+ * @template {{ digest: string | null, made: readonly string[] }} S
  * @template T
  * @template {string} C
  * @template {{ is: string }} R
@@ -59,11 +59,12 @@ const ALIKE = Object.freeze({
  *   about: string,
  *   parse: (opened: unknown) => import('./machine-form-desk.js').Answer<S, C, R>,
  *   rules: SealedRules<S, T, C | Locked, R, U>,
+ *   beside?: (listener: string) => Readonly<Record<string, unknown>>,
  *   onStanding?: (listener: string, standing: S) => void,
- * }} deps `about` is what the machine is asked about, and `onStanding` hears how that stands whenever the
- *   form does
+ * }} deps `about` is what the machine is asked about, `beside` what every ask says besides, and `onStanding`
+ *   hears how that stands whenever the form does
  */
-export function sealedDesk({ about, parse, rules, onStanding = () => {}, send, sealed, sealing, codes, timer, onChange, ...kept }) {
+export function sealedDesk({ about, parse, rules, beside = () => ({}), onStanding = () => {}, send, sealed, sealing, codes, timer, onChange, ...kept }) {
   const { stopOf, enter, learn, leave, ask, code, typeCode } = askingWithCode({ about, parse, send, sealed, sealing, codes, timer, onChange });
 
   /** @param {{ is: 'changed', standing: S } | R} refusal @returns {refusal is { is: 'changed', standing: S }} */
@@ -71,7 +72,7 @@ export function sealedDesk({ about, parse, rules, onStanding = () => {}, send, s
 
   /** Asks for whoever waits at the form. @type {typeof ask} */
   const askForForm = async (listener, wants, signal) => {
-    const heard = await ask(listener, wants, signal);
+    const heard = await ask(listener, { ...wants, ...beside(listener) }, signal);
     if (heard.kind === 'answered') {
       const { answer } = heard;
       learn(listener, answer.kind === 'closed' ? answer.why : null);
@@ -98,7 +99,7 @@ export function sealedDesk({ about, parse, rules, onStanding = () => {}, send, s
     cardOf,
 
     /** How what a machine shows stands, for whoever does not wait at its form. @param {string} listener @param {AbortSignal} signal */
-    look: (listener, signal) => ask(listener, { want: 'read' }, signal),
+    look: (listener, signal) => ask(listener, { want: 'read', ...beside(listener) }, signal),
 
     code,
 

@@ -28,6 +28,7 @@ mod offer;
 pub(super) use offer::Offer;
 #[path = "versions.rs"]
 mod versions;
+pub(super) use versions::Version;
 use versions::Versions;
 pub(super) use versions::{difference, versions};
 
@@ -114,7 +115,7 @@ impl Descriptions {
     }
 
     /// The versions of the description of `name`.
-    fn versions(&self, name: &PipelineName) -> Versions {
+    pub(super) fn versions(&self, name: &PipelineName) -> Versions {
         Versions::in_dir(self.0.with_file_name(VERSIONS).join(name.as_str()))
     }
 
@@ -125,12 +126,12 @@ impl Descriptions {
     }
 
     /// The pipeline called `name`, with the text that describes it where a file does.
-    fn found(&self, name: &PipelineName) -> Result<(Pipeline, Option<String>), Unfit> {
+    pub(super) fn found(&self, name: &PipelineName) -> Result<(Pipeline, Option<String>), Unfit> {
         let usual = Pipeline::feature();
         if name == usual.name() {
             return Ok((usual.clone(), None));
         }
-        let text = match self.text(&file_of(name)) {
+        let text = match self.text_of(name) {
             Ok(text) => text,
             Err(unfit) => {
                 let built_in = matches!(unfit, Unfit::Missing(_))
@@ -143,14 +144,32 @@ impl Descriptions {
         Ok((pipeline, Some(text)))
     }
 
+    /// The path of the file that describes the pipeline `name`, whether it is there or not.
+    pub(super) fn path_of(&self, name: &PipelineName) -> PathBuf {
+        self.0.join(file_of(name))
+    }
+
+    /// The text of the file that describes the pipeline `name`.
+    ///
+    /// # Errors
+    /// Why there is none.
+    pub(super) fn text_of(&self, name: &PipelineName) -> Result<String, Unfit> {
+        self.text(&file_of(name))
+    }
+
+    /// The directory they lie in.
+    pub(super) fn directory(&self) -> &Path {
+        &self.0
+    }
+
     /// The file that describes the pipeline `name` here; none where yw's own is followed.
     fn file_behind(&self, name: &PipelineName) -> Option<PathBuf> {
-        let file = self.0.join(file_of(name));
+        let file = self.path_of(name);
         (name != Pipeline::feature().name() && file.exists()).then_some(file)
     }
 
     fn described(&self, name: &PipelineName) -> Result<Pipeline, Unfit> {
-        let text = self.text(&file_of(name))?;
+        let text = self.text_of(name)?;
         read_pipeline(name.clone(), &text).map_err(Unfit::Description)
     }
 
@@ -206,19 +225,26 @@ impl Descriptions {
     /// The names of the pipelines beside the usual one, whether a run can follow them or not: those
     /// described in the directory, and those of yw's own that a file there can replace.
     fn names(&self) -> BTreeSet<PipelineName> {
-        let files = self.files().unwrap_or_else(|error| {
+        self.names_read().unwrap_or_else(|error| {
             tracing::debug!(%error, "the pipelines could not be listed");
-            Vec::new()
-        });
+            with_built_in(BTreeSet::new())
+        })
+    }
+
+    /// The same.
+    ///
+    /// # Errors
+    /// The file system's failure.
+    pub(super) fn names_read(&self) -> io::Result<BTreeSet<PipelineName>> {
+        let files = self.files()?;
         let mut names: BTreeSet<_> = files.iter().filter_map(|file| name_in(file)).collect();
         names.remove(Pipeline::feature().name());
-        names.extend(Pipeline::replaceable().map(|built_in| built_in.name().clone()));
-        names
+        Ok(with_built_in(names))
     }
 
     /// The end of a run that was to follow the pipeline `name`.
     fn refusal(&self, name: &PipelineName, unfit: &Unfit) -> Failure {
-        let path = self.0.join(file_of(name));
+        let path = self.path_of(name);
         let path = path.display();
         if matches!(unfit, Unfit::Missing(_)) {
             return Failure::config(
@@ -236,6 +262,12 @@ impl Descriptions {
             "The pipeline {name} of this checkout cannot be used."
         ))
     }
+}
+
+/// `names` with those of yw's own that a file can replace.
+fn with_built_in(mut names: BTreeSet<PipelineName>) -> BTreeSet<PipelineName> {
+    names.extend(Pipeline::replaceable().map(|built_in| built_in.name().clone()));
+    names
 }
 
 fn file_of(name: &PipelineName) -> String {

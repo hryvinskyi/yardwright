@@ -37,8 +37,8 @@ The runs that begin next work so. Those at work go on as they began.
 
 ## Change what runs execute
 
-**Commands…**, **Look at the project…**, **Worktrees…** and **Agent tools…** change what runs on your computer, so the
-page asks for a code that only the computer shows.
+**Commands…**, **Pipelines…**, **Look at the project…**, **Worktrees…** and **Agent tools…** change what runs on your
+computer, so the page asks for a code that only the computer shows.
 
 1. On that computer, press Ctrl-C to end the listening, and run `yw run listen --commands-from-browser`.
 2. In **Settings**, press the button at that machine.
@@ -71,6 +71,33 @@ computer and write the line that the page shows under `[run]`. Put the names tha
 Do it again when the project changed. Look through the whole list then: a new command has no tick, and neither has every
 one that the project words differently. What runs execute already stands under **In the settings already**, and what you
 left out under **Left out before**. To change a command later or to remove one, press **Commands…**.
+
+## Change the order of steps that runs follow
+
+A pipeline is an order of steps, such as an answer, your approval, the work, the checks and a review. Some come with yw.
+You can add your own.
+
+1. Have the machine listen with a code, as in [Change what runs execute](machines.md#change-what-runs-execute).
+2. In **Settings**, press **Pipelines…** at that machine. If the page asks for the code, type it from the terminal, and
+   press **Open**.
+3. To change a pipeline, press **Open** beside it. To add one, go to **New pipeline**, write its **Name**, choose what
+   to **Begin with**, and press **Begin**.
+4. Press **Steps**. Press a step to open it, and change its fields. **Add a step** puts one more at the end, and the
+   arrows in a step move it.
+5. Wait for the line under the buttons. **A run can follow this.** means that the order is right. **No run can follow
+   this** says what to put right.
+6. Press **Graph**. To see which steps a run would take, choose what an answer or a decision comes to. The page says
+   which steps are **Taken** and which are **Left out**.
+7. Read what stands under **What saving changes in the file**, and press **Save**.
+
+The list comes back and says that the pipeline is saved. The runs that begin next can follow it. Those at work keep the
+steps they began with.
+
+**Text** shows the same pipeline as the file on that computer, and you can write there too. To go back to what a
+pipeline said before, open **Versions**, press **Take** beside one, and press **Save**.
+
+The pipeline **feature** is the usual one, and you can only look at it. Begin a new one with a copy of it to change the
+steps.
 
 ## Find out what a machine lacks
 

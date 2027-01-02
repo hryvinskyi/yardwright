@@ -1,4 +1,4 @@
-//! The versions of the file that describes a pipeline: each text that a run began with, what `yw run pipelines
+//! The versions of the file that describes a pipeline: each text that a run began with or that was saved from the browser, what `yw run pipelines
 //! versions` prints of them, and how two of them differ for `yw run pipelines diff`.
 
 use std::fmt::Write as _;
@@ -32,18 +32,18 @@ const AROUND: usize = 3;
 
 /// One text of a description.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-struct Version {
+pub(in crate::commands::run) struct Version {
     /// From 1, and never given again.
-    number: u32,
-    /// When a run began with it first since the version before it.
+    pub(in crate::commands::run) number: u32,
+    /// When a run began with it first since the version before it, or when it was saved from the browser.
     #[serde(with = "time::serde::rfc3339")]
-    since: OffsetDateTime,
-    text: String,
+    pub(in crate::commands::run) since: OffsetDateTime,
+    pub(in crate::commands::run) text: String,
 }
 
 /// The versions of one description, by the directory they are kept in.
 #[derive(Debug)]
-pub(super) struct Versions(PathBuf);
+pub(in crate::commands::run) struct Versions(PathBuf);
 
 impl Versions {
     pub(super) const fn in_dir(dir: PathBuf) -> Self {
@@ -54,7 +54,7 @@ impl Versions {
     ///
     /// # Errors
     /// They are there and cannot be read.
-    fn all(&self) -> io::Result<Vec<Version>> {
+    pub(in crate::commands::run) fn all(&self) -> io::Result<Vec<Version>> {
         match fs::read(self.0.join(KEPT)) {
             Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Vec::new()),
             kept => Ok(serde_json::from_slice(&kept?)?),
@@ -65,7 +65,7 @@ impl Versions {
     ///
     /// # Errors
     /// What the system says, and what keeps the earlier ones from being read: they are not written over.
-    pub(super) fn keep(&self, text: &str, now: OffsetDateTime) -> io::Result<()> {
+    pub(in crate::commands::run) fn keep(&self, text: &str, now: OffsetDateTime) -> io::Result<()> {
         let is_last = |kept: &[Version]| kept.last().is_some_and(|last| last.text == text);
         if is_last(&self.all()?) {
             return Ok(());
@@ -172,7 +172,7 @@ impl Described {
                     .or_else(|| self.versions.last())
                     .ok_or_else(|| {
                         let why = format!(
-                            "No run began with the pipeline {} here yet, so it has no version to compare with.",
+                            "No run began with the pipeline {} here yet and nobody saved it from the browser, so it has no version to compare with.",
                             self.name
                         );
                         Failure::config("no_pipeline_versions", why)
@@ -219,9 +219,11 @@ impl<'d> Listed<'d> {
     fn text(&self) -> String {
         let name = self.name;
         let Some(last) = self.versions.last() else {
-            return format!("No run began with the pipeline {name} here yet.\n");
+            return format!(
+                "No run began with the pipeline {name} here yet, and nobody saved it from the browser.\n"
+            );
         };
-        let mut text = format!("Versions of {name} that runs began with\n");
+        let mut text = format!("Versions of {name}\n");
         for version in &self.versions {
             let _ = writeln!(text, "  {} since {}", version.number, moment(version.since));
         }

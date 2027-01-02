@@ -1,0 +1,142 @@
+// @ts-check
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+
+import { pipelinesDesk } from '../src/machine-pipelines-desk.js';
+import { withStep } from '../src/machine-pipelines-form.js';
+import { machine } from './kanban-sample.js';
+import { LISTED, described, lookedAt, nowhere } from './machine-pipelines-sample.js';
+import { CODE, playedDesk } from './sealed-desk.js';
+
+const MACHINE = machine();
+const LISTENER = MACHINE.listener;
+const LATER = 'b'.repeat(64);
+
+/** What the machine says of its pipelines. @param {unknown} answer @returns {import('./sealed-desk.js').Turn} */
+const says = (answer) => ({ sealed: { pipelines: answer } });
+
+/** A desk that shows the pipelines of the machine. @param {readonly import('./sealed-desk.js').Turn[]} turns what comes after that */
+async function listed(...turns) {
+  const at = playedDesk(pipelinesDesk, [says(LISTED), ...turns]);
+  await at.one.open(MACHINE);
+  await at.enters(CODE);
+  assert.equal(at.card()?.kind, 'listed');
+  const open = () => {
+    const card = at.card();
+    assert.ok(card?.kind === 'open' && card.card.kind === 'form', `no form is open: ${JSON.stringify(card)}`);
+    return { ...card, card: card.card };
+  };
+  /** Waits until the machine said what the draft is. */
+  const read = async () => {
+    for (let turn = 0; turn < 200 && !open().look.isCurrent && open().look.why === null; turn += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 1));
+    }
+    return open().look;
+  };
+  return { ...at, open, read };
+}
+
+/** One with the description that stands there open and read. @param {readonly import('./sealed-desk.js').Turn[]} turns */
+async function opened(...turns) {
+  const at = await listed(says({ stands: described() }), says({ looked: lookedAt({ changes: [] }) }), ...turns);
+  await at.one.choose(LISTENER, 'triage');
+  await at.read();
+  return at;
+}
+
+/** The change that was asked for last. @param {Awaited<ReturnType<typeof listed>>} at */
+const changeOf = ({ asked }) => asked.filter(({ want }) => want === 'change').at(-1);
+
+/** @param {Awaited<ReturnType<typeof listed>>} at @param {string} title */
+const entitles = (at, title) => at.one.type(LISTENER, (typed) => ({ ...typed, title }));
+
+test('a changed description is looked at as it is typed, is saved by its name over what the person was shown, and leads back to all of them', async () => {
+  const at = await opened(says({ looked: lookedAt() }), says({ stands: described({ digest: LATER }) }), says(LISTED));
+  entitles(at, 'Another');
+  assert.equal(at.open().look.isCurrent, false);
+  assert.equal((await at.read()).looked?.changes.length, 1);
+  await at.one.save(LISTENER);
+  const [, read, , look, change] = at.asked;
+  assert.deepEqual(read, { about: 'pipelines', want: 'read', name: 'triage' });
+  assert.deepEqual([look?.want, look?.name, look?.supposed], ['look', 'triage', { outcomes: {}, changed: null }]);
+  assert.deepEqual([change?.want, change?.name, change?.seen, change?.wanted], ['change', 'triage', 'a'.repeat(64), look?.draft]);
+  const card = at.card();
+  assert.equal(card?.kind === 'listed' ? card.saved : undefined, 'triage');
+});
+
+test('a draft is shown as text once the machine read that very draft, and what is supposed of a run makes no other draft of it', async () => {
+  const at = await opened(says({ looked: lookedAt() }));
+  assert.equal(at.one.canSee(LISTENER, 'text'), true);
+  entitles(at, 'Another');
+  assert.equal(at.one.canSee(LISTENER, 'text'), false);
+  await at.read();
+  at.one.type(LISTENER, (typed) => ({ ...typed, outcomes: { triage: 'bug' } }));
+  at.one.see(LISTENER, 'text');
+  assert.equal(at.open().card.form.typed.text, lookedAt().text);
+});
+
+test('a description that changed meanwhile keeps what was typed and is compared with what stands now', async () => {
+  const at = await opened(
+    says({ looked: lookedAt() }),
+    says({ refused: { changed: described({ digest: LATER, text: 'theirs' }) } }),
+    says({ looked: lookedAt({ changes: [] }) }),
+    says({ stands: described() }),
+  );
+  entitles(at, 'Another');
+  await at.read();
+  await at.one.save(LISTENER);
+  assert.deepEqual([at.open().card.unsaved, at.open().card.form.typed.title], [{ is: 'moved' }, 'Another']);
+  assert.deepEqual((await at.read()).looked?.changes, []);
+  await at.one.save(LISTENER);
+  assert.equal(changeOf(at)?.seen, LATER);
+});
+
+test('why a description was not written stays at the form with what was typed', async () => {
+  for (const [refused, unsaved] of /** @type {const} */ ([
+    [{ unfit: 'it has no steps' }, { is: 'unfit', why: 'it has no steps' }],
+    ['linked', { is: 'linked' }],
+    ['not_written', { is: 'not_written' }],
+  ])) {
+    const at = await opened(says({ looked: lookedAt() }), says({ refused }));
+    entitles(at, 'Another');
+    await at.read();
+    await at.one.save(LISTENER);
+    assert.deepEqual([at.open().card.unsaved, at.open().card.form.typed.title], [unsaved, 'Another']);
+  }
+});
+
+test('a new pipeline begins with no steps or as a copy, which is written over no file, and says when there was nothing to copy', async () => {
+  const empty = await listed(says({ stands: nowhere('mine') }), says({ looked: lookedAt() }));
+  await empty.one.choose(LISTENER, 'mine');
+  assert.deepEqual(empty.open().card.form.typed.steps, []);
+
+  const lost = await listed(says({ stands: nowhere('mine') }), says({ closed: 'too_long' }), says({ looked: lookedAt() }));
+  await lost.one.choose(LISTENER, 'mine', 'triage');
+  assert.deepEqual([lost.open().card.form.typed.steps.length, lost.open().untaken], [0, 'triage']);
+
+  const copy = await listed(says({ stands: nowhere('mine') }), says({ stands: described() }), says({ looked: lookedAt() }), says({ stands: nowhere('mine') }), says(LISTED));
+  await copy.one.choose(LISTENER, 'mine', 'triage');
+  assert.deepEqual([copy.open().card.form.typed.steps.length, copy.open().untaken], [3, null]);
+  await copy.read();
+  await copy.one.save(LISTENER);
+  const change = changeOf(copy);
+  assert.deepEqual([change?.name, change?.seen], ['mine', null]);
+});
+
+test('an earlier version takes the place of the draft, and nothing is written for that', async () => {
+  const at = await opened(says({ stands: described({ text: 'as it was', version: 1 }) }), says({ looked: lookedAt() }), says({ closed: 'not_there' }));
+  await at.one.take(LISTENER, 1);
+  assert.deepEqual([at.open().card.form.typed.as, at.open().card.form.typed.text], ['text', 'as it was']);
+  await at.read();
+  await at.one.take(LISTENER, 2);
+  assert.deepEqual([at.open().untaken, at.open().card.form.typed.text], [2, 'as it was']);
+  assert.deepEqual(at.asked.filter(({ want }) => want === 'change'), []);
+});
+
+test('a machine that says nothing of a draft is asked about it again', async () => {
+  const at = await listed(says({ stands: described() }), says({ closed: 'unusable' }), says({ looked: lookedAt() }));
+  await at.one.choose(LISTENER, 'triage');
+  assert.equal((await at.read()).why, 'unusable');
+  at.one.lookAgain(LISTENER);
+  assert.equal((await at.read()).isCurrent, true);
+});

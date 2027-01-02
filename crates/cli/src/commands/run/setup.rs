@@ -32,6 +32,7 @@ use crate::hosts;
 mod at_work;
 mod changing;
 mod commands;
+mod descriptions;
 mod first;
 mod found_project;
 mod made;

@@ -1425,6 +1425,42 @@ span.impact__place { color: var(--text-2); }
 .setup__agents { gap: 18px; }
 .setup__ticks { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; min-width: 0; }
 .setup__ticks .check { min-width: 0; font-family: var(--mono); font-size: 12px; overflow-wrap: anywhere; }
+/* A step stands on the line that leads from the one before it, and what no run takes steps back. */
+.setup[tabindex="-1"]:focus { outline: none; }
+.pipe { display: grid; list-style: none; }
+.pipe__row { position: relative; display: grid; gap: 6px; min-width: 0; }
+.pipe__row + .pipe__row { padding-top: 22px; }
+.pipe__row + .pipe__row::before { content: ""; position: absolute; top: 0; left: 20px; width: 1px; height: 22px; background: var(--text-3); }
+.pipe__both { padding-left: 34px; margin-top: -20px; }
+.pipe__beside { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap: 10px; min-width: 0; }
+.pipe__node { display: grid; align-content: start; gap: 4px; min-width: 0; padding: 10px 12px; border: 1px solid var(--line-2); border-radius: 8px; background: var(--surface); overflow-wrap: anywhere; }
+.pipe__node--taken { border-color: var(--accent); }
+.pipe__node--left_out { border-style: dashed; background: none; color: var(--text-2); }
+.pipe__node--end { justify-self: start; border-radius: 99px; background: var(--sunk); font-weight: 500; }
+.pipe__node .field { margin-top: 4px; max-width: 280px; }
+.pipe__head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; }
+.pipe__head .tag { margin-left: auto; }
+.pipe__says { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; color: var(--text-2); }
+.pipe__old { opacity: .6; }
+.pipe__views { justify-self: start; }
+.pipe__views button:disabled { opacity: .5; }
+.pipe__verdict { min-height: 20px; margin: -10px 0; overflow-wrap: anywhere; }
+div.pipe__verdict { display: grid; justify-items: start; gap: 6px; margin: 0; }
+.pipe__fold { border-block: 1px solid var(--line); }
+.pipe__ways { list-style: none; }
+.pipe__ways li { display: grid; gap: 2px; overflow-wrap: anywhere; }
+.pipe__ways .mono { font-size: 12px; }
+.pipe__text .textarea { min-height: 220px; }
+.pipe__diff { max-height: 420px; overflow-y: auto; border: 1px solid var(--line); border-radius: 7px; background: var(--surface); }
+.pipe__versions { display: grid; gap: 8px; list-style: none; }
+.pipe__versions li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
+.pipe__versions .btn { margin-left: auto; }
+.pipe__legend.pipe__legend { font-size: 13px; font-weight: 500; }
+.pipe__title { font-size: 14px; font-weight: 600; }
+.pipes { display: grid; list-style: none; border-block: 1px solid var(--line); }
+.pipes li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px 12px; padding: 10px 0; overflow-wrap: anywhere; }
+.pipes li + li { border-top: 1px solid var(--line); }
+.pipes__name { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
 /* The focus brings the buttons under it into sight too. */
 .setup__runs { display: grid; gap: 6px; scroll-margin-bottom: 64px; font-size: 13px; overflow-wrap: anywhere; }
 .settings__facts { display: grid; gap: 6px; width: 100%; font-size: 13px; overflow-wrap: anywhere; }

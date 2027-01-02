@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 
 use super::commands::{CommandsAnswer, CommandsWant};
 use super::machine_check::MachineCheck;
+use super::machine_pipelines::{PipelinesAnswer, PipelinesWant};
 use super::machine_project::{ProjectAnswer, ProjectWant};
 use super::tools::{ToolsAnswer, ToolsWant};
 use crate::item::SendingKey;
@@ -22,6 +23,8 @@ pub enum MachineAsk {
     Tools(ToolsWant),
     /// About the project in its checkout, and the commands that this proposes for its runs.
     Project(ProjectWant),
+    /// About the files that describe its pipelines.
+    Pipelines(PipelinesWant),
     /// To look itself over: what a run needs, and whether it is there.
     Check,
 }
@@ -34,6 +37,7 @@ impl MachineAsk {
             Self::Pool(want) => want.change(),
             Self::Tools(want) => want.change(),
             Self::Project(want) => want.change(),
+            Self::Pipelines(want) => want.change(),
             Self::Check => None,
         }
     }
@@ -45,6 +49,7 @@ impl MachineAsk {
             Self::Pool(want) => want.gives_up(),
             Self::Tools(want) => want.gives_up(),
             Self::Project(want) => want.gives_up(),
+            Self::Pipelines(want) => want.gives_up(),
             Self::Check => None,
         }
     }
@@ -62,6 +67,8 @@ pub enum MachineAnswer {
     Tools(ToolsAnswer),
     /// To what was asked about its project.
     Project(ProjectAnswer),
+    /// To what was asked about its pipelines.
+    Pipelines(PipelinesAnswer),
     /// What it found when it looked itself over.
     Check(MachineCheck),
     /// This machine knows no such ask, and did nothing.

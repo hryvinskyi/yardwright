@@ -2,7 +2,7 @@
 /**
  * A machine that takes commands from its member's browser while a case runs: it opens what was sealed with
  * the code its terminal shows, and seals what it answers. A case says what its files hold, of the commands, of
- * the pool of worktrees and of what its agents are given, what its project proposes, what comes of a change,
+ * the pool of worktrees and of what its agents are given, what its project proposes, what it says of its pipelines, what comes of a change,
  * and what it finds when it looks itself over.
  */
 
@@ -126,6 +126,8 @@ export const projectStands = (over = {}) => ({
 
 /** What becomes of the project's proposals, and the checks added to them. @typedef {{ proposals: Readonly<Record<string, string | { set: string }>>, checks: readonly { name: string, command: string }[] }} WantedProject */
 
+/** What was asked about the pipelines. @typedef {{ about: string, want: string, name?: string, version?: number, draft?: unknown, supposed?: { outcomes: Record<string, string>, changed: string[] | null }, seen?: string | null, wanted?: unknown }} PipelinesAsk */
+
 /** Plays what was asked. @template W @param {Played<W>} played @param {ChangeAsk<W>} ask */
 function answerOf(played, ask) {
   if (ask.want === 'read') {
@@ -145,6 +147,7 @@ function answerOf(played, ask) {
  * @property {Played<WantedPool>} pool
  * @property {Played<WantedTools>} tools
  * @property {Played<WantedProject>} project
+ * @property {{ answer: (ask: PipelinesAsk) => Record<string, unknown>, asked: PipelinesAsk[] }} pipelines what it answers to each ask about them, and the asks in order
  * @property {readonly Record<string, unknown>[]} parts what it finds when it looks itself over
  * @property {() => Promise<void>} stop
  */
@@ -168,6 +171,7 @@ export async function takesCommands(baseUrl, token) {
     pool: { read: { stands: poolStands() }, change: () => machine.pool.read, asked: [] },
     tools: { read: { stands: toolsStand() }, change: () => machine.tools.read, asked: [] },
     project: { read: { stands: projectStands() }, change: () => machine.project.read, asked: [] },
+    pipelines: { answer: () => ({ closed: 'unusable' }), asked: [] },
     parts: [],
     stop: async () => stop(),
   };
@@ -203,6 +207,13 @@ export async function takesCommands(baseUrl, token) {
       }
       if (about === 'project') {
         await tell({ project: answerOf(machine.project, JSON.parse(text)) });
+        continue;
+      }
+      if (about === 'pipelines') {
+        /** @type {PipelinesAsk} */
+        const wants = JSON.parse(text);
+        machine.pipelines.asked.push(wants);
+        await tell({ pipelines: machine.pipelines.answer(wants) });
         continue;
       }
       if (about === 'check') {

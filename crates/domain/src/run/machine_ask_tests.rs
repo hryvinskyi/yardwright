@@ -116,12 +116,16 @@ fn an_ask_says_which_change_it_wants_made_and_which_it_waits_for_no_more() {
         ("pool", pool),
         ("tools", tools),
         ("project", json!({})),
+        ("pipelines", json!({ "text": "" })),
     ] {
         let read = json!({ "about": about, "want": "read" });
         let given_up = json!({ "about": about, "want": "read", "gives_up": "k-1" });
-        let change = json!({
+        let mut change = json!({
             "about": about, "want": "change", "key": "k-2", "seen": digest, "wanted": wanted,
         });
+        if about == "pipelines" {
+            change["name"] = json!("sorted");
+        }
         let keys = [read, given_up, change].map(|ask| {
             let ask: MachineAsk = serde_json::from_value(ask).unwrap();
             let text = |key: Option<&SendingKey>| key.map(ToString::to_string);

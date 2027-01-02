@@ -13,6 +13,8 @@ use super::*;
 mod sealed_changes;
 #[path = "sealed_checks.rs"]
 mod sealed_checks;
+#[path = "sealed_pipelines.rs"]
+mod sealed_pipelines;
 #[path = "sealed_pools.rs"]
 mod sealed_pools;
 #[path = "sealed_projects.rs"]

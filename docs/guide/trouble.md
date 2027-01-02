@@ -22,8 +22,8 @@ the machine for all work within seconds.
 
 ## A button of a machine is missing
 
-- **Commands…**, **Worktrees…**, **Agent tools…**, **Look at the project…** and **Check this machine…** are there while
-  the machine listens with a code. See [Change what runs execute](machines.md#change-what-runs-execute).
+- **Commands…**, **Pipelines…**, **Worktrees…**, **Agent tools…**, **Look at the project…** and **Check this machine…**
+  are there while the machine listens with a code. See [Change what runs execute](machines.md#change-what-runs-execute).
 - When it does, or when **Stop listening…** is missing, [its yw is too
   old](trouble.md#the-yw-on-a-machine-is-too-old-for-this). **Settings** shows the version at each machine.
 

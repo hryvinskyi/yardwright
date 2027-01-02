@@ -7,6 +7,7 @@ use tokio::sync::watch;
 use yw_domain::run::commands::{CommandsAnswer, CommandsClosed, CommandsWant};
 use yw_domain::run::machine_ask::{MachineAnswer, MachineAsk};
 use yw_domain::run::machine_check::MachineCheck;
+use yw_domain::run::machine_pipelines::{PipelinesAnswer, PipelinesClosed};
 use yw_domain::run::machine_project::{ProjectAnswer, ProjectClosed, ProjectWant};
 use yw_domain::run::setup::{SealedText, SetupAnswer, SetupClosed, SetupWant};
 use yw_domain::run::tools::{ToolsAnswer, ToolsClosed, ToolsWant};
@@ -141,6 +142,14 @@ impl Desk {
                     return None.into();
                 };
                 told.map(MachineAnswer::Project)
+            }
+            Some(MachineAsk::Pipelines(want)) => {
+                let closed = PipelinesAnswer::Closed(PipelinesClosed::Unusable).into();
+                let tell = |setups: &Setups, _: &ProjectRuns| setups.pipelines(want);
+                let Some(told) = self.with_setups(here, ctx, closed, tell).await else {
+                    return None.into();
+                };
+                told.map(MachineAnswer::Pipelines)
             }
             Some(MachineAsk::Check) => {
                 let Some(found) = within_grace(stop, looked_over(ctx, proven)).await.flatten()

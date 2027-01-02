@@ -19,6 +19,7 @@ import { checkDesk } from './machine-check-desk.js';
 import { machineCodes } from './machine-codes.js';
 import { commandsDesk } from './machine-commands-desk.js';
 import { endDesk } from './machine-end-desk.js';
+import { pipelinesDesk } from './machine-pipelines-desk.js';
 import { machinePlaces } from './machine-places.js';
 import { poolDesk } from './machine-pool-desk.js';
 import { projectDesk } from './machine-project-desk.js';
@@ -106,6 +107,7 @@ export function mountSettings(root, app, { window, subscribe, connection, door, 
   const setups = setupDesk({ setup: gateway.setup, ...ofMachines });
   const ofSealed = { sealed: gateway.sealed, sealing: sealingOf(window), codes: machineCodes(), ...ofMachines };
   const commands = commandsDesk(ofSealed);
+  const pipelines = pipelinesDesk(ofSealed);
   const pools = poolDesk({ ...ofSealed, hidden: () => document.hidden });
   const tools = toolsDesk(ofSealed);
   const projects = projectDesk(ofSealed);
@@ -115,7 +117,7 @@ export function mountSettings(root, app, { window, subscribe, connection, door, 
   const kept = browserKept(window, { look, language, alerts });
   const places = machinePlaces(window);
   const ofReport = { release: releases.release, browser: window.navigator.userAgent, support: root.dataset.support };
-  const ports = { look, language, firstSteps, sends, editors, places, alerts, kept, mail, texts, labels, setups, commands, pools, tools, projects, checks, ends, releases, showHelp };
+  const ports = { look, language, firstSteps, sends, editors, places, alerts, kept, mail, texts, labels, setups, commands, pipelines, pools, tools, projects, checks, ends, releases, showHelp };
   /** An answer can come after the teardown: it draws nothing then. */
   const draw = () => {
     if (stands) {
@@ -188,6 +190,7 @@ export function mountSettings(root, app, { window, subscribe, connection, door, 
     machines.stop();
     setups.stop();
     commands.stop();
+    pipelines.stop();
     pools.stop();
     tools.stop();
     projects.stop();

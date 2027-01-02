@@ -1234,6 +1234,9 @@ starts: the same `run.toml`, checks, limits and rules, on the same machine, as y
   beside it does the same for the [pool of worktrees](docs/operations.md#change-the-worktree-pool-from-the-browser), and
   *Agent tools…* for the [variables and tool servers of
   agents](docs/operations.md#change-what-agents-are-given-from-the-browser).
+- **See and change the pipelines there** with *Pipelines…*, in the same place and with the same code: as a graph, step
+  by step or as the text of the file. See [Change pipelines from the
+  browser](docs/operations.md#change-pipelines-from-the-browser).
 - **Have yw find the commands in the project** with *Look at the project…*, in the same place and with the same code. It
   proposes [what `yw init` proposes](docs/operations.md#take-the-commands-of-the-project-in-the-browser), and makes the
   first run settings of a checkout that has none. It starts no extension and runs no check.
@@ -1722,7 +1725,7 @@ yw run tell <run> --take-back                   # take back what it has not hear
 yw run bring-in-base <run>                      # merge the base into the branch of a run whose pull request waits for you
 yw run watch <run>                              # pick up browser answers on the run's machine
 yw run listen [--at-once 3]                     # start, stop and resume runs here as you ask on the Kanban screen
-yw run listen --commands-from-browser           # the same, with a code for commands, project, agent tools and pool
+yw run listen --commands-from-browser           # the same, with a code for commands, pipelines, project, tools and pool
 yw mcp [--host <host>]                          # the same operations as MCP tools on stdin and stdout
 yw hook <host> <event>                          # answer an agent host's hook
 yw doctor                                       # the agent hosts this build supports
