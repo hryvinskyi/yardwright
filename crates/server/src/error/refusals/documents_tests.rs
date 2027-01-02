@@ -88,7 +88,44 @@ async fn every_refusal_about_a_document_has_its_status_and_names_what_is_there()
             },
             422,
             "version_elsewhere",
+            latest.clone(),
+        ),
+        (
+            DocumentRefused::Outdated {
+                path: path.clone(),
+                version,
+            },
+            409,
+            "version_outdated",
             latest,
+        ),
+        (
+            DocumentRefused::Latest { version },
+            409,
+            "version_latest",
+            json!({"version": 7}),
+        ),
+        (
+            DocumentRefused::KindChanged { path: path.clone() },
+            422,
+            "kind_changed",
+            json!({"path": "Notes/Plan.md"}),
+        ),
+        (
+            DocumentRefused::NotRemoved { path: path.clone() },
+            409,
+            "document_not_removed",
+            json!({"path": "Notes/Plan.md"}),
+        ),
+        (
+            DocumentRefused::PathLinked {
+                asked: DocumentPath::parse("Plan.md").unwrap(),
+                path: path.clone(),
+                within: vec![DocumentPath::parse("Index.md").unwrap()],
+            },
+            409,
+            "path_linked",
+            json!({"path": "Notes/Plan.md", "within": ["Index.md"]}),
         ),
         (
             DocumentRefused::TextErased { version },

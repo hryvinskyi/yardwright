@@ -43,6 +43,7 @@ pub mod notify;
 pub mod percent;
 pub mod pieces;
 pub mod rate_limit;
+pub mod relinking;
 pub mod restore;
 pub mod retention;
 pub mod routes;

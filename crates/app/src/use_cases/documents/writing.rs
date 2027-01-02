@@ -6,14 +6,16 @@ use yw_domain::item::SendingKey;
 use yw_domain::run::RunKey;
 
 use super::DocumentChange;
-use super::content::{Content, Made, whole_file, whole_text};
-use super::desk::{Desk, Hand, MOST_TRIES, NewVersion, Told, outcome};
-use super::finding::{Free, found, free, lacks, latest_text, naming, of_version};
+use super::admission::{Admitted, Place, naming, take_path};
+use super::content::{Content, Made, Since, whole_file, whole_text};
+use super::desk::{Desk, Hand, MOST_TRIES, outcome};
+use super::finding::{found, latest, latest_text, of_version};
+use super::meaning::{Meant, arrived, directory_of};
 use super::sending::{Asked, Request};
 use crate::actor::Actor;
 use crate::dependencies::Dependencies;
 use crate::error::{AppError, DocumentRefused};
-use crate::records::{DocumentAt, DocumentsWithPaths, VersionContent};
+use crate::records::{DocumentAt, VersionContent};
 use crate::work::Work;
 
 /// What a member writes, without what the document is to hold.
@@ -36,9 +38,6 @@ pub struct WriteDocumentInput {
 pub struct WriteDocument {
     desk: Desk,
 }
-
-/// What is worked out beside the store.
-type WorkOut = Box<dyn FnOnce() -> Result<Made, DocumentRefused> + Send>;
 
 impl WriteDocument {
     /// Builds the use case.
@@ -115,21 +114,29 @@ impl WriteDocument {
         at: &DocumentAt,
         content: Content,
     ) -> Result<DocumentChange, AppError> {
-        let mut work = self.desk.begin(request.hand).await?;
-        if let Some(done) = request.done_before(&mut work).await? {
-            return Ok(done);
-        }
-        let (path, place) = match at {
-            DocumentAt::Id(_) => {
-                let document = found(&mut work, at).await?;
-                return self.there_already(work, request, document, content).await;
+        for _ in 0..MOST_TRIES {
+            let mut work = self.desk.begin(request.hand).await?;
+            if let Some(done) = request.done_before(&mut work).await? {
+                return Ok(done);
             }
-            DocumentAt::Path(path) => (path, free(&mut work, path).await?),
-        };
-        match place {
-            Free::No(document) => self.there_already(work, request, document, content).await,
-            Free::Yes(named) => self.insert(work, request, path, named, content).await,
+            let path = match at {
+                DocumentAt::Path(path) => path,
+                DocumentAt::Id(_) => {
+                    let document = found(&mut work, at).await?;
+                    return self.there_already(work, request, document, content).await;
+                }
+            };
+            match self.desk.admit(work, path, None).await? {
+                Admitted::Yes(work, place) => {
+                    return self.insert(work, request, path, place, content).await;
+                }
+                Admitted::No(work, document) => {
+                    return self.there_already(work, request, document, content).await;
+                }
+                Admitted::Again => {}
+            }
         }
+        Err(DocumentRefused::Busy.into())
     }
 
     /// Answers a document that is to be written as a new one and is there: nothing is left to do when it holds
@@ -154,13 +161,7 @@ impl WriteDocument {
         let desk = &self.desk;
         desk.remember(&mut work, request, &document, &[]).await?;
         desk.finish(work, &document, false).await?;
-        Ok(DocumentChange {
-            version: document.head,
-            document,
-            outcome: outcome(false),
-            conflicts: Vec::new(),
-            naming: None,
-        })
+        Ok(DocumentChange::none(document))
     }
 
     async fn insert(
@@ -168,7 +169,7 @@ impl WriteDocument {
         mut work: Work,
         request: Request<'_>,
         path: &DocumentPath,
-        named: DocumentsWithPaths,
+        place: Place,
         content: Content,
     ) -> Result<DocumentChange, AppError> {
         let project = work.project_id();
@@ -176,28 +177,24 @@ impl WriteDocument {
             return Err(DocumentRefused::Full.into());
         }
         let (desk, hand, now) = (&self.desk, request.hand, self.desk.now());
+        take_path(&mut work, &place.named.former, path).await?;
         let cause = VersionCause::Written;
-        let first = NewVersion {
-            path: path.clone(),
-            authors: vec![hand.author()],
-            cause: cause.clone(),
-            content,
-        };
-        let document = desk.insert(&mut work, hand, first, now).await?;
+        let first = hand.version(path.clone(), cause.clone(), content);
+        let document = desk.insert(&mut work, first, now).await?;
         desk.remember(&mut work, request, &document, &[]).await?;
-        let told = Told {
-            cause: Some(cause),
-            opened: Vec::new(),
-            settled: Vec::new(),
-        };
-        desk.tell(&mut work, hand, &document, told, now).await?;
+        let told = hand.told(Some(cause));
+        desk.tell(&mut work, &document, told, now).await?;
         desk.finish(work, &document, true).await?;
+        let Place { named, before } = place;
+        // Whose path it was is told from before, as nothing says any more that the document had left it.
+        let directory = directory_of(&arrived(named, &document, None));
         Ok(DocumentChange {
             version: document.head,
-            naming: Some(naming(named, &document)),
+            naming: Some(naming(&directory, path, document.id, before)),
             document,
             outcome: outcome(true),
             conflicts: Vec::new(),
+            left_name: None,
         })
     }
 
@@ -214,11 +211,18 @@ impl WriteDocument {
                 return Ok(done);
             }
             let (document, base) = of_version(&mut work, &input.document, from).await?;
-            let sent = content.clone();
-            let work_out = to_work_out(&mut work, &document, &base, sent, input.accepts_loss);
-            let work_out = work_out.await?;
-            drop(work);
-            let made = self.desk.aside(work_out).await??;
+            let putting = Putting {
+                document: &document,
+                base: &base,
+                sent: content.clone(),
+                accepts_loss: input.accepts_loss,
+            };
+            let made = match &content.holds {
+                VersionContent::Text(_) => self.put_text(work, request.hand, putting).await?,
+                VersionContent::File(_) | VersionContent::AsBefore => {
+                    (self.put_file(work, putting).await?, None)
+                }
+            };
             let cause = VersionCause::Written;
             let keep = self.desk.keep(request, &document, from, made, cause);
             if let Some(done) = keep.await? {
@@ -227,40 +231,62 @@ impl WriteDocument {
         }
         Err(DocumentRefused::Busy.into())
     }
+
+    /// Puts a text that was made from an earlier one onto what the document says now. Answers with it what the
+    /// links in these texts were found to mean, when that had a part in it.
+    async fn put_text(
+        &self,
+        mut work: Work,
+        hand: Hand<'_>,
+        putting: Putting<'_>,
+    ) -> Result<(Made, Option<Meant>), AppError> {
+        let Putting {
+            document,
+            base,
+            sent,
+            accepts_loss,
+        } = putting;
+        let project = work.project_id();
+        let text = work.version_text(project, base.id).await?;
+        let text = text.ok_or(DocumentRefused::TextErased { version: base.id })?;
+        if base.id == document.head {
+            drop(work);
+            let whole = move || whole_text(&text, None, sent, accepts_loss);
+            return Ok((self.desk.aside(whole).await??, None));
+        }
+        let current = latest_text(&mut work, document).await?;
+        drop(work);
+        let mut texts = vec![text.clone(), current.clone()];
+        if let VersionContent::Text(sent) = &sent.holds {
+            texts.push(sent.clone());
+        }
+        let paths = [&base.path, &document.path];
+        let meant = self.desk.meant(hand, texts, &paths).await?;
+        let since = Since::new(current, paths.map(DocumentPath::clone), meant.directory());
+        let whole = move || whole_text(&text, Some(&since), sent, accepts_loss);
+        Ok((self.desk.aside(whole).await??, Some(meant)))
+    }
+
+    async fn put_file(&self, mut work: Work, putting: Putting<'_>) -> Result<Made, AppError> {
+        let Putting {
+            document,
+            base,
+            sent,
+            ..
+        } = putting;
+        let held = base.content.clone();
+        let held = held.ok_or(DocumentRefused::TextErased { version: base.id })?;
+        let (_, now) = latest(&mut work, document).await?;
+        Ok(whole_file(&held, &now, sent))
+    }
 }
 
-/// Reads what it takes to put what was made from the version `base` onto what the document holds now.
-async fn to_work_out(
-    work: &mut Work,
-    document: &Document,
-    base: &DocumentVersion,
+/// What somebody made from the version `base` of a document, to be put onto what that holds now.
+struct Putting<'a> {
+    document: &'a Document,
+    base: &'a DocumentVersion,
     sent: Content,
     accepts_loss: bool,
-) -> Result<WorkOut, AppError> {
-    let erased = || AppError::from(DocumentRefused::TextErased { version: base.id });
-    let project = work.project_id();
-    let is_latest = base.id == document.head;
-    match sent.holds {
-        VersionContent::Text(_) => {
-            let text = work.version_text(project, base.id).await?;
-            let text = text.ok_or_else(erased)?;
-            let current = if is_latest {
-                None
-            } else {
-                Some(latest_text(work, document).await?)
-            };
-            Ok(Box::new(move || {
-                whole_text(&text, current.as_deref(), sent, accepts_loss)
-            }))
-        }
-        VersionContent::File(_) | VersionContent::AsBefore => {
-            let held = base.content.clone().ok_or_else(erased)?;
-            let head = work.version(project, document.head).await?;
-            let now = head.and_then(|head| head.content);
-            let now = now.ok_or_else(|| lacks("the file of the version", document.head))?;
-            Ok(Box::new(move || Ok(whole_file(&held, &now, sent))))
-        }
-    }
 }
 
 #[cfg(test)]

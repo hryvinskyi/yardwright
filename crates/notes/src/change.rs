@@ -32,6 +32,24 @@ pub fn replaced(text: &str, changes: &[Replacement]) -> String {
     whole
 }
 
+/// Where in the text before the `changes` that stood which stands `at` in the text with them. An end inside of
+/// what a change brought is the end of what the change took.
+pub fn place_before(changes: &[Replacement], at: Span) -> Span {
+    let before = |place: usize| {
+        // Where the pieces that no change took go on, in the text before the changes and in the new one.
+        let (mut old, mut new) = (0, 0);
+        for change in changes {
+            let begins = new + change.at.start.saturating_sub(old);
+            if place <= begins {
+                break;
+            }
+            (old, new) = (change.at.end, begins + change.text.len());
+        }
+        old + place.saturating_sub(new)
+    };
+    Span::new(before(at.start), before(at.end))
+}
+
 /// What makes `new` of `text`: whole lines in place of whole lines. What both have stays as it is.
 pub fn changes_to(text: &str, new: &str) -> Vec<Replacement> {
     let mut numbers = Numbers::default();

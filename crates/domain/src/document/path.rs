@@ -135,6 +135,13 @@ impl PathKey {
 }
 
 impl NameKey {
+    /// The names that a link can mean whose path ends with `part`: as it is written, and without what says
+    /// that it is a note.
+    pub(super) fn meant_by(part: &str) -> impl Iterator<Item = Self> {
+        let names = [Some(part), note_title(part)].into_iter().flatten();
+        names.map(|name| Self(compared(name)))
+    }
+
     /// The text to keep and to look for.
     pub fn as_str(&self) -> &str {
         &self.0

@@ -18,7 +18,8 @@
 //! stops, finishing a sweep it is running, the tracker worker stops, finishing a pass it is
 //! running, the tracker ingest and the forge stop, each finishing a pass it is running, the checks
 //! and the sweep of the code graphs stop, each finishing a pass it is running, the search indexer
-//! stops, finishing a pass over the items or the batch of definitions it is at, the notifier stops,
+//! stops, finishing a pass over the items or the batch of definitions it is at, the rewriting
+//! of links stops where it is, the notifier stops,
 //! finishing a pass it is running and recording what it sent, the retention stops, finishing a pass
 //! it is running, and the snapshot schedule stops, finishing a snapshot it is writing; the
 //! write-ahead log is checkpointed into the database; the store closes.
@@ -56,6 +57,7 @@ use crate::indexing::{INDEX_EVERY, run_indexer};
 use crate::meaning::meaning;
 use crate::notifier::{NOTIFY_EVERY, run_notifier};
 use crate::notify::{ChannelSetupError, NotifyParts, notify_parts};
+use crate::relinking::{RELINK_EVERY, run_relinking};
 use crate::retention::{RETAIN_EVERY, run_retention};
 use crate::snapshot::{Snapshots, run_schedule};
 use crate::stream::{EventStreams, Shutdown, StreamOptions};
@@ -328,6 +330,12 @@ pub async fn serve(
         notifier.subscribe(),
         stopping.signal(),
     ));
+    let relinking = tokio::spawn(run_relinking(
+        app.clone(),
+        RELINK_EVERY,
+        notifier.subscribe(),
+        stopping.signal(),
+    ));
     let sender =
         telling.then(|| tokio::spawn(run_notifier(app.clone(), NOTIFY_EVERY, stopping.signal())));
     let retention = tokio::spawn(run_retention(app.clone(), RETAIN_EVERY, stopping.signal()));
@@ -407,6 +415,9 @@ pub async fn serve(
     }
     if let Err(error) = indexer.await {
         tracing::error!(error = %error, "the search indexer ended abnormally");
+    }
+    if let Err(error) = relinking.await {
+        tracing::error!(error = %error, "the rewriting of links ended abnormally");
     }
     if let Some(sender) = sender
         && let Err(error) = sender.await

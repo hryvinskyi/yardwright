@@ -18,6 +18,7 @@ pub(super) const fn document_status(refused: &DocumentRefused) -> StatusCode {
         DocumentRefused::NotANote { .. }
         | DocumentRefused::NotText
         | DocumentRefused::VersionElsewhere { .. }
+        | DocumentRefused::KindChanged { .. }
         | DocumentRefused::EditEmpty { .. }
         | DocumentRefused::EditTwice { .. }
         | DocumentRefused::EditSpills => StatusCode::UNPROCESSABLE_ENTITY,
@@ -30,7 +31,11 @@ pub(super) const fn document_status(refused: &DocumentRefused) -> StatusCode {
         | DocumentRefused::TextLost { .. }
         | DocumentRefused::AllLost
         | DocumentRefused::Busy
+        | DocumentRefused::Outdated { .. }
+        | DocumentRefused::NotRemoved { .. }
+        | DocumentRefused::Latest { .. }
         | DocumentRefused::BeingRewritten { .. }
+        | DocumentRefused::PathLinked { .. }
         | DocumentRefused::ParagraphUnknown { .. }
         | DocumentRefused::ParagraphAmbiguous { .. }
         | DocumentRefused::HeadingUnknown { .. }
@@ -45,17 +50,22 @@ pub(super) fn document_details(refused: &DocumentRefused, details: &mut Details)
     match refused {
         DocumentRefused::Exists { path, version }
         | DocumentRefused::Removed { path, version }
-        | DocumentRefused::VersionElsewhere { version, path } => {
+        | DocumentRefused::VersionElsewhere { version, path }
+        | DocumentRefused::Outdated { path, version } => {
             details.put("path", path);
             details.put("version", version);
         }
-        DocumentRefused::NotANote { path } => details.put("path", path),
+        DocumentRefused::NotANote { path }
+        | DocumentRefused::KindChanged { path }
+        | DocumentRefused::NotRemoved { path } => details.put("path", path),
         DocumentRefused::TooLarge { kind } => details.put("most", kind.most_bytes()),
         DocumentRefused::FilesFull { limit, used } => {
             details.put("limit", limit);
             details.put("used", used);
         }
-        DocumentRefused::TextErased { version } => details.put("version", version),
+        DocumentRefused::TextErased { version } | DocumentRefused::Latest { version } => {
+            details.put("version", version);
+        }
         DocumentRefused::TextLost { gone, had } => {
             details.put("gone", gone);
             details.put("had", had);
@@ -63,6 +73,10 @@ pub(super) fn document_details(refused: &DocumentRefused, details: &mut Details)
         DocumentRefused::BeingRewritten { path, left, .. } => {
             details.put("path", path);
             details.put("left", left);
+        }
+        DocumentRefused::PathLinked { path, within, .. } => {
+            details.put("path", path);
+            details.put("within", within);
         }
         DocumentRefused::ParagraphUnknown { edit, there }
         | DocumentRefused::ParagraphAmbiguous { edit, there } => {

@@ -4,27 +4,16 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use time::macros::datetime;
-
-use yw_app::Dependencies;
-use yw_app::fakes::FixedClock;
-use yw_app::ports::{Meaning, TrackerOff, TrackerTokens};
-use yw_app::use_cases::{CreateItemInput, InitProjectInput, NewMember, UseCases};
-use yw_domain::handle::Handle;
-use yw_domain::hot_rule::HotRuleRegistry;
+use yw_app::ports::Meaning;
+use yw_app::use_cases::{CreateItemInput, UseCases};
 use yw_domain::item::Title;
-use yw_domain::member::DisplayName;
-use yw_domain::project::ProjectSlug;
-use yw_domain::ref_scheme::RefSchemeRegistry;
-use yw_search::{Indexer, SearchItems, StoredSimilarity};
-use yw_server::adapters::{
-    BlockingThreads, BroadcastNotifier, OsTokens, Sha256Hasher, TimeIds, TimerPacer,
-};
+use yw_search::{Indexer, SearchItems};
+use yw_server::adapters::BroadcastNotifier;
 use yw_server::indexing::run_indexer;
-use yw_server::notify::notify_parts;
 use yw_server::stream::Shutdown;
 use yw_store_sqlite::SqliteStore;
 
+use crate::library::{begun_project, dependencies};
 use crate::support::Place;
 
 #[tokio::test]
@@ -32,53 +21,9 @@ async fn a_write_wakes_the_indexer_long_before_its_schedule_and_it_stops_when_to
     let place = Place::new();
     let store = Arc::new(SqliteStore::open(&place.database()).await.unwrap());
     let notifier = Arc::new(BroadcastNotifier::new(8));
-    let notify = notify_parts(None).unwrap();
-    let deps = Dependencies {
-        similarity: Arc::new(StoredSimilarity::new(store.clone(), Meaning::Off)),
-        store: store.clone(),
-        erasing: store.clone(),
-        clock: Arc::new(FixedClock::new(datetime!(2026-03-02 09:00 UTC))),
-        ids: Arc::new(TimeIds::default()),
-        tokens: Arc::new(OsTokens),
-        hasher: Arc::new(Sha256Hasher),
-        notifier: notifier.clone(),
-        hot_rules: Arc::new(HotRuleRegistry::standard()),
-        ref_schemes: Arc::new(RefSchemeRegistry::standard()),
-        channels: notify.channels,
-        link_inbox: notify.link_inbox,
-        mailer: None,
-        mail_sign_in: true,
-        public_url: notify.public_url,
-        tracker_tokens: TrackerTokens::Off(TrackerOff::NoKey),
-        tracker: None,
-        board_catalog: None,
-        tracker_ingest: None,
-        tracker_forge: None,
-        review_reader: None,
-        pacer: Arc::new(TimerPacer),
-        files_limit: 0,
-        offload: Arc::new(BlockingThreads),
-        packing: store.clone(),
-        trial_knowledge: false,
-    };
+    let deps = dependencies(&store, &notifier);
     let app = UseCases::new(&deps);
-    let created = app
-        .init_project
-        .execute(InitProjectInput {
-            slug: ProjectSlug::parse("widgets").unwrap(),
-            admin: NewMember {
-                handle: Handle::parse("alice").unwrap(),
-                display_name: DisplayName::parse("Alice").unwrap(),
-                external_login: None,
-            },
-        })
-        .await
-        .unwrap();
-    let alice = app
-        .authenticate
-        .execute(created.token.expose())
-        .await
-        .unwrap();
+    let alice = begun_project(&app).await;
     let shutdown = Shutdown::new();
     let task = tokio::spawn(run_indexer(
         Arc::new(Indexer::new(store.clone(), Meaning::Off)),

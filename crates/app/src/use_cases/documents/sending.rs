@@ -57,6 +57,7 @@ impl Request<'_> {
             outcome: ChangeOutcome::Existing,
             conflicts,
             naming: None,
+            left_name: None,
         }))
     }
 }

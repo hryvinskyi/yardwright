@@ -335,8 +335,9 @@ async fn a_text_that_lost_most_of_itself_is_kept_only_when_that_is_meant() {
 
 #[tokio::test]
 async fn a_change_made_while_a_text_is_put_in_is_not_lost() {
-    // Reading what was sent is one piece of work, and putting it in is another one each time.
-    for (times, is_kept) in [(2, true), (1 + MOST_TRIES, false)] {
+    // Reading what was sent is one piece of work. Reading the links of the texts and putting it in are two more
+    // each time.
+    for (times, is_kept) in [(2, true), (1 + 2 * MOST_TRIES, false)] {
         let base = Base::new().await;
         let made = base.write(base.alice(), "a.md", None, "First\n\nSecond\n");
         let made = made.await.unwrap();
@@ -389,12 +390,12 @@ async fn a_version_that_cannot_be_gone_on_from_is_refused() {
     let erased = base.write(base.bob(), "a.md", from, "Three\n").await;
     assert_eq!(refusal(erased), DocumentRefused::TextErased { version });
 
-    base.remove(id).await;
+    let version = base.remove(id).await.version;
     let from = Some(second.version);
     let removed = base.write(base.bob(), "a.md", from, "Three\n").await;
     let refused = DocumentRefused::Removed {
         path: at_a,
-        version: second.version,
+        version,
     };
     assert_eq!(refusal(removed), refused);
 }

@@ -3,16 +3,18 @@
 use std::collections::BTreeSet;
 
 use yw_domain::document::{
-    ConflictEnd, ConflictState, ContentDigest, Document, DocumentConflict, Editions, VersionCause,
+    ConflictEnd, ConflictState, ContentDigest, Document, DocumentConflict, DocumentPath,
+    DocumentVersion, Editions, VersionCause,
 };
 use yw_domain::ids::ConflictId;
 use yw_domain::run::RunKey;
 use yw_notes::Span;
 
-use super::content::{Content, Edition};
+use super::DocumentChange;
+use super::content::{Content, Edition, Since};
 use super::desk::{Desk, Hand, MOST_TRIES, NewVersion, Told, outcome};
-use super::finding::{lacks, latest_text};
-use super::{ChangeOutcome, DocumentChange};
+use super::finding::{lacks, latest, latest_text};
+use super::meaning::Meant;
 use crate::actor::Actor;
 use crate::dependencies::Dependencies;
 use crate::error::{AppError, DocumentRefused, Missing};
@@ -33,9 +35,6 @@ pub struct SettleConflictInput {
 pub struct SettleDocumentConflict {
     desk: Desk,
 }
-
-/// What is worked out beside the store: what the document is to hold, unless it holds that.
-type WorkOut = Box<dyn FnOnce() -> Result<Option<Content>, DocumentRefused> + Send>;
 
 impl SettleDocumentConflict {
     /// Builds the use case.
@@ -63,22 +62,27 @@ impl SettleDocumentConflict {
             let editions = match &conflict.state {
                 ConflictState::Open(editions) => editions,
                 ConflictState::Settled { end, .. } if *end == input.end => {
-                    return Ok(unchanged(document));
+                    return Ok(DocumentChange::none(document));
                 }
                 ConflictState::Settled { end, .. } => {
                     return Err(DocumentRefused::ConflictSettled { end: *end }.into());
                 }
             };
-            let work_out: WorkOut = match input.end {
-                ConflictEnd::Taken => to_take(&mut work, &document, &conflict, editions).await?,
-                ConflictEnd::Dropped => Box::new(|| Ok(None)),
+            let (content, meant) = match input.end {
+                ConflictEnd::Taken => {
+                    self.take(work, hand, &document, &conflict, editions)
+                        .await?
+                }
+                ConflictEnd::Dropped => {
+                    drop(work);
+                    (None, None)
+                }
             };
-            drop(work);
-            let content = self.desk.aside(work_out).await??;
             let settling = Settling {
                 hand,
                 conflict: &conflict,
                 document: &document,
+                meant,
                 end: input.end,
             };
             if let Some(done) = self.settle(settling, content).await? {
@@ -86,6 +90,60 @@ impl SettleDocumentConflict {
             }
         }
         Err(DocumentRefused::Busy.into())
+    }
+
+    /// What the document is to hold with the edition in it, unless it holds that. Answers with it what the links
+    /// in the texts were found to mean, when that had a part in it.
+    async fn take(
+        &self,
+        mut work: Work,
+        hand: Hand<'_>,
+        document: &Document,
+        conflict: &DocumentConflict,
+        editions: &Editions,
+    ) -> Result<(Option<Content>, Option<Meant>), AppError> {
+        if document.removed_at.is_some() {
+            return Err(DocumentRefused::Removed {
+                path: document.path.clone(),
+                version: document.head,
+            }
+            .into());
+        }
+        let project = work.project_id();
+        let against = work.version(project, conflict.against).await?;
+        let against = against.ok_or_else(|| lacks("the version", conflict.against))?;
+        let (begins, current, other) = match editions {
+            Editions::File { other } => {
+                let file = file_to_take(&mut work, document, &against, other).await?;
+                return Ok((file, None));
+            }
+            Editions::Text {
+                begins,
+                current,
+                other,
+                ..
+            } => (*begins, current, other),
+        };
+        let version = against.id;
+        let text = work.version_text(project, version).await?;
+        let text = text.ok_or(DocumentRefused::TextErased { version })?;
+        let place = usize::try_from(begins).ok();
+        let place = place.and_then(|start| Some(start..start.checked_add(current.len())?));
+        let place = place.filter(|place| text.get(place.clone()) == Some(current));
+        let place = place.ok_or_else(|| lacks("the place of the conflict", conflict.id))?;
+        let latest = latest_text(&mut work, document).await?;
+        drop(work);
+        let texts = vec![text.clone(), latest.clone(), other.clone()];
+        let paths = [&against.path, &document.path];
+        let meant = self.desk.meant(hand, texts, &paths).await?;
+        let since = Since::new(latest, paths.map(DocumentPath::clone), meant.directory());
+        let edition = Edition {
+            against: text,
+            place: Span::from(place),
+            other: other.clone(),
+        };
+        let content = self.desk.aside(move || edition.put_into(&since)).await??;
+        Ok((content, Some(meant)))
     }
 
     /// Stores the end of a conflict; `None` when it, or the document into which its edition goes, is not any
@@ -99,6 +157,7 @@ impl SettleDocumentConflict {
             hand,
             conflict,
             document,
+            meant,
             end,
         } = settling;
         let mut work = self.desk.begin(hand).await?;
@@ -109,6 +168,11 @@ impl SettleDocumentConflict {
             ConflictEnd::Dropped => true,
         };
         if stored != *conflict || !is_same {
+            return Ok(None);
+        }
+        if let Some(meant) = meant
+            && !meant.still_holds(&mut work).await?
+        {
             return Ok(None);
         }
         let now = self.desk.now();
@@ -122,14 +186,11 @@ impl SettleDocumentConflict {
                 authors.push(hand.author());
             }
             let version = NewVersion {
-                path: now_there.path.clone(),
                 authors,
-                cause: cause.clone(),
-                content,
+                ..hand.version(now_there.path.clone(), cause.clone(), content)
             };
             let desk = &self.desk;
-            desk.follow(&mut work, hand, &mut now_there, version, now)
-                .await?;
+            desk.follow(&mut work, &mut now_there, version, now).await?;
         }
         let state = ConflictState::Settled {
             end,
@@ -143,16 +204,15 @@ impl SettleDocumentConflict {
             work.drop_unheld_files(project, &files).await?;
         }
         let told = Told {
-            cause: is_written.then_some(cause),
-            opened: Vec::new(),
             settled: vec![conflict.id],
+            ..hand.told(is_written.then_some(cause))
         };
         let desk = &self.desk;
-        desk.tell(&mut work, hand, &now_there, told, now).await?;
+        desk.tell(&mut work, &now_there, told, now).await?;
         desk.finish(work, &now_there, is_written).await?;
         Ok(Some(DocumentChange {
             outcome: outcome(is_written),
-            ..unchanged(now_there)
+            ..DocumentChange::none(now_there)
         }))
     }
 }
@@ -162,6 +222,8 @@ struct Settling<'a> {
     hand: Hand<'a>,
     conflict: &'a DocumentConflict,
     document: &'a Document,
+    /// What the links in the document were found to mean, when that had a part in what it is to hold.
+    meant: Option<Meant>,
     end: ConflictEnd,
 }
 
@@ -178,80 +240,30 @@ async fn conflict_of(
     Ok((conflict, document))
 }
 
-/// Reads what it takes to put the edition into the document.
-async fn to_take(
-    work: &mut Work,
-    document: &Document,
-    conflict: &DocumentConflict,
-    editions: &Editions,
-) -> Result<WorkOut, AppError> {
-    if document.removed_at.is_some() {
-        return Err(DocumentRefused::Removed {
-            path: document.path.clone(),
-            version: document.head,
-        }
-        .into());
-    }
-    match editions {
-        Editions::Text {
-            begins,
-            current,
-            other,
-            ..
-        } => {
-            let (project, against) = (work.project_id(), conflict.against);
-            let text = work.version_text(project, against).await?;
-            let text = text.ok_or(DocumentRefused::TextErased { version: against })?;
-            let place = usize::try_from(*begins).ok();
-            let place = place.and_then(|start| Some(start..start.checked_add(current.len())?));
-            let place = place.filter(|place| text.get(place.clone()) == Some(current));
-            let place = place.ok_or_else(|| lacks("the place of the conflict", conflict.id))?;
-            let edition = Edition {
-                against: text,
-                place: Span::from(place),
-                other: other.clone(),
-            };
-            let latest = latest_text(work, document).await?;
-            Ok(Box::new(move || edition.put_into(&latest)))
-        }
-        Editions::File { other } => file_to_take(work, document, conflict, other).await,
-    }
-}
-
-/// Looks whether the document still holds the file against which the other one stands.
+/// The file of a conflict, when the document still holds the one against which it stands; `None` when the document
+/// holds it already.
 async fn file_to_take(
     work: &mut Work,
     document: &Document,
-    conflict: &DocumentConflict,
+    against: &DocumentVersion,
     other: &ContentDigest,
-) -> Result<WorkOut, AppError> {
-    let project = work.project_id();
-    let against = work.version(project, conflict.against).await?;
-    let against = against.ok_or_else(|| lacks("the version", conflict.against))?;
-    let head = work.version(project, document.head).await?;
-    let head = head.ok_or_else(|| lacks("the version", document.head))?;
-    if head.content.as_ref() == Some(other) {
-        return Ok(Box::new(|| Ok(None)));
+) -> Result<Option<Content>, AppError> {
+    let (_, held) = latest(work, document).await?;
+    if held == *other {
+        return Ok(None);
     }
-    if against.content.is_none() {
-        let version = against.id;
-        return Err(DocumentRefused::TextErased { version }.into());
-    }
-    if head.content != against.content {
-        return Err(DocumentRefused::PlaceChanged.into());
-    }
-    let file = work.document_file(project, other).await?;
-    let file = file.ok_or_else(|| lacks("the file of the conflict", conflict.id))?;
-    Ok(Box::new(move || Ok(Some(Content::file(file)))))
-}
-
-fn unchanged(document: Document) -> DocumentChange {
-    DocumentChange {
-        version: document.head,
-        document,
-        outcome: ChangeOutcome::Unchanged,
-        conflicts: Vec::new(),
-        naming: None,
+    match &against.content {
+        None => {
+            let version = against.id;
+            Err(DocumentRefused::TextErased { version }.into())
+        }
+        Some(against) if *against != held => Err(DocumentRefused::PlaceChanged.into()),
+        Some(_) => {
+            let project = work.project_id();
+            let file = work.document_file(project, other).await?;
+            let file = file.ok_or_else(|| lacks("the file of the conflict", other.as_str()))?;
+            Ok(Some(Content::file(file)))
+        }
     }
 }
 

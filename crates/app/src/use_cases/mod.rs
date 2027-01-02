@@ -199,8 +199,11 @@ pub use create_member::{CreateMember, CreateMemberInput, CreatedMember};
 pub use delete_thread::{DeleteThread, DeletedThread};
 pub use deliver::{ClaimDelivery, DeliveryAsk};
 pub use documents::{
-    ChangeOutcome, DocumentChange, DocumentPlace, EditDocument, EditDocumentInput, Naming,
-    SettleConflictInput, SettleDocumentConflict, WriteDocument, WriteDocumentInput,
+    ChangeOutcome, DocumentChange, DocumentPlace, EditDocument, EditDocumentInput,
+    EraseDocumentTexts, EraseDocumentTextsInput, ErasedTexts, MoveDocument, MoveDocumentInput,
+    Naming, RemoveDocument, RemoveDocumentInput, RestoreDocument, RestoreDocumentInput,
+    RestoredDocument, RewriteDocumentLinks, SettleConflictInput, SettleDocumentConflict,
+    WriteDocument, WriteDocumentInput,
 };
 pub use drop_item::{DropItem, DropItemInput, DroppedItem};
 pub use edit_check::{EditCheck, EditCheckInput, EditVerdicts};
@@ -578,6 +581,16 @@ pub struct UseCases {
     pub edit_document: EditDocument,
     /// See [`SettleDocumentConflict`].
     pub settle_document_conflict: SettleDocumentConflict,
+    /// See [`MoveDocument`].
+    pub move_document: MoveDocument,
+    /// See [`RemoveDocument`].
+    pub remove_document: RemoveDocument,
+    /// See [`RestoreDocument`].
+    pub restore_document: RestoreDocument,
+    /// See [`EraseDocumentTexts`].
+    pub erase_document_texts: EraseDocumentTexts,
+    /// See [`RewriteDocumentLinks`].
+    pub rewrite_document_links: RewriteDocumentLinks,
     /// See [`JoinProject`].
     pub join_project: JoinProject,
     /// See [`MemberHoldings`].
@@ -803,6 +816,11 @@ impl UseCases {
             write_document: WriteDocument::new(deps),
             edit_document: EditDocument::new(deps),
             settle_document_conflict: SettleDocumentConflict::new(deps),
+            move_document: MoveDocument::new(deps),
+            remove_document: RemoveDocument::new(deps),
+            restore_document: RestoreDocument::new(deps),
+            erase_document_texts: EraseDocumentTexts::new(deps),
+            rewrite_document_links: RewriteDocumentLinks::new(deps),
             join_project: JoinProject::new(deps),
             member_holdings: MemberHoldings::new(deps),
             change_project: ChangeProject::new(deps),

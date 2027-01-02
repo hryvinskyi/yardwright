@@ -36,6 +36,19 @@ pub struct FormerPath {
     pub is_rewriting: bool,
 }
 
+impl FormerPath {
+    /// The path that `document` leaves now, when `moved_by` moves it: every note is still to be looked through.
+    pub fn left(document: &Document, moved_by: MemberId) -> Self {
+        Self {
+            document: document.id,
+            path: document.path.clone(),
+            moved_by,
+            through: VersionId(0),
+            is_rewriting: true,
+        }
+    }
+}
+
 impl Directory {
     /// The directory of these documents, each given with every path it has left.
     pub fn of(documents: &[Document], former: &[FormerPath]) -> Self {

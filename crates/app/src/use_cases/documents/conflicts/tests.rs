@@ -2,6 +2,7 @@ use yw_domain::document::DocumentAuthor;
 use yw_domain::ids::{DocumentId, VersionId};
 use yw_notes::Edit;
 
+use super::super::ChangeOutcome;
 use super::super::testing::{Base, paragraph, refusal};
 use super::*;
 

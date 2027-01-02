@@ -1,11 +1,20 @@
-//! The documents of a project: written as a whole, changed by their paragraphs, and what two people made of
-//! one place settled.
+//! The documents of a project: written as a whole, changed by their paragraphs, moved, removed and brought back,
+//! with the links between them, and what two people made of one place settled.
 
+mod admission;
+mod arriving;
 mod conflicts;
 mod content;
 mod desk;
 mod editing;
+mod erasing;
 mod finding;
+mod links;
+mod meaning;
+mod moving;
+mod removing;
+mod restoring;
+mod rewriting;
 mod sending;
 #[cfg(test)]
 mod testing;
@@ -16,6 +25,11 @@ use yw_domain::ids::{DocumentId, VersionId};
 
 pub use conflicts::{SettleConflictInput, SettleDocumentConflict};
 pub use editing::{EditDocument, EditDocumentInput};
+pub use erasing::{EraseDocumentTexts, EraseDocumentTextsInput, ErasedTexts};
+pub use moving::{MoveDocument, MoveDocumentInput};
+pub use removing::{RemoveDocument, RemoveDocumentInput};
+pub use restoring::{RestoreDocument, RestoreDocumentInput, RestoredDocument};
+pub use rewriting::RewriteDocumentLinks;
 pub use writing::{WriteDocument, WriteDocumentInput};
 
 /// What became of a change of a document.
@@ -29,8 +43,24 @@ pub struct DocumentChange {
     pub outcome: ChangeOutcome,
     /// What was not put into the document, as somebody else had changed the same place.
     pub conflicts: Vec<DocumentConflict>,
-    /// Who else has or had the name, for a document that got it with the change.
+    /// Whose the name is that the document got with the change.
     pub naming: Option<Naming>,
+    /// Whose the name is that the document had and lost with the change.
+    pub left_name: Option<Naming>,
+}
+
+impl DocumentChange {
+    /// That `document` stays as it is.
+    fn none(document: Document) -> Self {
+        Self {
+            version: document.head,
+            document,
+            outcome: ChangeOutcome::Unchanged,
+            conflicts: Vec::new(),
+            naming: None,
+            left_name: None,
+        }
+    }
 }
 
 /// What a change did.
@@ -53,7 +83,7 @@ pub struct DocumentPlace {
     pub path: DocumentPath,
 }
 
-/// Whose a name is that a document got.
+/// Whose a name is besides the document that got or lost it.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Naming {
     /// The other documents with the name.

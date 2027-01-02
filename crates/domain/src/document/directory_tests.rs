@@ -104,12 +104,97 @@ fn a_link_leads_by_its_path_and_else_by_the_only_name() {
 }
 
 #[test]
+fn a_link_tells_by_which_former_path_it_leads() {
+    use Standing::{Before, Here, Last, Leaving};
+    let directory = directory(&[
+        (1, "New.md", Here),
+        (1, "A/Old.md", Leaving),
+        (1, "B/Old.md", Leaving),
+        (1, "First.md", Before),
+        (2, "C/New.md", Here),
+        (2, "C/First.md", Before),
+        (3, "Gone.md", Last),
+        (4, "D/Now.md", Here),
+        (1, "E/Twice.md", Before),
+        (4, "D/Twice.md", Before),
+    ]);
+    for (target, paths) in [
+        ("Old", &["A/Old.md", "B/Old.md"][..]),
+        ("B/Old", &["B/Old.md"]),
+        ("First", &["First.md"]),
+        ("C/First", &["C/First.md"]),
+        ("New", &[]),
+        ("Gone", &[]),
+        // More than one has left a path that ends so.
+        ("Twice", &[]),
+        ("Nobody", &[]),
+    ] {
+        let found = directory.left_by(wiki(target), &path("x.md"));
+        let found: Vec<_> = found.iter().map(|place| place.path.as_str()).collect();
+        assert_eq!(found, paths, "{target}");
+    }
+}
+
+#[test]
+fn a_link_is_told_by_the_documents_that_have_its_names() {
+    let all = [
+        "Plan.md",
+        "A/Plan.md",
+        "A/v1.2.md",
+        "A/board",
+        "A/board.md",
+        "A.md",
+        "img/View.png",
+        "A/B/x.md",
+        "x.md",
+        "Plan.md.md",
+    ];
+    let place = |(at, text): (usize, &&str)| Place {
+        document: DocumentId(u64::try_from(at).unwrap()),
+        path: path(text),
+        standing: Standing::Here,
+    };
+    let whole = Directory::new(all.iter().enumerate().map(place));
+    let from = path("A/B/x.md");
+    for text in [
+        "Plan",
+        "plan.md",
+        "A/Plan.MD",
+        "../Plan",
+        "v1.2",
+        "board",
+        "../board",
+        "..",
+        "../..",
+        ".",
+        "",
+        "View.png",
+        "../../img/View.png",
+        "../../../Plan.md",
+        "/x",
+        "Nobody",
+    ] {
+        for target in [wiki(text), markdown(text)] {
+            let names = target.names(&from);
+            let named = all.iter().enumerate();
+            let named = named.filter(|(_, text)| names.contains(&path(text).name_key()));
+            let some = Directory::new(named.map(place));
+            let led = whole.leads(target, &from);
+            assert_eq!(some.leads(target, &from), led, "{target:?}: {names:?}");
+        }
+    }
+    // The way up from the folder leads to the document that has the folder's name.
+    assert_eq!(whole.leads(markdown(".."), &from), among(&[5]));
+}
+
+#[test]
 fn a_link_to_a_document_that_moved_is_written_in_the_way_it_was() {
-    use Standing::{Here, Last, Leaving};
+    use Standing::{Before, Here, Last, Leaving};
     let moved = |new: &str| {
         directory(&[
             (1, new, Here),
             (1, "A/Old.md", Leaving),
+            (1, "A/Older.md", Before),
             (2, "Same.md", Here),
             (3, "A/x.md", Here),
             (4, "C/A/N.md", Here),
@@ -130,6 +215,9 @@ fn a_link_to_a_document_that_moved_is_written_in_the_way_it_was() {
         ("A/B/New.md", markdown("Old.md"), of("B/New.md")),
         // Another one has the name, so only the whole path tells them apart.
         ("B/Same.md", wiki("Old"), of("B/Same")),
+        // A path that nobody rewrites any more is left behind too.
+        ("B/New.md", wiki("Older"), of("New")),
+        ("B/New.md", markdown("Older.md"), of("../B/New.md")),
         // From the folder of the document the whole path would lead to another one.
         ("A/N.md", markdown("/A/Old.md"), of("/A/N.md")),
         // The name did not change, and it still finds the document.
@@ -188,6 +276,7 @@ fn what_a_moved_document_says_by_its_folder_leads_where_it_led() {
         (6, "D/far.md", Here),
         (7, "A/board", Here),
         (8, "A/board.md", Here),
+        (9, "A/only.md", Here),
     ]);
     let of = |text: &str| Retold::To(text.to_owned());
     for (target, retold) in [
@@ -195,6 +284,9 @@ fn what_a_moved_document_says_by_its_folder_leads_where_it_led() {
         (markdown("./near.md"), of("../../A/near.md")),
         (wiki("./near"), of("../../A/near")),
         (markdown("../D/far.md"), of("../../D/far.md")),
+        // Nothing else has the name, but it does not lie beside any more.
+        (markdown("only.md"), of("../../A/only.md")),
+        (wiki("only"), Retold::Stays),
         // Found from the top before, and beside it now.
         (markdown("top.md"), of("/top.md")),
         (markdown("far.md"), Retold::Stays),

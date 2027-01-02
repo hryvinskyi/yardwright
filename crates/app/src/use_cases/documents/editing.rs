@@ -81,7 +81,9 @@ impl EditDocument {
                 ..Made::default()
             };
             let (from, cause) = (document.head, VersionCause::Edited);
-            let keep = self.desk.keep(request, &document, from, made, cause);
+            let keep = self
+                .desk
+                .keep(request, &document, from, (made, None), cause);
             if let Some(done) = keep.await? {
                 return Ok(done);
             }

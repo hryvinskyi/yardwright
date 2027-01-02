@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeSet, HashMap};
 
-use super::path::{DocumentKind, DocumentPath, compared};
+use super::path::{DocumentKind, DocumentPath, NameKey, compared};
 use crate::ids::DocumentId;
 
 /// What stands behind the name of a note, as it is compared.
@@ -51,6 +51,21 @@ pub struct Target<'t> {
     pub form: LinkForm,
 }
 
+impl Target<'_> {
+    /// The names of all documents that it can mean in the document at `from`. A directory that has every
+    /// document with one of them says what it leads to.
+    pub fn names(self, from: &DocumentPath) -> BTreeSet<NameKey> {
+        let text = if self.text.is_empty() {
+            from.name()
+        } else {
+            self.text
+        };
+        let ways = [Route::from_folder(from, text), Route::from_top(text)];
+        let ends = ways.iter().filter_map(|way| way.parts.last());
+        ends.flat_map(|end| NameKey::meant_by(end)).collect()
+    }
+}
+
 /// What a link leads to.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Leads {
@@ -84,7 +99,7 @@ pub enum PathTaken {
 
 /// The paths of a project's documents: those where they lie and those where they lay. Of a removed document
 /// it has paths only while links to it are being rewritten.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, PartialEq, Eq)]
 pub struct Directory {
     places: Vec<Held>,
     /// The places by the last part of their path, as it is compared.
@@ -93,11 +108,14 @@ pub struct Directory {
     lies: HashMap<DocumentId, usize>,
 }
 
-#[derive(Debug)]
+#[derive(Debug, PartialEq, Eq)]
 struct Held {
     place: Place,
     key: String,
 }
+
+/// Which paths a link may lead by.
+type Counts = fn(Standing) -> bool;
 
 /// Where the words of a target begin.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -164,12 +182,22 @@ impl Directory {
     /// What `target` leads to in the document at `from`. A path where a document lay once counts only where
     /// nothing else has it.
     pub fn leads(&self, target: Target<'_>, from: &DocumentPath) -> Leads {
-        match self.look(target, from, is_live) {
-            Leads::Nowhere => self.look(target, from, |standing| match standing {
-                Standing::Before => true,
-                Standing::Here | Standing::Last | Standing::Leaving => false,
-            }),
-            found @ (Leads::To(_) | Leads::Among(_)) => found,
+        led(&self.sought(target, from).0)
+    }
+
+    /// The paths that the one document to which `target` leads has left, and by which it leads there.
+    pub fn left_by(&self, target: Target<'_>, from: &DocumentPath) -> Vec<&Place> {
+        let (found, _) = self.sought(target, from);
+        match led(&found) {
+            Leads::To(_) => found
+                .into_iter()
+                .map(|held| &held.place)
+                .filter(|place| match place.standing {
+                    Standing::Leaving | Standing::Before => true,
+                    Standing::Here | Standing::Last => false,
+                })
+                .collect(),
+            Leads::Among(_) | Leads::Nowhere => Vec::new(),
         }
     }
 
@@ -188,9 +216,11 @@ impl Directory {
         if target.text.is_empty() {
             return Retold::Stays;
         }
-        let document = match before.look(target, was, is_live) {
+        let (found, counts) = before.sought(target, was);
+        let start = before.begun(target, was, counts);
+        let document = match led(&found) {
             Leads::To(document) => document,
-            Leads::Among(_) => return moved_along(target, before.begun(target, was), was, is),
+            Leads::Among(_) => return moved_along(target, start, was, is),
             Leads::Nowhere => {
                 let start = match (Start::of(target.text), target.form) {
                     (Start::Anywhere, LinkForm::Markdown) => Start::Folder,
@@ -201,16 +231,17 @@ impl Directory {
         };
         let is_sure = |text: &str| {
             let target = Target { text, ..target };
-            let to = Leads::To(document);
-            self.look(target, is, is_live) == to && self.look(target, is, is_lasting) == to
+            let is_led = |counts| led(&self.look(target, is, counts)) == Leads::To(document);
+            is_led(is_live) && is_led(is_lasting)
         };
-        if is_sure(target.text) {
+        // One that led by the folder has to do so still: only some programs look for it elsewhere.
+        let is_beside = || self.begun(target, is, is_lasting) == Start::Folder;
+        if (start != Start::Folder || is_beside()) && is_sure(target.text) {
             return Retold::Stays;
         }
         let Some(path) = self.path_of(document) else {
             return Retold::Unwritable;
         };
-        let start = before.begun(target, was);
         let mut writings = writings(target, start, is, path).into_iter();
         writings
             .find(|text| is_sure(text))
@@ -263,8 +294,18 @@ impl Directory {
             .collect()
     }
 
-    /// What `target` leads to among the paths that `counts` takes.
-    fn look(&self, target: Target<'_>, from: &DocumentPath, counts: fn(Standing) -> bool) -> Leads {
+    /// The places to which `target` leads, and which paths counted for that.
+    fn sought(&self, target: Target<'_>, from: &DocumentPath) -> (Vec<&Held>, Counts) {
+        let found = self.look(target, from, is_live);
+        if found.is_empty() {
+            (self.look(target, from, is_former), is_former)
+        } else {
+            (found, is_live)
+        }
+    }
+
+    /// The places to which `target` leads by the paths that `counts` takes.
+    fn look(&self, target: Target<'_>, from: &DocumentPath, counts: Counts) -> Vec<&Held> {
         if target.text.is_empty() {
             return self.at(from.as_str(), counts);
         }
@@ -274,33 +315,33 @@ impl Directory {
             (Start::Folder, _) => return in_folder(),
             (Start::Top, _) => return from_top(),
             (Start::Anywhere, LinkForm::Markdown) => in_folder(),
-            (Start::Anywhere, LinkForm::Wiki) => Leads::Nowhere,
+            (Start::Anywhere, LinkForm::Wiki) => Vec::new(),
         };
-        if found == Leads::Nowhere {
+        if found.is_empty() {
             found = from_top();
         }
-        if found == Leads::Nowhere {
+        if found.is_empty() {
             found = self.ending(&Route::from_top(target.text), counts);
         }
         found
     }
 
-    /// The documents that lie at the end of the route.
-    fn on(&self, route: &Route<'_>, counts: fn(Standing) -> bool) -> Leads {
+    /// The places at the end of the route.
+    fn on(&self, route: &Route<'_>, counts: Counts) -> Vec<&Held> {
         if route.above > 0 {
-            return Leads::Nowhere;
+            return Vec::new();
         }
         self.at(&route.parts.join("/"), counts)
     }
 
-    fn at(&self, path: &str, counts: fn(Standing) -> bool) -> Leads {
+    fn at(&self, path: &str, counts: Counts) -> Vec<&Held> {
         self.among(path, counts, |key, wanted| key == wanted)
     }
 
-    /// The documents whose path ends with the parts of the route.
-    fn ending(&self, route: &Route<'_>, counts: fn(Standing) -> bool) -> Leads {
+    /// The places whose path ends with the parts of the route.
+    fn ending(&self, route: &Route<'_>, counts: Counts) -> Vec<&Held> {
         if route.above > 0 {
-            return Leads::Nowhere;
+            return Vec::new();
         }
         self.among(&route.parts.join("/"), counts, |key, wanted| {
             key.strip_suffix(wanted)
@@ -308,41 +349,34 @@ impl Directory {
         })
     }
 
-    /// The documents whose path `is_one` finds to be `path`, as it is written or with what stands behind the
+    /// The places whose path `is_one` finds to be `path`, as it is written or with what stands behind the
     /// name of a note.
-    fn among(
-        &self,
-        path: &str,
-        counts: fn(Standing) -> bool,
-        is_one: fn(&str, &str) -> bool,
-    ) -> Leads {
+    fn among(&self, path: &str, counts: Counts, is_one: fn(&str, &str) -> bool) -> Vec<&Held> {
         let written = compared(path);
         let note = format!("{written}{NOTE}");
-        let mut found = BTreeSet::new();
+        let mut found = Vec::new();
         for wanted in [&written, &note] {
             let named = self.by_name.get(last_part(wanted));
             let places = named.into_iter().flatten();
             let held = places.filter_map(|at| self.places.get(*at));
             let is_found = |held: &&Held| counts(held.place.standing) && is_one(&held.key, wanted);
-            found.extend(held.filter(is_found).map(|held| held.place.document));
+            found.extend(held.filter(is_found));
         }
-        match (found.len(), found.first()) {
-            (1, Some(document)) => Leads::To(*document),
-            (_, None) => Leads::Nowhere,
-            (_, Some(_)) => Leads::Among(found),
-        }
+        found
     }
 
     /// Where `target` in the document at `from` begins in fact: one that does not say it can have found its
     /// document in the folder.
-    fn begun(&self, target: Target<'_>, from: &DocumentPath) -> Start {
+    fn begun(&self, target: Target<'_>, from: &DocumentPath, counts: Counts) -> Start {
         let start = Start::of(target.text);
         if (start, target.form) != (Start::Anywhere, LinkForm::Markdown) {
             return start;
         }
-        match self.on(&Route::from_folder(from, target.text), is_live) {
-            Leads::Nowhere => Start::Anywhere,
-            Leads::To(_) | Leads::Among(_) => Start::Folder,
+        let in_folder = self.on(&Route::from_folder(from, target.text), counts);
+        if in_folder.is_empty() {
+            Start::Anywhere
+        } else {
+            Start::Folder
         }
     }
 }
@@ -401,6 +435,24 @@ const fn is_lasting(standing: Standing) -> bool {
     match standing {
         Standing::Here | Standing::Last => true,
         Standing::Leaving | Standing::Before => false,
+    }
+}
+
+/// Whether links lead there only when they lead nowhere else.
+const fn is_former(standing: Standing) -> bool {
+    match standing {
+        Standing::Before => true,
+        Standing::Here | Standing::Last | Standing::Leaving => false,
+    }
+}
+
+/// What a link leads to that finds these places. Two of them can be of one document.
+fn led(found: &[&Held]) -> Leads {
+    let documents: BTreeSet<DocumentId> = found.iter().map(|held| held.place.document).collect();
+    match (documents.len(), documents.first()) {
+        (1, Some(document)) => Leads::To(*document),
+        (_, None) => Leads::Nowhere,
+        (_, Some(_)) => Leads::Among(documents),
     }
 }
 

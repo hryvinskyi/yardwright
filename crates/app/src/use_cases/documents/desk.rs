@@ -10,10 +10,11 @@ use yw_domain::document::{
 };
 use yw_domain::event::{DocumentChanged, EventKind};
 use yw_domain::hot_rule::HotRuleRegistry;
-use yw_domain::ids::{ConflictId, DocumentId, VersionId};
+use yw_domain::ids::{ConflictId, DocumentId, ProjectId, VersionId};
 use yw_domain::run::RunKey;
 
 use super::content::{Content, Made};
+use super::meaning::Meant;
 use super::sending::Request;
 use super::{ChangeOutcome, DocumentChange};
 use crate::actor::Actor;
@@ -40,19 +41,52 @@ impl Hand<'_> {
     pub(super) fn author(self) -> DocumentAuthor {
         DocumentAuthor::Member(self.actor.member)
     }
+
+    /// A version that they make.
+    pub(super) fn version(
+        self,
+        path: DocumentPath,
+        cause: VersionCause,
+        content: Content,
+    ) -> NewVersion {
+        NewVersion {
+            path,
+            authors: vec![self.author()],
+            run: self.run.cloned(),
+            cause,
+            content,
+        }
+    }
+
+    /// That they did something for this cause; `None` when the document got no version.
+    pub(super) fn told(self, cause: Option<VersionCause>) -> Told {
+        Told {
+            was: None,
+            cause,
+            authors: vec![self.author()],
+            run: self.run.cloned(),
+            opened: Vec::new(),
+            settled: Vec::new(),
+        }
+    }
 }
 
 /// A version to put behind the latest one of a document.
 pub(super) struct NewVersion {
     pub(super) path: DocumentPath,
     pub(super) authors: Vec<DocumentAuthor>,
+    pub(super) run: Option<RunKey>,
     pub(super) cause: VersionCause,
     pub(super) content: Content,
 }
 
 /// What a change did to a document, to be told.
 pub(super) struct Told {
+    /// Where the document lay before, when it moved.
+    pub(super) was: Option<DocumentPath>,
     pub(super) cause: Option<VersionCause>,
+    pub(super) authors: Vec<DocumentAuthor>,
+    pub(super) run: Option<RunKey>,
     pub(super) opened: Vec<ConflictId>,
     pub(super) settled: Vec<ConflictId>,
 }
@@ -97,7 +131,7 @@ impl Desk {
     pub(super) async fn look(&self, hand: Hand<'_>) -> Result<Work, AppError> {
         hand.actor.require_person()?;
         let work = Work::begin_reading_for(&*self.store, hand.actor).await?;
-        self.opened(work, hand).await
+        self.opened_by(work, hand).await
     }
 
     /// Opens the transaction that stores a change.
@@ -107,17 +141,57 @@ impl Desk {
     pub(super) async fn begin(&self, hand: Hand<'_>) -> Result<Work, AppError> {
         hand.actor.require_person()?;
         let work = Work::begin_for(&*self.store, hand.actor).await?;
-        self.opened(work, hand).await
+        self.opened_by(work, hand).await
     }
 
-    async fn opened(&self, mut work: Work, hand: Hand<'_>) -> Result<Work, AppError> {
+    /// Opens the transaction that stores what only an admin may do.
+    ///
+    /// # Errors
+    /// [`AppError::Forbidden`] for anybody else; [`DocumentRefused::Off`] without a knowledge base.
+    pub(super) async fn begin_administering(&self, actor: &Actor) -> Result<Work, AppError> {
+        let work = Work::begin_administering(&*self.store, actor).await?;
+        self.opened(work).await
+    }
+
+    /// Looks at the documents of a project for what yw does in them by itself.
+    ///
+    /// # Errors
+    /// [`DocumentRefused::Off`] without a knowledge base.
+    pub(super) async fn look_unattended(&self, project: ProjectId) -> Result<Work, AppError> {
+        let work = Work::adopt(self.store.read().await?, project);
+        self.opened(work).await
+    }
+
+    /// Opens the transaction that stores what yw does by itself.
+    ///
+    /// # Errors
+    /// As [`Self::look_unattended`].
+    pub(super) async fn begin_unattended(&self, project: ProjectId) -> Result<Work, AppError> {
+        let work = Work::begin_unattended(&*self.store, project).await?;
+        self.opened(work).await
+    }
+
+    /// The projects with links that are still to be rewritten.
+    pub(super) async fn rewriting_projects(&self) -> StoreResult<Vec<ProjectId>> {
+        if !self.is_offered {
+            return Ok(Vec::new());
+        }
+        self.store.read().await?.rewriting_projects().await
+    }
+
+    async fn opened_by(&self, work: Work, hand: Hand<'_>) -> Result<Work, AppError> {
+        let mut work = self.opened(work).await?;
+        if let Some(run) = hand.run {
+            own_run(&mut work, hand.actor, run.clone()).await?;
+        }
+        Ok(work)
+    }
+
+    async fn opened(&self, mut work: Work) -> Result<Work, AppError> {
         work.require_here().await?;
         let settings = work.project_settings(&self.hot_rules).await?;
         if !self.is_offered || !settings.knowledge().enabled {
             return Err(DocumentRefused::Off.into());
-        }
-        if let Some(run) = hand.run {
-            own_run(&mut work, hand.actor, run.clone()).await?;
         }
         Ok(work)
     }
@@ -130,14 +204,14 @@ impl Desk {
         aside(&*self.offload, work).await
     }
 
-    /// Stores what a change that goes out from the version `from` made of `document`; `None` when the document
-    /// is not any more what the change was worked out for.
+    /// Stores what a change that goes out from the version `from` made of `document`; `None` when the document,
+    /// or what the links in it were found to mean, is not any more what the change was worked out for.
     pub(super) async fn keep(
         &self,
         request: Request<'_>,
         document: &Document,
         from: VersionId,
-        made: Made,
+        (made, meant): (Made, Option<Meant>),
         cause: VersionCause,
     ) -> Result<Option<DocumentChange>, AppError> {
         let hand = request.hand;
@@ -149,20 +223,18 @@ impl Desk {
         if work.document(project, document.id).await?.as_ref() != Some(document) {
             return Ok(None);
         }
+        if let Some(meant) = meant
+            && !meant.still_holds(&mut work).await?
+        {
+            return Ok(None);
+        }
         let now = self.now();
-        let authors = vec![hand.author()];
         let against = document.head;
         let mut document = document.clone();
         let is_written = made.content.is_some();
         if let Some(content) = made.content {
-            let version = NewVersion {
-                path: document.path.clone(),
-                authors: authors.clone(),
-                cause: cause.clone(),
-                content,
-            };
-            self.follow(&mut work, hand, &mut document, version, now)
-                .await?;
+            let version = hand.version(document.path.clone(), cause.clone(), content);
+            self.follow(&mut work, &mut document, version, now).await?;
         }
         if let Some(beside) = made.beside {
             self.require_room(&mut work, &beside).await?;
@@ -178,7 +250,7 @@ impl Desk {
                 document: document.id,
                 from,
                 against,
-                authors: authors.clone(),
+                authors: vec![hand.author()],
                 run: hand.run.cloned(),
                 at: now,
                 state: ConflictState::Open(editions),
@@ -191,11 +263,10 @@ impl Desk {
             .await?;
         if is_written || !opened.is_empty() {
             let told = Told {
-                cause: is_written.then_some(cause),
                 opened,
-                settled: Vec::new(),
+                ..hand.told(is_written.then_some(cause))
             };
-            self.tell(&mut work, hand, &document, told, now).await?;
+            self.tell(&mut work, &document, told, now).await?;
         }
         self.finish(work, &document, is_written).await?;
         Ok(Some(DocumentChange {
@@ -204,6 +275,7 @@ impl Desk {
             outcome: outcome(is_written),
             conflicts,
             naming: None,
+            left_name: None,
         }))
     }
 
@@ -211,7 +283,6 @@ impl Desk {
     pub(super) async fn follow(
         &self,
         work: &mut Work,
-        hand: Hand<'_>,
         document: &mut Document,
         new: NewVersion,
         now: OffsetDateTime,
@@ -221,7 +292,7 @@ impl Desk {
         let previous = Some(document.head);
         document.head = self.next_version(work).await?;
         document.path = new.path.clone();
-        let (version, holds) = version_of(document, previous, hand, new, now);
+        let (version, holds) = version_of(document, previous, new, now);
         work.insert_version(project, &version, holds).await?;
         work.update_document(project, document).await?;
         Ok(())
@@ -231,7 +302,6 @@ impl Desk {
     pub(super) async fn insert(
         &self,
         work: &mut Work,
-        hand: Hand<'_>,
         new: NewVersion,
         now: OffsetDateTime,
     ) -> Result<Document, AppError> {
@@ -244,7 +314,7 @@ impl Desk {
             removed_at: None,
         };
         work.insert_document(project, &document).await?;
-        let (version, holds) = version_of(&document, None, hand, new, now);
+        let (version, holds) = version_of(&document, None, new, now);
         work.insert_version(project, &version, holds).await?;
         Ok(document)
     }
@@ -304,7 +374,6 @@ impl Desk {
     pub(super) async fn tell(
         &self,
         work: &mut Work,
-        hand: Hand<'_>,
         document: &Document,
         told: Told,
         now: OffsetDateTime,
@@ -312,11 +381,11 @@ impl Desk {
         let changed = DocumentChanged {
             document: document.id,
             path: document.path.clone(),
-            was: None,
+            was: told.was,
             version: document.head,
             cause: told.cause,
-            authors: vec![hand.author()],
-            run: hand.run.cloned(),
+            authors: told.authors,
+            run: told.run,
             opened: told.opened,
             settled: told.settled,
         };
@@ -332,10 +401,22 @@ impl Desk {
         document: &Document,
         is_written: bool,
     ) -> Result<(), AppError> {
+        let written = is_written.then_some(document.id);
+        self.finish_all(work, written).await
+    }
+
+    /// Commits, and makes the version before the new one of each of these documents small.
+    pub(super) async fn finish_all(
+        &self,
+        work: Work,
+        written: impl IntoIterator<Item = DocumentId>,
+    ) -> Result<(), AppError> {
         let project = work.project_id();
         work.commit(&*self.notifier).await?;
-        if is_written && let Err(error) = self.packing.pack_history(project, document.id).await {
-            tracing::warn!(%project, document = %document.id, %error, "a text stays unpacked");
+        for document in written {
+            if let Err(error) = self.packing.pack_history(project, document).await {
+                tracing::warn!(%project, %document, %error, "a text stays unpacked");
+            }
         }
         Ok(())
     }
@@ -353,7 +434,6 @@ pub(super) const fn outcome(is_written: bool) -> ChangeOutcome {
 fn version_of(
     document: &Document,
     previous: Option<VersionId>,
-    hand: Hand<'_>,
     new: NewVersion,
     now: OffsetDateTime,
 ) -> (DocumentVersion, VersionContent) {
@@ -363,7 +443,7 @@ fn version_of(
         previous,
         path: new.path,
         authors: new.authors,
-        run: hand.run.cloned(),
+        run: new.run,
         cause: new.cause,
         at: now,
         content: Some(new.content.digest),

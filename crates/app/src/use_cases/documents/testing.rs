@@ -1,7 +1,9 @@
 //! A project with a knowledge base, for the tests of its documents.
 
-use std::sync::Arc;
+use std::collections::VecDeque;
+use std::fmt;
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 
@@ -12,7 +14,11 @@ use yw_domain::item::SendingKey;
 use yw_notes::{Edit, Fingerprint, Note, ParagraphAt};
 
 use super::content::MARKS;
-use super::{DocumentChange, EditDocument, EditDocumentInput, WriteDocument, WriteDocumentInput};
+use super::{
+    DocumentChange, EditDocument, EditDocumentInput, EraseDocumentTexts, EraseDocumentTextsInput,
+    MoveDocument, MoveDocumentInput, RemoveDocument, RemoveDocumentInput, RewriteDocumentLinks,
+    WriteDocument, WriteDocumentInput,
+};
 use crate::actor::Actor;
 use crate::dependencies::Dependencies;
 use crate::error::{AppError, DocumentRefused};
@@ -42,7 +48,7 @@ pub(super) fn key(text: &str) -> SendingKey {
 
 /// Why the document was not changed.
 #[track_caller]
-pub(super) fn refusal(result: Result<DocumentChange, AppError>) -> DocumentRefused {
+pub(super) fn refusal<T: fmt::Debug>(result: Result<T, AppError>) -> DocumentRefused {
     match result {
         Err(AppError::Document(refused)) => *refused,
         other => panic!("not a refusal about a document: {other:?}"),
@@ -132,6 +138,43 @@ impl Base {
         EditDocument::new(&self.env.deps).execute(who, input).await
     }
 
+    /// Writes a new document as alice, and answers its id.
+    pub(super) async fn begin(&self, path: &str, text: &str) -> DocumentId {
+        let made = self.write(self.alice(), path, None, text).await;
+        made.unwrap().document.id
+    }
+
+    /// What the document says once `who` has written `text` over its latest version.
+    pub(super) async fn overwrite(&self, who: &Actor, path: &str, id: DocumentId, text: &str) {
+        let head = self.document(id).await.head;
+        self.write(who, path, Some(head), text).await.unwrap();
+    }
+
+    /// Moves the document from its latest version.
+    pub(super) async fn put_at(
+        &self,
+        who: &Actor,
+        id: DocumentId,
+        to: &str,
+    ) -> Result<DocumentChange, AppError> {
+        let input = MoveDocumentInput {
+            document: DocumentAt::Id(id),
+            to: path(to),
+            from: self.document(id).await.head,
+            run: None,
+        };
+        MoveDocument::new(&self.env.deps).execute(who, input).await
+    }
+
+    /// Runs the pass that rewrites links, to its end.
+    pub(super) async fn rewrite_links(&self) {
+        let rewrite = RewriteDocumentLinks::new(&self.env.deps);
+        rewrite.execute().await.unwrap();
+        let mut tx = self.env.deps.store.read().await.unwrap();
+        let left = tx.rewriting_paths(self.env.project).await.unwrap();
+        assert_eq!(left, [], "the pass is not through");
+    }
+
     pub(super) async fn document(&self, id: DocumentId) -> Document {
         let mut tx = self.env.deps.store.read().await.unwrap();
         tx.document(self.env.project, id).await.unwrap().unwrap()
@@ -174,33 +217,44 @@ impl Base {
             .collect()
     }
 
-    /// Marks the document as removed, as its removal does.
-    pub(super) async fn remove(&self, id: DocumentId) {
-        let mut document = self.document(id).await;
-        document.removed_at = Some(self.env.now());
-        let mut tx = self.env.deps.store.begin().await.unwrap();
-        let project = self.env.project;
-        tx.update_document(project, &document).await.unwrap();
-        tx.commit().await.unwrap();
+    /// Removes the document as alice.
+    pub(super) async fn remove(&self, id: DocumentId) -> DocumentChange {
+        let input = RemoveDocumentInput {
+            document: DocumentAt::Id(id),
+            from: self.document(id).await.head,
+            run: None,
+        };
+        let remove = RemoveDocument::new(&self.env.deps);
+        remove.execute(self.alice(), input).await.unwrap()
     }
 
     /// Erases what one version of the document held.
     pub(super) async fn erase(&self, id: DocumentId, version: VersionId) {
-        let versions = [version].into_iter().collect();
-        let mut tx = self.env.deps.store.begin().await.unwrap();
-        let project = self.env.project;
-        tx.erase_contents(project, id, &versions).await.unwrap();
-        tx.commit().await.unwrap();
+        let input = EraseDocumentTextsInput {
+            document: DocumentAt::Id(id),
+            versions: [version].into_iter().collect(),
+        };
+        let erase = EraseDocumentTexts::new(&self.env.deps);
+        erase.execute(self.alice(), input).await.unwrap();
     }
 
     /// The same project, where alice adds a paragraph to the document at `path` each of the first `times`
     /// that something is worked out beside the store.
     pub(super) fn meddled(&self, path: &str, times: u32) -> Dependencies {
+        self.meddled_with(path, (1..=times).rev().map(|time| format!("Alice, {time}")))
+    }
+
+    /// The same with these paragraphs, one after another.
+    pub(super) fn meddled_with(
+        &self,
+        path: &str,
+        paragraphs: impl IntoIterator<Item = String>,
+    ) -> Dependencies {
         let meddling = Meddling {
             edit: EditDocument::new(&self.env.deps),
             alice: self.alice().clone(),
             document: at(path),
-            left: AtomicU32::new(times),
+            left: Mutex::new(paragraphs.into_iter().collect()),
         };
         Dependencies {
             offload: Arc::new(meddling),
@@ -213,23 +267,25 @@ struct Meddling {
     edit: EditDocument,
     alice: Actor,
     document: DocumentAt,
-    left: AtomicU32,
+    left: Mutex<VecDeque<String>>,
 }
 
 #[async_trait]
 impl Offload for Meddling {
     async fn run(&self, work: Box<dyn FnOnce() + Send>) {
         work();
-        let left = self.left.load(Ordering::Relaxed);
-        if left == 0 {
-            return;
-        }
-        self.left.store(left - 1, Ordering::Relaxed);
+        let (text, left) = {
+            let mut left = self.left.lock().unwrap();
+            let Some(text) = left.pop_front() else {
+                return;
+            };
+            (text, left.len())
+        };
         let input = EditDocumentInput {
             document: self.document.clone(),
             edits: vec![Edit::Under {
                 headings: Vec::new(),
-                text: format!("Alice, {left}"),
+                text,
             }],
             key: key(&format!("meddled-{left}")),
             run: None,

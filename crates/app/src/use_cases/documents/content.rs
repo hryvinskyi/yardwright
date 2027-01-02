@@ -2,11 +2,16 @@
 
 use sha2::{Digest, Sha256};
 
-use yw_domain::document::{ContentDigest, DocumentKind, Editions, loses_much, straightened};
+use yw_domain::document::{
+    ContentDigest, Directory, DocumentKind, DocumentPath, DocumentVersion, Editions, loses_much,
+    straightened,
+};
 use yw_notes::{
-    Edit, EditRefused, Marks, Note, Pair, Span, edited, merged, paired, replaced, with_edition,
+    Edit, EditRefused, Marks, Note, Pair, Replacement, Span, edited, merged, paired, place_before,
+    replaced, with_edition,
 };
 
+use super::links::{Journey, Relinked, relinked};
 use crate::error::{DocumentRefused, ShownParagraph, ShownParagraphs};
 use crate::records::VersionContent;
 
@@ -74,6 +79,21 @@ impl Content {
         }
     }
 
+    /// A text whose links got the present names of documents. Whatever length it comes to, it is kept.
+    pub(super) fn relinked(text: String) -> Self {
+        Self::text(text, false)
+    }
+
+    /// What `latest`, the latest version of the document, holds, with the digest that it has of that.
+    pub(super) fn as_before(latest: &DocumentVersion, digest: ContentDigest) -> Self {
+        Self {
+            holds: VersionContent::AsBefore,
+            digest,
+            size: latest.size,
+            was_straightened: false,
+        }
+    }
+
     /// A text that was put together, which can have become longer than one that is sent may be.
     fn put_together(text: String, was_straightened: bool) -> Result<Self, DocumentRefused> {
         let kind = DocumentKind::Note;
@@ -93,11 +113,47 @@ fn digest_of(bytes: &[u8]) -> ContentDigest {
     ContentDigest::from_bytes(Sha256::digest(bytes).into())
 }
 
-/// A whole text that somebody made of `base`, put onto what the document says now: `current`, or `base`
-/// itself when nobody changed it since.
+/// What became of a document since the version that somebody goes out from.
+#[derive(Debug)]
+pub(super) struct Since {
+    /// What it says now.
+    current: String,
+    /// Where it lay then.
+    was: DocumentPath,
+    /// Where it lies now.
+    is: DocumentPath,
+    /// What the links of the texts can mean.
+    directory: Directory,
+}
+
+impl Since {
+    pub(super) fn new(current: String, [was, is]: [DocumentPath; 2], directory: Directory) -> Self {
+        Self {
+            current,
+            was,
+            is,
+            directory,
+        }
+    }
+
+    /// What makes the links of `text`, which was written then, lead to the same documents by their present
+    /// names. Without that, a paragraph in which yw rewrote a link would count as changed.
+    fn relinked(&self, text: &str) -> Relinked {
+        relinked(text, Journey::over(&self.directory, &self.was, &self.is))
+    }
+
+    /// The same for what the document says now.
+    fn current(&self) -> Relinked {
+        let journey = Journey::over(&self.directory, &self.is, &self.is);
+        relinked(&self.current, journey)
+    }
+}
+
+/// A whole text that somebody made of `base`, put onto what the document says now, or in place of `base` when
+/// nobody changed the document since.
 pub(super) fn whole_text(
     base: &str,
-    current: Option<&str>,
+    since: Option<&Since>,
     sent: Content,
     accepts_loss: bool,
 ) -> Result<Made, DocumentRefused> {
@@ -107,27 +163,51 @@ pub(super) fn whole_text(
     if !accepts_loss {
         refuse_loss(base, text)?;
     }
-    let Some(current) = current.filter(|current| *current != base) else {
+    let Some(since) = since else {
         let is_same = text == base;
         return Ok(Made {
             content: (!is_same).then_some(sent),
             ..Made::default()
         });
     };
-    let merged = merged(&MARKS, base, current, text);
-    let conflicts = merged.conflicts.iter().map(|conflict| Editions::Text {
-        begins: u64::try_from(conflict.current.start).unwrap_or(u64::MAX),
-        common: conflict.base.of(base).to_owned(),
-        current: conflict.current.of(current).to_owned(),
-        other: conflict.other.of(text).to_owned(),
+    let [base, text] = [base, text].map(|text| replaced(text, &since.relinked(text).changes));
+    let renamed = since.current().changes;
+    let current = replaced(&since.current, &renamed);
+    if base == current {
+        let is_new = text != base && text != since.current;
+        let content = is_new.then(|| Content::put_together(text, sent.was_straightened));
+        return Ok(Made {
+            content: content.transpose()?,
+            ..Made::default()
+        });
+    }
+    let merged = merged(&MARKS, &base, &current, &text);
+    let conflicts = merged.conflicts.iter().map(|conflict| {
+        // The place is told by the version that the document has, in which links can say former names still.
+        let place = place_before(&renamed, conflict.current);
+        Editions::Text {
+            begins: u64::try_from(place.start).unwrap_or(u64::MAX),
+            common: conflict.base.of(&base).to_owned(),
+            current: place.of(&since.current).to_owned(),
+            other: conflict.other.of(&text).to_owned(),
+        }
     });
     let conflicts = conflicts.collect();
-    let new = replaced(current, &merged.changes);
+    let new = with(&since.current, &current, &merged.changes);
+    let content = new.map(|new| Content::put_together(new, sent.was_straightened));
     Ok(Made {
-        content: changed(current, new, sent.was_straightened)?,
+        content: content.transpose()?,
         conflicts,
         beside: None,
     })
+}
+
+/// `current` with the `changes`; `None` when there are none, or when that is what `held` says.
+fn with(held: &str, current: &str, changes: &[Replacement]) -> Option<String> {
+    if changes.is_empty() {
+        return None;
+    }
+    Some(replaced(current, changes)).filter(|new| new != held)
 }
 
 /// A file that somebody put in place of `base`, for a document that holds `current` now.
@@ -179,7 +259,9 @@ pub(super) fn by_paragraphs(
         })
         .collect();
     let changes = edited(&MARKS, current, &edits).map_err(|refused| explained(current, refused))?;
-    changed(current, replaced(current, &changes), was_straightened)
+    let new = with(current, current, &changes);
+    new.map(|new| Content::put_together(new, was_straightened))
+        .transpose()
 }
 
 /// The other edition of a conflict, put into the place it stands against.
@@ -194,8 +276,8 @@ pub(super) struct Edition {
 }
 
 impl Edition {
-    /// What `current` says with the edition in it.
-    pub(super) fn put_into(self, current: &str) -> Result<Option<Content>, DocumentRefused> {
+    /// What the document says with the edition in it.
+    pub(super) fn put_into(self, since: &Since) -> Result<Option<Content>, DocumentRefused> {
         let Self {
             against,
             place,
@@ -203,24 +285,16 @@ impl Edition {
         } = self;
         let taken = with_edition(&MARKS, &against, place, &other);
         let taken = replaced(&against, &[taken]);
-        let merged = merged(&MARKS, &against, current, &taken);
+        let texts = [against, taken];
+        let [against, taken] = texts.map(|text| replaced(&text, &since.relinked(&text).changes));
+        let current = replaced(&since.current, &since.current().changes);
+        let merged = merged(&MARKS, &against, &current, &taken);
         if !merged.conflicts.is_empty() {
             return Err(DocumentRefused::PlaceChanged);
         }
-        changed(current, replaced(current, &merged.changes), false)
+        let new = with(&since.current, &current, &merged.changes);
+        new.map(|new| Content::put_together(new, false)).transpose()
     }
-}
-
-/// The `new` text, unless it says the same.
-fn changed(
-    current: &str,
-    new: String,
-    was_straightened: bool,
-) -> Result<Option<Content>, DocumentRefused> {
-    if new == current {
-        return Ok(None);
-    }
-    Content::put_together(new, was_straightened).map(Some)
 }
 
 /// Refuses a text that has too little of the one it was made of.

@@ -3465,6 +3465,7 @@ delivered
 dependency_cycle
 document_busy
 document_exists
+document_not_removed
 document_removed
 document_too_large
 documents_full
@@ -3530,6 +3531,7 @@ item_closed
 item_edited_meanwhile
 item_not_open
 key_taken
+kind_changed
 kind_fixed
 knowledge_off
 label_name_taken
@@ -3578,6 +3580,7 @@ paragraph_ambiguous
 paragraph_unknown
 parent_cycle
 path_being_rewritten
+path_linked
 picture_gone
 picture_mismatch
 picture_not_named
@@ -3699,6 +3702,8 @@ unknown_work_type
 unlisted_repository
 unsupported_media_type
 version_elsewhere
+version_latest
+version_outdated
 view_expired
 wide_and_held
 wide_overlap

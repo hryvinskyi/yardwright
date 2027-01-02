@@ -98,6 +98,39 @@ pub enum DocumentRefused {
     /// Others changed the document each time that the change was to be stored.
     #[error("others are changing the document at this moment; try again")]
     Busy,
+    /// Others moved the document, or changed it, after the version that the request names.
+    #[error("the document '{path}' was changed since; its latest version is {version}")]
+    Outdated {
+        /// Where it lies.
+        path: DocumentPath,
+        /// Its latest version.
+        version: VersionId,
+    },
+    /// The document would become a note, or a file.
+    #[error(
+        "'{path}' is {} and stays one: the name of a note ends with .md, and that of a file does not",
+        kind_word(path.kind())
+    )]
+    KindChanged {
+        /// Where it lies.
+        path: DocumentPath,
+    },
+    /// The document is there, so there is nothing to bring back.
+    #[error(
+        "the document '{path}' is not removed; move it, or name the version whose content it is to get"
+    )]
+    NotRemoved {
+        /// Where it lies.
+        path: DocumentPath,
+    },
+    /// The latest version of a document is never erased.
+    #[error(
+        "the version {version} is the latest one of its document; write another over it, and then erase this one"
+    )]
+    Latest {
+        /// The version.
+        version: VersionId,
+    },
     /// Links that name the path, or the name in it, are still being rewritten.
     #[error(
         "links that say '{asked}' still mean the document '{path}' and are being rewritten; notes left: {left}"
@@ -109,6 +142,19 @@ pub enum DocumentRefused {
         path: DocumentPath,
         /// How many notes are still to be looked through.
         left: u64,
+    },
+    /// Links that name the path, or the name in it, stay as they are, as no other name can stand in their place.
+    #[error(
+        "links in {} say '{asked}' and mean the document '{path}', and nothing else can be written in their place; change them by hand",
+        listed(within)
+    )]
+    PathLinked {
+        /// The path that was asked for.
+        asked: DocumentPath,
+        /// Where the document lies that the links mean.
+        path: DocumentPath,
+        /// Where the documents lie that have such links.
+        within: Vec<DocumentPath>,
     },
     /// No paragraph is the one that a change names.
     #[error("change {}: the document has no such paragraph; it may have been changed since", edit + 1)]
@@ -187,7 +233,12 @@ impl DocumentRefused {
             Self::TextErased { .. } => "text_erased",
             Self::TextLost { .. } | Self::AllLost => "text_lost",
             Self::Busy => "document_busy",
+            Self::Outdated { .. } => "version_outdated",
+            Self::KindChanged { .. } => "kind_changed",
+            Self::NotRemoved { .. } => "document_not_removed",
+            Self::Latest { .. } => "version_latest",
             Self::BeingRewritten { .. } => "path_being_rewritten",
+            Self::PathLinked { .. } => "path_linked",
             Self::ParagraphUnknown { .. } => "paragraph_unknown",
             Self::ParagraphAmbiguous { .. } => "paragraph_ambiguous",
             Self::HeadingUnknown { .. } => "heading_unknown",
@@ -206,6 +257,21 @@ const fn kind_word(kind: DocumentKind) -> &'static str {
         DocumentKind::Note => "a note",
         DocumentKind::File => "a file",
     }
+}
+
+/// The first ones of these paths, in quotes.
+fn listed(paths: &[DocumentPath]) -> String {
+    const MOST: usize = 5;
+    let first: Vec<String> = paths
+        .iter()
+        .take(MOST)
+        .map(|path| format!("'{path}'"))
+        .collect();
+    let rest = match paths.len().saturating_sub(MOST) {
+        0 => "",
+        _ => " and others",
+    };
+    format!("{}{rest}", first.join(", "))
 }
 
 const fn settled_sentence(end: ConflictEnd) -> &'static str {
