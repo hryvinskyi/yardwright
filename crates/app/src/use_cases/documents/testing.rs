@@ -23,7 +23,7 @@ use super::{
 use crate::actor::Actor;
 use crate::dependencies::Dependencies;
 use crate::error::{AppError, DocumentRefused};
-use crate::ports::{self, JointTexts, Offload, StoreError, StoreResult};
+use crate::ports::{self, JointTexts, JointTurn, Offload, StoreError, StoreResult};
 use crate::records::{ConflictFilter, DocumentAt};
 use crate::use_cases::testing::Env;
 
@@ -285,12 +285,15 @@ impl JointTexts for YjsTexts {
         sound(JointText::begun(text, Writer::of(writer)).and_then(|begun| begun.state()))
     }
 
-    fn turn_into(&self, state: &[u8], text: &str, writer: u64) -> StoreResult<Option<Vec<u8>>> {
+    fn turn_into(&self, state: &[u8], text: &str, writer: u64) -> StoreResult<Option<JointTurn>> {
         let joint = sound(JointText::kept(state, [], Writer::of(writer)))?;
         if sound(joint.turn_into(text))?.is_none() {
             return Ok(None);
         }
-        sound(joint.state()).map(Some)
+        Ok(Some(JointTurn {
+            state: sound(joint.state())?,
+            has_written: sound(joint.known())?.has(Writer::of(writer)),
+        }))
     }
 
     fn gather(&self, state: &[u8], edits: &[&[u8]]) -> StoreResult<ports::JointText> {

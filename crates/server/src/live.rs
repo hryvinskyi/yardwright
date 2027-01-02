@@ -51,6 +51,8 @@ pub struct LiveOptions {
     pub connections_of_member: usize,
     /// How many documents a connection may have open.
     pub documents_of_connection: usize,
+    /// How many documents one member may have open on all of theirs.
+    pub documents_of_member: usize,
     /// How many documents may be open.
     pub documents: usize,
     /// How many whole texts may be on their way at once.
@@ -78,6 +80,7 @@ impl Default for LiveOptions {
             connections: 128,
             connections_of_member: 8,
             documents_of_connection: 64,
+            documents_of_member: 128,
             documents: 512,
             exchanges: 4,
             most_waiting: 8 * 1024 * 1024,
@@ -108,6 +111,7 @@ struct Shared {
     began: Instant,
     connections: Arc<Semaphore>,
     of_members: Arc<OpenPerMember>,
+    documents_of_members: Arc<OpenPerMember>,
     exchanges: Arc<Semaphore>,
     /// How many rooms and connections there are.
     running: watch::Sender<usize>,
@@ -125,6 +129,7 @@ impl LiveDocuments {
             began: Instant::now(),
             connections: Arc::new(Semaphore::new(options.connections)),
             of_members: Arc::default(),
+            documents_of_members: Arc::default(),
             exchanges: Arc::new(Semaphore::new(options.exchanges)),
             running: watch::Sender::new(0),
             options,

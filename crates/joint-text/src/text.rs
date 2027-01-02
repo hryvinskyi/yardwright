@@ -71,6 +71,28 @@ impl Known {
     pub(crate) fn of(&self, writer: u64) -> u32 {
         self.0.get(&ClientID::new(writer))
     }
+
+    /// What is known once all that `other` knows is known, too.
+    pub(crate) fn take_in(&mut self, other: &Self) {
+        for (writer, clock) in other.0.iter() {
+            self.0.set_max(*writer, *clock);
+        }
+    }
+
+    /// As far as these writers have come.
+    pub(crate) fn reaching(writers: impl IntoIterator<Item = (u64, u32)>) -> Self {
+        let mut known = Self::default();
+        for (writer, clock) in writers {
+            known.0.set_max(ClientID::new(writer), clock);
+        }
+        known
+    }
+
+    /// That of it which `before` did not know.
+    pub(crate) fn beyond(&self, before: &Self) -> Self {
+        let all = self.0.iter().map(|(writer, clock)| (writer.get(), *clock));
+        Self::reaching(all.filter(|(writer, clock)| *clock > before.of(*writer)))
+    }
 }
 
 /// A piece of the text, in bytes, and what comes in its place.

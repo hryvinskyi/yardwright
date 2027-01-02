@@ -1,20 +1,29 @@
 //! The people who have one text open, and what each of them is told.
 //!
 //! What somebody sends is put into the text here at once, and goes to the others when it is stored: what they see
-//! is never taken back.
+//! is never taken back. So nobody can have built upon what somebody else sent and is not stored yet, and a change
+//! that does is refused.
+
+mod waiting;
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::change::{ChangeRefused, TextChange};
+use crate::change::ChangeRefused;
 use crate::message::Message;
 use crate::presence::{Presence, told};
 use crate::text::{Damaged, JointText, Known, Writer};
+
+pub use waiting::Unsaved;
+use waiting::{Brings, Sent, Waiting};
 
 /// The longest text, in bytes, that somebody may make longer.
 pub const MOST_TEXT: usize = 1024 * 1024;
 
 /// How many bytes of changes may wait to be stored.
 pub const MOST_UNSAVED: usize = 2 * 1024 * 1024;
+
+/// How many bytes of a change are put into the text in no time.
+const SHORT: usize = 64 * 1024;
 
 /// One opening of the text by one program.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -44,7 +53,7 @@ pub enum Left {
     Refused(ChangeRefused),
     /// What they sent is no message.
     Malformed,
-    /// They write under the number of somebody else, or bring what that one wrote.
+    /// They write under the number of somebody else, or bring what that one wrote who gives it themself.
     WriterTaken,
     /// The same person opened the text again under the same number.
     Replaced,
@@ -61,7 +70,7 @@ pub enum Left {
 pub enum Out {
     /// Somebody gets a message.
     Send(GuestId, Message),
-    /// So many changes of theirs are stored, counted from when they opened the text.
+    /// So many changes of theirs are stored, counted from their answer to what the text is missing.
     Kept(GuestId, u64),
     /// They are in the room no more, and have to be told why.
     Leaves(GuestId, Left),
@@ -69,24 +78,12 @@ pub enum Out {
     People,
 }
 
-/// A change that waits to be stored.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Unsaved {
-    /// Who sent it.
-    pub guest: GuestId,
-    /// The person.
-    pub person: PersonId,
-    /// What was new in it.
-    pub change: Vec<u8>,
-    /// How many changes they had sent with it.
-    count: u64,
-}
-
 #[derive(Debug)]
 struct Guest {
     person: PersonId,
     writer: Writer,
     presence: Option<Presence>,
+    /// How many changes they sent. Before the first one, which brings what is missing here, nothing counts.
     sent: u64,
 }
 
@@ -94,23 +91,29 @@ struct Guest {
 pub struct Room {
     text: JointText,
     guests: BTreeMap<GuestId, Guest>,
+    /// Whose each number is. Somebody can come back with more that they wrote under it.
+    owners: BTreeMap<Writer, PersonId>,
     /// Those who wait until what the others sent is stored.
     arriving: Vec<Arrival>,
-    unsaved: Vec<Unsaved>,
-    /// What is being stored now.
-    saving: Vec<Unsaved>,
+    /// The same of those who asked what they are missing.
+    asking: BTreeMap<GuestId, Known>,
+    waiting: Waiting,
 }
 
 impl Room {
-    /// A room in which nobody is yet.
-    pub const fn new(text: JointText) -> Self {
-        Self {
+    /// A room in which nobody is yet. All of the text is stored.
+    ///
+    /// # Errors
+    /// [`Damaged`] when the library fails on it.
+    pub fn new(text: JointText) -> Result<Self, Damaged> {
+        Ok(Self {
+            waiting: Waiting::beyond(text.known()?),
             text,
             guests: BTreeMap::new(),
+            owners: BTreeMap::new(),
             arriving: Vec::new(),
-            unsaved: Vec::new(),
-            saving: Vec::new(),
-        }
+            asking: BTreeMap::new(),
+        })
     }
 
     /// Lets somebody in, as soon as everything that is in the text is stored.
@@ -119,25 +122,48 @@ impl Room {
     /// [`Damaged`] when the room has to be made anew.
     pub fn arrive(&mut self, arrival: Arrival) -> Result<Vec<Out>, Damaged> {
         self.arriving.push(arrival);
-        self.let_in()
+        self.go_on()
+    }
+
+    /// Serves those who wait until everything that is in the text is stored, and puts in what was held back for
+    /// them.
+    fn go_on(&mut self) -> Result<Vec<Out>, Damaged> {
+        if self.waiting.is_any() {
+            return Ok(Vec::new());
+        }
+        let mut out = self.let_in()?;
+        for (guest, known) in std::mem::take(&mut self.asking) {
+            let missing = self.text.since(&known)?;
+            out.push(Out::Send(guest, Message::Missing(missing)));
+        }
+        let mut gone = BTreeSet::new();
+        for sent in self.waiting.take_held() {
+            let guest = sent.guest;
+            if gone.contains(&guest) {
+                continue;
+            }
+            match self.put(sent)? {
+                Ok(told) => out.extend(told),
+                Err(why) => {
+                    gone.insert(guest);
+                    out.extend(self.sent_away(guest, why));
+                }
+            }
+        }
+        Ok(out)
     }
 
     fn let_in(&mut self) -> Result<Vec<Out>, Damaged> {
         let mut out = Vec::new();
-        if !self.has_stored_all() {
-            return Ok(out);
-        }
         for arrival in std::mem::take(&mut self.arriving) {
             let (id, writer) = (arrival.guest, arrival.writer);
+            if *self.owners.entry(writer).or_insert(arrival.person) != arrival.person {
+                out.push(Out::Leaves(id, Left::WriterTaken));
+                continue;
+            }
             let same = self.guests.iter().find(|(_, guest)| guest.writer == writer);
-            if let Some((other, guest)) = same {
-                if guest.person != arrival.person {
-                    out.push(Out::Leaves(id, Left::WriterTaken));
-                    continue;
-                }
-                let other = *other;
-                out.push(Out::Leaves(other, Left::Replaced));
-                out.extend(self.leave(other));
+            if let Some(other) = same.map(|(other, _)| *other) {
+                out.extend(self.sent_away(other, Left::Replaced));
             }
             let missing = self.text.since(&arrival.known)?;
             let known = self.text.known()?.bytes();
@@ -167,8 +193,8 @@ impl Room {
         let taken = match message {
             Message::AskMissing(known) => match Known::read(&known) {
                 Ok(known) => {
-                    let missing = Message::Missing(self.text.since(&known)?);
-                    return Ok(vec![Out::Send(from, missing)]);
+                    self.asking.insert(from, known);
+                    return self.go_on();
                 }
                 Err(Damaged) => Err(Left::Malformed),
             },
@@ -189,8 +215,8 @@ impl Room {
                 }
                 Err(_) => Err(Left::Malformed),
             },
-            Message::Missing(change) => self.put(from, change, Brings::WhatIsMissing)?,
-            Message::Change(change) => self.put(from, change, Brings::OwnWriting)?,
+            Message::Missing(change) => self.sent(from, change, Brings::WhatIsMissing)?,
+            Message::Change(change) => self.sent(from, change, Brings::OwnWriting)?,
         };
         Ok(match taken {
             Ok(out) => out,
@@ -198,24 +224,57 @@ impl Room {
         })
     }
 
-    fn put(
+    /// Takes a change, which waits while somebody is to get the text as it is stored.
+    fn sent(
         &mut self,
         from: GuestId,
         change: Vec<u8>,
         brings: Brings,
     ) -> Result<Result<Vec<Out>, Left>, Damaged> {
-        let change = match TextChange::read(change, &self.text.known()?) {
-            Ok(change) => change,
-            Err(refused) => return Ok(Err(Left::Refused(refused))),
-        };
-        let of_others = self.guests.iter().filter(|(id, _)| **id != from);
-        let taken: BTreeSet<Writer> = of_others.map(|(_, guest)| guest.writer).collect();
         let Some(guest) = self.guests.get_mut(&from) else {
             return Ok(Ok(Vec::new()));
         };
-        let is_theirs = |writer: &Writer| match brings {
-            Brings::OwnWriting => *writer == guest.writer,
-            Brings::WhatIsMissing => !taken.contains(writer),
+        let is_first = guest.sent == 0;
+        if is_first && matches!(brings, Brings::OwnWriting) {
+            // What they bring first has it, too.
+            return Ok(Ok(Vec::new()));
+        }
+        // What they bring first can be as long as everything that they wrote without a connection.
+        if !is_first && self.waiting.bytes() > MOST_UNSAVED {
+            return Ok(Err(Left::Busy));
+        }
+        guest.sent += 1;
+        let sent = Sent {
+            guest: from,
+            person: guest.person,
+            writer: guest.writer,
+            brings,
+            change,
+            count: guest.sent,
+        };
+        let are_awaiting = !self.arriving.is_empty() || !self.asking.is_empty();
+        if are_awaiting && self.waiting.is_any() {
+            self.waiting.hold(sent);
+            return Ok(Ok(Vec::new()));
+        }
+        self.put(sent)
+    }
+
+    fn put(&mut self, sent: Sent) -> Result<Result<Vec<Out>, Left>, Damaged> {
+        let (from, count) = (sent.guest, sent.count);
+        let known = self.text.known()?;
+        let change = match self.waiting.read(sent.change, from, &known) {
+            Ok(change) => change,
+            Err(refused) => return Ok(Err(Left::Refused(refused))),
+        };
+        let is_theirs = |writer: &Writer| match sent.brings {
+            Brings::OwnWriting => *writer == sent.writer,
+            Brings::WhatIsMissing => {
+                let owner = self.owners.get(writer);
+                let mut others = self.guests.iter().filter(|(id, _)| **id != from);
+                owner.is_none_or(|owner| *owner == sent.person)
+                    && others.all(|(_, guest)| guest.writer != *writer)
+            }
         };
         if !change.writers().iter().all(is_theirs) {
             return Ok(Err(Left::WriterTaken));
@@ -229,38 +288,38 @@ impl Room {
                 return Ok(Err(Left::TooLong));
             }
         }
-        let waiting: usize = self
-            .unsaved
-            .iter()
-            .map(|unsaved| unsaved.change.len())
-            .sum();
-        if matches!(brings, Brings::OwnWriting) && waiting > MOST_UNSAVED {
-            return Ok(Err(Left::Busy));
-        }
-        guest.sent += 1;
-        let (person, count) = (guest.person, guest.sent);
         let new = self.text.put(&change)?;
-        let waits = self.saving.iter().chain(&self.unsaved);
-        if new.is_none() && !waits.into_iter().any(|unsaved| unsaved.guest == from) {
-            return Ok(Ok(vec![Out::Kept(from, count)]));
+        let is_stored = self
+            .waiting
+            .add((from, sent.person, count), change, new, &known)?;
+        Ok(Ok(if is_stored {
+            vec![Out::Kept(from, count)]
+        } else {
+            Vec::new()
+        }))
+    }
+
+    /// Whether it can take long to [`Self::take`] this.
+    pub fn is_costly(&self, message: &Message) -> bool {
+        match message {
+            Message::Missing(change) | Message::Change(change) => self.is_long(change.len()),
+            Message::AskMissing(_) | Message::Presence(_) | Message::AskPresence => false,
         }
-        // One that brought nothing waits for those before it: its place in the count tells of them, too.
-        self.unsaved.push(Unsaved {
-            guest: from,
-            person,
-            change: new.unwrap_or_default(),
-            count,
-        });
-        Ok(Ok(Vec::new()))
+    }
+
+    /// Whether it can take long to go on once what is stored now is stored.
+    pub fn holds_costly(&self) -> bool {
+        self.waiting.held().any(|length| self.is_long(length))
+    }
+
+    fn is_long(&self, change: usize) -> bool {
+        let length = self.text.length().unwrap_or(MOST_TEXT);
+        change > SHORT || length.saturating_add(change) > MOST_TEXT
     }
 
     /// What is to be stored now; `None` when nothing is, or something is being stored still.
     pub fn to_save(&mut self) -> Option<&[Unsaved]> {
-        if !self.saving.is_empty() || self.unsaved.is_empty() {
-            return None;
-        }
-        self.saving = std::mem::take(&mut self.unsaved);
-        Some(&self.saving)
+        self.waiting.take_next()
     }
 
     /// Goes on after what [`Self::to_save`] gave is stored.
@@ -269,7 +328,7 @@ impl Room {
     /// [`Damaged`] when the room has to be made anew.
     pub fn saved(&mut self) -> Result<Vec<Out>, Damaged> {
         let mut out = self.tell_saved(&BTreeSet::new());
-        out.extend(self.let_in()?);
+        out.extend(self.go_on()?);
         Ok(out)
     }
 
@@ -284,25 +343,20 @@ impl Room {
         text: JointText,
     ) -> Result<Vec<Out>, Damaged> {
         let mut out = self.tell_saved(refused);
-        self.unsaved
-            .retain(|unsaved| !refused.contains(&unsaved.guest));
-        let waiting = self.unsaved.iter().map(|unsaved| unsaved.change.as_slice());
-        text.put_all(waiting.filter(|change| !change.is_empty()))?;
+        self.waiting.forget(refused, text.known()?);
+        text.put_all(self.waiting.unsaved())?;
         self.text = text;
         for guest in refused {
             out.extend(self.sent_away(*guest, Left::MayNotWrite));
         }
-        out.extend(self.let_in()?);
+        out.extend(self.go_on()?);
         Ok(out)
     }
 
     fn tell_saved(&mut self, but: &BTreeSet<GuestId>) -> Vec<Out> {
         let mut out = Vec::new();
         let mut kept = BTreeMap::new();
-        for saved in std::mem::take(&mut self.saving) {
-            if but.contains(&saved.guest) {
-                continue;
-            }
+        for saved in self.waiting.saved(but) {
             if self.guests.contains_key(&saved.guest) {
                 kept.insert(saved.guest, saved.count);
             }
@@ -326,15 +380,18 @@ impl Room {
         &mut self,
         stored: impl IntoIterator<Item = &'b [u8]>,
     ) -> Result<Vec<Out>, Damaged> {
+        let before = self.text.known()?;
         let Some(new) = self.text.put_all(stored)? else {
             return Ok(Vec::new());
         };
+        self.waiting.stored(&self.text.known()?.beyond(&before));
         Ok(self.to_all_but(None, &Message::Change(new)))
     }
 
     /// Somebody has closed the text. What they sent is stored all the same.
     pub fn leave(&mut self, guest: GuestId) -> Vec<Out> {
         self.arriving.retain(|arrival| arrival.guest != guest);
+        self.asking.remove(&guest);
         let Some(gone) = self.guests.remove(&guest) else {
             return Vec::new();
         };
@@ -358,9 +415,9 @@ impl Room {
         self.guests.iter().map(|(id, guest)| (*id, guest.writer))
     }
 
-    /// Whether all that is in the text is stored.
-    pub const fn has_stored_all(&self) -> bool {
-        self.unsaved.is_empty() && self.saving.is_empty()
+    /// Whether all that was sent is stored.
+    pub fn has_stored_all(&self) -> bool {
+        !self.waiting.is_any() && self.waiting.held().next().is_none()
     }
 
     /// Whether nobody is here, nobody waits to come in and nothing waits to be stored.
@@ -384,15 +441,6 @@ impl Room {
         let others = self.guests.keys().filter(|id| Some(**id) != but);
         others.map(|id| Out::Send(*id, message.clone())).collect()
     }
-}
-
-/// What a change may have in it.
-#[derive(Debug, Clone, Copy)]
-enum Brings {
-    /// What its sender wrote.
-    OwnWriting,
-    /// Also what others wrote who are not here to send it themselves.
-    WhatIsMissing,
 }
 
 #[cfg(test)]

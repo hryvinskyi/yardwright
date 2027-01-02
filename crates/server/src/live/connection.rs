@@ -21,7 +21,7 @@ use super::Shared;
 use super::frames::{Closing, Open, Person, Said, Tells};
 use super::line::{Exchange, Line, LineEnd, Waiting, text};
 use super::room::{Inside, Joining};
-use crate::stream::StopSignal;
+use crate::stream::{MemberSlot, StopSignal};
 
 /// The longest message, which a whole text may come in.
 pub const MOST_MESSAGE: usize = 16 * 1024 * 1024;
@@ -34,6 +34,9 @@ const SENT_WITHIN: Duration = Duration::from_secs(60);
 
 /// How long a document waits for its turn to be opened.
 const OPENED_WITHIN: Duration = Duration::from_secs(20);
+
+/// How long a whole text on its way counts among those of the server.
+const SENT_MOSTLY_WITHIN: Duration = Duration::from_secs(5);
 
 /// How long the rooms have to store and tell everything once the server stops.
 const STOPPED_WITHIN: Duration = Duration::from_secs(5);
@@ -50,6 +53,7 @@ struct Channel {
     room: mpsc::Sender<Inside>,
     /// Whether what was missing here has come, which may be as long as a whole text.
     has_caught_up: bool,
+    _place: MemberSlot,
 }
 
 /// The documents that are open, by their channels.
@@ -426,6 +430,11 @@ impl Connection<'_> {
         };
         self.may_go_on().await?;
         let project = self.by.actor.project;
+        let most = self.shared.options.documents_of_member;
+        let of_members = &self.shared.documents_of_members;
+        let Some(place) = of_members.take(project, self.by.actor.member, most) else {
+            return refused(Closing::TooManyDocuments);
+        };
         let Some(room) = self.shared.room(project, DocumentId(document)) else {
             return refused(Closing::TooManyDocuments);
         };
@@ -444,6 +453,7 @@ impl Connection<'_> {
             guest,
             room: room.clone(),
             has_caught_up: false,
+            _place: place,
         };
         self.channels.all().insert(channel, seat);
         if room.send(Inside::Join(Box::new(joining))).await.is_err() {
@@ -459,9 +469,6 @@ impl Connection<'_> {
             .acquire_owned()
             .await
             .ok()?;
-        Some(Exchange {
-            _own: own,
-            _all: all,
-        })
+        Some(Exchange::new(own, all, SENT_MOSTLY_WITHIN))
     }
 }

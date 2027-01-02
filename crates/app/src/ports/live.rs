@@ -80,6 +80,15 @@ pub struct JointText {
     pub state: Vec<u8>,
 }
 
+/// A joint text once it says something else.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct JointTurn {
+    /// The state.
+    pub state: Vec<u8>,
+    /// Whether anything was written for that, and not only removed.
+    pub has_written: bool,
+}
+
 /// What a joint text has of what somebody says they know of it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct JointLook {
@@ -105,14 +114,14 @@ pub trait JointTexts: Send + Sync {
     ///
     /// # Errors
     /// [`StoreError::Corrupt`](super::StoreError::Corrupt) when it is no state.
-    fn turn_into(&self, state: &[u8], text: &str, writer: u64) -> StoreResult<Option<Vec<u8>>>;
+    fn turn_into(&self, state: &[u8], text: &str, writer: u64) -> StoreResult<Option<JointTurn>>;
     /// The state with these edits in it.
     ///
     /// # Errors
     /// [`StoreError::Corrupt`](super::StoreError::Corrupt) when it is no state, or an edit is none of it.
     fn gather(&self, state: &[u8], edits: &[&[u8]]) -> StoreResult<JointText>;
-    /// Compares the state with these edits in it to what somebody has: to `known`, in the words of Yjs, and to
-    /// the number of a writer.
+    /// Compares the state with these edits in it to what somebody has: to `known`, in which their program said how
+    /// far it knows the text, and to the number of a writer.
     ///
     /// # Errors
     /// As [`Self::gather`].

@@ -20,6 +20,7 @@ use yw_domain::member::Role;
 use yw_joint_text::{JointText, Message, Put, Writer};
 use yw_server::http::HttpOptions;
 use yw_server::live::{LiveDocuments, LiveOptions};
+use yw_server::serve::SHUTDOWN_GRACE;
 
 use crate::support::{Person, World, assert_error};
 use crate::ui_support::sign_in;
@@ -210,6 +211,21 @@ impl Line {
         };
         let text = JointText::kept(&state, [], Writer::of(writer)).unwrap();
         self.texts.insert(channel, text);
+        self.asked(channel).await;
+        self.send(channel, &Message::Missing(vec![0, 0])).await;
+        assert_eq!(self.told("kept").await["count"], 1);
+    }
+
+    /// Waits until the server asks what it is missing of the text.
+    async fn asked(&mut self, channel: u32) {
+        loop {
+            if let Frame::Binary(bytes) = self.next().await.expect("the connection ended")
+                && let Ok((of, Message::AskMissing(_))) = Message::read(&bytes)
+                && of == channel
+            {
+                return;
+            }
+        }
     }
 
     fn says(&self, channel: u32) -> String {
@@ -267,7 +283,7 @@ async fn what_one_writes_the_others_get_and_every_change_made_elsewhere_reaches_
     alice.types(1, 3, " of alice").await;
     assert_eq!(
         alice.told("kept").await,
-        json!({"kind": "kept", "channel": 1, "count": 1})
+        json!({"kind": "kept", "channel": 1, "count": 2})
     );
     bob.comes_to_say(1, "One of alice\n\nTwo\n").await;
 
@@ -464,14 +480,16 @@ async fn a_server_that_stops_stores_and_tells_what_it_was_given() {
     let mut alice = base.opens(&base.alice, 101).await;
     alice.types(1, 3, " of alice").await;
     // The answer to a later question shows that the room has taken what came before it.
-    alice.send(1, &Message::AskMissing(Vec::from([0]))).await;
-    alice.told_of_missing().await;
+    let here = [1, 101, 1, 2, b'{', b'}'];
+    alice.send(1, &Message::Presence(here.to_vec())).await;
+    alice.send(1, &Message::AskPresence).await;
+    alice.told_of_presence().await;
     base.world.shutdown.stop();
     let told = alice.told_until_it_ends().await;
     assert_eq!(
         told,
         [
-            json!({"kind": "kept", "channel": 1, "count": 1}),
+            json!({"kind": "kept", "channel": 1, "count": 2}),
             json!({"kind": "closed", "channel": 1, "code": "stopping"}),
             json!({"kind": "closed", "code": "stopping"}),
         ]
@@ -481,11 +499,11 @@ async fn a_server_that_stops_stores_and_tells_what_it_was_given() {
 }
 
 impl Line {
-    /// Waits for a text that was asked for.
-    async fn told_of_missing(&mut self) {
+    /// Waits for the places of people that were asked for.
+    async fn told_of_presence(&mut self) {
         loop {
             if let Frame::Binary(bytes) = self.next().await.expect("the connection ended")
-                && let Ok((_, Message::Missing(_))) = Message::read(&bytes)
+                && let Ok((_, Message::Presence(_))) = Message::read(&bytes)
             {
                 return;
             }
@@ -525,6 +543,168 @@ async fn a_connection_gets_no_more_than_its_share() {
         told.last().unwrap(),
         &json!({"kind": "closed", "code": "too_fast"})
     );
+}
+
+#[tokio::test]
+async fn documents_that_do_not_exist_take_no_place_from_those_that_do() {
+    let small = LiveOptions {
+        documents: 2,
+        ..LiveOptions::default()
+    };
+    let base = Base::new(small).await;
+    let mut bob = base.connect(&base.bob).await;
+    for channel in [1, 2] {
+        let open = json!({"kind": "open", "channel": channel, "document": 900 + channel, "writer": channel});
+        bob.say(&open).await;
+        assert_eq!(bob.told_closed(channel).await, "not_found");
+    }
+    let mut alice = base.connect(&base.alice).await;
+    let soon = tokio::time::Instant::now() + SOON;
+    for channel in 1.. {
+        let open = json!({"kind": "open", "channel": channel, "document": base.document, "writer": channel});
+        alice.say(&open).await;
+        let Some(Frame::Text(words)) = alice.next().await else {
+            panic!("an answer should have come");
+        };
+        let words: Value = serde_json::from_str(&words).unwrap();
+        if words["kind"] == "opened" {
+            return;
+        }
+        assert_eq!(words["code"], "too_many_documents");
+        assert!(tokio::time::Instant::now() < soon, "there is no place");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+}
+
+#[tokio::test]
+async fn the_server_has_as_many_connections_and_a_member_as_many_documents_as_they_may() {
+    let small = LiveOptions {
+        connections: 2,
+        documents_of_member: 1,
+        ..LiveOptions::default()
+    };
+    let base = Base::new(small).await;
+    let _alice = base.opens(&base.alice, 101).await;
+    let mut again = base.connect(&base.alice).await;
+    let open = json!({"kind": "open", "channel": 1, "document": base.document, "writer": 102});
+    again.say(&open).await;
+    assert_eq!(again.told_closed(1).await, "too_many_documents");
+    let protocols = format!("yw.live.1, yw.ticket.{}", base.ticket(&base.bob).await);
+    let mut bob = Line {
+        socket: asked(base.address, &protocols, None).await.unwrap(),
+        texts: BTreeMap::new(),
+    };
+    assert_eq!(
+        bob.told_until_it_ends().await,
+        [json!({"kind": "closed", "code": "too_many_connections"})]
+    );
+}
+
+#[tokio::test]
+async fn only_the_first_thing_that_a_program_brings_may_be_as_long_as_a_whole_text() {
+    let base = Base::new(LiveOptions::default()).await;
+    let long = |brings: fn(Vec<u8>) -> Message, text: &JointText| {
+        let put = Put {
+            at: 0..0,
+            text: "a".repeat(2 * 1024 * 1024 + 1),
+        };
+        brings(text.replace(&[put]).unwrap().unwrap())
+    };
+    let mut alice = base.connect(&base.alice).await;
+    let open = json!({"kind": "open", "channel": 1, "document": base.document, "writer": 101});
+    alice.say(&open).await;
+    alice.asked(1).await;
+    let own = JointText::begun("", Writer::of(101)).unwrap();
+    alice.send(1, &long(Message::Missing, &own)).await;
+    assert_eq!(alice.told_closed(1).await, "document_too_large");
+
+    let mut bob = base.opens(&base.bob, 202).await;
+    let message = long(Message::Missing, &bob.texts[&1]);
+    bob.send(1, &message).await;
+    let told = bob.told_until_it_ends().await;
+    assert_eq!(told.last().unwrap()["code"], "malformed");
+}
+
+#[tokio::test]
+async fn whoever_takes_too_little_of_what_is_sent_is_closed() {
+    let small = LiveOptions {
+        most_waiting: 4096,
+        ..LiveOptions::default()
+    };
+    let base = Base::new(small).await;
+    let mut alice = base.opens(&base.alice, 101).await;
+    let mut bob = base.opens(&base.bob, 202).await;
+    alice.types(1, 0, &"a".repeat(5000)).await;
+    let told = bob.told_until_it_ends().await;
+    assert_eq!(told.last().unwrap()["code"], "too_slow");
+    assert_eq!(alice.told("kept").await["count"], 2);
+}
+
+#[tokio::test]
+async fn a_server_stops_in_time_though_somebody_takes_nothing() {
+    let base = Base::new(LiveOptions::default()).await;
+    let mut alice = base.opens(&base.alice, 101).await;
+    let _silent = base.opens(&base.bob, 202).await;
+    for _ in 0..8 {
+        alice.types(1, 0, &"a".repeat(600_000)).await;
+        alice.told("kept").await;
+        let all = Put {
+            at: 0..600_000,
+            text: String::new(),
+        };
+        let cut = alice.texts[&1].replace(&[all]).unwrap().unwrap();
+        alice.send(1, &Message::Change(cut)).await;
+        alice.told("kept").await;
+    }
+    base.world.shutdown.stop();
+    let ended = tokio::time::timeout(SHUTDOWN_GRACE, base.live.ended()).await;
+    assert!(ended.is_ok(), "the server would be cut off");
+}
+
+#[tokio::test]
+async fn whoever_signs_out_hears_no_more_though_they_write_nothing() {
+    let base = Base::new(LiveOptions {
+        look_again: Duration::from_millis(100),
+        ..LiveOptions::default()
+    })
+    .await;
+    let browser = sign_in(&base.world, &base.bob).await;
+    let path = "/ui/api/live/ticket";
+    let answer = browser.script(&base.world, Method::POST, path, None).await;
+    let ticket = answer.body["ticket"].as_str().unwrap();
+    let protocols = format!("yw.live.1, yw.ticket.{ticket}");
+    let own = format!("http://{}", base.address);
+    let mut line = Line {
+        socket: asked(base.address, &protocols, Some(&own)).await.unwrap(),
+        texts: BTreeMap::new(),
+    };
+    line.told("welcome").await;
+    line.say(&json!({"kind": "open", "channel": 1, "document": base.document, "writer": 202}))
+        .await;
+    line.told("opened").await;
+    line.take_text(1, 202).await;
+    browser
+        .post(&base.world, "/ui/logout", &[("csrf", &browser.token)])
+        .await;
+    let told = line.told_until_it_ends().await;
+    assert_eq!(told.last().unwrap()["code"], "signed_out");
+}
+
+#[tokio::test]
+async fn whoever_has_a_document_open_hears_that_it_was_removed() {
+    let base = Base::new(LiveOptions::default()).await;
+    let mut bob = base.opens(&base.bob, 202).await;
+    let known = base
+        .world
+        .get(&base.alice, "/v1/knowledge/document?path=Plan.md")
+        .await;
+    let body = json!({"path": "Plan.md", "from": known.body["document"]["version"]});
+    let removed = base
+        .world
+        .post(&base.alice, "/v1/knowledge/document/remove", body)
+        .await;
+    assert_eq!(removed.status, StatusCode::OK, "{}", removed.body);
+    assert_eq!(bob.told_closed(1).await, "document_removed");
 }
 
 #[tokio::test]

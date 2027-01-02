@@ -6,7 +6,7 @@ use yw_domain::document::ContentDigest;
 use yw_domain::ids::{ConflictId, DocumentId, VersionId};
 
 use super::desk::{Desk, Hand, MOST_TRIES};
-use super::finding::ever_of_version;
+use super::finding::{ever_found, ever_of_version};
 use crate::actor::Actor;
 use crate::dependencies::Dependencies;
 use crate::error::{AppError, DocumentRefused};
@@ -22,7 +22,8 @@ const CONFLICTS_AT_ONCE: u32 = 100;
 pub struct EraseDocumentTextsInput {
     /// The document.
     pub document: DocumentAt,
-    /// The versions. Their places in the history stay.
+    /// The versions. Their places in the history stay. With none of them, only the joint text is begun anew, which
+    /// frees a document whose joint text is damaged.
     pub versions: BTreeSet<VersionId>,
 }
 
@@ -110,15 +111,19 @@ impl EraseDocumentTexts {
                 digests.insert(digest);
             }
         }
-        let Some(document) = of else {
-            return Ok(Some(done));
+        let document = match of {
+            Some(document) => document,
+            None => ever_found(&mut work, &input.document).await?.id,
         };
-        if !done.erased.is_empty() {
+        let begins_anew = is_damaged || input.versions.is_empty() || !done.erased.is_empty();
+        if begins_anew {
             if !is_damaged && work.last_live_edit(project, document).await?.is_some() {
                 return Ok(None);
             }
             // Whether a joint text lets go of what was deleted from it is up to its library.
             work.delete_live_state(project, document).await?;
+        }
+        if !done.erased.is_empty() {
             work.erase_contents(project, document, &done.erased).await?;
             work.drop_unheld_files(project, &digests).await?;
         }
@@ -128,7 +133,7 @@ impl EraseDocumentTexts {
         done.conflicts = conflicts_with(&mut work, document, &input.versions).await?;
         let of_files = work.conflicts_holding(project, &digests).await?;
         done.conflicts.extend(of_files);
-        if !done.erased.is_empty() {
+        if begins_anew {
             work.commit_quietly().await?;
             let versions = done.erased.len();
             tracing::info!(%project, %document, versions, admin = %actor.member, "what versions of a document held was erased");

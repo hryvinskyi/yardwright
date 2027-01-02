@@ -3,9 +3,11 @@
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Duration;
 
 use axum::extract::ws::Message as Frame;
-use tokio::sync::{OwnedSemaphorePermit, mpsc, watch};
+use tokio::sync::{OwnedSemaphorePermit, mpsc, oneshot, watch};
+use tokio::time::timeout;
 
 use yw_joint_text::{GuestId, Message};
 
@@ -15,9 +17,30 @@ use super::frames::{Closing, Tells};
 #[derive(Debug)]
 pub(super) struct Exchange {
     /// Among those of the connection.
-    pub(super) _own: OwnedSemaphorePermit,
-    /// Among those of the server.
-    pub(super) _all: OwnedSemaphorePermit,
+    _own: OwnedSemaphorePermit,
+    /// Dropped when it has gone.
+    _gone: oneshot::Sender<()>,
+}
+
+impl Exchange {
+    /// One of the connection's and one of the server's. The server's is given back after `most` at the latest, so
+    /// that whoever takes their text slowly holds up no other.
+    pub(super) fn new(
+        own: OwnedSemaphorePermit,
+        of_server: OwnedSemaphorePermit,
+        most: Duration,
+    ) -> Self {
+        let (gone, has_gone) = oneshot::channel();
+        tokio::spawn(async move {
+            // Either way the turn is over.
+            drop(timeout(most, has_gone).await);
+            drop(of_server);
+        });
+        Self {
+            _own: own,
+            _gone: gone,
+        }
+    }
 }
 
 /// One thing that waits.
@@ -158,6 +181,32 @@ pub(super) fn text(tells: &Tells) -> Option<Frame> {
         Err(error) => {
             tracing::error!(error = %error, "a message to an open document could not be written");
             None
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use tokio::sync::Semaphore;
+
+    use super::*;
+
+    #[tokio::test]
+    async fn whoever_takes_a_text_slowly_holds_up_no_other_connection() {
+        let [own, server] = [1, 1].map(|permits| Arc::new(Semaphore::new(permits)));
+        let take = async |all: &Arc<Semaphore>| Arc::clone(all).acquire_owned().await.unwrap();
+        for (most, is_taken) in [(10, false), (3_600_000, true)] {
+            let most = Duration::from_millis(most);
+            let exchange = Exchange::new(take(&own).await, take(&server).await, most);
+            if is_taken {
+                drop(exchange);
+            } else {
+                drop(take(&server).await);
+                assert_eq!(own.available_permits(), 0, "its own next text waits");
+                drop(exchange);
+            }
+            let next = timeout(Duration::from_secs(10), server.acquire()).await;
+            assert!(next.is_ok());
         }
     }
 }

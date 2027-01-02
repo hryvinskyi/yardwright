@@ -38,10 +38,10 @@ use yw_domain::ref_scheme::RefSchemeRegistry;
 use crate::dependencies::Dependencies;
 use crate::ports::{
     ChannelRegistry, ChannelSender, Clock, EmbedError, Embedder, EventNotifier, FailureReason,
-    IdGen, ItemScope, ItemSimilarity, JointLook, JointText, JointTexts, Letter, LinkInbox,
-    LinkUpdate, Mailer, ModelId, Offload, Outgoing, Pacer, SendFailure, SimilarItem, SimilarTo,
-    SimilarityError, StoreError, StoreResult, TextRole, TokenGenerator, TokenHasher, TokenVerifier,
-    TrackerOff, TrackerTokens, Vector, Verified, VerifyError,
+    IdGen, ItemScope, ItemSimilarity, JointLook, JointText, JointTexts, JointTurn, Letter,
+    LinkInbox, LinkUpdate, Mailer, ModelId, Offload, Outgoing, Pacer, SendFailure, SimilarItem,
+    SimilarTo, SimilarityError, StoreError, StoreResult, TextRole, TokenGenerator, TokenHasher,
+    TokenVerifier, TrackerOff, TrackerTokens, Vector, Verified, VerifyError,
 };
 use crate::token::{SecretToken, TokenHash};
 use crate::tracker_token::TrackerToken;
@@ -156,7 +156,7 @@ impl JointTexts for NoJointTexts {
         Self::refused()
     }
 
-    fn turn_into(&self, _: &[u8], _: &str, _: u64) -> StoreResult<Option<Vec<u8>>> {
+    fn turn_into(&self, _: &[u8], _: &str, _: u64) -> StoreResult<Option<JointTurn>> {
         Self::refused()
     }
 

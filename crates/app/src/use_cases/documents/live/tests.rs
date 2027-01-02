@@ -1,24 +1,28 @@
-use std::collections::VecDeque;
+use std::collections::{BTreeSet, VecDeque};
 use std::future::Future;
 use std::pin::Pin;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
+use time::Duration;
 
-use yw_domain::document::ConflictEnd;
+use yw_domain::document::{ConflictEnd, DocumentAuthor, VersionCause};
 use yw_domain::member::Role;
 use yw_joint_text::{JointText, Put, Writer};
 use yw_notes::Edit;
 
 use super::super::testing::{Base, at, paragraph, path, refusal};
 use super::super::{
-    DocumentChange, EditDocument, EditDocumentInput, ReadDocuments, RemoveDocument,
+    DocumentChange, EditDocument, EditDocumentInput, EraseDocumentTexts, EraseDocumentTextsInput,
+    ErasedTexts, MadeFrom, ReadDocuments, RejoinDocument, RejoinDocumentInput, RemoveDocument,
     RemoveDocumentInput, RestoreDocument, RestoreDocumentInput, SettleConflictInput,
     SettleDocumentConflict, WriteDocument,
 };
+use super::gathering::{LONGEST, QUIET};
 use super::*;
 use crate::actor::Actor;
-use crate::ports::{Store, Tx};
+use crate::ports::{Store, StoreResult, Tx};
+use crate::records::DocumentAt;
 use crate::use_cases::{
     CloseUiSession, OpenUiSession, RevokeToken, UI_SESSION_LIFETIME, testing::new_member,
 };
@@ -605,6 +609,68 @@ async fn erasing_something_frees_a_document_whose_joint_text_is_damaged() {
     base.erase(id, first).await;
 
     assert_eq!(live_text(&base, id).await, SPEC);
+}
+
+#[tokio::test]
+async fn an_admin_frees_a_document_whose_only_version_has_a_damaged_joint_text() {
+    let base = Base::new().await;
+    let id = base.begin("Fees.md", SPEC).await;
+    damage(&base, id).await;
+    let input = EraseDocumentTextsInput {
+        document: DocumentAt::Id(id),
+        versions: BTreeSet::new(),
+    };
+    let erase = EraseDocumentTexts::new(&base.env.deps);
+    let done = erase.execute(base.alice(), input).await.unwrap();
+
+    assert_eq!(done, ErasedTexts::default());
+    assert_eq!(live_text(&base, id).await, SPEC);
+}
+
+async fn damage(base: &Base, id: DocumentId) {
+    let bob = Program::open(base, base.bob(), id, 2).await;
+    let typed = bob.types("e", "a");
+    let damaged = LiveWriting {
+        change: vec![9, 9, 9],
+        ..typed
+    };
+    kept(base, damaged).await;
+}
+
+#[tokio::test]
+async fn a_damaged_note_keeps_no_other_from_getting_the_new_name_in_its_links() {
+    let base = Base::new().await;
+    let moved = base.begin("Fees.md", SPEC).await;
+    let damaged = base.begin("Bad.md", "See [[Fees]].\n").await;
+    let id = base.begin("List.md", "[[Fees]]\n").await;
+    let charges = base.put_at(base.alice(), moved, "Charges.md").await;
+    charges.unwrap();
+    damage(&base, damaged).await;
+
+    base.rewrite_links().await;
+
+    assert_eq!(base.text(id).await, "[[Charges]]\n");
+}
+
+#[tokio::test]
+async fn whoever_was_away_shortens_a_text_that_is_longer_than_one_that_is_sent() {
+    let base = Base::new().await;
+    let id = base.begin("Long.md", "One\n\nTwo\n\nEnd\n").await;
+    let bob = Program::open(&base, base.bob(), id, 2).await;
+    kept(&base, bob.types("End", &"x".repeat(1024 * 1024))).await;
+    let long = bob.text.text().unwrap();
+    let shorter = long.replace("Two\n\n", "");
+    let input = RejoinDocumentInput {
+        document: DocumentAt::Id(id),
+        from: MadeFrom::Text(long),
+        key: base.new_key(),
+        accepts_loss: false,
+        run: None,
+    };
+    let rejoin = RejoinDocument::new(&base.env.deps);
+    let done = rejoin.execute(base.bob(), input, shorter.clone()).await;
+    assert!(done.unwrap().conflicts.is_empty());
+    assert_eq!(base.text(id).await, shorter);
 }
 
 #[tokio::test]

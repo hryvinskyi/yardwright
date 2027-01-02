@@ -41,11 +41,12 @@ impl From<Malformed> for ChangeRefused {
 }
 
 /// A change of a text that has all the others it stands on.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct TextChange {
     bytes: Vec<u8>,
     inserted: usize,
     writers: BTreeSet<Writer>,
+    extent: Extent,
 }
 
 impl TextChange {
@@ -64,9 +65,9 @@ impl TextChange {
         let brings = written.by.iter().filter(|(_, blocks)| !blocks.is_empty());
         let writers = brings.map(|(writer, _)| Writer::of(*writer)).collect();
         let reached = written.followed(known)?;
-        let is_there = |(writer, ends): &(u64, u32)| {
-            let after = reached.get(writer).copied().unwrap_or_default();
-            *ends <= after.max(known.of(*writer))
+        let is_there = |piece: &Piece| {
+            let after = reached.get(&piece.writer).copied().unwrap_or_default();
+            piece.ends <= after.max(known.of(piece.writer))
         };
         if !removed.iter().all(is_there) {
             return Err(ChangeRefused::Gap);
@@ -75,6 +76,10 @@ impl TextChange {
             bytes,
             inserted,
             writers,
+            extent: Extent {
+                reached: Known::reaching(reached),
+                removed: Removed::of(removed),
+            },
         })
     }
 
@@ -88,8 +93,70 @@ impl TextChange {
         &self.writers
     }
 
+    pub(crate) const fn extent(&self) -> &Extent {
+        &self.extent
+    }
+
     pub(crate) fn bytes(&self) -> &[u8] {
         &self.bytes
+    }
+
+    pub(crate) fn into_parts(self) -> (Vec<u8>, Extent) {
+        (self.bytes, self.extent)
+    }
+}
+
+/// What a change is about.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(crate) struct Extent {
+    /// How far those have come whose writing it has.
+    pub(crate) reached: Known,
+    removed: Removed,
+}
+
+impl Extent {
+    /// Whether it removes something that `other` removes as well.
+    pub(crate) fn removes_as(&self, other: &Self) -> bool {
+        self.removed.meets(&other.removed)
+    }
+}
+
+/// Pieces of what somebody wrote, in their order and apart from each other.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+struct Removed(Vec<Piece>);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+struct Piece {
+    writer: u64,
+    begins: u32,
+    ends: u32,
+}
+
+impl Removed {
+    fn of(mut pieces: Vec<Piece>) -> Self {
+        pieces.sort_unstable();
+        pieces.dedup_by(|next, before| {
+            let meet = next.writer == before.writer && next.begins <= before.ends;
+            if meet {
+                before.ends = before.ends.max(next.ends);
+            }
+            meet
+        });
+        Self(pieces)
+    }
+
+    fn meets(&self, other: &Self) -> bool {
+        let (few, many) = if self.0.len() < other.0.len() {
+            (&self.0, &other.0)
+        } else {
+            (&other.0, &self.0)
+        };
+        few.iter().any(|piece| {
+            let at =
+                many.partition_point(|one| (one.writer, one.ends) <= (piece.writer, piece.begins));
+            many.get(at)
+                .is_some_and(|one| one.writer == piece.writer && one.begins < piece.ends)
+        })
     }
 }
 
@@ -193,8 +260,8 @@ impl Written {
     }
 }
 
-/// The ends of the pieces that are removed, each with its writer.
-fn removed(reader: &mut Reader<'_>) -> Result<Vec<Place>, ChangeRefused> {
+/// The pieces that are removed.
+fn removed(reader: &mut Reader<'_>) -> Result<Vec<Piece>, ChangeRefused> {
     let mut removed = Vec::new();
     let mut writers = HashSet::new();
     for _ in 0..reader.count(2)? {
@@ -205,7 +272,11 @@ fn removed(reader: &mut Reader<'_>) -> Result<Vec<Place>, ChangeRefused> {
         for _ in 0..reader.count(2)? {
             let (begins, length) = (reader.short()?, reader.short()?);
             let ends = begins.checked_add(length).filter(|_| length > 0);
-            removed.push((writer, ends.ok_or(ChangeRefused::Malformed)?));
+            removed.push(Piece {
+                writer,
+                begins,
+                ends: ends.ok_or(ChangeRefused::Malformed)?,
+            });
         }
     }
     Ok(removed)

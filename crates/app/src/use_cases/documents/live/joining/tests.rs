@@ -165,3 +165,21 @@ async fn whoever_has_a_text_that_was_erased_takes_the_new_one_in_its_place() {
 
     assert_eq!(joined(&base, id, &had).await, Joined::Fresh);
 }
+
+#[tokio::test]
+async fn a_program_goes_on_after_yw_has_only_removed_something() {
+    let base = Base::new().await;
+    for (name, first, second) in [("a.md", "One two\n", "One\n"), ("b.md", "", "")] {
+        let id = base.begin(name, first).await;
+        held(&base, id).await;
+        if second != first {
+            base.overwrite(base.alice(), name, id, second).await;
+        }
+        let had = Held {
+            has_unsent: true,
+            ..held(&base, id).await
+        };
+        base.overwrite(base.alice(), name, id, "One three\n").await;
+        assert_eq!(joined(&base, id, &had).await, Joined::Opened, "{name}");
+    }
+}

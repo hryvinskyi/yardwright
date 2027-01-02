@@ -204,3 +204,23 @@ async fn a_file_takes_no_text_of_somebody_who_was_away() {
     let refused = sent(&base, &input(&base, file.document.id, of_spec()), "y").await;
     assert_eq!(refusal(refused).code(), "not_a_note");
 }
+
+#[tokio::test]
+async fn what_a_document_has_no_room_for_waits_beside_it() {
+    let base = Base::new().await;
+    let long = |words: &str| format!("One\n\n{words}\n\n{}\n", "x".repeat(1024 * 1024 - 300));
+    let text = long("Two");
+    let id = base.begin("a.md", &text).await;
+    let hers = text.replace("One", &"Hers ".repeat(50));
+    base.overwrite(base.alice(), "a.md", id, &hers).await;
+    let his = text.replace("Two", &"His ".repeat(60));
+
+    let from = MadeFrom::Text(text.clone());
+    let done = sent(&base, &input(&base, id, from), &his).await.unwrap();
+    assert_eq!(base.text(id).await, hers);
+    let ConflictState::Open(Editions::Text { current, other, .. }) = &done.conflicts[0].state
+    else {
+        panic!("{:?}", done.conflicts);
+    };
+    assert_eq!((current, other), (&hers, &his));
+}

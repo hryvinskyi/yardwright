@@ -70,8 +70,10 @@ impl RejoinDocument {
     ) -> Result<DocumentChange, AppError> {
         let run = input.run.as_ref();
         let hand = Hand { actor, run };
-        let content = move || Content::read(DocumentKind::Note, text.into_bytes());
-        let sent = self.desk.aside(content).await??;
+        let sent = self
+            .desk
+            .aside(move || Content::written_apart(text))
+            .await?;
         let from = match &input.from {
             MadeFrom::Text(base) => MadeFrom::Text(straightened(base.clone()).0),
             MadeFrom::Version(version) => MadeFrom::Version(*version),
@@ -115,8 +117,15 @@ impl RejoinDocument {
                     sent: sent.clone(),
                     accepts_loss: input.accepts_loss,
                 };
-                let put = self.desk.put_onto(work, hand, &document, whole).await?;
-                (put.0, Some(put.1))
+                match self.desk.put_onto(work, hand, &document, whole).await {
+                    Ok((made, meant)) => (made, Some(meant)),
+                    Err(error) if is_too_large(&error) => {
+                        let mut work = self.desk.look(hand).await?;
+                        let current = latest_text(&mut work, &document).await?;
+                        (unmerged(current, sent.clone())?, None)
+                    }
+                    Err(error) => return Err(error),
+                }
             } else {
                 let current = latest_text(&mut work, &document).await?;
                 (unmerged(current, sent.clone())?, None)
@@ -129,6 +138,10 @@ impl RejoinDocument {
         }
         Err(DocumentRefused::Busy.into())
     }
+}
+
+fn is_too_large(error: &AppError) -> bool {
+    matches!(error, AppError::Document(refused) if matches!(**refused, DocumentRefused::TooLarge { .. }))
 }
 
 /// The version that a conflict names as the one its edition was made from, with the text of the base and where

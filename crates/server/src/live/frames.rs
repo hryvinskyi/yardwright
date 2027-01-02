@@ -1,7 +1,7 @@
 //! What is said in words on a connection to open documents, each in a text message of its own. What is said of the
 //! text itself goes in binary messages, in the form that the libraries of Yjs read.
 //!
-//! Either side passes over a kind of message that it does not know, and over a field that it does not know.
+//! Either side passes over a kind of message in words that it does not know, and over a field that it does not know.
 
 use std::collections::BTreeSet;
 
@@ -107,7 +107,8 @@ impl HeldBefore {
 pub enum Tells {
     /// The connection is open.
     Welcome(Person),
-    /// The document is open. What the program is missing of it follows, and it sends what is missing here.
+    /// The document is open. What the program is missing of it follows, and it is asked what is missing here. Until
+    /// it has answered that, a change that it sends is passed over: the answer has it.
     Opened(OpenedText),
     /// The document is open, and the program forgets what it had of it: the whole text follows.
     Fresh(OpenedText),
@@ -136,7 +137,7 @@ pub enum Tells {
     Kept {
         /// The channel.
         channel: u32,
-        /// How many, counted from when it opened the document.
+        /// How many, counted from its answer to what is missing here, which is the first.
         count: u64,
     },
     /// The document has a later version.

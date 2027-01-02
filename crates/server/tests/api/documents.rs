@@ -386,11 +386,7 @@ async fn a_request_that_says_too_little_or_something_else_is_refused_by_the_name
             "run",
         ),
         ("document/restore", json!({"path": "a.md"}), "from"),
-        (
-            "document/erase",
-            json!({"path": "a.md", "versions": []}),
-            "versions",
-        ),
+        ("document/erase", json!({"path": "a.md"}), "versions"),
         ("conflicts/7/settle", json!({}), "end"),
     ] {
         let path = format!("/v1/knowledge/{path}");

@@ -13,7 +13,7 @@ pub struct LiveMark {
     pub through: VersionId,
     /// The number of the last edit that is in the state.
     pub gathered: u64,
-    /// The number under which yw itself wrote into the state last.
+    /// The number under which yw itself wrote into the state last; 0 when it wrote nothing.
     pub writer: u64,
 }
 

@@ -2,7 +2,9 @@
 
 use rand::Rng;
 
-use yw_app::ports::{JointLook, JointText as Gathered, JointTexts, StoreError, StoreResult};
+use yw_app::ports::{
+    JointLook, JointText as Gathered, JointTexts, JointTurn, StoreError, StoreResult,
+};
 use yw_joint_text::{Damaged, JointText, Known, Writer};
 
 /// Puts them together with [`JointText`].
@@ -25,12 +27,15 @@ impl JointTexts for YjsTexts {
         begun.state().map_err(corrupt)
     }
 
-    fn turn_into(&self, state: &[u8], text: &str, writer: u64) -> StoreResult<Option<Vec<u8>>> {
+    fn turn_into(&self, state: &[u8], text: &str, writer: u64) -> StoreResult<Option<JointTurn>> {
         let joint = JointText::kept(state, [], Writer::of(writer)).map_err(corrupt)?;
         if joint.turn_into(text).map_err(corrupt)?.is_none() {
             return Ok(None);
         }
-        joint.state().map(Some).map_err(corrupt)
+        Ok(Some(JointTurn {
+            state: joint.state().map_err(corrupt)?,
+            has_written: joint.known().map_err(corrupt)?.has(Writer::of(writer)),
+        }))
     }
 
     fn gather(&self, state: &[u8], edits: &[&[u8]]) -> StoreResult<Gathered> {

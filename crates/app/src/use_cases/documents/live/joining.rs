@@ -9,6 +9,7 @@ use yw_domain::document::ContentDigest;
 use yw_domain::ids::{DocumentId, ProjectId, VersionId};
 
 use super::LiveDocument;
+use super::catching_up::NOBODY;
 use crate::error::AppError;
 use crate::ports::{JointLook, StoreResult};
 use crate::use_cases::documents::content::digest_of;
@@ -26,9 +27,10 @@ const MOST_VERSIONS: usize = 16;
 pub struct Held {
     /// The lineage of its joint text.
     pub lineage: u64,
-    /// The last number under which yw itself wrote into the text, of those that it was told.
+    /// The last number under which yw itself wrote into the text, of those that it was told; 0 when it wrote
+    /// nothing.
     pub writer: u64,
-    /// How far it knew the text when nothing of its own was without an answer, in the words of Yjs.
+    /// How far it knew the text when nothing of its own was without an answer, in the words of its library.
     pub known: Vec<u8>,
     /// What the text said then.
     pub confirmed: Confirmed,
@@ -136,7 +138,7 @@ impl Desk {
         let mut work = self.look_unattended(project).await?;
         let found = Found {
             is_same_text: live.state.mark.lineage == held.lineage,
-            has_writer: has_writer || live.state.mark.writer == held.writer,
+            has_writer: has_writer || held.writer == NOBODY,
             has_all,
             has_confirmed: !is_changed || has_confirmed(&mut work, id, &held.confirmed).await?,
             is_changed,

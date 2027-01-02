@@ -17,7 +17,7 @@ use super::links::{Journey, LeftPath, names, relinked};
 use super::meaning::Meant;
 use crate::dependencies::Dependencies;
 use crate::error::{AppError, DocumentRefused};
-use crate::ports::{Pacer, StoreResult};
+use crate::ports::{Pacer, StoreError, StoreResult};
 use crate::work::Work;
 
 /// How long the pass waits after each portion, so that whoever else writes gets their turn.
@@ -150,8 +150,14 @@ impl Desk {
             let is_written = work.last_live_edit(project, id).await?.is_some();
             drop(work);
             if is_written {
-                self.gather(project, id).await?;
-                is_any = true;
+                match self.gather(project, id).await {
+                    Ok(()) => is_any = true,
+                    // Nobody gets that back, and the links of the other notes do not wait for it.
+                    Err(AppError::Store(StoreError::Corrupt { what })) => {
+                        tracing::error!(%project, document = %id, what, "what was written live could not be made a version");
+                    }
+                    Err(error) => return Err(error),
+                }
             }
         }
         Ok(is_any)

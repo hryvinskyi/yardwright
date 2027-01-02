@@ -99,6 +99,13 @@ impl Content {
         Self::text(text, false)
     }
 
+    /// Reads a text that was written without a connection. Whatever length it has, it is taken: what the document
+    /// has no room for waits in a conflict.
+    pub(super) fn written_apart(text: String) -> Self {
+        let (text, was_straightened) = straightened(text);
+        Self::text(text, was_straightened)
+    }
+
     /// A text that waits in a conflict. Whatever length it has, it is taken.
     pub(super) fn waiting(text: String) -> Self {
         Self::text(text, false)
@@ -114,11 +121,16 @@ impl Content {
         }
     }
 
-    /// A text that was put together, which can have become longer than one that is sent may be.
-    fn put_together(text: String, was_straightened: bool) -> Result<Self, DocumentRefused> {
+    /// A text that was put together for a document that says `current`. It can have become longer than one that is
+    /// sent may be, and is taken then when the document was no shorter.
+    fn put_together(
+        text: String,
+        was_straightened: bool,
+        current: &str,
+    ) -> Result<Self, DocumentRefused> {
         let kind = DocumentKind::Note;
         let content = Self::text(text, was_straightened);
-        if content.size > kind.most_bytes() {
+        if content.size > kind.most_bytes() && content.size > size_of(current.as_bytes()) {
             return Err(DocumentRefused::TooLarge { kind });
         }
         Ok(content)
@@ -195,7 +207,8 @@ pub(super) fn whole_text(
     let current = replaced(&since.current, &renamed);
     if base == current {
         let is_new = text != base && text != since.current;
-        let content = is_new.then(|| Content::put_together(text, sent.was_straightened));
+        let content =
+            is_new.then(|| Content::put_together(text, sent.was_straightened, &since.current));
         return Ok(Made {
             content: content.transpose()?,
             ..Made::default()
@@ -214,7 +227,7 @@ pub(super) fn whole_text(
     });
     let conflicts = conflicts.collect();
     let new = with(&since.current, &current, &merged.changes);
-    let content = new.map(|new| Content::put_together(new, sent.was_straightened));
+    let content = new.map(|new| Content::put_together(new, sent.was_straightened, &since.current));
     Ok(Made {
         content: content.transpose()?,
         conflicts,
@@ -311,7 +324,7 @@ pub(super) fn by_paragraphs(
         .collect();
     let changes = edited(&MARKS, current, &edits).map_err(|refused| explained(current, refused))?;
     let new = with(current, current, &changes);
-    new.map(|new| Content::put_together(new, was_straightened))
+    new.map(|new| Content::put_together(new, was_straightened, current))
         .transpose()
 }
 
@@ -344,7 +357,8 @@ impl Edition {
             return Err(DocumentRefused::PlaceChanged);
         }
         let new = with(&since.current, &current, &merged.changes);
-        new.map(|new| Content::put_together(new, false)).transpose()
+        new.map(|new| Content::put_together(new, false, &since.current))
+            .transpose()
     }
 }
 

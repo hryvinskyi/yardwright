@@ -1,8 +1,12 @@
 //! One open document: the task that holds its text and serves those who have it open.
 
+mod closing;
+mod reading;
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::panic::AssertUnwindSafe;
 use std::sync::Arc;
+use std::time::Duration;
 
 use futures_util::FutureExt;
 use sha2::{Digest, Sha256};
@@ -11,25 +15,22 @@ use tokio::task::{JoinHandle, spawn_blocking};
 use tokio::time::{Instant, sleep_until};
 
 use yw_app::AppError;
-use yw_app::error::DocumentRefused;
-use yw_app::ports::StoreError;
 use yw_app::records::LiveMark;
-use yw_app::use_cases::{
-    Held, Joined, LiveDocument, LiveLook, LivePerson, LiveRefused, LiveWriting, RejoinBase,
-    SignedIn,
-};
+use yw_app::use_cases::{Held, LiveLook, LivePerson, LiveRefused, LiveWriting, SignedIn};
 use yw_domain::document::{ContentDigest, Document};
 use yw_domain::ids::{DocumentId, ProjectId, VersionId};
-use yw_joint_text::{
-    Arrival, ChangeRefused, Damaged, GuestId, JointText, Known, Left, Message, Out, PersonId, Room,
-    Writer,
-};
+use yw_joint_text::{Damaged, GuestId, JointText, Known, Message, Out, Room, Writer};
 
 use super::Shared;
-use super::frames::{Closing, OpenedText, Person, Present, Tells};
+use super::frames::{Closing, Person, Present, Tells};
 use super::line::{Exchange, Line};
 use super::pen::Answers;
 use crate::stream::StopSignal;
+use closing::{why_left, why_refused};
+use reading::read;
+
+/// How long a room stays that has no text, as there is no such document or it was closed for everybody.
+const WITHOUT_TEXT: Duration = Duration::from_secs(1);
 
 /// What a room is told.
 pub(super) enum Inside {
@@ -138,7 +139,11 @@ impl RoomTask {
 
     async fn serve(&mut self, stop: &mut StopSignal) {
         loop {
-            let idle = self.empty_since + self.shared.options.idle;
+            let idle = match &self.text {
+                Some(_) => self.shared.options.idle,
+                None => self.shared.options.idle.min(WITHOUT_TEXT),
+            };
+            let idle = self.empty_since + idle;
             let (has_beat, is_empty) = (self.beat.is_some(), self.is_empty());
             tokio::select! {
                 biased;
@@ -178,8 +183,10 @@ impl RoomTask {
                 }
             }
             Inside::Said(guest, message) => {
-                if let Some(text) = &mut self.text {
-                    let out = text.room.take(guest, message);
+                let text = self.text.as_ref();
+                let is_costly = text.is_some_and(|text| text.room.is_costly(&message));
+                let take = move |room: &mut Room| room.take(guest, message);
+                if let Some(out) = self.in_room(is_costly, take).await {
                     self.carry_out(out);
                     self.beat.get_or_insert_with(|| self.shared.next_beat());
                 }
@@ -196,173 +203,31 @@ impl RoomTask {
         }
     }
 
-    async fn join(&mut self, joining: Joining) -> Result<(), Closing> {
-        let Joining {
-            guest,
-            channel,
-            line,
-            by,
-            who,
-            writer,
-            held,
-            exchange,
-        } = joining;
-        self.finish_storing().await;
-        let write = &self.shared.app.write_live;
-        let person = PersonId(by.actor.member.0);
-        let (known, live, joined) = match held {
-            None => {
-                let live = write.open(self.project, self.id).await;
-                (
-                    Known::default(),
-                    live.map_err(|error| self.why(&error))?,
-                    Joined::Opened,
-                )
-            }
-            Some((known, held)) => {
-                let lineage = held.lineage;
-                let joined = write.join(self.project, self.id, held).await;
-                let (live, joined) = joined.map_err(|error| self.why(&error))?;
-                if let Joined::Rejoin(base) = joined {
-                    let is_same_text = live.state.mark.lineage == lineage;
-                    let follow = if is_same_text {
-                        1 + live.edits.len()
-                    } else {
-                        0
-                    };
-                    line.tell(&rejoin(channel, base, follow));
-                    if is_same_text {
-                        line.say(channel, &Message::Missing(live.state.state), Some(exchange));
-                        for edit in live.edits {
-                            line.say(channel, &Message::Change(edit.change), None);
-                        }
-                    }
-                    line.let_go(channel, guest);
-                    return Ok(());
-                }
-                (known, live, joined)
-            }
-        };
-        self.keep_up(live).await?;
-        let Some(text) = &mut self.text else {
-            return Err(Closing::Failed);
-        };
-        let opened = OpenedText {
-            channel,
-            document: self.id,
-            path: text.document.path.clone(),
-            version: text.document.head,
-            lineage: text.mark.lineage,
-            writer: text.mark.writer,
-        };
-        let known = match joined {
-            Joined::Fresh => {
-                line.tell(&Tells::Fresh(opened));
-                Known::default()
-            }
-            Joined::Opened | Joined::Rejoin(_) => {
-                line.tell(&Tells::Opened(opened));
-                known
-            }
-        };
-        self.writers.insert(guest, by);
-        let seat = Seat {
-            channel,
-            line,
-            who,
-            exchange: Some(exchange),
-        };
-        self.seats.insert(guest, seat);
-        let out = text.room.arrive(Arrival {
-            guest,
-            person,
-            writer,
-            known,
+    /// Does this with the text, away from the threads that answer requests when it is costly; `None` when there is
+    /// no text.
+    async fn in_room<T: Send + 'static>(
+        &mut self,
+        is_costly: bool,
+        work: impl FnOnce(&mut Room) -> T + Send + 'static,
+    ) -> Option<T> {
+        if !is_costly {
+            return self.text.as_mut().map(|text| work(&mut text.room));
+        }
+        let mut text = self.text.take()?;
+        let done = spawn_blocking(move || {
+            let done = work(&mut text.room);
+            (text, done)
         });
-        self.carry_out(out);
-        Ok(())
-    }
-
-    /// Waits for what was being stored when everybody was sent away.
-    async fn finish_storing(&mut self) {
-        if let Some(unfinished) = self.unfinished.take() {
-            // Nobody is left who could be told what became of it.
-            drop(unfinished.answers.await);
-        }
-    }
-
-    /// Puts into the text what the database has of it beyond what is here. Everybody opens a text anew that was
-    /// begun anew.
-    async fn keep_up(&mut self, live: LiveDocument) -> Result<(), Closing> {
-        let LiveDocument {
-            document,
-            state,
-            edits,
-        } = live;
-        if let Some(text) = &mut self.text
-            && text.mark.lineage == state.mark.lineage
-        {
-            if text.mark != state.mark {
-                let stored = edits.iter().map(|edit| edit.change.as_slice());
-                let stored = std::iter::once(state.state.as_slice()).chain(stored);
-                let out = text.room.catch_up(stored);
-                text.mark = state.mark;
-                text.document = document;
-                self.carry_out(out);
-                self.tell_version(edits.is_empty());
+        match done.await {
+            Ok((text, done)) => {
+                self.text = Some(text);
+                Some(done)
             }
-            return if self.text.is_some() {
-                Ok(())
-            } else {
-                Err(Closing::Failed)
-            };
-        }
-        self.close_all(Closing::BegunAnew);
-        let mark = state.mark;
-        let room = read(
-            state.state,
-            edits.into_iter().map(|edit| edit.change).collect(),
-        );
-        self.text = Some(Text {
-            told: (document.head, true),
-            room: Room::new(room.await?),
-            document,
-            mark,
-        });
-        Ok(())
-    }
-
-    async fn looked(&mut self, look: Result<LiveLook, LiveRefused>) {
-        let LiveLook { document, mark } = match look {
-            Ok(look) => look,
-            Err(why) => return self.close_all(why_refused(why)),
-        };
-        let Some(text) = &mut self.text else {
-            return;
-        };
-        if document.path != text.document.path {
-            text.document.path = document.path.clone();
-            for seat in self.seats.values() {
-                seat.line.tell(&Tells::Moved {
-                    channel: seat.channel,
-                    path: document.path.clone(),
-                });
+            Err(error) => {
+                tracing::error!(project = %self.project, document = %self.id, error = %error, "an open document failed");
+                self.close_all(Closing::Failed);
+                None
             }
-        }
-        if mark == text.mark && document.head == text.document.head {
-            return;
-        }
-        let live = match self.shared.app.write_live.open(self.project, self.id).await {
-            Ok(live) => live,
-            Err(AppError::Store(error)) => {
-                // What is here is right still; the next look goes on.
-                tracing::warn!(project = %self.project, document = %self.id, error = ?error, "an open document could not be read anew");
-                return;
-            }
-            Err(error) => return self.close_all(self.why(&error)),
-        };
-        if let Err(why) = self.keep_up(live).await {
-            self.close_all(why);
         }
     }
 
@@ -448,21 +313,22 @@ impl RoomTask {
             }
         }
         if signed_out.is_empty() {
-            if let Some(text) = &mut self.text {
-                let out = text.room.saved();
+            let text = self.text.as_ref();
+            let is_costly = text.is_some_and(|text| text.room.holds_costly());
+            if let Some(out) = self.in_room(is_costly, Room::saved).await {
                 self.carry_out(out);
             }
-        } else if let Err(why) = self.take_back(&signed_out).await {
+        } else if let Err(why) = self.take_back(signed_out).await {
             self.close_all(why);
         }
         self.beat.get_or_insert_with(|| self.shared.next_beat());
     }
 
     /// Takes out of the text what these wrote, as it is not stored.
-    async fn take_back(&mut self, from: &BTreeSet<GuestId>) -> Result<(), Closing> {
+    async fn take_back(&mut self, from: BTreeSet<GuestId>) -> Result<(), Closing> {
         let live = self.shared.app.write_live.open(self.project, self.id).await;
         let live = live.map_err(|error| self.why(&error))?;
-        let Some(text) = &mut self.text else {
+        let Some(text) = &self.text else {
             return Ok(());
         };
         if live.state.mark.lineage != text.mark.lineage {
@@ -473,12 +339,14 @@ impl RoomTask {
         let stored = read(live.state.state, edits).await?;
         // What others stored meanwhile goes to everybody before the text is exchanged.
         let all = stored.state().map_err(|Damaged| Closing::Failed)?;
-        let caught_up = text.room.catch_up([all.as_slice()]);
-        let refused = text.room.refused(from, stored);
-        text.mark = live.state.mark;
-        text.document = live.document;
-        self.carry_out(caught_up);
-        self.carry_out(refused);
+        let exchange = move |room: &mut Room| {
+            let caught_up = room.catch_up([all.as_slice()]);
+            [caught_up, room.refused(&from, stored)]
+        };
+        for out in self.in_room(true, exchange).await.into_iter().flatten() {
+            self.carry_out(out);
+        }
+        self.stands(live.document, live.state.mark);
         self.tell_version(is_all_in_it);
         Ok(())
     }
@@ -584,15 +452,15 @@ impl RoomTask {
 
     /// Lets the document go out of memory, unless somebody is about to open it.
     async fn leave_memory(&mut self) -> bool {
-        self.text = None;
+        let had_text = self.text.take().is_some();
         self.empty_since = Instant::now();
-        match self
-            .shared
-            .app
-            .write_live
-            .renew(self.project, self.id)
-            .await
-        {
+        let write = &self.shared.app.write_live;
+        let renewed = if had_text {
+            write.renew(self.project, self.id).await
+        } else {
+            Ok(())
+        };
+        match renewed {
             Ok(()) => {}
             Err(AppError::Store(error)) => {
                 tracing::warn!(project = %self.project, document = %self.id, error = ?error, "a joint text could not be looked after");
@@ -609,39 +477,6 @@ impl RoomTask {
         }
         false
     }
-
-    /// Why a document is not open that could not be read.
-    fn why(&self, error: &AppError) -> Closing {
-        if let AppError::Document(refused) = error {
-            let refused = &**refused;
-            if matches!(refused, DocumentRefused::Off) {
-                return Closing::KnowledgeOff;
-            }
-            if matches!(refused, DocumentRefused::Removed { .. }) {
-                return Closing::DocumentRemoved;
-            }
-            if matches!(refused, DocumentRefused::NotANote { .. }) {
-                return Closing::NotANote;
-            }
-            if matches!(refused, DocumentRefused::Busy) {
-                return Closing::Busy;
-            }
-        }
-        if matches!(error, AppError::NotFound(_)) {
-            return Closing::NotFound;
-        }
-        if matches!(
-            error,
-            AppError::ProjectMoved { .. } | AppError::ProjectEnds { .. }
-        ) {
-            return Closing::ProjectClosed;
-        }
-        if matches!(error, AppError::Store(StoreError::Busy)) {
-            return Closing::Busy;
-        }
-        tracing::error!(project = %self.project, document = %self.id, code = error.code(), error = ?error, "a document could not be opened live");
-        Closing::Failed
-    }
 }
 
 /// Waits for what is being stored; for ever when nothing is.
@@ -654,62 +489,9 @@ async fn stored(saving: &mut Option<Saving>) -> (Vec<GuestId>, Option<Answers>) 
     (from.unwrap_or_default(), answers)
 }
 
-/// The text of a state and what was written since, put together away from the threads that answer requests.
-async fn read(state: Vec<u8>, edits: Vec<Vec<u8>>) -> Result<JointText, Closing> {
-    let writer = Writer::of(rand::random());
-    let read = spawn_blocking(move || {
-        let edits = edits.iter().map(Vec::as_slice);
-        JointText::kept(&state, edits, writer)
-    });
-    match read.await {
-        Ok(Ok(text)) => Ok(text),
-        Ok(Err(Damaged)) | Err(_) => Err(Closing::Failed),
-    }
-}
-
 fn digest(text: &JointText) -> Option<ContentDigest> {
     let text = text.text().ok()?;
     Some(ContentDigest::from_bytes(
         Sha256::digest(text.as_bytes()).into(),
     ))
-}
-
-const fn rejoin(channel: u32, base: RejoinBase, follow: usize) -> Tells {
-    let (base, version) = match base {
-        RejoinBase::Confirmed => ("confirmed", None),
-        RejoinBase::Version(version) => ("version", Some(version)),
-        RejoinBase::Unknown => ("unknown", None),
-    };
-    Tells::Rejoin {
-        channel,
-        base,
-        version,
-        follow,
-    }
-}
-
-const fn why_refused(why: LiveRefused) -> Closing {
-    match why {
-        LiveRefused::SignedOut => Closing::SignedOut,
-        LiveRefused::Off => Closing::KnowledgeOff,
-        LiveRefused::ProjectClosed => Closing::ProjectClosed,
-        LiveRefused::Removed => Closing::DocumentRemoved,
-        LiveRefused::BegunAnew => Closing::BegunAnew,
-    }
-}
-
-/// Why somebody was sent away, who had got the text already when they are `inside`.
-const fn why_left(why: Left, is_inside: bool) -> Closing {
-    match why {
-        Left::Refused(ChangeRefused::Malformed) | Left::Malformed => Closing::Malformed,
-        Left::Refused(ChangeRefused::NotText) => Closing::NotText,
-        Left::Refused(ChangeRefused::Gap) => Closing::Gap,
-        // What they bring is somebody else's, who is here and gives it themself.
-        Left::WriterTaken if is_inside => Closing::Gap,
-        Left::WriterTaken => Closing::WriterTaken,
-        Left::Replaced => Closing::Replaced,
-        Left::TooLong => Closing::DocumentTooLarge,
-        Left::Busy => Closing::Busy,
-        Left::MayNotWrite => Closing::SignedOut,
-    }
 }

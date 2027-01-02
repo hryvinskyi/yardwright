@@ -4,7 +4,8 @@ use std::sync::Arc;
 
 use yw_domain::ids::{DocumentId, ProjectId};
 
-use super::{Behind, WriteLive, begun};
+use super::WriteLive;
+use super::catching_up::{Behind, begun};
 use crate::error::AppError;
 use crate::use_cases::documents::desk::Desk;
 use crate::use_cases::documents::finding::latest_text;

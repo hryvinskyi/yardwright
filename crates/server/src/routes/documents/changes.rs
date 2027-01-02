@@ -426,7 +426,8 @@ struct EraseAnswer {
 }
 
 /// Erases, for an admin, what earlier versions of a document held. Their places in the history stay, and snapshots
-/// of the database keep the content until their time is over.
+/// of the database keep the content until their time is over. With an empty list, only what the document's editors
+/// share is begun anew, which frees a note that cannot be written because that is damaged.
 ///
 /// # Errors
 /// `forbidden` for anybody but an admin; `knowledge_off`, `not_found`; `invalid_request` naming `path`, `id` or
@@ -439,8 +440,8 @@ pub async fn erase(
     actor.require_admin()?;
     let Json(body) = body?;
     let versions = required("versions", body.versions)?;
-    if !(1..=MOST_ERASED).contains(&versions.len()) {
-        let rule = format!("name from 1 to {MOST_ERASED} versions");
+    if versions.len() > MOST_ERASED {
+        let rule = format!("name at most {MOST_ERASED} versions");
         return Err(ApiError::invalid_field("versions", &rule));
     }
     let versions = versions
