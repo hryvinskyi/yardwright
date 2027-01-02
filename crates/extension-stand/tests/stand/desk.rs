@@ -3,7 +3,8 @@
 use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::fs;
-use std::os::unix::fs::PermissionsExt as _;
+use std::path::Path;
+use std::process::Command;
 use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
@@ -32,6 +33,17 @@ if [ -z "$found" ]; then passes; else
 fi
 "#;
 
+/// Writes a program that is run at once. Another process does it: a program that another test starts
+/// meanwhile would hold a file of this one open for writing, and Linux runs no such file.
+fn write_program(at: &Path, script: &str) {
+    let writes = "printf %s \"$1\" > \"$2\" && chmod 755 \"$2\"";
+    let written = Command::new("/bin/sh")
+        .args(["-c", writes, "sh", script])
+        .arg(at)
+        .status();
+    assert!(written.unwrap().success());
+}
+
 /// One extension, whose folder is gone with this.
 pub(crate) struct Desk {
     root: TempDir,
@@ -44,8 +56,7 @@ impl Desk {
             root: TempDir::new().unwrap(),
         };
         let program = desk.root.path().join("judge");
-        fs::write(&program, format!("{BEGINS}{script}\n")).unwrap();
-        fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+        write_program(&program, &format!("{BEGINS}{script}\n"));
         desk.says(&format!("program = \"judge\"\n{more}"));
         desk
     }
