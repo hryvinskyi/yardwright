@@ -29,19 +29,19 @@ const MOST_KEPT: usize = 400_000;
 
 /// Looks addresses up in one snapshot for as long as the budget allows.
 pub struct Resolver<'a, R: GraphReader + ?Sized> {
-    graph: &'a R,
+    pub(crate) graph: &'a R,
     budget: &'a dyn Budget,
-    engine: Engine<'a, R>,
+    pub(crate) engine: Engine<'a, R>,
     paths: &'a Paths,
-    packages: Arc<[Package]>,
+    pub(crate) packages: Arc<[Package]>,
     read: Recent<FileId, Arc<FileFacts>>,
 }
 
 /// One question, with what it asked for so far.
-struct Asked<'q> {
-    grounds: BTreeSet<Ground>,
-    level: Option<Level>,
-    package: Option<&'q str>,
+pub(crate) struct Asked<'q> {
+    pub grounds: BTreeSet<Ground>,
+    pub level: Option<Level>,
+    pub package: Option<&'q str>,
 }
 
 /// Declarations that an address may mean.
@@ -52,10 +52,10 @@ struct Named {
 }
 
 /// A file of the graph with what it says.
-type WithFacts = (Arc<SourceFile>, Arc<FileFacts>);
+pub(crate) type WithFacts = (Arc<SourceFile>, Arc<FileFacts>);
 
 /// Why a question ended before its answer.
-enum Ended {
+pub(crate) enum Ended {
     /// The budget or a limit was reached.
     Unfinished,
     Failed(ReadError),
@@ -205,7 +205,7 @@ impl<'a, R: GraphReader + ?Sized> Resolver<'a, R> {
                     files: None,
                     proof: match level {
                         Level::Exists => Ok(that_it_exists(kind)),
-                        Level::Text | Level::Signature | Level::Definition => {
+                        Level::Text | Level::Signature | Level::Definition | Level::Behaviour => {
                             Err(NoProof::NoSuchLevel)
                         }
                     },
@@ -229,7 +229,7 @@ impl<'a, R: GraphReader + ?Sized> Resolver<'a, R> {
     }
 
     /// The facts of a file; none when the graph only names it.
-    fn facts(
+    pub(crate) fn facts(
         &self,
         path: &RelativePath,
         asked: &mut Asked<'_>,
@@ -245,7 +245,7 @@ impl<'a, R: GraphReader + ?Sized> Resolver<'a, R> {
         Ok(Some((row.file, facts)))
     }
 
-    fn facts_of(&self, file: FileId) -> Result<Arc<FileFacts>, Ended> {
+    pub(crate) fn facts_of(&self, file: FileId) -> Result<Arc<FileFacts>, Ended> {
         Ok(self.read.or_read(file, || {
             let facts = self.graph.facts(file)?;
             facts.ok_or(ReadError::Gone)
@@ -403,7 +403,7 @@ impl<'a, R: GraphReader + ?Sized> Resolver<'a, R> {
         Ok(used.more || !used.rows.iter().all(is_in_tests))
     }
 
-    fn is_for_tests(&self, row: &DeclarationRow) -> bool {
+    pub(crate) fn is_for_tests(&self, row: &DeclarationRow) -> bool {
         row.declaration.test || stands_among_tests(&self.packages, &row.file.path)
     }
 
@@ -499,7 +499,7 @@ fn without_signs(address: &Address) -> Option<Address> {
     }
 }
 
-fn read_file<'f>(file: &'f SourceFile, facts: &'f FileFacts) -> ReadFile<'f> {
+pub(crate) fn read_file<'f>(file: &'f SourceFile, facts: &'f FileFacts) -> ReadFile<'f> {
     ReadFile {
         path: &file.path,
         content: file.content,

@@ -1,5 +1,6 @@
 //! The questions, and the forms of their answers.
 
+use std::collections::BTreeSet;
 use std::rc::Rc;
 
 use yw_code_model::answer::{Answer, Exploration, TypeAnswer};
@@ -9,7 +10,7 @@ use yw_code_model::facts::{DeclarationKind, Visibility};
 use yw_code_model::gaps::{Gap, StopReason};
 use yw_code_model::names::RelativePath;
 use yw_code_model::reader::{
-    Budget, DeclarationRow, GraphReader, ReferenceId, ReferenceRow, Resolution, SymbolId,
+    Budget, DeclarationRow, GraphReader, ReferenceId, ReferenceRow, Resolution, SymbolId, Used,
 };
 
 use crate::error::EngineError;
@@ -218,6 +219,17 @@ impl<'a, R: GraphReader + ?Sized> Engine<'a, R> {
     /// [`EngineError`] when there is no such definition, or the question could not be answered.
     pub fn implementations_of(&self, symbol: SymbolId) -> Result<Vec<Implementation>, EngineError> {
         self.replacements(symbol)
+    }
+
+    /// The same, with everything that the answer rests on. It holds until one of these changes.
+    ///
+    /// # Errors
+    /// Those of [`Engine::implementations_of`].
+    pub fn implementations_with_grounds(
+        &self,
+        symbol: SymbolId,
+    ) -> Result<(Vec<Implementation>, BTreeSet<Used>), EngineError> {
+        self.memory.noting(|| self.replacements(symbol))
     }
 
     /// The definition of a name that a document leads to; none when there is not exactly one. What

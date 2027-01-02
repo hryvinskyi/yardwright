@@ -3,5 +3,6 @@
 mod changes;
 mod lookups;
 mod passages;
+mod reaches;
 mod support;
 mod waking;

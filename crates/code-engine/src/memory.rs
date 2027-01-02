@@ -1,5 +1,6 @@
 //! What several questions to one graph read of it.
 
+use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
@@ -22,7 +23,8 @@ const MOST_STANDING: usize = 100_000;
 /// The answers of a graph that stands still, by what it was asked for.
 ///
 /// It says nothing of what an answer rests on. A question writes that down each time that it asks,
-/// before it looks here. Only what was worked out of many answers says itself what it rests on.
+/// before it looks here. Only what was worked out of many answers says itself what it rests on, and what
+/// needs several questions has all of them write into one list while it is being worked out.
 pub(crate) struct Memory {
     pub files: Recent<RelativePath, Option<Arc<FileRow>>>,
     pub files_of: Recent<ModuleDigest, Arc<[FileRow]>>,
@@ -42,6 +44,29 @@ pub(crate) struct Memory {
     pub reached: Recent<(Ecosystem, Directory), Arc<BTreeSet<Directory>>>,
     /// The number of the files whose words are not known here.
     pub wordless: Recent<(), usize>,
+    /// What all questions since [`Memory::noting`] began rest on; none while nobody asks for it.
+    notes: RefCell<Option<BTreeSet<Used>>>,
+}
+
+impl Memory {
+    /// Does work that asks several questions, and gives everything that they rest on beside its answer.
+    pub fn noting<T, E>(
+        &self,
+        work: impl FnOnce() -> Result<T, E>,
+    ) -> Result<(T, BTreeSet<Used>), E> {
+        let outer = self.notes.replace(Some(BTreeSet::new()));
+        let answer = work();
+        let noted = self.notes.replace(outer).unwrap_or_default();
+        self.note(&noted);
+        Ok((answer?, noted))
+    }
+
+    /// Writes down what a question rests on, where somebody wants to know it.
+    pub fn note(&self, used: &BTreeSet<Used>) {
+        if let Some(notes) = self.notes.borrow_mut().as_mut() {
+            notes.extend(used.iter().cloned());
+        }
+    }
 }
 
 /// A file of a directory, and the modules that it declares and other files hold; none when that is
@@ -116,6 +141,7 @@ impl Default for Memory {
             }),
             reached: Recent::new(MOST_ROWS, |all| all.len().saturating_add(1)),
             wordless: Recent::new(MOST_ROWS, |_| 1),
+            notes: RefCell::default(),
         }
     }
 }

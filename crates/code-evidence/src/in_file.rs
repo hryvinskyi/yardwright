@@ -37,7 +37,9 @@ impl ReadFile<'_> {
                 .ok_or(NoProof::NoText)
                 .and_then(|text| passage_of(text, lines).ok_or(NoProof::NoLines))
                 .map(of_bytes),
-            (Level::Signature | Level::Definition, _) => Err(NoProof::NoSuchLevel),
+            (Level::Signature | Level::Definition | Level::Behaviour, _) => {
+                Err(NoProof::NoSuchLevel)
+            }
         };
         Located {
             place: Place {
@@ -71,11 +73,7 @@ impl ReadFile<'_> {
 
     /// The symbol at a place that was found before, by its full name in the file.
     pub fn again(&self, qualified: &str, level: Level) -> Found {
-        // A block that gives a type its members is called as the type, and is no place of its own.
-        let mut same = self.facts.declarations.iter().filter(|one| {
-            one.kind != DeclarationKind::Implementation
-                && self.facts.qualified(one.id).as_deref() == Some(qualified)
-        });
+        let mut same = self.of_full_name(qualified);
         match (same.next(), same.next()) {
             (Some(one), None) => Found::Here(self.located(one, Some(level))),
             (Some(one), Some(other)) => Found::Unsure(Doubt::Several {
@@ -85,6 +83,15 @@ impl ReadFile<'_> {
             (None, _) if is_read(self.facts) => Found::Gone(Gone::NoSymbol),
             (None, _) => Found::Unsure(Doubt::Unread),
         }
+    }
+
+    /// The declarations of a full name. A block that gives a type its members is called as the type, and is no
+    /// place of its own.
+    pub(crate) fn of_full_name(&self, qualified: &str) -> impl Iterator<Item = &Declaration> {
+        self.facts.declarations.iter().filter(move |one| {
+            one.kind != DeclarationKind::Implementation
+                && self.facts.qualified(one.id).as_deref() == Some(qualified)
+        })
     }
 
     pub(crate) fn located(&self, one: &Declaration, level: Option<Level>) -> Located {
@@ -97,7 +104,7 @@ impl ReadFile<'_> {
         };
         let proof = match level {
             Level::Exists => Ok(that_it_exists(place.kind)),
-            Level::Text => Err(NoProof::NoSuchLevel),
+            Level::Text | Level::Behaviour => Err(NoProof::NoSuchLevel),
             Level::Signature => Ok(of_facts(signature_of(self.facts, one))),
             Level::Definition => Ok(of_facts(definition_of(one))),
         };

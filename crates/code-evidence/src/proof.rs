@@ -1,9 +1,12 @@
 //! What was there, and how closely it was looked at.
 
+use std::collections::BTreeSet;
+
 use serde::{Deserialize, Serialize};
 use yw_code_model::digest::Digest;
 use yw_code_model::facts::{DeclarationKind, FactsVersion, GrammarVersion};
 use yw_code_model::names::RelativePath;
+use yw_code_model::snapshot::ResolverVersion;
 
 use crate::address::Lines;
 
@@ -22,6 +25,9 @@ pub enum Level {
     Signature,
     /// The signature and the body, without the formatting and the comments.
     Definition,
+    /// What a function does by calling another one: its definition, and that of everything which those calls
+    /// may run. It takes two addresses, and is no level of a single place.
+    Behaviour,
 }
 
 /// A place in the code.
@@ -93,6 +99,17 @@ impl Rules {
     pub(crate) fn of_facts(grammar: &GrammarVersion) -> Self {
         let FactsVersion(facts) = FactsVersion::CURRENT;
         Self(format!("{RULES}, facts {facts}, {}", grammar.0))
+    }
+
+    /// Those for digests of what calls lead to, between files that these grammars read.
+    pub(crate) fn of_calls(grammars: &BTreeSet<GrammarVersion>) -> Self {
+        let (FactsVersion(facts), ResolverVersion(resolver)) =
+            (FactsVersion::CURRENT, ResolverVersion::CURRENT);
+        let grammars: Vec<&str> = grammars.iter().map(|one| one.0.as_str()).collect();
+        let grammars = grammars.join(", ");
+        Self(format!(
+            "{RULES}, facts {facts}, resolver {resolver}, {grammars}"
+        ))
     }
 }
 

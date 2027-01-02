@@ -155,8 +155,14 @@ impl<'a, R: GraphReader + ?Sized> Lookups<'a, R> {
     fn ask(&self, used: impl IntoIterator<Item = Used>) -> Result<&'a R, EngineError> {
         self.looks.set(self.looks.get().saturating_add(1));
         go_on(self.budget)?;
-        self.used.borrow_mut().extend(used);
+        self.write_down(used);
         Ok(self.reader)
+    }
+
+    fn write_down(&self, used: impl IntoIterator<Item = Used>) {
+        let used = used.into_iter().collect();
+        self.memory.note(&used);
+        self.used.borrow_mut().extend(used);
     }
 
     /// What the graph says of a key, out of the memory when it is there. That the question rests on it
@@ -175,7 +181,7 @@ impl<'a, R: GraphReader + ?Sized> Lookups<'a, R> {
     /// Writes down the file that a row came from: its facts, and the module, since the files above
     /// put conditions on it.
     fn saw(&self, file: &SourceFile) {
-        self.used.borrow_mut().extend([
+        self.write_down([
             Used::File(file.path.clone()),
             Used::Module(ModuleDigest::of(&file.module)),
         ]);
