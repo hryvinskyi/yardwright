@@ -143,13 +143,9 @@ fn here(
     let mut processes = Process::all(&journals);
     let is_in_use = journals.are_in_use();
     let holder = journals.holder();
-    let has_records = processes.iter().find(|one| one.has_records(holder));
-    let checked = match has_records {
-        Some(process) if process.work().checks().is_some() => Checked::Named(process.candidate()),
-        Some(_) => Checked::Nothing,
-        None => holder.map_or(Checked::Nothing, Checked::By),
-    };
-    let is_busy_in_terminal = is_in_use && has_records.is_none();
+    let checked = checked(&processes, holder);
+    let has_records = processes.iter().any(|one| one.has_records(holder));
+    let is_busy_in_terminal = is_in_use && !has_records;
     let kept = kept::kept(&journals, named, file.as_ref().ok(), checked);
     processes.truncate(CandidatesHere::MAX_PROCESSES);
     let place = RecordsPlace::parse(journals.place());
@@ -163,20 +159,30 @@ fn here(
     })
 }
 
+/// The candidate that is being checked while the process `holder` has the records, by one of `processes` or in a
+/// terminal.
+fn checked(processes: &[Process], holder: Option<i32>) -> Checked<'_> {
+    match processes.iter().find(|one| one.has_records(holder)) {
+        Some(process) if process.work().checks().is_some() => Checked::Named {
+            candidate: process.candidate(),
+            anew_since: process.checks_anew_since(),
+        },
+        Some(_) => Checked::Nothing,
+        None => holder.map_or(Checked::Nothing, Checked::By),
+    }
+}
+
 /// What came of checking the `candidate`.
 fn report(candidate: &CandidateDigest, ctx: &Context) -> Result<CandidateReport, CandidateRefusal> {
     let (_, journals) = checkout(ctx).map_err(|failure| unreadable(&failure.message))?;
     let id = id_of(candidate).map_err(|_| CandidateRefusal::NoRecord)?;
     let journal = journals.journal(&id);
+    // Looked at before the record, as for the list.
+    let processes = Process::all(&journals);
+    let checked = checked(&processes, journals.holder());
     let read = journal.read().ok_or(CandidateRefusal::NoRecord)?;
-    let holder = journals.holder();
     let told = read.map_err(Untold::from).and_then(|record| {
-        let is_checked = holder.is_some() && record.checked_by == holder;
-        let record = if is_checked {
-            record.of_the_check_at_work()
-        } else {
-            record
-        };
+        let (record, _) = checked.known(candidate, record);
         reported(candidate, &record, &journal, ctx)
     });
     told.map_err(|untold| unreadable(&untold.words(&id)))

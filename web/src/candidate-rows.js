@@ -257,11 +257,13 @@ function namelessRow(process, scenario, { here, host, asks }) {
 /**
  * The checks of no candidate that is kept which have a row: those at work, and those that ended so and were neither
  * put away nor followed by one of the same scenario that came to its end. With a candidate its checks went too.
+ * While others are kept that the machine did not tell of, a candidate that it did not tell of may be one of them:
+ * then only what is at work or was asked for on this page has a row.
  * @param {Shown} shown
  * @returns {readonly Row[]}
  */
 function namelessRows(shown) {
-  const { here: { kept, processes }, asks, isPutAway } = shown;
+  const { here: { kept, hasMore, processes }, asks, isPutAway } = shown;
   const scenarioOf = (/** @type {Process} */ { key, candidate }) => {
     const made = kept.find((one) => one.kind === 'read' && one.candidate === candidate);
     return asks.find(({ want }) => want.do !== 'stop' && want.key === key)?.scenario ?? (made?.kind === 'read' ? made.name : null);
@@ -270,8 +272,9 @@ function namelessRows(shown) {
     const scenario = scenarioOf(process);
     return scenario !== null && processes.some((later) => isCheck(later) && later.state.kind === 'done' && later.beganAt > process.beganAt && scenarioOf(later) === scenario);
   };
-  const isOfNone = (/** @type {Process} */ { candidate, beganAt }) => candidate === null || !(
+  const isOfNone = (/** @type {Process} */ { key, candidate, beganAt, state }) => candidate === null || !(
     kept.some((one) => one.candidate === candidate)
+    || (hasMore && state.kind !== 'runs' && !asks.some(({ want }) => want.do !== 'stop' && want.key === key))
     || processes.some((later) => later.kind === 'remove' && later.candidate === candidate && later.state.kind === 'done' && later.beganAt > beganAt)
   );
   return processes

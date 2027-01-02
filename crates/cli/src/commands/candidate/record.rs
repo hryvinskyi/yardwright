@@ -75,6 +75,15 @@ impl Record {
         }
     }
 
+    /// What is known of the check from the start that began at `began_at`: nothing for as long as all that
+    /// stands here is of one before.
+    pub(super) fn of_the_check_begun_at(mut self, began_at: OffsetDateTime) -> Self {
+        if self.anew_since.unwrap_or(self.began_at) < began_at {
+            self.anew_since = Some(began_at);
+        }
+        self.of_the_check_at_work()
+    }
+
     /// Says that no check is at work on it. What a check from the start leaves without a result is what was
     /// known before.
     pub(super) fn is_let_go(&mut self) {

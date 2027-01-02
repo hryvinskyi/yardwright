@@ -264,6 +264,33 @@ fn a_check_from_the_start_is_told_without_the_trials_of_the_one_before() {
 }
 
 #[test]
+fn a_check_from_the_browser_is_told_by_what_it_begins_from_while_its_changes_are_put_together() {
+    for (how, trials, verdict) in [("all_over", 0, None), ("go_on", 1, Some("no_answer"))] {
+        let bench = Bench::new();
+        let scenario = "[[candidates]]\nname = \"release\"\nbase = \"main\"\nrecipient = \"production\"\n\
+                        [[candidates.checks]]\nname = \"tests\"\ncommand = \"make test\"\n";
+        fs::write(bench.release_file(), scenario).unwrap();
+        let more = json!({
+            "trials": [{
+                "number": 1, "purpose": "whole", "changes": ["totals", "taxes"], "tree": "clean",
+                "outcome": {"kind": "no_answer", "why": "the time was up"},
+            }],
+            "verdict": {"kind": "no_answer", "why": "the time was up"},
+        });
+        let journal = bench.keep(record('a', &more));
+        let want =
+            json!({"do": "again", "key": "one-key", "candidate": "a".repeat(64), "how": how});
+        assert_eq!(bench.answer(want), "began", "{how}");
+        let _alone = Alone::in_dir(journal.dir().parent().unwrap()).unwrap();
+        let (here, report) = (bench.look(), bench.report('a'));
+        assert_eq!(here["kept"][0]["standing"], "checking", "{how}");
+        assert_eq!(here["kept"][0]["trials"], trials, "{how}");
+        assert_eq!(report["trials"].as_array().unwrap().len(), trials, "{how}");
+        assert_eq!(report["verdict"]["kind"], json!(verdict), "{how}");
+    }
+}
+
+#[test]
 fn a_check_from_the_browser_is_of_the_candidate_that_it_names_whichever_was_written_last() {
     let bench = Bench::new();
     let scenario = "[[candidates]]\nname = \"release\"\nbase = \"main\"\nrecipient = \"production\"\n\

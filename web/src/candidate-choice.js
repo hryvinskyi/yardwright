@@ -18,6 +18,7 @@ import { tr } from './translate.js';
  * @property {boolean} isByHand whether the person names the changes, where the project could list them
  * @property {readonly string[]} picked the branches of the changes, in the order in which they are joined
  * @property {string} typed the name of a branch that is not among the picked ones yet
+ * @property {boolean} hasTyped whether the person typed in the field for it, which stays from then on
  */
 
 /** The scenarios of a place. @param {Here | null} here @returns {readonly Scenario[]} */
@@ -27,7 +28,7 @@ export const scenariosOf = (here) => (here?.scenarios.is === 'told' ? here.scena
 export const canCheckAt = ({ standing, here }) => standing !== 'silent' && standing !== 'refused' && scenariosOf(here).length > 0;
 
 /** What is chosen as the form opens, or turns to another place. @param {{ id: string, here: Here | null }} place @returns {Choice} */
-export const choiceAt = ({ id, here }) => ({ place: id, scenario: scenariosOf(here)[0]?.name ?? null, isByHand: false, picked: [], typed: '' });
+export const choiceAt = ({ id, here }) => ({ place: id, scenario: scenariosOf(here)[0]?.name ?? null, isByHand: false, picked: [], typed: '', hasTyped: false });
 
 /** The scenario chosen, as its place tells of it now. @param {Choice} choice @param {Here | null} here @returns {Scenario | null} */
 export const scenarioOf = (choice, here) => scenariosOf(here).find(({ name }) => name === choice.scenario) ?? null;

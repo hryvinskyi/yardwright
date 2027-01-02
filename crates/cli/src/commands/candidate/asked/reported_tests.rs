@@ -447,6 +447,23 @@ fn an_end_is_told_as_cut_also_when_all_that_was_looked_at_fits() {
 }
 
 #[test]
+fn a_last_line_longer_than_all_that_is_looked_at_is_told_by_its_end() {
+    let bench = Bench::new();
+    bench.keep(record('a', &failing_together(&[])));
+    printed(
+        &bench,
+        "1-tests",
+        &format!("{}mismatch\n", "x".repeat(40_000)),
+    );
+    let told = bench.report('a')["printed"][0].take();
+    assert!(
+        told["tail"].as_str().unwrap().ends_with("xmismatch\n"),
+        "{told}"
+    );
+    assert_eq!(told["is_cut"], true);
+}
+
+#[test]
 fn the_failure_is_shown_again_by_lines_of_git_alone_and_by_twenty_at_most() {
     let short = "a".repeat(12);
     let mut lines = vec![

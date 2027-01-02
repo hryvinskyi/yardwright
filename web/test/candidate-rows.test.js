@@ -130,6 +130,13 @@ test('a check whose changes are put together still has a row of its own, and so 
   assert.deepEqual([said(rows({ processes: [gone, before] })), told(rows({ processes: [after, gone] }))], [[['It was not checked:', 'It was broken off.']], []]);
 });
 
+test('a check whose candidate is not told has no row while others are kept too, unless it is at work or was asked for here', () => {
+  const gone = process({ key: 'gone', candidate: candidateOf('9'), state: refused('stopped', 'It was stopped.') });
+  const ask = asked({ id: 'check gone', want: { do: 'check', key: 'gone', scenario: 'release', changes: 'listed' }, of: null, standing: 'began', isSettled: true });
+  const shown = (/** @type {Partial<Here>} */ there, /** @type {Parameters<typeof rows>[1]} */ over = {}) => told(rows({ processes: [gone], hasMore: true, ...there }, over)).length;
+  assert.deepEqual([shown({}), shown({ hasMore: false }), shown({ processes: [process({ candidate: candidateOf('9') })] }), shown({}, { asks: [ask] })], [0, 1, 1, 1]);
+});
+
 test('a check that was asked to stop before its candidate was known says so in the row of the candidate', () => {
   const stop = asked({ id: 'stop check-1', want: { do: 'stop', key: 'check-1' }, of: 'check-1', standing: 'began' });
   const shown = (/** @type {Ask} */ ask) => rows({ kept: [kept({ standing: 'checking' })], processes: [process()] }, { asks: [ask] });

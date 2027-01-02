@@ -23,8 +23,8 @@ import { tr } from './translate.js';
 /** How many branches stand in the list at once. */
 const MOST_BRANCHES = 50;
 
-/** Whether the branch of a change may have to be typed: the machine did not name every one, or a name stands typed already. @param {StartsKnown} known @param {Choice} choice */
-export const takesNames = ({ told, list }, { typed }) => typed !== '' || (told === null ? list.standing === 'failed' : !told.allBranches);
+/** Whether the branch of a change may have to be typed: the machine did not name every one, or the person typed one already. @param {StartsKnown} known @param {Choice} choice */
+export const takesNames = ({ told, list }, { hasTyped }) => hasTyped || (told === null ? list.standing === 'failed' : !told.allBranches);
 
 /** Takes a change out. The focus goes to the one that stands in its place then, or to the first field. @param {Choosing & { branch: string }} props */
 const TakeOut = ({ choice, change, branch }) => h('button', {
@@ -91,7 +91,7 @@ function TypedBranch({ choice, change, isOther, why }) {
           value: choice.typed,
           'aria-invalid': why === null ? undefined : 'true',
           'aria-describedby': why === null ? undefined : 'check-branch-error',
-          onInput: typedInto((typed) => change({ ...choice, typed })),
+          onInput: typedInto((typed) => change({ ...choice, typed, hasTyped: true })),
           onKeyDown: (/** @type {KeyboardEvent} */ event) => {
             // `Enter` in a field of a form sends the form; here it adds the branch.
             if (event.key === 'Enter') {
@@ -115,7 +115,7 @@ function Branches({ choice, change, known, why }) {
   const branches = told?.branches ?? [];
   const fitting = branches.filter((name) => name.toLowerCase().includes(sought.trim().toLowerCase()));
   const shown = fitting.slice(0, MOST_BRANCHES);
-  const isOpen = why !== null || (turned ?? (list.standing === 'failed' || choice.typed !== ''));
+  const isOpen = why !== null || (turned ?? (list.standing === 'failed' || choice.hasTyped));
   return h(
     'details',
     {

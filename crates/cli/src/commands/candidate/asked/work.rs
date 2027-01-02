@@ -155,6 +155,18 @@ impl Work {
         }
     }
 
+    /// Whether it is a check that makes no trial again which ended before it.
+    pub(super) const fn goes_on(&self) -> bool {
+        match self {
+            Self::Again { goes_on, .. } => *goes_on,
+            Self::Check { .. }
+            | Self::Propose { .. }
+            | Self::Tell { .. }
+            | Self::Publish { .. }
+            | Self::Remove { .. } => false,
+        }
+    }
+
     /// Whether it has the records of all candidates for itself.
     pub(super) const fn takes_records(&self) -> bool {
         match self {

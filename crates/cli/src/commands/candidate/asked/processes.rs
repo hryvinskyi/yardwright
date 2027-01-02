@@ -79,6 +79,11 @@ impl Process {
         self.candidate.as_ref()
     }
 
+    /// When it began, where what was tried before counts for nothing in it.
+    pub(super) fn checks_anew_since(&self) -> Option<OffsetDateTime> {
+        (!self.work().goes_on()).then_some(self.kept.began_at)
+    }
+
     /// What it does.
     pub(super) const fn work(&self) -> &Work {
         &self.kept.work

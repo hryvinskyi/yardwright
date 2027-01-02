@@ -3,8 +3,9 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { bodyOf, choiceAt, lackingOf, pick, pickPull, scenarioOf, stopsOf } from '../src/candidate-choice.js';
+import { takesNames } from '../src/candidate-check-changes.js';
 import { here, process, scenario } from './candidate-sample.js';
-import { offeredPull } from './kanban-starts-sample.js';
+import { offeredPull, toldOf } from './kanban-starts-sample.js';
 
 /** @typedef {import('../src/candidate-choice.js').Choice} Choice */
 /** @typedef {import('../src/candidate-scenarios.js').Scenario} Scenario */
@@ -27,6 +28,12 @@ test('a check is asked for with the scenario and the changes in the order in whi
     { scenario: 'release', changes: { branches: ['taxes', 'totals'] } },
     { scenario: 'release', changes: { branches: ['taxes', 'totals'] } },
   ]);
+});
+
+test('the field for the name of a branch stays once something was typed in it, also when every branch is named by then', () => {
+  const known = toldOf({ allBranches: true });
+  const shown = (/** @type {Partial<import('../src/candidate-choice.js').Choice>} */ over) => takesNames(known, opened(here(), over));
+  assert.deepEqual([shown({}), shown({ typed: '', hasTyped: true })], [false, true]);
 });
 
 test('a pull request and its branch are one change, and one from a fork cannot be picked', () => {
@@ -63,5 +70,5 @@ test('another place begins with its own first scenario and without the changes o
   const before = pick(opened(here(), { isByHand: true, typed: 'rates' }), 'totals');
   const there = having([scenario({ name: 'nightly' }), scenario()]);
   const after = choiceAt({ id: 'studio', here: there });
-  assert.deepEqual([before.scenario, after, scenarioOf(after, there)?.name], ['release', { place: 'studio', scenario: 'nightly', isByHand: false, picked: [], typed: '' }, 'nightly']);
+  assert.deepEqual([before.scenario, after, scenarioOf(after, there)?.name], ['release', { place: 'studio', scenario: 'nightly', isByHand: false, picked: [], typed: '', hasTyped: false }, 'nightly']);
 });

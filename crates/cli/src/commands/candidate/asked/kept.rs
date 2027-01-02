@@ -2,6 +2,8 @@
 
 use std::cmp::Reverse;
 
+use time::OffsetDateTime;
+
 use yw_candidate::Verdict;
 use yw_domain::proposal::CandidateDigest;
 use yw_domain::run::candidates::{CandidatesHere, KeptCandidate, Standing};
@@ -28,10 +30,37 @@ pub(super) struct Kept {
 pub(super) enum Checked<'a> {
     /// There is none.
     Nothing,
-    /// This one; `None` while its changes are being put together.
-    Named(Option<&'a CandidateDigest>),
+    /// By a check from the browser.
+    Named {
+        /// The candidate; `None` while its changes are being put together.
+        candidate: Option<&'a CandidateDigest>,
+        /// When the check began, where it is one from the start.
+        anew_since: Option<OffsetDateTime>,
+    },
     /// The one that this process checks, if it checks any.
     By(i32),
+}
+
+impl Checked<'_> {
+    /// What is known of the `candidate` of the `record` now, and whether it is the one that is being checked.
+    pub(super) fn known(self, candidate: &CandidateDigest, record: Record) -> (Record, bool) {
+        match self {
+            Self::Named {
+                candidate: Some(checked),
+                anew_since,
+            } if checked == candidate => {
+                let record = match anew_since {
+                    Some(began_at) => record.of_the_check_begun_at(began_at),
+                    None => record.of_the_check_at_work(),
+                };
+                (record, true)
+            }
+            Self::By(process) if record.checked_by == Some(process) => {
+                (record.of_the_check_at_work(), true)
+            }
+            Self::Nothing | Self::Named { .. } | Self::By(_) => (record, false),
+        }
+    }
 }
 
 /// Those of `journals` that were written last, and the one that is `named`. `file` says which can be published,
@@ -56,16 +85,7 @@ pub(super) fn kept(
         };
         match record {
             Ok(record) => {
-                let is_checked = match checked {
-                    Checked::Nothing => false,
-                    Checked::Named(one) => one == Some(&candidate),
-                    Checked::By(process) => record.checked_by == Some(process),
-                };
-                let record = if is_checked {
-                    record.of_the_check_at_work()
-                } else {
-                    record
-                };
+                let (record, is_checked) = checked.known(&candidate, record);
                 read.push((record.began_at, told(candidate, &record, file, is_checked)));
             }
             Err(why) => unread.push(KeptCandidate::Unreadable {
