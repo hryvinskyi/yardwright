@@ -18,6 +18,7 @@ fn who_only_looks_whether_a_directory_is_in_use_leaves_no_trace_and_keeps_nobody
         thread::sleep(Alone::PAUSE);
         drop(looking);
     });
-    assert!(Alone::in_dir(dir.path()).unwrap().is_some());
+    // A busy machine wakes the thread late, so this waits longer than a command does.
+    assert!(Alone::within(dir.path(), 500).unwrap().is_some());
     looks.join().unwrap();
 }

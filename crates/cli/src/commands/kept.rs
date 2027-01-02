@@ -91,6 +91,10 @@ impl Alone {
     /// # Errors
     /// Nothing can be written there.
     pub(super) fn in_dir(dir: &Path) -> io::Result<Option<Self>> {
+        Self::within(dir, Self::TRIES)
+    }
+
+    fn within(dir: &Path, tries: usize) -> io::Result<Option<Self>> {
         private_dir(dir)?;
         let mut file = OpenOptions::new()
             .write(true)
@@ -98,7 +102,7 @@ impl Alone {
             .truncate(false)
             .mode(0o600)
             .open(dir.join(Self::LOCK))?;
-        for _ in 0..Self::TRIES {
+        for _ in 0..tries {
             match file.try_lock() {
                 Ok(()) => {
                     file.set_len(0)?;
