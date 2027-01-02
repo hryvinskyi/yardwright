@@ -187,7 +187,7 @@ const fn anything() -> Query<'static> {
 }
 
 /// That a document `d` is one in which the query looks.
-const LOOKED_IN: &str = "d.shelf = :shelf AND (:label IS NULL OR d.label = :label)
+pub(crate) const LOOKED_IN: &str = "d.shelf = :shelf AND (:label IS NULL OR d.label = :label)
     AND (:within IS NULL OR substr(d.path, 1, length(:within)) = :within)";
 
 /// The sections that one way of searching puts forward.

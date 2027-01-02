@@ -64,6 +64,11 @@ impl Target<'_> {
         let ends = ways.iter().filter_map(|way| way.parts.last());
         ends.flat_map(|end| NameKey::meant_by(end)).collect()
     }
+
+    /// Whether it leads above the top of the project from the document at `from`.
+    pub fn leads_out(self, from: &DocumentPath) -> bool {
+        Route::from_folder(from, self.text).above > 0
+    }
 }
 
 /// What a link leads to.

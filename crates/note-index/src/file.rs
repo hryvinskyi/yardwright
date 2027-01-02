@@ -9,13 +9,18 @@ use rusqlite::{Connection, OpenFlags};
 
 use crate::error::IndexError;
 
-/// The layout of the tables. A file with another one is replaced.
-const LAYOUT: u32 = 1;
+/// The layout of the tables. A file with another one is replaced, but for the one before.
+const LAYOUT: u32 = 2;
+
+/// The layout without [`FINDINGS`].
+const BEFORE_FINDINGS: u32 = 1;
 
 /// What says that a file is an index of this crate: "ywnx".
 const MARK: u32 = 0x7977_6e78;
 
 const TABLES: &str = include_str!("tables.sql");
+
+const FINDINGS: &str = include_str!("findings.sql");
 
 /// How long a connection waits for a writer.
 const PATIENCE: Duration = Duration::from_secs(5);
@@ -90,16 +95,28 @@ fn lay_out(path: &Path) -> Result<(), IndexError> {
     db.pragma_update_and_check(None, "journal_mode", "wal", |_| Ok(()))?;
     let writing = db.transaction()?;
     writing.execute_batch(TABLES)?;
+    writing.execute_batch(FINDINGS)?;
     writing.pragma_update(None, "user_version", LAYOUT)?;
     Ok(writing.commit()?)
 }
 
-/// Whether the tables are of this layout and whole.
+/// Whether the tables are whole and of this layout. Those of the one before get what they lack: the vectors in them
+/// take hours to be made again.
 fn is_sound(path: &Path) -> Result<bool, IndexError> {
-    let db = connect(path)?;
+    let mut db = connect(path)?;
     let found: u32 = db.pragma_query_value(None, "user_version", |row| row.get(0))?;
     let sound: String = db.query_row("PRAGMA quick_check(1)", [], |row| row.get(0))?;
-    Ok(found == LAYOUT && sound == "ok")
+    if sound != "ok" {
+        return Ok(false);
+    }
+    if found == BEFORE_FINDINGS {
+        let writing = db.transaction()?;
+        writing.execute_batch(FINDINGS)?;
+        writing.pragma_update(None, "user_version", LAYOUT)?;
+        writing.commit()?;
+        return Ok(true);
+    }
+    Ok(found == LAYOUT)
 }
 
 /// The file that SQLite puts beside the one at `path`.

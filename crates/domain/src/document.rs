@@ -3,6 +3,7 @@
 mod conflict;
 mod directory;
 mod kept;
+mod link_fault;
 mod path;
 mod role;
 mod version;
@@ -11,6 +12,7 @@ mod writing;
 pub use conflict::{ConflictEnd, ConflictState, DocumentConflict, Editions};
 pub use directory::{Directory, Leads, LinkForm, PathTaken, Place, Retold, Standing, Target};
 pub use kept::{Document, FormerPath};
+pub use link_fault::{FaultyLink, LinkAt, LinkFault};
 pub use path::{DocumentKind, DocumentPath, DocumentPathError, NameKey, PathKey};
 pub use role::{DocumentRole, RoleRule, RoleRuleError, RoleSign, SupersededSign};
 pub use version::{

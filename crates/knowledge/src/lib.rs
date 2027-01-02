@@ -19,6 +19,7 @@ mod dependencies;
 mod error;
 mod excerpt;
 mod indexing;
+mod links;
 mod meanings;
 mod progress;
 mod question;
@@ -26,18 +27,23 @@ mod reading;
 mod related;
 mod searching;
 mod sections;
+mod stale;
 
 pub use dependencies::Dependencies;
 pub use error::KnowledgeError;
 pub use indexing::{IndexNotes, LookedThrough};
+pub use links::CheckLinks;
 pub use meanings::{Cosines, Meanings, Model, Standing};
 pub use question::{MOST_PHRASINGS, Question, QuestionError};
 pub use related::{FindRelated, Related, RelatedNotes, Why};
 pub use searching::{Coverage, FoundNotes, MeaningUsed, NoteHit, SearchNotes, SearchNotesInput};
-pub use yw_note_index::{Found, Index, IndexError};
+pub use stale::{ListStale, ListStaleInput, StaleNotes, StalePart, StaleRow};
+pub use yw_note_index::{Found, Index, IndexError, Turn};
 
 #[cfg(test)]
 mod indexing_tests;
+#[cfg(test)]
+mod links_tests;
 #[cfg(test)]
 mod related_tests;
 #[cfg(test)]

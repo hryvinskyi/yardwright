@@ -172,3 +172,27 @@ fn a_label_names_the_block_it_ends_or_stands_below() {
         assert_eq!(read(text).labels, [], "{text}");
     }
 }
+
+#[test]
+fn a_link_leads_to_a_heading_by_its_words() {
+    let note = read("# Plan\n\n## First step: `go`!\n\n## Other\n\n### Notes\n\nSaid. ^one\n");
+    for (headings, label, is_there) in [
+        (&["Plan"][..], None, true),
+        (&["first step go"], None, true),
+        (&["first-step-go"], None, true),
+        (&["first-step-go-1"], None, true),
+        (&["Plan", "Notes"], None, true),
+        (&["Other", "Notes"], None, true),
+        (&["First step: `go`!", "Notes"], None, false),
+        (&["First"], None, false),
+        (&[], Some("ONE"), true),
+        (&[], Some("two"), false),
+    ] {
+        let headings: Vec<String> = headings.iter().map(|title| (*title).to_owned()).collect();
+        assert_eq!(
+            note.has_place(&headings, label),
+            is_there,
+            "{headings:?} {label:?}"
+        );
+    }
+}

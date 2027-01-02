@@ -25,8 +25,8 @@ use yw_domain::project::ProjectSlug;
 use yw_note_index::Index;
 
 use crate::{
-    Cosines, Dependencies, FoundNotes, IndexNotes, Meanings, Model, Question, SearchNotes,
-    SearchNotesInput, Standing,
+    CheckLinks, Cosines, Dependencies, FoundNotes, IndexNotes, Meanings, Model, Question,
+    SearchNotes, SearchNotesInput, Standing,
 };
 
 pub const ON: &str = r#"{"knowledge": {"enabled": true}}"#;
@@ -265,6 +265,16 @@ impl Bases {
         let notes = self.read_all().await;
         while self.indexing.describe_next().await.unwrap() {}
         notes
+    }
+
+    /// Brings the index up to the notes, and looks at their links.
+    pub async fn check_links(&mut self) {
+        self.read_all().await;
+        let mut links = CheckLinks::new(&self.deps);
+        links.look().await.unwrap();
+        while let Some((_, checked)) = links.check_next().await {
+            checked.unwrap();
+        }
     }
 
     /// Whether these letters stand in the file of the index or in the log beside it.

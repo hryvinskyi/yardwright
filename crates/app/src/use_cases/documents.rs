@@ -9,6 +9,7 @@ mod desk;
 mod editing;
 mod erasing;
 mod finding;
+mod link_faults;
 mod links;
 mod live;
 mod looking;
@@ -32,6 +33,7 @@ use yw_domain::ids::{DocumentId, VersionId};
 pub use conflicts::{SettleConflictInput, SettleDocumentConflict};
 pub use editing::{EditDocument, EditDocumentInput};
 pub use erasing::{EraseDocumentTexts, EraseDocumentTextsInput, ErasedTexts};
+pub use link_faults::{LinksLookedAt, PlaceAsked, Surroundings};
 pub use live::{
     Confirmed, GatherLiveDocuments, Held, Joined, LiveDocument, LiveLook, LivePerson, LiveRefused,
     LiveTickets, LiveWriting, RejoinBase, WriteLive,

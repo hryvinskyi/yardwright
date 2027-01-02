@@ -65,7 +65,7 @@ impl Leading {
     }
 }
 
-fn target_of(link: &Link) -> Target<'_> {
+pub(super) fn target_of(link: &Link) -> Target<'_> {
     Target {
         text: &link.target,
         form: match link.kind {

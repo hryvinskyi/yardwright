@@ -88,6 +88,18 @@ impl Directory {
         });
         Self::new(lying.chain(left))
     }
+
+    /// Where those of the documents that are removed lay last. What is there now does not show in it.
+    pub fn of_removed(documents: &[Document]) -> Self {
+        let removed = documents
+            .iter()
+            .filter(|document| document.removed_at.is_some());
+        Self::new(removed.map(|document| Place {
+            document: document.id,
+            path: document.path.clone(),
+            standing: Standing::Here,
+        }))
+    }
 }
 
 #[cfg(test)]

@@ -203,14 +203,14 @@ pub use documents::{
     ChangeOutcome, ConfirmStatement, ConfirmStatementInput, Confirmed, DocumentAsOf,
     DocumentChange, DocumentFacts, DocumentHistory, DocumentParagraphs, DocumentPlace,
     EditDocument, EditDocumentInput, EraseDocumentTexts, EraseDocumentTextsInput, ErasedTexts,
-    GatherLiveDocuments, Held, Joined, KeepKnownAddresses, KnowledgeReader, ListStatementChecks,
-    LiveDocument, LiveLook, LivePerson, LiveRefused, LiveTickets, LiveWriting, MadeFrom,
-    MoveDocument, MoveDocumentInput, Naming, NoteAt, OfferedAddress, OpenKnowledge, Portion,
-    PutChecksInForce, ReadDocuments, RejoinBase, RejoinDocument, RejoinDocumentInput,
-    RemoveDocument, RemoveDocumentInput, RestoreDocument, RestoreDocumentInput, RestoredDocument,
-    RewriteDocumentLinks, SeenAddress, SettleConflictInput, SettleDocumentConflict, ShownAddress,
-    ShownCheck, Signature, SignedConflict, SignedVersion, StatementChecks, WriteDocument,
-    WriteDocumentInput, WriteLive,
+    GatherLiveDocuments, Held, Joined, KeepKnownAddresses, KnowledgeReader, LinksLookedAt,
+    ListStatementChecks, LiveDocument, LiveLook, LivePerson, LiveRefused, LiveTickets, LiveWriting,
+    MadeFrom, MoveDocument, MoveDocumentInput, Naming, NoteAt, OfferedAddress, OpenKnowledge,
+    PlaceAsked, Portion, PutChecksInForce, ReadDocuments, RejoinBase, RejoinDocument,
+    RejoinDocumentInput, RemoveDocument, RemoveDocumentInput, RestoreDocument,
+    RestoreDocumentInput, RestoredDocument, RewriteDocumentLinks, SeenAddress, SettleConflictInput,
+    SettleDocumentConflict, ShownAddress, ShownCheck, Signature, SignedConflict, SignedVersion,
+    StatementChecks, Surroundings, WriteDocument, WriteDocumentInput, WriteLive,
 };
 pub use drop_item::{DropItem, DropItemInput, DroppedItem};
 pub use edit_check::{EditCheck, EditCheckInput, EditVerdicts};

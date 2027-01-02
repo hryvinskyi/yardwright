@@ -2,7 +2,8 @@
 //! members write, once the burst of writes has gone quiet for [`QUIET_FOR`], so what they change
 //! is searchable within seconds without a pass per write.
 //!
-//! After a pass over the items, the index of the notes is brought up to what they say. Then, until
+//! After a pass over the items, the index of the notes is brought up to what they say, and the links in
+//! them are looked at. Then, until
 //! the next pass, notes and the definitions of the published code are given their vectors, a portion
 //! of the one and a portion of the other in turn. A write ends this after the portions that are under
 //! way.
@@ -15,7 +16,7 @@ use tokio::sync::broadcast::error::{RecvError, TryRecvError};
 use tokio::time::Instant;
 
 use yw_code_team::DescribeDefinitions;
-use yw_knowledge::IndexNotes;
+use yw_knowledge::{CheckLinks, IndexNotes};
 use yw_search::Indexer;
 
 use crate::adapters::Wakeup;
@@ -32,6 +33,8 @@ pub const QUIET_FOR: Duration = Duration::from_millis(250);
 pub struct AfterItems {
     /// The notes, when the server finds them.
     pub notes: Option<IndexNotes>,
+    /// The links in the notes, when the server finds the notes.
+    pub links: Option<CheckLinks>,
     /// The definitions of the published code, when they are found by meaning.
     pub definitions: Option<DescribeDefinitions>,
 }
@@ -91,6 +94,9 @@ pub async fn run_indexer(
         if let Some(notes) = notes.as_mut() {
             read_notes(notes, is_wanted).await;
         }
+        if let Some(links) = after.links.as_mut() {
+            check_links(links, is_wanted).await;
+        }
         let is_due = Instant::now() >= due;
         let mut definitions = after.definitions.as_mut().filter(|_| is_due);
         if let Some(some) = definitions.as_mut()
@@ -143,6 +149,23 @@ async fn read_notes(notes: &mut IndexNotes, is_wanted: impl Fn() -> bool) {
     }
     if let Err(error) = notes.purge_when_due().await {
         tracing::error!(error = ?error, "the words of changed notes could not be taken out of the file of the index");
+    }
+}
+
+/// Looks at the links of changed notes, until the indexer is wanted for something else. As with the notes, one
+/// portion is looked at in any case.
+async fn check_links(links: &mut CheckLinks, is_wanted: impl Fn() -> bool) {
+    if let Err(error) = links.look().await {
+        tracing::error!(error = ?error, "the links in the notes could not be looked at");
+        return;
+    }
+    while let Some((project, checked)) = links.check_next().await {
+        if let Err(error) = checked {
+            tracing::error!(project = %project, error = ?error, "the links in a project's notes could not be looked at; the next pass tries again");
+        }
+        if is_wanted() {
+            break;
+        }
     }
 }
 

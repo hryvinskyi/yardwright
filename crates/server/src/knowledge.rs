@@ -8,7 +8,9 @@ use std::sync::Arc;
 
 use thiserror::Error;
 
-use yw_knowledge::{Dependencies, FindRelated, Index, IndexError, IndexNotes, SearchNotes};
+use yw_knowledge::{
+    CheckLinks, Dependencies, FindRelated, Index, IndexError, IndexNotes, SearchNotes,
+};
 
 use crate::error::ApiError;
 use crate::hold::{DatabaseHold, HoldError};
@@ -104,5 +106,10 @@ impl Knowledge {
     /// The work that keeps the index as the notes are. One task does it.
     pub fn indexing(&self) -> IndexNotes {
         IndexNotes::new(&self.deps)
+    }
+
+    /// The work that looks at the links in the notes. The same task does it.
+    pub fn link_checks(&self) -> CheckLinks {
+        CheckLinks::new(&self.deps)
     }
 }

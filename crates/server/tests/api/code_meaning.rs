@@ -248,6 +248,7 @@ async fn notes_and_definitions_get_their_vectors_in_turn() {
         Arc::new(Indexer::new(world.store.clone(), Meaning::Off)),
         AfterItems {
             notes: Some(knowledge.indexing()),
+            links: Some(knowledge.link_checks()),
             definitions: describing,
         },
         Duration::from_millis(50),

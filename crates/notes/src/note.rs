@@ -150,6 +150,31 @@ impl Note {
         path
     }
 
+    /// Whether a link that names these headings, or else the label, leads to a place in the document. Only letters
+    /// and numbers are compared: some links leave other signs out, or write them as `-`.
+    pub fn has_place(&self, headings: &[String], label: Option<&str>) -> bool {
+        if let Some(label) = label {
+            return self
+                .labels
+                .iter()
+                .any(|own| own.name.eq_ignore_ascii_case(label));
+        }
+        let Some((last, above)) = headings.split_last() else {
+            return true;
+        };
+        (0..self.sections.len()).any(|section| {
+            let path = self.path(Some(section));
+            let Some((title, outer)) = path.split_last() else {
+                return false;
+            };
+            let mut outer = outer.iter();
+            says_heading(title, last)
+                && above
+                    .iter()
+                    .all(|heading| outer.any(|title| says_heading(title, heading)))
+        })
+    }
+
     /// What makes the links of `text`, which the document was read from, lead where `to` says; those of which
     /// it says nothing stay.
     pub fn retargeted(&self, text: &str, to: impl FnMut(&Link) -> Option<String>) -> Retargeted {
@@ -260,6 +285,19 @@ impl<'t> Parts<'t> {
         self.rest(self.text.len());
         self.all
     }
+}
+
+/// Whether `heading` in a link names the heading `title`. A number at its end can say which of several alike it is.
+fn says_heading(title: &str, heading: &str) -> bool {
+    let plain = |words: &str| -> String {
+        let signs = words.chars().filter(|sign| sign.is_alphanumeric());
+        signs.flat_map(char::to_lowercase).collect()
+    };
+    let title = plain(title);
+    title == plain(heading)
+        || heading.rsplit_once('-').is_some_and(|(words, number)| {
+            number.bytes().all(|sign| sign.is_ascii_digit()) && title == plain(words)
+        })
 }
 
 #[cfg(test)]

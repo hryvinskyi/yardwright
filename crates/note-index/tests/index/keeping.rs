@@ -178,6 +178,26 @@ fn an_index_that_is_damaged_or_of_another_layout_is_made_anew() {
 }
 
 #[test]
+fn an_index_of_the_layout_before_keeps_its_vectors() {
+    let desk = Desk::new();
+    desk.put(1, &["apples"]);
+    desk.give_vectors(|_| vec![1.0, 0.0]);
+    let file = desk.copy();
+    let before = rusqlite::Connection::open(&file).unwrap();
+    before
+        .execute_batch("DROP TABLE findings; DROP TABLE looked; PRAGMA user_version = 1;")
+        .unwrap();
+    drop(before);
+    let (index, was_thrown_away) = Index::open(&file).unwrap();
+    assert!(!was_thrown_away);
+    let standing = index.standing(SHELF, MODEL).unwrap();
+    assert_eq!((standing.sections, standing.without_vector), (1, 0));
+    assert_eq!(index.to_look_at(SHELF, "links", 9).unwrap(), (vec![1], 1));
+    drop(index);
+    assert!(!Index::open(&file).unwrap().1);
+}
+
+#[test]
 fn a_file_of_somebody_else_stays_as_it_is() {
     let directory = tempfile::tempdir().unwrap();
     let file = directory.path().join("other");

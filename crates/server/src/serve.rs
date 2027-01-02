@@ -332,13 +332,19 @@ pub async fn serve(
         CodeGraphs::On(graphs) => graphs.describing(),
         CodeGraphs::Off | CodeGraphs::Unusable => None,
     };
-    let notes = match &knowledge {
-        KnowledgeSearch::On(knowledge) => Some(knowledge.indexing()),
-        KnowledgeSearch::Off | KnowledgeSearch::Unusable => None,
+    let (notes, links) = match &knowledge {
+        KnowledgeSearch::On(knowledge) => {
+            (Some(knowledge.indexing()), Some(knowledge.link_checks()))
+        }
+        KnowledgeSearch::Off | KnowledgeSearch::Unusable => (None, None),
     };
     let indexer = tokio::spawn(run_indexer(
         Arc::new(Indexer::new(store.clone(), meaning)),
-        AfterItems { notes, definitions },
+        AfterItems {
+            notes,
+            links,
+            definitions,
+        },
         INDEX_EVERY,
         notifier.subscribe(),
         stopping.signal(),

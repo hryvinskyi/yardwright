@@ -6,6 +6,9 @@
 //! keeps the words and where a section stands, and no text but its opening, of which the vector is made. So a
 //! caller reads what it shows from where the texts are kept, and sees there whether they are still the same.
 //!
+//! A caller that looks at the documents in a way of its own keeps its [`Finding`]s here too, and learns which
+//! documents it has to look at again.
+//!
 //! Everything in the file can be made again. An index that is damaged or of another layout is replaced by an
 //! empty one; a file that holds anything else is left alone.
 //!
@@ -25,11 +28,13 @@
 mod asked;
 mod error;
 mod file;
+mod findings;
 mod index;
 mod numbers;
 mod search;
 
 pub use asked::names_of;
 pub use error::IndexError;
+pub use findings::{Finding, ListedFinding, Sought, Turn};
 pub use index::{Digest, Facts, Index, Opening, Section, Standing};
 pub use search::{Direction, Found, Hit, Query};

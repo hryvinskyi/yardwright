@@ -1,6 +1,7 @@
 //! The documents of a project for a block that reads them beside the use cases here, by the same rules.
 
 use std::collections::BTreeSet;
+use std::ops::Range;
 use std::sync::Arc;
 
 use yw_domain::document::{
@@ -8,11 +9,13 @@ use yw_domain::document::{
 };
 use yw_domain::ids::{DocumentId, ProjectId, VersionId};
 use yw_domain::settings::KnowledgeSettings;
-use yw_notes::{Front, Note, Value};
+use yw_domain::statement::ParagraphDigest;
+use yw_notes::{Fingerprint, Front, Note, Value};
 
 use super::content::MARKS;
 use super::desk::{Desk, Hand};
 use super::finding::{found, latest_text};
+use super::link_faults::Surroundings;
 use super::links::{leading_to, names_in};
 use super::meaning::directory_of;
 use crate::actor::Actor;
@@ -208,6 +211,19 @@ impl OpenKnowledge {
         Ok(directory_of(&named))
     }
 
+    /// The same, with the removed ones beside them.
+    ///
+    /// # Errors
+    /// When the store fails.
+    pub async fn surroundings(&mut self, names: &BTreeSet<NameKey>) -> StoreResult<Surroundings> {
+        let project = self.project();
+        let named = self.work.documents_named(project, names).await?;
+        Ok(Surroundings {
+            there: directory_of(&named),
+            removed: Directory::of_removed(&named.documents),
+        })
+    }
+
     /// The names that the document has and had.
     ///
     /// # Errors
@@ -227,7 +243,7 @@ impl OpenKnowledge {
 pub struct NoteAt<'p> {
     /// Its pieces.
     pub note: Note,
-    path: &'p DocumentPath,
+    pub(super) path: &'p DocumentPath,
 }
 
 impl<'p> NoteAt<'p> {
@@ -260,6 +276,16 @@ impl<'p> NoteAt<'p> {
     /// The names of the documents that its links can mean.
     pub fn names(&self) -> BTreeSet<NameKey> {
         names_in(&self.note, std::slice::from_ref(self.path))
+    }
+
+    /// The headings above the paragraph that is known by this digest, and where its text stands, in bytes; `None`
+    /// when the note has no such paragraph.
+    pub fn paragraph(&self, digest: &ParagraphDigest) -> Option<(Vec<&str>, Range<usize>)> {
+        let fingerprint = Fingerprint::parse(digest.as_str())?;
+        let mut paragraphs = self.note.paragraphs.iter();
+        let paragraph = paragraphs.find(|paragraph| paragraph.fingerprint == fingerprint)?;
+        let place = paragraph.span.start..paragraph.span.end;
+        Some((self.note.path(paragraph.section), place))
     }
 
     /// The documents to which its links lead, each by one link or more that can mean nothing else.

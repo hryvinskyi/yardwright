@@ -1,17 +1,18 @@
 //! Keeping the index of the notes as the notes are.
 
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use time::{Duration, OffsetDateTime};
 
 use yw_app::use_cases::{NoteAt, OpenKnowledge};
-use yw_domain::document::{ContentDigest, Document, DocumentKind};
+use yw_domain::document::{ContentDigest, Document, DocumentKind, NameKey};
 use yw_domain::ids::{DocumentId, ProjectId, VersionId};
 use yw_domain::settings::KnowledgeSettings;
 use yw_note_index::{Digest, Facts};
 
 use crate::dependencies::{Dependencies, shelf_of};
 use crate::error::KnowledgeError;
+use crate::links::LINKS;
 use crate::meanings::Standing;
 use crate::progress::{Come, Reach};
 use crate::reading::said;
@@ -87,6 +88,8 @@ struct Comparing {
 struct Portion {
     notes: Vec<Changed>,
     gone: Vec<u64>,
+    /// What links may say that lead to a document which is another one now.
+    names: BTreeSet<NameKey>,
     bytes: usize,
 }
 
@@ -287,7 +290,11 @@ impl IndexNotes {
     async fn compare(&self, open: &mut OpenKnowledge) -> Result<Comparing, KnowledgeError> {
         let began_at = open.last_version().await?.unwrap_or(VersionId(0));
         let shelf = shelf_of(open.project());
-        let kept = self.deps.write(move |index| index.documents(&shelf));
+        let kept = self.deps.write(move |index| {
+            // What a note links to may have changed unseen.
+            index.look_again_at_all(&shelf, LINKS)?;
+            index.documents(&shelf)
+        });
         let kept = kept.await?.into_iter();
         Ok(Comparing {
             began_at,
@@ -328,7 +335,10 @@ impl IndexNotes {
                 let names = names.iter().map(|name| name.as_str().to_owned()).collect();
                 index.put(&shelf, &facts, &indexed(text, &read, path), &names)?;
             }
-            index.remove(&shelf, &portion.gone)
+            index.remove(&shelf, &portion.gone)?;
+            let names = portion.names.iter().map(|name| name.as_str().to_owned());
+            let names: Vec<String> = names.collect();
+            index.look_again_at_linking(&shelf, LINKS, &names)
         });
         keep.await
     }
@@ -380,6 +390,7 @@ async fn changed(
     let is_last = found.is_empty();
     for document in found {
         version = document.head;
+        portion.names.extend(open.names_of(&document).await?);
         let digest = open.digest(&document).await?;
         match of_note(&document, digest.as_ref()) {
             Some(digest) => portion.take(open, document, digest).await?,
