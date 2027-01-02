@@ -176,15 +176,18 @@ changes[].title
 [the file of a pipeline]
 contract = 2 (required)
 steps[]
-steps[].does = work | answer | approval | checks | review (required)
+steps[].attempts
+steps[].does = work | answer | approval | decision | checks | review (required)
 steps[].expect = pass | fail
 steps[].instructions
 steps[].name (required)
 steps[].outcomes[]
+steps[].question
 steps[].run[]
 steps[].run[].command (required)
 steps[].run[].name (required)
 steps[].when
+steps[].when_changed[]
 title (required)
 
 [the manifest of an extension]
