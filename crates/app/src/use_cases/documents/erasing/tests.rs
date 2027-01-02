@@ -1,13 +1,18 @@
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
+use yw_domain::commit::CommitSha;
 use yw_domain::document::ConflictState;
+use yw_domain::ids::CheckId;
+use yw_domain::repo::RepoId;
+use yw_domain::statement::{AddressText, KnownAddress, ParagraphDigest, StatementCheck};
 
 use super::super::restoring::{RestoreDocument, RestoreDocumentInput};
-use super::super::testing::{Base, key, refusal};
+use super::super::testing::{Base, fingerprint, key, refusal};
 use super::super::writing::{WriteDocument, WriteDocumentInput};
 use super::*;
 use crate::ports::Offload;
+use crate::records::CheckFilter;
 
 async fn erase(
     base: &Base,
@@ -188,4 +193,52 @@ async fn the_latest_version_and_those_of_others_are_not_erased_nor_what_is_named
     let mut tx = base.env.deps.store.read().await.unwrap();
     let text = tx.version_text(base.env.project, first).await.unwrap();
     assert_eq!(text.as_deref(), Some("One\n"));
+}
+
+#[tokio::test]
+async fn a_check_of_an_erased_paragraph_goes_with_it_and_so_do_its_addresses() {
+    let base = Base::new().await;
+    let both = "Fees by `Fees::total`.\n\nRates by `Rates::of`.\n";
+    let id = base.begin("a.md", both).await;
+    let first = base.document(id).await.head;
+    let project = base.env.project;
+    let mut tx = base.env.deps.store.begin().await.unwrap();
+    for (number, written) in [(0, "Fees::total"), (1, "Rates::of")] {
+        let digest = fingerprint(both, number).to_string();
+        let check = StatementCheck {
+            id: CheckId(u64::try_from(number).unwrap() + 1),
+            document: id,
+            paragraph: ParagraphDigest::parse(&digest).unwrap(),
+            version: first,
+            by: base.bob().member,
+            run: None,
+            at: base.env.deps.clock.now(),
+            said: None,
+            addresses: Vec::new(),
+            left_out: Vec::new(),
+        };
+        tx.insert_check(project, &check).await.unwrap();
+        let known = KnownAddress {
+            document: id,
+            written: AddressText::parse(written).unwrap(),
+            repo: RepoId::parse("default").unwrap(),
+            path: "src/fees.rs".to_owned(),
+            symbol: None,
+            commit: CommitSha::parse("aaaa").unwrap(),
+        };
+        tx.keep_known_addresses(project, &[known]).await.unwrap();
+    }
+    tx.commit().await.unwrap();
+    let left = "Rates by `Rates::of`.\n";
+    base.overwrite(base.alice(), "a.md", id, left).await;
+
+    erase(&base, base.alice(), id, &[first]).await.unwrap();
+
+    let mut tx = base.env.deps.store.read().await.unwrap();
+    let checks = tx.checks(project, CheckFilter::default(), None, 9).await;
+    let checks: Vec<CheckId> = checks.unwrap().iter().map(|kept| kept.check.id).collect();
+    assert_eq!(checks, [CheckId(2)]);
+    let known = tx.known_addresses(project, id).await.unwrap();
+    let known: Vec<&str> = known.iter().map(|known| known.written.as_str()).collect();
+    assert_eq!(known, ["Rates::of"]);
 }

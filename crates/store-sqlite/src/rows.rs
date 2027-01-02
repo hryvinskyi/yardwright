@@ -56,6 +56,7 @@ mod saved_texts;
 mod sessions;
 mod settings;
 mod slots;
+mod statements;
 mod store_steps;
 mod subtasks;
 mod threads;

@@ -6,6 +6,7 @@ mod code;
 mod code_tests;
 mod documents;
 mod items;
+mod statements;
 mod tracker;
 
 use axum::http::StatusCode;
@@ -53,6 +54,7 @@ use candidates::{candidate_details, candidate_status};
 pub(super) use code::told;
 use documents::{document_details, document_status};
 use items::{file_status, item_status};
+use statements::{statement_details, statement_status};
 use tracker::{tracker_details, tracker_status, tracker_token_status};
 
 const fn membership_status(refused: &MembershipRefused) -> StatusCode {
@@ -229,6 +231,7 @@ pub(super) fn status_of(error: &AppError) -> StatusCode {
         AppError::Item(refused) => item_status(refused),
         AppError::Candidate(refused) => candidate_status(refused),
         AppError::Document(refused) => document_status(refused),
+        AppError::Statement(refused) => statement_status(refused),
         AppError::Membership(refused) => membership_status(refused),
         AppError::SignIn(refused) => match refused {
             SignInRefused::TicketGone => StatusCode::NOT_FOUND,
@@ -316,6 +319,7 @@ pub(super) fn details_of(error: &AppError) -> Map<String, Value> {
         AppError::Tracker(refused) => tracker_details(refused, &mut details),
         AppError::Candidate(refused) => candidate_details(refused, &mut details),
         AppError::Document(refused) => document_details(refused, &mut details),
+        AppError::Statement(refused) => statement_details(refused, &mut details),
         AppError::ProjectMoved { to: Some(to) } => details.put("moved_to", to.as_str()),
         AppError::ProjectEnds { at, by } => {
             details.time("at", *at);

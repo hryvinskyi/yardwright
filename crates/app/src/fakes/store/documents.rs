@@ -161,14 +161,18 @@ fn file_of(conflict: &DocumentConflict) -> Option<&ContentDigest> {
     }
 }
 
-fn most_of<T>(found: impl Iterator<Item = T>, most: u32) -> Vec<T> {
+pub(super) fn most_of<T>(found: impl Iterator<Item = T>, most: u32) -> Vec<T> {
     found
         .take(usize::try_from(most).unwrap_or(usize::MAX))
         .collect()
 }
 
 /// Stores a record under a key that has none; one that is there stays.
-fn insert_new<K: Ord, V>(records: &mut BTreeMap<K, V>, key: K, record: V) -> StoreResult<()> {
+pub(super) fn insert_new<K: Ord, V>(
+    records: &mut BTreeMap<K, V>,
+    key: K,
+    record: V,
+) -> StoreResult<()> {
     match records.entry(key) {
         Entry::Occupied(_) => Err(StoreError::Duplicate),
         Entry::Vacant(free) => {
@@ -178,7 +182,7 @@ fn insert_new<K: Ord, V>(records: &mut BTreeMap<K, V>, key: K, record: V) -> Sto
     }
 }
 
-fn unknown(what: &str) -> StoreError {
+pub(super) fn unknown(what: &str) -> StoreError {
     StoreError::Corrupt {
         what: format!("{what} is not stored"),
     }

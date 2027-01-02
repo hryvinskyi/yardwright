@@ -47,6 +47,12 @@ INSERT INTO document_conflicts VALUES
 INSERT INTO document_live VALUES ({p}, ~71, 501, ~74, 2, 502, x'0200');
 INSERT INTO document_live_edits VALUES ({p}, ~71, 3, ~12, 1176, x'0201');
 INSERT INTO document_sendings VALUES ({p}, ~12, 'key-71', 'digest-c', ~71, ~74, '[~76]');
+INSERT INTO statement_checks VALUES
+    ({p}, ~78, ~71, 'digest-d', ~73, ~12, 'r-archive', 1177, 'Read it', '[{"written":"src/fees.rs"}]', '[]', 1178,
+        '{"api":"abc1"}'),
+    ({p}, ~79, ~71, 'digest-e', ~74, ~11, NULL, 1179, NULL, '[{"written":"src/fees.rs"}]', '["fee"]', NULL, NULL);
+INSERT INTO statement_sendings VALUES ({p}, ~12, 'key-78', 'digest-f', ~78);
+INSERT INTO statement_addresses VALUES ({p}, ~71, 'api', 'fee', 'src/fees.rs', 'fee', 'abc1');
 INSERT INTO member_calls VALUES ({p}, ~11, 1905);
 INSERT INTO items (project_id, id, external_ref, title, status, repo, remote, created_by,
     created_at, priority, areas_hint, source_status, closed, source, severity, module,

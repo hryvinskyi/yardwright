@@ -4,6 +4,7 @@
 mod archive;
 mod channel_rows;
 mod claims;
+mod code_proofs;
 mod deliveries;
 mod dependencies;
 mod documents;
@@ -52,6 +53,7 @@ mod saved_texts;
 mod search;
 mod sessions;
 mod slots;
+mod statements;
 mod store;
 mod subtasks;
 mod threads;
@@ -68,6 +70,7 @@ pub use archive::{
 };
 pub use channel_rows::ChannelRows;
 pub use claims::ClaimRows;
+pub use code_proofs::{AddressAnswer, AddressAsked, CodeProofs, CodeToday, FoundAddress, Holds};
 pub use deliveries::DeliveryRows;
 pub use dependencies::DependencyRows;
 pub use documents::{DocumentConflictRows, DocumentRows, DocumentVersionRows, HistoryPacking};
@@ -128,6 +131,7 @@ pub use search::{
 };
 pub use sessions::SessionRows;
 pub use slots::SlotRows;
+pub use statements::StatementRows;
 pub use store::{Store, StoreError, StoreResult, Tx};
 pub use subtasks::SubtaskRows;
 pub use threads::{AckRows, ClaimThreadRows, RaisedRows, ThreadRows};

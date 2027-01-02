@@ -12,6 +12,7 @@ mod notify;
 mod projects;
 mod queue;
 mod sessions;
+mod statements;
 mod threads;
 
 use yw_domain::ids::EventId;
@@ -37,6 +38,7 @@ pub use notify::{
 pub use projects::{Closed, InProject, Moved, ProjectRecord, ToldClosed};
 pub use queue::{QueueFilter, QueuePosition, QueuedItem};
 pub use sessions::SessionRecord;
+pub use statements::{CheckFilter, CheckSending};
 pub use threads::{
     ClaimThread, EscalationRecord, MessageRecord, ReadMark, ThreadActivity, ThreadRecord,
     ThreadSummary, WrittenBy,

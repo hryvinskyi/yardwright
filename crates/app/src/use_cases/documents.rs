@@ -21,6 +21,7 @@ mod removing;
 mod restoring;
 mod rewriting;
 mod sending;
+mod statements;
 #[cfg(test)]
 mod testing;
 mod writing;
@@ -45,6 +46,10 @@ pub use rejoining::{MadeFrom, RejoinDocument, RejoinDocumentInput};
 pub use removing::{RemoveDocument, RemoveDocumentInput};
 pub use restoring::{RestoreDocument, RestoreDocumentInput, RestoredDocument};
 pub use rewriting::RewriteDocumentLinks;
+pub use statements::{
+    ConfirmStatement, ConfirmStatementInput, KeepKnownAddresses, ListStatementChecks,
+    OfferedAddress, PutChecksInForce, SeenAddress, ShownAddress, ShownCheck, StatementChecks,
+};
 pub use writing::{WriteDocument, WriteDocumentInput};
 
 /// What became of a change of a document.

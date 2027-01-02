@@ -119,6 +119,7 @@ pub fn refusal(error: &AppError) -> Option<String> {
         | AppError::ConfirmExhausted
         | AppError::NothingToConfirm
         | AppError::Document(_)
+        | AppError::Statement(_)
         | AppError::CodeTooSoon { .. }
         | AppError::StoredSettings(_)
         | AppError::TrackerToken(_)

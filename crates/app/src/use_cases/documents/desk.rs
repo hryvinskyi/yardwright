@@ -1,5 +1,6 @@
 //! What every change of a document does alike: who may make it, how it is stored, and what is told of it.
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use time::OffsetDateTime;
@@ -10,7 +11,8 @@ use yw_domain::document::{
 };
 use yw_domain::event::{DocumentChanged, EventKind};
 use yw_domain::hot_rule::HotRuleRegistry;
-use yw_domain::ids::{ConflictId, DocumentId, ProjectId, VersionId};
+use yw_domain::ids::{CheckId, ConflictId, DocumentId, ProjectId, VersionId};
+use yw_domain::repo::RepoId;
 use yw_domain::run::RunKey;
 use yw_domain::settings::KnowledgeSettings;
 
@@ -21,6 +23,7 @@ use super::{ChangeOutcome, DocumentChange};
 use crate::actor::Actor;
 use crate::dependencies::Dependencies;
 use crate::error::{AppError, DocumentRefused};
+use crate::named::Names;
 use crate::ports::{
     Clock, EventNotifier, HistoryPacking, IdGen, JointTexts, Offload, Store, StoreResult, aside,
 };
@@ -232,6 +235,26 @@ impl Desk {
     pub(super) async fn settings(&self, work: &mut Work) -> Result<KnowledgeSettings, AppError> {
         let settings = work.project_settings(&self.hot_rules).await?;
         Ok(settings.knowledge().clone())
+    }
+
+    /// The repositories whose code graphs are open to this member.
+    pub(super) async fn readable_repos(
+        &self,
+        work: &mut Work,
+        actor: &Actor,
+    ) -> Result<BTreeSet<RepoId>, AppError> {
+        let settings = work.project_settings(&self.hot_rules).await?;
+        let names = Names::load(work).await?;
+        let handle = names.handle(actor.member)?;
+        let repos = settings.repos().iter();
+        let open = repos.filter(|repo| repo.code.is_read_by(&handle));
+        Ok(open.map(|repo| repo.id.clone()).collect())
+    }
+
+    /// The id of the next check, which is above `last`, that of the latest one in the project.
+    pub(super) fn next_check(&self, last: Option<CheckId>) -> CheckId {
+        let after_last = last.map_or(0, |last| last.0.saturating_add(1));
+        CheckId(self.ids.next().max(after_last))
     }
 
     /// What `work` comes to, away from the threads that answer requests.

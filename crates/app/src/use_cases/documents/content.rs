@@ -30,7 +30,7 @@ pub(super) struct Room {
 }
 
 /// That of a refusal.
-const REFUSAL: Room = Room {
+pub(super) const REFUSAL: Room = Room {
     paragraphs: 50,
     bytes: 64 * 1024,
 };

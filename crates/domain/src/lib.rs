@@ -64,6 +64,7 @@ pub mod session;
 pub mod settings;
 pub mod sign_in;
 pub mod slot;
+pub mod statement;
 mod text;
 pub mod text_refs;
 pub mod tracker;

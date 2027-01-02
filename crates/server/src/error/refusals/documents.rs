@@ -102,7 +102,7 @@ pub(super) fn document_details(refused: &DocumentRefused, details: &mut Details)
     }
 }
 
-fn put_paragraphs(there: &ShownParagraphs, details: &mut Details) {
+pub(super) fn put_paragraphs(there: &ShownParagraphs, details: &mut Details) {
     let paragraphs: Vec<ParagraphView<'_>> =
         there.paragraphs.iter().map(ParagraphView::of).collect();
     details.put("paragraphs", paragraphs);

@@ -52,5 +52,5 @@ pub use dependencies::Dependencies;
 pub use error::{
     AppError, CandidateRefused, DocumentRefused, LabelRefused, MembershipRefused, ProjectRefused,
     ProposalRefusal, RunOrderRefused, RunPictureRefused, RunWordsRefused, SavedTextRefused,
-    TrackerRefused, TrackerTokenRefused, WordPictureRefused,
+    StatementRefused, TrackerRefused, TrackerTokenRefused, WordPictureRefused,
 };

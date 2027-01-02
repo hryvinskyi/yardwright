@@ -3650,6 +3650,7 @@ worktrees::TakeAnswer.worktree (may be null)
 [the codes of refusals]
 ack_not_required
 address_changed
+address_invalid
 already_escalated
 ambiguous_area
 ambiguous_candidate
@@ -3688,6 +3689,8 @@ edit_spills
 edit_twice
 embedding_failed
 end_unsupported
+evidence_differs
+evidence_incomplete
 evidence_not_accepted
 file_gone
 file_too_large
@@ -3828,6 +3831,7 @@ ranks_out_of_order
 recipient_moved
 recipient_written_otherwise
 repo_unreadable
+repository_closed
 repository_differs_from_ref
 reserved
 role_changed_meanwhile
@@ -3874,6 +3878,8 @@ slug_differs
 stage_mismatch
 stale
 starts_unsupported
+statement_too_large
+statement_without_code
 store_busy
 taken_over
 target_moved

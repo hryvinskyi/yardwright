@@ -200,15 +200,17 @@ pub use create_member::{CreateMember, CreateMemberInput, CreatedMember};
 pub use delete_thread::{DeleteThread, DeletedThread};
 pub use deliver::{ClaimDelivery, DeliveryAsk};
 pub use documents::{
-    ChangeOutcome, Confirmed, DocumentAsOf, DocumentChange, DocumentFacts, DocumentHistory,
-    DocumentParagraphs, DocumentPlace, EditDocument, EditDocumentInput, EraseDocumentTexts,
-    EraseDocumentTextsInput, ErasedTexts, GatherLiveDocuments, Held, Joined, KnowledgeReader,
+    ChangeOutcome, ConfirmStatement, ConfirmStatementInput, Confirmed, DocumentAsOf,
+    DocumentChange, DocumentFacts, DocumentHistory, DocumentParagraphs, DocumentPlace,
+    EditDocument, EditDocumentInput, EraseDocumentTexts, EraseDocumentTextsInput, ErasedTexts,
+    GatherLiveDocuments, Held, Joined, KeepKnownAddresses, KnowledgeReader, ListStatementChecks,
     LiveDocument, LiveLook, LivePerson, LiveRefused, LiveTickets, LiveWriting, MadeFrom,
-    MoveDocument, MoveDocumentInput, Naming, NoteAt, OpenKnowledge, Portion, ReadDocuments,
-    RejoinBase, RejoinDocument, RejoinDocumentInput, RemoveDocument, RemoveDocumentInput,
-    RestoreDocument, RestoreDocumentInput, RestoredDocument, RewriteDocumentLinks,
-    SettleConflictInput, SettleDocumentConflict, Signature, SignedConflict, SignedVersion,
-    WriteDocument, WriteDocumentInput, WriteLive,
+    MoveDocument, MoveDocumentInput, Naming, NoteAt, OfferedAddress, OpenKnowledge, Portion,
+    PutChecksInForce, ReadDocuments, RejoinBase, RejoinDocument, RejoinDocumentInput,
+    RemoveDocument, RemoveDocumentInput, RestoreDocument, RestoreDocumentInput, RestoredDocument,
+    RewriteDocumentLinks, SeenAddress, SettleConflictInput, SettleDocumentConflict, ShownAddress,
+    ShownCheck, Signature, SignedConflict, SignedVersion, StatementChecks, WriteDocument,
+    WriteDocumentInput, WriteLive,
 };
 pub use drop_item::{DropItem, DropItemInput, DroppedItem};
 pub use edit_check::{EditCheck, EditCheckInput, EditVerdicts};

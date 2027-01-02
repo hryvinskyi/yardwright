@@ -13,6 +13,7 @@ mod run_words;
 mod saved_text;
 mod sentences;
 mod sign_in;
+mod statement;
 mod tracker;
 mod tracker_token;
 mod word_pictures;
@@ -60,6 +61,7 @@ pub use run_pictures::RunPictureRefused;
 pub use run_words::RunWordsRefused;
 pub use saved_text::SavedTextRefused;
 pub use sign_in::SignInRefused;
+pub use statement::{AddressFault, Lack, StatementRefused};
 pub use tracker::TrackerRefused;
 pub use tracker_token::TrackerTokenRefused;
 pub use word_pictures::WordPictureRefused;
@@ -143,6 +145,9 @@ pub enum AppError {
     /// A document is not changed. Boxed for the same reason.
     #[error(transparent)]
     Document(Box<DocumentRefused>),
+    /// What a document says about the code is not taken for checked. Boxed for the same reason.
+    #[error(transparent)]
+    Statement(Box<StatementRefused>),
     /// A label is not saved, or an item does not get the labels it was to have.
     #[error(transparent)]
     Label(#[from] LabelRefused),
@@ -402,6 +407,7 @@ impl AppError {
             Self::SavedText(refused) => refused.code(),
             Self::Candidate(refused) => refused.code(),
             Self::Document(refused) => refused.code(),
+            Self::Statement(refused) => refused.code(),
             Self::Label(refused) => refused.code(),
             Self::Claim(refused) => match refused.reason {
                 ClaimRefused::RunConflict => "run_claim_conflict",
@@ -554,6 +560,12 @@ impl From<CandidateRefused> for AppError {
 impl From<DocumentRefused> for AppError {
     fn from(refused: DocumentRefused) -> Self {
         Self::Document(Box::new(refused))
+    }
+}
+
+impl From<StatementRefused> for AppError {
+    fn from(refused: StatementRefused) -> Self {
+        Self::Statement(Box::new(refused))
     }
 }
 

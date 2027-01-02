@@ -90,6 +90,11 @@ id_type!(
     ConflictId
 );
 id_type!(
+    /// That somebody checked what a paragraph of a document says. Of two checks the later one has the greater
+    /// number.
+    CheckId
+);
+id_type!(
     /// A conversation.
     ThreadId
 );

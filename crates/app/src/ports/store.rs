@@ -77,6 +77,7 @@ use super::saved_texts::SavedTextRows;
 use super::search::ItemIndexRows;
 use super::sessions::SessionRows;
 use super::slots::SlotRows;
+use super::statements::StatementRows;
 use super::subtasks::SubtaskRows;
 use super::threads::{AckRows, ClaimThreadRows, RaisedRows, ThreadRows};
 use super::tracker::TrackerTokenRows;
@@ -150,6 +151,7 @@ pub trait Tx:
     + DocumentVersionRows
     + DocumentConflictRows
     + LiveDocumentRows
+    + StatementRows
     + ClaimRows
     + RadarRows
     + DependencyRows

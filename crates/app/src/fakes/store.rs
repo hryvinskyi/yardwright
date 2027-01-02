@@ -64,6 +64,7 @@ mod run_pictures;
 mod run_questions;
 mod runs;
 mod saved_texts;
+mod statements;
 mod subtasks;
 mod tracker_tokens;
 mod word_pictures;
@@ -84,6 +85,7 @@ use proposals::ProposalsState;
 use run_orders::RunOrdersState;
 use runs::RunsState;
 use saved_texts::SavedTextState;
+use statements::StatementsState;
 use tracker_tokens::TrackerTokenState;
 
 use crate::item_facts::{ComputedLinks, PULL_REQUEST_EVENTS, ReportedPr, pull_requests};
@@ -143,6 +145,7 @@ struct State {
     reactions: Vec<(ProjectId, GivenReaction)>,
     documents: DocumentsState,
     live: LiveDocumentsState,
+    statements: StatementsState,
     files: Vec<(ProjectId, StoredFile)>,
     news: NewsState,
     links: Vec<(ProjectId, Link)>,
@@ -779,7 +782,8 @@ impl State {
             .or_else(|| {
                 let document = |of, id| self.documents.has_document(of, id);
                 let version = |of, id| self.documents.has_version(of, id);
-                self.live.dangling(document, version, member)
+                (self.live.dangling(document, version, member))
+                    .or_else(|| self.statements.dangling(document, version, member))
             })
     }
 }

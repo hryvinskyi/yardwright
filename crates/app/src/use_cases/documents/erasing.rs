@@ -2,11 +2,12 @@
 
 use std::collections::BTreeSet;
 
-use yw_domain::document::ContentDigest;
+use yw_domain::document::{ContentDigest, DocumentKind};
 use yw_domain::ids::{ConflictId, DocumentId, VersionId};
 
 use super::desk::{Desk, Hand, MOST_TRIES};
-use super::finding::{ever_found, ever_of_version};
+use super::finding::{ever_found, ever_of_version, latest_text};
+use super::statements::StillThere;
 use crate::actor::Actor;
 use crate::dependencies::Dependencies;
 use crate::error::{AppError, DocumentRefused};
@@ -126,6 +127,7 @@ impl EraseDocumentTexts {
         if !done.erased.is_empty() {
             work.erase_contents(project, document, &done.erased).await?;
             work.drop_unheld_files(project, &digests).await?;
+            forget_statements(&mut work, document, &done.erased).await?;
         }
         for digest in &digests {
             done.held_elsewhere += work.versions_holding(project, digest).await?;
@@ -140,6 +142,26 @@ impl EraseDocumentTexts {
         }
         Ok(Some(done))
     }
+}
+
+/// Erases what would tell of the texts of these versions: the checks of what the document does not say any more,
+/// and the addresses that are not in it any more.
+async fn forget_statements(
+    work: &mut Work,
+    document: DocumentId,
+    versions: &BTreeSet<VersionId>,
+) -> Result<(), AppError> {
+    let project = work.project_id();
+    let document = work.document(project, document).await?;
+    let Some(document) = document.filter(|one| one.path.kind() == DocumentKind::Note) else {
+        return Ok(());
+    };
+    let there = StillThere::in_text(&latest_text(work, &document).await?)?;
+    let erase = work.erase_checks(project, document.id, versions, &there.paragraphs);
+    erase.await?;
+    let drop = work.drop_known_addresses(project, document.id, &there.addresses);
+    drop.await?;
+    Ok(())
 }
 
 /// The open conflicts of the document that were made from one of these versions.

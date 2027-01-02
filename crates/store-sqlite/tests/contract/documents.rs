@@ -34,19 +34,19 @@ contract!(
     a_record_of_a_document_that_names_a_missing_one_fails_the_commit,
 );
 
-const NOTE: DocumentId = DocumentId(701);
-const OTHER: DocumentId = DocumentId(702);
+pub(super) const NOTE: DocumentId = DocumentId(701);
+pub(super) const OTHER: DocumentId = DocumentId(702);
 const PICTURE: DocumentId = DocumentId(703);
 
 fn path(text: &str) -> DocumentPath {
     DocumentPath::parse(text).unwrap()
 }
 
-fn digest(content: &[u8]) -> ContentDigest {
+pub(super) fn digest(content: &[u8]) -> ContentDigest {
     ContentDigest::from_bytes(Sha256::digest(content).into())
 }
 
-fn document(id: DocumentId, at: &str, head: u64) -> Document {
+pub(super) fn document(id: DocumentId, at: &str, head: u64) -> Document {
     Document {
         id,
         path: path(at),
@@ -56,7 +56,12 @@ fn document(id: DocumentId, at: &str, head: u64) -> Document {
 }
 
 /// A version whose number is `id`, written by Alice at that second.
-fn version(id: u64, of: &Document, previous: Option<u64>, content: &[u8]) -> DocumentVersion {
+pub(super) fn version(
+    id: u64,
+    of: &Document,
+    previous: Option<u64>,
+    content: &[u8],
+) -> DocumentVersion {
     DocumentVersion {
         id: VersionId(id),
         document: of.id,
@@ -73,7 +78,7 @@ fn version(id: u64, of: &Document, previous: Option<u64>, content: &[u8]) -> Doc
 }
 
 /// Stores a note with its first version, under the number that is its head.
-async fn put_note(tx: &mut dyn Tx, project: ProjectId, note: &Document, text: &str) {
+pub(super) async fn put_note(tx: &mut dyn Tx, project: ProjectId, note: &Document, text: &str) {
     tx.insert_document(project, note).await.unwrap();
     let first = version(note.head.get(), note, None, text.as_bytes());
     let text = VersionContent::Text(text.to_owned());

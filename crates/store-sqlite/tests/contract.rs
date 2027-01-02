@@ -227,6 +227,7 @@ mod contract {
     mod run_pictures;
     mod runs;
     mod saved_texts;
+    mod statements;
     mod tracker;
     mod tracker_tokens;
     mod word_pictures;

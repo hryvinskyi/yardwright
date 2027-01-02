@@ -458,11 +458,11 @@ fn signatures(names: &Names, authors: &[DocumentAuthor]) -> Result<Vec<Signature
 }
 
 /// How many rows to read for `most` of them: one more tells that others follow.
-const fn more(most: u32) -> u32 {
+pub(super) const fn more(most: u32) -> u32 {
     most.saturating_add(1)
 }
 
-fn portion<T, Id>(mut rows: Vec<T>, most: u32, id: impl Fn(&T) -> Id) -> Portion<T, Id> {
+pub(super) fn portion<T, Id>(mut rows: Vec<T>, most: u32, id: impl Fn(&T) -> Id) -> Portion<T, Id> {
     let most = usize::try_from(most).unwrap_or(usize::MAX);
     let is_cut = rows.len() > most;
     rows.truncate(most);
