@@ -195,3 +195,25 @@ fn a_document_of_many_sections_leaves_room_for_the_others() {
         assert_eq!(found, [1, 2]);
     }
 }
+
+#[test]
+fn a_late_place_among_the_words_does_not_outweigh_what_is_meant() {
+    let desk = Desk::new();
+    desk.put(1, &["pears in the north"]);
+    desk.put(
+        2,
+        &["a long text of the north that names apples once among much else"],
+    );
+    for document in 3..43 {
+        desk.put(document, &["apples"]);
+    }
+    desk.give_vectors(|words| match words {
+        words if words.contains("pears") => NORTH.to_vec(),
+        words if words.contains("north") => vec![1.0, 0.2],
+        _ => EAST.to_vec(),
+    });
+    let found = desk.found(&alike("apples", &NORTH));
+    let place = |document| found.iter().position(|found| *found == document);
+    assert!(place(1) < place(2), "{found:?}");
+    assert!(place(2).is_some());
+}

@@ -16,6 +16,10 @@ const PUT_FORWARD: usize = 50;
 /// How many sections of one document it puts forward, so that a long one leaves room for the others.
 const OF_EACH: usize = 6;
 
+/// How many places of a list count in full. A section that stands later in it only comes before those that stand
+/// later still: among all that holds one word of a question, hardly any place says something.
+const COUNTED: u32 = 30;
+
 /// The constant of reciprocal rank fusion: a section counts `1 / (60 + rank)` in each list it stands in.
 const RANK_CONSTANT: f64 = 60.0;
 
@@ -70,7 +74,20 @@ pub struct Found {
 struct Judged {
     names: u32,
     score: f64,
+    /// What its late places count. It decides only between sections of one score.
+    late: f64,
     found: Found,
+}
+
+impl Judged {
+    fn stands_at(&mut self, rank: u32, counts: f64) {
+        let score = counts / (RANK_CONSTANT + f64::from(rank));
+        if rank <= COUNTED {
+            self.score += score;
+        } else {
+            self.late += score;
+        }
+    }
 }
 
 impl Index {
@@ -103,7 +120,7 @@ impl Index {
             let sections = with_phrases(&reading, shelf, &asked.words.join(" OR "), query)?;
             for (rank, section) in (1_u32..).zip(sections) {
                 let of = judged.entry(section).or_default();
-                of.score += WORDS_COUNT * known * known / (RANK_CONSTANT + f64::from(rank));
+                of.stands_at(rank, WORDS_COUNT * known * known);
                 of.found.by_words = true;
             }
         }
@@ -113,7 +130,7 @@ impl Index {
             let sections = closest(&reading, shelf, direction, &vector, query)?;
             for (rank, section) in (1_u32..).zip(sections) {
                 let of = judged.entry(section).or_default();
-                of.score += 1.0 / (RANK_CONSTANT + f64::from(rank));
+                of.stands_at(rank, 1.0);
                 of.found.by_meaning = true;
             }
         }
@@ -328,6 +345,7 @@ fn in_order(db: &Connection, judged: HashMap<i64, Judged>) -> Result<Vec<Hit>, I
         Judged {
             names,
             score,
+            late,
             found,
         },
     ) in judged
@@ -342,12 +360,13 @@ fn in_order(db: &Connection, judged: HashMap<i64, Judged>) -> Result<Vec<Hit>, I
             };
             Ok((weight, hit))
         })?;
-        hits.push((names, score * weight, section, hit));
+        hits.push((names, score * weight, late * weight, section, hit));
     }
     hits.sort_by(|left, right| {
         (right.0.cmp(&left.0))
             .then(right.1.total_cmp(&left.1))
-            .then(left.2.cmp(&right.2))
+            .then(right.2.total_cmp(&left.2))
+            .then(left.3.cmp(&right.3))
     });
     Ok(hits.into_iter().map(|(.., hit)| hit).collect())
 }
