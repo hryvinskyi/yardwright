@@ -1136,7 +1136,7 @@ fn handle(field: &str, text: &str) -> Result<Handle, Failure> {
 }
 
 /// The failure of an input value: the field at fault and what is wrong with it.
-fn invalid(field: &str, problem: &str) -> Failure {
+pub(super) fn invalid(field: &str, problem: &str) -> Failure {
     Failure::config("invalid_input", sentence(&format!("`{field}`: {problem}")))
 }
 

@@ -452,5 +452,5 @@ pub struct VersionsErased {
     /// How many other versions in the project hold the same as one of them did.
     pub held_elsewhere: u64,
     /// The open conflicts of the document that have a part of what one of them held.
-    pub conflicts: Vec<ConflictId>,
+    pub conflicts: BTreeSet<ConflictId>,
 }

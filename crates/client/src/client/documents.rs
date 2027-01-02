@@ -155,8 +155,8 @@ impl Client {
     /// `POST /v1/knowledge/document/restore`.
     ///
     /// # Errors
-    /// `knowledge_off`, `not_found`, `version_outdated`, `document_not_removed`, `text_erased`, and the refusals
-    /// of a path that is taken; [`ClientError`].
+    /// `knowledge_off`, `not_found`, `version_outdated`, `document_not_removed`, `text_erased`, `documents_full`,
+    /// and the refusals of a path that is taken; [`ClientError`].
     pub async fn restore_document(
         &self,
         document: &RestoreDocument,
@@ -207,7 +207,7 @@ impl Client {
     ///
     /// # Errors
     /// `knowledge_off`, `not_found`; `conflict_settled` when it ended in the other way; `place_changed`;
-    /// [`ClientError`].
+    /// `text_erased`; [`ClientError`].
     pub async fn settle_conflict(
         &self,
         conflict: ConflictId,

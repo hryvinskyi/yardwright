@@ -674,7 +674,7 @@ impl Tools {
     }
 
     #[tool(
-        description = "Write a whole note: a new one, or over the version that you read, which from names. What others changed since that version stays; where they changed the same paragraph, theirs stays in the document and yours waits as a conflict, which the answer names. To change a part of a long note, use yw_kb_edit instead. A text that lost most of its paragraphs is refused until accept_loss says that it is meant."
+        description = "Write a whole note: a new one, or over the version that you read, which from names. What others changed since that version stays; where they changed the same paragraph, theirs stays in the document and yours waits as a conflict, which the answer names and yw_kb_conflicts shows. To change a part of a long note, use yw_kb_edit instead. A text that lost most of its paragraphs is refused until accept_loss says that it is meant."
     )]
     async fn yw_kb_put(&self, Parameters(input): Parameters<KbPutInput>) -> CallToolResult {
         self.read_or_write(|base| async move { base.tool_put(input).await })

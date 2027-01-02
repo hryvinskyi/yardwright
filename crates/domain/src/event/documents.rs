@@ -44,7 +44,7 @@ impl DocumentChanged {
         }
         match self.authors.as_slice() {
             [DocumentAuthor::Member(member)] => Some(*member),
-            _ => None,
+            [DocumentAuthor::Name(_)] | [] | [_, _, ..] => None,
         }
     }
 

@@ -181,6 +181,7 @@ impl RestoreDocument {
             to,
             left,
             meant,
+            source: version,
             cause,
         };
         Ok((arrival, leading))

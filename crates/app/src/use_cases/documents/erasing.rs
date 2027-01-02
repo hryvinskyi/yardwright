@@ -33,8 +33,9 @@ pub struct ErasedTexts {
     pub erased: BTreeSet<VersionId>,
     /// How many other versions in the project hold the same as one of them did.
     pub held_elsewhere: u64,
-    /// The open conflicts of the document that have a part of what one of them held.
-    pub conflicts: Vec<ConflictId>,
+    /// The open conflicts that were made from one of them or against it, and those of any document whose file one
+    /// of them held.
+    pub conflicts: BTreeSet<ConflictId>,
 }
 
 /// Erases what earlier versions of a document held.
@@ -87,6 +88,8 @@ impl EraseDocumentTexts {
             done.held_elsewhere += work.versions_holding(project, digest).await?;
         }
         done.conflicts = conflicts_with(&mut work, document, &input.versions).await?;
+        let of_files = work.conflicts_holding(project, &digests).await?;
+        done.conflicts.extend(of_files);
         if !done.erased.is_empty() {
             work.commit_quietly().await?;
             let versions = done.erased.len();
@@ -101,13 +104,13 @@ async fn conflicts_with(
     work: &mut Work,
     document: DocumentId,
     versions: &BTreeSet<VersionId>,
-) -> Result<Vec<ConflictId>, AppError> {
+) -> Result<BTreeSet<ConflictId>, AppError> {
     let project = work.project_id();
     let filter = ConflictFilter {
         document: Some(document),
         settled: false,
     };
-    let mut found = Vec::new();
+    let mut found = BTreeSet::new();
     let mut after = None;
     loop {
         let some = work.conflicts(project, filter, after, CONFLICTS_AT_ONCE);

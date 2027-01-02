@@ -1,5 +1,7 @@
 //! The conflicts of the documents, and what the requests to change them did.
 
+use std::collections::BTreeSet;
+
 use async_trait::async_trait;
 use sqlx::sqlite::SqliteRow;
 
@@ -165,6 +167,25 @@ impl DocumentConflictRows for SqliteTx {
             .bind(of.transpose()?)
             .bind(most);
         self.all(statement).await?.iter().map(conflict).collect()
+    }
+
+    async fn conflicts_holding(
+        &mut self,
+        project: ProjectId,
+        files: &BTreeSet<ContentDigest>,
+    ) -> StoreResult<BTreeSet<ConflictId>> {
+        let statement = sqlx::query(
+            "SELECT id FROM document_conflicts WHERE project_id = ?1 AND settled_at IS NULL \
+             AND editions ->> '$.kind' = 'file' \
+             AND editions ->> '$.other' IN (SELECT value FROM json_each(?2))",
+        );
+        let statement = statement.bind(int(project.get())?).bind(json(files)?);
+        let rows = self.all(statement).await?;
+        let ids = rows.iter().map(|row| {
+            let id = Fields::of(row, "document_conflicts").number("id")?;
+            Ok(ConflictId(id))
+        });
+        ids.collect()
     }
 
     async fn insert_sending(

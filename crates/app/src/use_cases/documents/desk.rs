@@ -124,7 +124,7 @@ impl Desk {
         self.clock.now()
     }
 
-    /// Looks at the documents for a change that is worked out before it is stored.
+    /// Looks at the documents, also in a project that takes no changes any more.
     ///
     /// # Errors
     /// [`AppError::Forbidden`] for an integration; [`DocumentRefused::Off`] without a knowledge base;
@@ -141,7 +141,8 @@ impl Desk {
     /// As [`Self::look`].
     pub(super) async fn begin(&self, hand: Hand<'_>) -> Result<Work, AppError> {
         hand.actor.require_person()?;
-        let work = Work::begin_for(&*self.store, hand.actor).await?;
+        let mut work = Work::begin_for(&*self.store, hand.actor).await?;
+        work.require_here().await?;
         self.opened_by(work, hand).await
     }
 
@@ -150,7 +151,8 @@ impl Desk {
     /// # Errors
     /// [`AppError::Forbidden`] for anybody else; [`DocumentRefused::Off`] without a knowledge base.
     pub(super) async fn begin_administering(&self, actor: &Actor) -> Result<Work, AppError> {
-        let work = Work::begin_administering(&*self.store, actor).await?;
+        let mut work = Work::begin_administering(&*self.store, actor).await?;
+        work.require_here().await?;
         self.opened(work).await
     }
 
@@ -159,7 +161,8 @@ impl Desk {
     /// # Errors
     /// [`DocumentRefused::Off`] without a knowledge base.
     pub(super) async fn look_unattended(&self, project: ProjectId) -> Result<Work, AppError> {
-        let work = Work::adopt(self.store.read().await?, project);
+        let mut work = Work::adopt(self.store.read().await?, project);
+        work.require_here().await?;
         self.opened(work).await
     }
 
@@ -168,7 +171,8 @@ impl Desk {
     /// # Errors
     /// As [`Self::look_unattended`].
     pub(super) async fn begin_unattended(&self, project: ProjectId) -> Result<Work, AppError> {
-        let work = Work::begin_unattended(&*self.store, project).await?;
+        let mut work = Work::begin_unattended(&*self.store, project).await?;
+        work.require_here().await?;
         self.opened(work).await
     }
 
@@ -189,7 +193,6 @@ impl Desk {
     }
 
     async fn opened(&self, mut work: Work) -> Result<Work, AppError> {
-        work.require_here().await?;
         if !self.is_offered || !self.settings(&mut work).await?.enabled {
             return Err(DocumentRefused::Off.into());
         }
@@ -234,6 +237,7 @@ impl Desk {
         {
             return Ok(None);
         }
+        require_kept(&mut work, from).await?;
         let now = self.now();
         let against = document.head;
         let mut document = document.clone();
@@ -426,6 +430,20 @@ impl Desk {
         }
         Ok(())
     }
+}
+
+/// Refuses what was made of a version that an admin erased meanwhile: stored, it would bring back what is to be
+/// gone.
+///
+/// # Errors
+/// [`DocumentRefused::TextErased`] when the version holds nothing any more.
+pub(super) async fn require_kept(work: &mut Work, version: VersionId) -> Result<(), AppError> {
+    let project = work.project_id();
+    let stored = work.version(project, version).await?;
+    if stored.is_some_and(|stored| stored.content.is_none()) {
+        return Err(DocumentRefused::TextErased { version }.into());
+    }
+    Ok(())
 }
 
 pub(super) const fn outcome(is_written: bool) -> ChangeOutcome {

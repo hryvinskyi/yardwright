@@ -3,11 +3,12 @@
 use std::collections::BTreeSet;
 
 use yw_domain::document::{Document, DocumentPath, FormerPath, VersionCause};
+use yw_domain::ids::VersionId;
 
 use super::DocumentChange;
 use super::admission::{Admitted, naming, take_path};
 use super::content::Content;
-use super::desk::{Desk, Hand, Told, outcome};
+use super::desk::{Desk, Hand, Told, outcome, require_kept};
 use super::meaning::Meant;
 use crate::error::{AppError, DocumentRefused};
 
@@ -20,6 +21,8 @@ pub(super) struct Arrival {
     pub(super) left: Option<FormerPath>,
     /// Whose the names in both paths were, and in the links of its text.
     pub(super) meant: Meant,
+    /// The version whose content it is.
+    pub(super) source: VersionId,
     pub(super) content: Content,
     pub(super) cause: VersionCause,
 }
@@ -30,7 +33,8 @@ impl Desk {
     ///
     /// # Errors
     /// [`DocumentRefused::Exists`] when another document lies at the path; as [`Desk::admit`] when it may not
-    /// be taken; [`DocumentRefused::Full`] when the project has no room for one that comes back.
+    /// be taken; [`DocumentRefused::Full`] when the project has no room for one that comes back;
+    /// [`DocumentRefused::TextErased`] when nothing is left of the version whose content it is.
     pub(super) async fn arrive(
         &self,
         hand: Hand<'_>,
@@ -41,6 +45,7 @@ impl Desk {
             to,
             left,
             meant,
+            source,
             content,
             cause,
         } = arrival;
@@ -50,6 +55,7 @@ impl Desk {
         if stored.as_ref() != Some(&document) || !meant.still_holds(&mut work).await? {
             return Ok(None);
         }
+        require_kept(&mut work, source).await?;
         let was_removed = document.removed_at.is_some();
         let stays = !was_removed && document.path == to;
         let mut before = BTreeSet::new();

@@ -139,10 +139,16 @@ impl DocumentsState {
         let mut conflicts = self.conflicts.iter();
         versions
             .any(|((of, _), kept)| *of == project && kept.version.content.as_ref() == Some(digest))
-            || conflicts.any(|((of, _), conflict)| match &conflict.state {
-                ConflictState::Open(Editions::File { other }) => *of == project && other == digest,
-                ConflictState::Open(Editions::Text { .. }) | ConflictState::Settled { .. } => false,
-            })
+            || conflicts
+                .any(|((of, _), conflict)| *of == project && file_of(conflict) == Some(digest))
+    }
+}
+
+/// The file that an open conflict holds.
+fn file_of(conflict: &DocumentConflict) -> Option<&ContentDigest> {
+    match &conflict.state {
+        ConflictState::Open(Editions::File { other }) => Some(other),
+        ConflictState::Open(Editions::Text { .. }) | ConflictState::Settled { .. } => None,
     }
 }
 
@@ -549,6 +555,18 @@ impl DocumentConflictRows for MemoryTx {
                 && (filter.settled || is_open)
         });
         Ok(most_of(meant.map(|(_, conflict)| conflict.clone()), most))
+    }
+
+    async fn conflicts_holding(
+        &mut self,
+        project: ProjectId,
+        files: &BTreeSet<ContentDigest>,
+    ) -> StoreResult<BTreeSet<ConflictId>> {
+        let all = self.work.documents.conflicts.iter();
+        let holding = all.filter(|((of, _), conflict)| {
+            *of == project && file_of(conflict).is_some_and(|file| files.contains(file))
+        });
+        Ok(holding.map(|((_, id), _)| *id).collect())
     }
 
     async fn insert_sending(

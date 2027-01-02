@@ -12,7 +12,7 @@ use yw_notes::Span;
 
 use super::DocumentChange;
 use super::content::{Content, Edition, Since};
-use super::desk::{Desk, Hand, MOST_TRIES, NewVersion, Told, outcome};
+use super::desk::{Desk, Hand, MOST_TRIES, NewVersion, Told, outcome, require_kept};
 use super::finding::{lacks, latest, latest_text};
 use super::meaning::Meant;
 use crate::actor::Actor;
@@ -181,6 +181,7 @@ impl SettleDocumentConflict {
             conflict: conflict.id,
         };
         if let Some(content) = content {
+            require_kept(&mut work, conflict.against).await?;
             let mut authors = conflict.authors.clone();
             if !authors.contains(&hand.author()) {
                 authors.push(hand.author());

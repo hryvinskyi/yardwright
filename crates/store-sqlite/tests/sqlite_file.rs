@@ -550,12 +550,26 @@ mod sqlite_file {
             "120",
             "the latest is read as it is"
         );
-        let whole = "SELECT group_concat(ordinal) FROM document_texts WHERE is_whole = 1";
-        assert_eq!(scalar(&path, whole).await, "50,100,120");
+        let whole = "SELECT group_concat(ordinal, ',' ORDER BY ordinal DESC) FROM document_texts WHERE is_whole = 1";
+        assert_eq!(scalar(&path, whole).await, "120,99,49");
         let share = "SELECT CAST((SELECT SUM(length(packed)) FROM document_texts) * 100 \
                      / (SELECT SUM(size) FROM document_versions) AS TEXT)";
         let share: u32 = scalar(&path, share).await.parse().unwrap();
         assert!(share < 5, "{share} per cent");
+        let pages = "SELECT CAST(SUM(pgsize) * 100 / (SELECT SUM(size) FROM document_versions) AS TEXT) \
+                     FROM dbstat WHERE name = 'document_texts'";
+        let share: u32 = scalar(&path, pages).await.parse().unwrap();
+        assert!(share < 15, "the pages take {share} per cent");
+
+        let mut tx = store.begin().await.unwrap();
+        let erased = [48, 49, 50, 70].map(VersionId).into();
+        tx.erase_contents(ProjectId(1), NOTE, &erased)
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+        assert_eq!(scalar(&path, whole).await, "120,99,47");
+        let plain = "SELECT CAST(COUNT(plain) AS TEXT) FROM document_texts";
+        assert_eq!(scalar(&path, plain).await, "1");
     }
 
     #[tokio::test]

@@ -37,7 +37,7 @@ mod place;
 mod region;
 mod walk;
 
-pub use change::{Replacement, changes_to, place_before, replaced};
+pub use change::{Replacement, place_before, replaced};
 pub use edit::{Edit, EditRefused, ParagraphAt, edited, with_edition};
 pub use fault::{Fault, FaultKind};
 pub use front::{Entry, Front, Value};

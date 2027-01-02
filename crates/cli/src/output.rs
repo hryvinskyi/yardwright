@@ -158,7 +158,7 @@ impl Printer {
     pub fn failure(self, failure: &Failure) {
         self.note(&failure.message);
         if self.json && !failure.answered {
-            println!("{}", failure_json(failure));
+            println!("{}", escaped_json(&failure_json(failure).to_string()));
         }
     }
 

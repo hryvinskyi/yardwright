@@ -16,9 +16,12 @@ use crate::SqliteTx;
 use crate::codec::{Fields, int, json, nanos};
 use crate::error::{corrupt, unstorable};
 
+/// The table, as a fault in one of its rows names it.
+const VERSIONS: &str = "document_versions";
+
 /// What [`version_columns!`] reads.
 pub(super) fn version(row: &SqliteRow) -> StoreResult<DocumentVersion> {
-    let f = Fields::prefixed(row, "document_versions", "version_");
+    let f = Fields::prefixed(row, VERSIONS, "version_");
     Ok(DocumentVersion {
         id: VersionId(f.number("id")?),
         document: DocumentId(f.number("document_id")?),
@@ -50,7 +53,7 @@ impl SqliteTx {
             .optional(statement.bind(project).bind(document))
             .await?;
         row.map(|row| {
-            let f = Fields::of(&row, "document_versions");
+            let f = Fields::of(&row, VERSIONS);
             Ok(Last {
                 id: f.int("id")?,
                 ordinal: f.int("ordinal")?,
@@ -85,7 +88,7 @@ impl DocumentVersionRows for SqliteTx {
         let statement =
             sqlx::query("SELECT MAX(id) AS id FROM document_versions WHERE project_id = ?1");
         let row = self.one(statement.bind(int(project.get())?)).await?;
-        let id = Fields::of(&row, "document_versions").opt_number("id")?;
+        let id = Fields::of(&row, VERSIONS).opt_number("id")?;
         Ok(id.map(VersionId))
     }
 
@@ -185,7 +188,7 @@ impl DocumentVersionRows for SqliteTx {
         let Some(row) = row else {
             return Ok(None);
         };
-        let f = Fields::of(&row, "document_versions");
+        let f = Fields::of(&row, VERSIONS);
         let Some(digest) = f.opt_parse("content", ContentDigest::parse)? else {
             return Ok(None);
         };
@@ -258,7 +261,7 @@ impl DocumentVersionRows for SqliteTx {
         .bind(int(project.get())?)
         .bind(digest.as_str());
         let row = self.one(statement).await?;
-        Fields::of(&row, "document_versions").number("count")
+        Fields::of(&row, VERSIONS).number("count")
     }
 
     async fn erase_contents(
@@ -287,7 +290,7 @@ impl DocumentVersionRows for SqliteTx {
         let rows = self.all(statement).await?;
         let (mut erased, mut ordinals) = (Vec::new(), BTreeSet::new());
         for row in &rows {
-            let f = Fields::of(row, "document_versions");
+            let f = Fields::of(row, VERSIONS);
             erased.push(f.int("id")?);
             ordinals.insert(f.int("ordinal")?);
         }

@@ -129,6 +129,7 @@ impl MoveDocument {
             to: to.clone(),
             left,
             meant,
+            source: version.id,
             cause: VersionCause::Moved,
         })
     }

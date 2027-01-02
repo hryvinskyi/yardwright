@@ -15,6 +15,7 @@ use yw_domain::ids::{MemberId, MessageId, ThreadId};
 use yw_domain::member::Role;
 use yw_domain::slot::SlotBoard;
 use yw_domain::worktree::WorktreePool;
+use yw_server::http::HttpOptions;
 use yw_server::ui::SESSION_COOKIE;
 
 use crate::support::{Person, World, assert_error};
@@ -224,6 +225,42 @@ async fn notes_labels_and_news_of_a_moved_project_are_read_there_and_not_changed
         assert_error(&refused, StatusCode::CONFLICT, "project_moved");
     }
     assert_eq!(team.stored().await, before);
+}
+
+#[tokio::test]
+async fn the_documents_of_a_moved_project_are_read_there_and_not_changed() {
+    let world = World::with_options(HttpOptions {
+        trial_knowledge: true,
+        ..HttpOptions::default()
+    })
+    .await;
+    let alice = world.project("acme", "alice").await;
+    let on = json!({"knowledge": {"enabled": true}});
+    world.settings(&alice, on).await;
+    let document = "/v1/knowledge/document";
+    let put = format!("{document}?path=a.md&key=first");
+    let made = world.put_text(&alice, &put, "Half up.\n").await;
+    assert_eq!(made.status, StatusCode::CREATED, "{}", made.body);
+    let moved = Moved {
+        at: OffsetDateTime::UNIX_EPOCH,
+        to: None,
+    };
+    let mut tx = Store::begin(&*world.store).await.unwrap();
+    tx.set_project_moved(alice.actor.project, Some(&moved))
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+
+    let parts = world
+        .get(&alice, &format!("{document}/paragraphs?path=a.md"))
+        .await;
+    assert_eq!(parts.status, StatusCode::OK, "{}", parts.body);
+    assert_eq!(parts.body["paragraphs"][0]["text"], "Half up.");
+
+    let from = &made.body["version"];
+    let put = format!("{document}?path=a.md&key=second&from={from}");
+    let refused = world.put_text(&alice, &put, "Half even.\n").await;
+    assert_error(&refused, StatusCode::CONFLICT, "project_moved");
 }
 
 #[tokio::test]

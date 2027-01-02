@@ -32,7 +32,7 @@ use crate::views::documents::{ChangeView, PlaceView};
 use crate::views::reply;
 
 /// The most versions that one request erases.
-const MOST_ERASED: usize = 1000;
+const MOST_ERASED: usize = 200;
 
 fn run_in(run: Option<&str>) -> Result<Option<RunKey>, ApiError> {
     run.map(|run| parse("run", run, made_run)).transpose()
@@ -326,7 +326,7 @@ struct RestoreAnswer {
 /// # Errors
 /// `forbidden`, `knowledge_off`, `not_found`; `invalid_request` naming `path`, `id`, `from`, `version`, `to` or
 /// `run`; `version_outdated`, `version_elsewhere`, `document_not_removed`, `document_exists`, `kind_changed`,
-/// `text_erased`, `path_being_rewritten`, `path_linked`, `document_busy`.
+/// `text_erased`, `documents_full`, `path_being_rewritten`, `path_linked`, `document_busy`.
 pub async fn restore(
     State(state): State<AppState>,
     Authed(actor): Authed,
@@ -368,7 +368,7 @@ struct EraseAnswer {
     /// How many other versions in the project hold the same as one of them did.
     held_elsewhere: u64,
     /// The open conflicts of the document that have a part of what one of them held.
-    conflicts: Vec<ConflictId>,
+    conflicts: BTreeSet<ConflictId>,
 }
 
 /// Erases, for an admin, what earlier versions of a document held. Their places in the history stay, and snapshots
@@ -419,7 +419,8 @@ pub struct SettleBody {
 ///
 /// # Errors
 /// `forbidden`, `knowledge_off`, `not_found`; `invalid_request` naming `end` or `run`; `conflict_settled` when it
-/// ended in the other way; `place_changed`, `document_removed`, `document_too_large`, `document_busy`.
+/// ended in the other way; `place_changed`, `text_erased`, `document_removed`, `document_too_large`,
+/// `document_busy`.
 pub async fn settle(
     State(state): State<AppState>,
     Authed(actor): Authed,

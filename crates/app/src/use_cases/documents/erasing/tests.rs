@@ -1,7 +1,13 @@
+use std::sync::{Arc, Mutex};
+
+use async_trait::async_trait;
 use yw_domain::document::ConflictState;
 
-use super::super::testing::{Base, refusal};
+use super::super::restoring::{RestoreDocument, RestoreDocumentInput};
+use super::super::testing::{Base, key, refusal};
+use super::super::writing::{WriteDocument, WriteDocumentInput};
 use super::*;
+use crate::ports::Offload;
 
 async fn erase(
     base: &Base,
@@ -39,7 +45,7 @@ async fn an_admin_erases_a_text_and_learns_where_it_is_kept_still() {
     let expected = ErasedTexts {
         erased: BTreeSet::from([first]),
         held_elsewhere: 1,
-        conflicts: vec![conflict.id],
+        conflicts: BTreeSet::from([conflict.id]),
     };
     assert_eq!(done, expected);
     let project = base.env.project;
@@ -80,6 +86,88 @@ async fn an_erased_file_is_gone_unless_another_version_holds_it() {
     let done = erase(&base, base.alice(), id, &[moved]).await.unwrap();
     assert_eq!(done.held_elsewhere, 0);
     assert_eq!(file().await, None);
+}
+
+#[tokio::test]
+async fn a_conflict_that_holds_an_erased_file_is_told() {
+    let base = Base::new().await;
+    let id = base.begin("a.png", "one").await;
+    let first = base.document(id).await.head;
+    base.overwrite(base.alice(), "a.png", id, "two").await;
+    let second = base.document(id).await.head;
+    base.overwrite(base.alice(), "a.png", id, "three").await;
+    let sent_again = base.write(base.bob(), "a.png", Some(second), "one");
+    let conflict = sent_again.await.unwrap().conflicts.remove(0);
+
+    let done = erase(&base, base.alice(), id, &[first]).await.unwrap();
+    assert_eq!(done.conflicts, BTreeSet::from([conflict.id]));
+}
+
+/// Erases a version once, while something is worked out beside the store.
+struct ErasedMeanwhile {
+    erase: EraseDocumentTexts,
+    alice: Actor,
+    input: Mutex<Option<EraseDocumentTextsInput>>,
+}
+
+#[async_trait]
+impl Offload for ErasedMeanwhile {
+    async fn run(&self, work: Box<dyn FnOnce() + Send>) {
+        work();
+        let input = self.input.lock().unwrap().take();
+        if let Some(input) = input {
+            self.erase.execute(&self.alice, input).await.unwrap();
+        }
+    }
+}
+
+#[tokio::test]
+async fn what_is_erased_while_somebody_works_with_it_does_not_come_back() {
+    for comes_back in [true, false] {
+        let base = Base::new().await;
+        let id = base.begin("a.md", "One\n").await;
+        let first = base.document(id).await.head;
+        base.overwrite(base.alice(), "a.md", id, "One, hers\n")
+            .await;
+        let latest = base.document(id).await.head;
+        let meanwhile = ErasedMeanwhile {
+            erase: EraseDocumentTexts::new(&base.env.deps),
+            alice: base.alice().clone(),
+            input: Mutex::new(Some(EraseDocumentTextsInput {
+                document: DocumentAt::Id(id),
+                versions: BTreeSet::from([first]),
+            })),
+        };
+        let deps = Dependencies {
+            offload: Arc::new(meanwhile),
+            ..base.env.fakes.dependencies()
+        };
+        let refused = if comes_back {
+            let input = RestoreDocumentInput {
+                document: DocumentAt::Id(id),
+                from: latest,
+                version: Some(first),
+                to: None,
+                run: None,
+            };
+            let restore = RestoreDocument::new(&deps);
+            refusal(restore.execute(base.bob(), input).await)
+        } else {
+            let input = WriteDocumentInput {
+                document: DocumentAt::Id(id),
+                from: Some(first),
+                key: key("his"),
+                accepts_loss: false,
+                run: None,
+            };
+            let sent = b"One, his\n".to_vec();
+            let write = WriteDocument::new(&deps);
+            refusal(write.execute(base.bob(), input, sent).await)
+        };
+        assert_eq!(refused, DocumentRefused::TextErased { version: first });
+        assert_eq!(base.document(id).await.head, latest);
+        assert_eq!(base.conflicts(id).await, []);
+    }
 }
 
 #[tokio::test]

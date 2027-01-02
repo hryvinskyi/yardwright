@@ -196,6 +196,12 @@ pub trait DocumentConflictRows: Send {
         after: Option<ConflictId>,
         most: u32,
     ) -> StoreResult<Vec<DocumentConflict>>;
+    /// The open conflicts whose other edition is one of these files.
+    async fn conflicts_holding(
+        &mut self,
+        project: ProjectId,
+        files: &BTreeSet<ContentDigest>,
+    ) -> StoreResult<BTreeSet<ConflictId>>;
     /// Stores what a sending did; [`StoreError::Duplicate`](super::StoreError::Duplicate) when its member sent
     /// something under the key before.
     async fn insert_sending(
