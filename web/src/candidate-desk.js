@@ -6,7 +6,7 @@
  * again only while something can come of it, and never while nobody can see the page.
  */
 
-import { cameOf, isSameWish, settledBy, wantedOf } from './candidate-asked.js';
+import { cameOf, isSameWish, settledBy, tellsNoMore, wantedOf } from './candidate-asked.js';
 import { placesOf } from './candidate-places.js';
 import { proposalsOf } from './candidate-rows.js';
 import { refusedWords } from './candidate-words.js';
@@ -101,6 +101,8 @@ export function candidateDesk({ control, send, read, newKey, timer, hidden, onCh
   let opened = null;
   /** @type {DeskState['proposals']} */
   let proposals = new Map();
+  /** The candidate that the page is about. @type {string | null} */
+  let subject = null;
   /** @type {string | null} */
   let closed = null;
   /** @type {Promise<void> | null} */
@@ -329,7 +331,7 @@ export function candidateDesk({ control, send, read, newKey, timer, hidden, onCh
     const now = { isWanted: false };
     looking.set(id, now);
     const begun = new Set(asks.filter(({ standing, want }) => standing === 'began' && want.do !== 'stop').map((one) => one.id));
-    const heard = await ask(machine, { do: 'look' }, hidden);
+    const heard = await ask(machine, subject === null ? { do: 'look' } : { do: 'look', candidate: subject }, hidden);
     looking.delete(id);
     if (heard === null) {
       return;
@@ -381,15 +383,17 @@ export function candidateDesk({ control, send, read, newKey, timer, hidden, onCh
   };
 
   /**
-   * Asks for something in a row, or for a check, which has none yet. What was asked for there before, and may have
-   * been heard of, is sent again as it was.
+   * Asks for something in a row, or for a check, which has none yet. What is on its way is not asked for a second
+   * time, and what may have been heard of is sent again as it was.
    * @param {string} place @param {{ id: string | null, scenario: string | null }} row @param {Want} want
    * @returns {string} the id of the ask
    */
   const press = (place, { id: of, scenario }, want) => {
-    const before = asks.find((one) => one.of === of && one.place === place && one.standing === 'silent' && !one.isSettled && isSameWish(one.want, want));
+    const before = asks.find((one) => one.of === of && one.place === place && one.standing !== 'refused' && !one.isSettled && isSameWish(one.want, want));
     if (before !== undefined) {
-      unattended(deliver(before.id));
+      if (before.standing === 'silent' || (before.standing === 'began' && tellsNoMore(seatOf(place).standing))) {
+        unattended(deliver(before.id));
+      }
       return before.id;
     }
     const wanted = wantedOf(want, of, newKey);
@@ -478,6 +482,20 @@ export function candidateDesk({ control, send, read, newKey, timer, hidden, onCh
     drop(key) {
       asks = asks.filter(({ want, standing }) => want.key !== key || standing === 'sending');
       onChange();
+    },
+
+    /**
+     * Which candidate the page is about. A place tells of an old one only when it is asked about it, so each that
+     * did not is asked anew once the page is about another one.
+     * @param {string | null} candidate
+     */
+    about(candidate) {
+      const isOther = candidate !== null && candidate !== subject;
+      subject = candidate;
+      if (isOther) {
+        const unaware = places().filter(({ id }) => seatOf(id).here?.kept.some((one) => one.candidate === candidate) !== true);
+        unaware.forEach(({ id }) => unattended(look(id)));
+      }
     },
 
     /** Which proposals the page shows now. @param {readonly { candidate: string, place: import('./candidate-rows.js').ProposalStands }[]} shown */

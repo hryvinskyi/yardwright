@@ -15,7 +15,7 @@ const SCENARIO = {
 
 const NIGHTLY = {
   ...SCENARIO, name: 'nightly', base: { tag: 'v*' }, recipient: 'staging', lists_changes: false,
-  lacks: { changes: { first: ['FORGE_TOKEN'], more: 2 }, checks: NONE, publication: NONE },
+  publication: 'terminal', lacks: { changes: { first: ['FORGE_TOKEN'], more: 2 }, checks: NONE, publication: { first: ['SHOP_TOKEN'], more: 1 } },
 };
 
 const KEPT = {
@@ -83,10 +83,11 @@ test('what is there is told as the server documents it', () => {
         is: 'told',
         first: [{
           name: 'release', base: { is: 'ref', name: 'origin/main' }, recipient: 'production', listsChanges: true, checks: { first: ['test'], more: 0 },
-          trials: 25, minutes: 120, lacks: { changes: NONE, checks: { first: ['DATABASE_URL'], more: 0 } },
+          trials: 25, minutes: 120, publication: 'browser', lacks: { changes: NONE, checks: { first: ['DATABASE_URL'], more: 0 }, publication: NONE },
         }, {
           name: 'nightly', base: { is: 'tag', name: 'v*' }, recipient: 'staging', listsChanges: false, checks: { first: ['test'], more: 0 },
-          trials: 25, minutes: 120, lacks: { changes: { first: ['FORGE_TOKEN'], more: 2 }, checks: NONE },
+          trials: 25, minutes: 120, publication: 'terminal',
+          lacks: { changes: { first: ['FORGE_TOKEN'], more: 2 }, checks: NONE, publication: { first: ['SHOP_TOKEN'], more: 1 } },
         }],
         more: 3,
       },
@@ -96,7 +97,7 @@ test('what is there is told as the server documents it', () => {
       }],
       hasMore: false,
       processes: [{
-        key: '5f0c2a9e7b1d4c36', kind: 'publish', candidate: C, beganAt: new Date('2026-03-02T09:20:00Z'),
+        key: '5f0c2a9e7b1d4c36', kind: 'publish', candidate: C, proposal: 7, beganAt: new Date('2026-03-02T09:20:00Z'),
         state: { kind: 'refused', said: { code: 'not_approved', words: 'Nobody approved it.' } },
       }],
       isBusyInTerminal: false,

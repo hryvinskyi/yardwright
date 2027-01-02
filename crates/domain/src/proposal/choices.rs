@@ -15,6 +15,8 @@ pub struct Choices {
     pub approve: bool,
     /// Whether they may decline it.
     pub decline: bool,
+    /// Whether they may begin to publish it, or go on with what was begun.
+    pub publish: bool,
     /// Whether they may take it back.
     pub take_back: TakingBack,
 }
@@ -102,8 +104,9 @@ impl Proposal {
     }
 
     /// What `member` may decide on it now. When it `can_go_out` no more, because the settings do not name its
-    /// recipient or something else ended there since, nobody approves it. In the first case `rights` hold the
-    /// rule by which it is closed.
+    /// recipient or something else ended there since, nobody approves or publishes it. In the first case `rights`
+    /// hold the rule by which it is closed. Whether another candidate is being published to the recipient is not
+    /// known here.
     pub fn choices(
         &self,
         member: &ActingMember<'_>,
@@ -115,6 +118,9 @@ impl Proposal {
         Choices {
             approve: can_go_out && self.is_open() && sought.waits_for(member, rights),
             decline: self.may_be_declined_by(member, rights.rule).is_ok(),
+            publish: can_go_out
+                && !self.is_led(now)
+                && self.may_be_published_by(member, rights).is_ok(),
             take_back: self.taking_back(member, rights.rule, now),
         }
     }

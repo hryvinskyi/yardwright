@@ -15,6 +15,7 @@ mod deciding;
 mod inspector;
 mod list;
 mod place;
+mod publishing;
 
 use askama::Template;
 use axum::extract::rejection::{PathRejection, QueryRejection};

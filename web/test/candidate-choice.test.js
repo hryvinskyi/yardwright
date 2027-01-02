@@ -48,7 +48,7 @@ test('the form says why it cannot be sent', () => {
 
 test('the variables that lack are those of the checks, and those of the command that lists the changes only while it is to list them', () => {
   const lacks = { changes: { first: ['FORGE_TOKEN'], more: 0 }, checks: { first: ['REGISTRY_TOKEN'], more: 1 } };
-  const lacking = scenario({ listsChanges: true, lacks });
+  const lacking = scenario({ listsChanges: true, lacks: { ...lacks, publication: { first: ['SHOP_TOKEN'], more: 0 } } });
   const choice = opened(having([lacking]));
   assert.deepEqual([lackingOf(choice, lacking), lackingOf({ ...choice, isByHand: true }, lacking)], [lacks, { ...lacks, changes: { first: [], more: 0 } }]);
 });

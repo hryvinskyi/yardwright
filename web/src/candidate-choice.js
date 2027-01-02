@@ -73,7 +73,7 @@ export function stopsOf(choice, here) {
 
 const NONE = Object.freeze({ first: Object.freeze([]), more: 0 });
 
-/** The variables that the listener lacks for the choice, by what takes them. @param {Choice} choice @param {Scenario} scenario @returns {Scenario['lacks']} */
+/** The variables that the listener lacks for the choice, by what takes them. @param {Choice} choice @param {Scenario} scenario @returns {Pick<Scenario['lacks'], 'checks' | 'changes'>} */
 export const lackingOf = (choice, scenario) => ({ checks: scenario.lacks.checks, changes: areNamed(choice, scenario) ? NONE : scenario.lacks.changes });
 
 /** What the machine is asked for. @param {Choice} choice @param {Scenario} scenario @returns {CheckOf} */

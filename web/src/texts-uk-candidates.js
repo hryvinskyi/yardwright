@@ -1,7 +1,7 @@
 // @ts-check
 /**
  * What is said of the candidates of a person's machines, in Ukrainian: a candidate is «кандидат»,
- * a change «зміна», a trial «проба», to propose «подати», to go on «продовжити».
+ * a change «зміна», a trial «проба», to propose «подати», to publish «опублікувати», to go on «продовжити».
  */
 
 /** @type {import('./translation.js').Texts} */
@@ -116,6 +116,22 @@ export const TEXTS = Object.freeze({
   '{host} deletes its record of this candidate and what its checks printed. No branch changes.': 'Машина {host} видалить свій запис про цього кандидата й те, що вивели його перевірки. Гілки не зміняться.',
   'It cannot be proposed: the file it was made by names no way to publish it.': 'Його не можна подати: файл, за яким його зроблено, не називає способу публікації.',
 
+  // Publishing one that was approved
+  'Publish {name} to {recipient}?': 'Опублікувати {name} для {recipient}?',
+  'From which machine': 'З якої машини',
+  'It cannot be stopped from here once it began.': 'Коли публікація почнеться, звідси її не зупинити.',
+  'The program that publishes is first asked what came of the attempt before.': 'Спершу програму, яка публікує, спитають, чим закінчилася попередня спроба.',
+  'Beginning on {host}…': 'Починається на машині {host}…',
+  '{host} did not publish it:': 'Машина {host} його не опублікувала:',
+  'It is not known what came of it on {host}.': 'Невідомо, що з цього вийшло на машині {host}.',
+  'The publication takes {variables}, and yw on {host} does not have it.': 'Публікація бере змінну {variables}, а yw на машині {host} її не має.',
+  'The publication takes {variables}, and yw on {host} does not have them.': 'Публікація бере змінні {variables}, а yw на машині {host} їх не має.',
+  'The file on {host} lets it be published from a terminal only.': 'Файл на машині {host} дозволяє публікувати його лише з термінала.',
+  'The file on {host} names no way to publish it.': 'Файл на машині {host} не називає способу його опублікувати.',
+  'The file on {host} does not name the scenario {name} any more.': 'Файл на машині {host} більше не називає сценарію {name}.',
+  'The checkout on {host} has no file any more that says how to publish it.': 'У робочій копії на машині {host} більше немає файлу, який каже, як його публікувати.',
+  'The file of candidates on {host} cannot be used:': 'Файл кандидатів на машині {host} непридатний:',
+
   // What was found
   'Asking {host} what came of it…': 'Питаємо машину {host}, що з цього вийшло…',
   'The changes join, and every check passes on the result.': 'Зміни поєднуються, і результат проходить усі перевірки.',
@@ -166,7 +182,7 @@ export const TEXTS = Object.freeze({
   // The facts
   'The changes, the trials and how to see it by hand': 'Зміни, проби та як побачити це вручну',
   'Base': 'База',
-  'Joined commit': 'Поєднаний коміт',
+  'Joined commit': 'Складений коміт',
   'Machine': 'Машина',
   'Last trial': 'Остання проба',
   'Changes [a candidate]': 'Зміни',

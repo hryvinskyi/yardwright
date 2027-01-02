@@ -1078,6 +1078,7 @@ fn a_member_is_offered_the_decisions_that_would_not_be_refused() {
     let nothing = Choices {
         approve: false,
         decline: false,
+        publish: false,
         take_back: TakingBack::No,
     };
     let withdraw = Choices {
@@ -1136,7 +1137,66 @@ fn a_member_is_offered_the_decisions_that_would_not_be_refused() {
             let handle = handle(member);
             let member = acting(member, &handle);
             let offered = project.with(|rights| proposal.choices(&member, rights, true, now));
-            assert_eq!(offered, expected, "{what}, to {}", member.handle);
+            let decisions = Choices {
+                publish: false,
+                ..offered
+            };
+            assert_eq!(decisions, expected, "{what}, to {}", member.handle);
+        }
+    }
+}
+
+#[test]
+fn a_publication_is_offered_to_a_publisher_who_may_begin_it_or_go_on_with_it_now() {
+    let project = Project::new(recipients(r#""approvers":["bob"],"publishers":["alice"]"#));
+    let left = Project {
+        approver: None,
+        ..Project::new(project.recipients.clone())
+    };
+    let mut declined = proposed();
+    project.decline(&mut declined, BOB).unwrap();
+    for (what, project, proposal, can_go_out, now, to_alice) in [
+        ("it waits", &project, proposed(), true, at(2), false),
+        (
+            "it is approved",
+            &project,
+            project.approved(),
+            true,
+            at(2),
+            true,
+        ),
+        (
+            "its approver left",
+            &left,
+            project.approved(),
+            true,
+            at(2),
+            false,
+        ),
+        (
+            "something else ended there since",
+            &project,
+            project.approved(),
+            false,
+            at(2),
+            false,
+        ),
+        ("it is led", &project, project.led(), true, at(11), false),
+        (
+            "it began and nobody leads it",
+            &project,
+            project.asked(),
+            true,
+            at(12),
+            true,
+        ),
+        ("it is closed", &project, declined, true, at(16), false),
+    ] {
+        for (member, expected) in [(ALICE, to_alice), (BOB, false)] {
+            let handle = handle(member);
+            let member = acting(member, &handle);
+            let choices = project.with(|rights| proposal.choices(&member, rights, can_go_out, now));
+            assert_eq!(choices.publish, expected, "{what}, to {}", member.handle);
         }
     }
 }

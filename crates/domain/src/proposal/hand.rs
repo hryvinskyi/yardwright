@@ -101,6 +101,11 @@ impl Proposal {
         })
     }
 
+    /// Whether a process leads its publication now.
+    pub fn is_led(&self, now: OffsetDateTime) -> bool {
+        self.running(now).is_some_and(|one| one.led_by.is_some())
+    }
+
     /// Lets the process go that ends by itself. Another one that took its place stays.
     pub fn let_go(&mut self, hand: &Hand, by: MemberId) {
         if self.led_by(hand, by).is_ok() {

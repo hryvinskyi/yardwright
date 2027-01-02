@@ -32,13 +32,14 @@ export const kept = (over = {}) => ({
 
 /** @param {Partial<Process>} [over] @returns {Process} */
 export const process = (over = {}) => ({
-  key: 'check-1', kind: 'check', candidate: C, beganAt: new Date('2026-03-02T09:20:00Z'), state: { kind: 'runs' }, ...over,
+  key: 'check-1', kind: 'check', candidate: C, proposal: null, beganAt: new Date('2026-03-02T09:20:00Z'), state: { kind: 'runs' }, ...over,
 });
 
 /** A way to make a candidate, whose changes the person names. @param {Partial<Scenario>} [over] @returns {Scenario} */
 export const scenario = (over = {}) => ({
   name: 'release', base: { is: 'ref', name: 'origin/main' }, recipient: 'production', listsChanges: false, checks: { first: ['test'], more: 0 },
-  trials: 25, minutes: 120, lacks: { changes: { first: [], more: 0 }, checks: { first: [], more: 0 } }, ...over,
+  trials: 25, minutes: 120, publication: 'browser',
+  lacks: { changes: { first: [], more: 0 }, checks: { first: [], more: 0 }, publication: { first: [], more: 0 } }, ...over,
 });
 
 /** @param {Partial<Here>} [over] @returns {Here} */

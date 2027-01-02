@@ -73,6 +73,8 @@ async function desk({ machines = [MAC], says = () => ({ kind: 'here', here: here
       now.read = sent.length;
       return since.map(({ listener, want }) => [listener, want.do, ...(want.key === undefined ? [] : [want.key])]);
     },
+    /** Everything that was asked, in order. */
+    wants: () => sent.map(({ want }) => want),
     /** The id of the only place. */
     id: () => one.state().places[0]?.id ?? '',
   };
@@ -211,6 +213,50 @@ test('what was begun is looked at once, and not only when the next look is due',
   await settle();
   await at.ring();
   assert.deepEqual(at.asks(), [['mac', 'propose', 'key-1'], ['mac', 'look']]);
+});
+
+test('what is on its way is not asked for a second time', async () => {
+  const at = await desk({ says: saying(here({ kept: [kept()] }), { kind: 'began' }) });
+  await at.ring();
+  at.asks();
+  const publish = () => at.one.press(at.id(), ROW, { do: 'publish', proposal: 7 });
+  const sent = publish();
+  assert.equal(publish(), sent);
+  await settle();
+  await at.ring();
+  assert.equal(publish(), sent);
+  await settle();
+  assert.deepEqual(at.asks(), [['mac', 'publish', 'key-1'], ['mac', 'look']]);
+});
+
+test('what a machine had begun before it answered no more is sent again under its key by the next press', async () => {
+  const at = await desk({ says: saying(here({ kept: [kept()] }), { kind: 'began' }) });
+  await at.ring();
+  const publish = () => at.one.press(at.id(), ROW, { do: 'publish', proposal: 7 });
+  const sent = publish();
+  at.now.says = (_, want) => (want.do === 'look' ? 'silent' : { kind: 'began' });
+  await settle();
+  await at.ring();
+  await at.ring();
+  assert.deepEqual(at.one.state().places.map(({ standing }) => standing), ['silent']);
+  at.asks();
+  assert.equal(publish(), sent);
+  await settle();
+  assert.deepEqual(at.asks(), [['mac', 'publish', 'key-1']]);
+});
+
+test('a machine is asked about the candidate that the page is about, and at once where it did not tell of it', async () => {
+  const at = await desk();
+  await at.ring();
+  at.one.about(C);
+  await settle();
+  assert.deepEqual(at.wants(), [{ do: 'look' }, { do: 'look', candidate: C }]);
+  at.now.says = saying(here({ kept: [kept()] }), 'silent');
+  await at.ring();
+  at.one.about(null);
+  at.one.about(C);
+  await settle();
+  assert.deepEqual(at.wants().length, 2);
 });
 
 test('two checkouts of one place are asked once each and then one of them, and the other takes over when that one leaves', async () => {

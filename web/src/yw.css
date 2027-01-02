@@ -1618,6 +1618,11 @@ span.impact__place { color: var(--text-2); }
 .candidate__decision .btn { justify-self: start; }
 .candidate__decision details { font-size: 13px; }
 .candidate__people { display: flex; flex-wrap: wrap; gap: 6px 14px; }
+.candidate-publish, .candidate-publish__says { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
+.candidate-publish[hidden] { display: none; }
+.candidate-publish__says:empty { position: absolute; }
+.candidate-publish > .btn { justify-self: start; }
+.candidate-publish__plain { color: var(--text-2); }
 /* The title of the page stands in the list, over which the candidates of the person's machines are drawn. */
 .pane:has(> .candidate-desk) { display: flex; flex-direction: column; }
 .pane:has(> .candidate-desk) > [data-region="list"] { display: contents; }

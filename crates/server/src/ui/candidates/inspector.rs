@@ -16,6 +16,7 @@ use yw_domain::run::story::{plain_line, seen_text};
 use super::compared::Compared;
 use super::list::{Showing, address_of};
 use super::place::{PlaceView, published_as};
+use super::publishing::PublishHere;
 use crate::ui::links::{LinkContext, PersonView, TicketView};
 use crate::ui::moments::{Moment, moment};
 
@@ -65,6 +66,8 @@ pub struct InspectorView {
     pub is_moving: bool,
     /// The command that publishes it, once it may be and while nobody does.
     pub publish: Option<String>,
+    /// It for the scripts, when the viewer may publish it.
+    pub publish_here: Option<PublishHere>,
 }
 
 /// What the viewer may decide now.
@@ -220,7 +223,7 @@ impl InspectorView {
         let approved = named.approved_by.as_ref().zip(proposal.approval());
         let led = Led::of(&named, now);
         let can_go_out = is_open && shown.overtaken_by.is_none();
-        let may_be_published = can_go_out && shown.is_approval_standing && led.is_none();
+        let may_be_published = can_go_out && shown.is_approval_standing && !proposal.is_led(now);
         let outside = proposal.done_outside();
         let is_overtaken = shown.overtaken_by.is_some();
         Self {
@@ -269,6 +272,9 @@ impl InspectorView {
             },
             publish: may_be_published
                 .then(|| format!("yw candidate publish {}", proposed.candidate.short())),
+            publish_here: (shown.choices.publish)
+                .then(|| PublishHere::of(proposal))
+                .flatten(),
         }
     }
 }
@@ -292,6 +298,7 @@ impl ChoicesView {
         let Choices {
             approve,
             decline,
+            publish: _,
             take_back,
         } = choices;
         Self {

@@ -62,7 +62,7 @@ const variables = ({ first, more }) => [
   more === 0 ? null : ` ${trCount('and {count} more', 'and {count} more', more)}`,
 ];
 
-/** What the listener lacks. Its place stays, so that it is announced when it comes. @param {{ lacks: Scenario['lacks'], host: string }} props */
+/** What the listener lacks. Its place stays, so that it is announced when it comes. @param {{ lacks: ReturnType<typeof lackingOf>, host: string }} props */
 function Lacking({ lacks: { checks, changes }, host }) {
   const isOne = (/** @type {Names} */ { first, more }) => first.length + more === 1;
   return h('div', { class: 'candidate-check__lacks', role: 'status' }, checks.first.length + changes.first.length === 0 ? null : h(

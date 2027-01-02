@@ -6,7 +6,7 @@
 
 import { candidateReport, shownText } from './candidate-report.js';
 import { scenarios } from './candidate-scenarios.js';
-import { count, flag, instant, list, nullable, ofKind, oneOf, oneWay, record, text } from './shape.js';
+import { count, flag, id, instant, list, nullable, ofKind, oneOf, oneWay, record, text } from './shape.js';
 
 /** @template T @typedef {import('./shape.js').Parse<T>} Parse */
 /** @template T @typedef {import('./candidate-report.js').Kinds<T>} Kinds */
@@ -27,8 +27,9 @@ import { count, flag, instant, list, nullable, ofKind, oneOf, oneWay, record, te
 /** @typedef {{ kind: 'runs' } | { kind: 'done' } | { kind: 'refused', said: Said } | { kind: 'unsure', said: Said | null }} ProcessState */
 
 /**
- * Something that was begun from a page, under the key it was asked for with. `candidate` is `null` until it is known.
- * @typedef {{ key: string, kind: ProcessKind, candidate: string | null, beganAt: Date, state: ProcessState }} Process
+ * Something that was begun from a page, under the key it was asked for with. `candidate` is `null` until it is known, and
+ * `proposal` is the one that is published.
+ * @typedef {{ key: string, kind: ProcessKind, candidate: string | null, proposal: number | null, beganAt: Date, state: ProcessState }} Process
  */
 
 /**
@@ -93,6 +94,7 @@ const process = (value, path) => {
     key: text(raw.key, `${path}.key`),
     kind: oneOf(KINDS)(raw.kind, `${path}.kind`),
     candidate: nullable(text)(raw.candidate, `${path}.candidate`),
+    proposal: nullable(id)(raw.proposal, `${path}.proposal`),
     beganAt: instant(raw.began_at, `${path}.began_at`),
     state: state(raw.state, `${path}.state`),
   };

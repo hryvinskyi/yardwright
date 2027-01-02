@@ -357,21 +357,32 @@ impl Proposal {
         caller: &Caller<'_>,
         rights: &Rights<'_>,
     ) -> Result<(), ProposalRefused> {
+        self.may_be_published_by(&caller.member, rights)?;
+        if *caller.way == self.proposed.way.digest {
+            Ok(())
+        } else {
+            Err(ProposalRefused::AnotherWay)
+        }
+    }
+
+    /// Whether this member may publish it as it stands, whatever goes on around it.
+    pub(super) fn may_be_published_by(
+        &self,
+        member: &ActingMember<'_>,
+        rights: &Rights<'_>,
+    ) -> Result<(), ProposalRefused> {
         let approval = match &self.state {
             ProposalState::Waiting => return Err(ProposalRefused::NotApproved),
             ProposalState::Closed(_) => return Err(ProposalRefused::IsClosed),
             ProposalState::Approved { approval, .. }
             | ProposalState::Publishing { approval, .. } => approval,
         };
-        let member = &caller.member;
         if !rights.rule.may_publish(member.handle, member.role) {
             Err(ProposalRefused::NotAPublisher)
-        } else if !self.is_approval_standing(rights) {
-            Err(ProposalRefused::ApprovalLapsed { by: approval.by })
-        } else if *caller.way != self.proposed.way.digest {
-            Err(ProposalRefused::AnotherWay)
-        } else {
+        } else if self.is_approval_standing(rights) {
             Ok(())
+        } else {
+            Err(ProposalRefused::ApprovalLapsed { by: approval.by })
         }
     }
 }

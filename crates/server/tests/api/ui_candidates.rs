@@ -64,6 +64,18 @@ fn inspector(page: &Page) -> String {
     words.join(" ")
 }
 
+/// Moves the project of this member away, so that here it is only read.
+async fn is_only_read(world: &World, who: &Person) {
+    let moved = Moved {
+        at: OffsetDateTime::UNIX_EPOCH,
+        to: None,
+    };
+    let mut tx = Store::begin(&*world.store).await.unwrap();
+    let project = who.actor.project;
+    tx.set_project_moved(project, Some(&moved)).await.unwrap();
+    tx.commit().await.unwrap();
+}
+
 #[track_caller]
 fn holds(text: &str, parts: &[&str]) {
     for part in parts {
@@ -308,6 +320,41 @@ async fn the_page_tells_its_scripts_which_candidates_are_open_published_or_close
         let row = format!(r#"data-candidate="{whole}" data-place="{place}""#);
         holds(&page.text, &[&row]);
     }
+}
+
+#[tokio::test]
+async fn a_publisher_gets_a_place_for_the_button_and_everybody_the_command() {
+    let (world, alice, bob) = team().await;
+    let production = json!({"name": "production", "approvers": ["alice"], "publishers": ["bob"]});
+    world
+        .settings(&alice, json!({"recipients": [production]}))
+        .await;
+    let id = number(&world, &bob, candidate('1', 1)).await;
+    done(&world, &alice, id, "approve", json!({})).await;
+    let (of_alice, of_bob) = (sign_in(&world, &alice).await, sign_in(&world, &bob).await);
+    let command = "yw candidate publish 111111111111";
+    let place = |goes_on: bool| {
+        format!(
+            r#"data-publish-here data-proposal="{id}" data-candidate="{}" data-goes-on="{goes_on}""#,
+            "1".repeat(64)
+        )
+    };
+    let no_publisher = beside(&world, &of_alice, id).await;
+    holds(&no_publisher.text, &[command]);
+    assert!(!no_publisher.text.contains("data-publish-here"));
+    let publisher = beside(&world, &of_bob, id).await;
+    holds(&publisher.text, &[command, &place(false)]);
+
+    done(&world, &bob, id, "publication/begin", leads("one")).await;
+    done(&world, &bob, id, "publication/ask", leads("one")).await;
+    world.fakes.clock.advance(Duration::minutes(7));
+    let silent = beside(&world, &of_bob, id).await;
+    holds(&silent.text, &[command, &place(true)]);
+
+    is_only_read(&world, &alice).await;
+    let closed = beside(&world, &of_bob, id).await;
+    holds(&closed.text, &[command]);
+    assert!(!closed.text.contains("data-publish-here"));
 }
 
 #[tokio::test]
@@ -623,14 +670,7 @@ async fn a_project_that_is_only_read_shows_its_candidates_without_forms() {
     let (world, alice, bob) = team().await;
     let id = number(&world, &bob, candidate('1', 1)).await;
     let browser = sign_in(&world, &alice).await;
-    let moved = Moved {
-        at: OffsetDateTime::UNIX_EPOCH,
-        to: None,
-    };
-    let mut tx = Store::begin(&*world.store).await.unwrap();
-    let project = alice.actor.project;
-    tx.set_project_moved(project, Some(&moved)).await.unwrap();
-    tx.commit().await.unwrap();
+    is_only_read(&world, &alice).await;
     assert_eq!(offered(&world, &browser, id).await, [""; 0]);
     let refused = sends(&world, &browser, id, "approve", "").await;
     assert_eq!(refused.status, StatusCode::CONFLICT, "{}", refused.text);

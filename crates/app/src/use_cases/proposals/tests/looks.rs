@@ -132,6 +132,7 @@ async fn a_proposal_that_another_publication_overtook_waits_for_nobody() {
     let decides = Choices {
         approve: false,
         decline: true,
+        publish: false,
         take_back: TakingBack::Withdraw,
     };
     assert_eq!(shown.choices, decides);
@@ -177,6 +178,7 @@ async fn a_proposal_is_shown_by_its_number_with_what_the_viewer_may_decide() {
     let withdraw = Choices {
         approve: false,
         decline: false,
+        publish: false,
         take_back: TakingBack::Withdraw,
     };
     let bobs = proposals.show(bob, again).await.unwrap().choices;

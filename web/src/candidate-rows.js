@@ -20,9 +20,9 @@ import { tr, trCount } from './translate.js';
 
 /** Changes that are to be checked together: by which scenario, and those that the project lists or these branches, in the order in which they are joined. @typedef {{ scenario: string, changes: 'listed' | { branches: readonly string[] } }} CheckOf */
 
-/** What a person wants done about a candidate, or to have one made. To stop a check its own key is given. @typedef {{ do: 'propose' | 'tell' | 'remove' } | { do: 'again', how: How } | { do: 'stop', key: string } | ({ do: 'check' } & CheckOf)} Want */
+/** What a person wants done about a candidate, or to have one made. To stop a check its own key is given. @typedef {{ do: 'propose' | 'tell' | 'remove' } | { do: 'publish', proposal: number } | { do: 'again', how: How } | { do: 'stop', key: string } | ({ do: 'check' } & CheckOf)} Want */
 
-/** The same as it is asked of a machine, under its key. @typedef {{ do: 'propose' | 'tell' | 'remove', key: string, candidate: string } | { do: 'again', key: string, candidate: string, how: How } | { do: 'stop', key: string } | ({ do: 'check', key: string } & CheckOf)} Wanted */
+/** The same as it is asked of a machine, under its key. @typedef {{ do: 'propose' | 'tell' | 'remove', key: string, candidate: string } | { do: 'publish', key: string, candidate: string, proposal: number } | { do: 'again', key: string, candidate: string, how: How } | { do: 'stop', key: string } | ({ do: 'check', key: string } & CheckOf)} Wanted */
 
 /**
  * Something this page asked of a machine: it is on its way; the machine has begun it; nobody knows whether the
@@ -133,7 +133,7 @@ function askNotes({ id, want, standing, why, isSettled }, host) {
 }
 
 /** The one that was begun last, of those at hand in the order of the machine. @param {readonly Process[]} processes @returns {Process | null} */
-const lastOf = (processes) => processes.reduce((/** @type {Process | null} */ last, one) => (last !== null && last.beganAt >= one.beganAt ? last : one), null);
+export const lastOf = (processes) => processes.reduce((/** @type {Process | null} */ last, one) => (last !== null && last.beganAt >= one.beganAt ? last : one), null);
 
 /**
  * How a candidate stands, where nothing is at work on it.

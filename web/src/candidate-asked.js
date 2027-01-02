@@ -65,6 +65,9 @@ export function cameOf(heard, { want, host, wasSent }) {
   return answer.kind === 'here' || answer.kind === 'report' ? { standing: 'silent' } : { standing: 'began', isSettled: answer.kind === 'over' };
 }
 
+/** Whether a place tells no more of what goes on there, so that nothing is waited for. @param {import('./candidate-desk.js').Seat['standing']} standing */
+export const tellsNoMore = (standing) => standing === 'silent' || standing === 'refused';
+
 /** @param {Here} here @param {string} key */
 const isRunning = ({ processes }, key) => processes.some((process) => process.key === key && process.state.kind === 'runs');
 
@@ -98,7 +101,7 @@ export function progressOf(ask, { standing, listens, host }) {
   if (ask === undefined) {
     return { is: 'nothing' };
   }
-  const isShown = ask.isSettled || standing === 'silent' || standing === 'refused';
+  const isShown = ask.isSettled || tellsNoMore(standing);
   const unknown = listens
     ? tr('It is not known whether {host} began it. Send it again as it is: it is begun once.', { host })
     : tr('It is not known whether {host} began it, and no checkout listens there now. Once one does, send it again as it is: it is begun once.', { host });

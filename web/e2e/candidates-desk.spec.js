@@ -3,11 +3,11 @@
  * The candidates of a person's machines, in a real browser against the real server; the machine is played by the
  * calls it makes. Changes that the person picks are put together and checked, and what the machine lacks for it is
  * named before anything is sent. What the machine found wrong is read and checked once more without one change; what
- * the person is at stays while others change the list beside it; and before a machine listens no more the page names
- * its check.
+ * the person is at stays while others change the list beside it; what was approved is published by a press beside its
+ * proposal; and before a machine listens no more the page names its check.
  */
 
-import { proposeCandidate } from './candidates-api.js';
+import { approveCandidate, proposeCandidate } from './candidates-api.js';
 import { candidateOf, here, keepingCandidates, kept, process, report, scenario } from './candidates-machine.js';
 import { expect, test } from './fixtures.js';
 import { signIn } from './sign-in.js';
@@ -136,6 +136,55 @@ test('an event of the project takes nothing from a person who is at a candidate 
   await cancel.click();
   await expect(desk(page)).toContainText('totals and taxes break tests together.');
   expect(machine.asked).toEqual([]);
+  await machine.stop();
+});
+
+test('an approved candidate is published by one press, and an event of the project takes neither the question nor the refusal', async ({ page, yw }) => {
+  const machine = await keepingCandidates(yw.url, yw.memberToken);
+  const has = { scenarios: { told: { first: [scenario('release')], more: 0 } }, kept: [kept('a')] };
+  machine.here = here(has);
+  const proposal = await proposeCandidate(yw.url, yw.memberToken, 'a');
+  await approveCandidate(yw.url, yw.adminToken, proposal);
+  const words = ['Something else ended at production since.', 'Propose it anew.'];
+  machine.answer = (want) => {
+    const state = { kind: 'refused', code: 'recipient_moved', words: words.join('\n') };
+    machine.here = here({ ...has, processes: [process(want.key ?? '', 'publish', 'a', { proposal, state })] });
+    return 'began';
+  };
+  await signIn(page, yw.url, yw.memberToken);
+  await page.goto(`${yw.url}/ui/candidates/${proposal}`);
+  const inspector = page.locator('[data-region="inspector"]');
+  /** Has the inspector replaced by an event of the project. @param {string} digit what is proposed for that */
+  const isReplaced = async (digit) => {
+    await inspector.evaluate((region) => region.setAttribute('data-before', ''));
+    await proposeCandidate(yw.url, yw.memberToken, digit);
+    await expect(page.locator('[data-region="inspector"]:not([data-before])')).toHaveCount(1);
+  };
+  const publish = inspector.getByRole('button', { name: 'Publish it' });
+  await publish.click();
+  const question = page.getByRole('dialog', { name: 'Publish release to production?' });
+  await expect(question).toContainText('round-the-totals');
+  await expect(question).toContainText('cccccccccccc');
+  await expect(question).toContainText('bob-mac');
+  await expect(question).toContainText('It cannot be stopped from here once it began.');
+  const cancel = question.getByRole('button', { name: 'Cancel' });
+  await cancel.focus();
+  await isReplaced('b');
+  await expect(cancel).toBeFocused();
+
+  await question.getByRole('button', { name: 'Publish it' }).evaluate((button) => {
+    if (button instanceof HTMLElement) {
+      button.click();
+      button.click();
+    }
+  });
+  await expect(question).toHaveCount(0);
+  await expect(inspector).toContainText(words.join('\n'), { ...LOOKS_AGAIN, useInnerText: true });
+  await expect(publish).toBeFocused();
+  await isReplaced('d');
+  await expect(inspector).toContainText(words.join('\n'), { useInnerText: true });
+  await expect(publish).toBeFocused();
+  expect(machine.asked).toEqual([{ do: 'publish', key: expect.stringMatching(/^[0-9a-f]{32}$/), candidate: candidateOf('a'), proposal }]);
   await machine.stop();
 });
 

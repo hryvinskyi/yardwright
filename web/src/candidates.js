@@ -2,10 +2,12 @@
 /**
  * The candidates of a person's machines on the page of candidates, put together. They stand outside the regions
  * that the page replaces: what the person is at stays while the list of proposals is read anew, and that list says
- * which of the candidates stand there already.
+ * which of the candidates stand there already. The button that publishes the proposal beside the list is drawn into
+ * its region, and anew whenever that is replaced; its question is asked from here.
  */
 
 import { candidateDesk } from './candidate-desk.js';
+import { candidatePublication } from './candidate-publication.js';
 import { CandidateDeskView, rowId } from './candidate-view.js';
 import { connected } from './connection-view.js';
 import { isFocusLost } from './focus-lost.js';
@@ -32,7 +34,7 @@ const STANDS = ['open', 'published', 'closed'];
  * @property {import('./page-connection.js').PageConnection} connection
  * @property {import('./server-door.js').DoorOptions} door
  * @property {{ now: () => Date }} clock
- * @property {(told: () => void) => () => void} followList tells when the list of proposals was replaced
+ * @property {(name: string, told: () => void) => () => void} followRegion tells when the region of this name was replaced
  * @property {() => void} onSignedOut
  */
 
@@ -62,7 +64,7 @@ function putAways(window) {
  * @param {CandidatesDeps} deps
  * @returns {() => void}
  */
-export function mountCandidates(root, app, { window, connection, door, clock, followList, onSignedOut }) {
+export function mountCandidates(root, app, { window, connection, door, clock, followRegion, onSignedOut }) {
   const { document, navigator } = window;
   const gateway = kanbanGateway(door);
   const putAway = putAways(window);
@@ -84,6 +86,7 @@ export function mountCandidates(root, app, { window, connection, door, clock, fo
     onChange: () => draw(),
     onSignedOut,
   }, { isReadOnly: root.dataset.writable === undefined });
+  const publication = candidatePublication(app, { connection, desk, onChange: () => draw() });
 
   /** @type {import('./candidate-view.js').Actions} */
   const actions = {
@@ -167,16 +170,21 @@ export function mountCandidates(root, app, { window, connection, door, clock, fo
     if (hadFocus) {
       lastRow = before?.closest('li')?.querySelector('.row__t')?.id ?? lastRow;
     }
-    render(connected(connection, h(CandidateDeskView, {
-      state: desk.state(),
-      question,
-      checking,
-      isPutAway: putAway.has,
-      now: clock.now(),
-      copies: navigator.clipboard !== undefined,
-      actions,
-    })), root);
+    render(connected(connection, [
+      h(CandidateDeskView, {
+        key: 'desk',
+        state: desk.state(),
+        question,
+        checking,
+        isPutAway: putAway.has,
+        now: clock.now(),
+        copies: navigator.clipboard !== undefined,
+        actions,
+      }),
+      publication.question(),
+    ]), root);
     root.hidden = root.childElementCount === 0;
+    publication.draw();
     if (hadFocus) {
       keepFocus();
     }
@@ -186,16 +194,18 @@ export function mountCandidates(root, app, { window, connection, door, clock, fo
     desk.see();
   };
   const readList = () => desk.proposalsAre(shownProposals(app));
+  publication.find();
   readList();
   look();
   document.addEventListener('visibilitychange', look);
   const part = connection.part(async () => look());
-  const leaves = [followList(readList), connection.subscribe(draw), () => part.leave(), () => document.removeEventListener('visibilitychange', look)];
+  const leaves = [followRegion('list', readList), followRegion('inspector', publication.find), connection.subscribe(draw), () => part.leave(), () => document.removeEventListener('visibilitychange', look)];
 
   return () => {
     leaves.forEach((leave) => leave());
     desk.stop();
     checking?.end();
+    publication.leave();
     leaving.abort();
     render(null, root);
   };
