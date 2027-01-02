@@ -64,6 +64,9 @@ fn each_change_that_makes_an_answer_another_one_touches_what_it_rests_on() {
     wakes("Sender::stop", &all, SENDER.0, Some(&own));
     wakes("Sender::stop", &all, BASE.0, Some("<?php class Base {}"));
     wakes("Sender::stop", &[SENDER, OTHER], BASE.0, Some(BASE.1));
+    // A call of what a library has.
+    let calls = "<?php function ask($one) { $one->fetch(); }";
+    wakes("Sender::fetch", &all, "order/ask.php", Some(calls));
     // A second type of the name, and a first one.
     wakes("Other", &all, "order/Other.php", Some(OTHER.1));
     wakes(

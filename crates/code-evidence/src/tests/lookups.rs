@@ -25,7 +25,7 @@ fn shop() -> Code {
         ),
         (
             "packages/order/src/Rules/Limit.php",
-            "<?php namespace Order\\Rules; class Limit {}",
+            "<?php namespace Order\\Rules; class Limit { public int $most = 1; }",
         ),
         (
             "packages/order/src/broken.php",
@@ -33,6 +33,18 @@ fn shop() -> Code {
         ),
         ("packages/order/config/services.yaml", "a: b"),
         ("tests/LimitTest.php", "<?php class LimitTest {}"),
+        (
+            "twice/a.php",
+            "<?php function before_push() {} class Twice {}",
+        ),
+        (
+            "twice/b.php",
+            "<?php function before_push() {} class Twice {}",
+        ),
+        (
+            "packages/order/src/ask.php",
+            "<?php function ask($one) { $one->fetch(); }",
+        ),
     ])
     .with_package("acme/mail", "packages/mail")
 }
@@ -137,7 +149,14 @@ fn a_symbol_is_found_where_it_is_declared_and_what_is_not_sure_is_said() {
             "Order::Rules::Limit",
             "packages/order/src/Rules/Limit.php#Limit",
         ),
+        (
+            "Limit::$most",
+            "packages/order/src/Rules/Limit.php#Limit::most",
+        ),
+        ("Limit::$least", "no symbol"),
         ("Sender::gone", "no symbol"),
+        // The code calls it and declares it nowhere, so a library has it, maybe in a type called so too.
+        ("Sender::fetch", "unproven ExternalPackage"),
         ("src/Order.php::gone", "no symbol"),
         ("src/gone.php::Gone", "no file"),
         ("Worker::gone", "unproven UnresolvedName"),
@@ -149,6 +168,10 @@ fn a_symbol_is_found_where_it_is_declared_and_what_is_not_sure_is_said() {
         ),
         ("order::total", "nothing"),
         ("isGone", "nothing"),
+        // A single word is no member, and of several things only a type is surely meant.
+        ("send", "nothing"),
+        ("before_push", "nothing"),
+        ("Twice", "one of twice/a.php#Twice, twice/b.php#Twice"),
     ] {
         assert_eq!(shop.told(&address(written)), expected, "{written}");
     }

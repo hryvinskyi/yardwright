@@ -67,6 +67,8 @@ pub enum Ground {
     Part(String),
     /// What a question to the graph asked for.
     Code(Used),
+    /// Where the code uses something by this name.
+    Called(String),
 }
 
 /// What answers may be others once the file at `path` turns from one state into the other. A side is none where
@@ -81,7 +83,15 @@ pub fn woken(
     if before.is_none() || after.is_none() {
         grounds.extend(parts_of(path));
     }
+    let [old, new] = [before, after].map(|side| side.map(called_in).unwrap_or_default());
+    let changed = old.symmetric_difference(&new);
+    grounds.extend(changed.map(|name| Ground::Called((*name).to_owned())));
     grounds
+}
+
+fn called_in<'f>(side: &Side<'f>) -> BTreeSet<&'f str> {
+    let references = side.facts.references.iter();
+    references.map(|one| one.name.as_str()).collect()
 }
 
 /// An answer with all that it rests on. It holds until one of these changes.

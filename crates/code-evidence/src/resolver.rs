@@ -10,8 +10,10 @@ use yw_code_model::gaps::GapReason;
 use yw_code_model::names::{Directory, RelativePath};
 use yw_code_model::packages::Package;
 use yw_code_model::reader::{
-    Budget, DeclarationRow, GraphReader, ReadError, SourceFile, SymbolId, Used,
+    Budget, DeclarationRow, FileId, GraphReader, ReadError, ReferenceRow, SourceFile, SymbolId,
+    Used,
 };
+use yw_code_model::recent::Recent;
 
 use crate::address::{Address, Lines};
 use crate::found::{Doubt, Found, Gone, Ground, Lookup};
@@ -22,6 +24,9 @@ use crate::proof::{Level, Located, NoProof, Place, PlaceKind, that_it_exists};
 /// How many declarations of one name are looked at.
 const MOST_NAMED: usize = 200;
 
+/// How many declarations and references the files have together that are kept between two questions.
+const MOST_KEPT: usize = 400_000;
+
 /// Looks addresses up in one snapshot for as long as the budget allows.
 pub struct Resolver<'a, R: GraphReader + ?Sized> {
     graph: &'a R,
@@ -29,6 +34,7 @@ pub struct Resolver<'a, R: GraphReader + ?Sized> {
     engine: Engine<'a, R>,
     paths: &'a Paths,
     packages: Arc<[Package]>,
+    read: Recent<FileId, Arc<FileFacts>>,
 }
 
 /// One question, with what it asked for so far.
@@ -95,6 +101,12 @@ impl<'a, R: GraphReader + ?Sized> Resolver<'a, R> {
             engine: Engine::new(graph, budget),
             paths,
             packages: graph.packages()?,
+            read: Recent::new(MOST_KEPT, |facts| {
+                facts
+                    .declarations
+                    .len()
+                    .saturating_add(facts.references.len())
+            }),
         })
     }
 
@@ -116,7 +128,8 @@ impl<'a, R: GraphReader + ?Sized> Resolver<'a, R> {
             package,
         };
         let mut best = Found::Nothing;
-        for reading in readings {
+        let bare: Vec<Address> = readings.iter().filter_map(without_signs).collect();
+        for reading in readings.iter().chain(&bare) {
             let found = match self.read(reading, &mut asked) {
                 Ok(found) => found,
                 Err(Ended::Unfinished) => Found::Unsure(Doubt::NotFinished),
@@ -228,8 +241,15 @@ impl<'a, R: GraphReader + ?Sized> Resolver<'a, R> {
         let Some(row) = self.graph.file(path)? else {
             return Ok(None);
         };
-        let facts = self.graph.facts(row.file.id)?;
-        Ok(facts.map(|facts| (row.file, facts)))
+        let facts = self.facts_of(row.file.id)?;
+        Ok(Some((row.file, facts)))
+    }
+
+    fn facts_of(&self, file: FileId) -> Result<Arc<FileFacts>, Ended> {
+        Ok(self.read.or_read(file, || {
+            let facts = self.graph.facts(file)?;
+            facts.ok_or(ReadError::Gone)
+        })?)
     }
 
     fn in_file(&self, path: &str, names: &[String], asked: &mut Asked<'_>) -> Result<Found, Ended> {
@@ -332,6 +352,9 @@ impl<'a, R: GraphReader + ?Sized> Resolver<'a, R> {
             return Ok(Found::Nothing);
         };
         let named = self.named(own, outer, asked)?;
+        if outer.is_empty() {
+            return self.by_one_word(&named, asked);
+        }
         if !named.rows.is_empty() {
             return self.only(&named, asked);
         }
@@ -342,7 +365,13 @@ impl<'a, R: GraphReader + ?Sized> Resolver<'a, R> {
         types.rows.retain(|row| has_members(row.declaration.kind));
         match types.rows.as_slice() {
             [] => Ok(Found::Nothing),
-            [one] if !types.more => self.member(one.id(), own, asked),
+            [one] if !types.more => {
+                let found = self.member(one.id(), own, asked)?;
+                if matches!(found, Found::Gone(_)) && self.is_of_a_library(own, asked)? {
+                    return Ok(Found::Unsure(Doubt::Unproven(GapReason::ExternalPackage)));
+                }
+                Ok(found)
+            }
             several if several.len() > MOST_TOLD || types.more => Ok(several_rows(
                 &several.iter().collect::<Vec<_>>(),
                 types.more,
@@ -355,6 +384,27 @@ impl<'a, R: GraphReader + ?Sized> Resolver<'a, R> {
                 Ok(one_of(found).unwrap_or(Found::Nothing))
             }
         }
+    }
+
+    /// Whether the code uses a name that it declares nowhere, tests apart. Such a member is that of a library,
+    /// and a type of the library may be called as one that is here.
+    fn is_of_a_library(&self, name: &str, asked: &mut Asked<'_>) -> Result<bool, Ended> {
+        asked.grounds.extend([
+            Ground::Code(Used::Name(name.to_owned())),
+            Ground::Code(Used::Packages),
+            Ground::Called(name.to_owned()),
+        ]);
+        let declared = self.graph.declarations_named(name, MOST_NAMED)?;
+        if declared.more || !declared.rows.iter().all(|row| self.is_for_tests(row)) {
+            return Ok(false);
+        }
+        let used = self.graph.references_named(name, None, MOST_NAMED)?;
+        let is_in_tests = |row: &ReferenceRow| stands_among_tests(&self.packages, &row.file.path);
+        Ok(used.more || !used.rows.iter().all(is_in_tests))
+    }
+
+    fn is_for_tests(&self, row: &DeclarationRow) -> bool {
+        row.declaration.test || stands_among_tests(&self.packages, &row.file.path)
     }
 
     /// The declarations of a name that stand in what these names call, those for tests only where there are
@@ -372,11 +422,8 @@ impl<'a, R: GraphReader + ?Sized> Resolver<'a, R> {
                 rows.push(row);
             }
         }
-        let is_for_tests = |row: &DeclarationRow| {
-            row.declaration.test || stands_among_tests(&self.packages, &row.file.path)
-        };
-        if !rows.iter().all(is_for_tests) {
-            rows.retain(|row| !is_for_tests(row));
+        if !rows.iter().all(|row| self.is_for_tests(row)) {
+            rows.retain(|row| !self.is_for_tests(row));
         }
         Ok(Named {
             rows,
@@ -388,15 +435,33 @@ impl<'a, R: GraphReader + ?Sized> Resolver<'a, R> {
         if outer.is_empty() {
             return Ok(true);
         }
-        let Some(facts) = self.graph.facts(row.file.id)? else {
-            return Ok(false);
-        };
         let module = match &row.file.module {
             FileModule::Tree(module) | FileModule::Named(module) => module,
         };
+        // Most declarations of a common name stand in something else, and their files need not be read.
+        let may_stand_in = |name: &String| row.qualified.contains(name) || module.contains(name);
+        if !outer.iter().all(may_stand_in) {
+            return Ok(false);
+        }
+        let facts = self.facts_of(row.file.id)?;
         let mut names: Vec<&str> = module.iter().map(String::as_str).collect();
         names.extend(around(&facts, &row.declaration));
         Ok(names.ends_with(&outer.iter().map(String::as_str).collect::<Vec<_>>()))
+    }
+
+    /// What a single word means. It is no name of a member, which nobody could tell from the same word for a
+    /// setting or a column. Where several things are called so, the word is taken for a name of code only when
+    /// a type is among them.
+    fn by_one_word(&self, named: &Named, asked: &mut Asked<'_>) -> Result<Found, Ended> {
+        let free = |row: &&DeclarationRow| row.declaration.container.is_none();
+        let free: Vec<&DeclarationRow> = named.rows.iter().filter(free).collect();
+        match free.as_slice() {
+            [one] if !named.more => self.located(one, asked),
+            several if several.iter().any(|row| has_members(row.declaration.kind)) => {
+                Ok(several_rows(several, named.more))
+            }
+            _ => Ok(Found::Nothing),
+        }
     }
 
     /// The declaration that is meant where a type is meant before a member of the same name.
@@ -412,6 +477,25 @@ impl<'a, R: GraphReader + ?Sized> Resolver<'a, R> {
             [one] if !named.more => self.located(one, asked),
             several => Ok(several_rows(several, named.more)),
         }
+    }
+}
+
+/// The same address without the `$` that some languages write before the names of variables and not where a
+/// member is declared. None where there is no such sign, and for a single word, which may be a variable.
+fn without_signs(address: &Address) -> Option<Address> {
+    let bare = |names: &[String]| {
+        let bare = |name: &String| name.trim_start_matches('$').to_owned();
+        let has_sign = names.iter().any(|name| name.starts_with('$'));
+        has_sign.then(|| names.iter().map(bare).collect::<Vec<_>>())
+    };
+    match address {
+        Address::File { .. } => None,
+        Address::InFile { path, symbol } => bare(symbol).map(|symbol| Address::InFile {
+            path: path.clone(),
+            symbol,
+        }),
+        Address::Symbol(names) if names.len() > 1 => bare(names).map(Address::Symbol),
+        Address::Symbol(_) => None,
     }
 }
 
