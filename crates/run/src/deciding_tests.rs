@@ -573,6 +573,45 @@ fn a_run_without_work_in_an_open_pull_request_leaves_that_to_its_person() {
     assert!(told.may_work(), "its branch is still one with work");
 }
 
+/// The checks prove another base, which is published then.
+#[test]
+fn an_answer_without_work_says_nothing_of_what_the_person_has_the_run_do_after_it() {
+    let sorted = with(answer("sort"), "outcomes", json!(["mend", "tell"]));
+    let sorted = described(&[
+        sorted,
+        when("sort", "mend", step("fix", "work")),
+        when("sort", "mend", step("checks", "checks")),
+    ]);
+    let tells = Step::Explained {
+        text: "Stale.".to_owned(),
+        outcome: StepOutcome::parse("tell").ok(),
+        said: None,
+    };
+    let decided = (mend_or_tell(), vec![says("Stale."), answers("tell")]);
+    for (pipeline, tells) in [decided, (sorted, vec![tells])] {
+        let in_a_pull = Step::AssignedIn {
+            place: Box::new(workplace()),
+            pull: pr(),
+        };
+        let run = new_run(limits(Duration::HOUR, 0, None)).following(read(&pipeline).unwrap());
+        let told = walk(run, [vec![in_a_pull, prepared()], tells].concat());
+        assert_eq!(*told.state(), State::WaitingForPerson(pr()));
+        assert!(told.comes_to_an_answer());
+        let brings = || taken_up_for(None, Some(Bringing::of_base(sha("abcdef1"))));
+        for comes_in in [vec![Step::BroughtIn], vec![conflicts(), Step::BroughtIn]] {
+            let judged = walk(told.clone(), [vec![brings()], comes_in].concat());
+            assert_eq!(*judged.state(), State::Rechecking);
+            assert_eq!(*walk(judged, [passed()]).state(), State::Publishing);
+        }
+
+        // More that is said of it is to be answered anew, and never was.
+        let more = taken_up_for(Some(said("w-1", "Look again.")), None);
+        let stopped = walk(told, [more, prepared(), Step::Stopped]);
+        assert_eq!(*stopped.state(), State::WaitingForPerson(pr()));
+        assert!(!stopped.comes_to_an_answer());
+    }
+}
+
 #[test]
 fn a_review_that_is_done_counts_also_when_it_took_the_last_of_the_budget() {
     let budget = money(1_000_000);

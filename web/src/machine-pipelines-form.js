@@ -197,11 +197,11 @@ const faultOf = ({ does, hasOwn, run, attempts }) => {
 /**
  * Why a form cannot be sent: the first field that cannot be so.
  * @param {{ typed: Typed }} form
- * @returns {{ place: string, field: Fault } | null}
+ * @returns {{ place: string, step: string, field: Fault } | null} `step` as the person knows it: its name, or its number while it has none
  */
-export const stopOf = ({ typed: { as, steps } }) => (as === 'text' ? [] : steps).flatMap((step) => {
+export const stopOf = ({ typed: { as, steps } }) => (as === 'text' ? [] : steps).flatMap((step, at) => {
   const field = faultOf(step);
-  return field === null ? [] : [{ place: `steps.${step.key}.${field}`, field }];
+  return field === null ? [] : [{ place: `steps.${step.key}.${field}`, step: step.name.trim() || String(at + 1), field }];
 })[0] ?? null;
 
 /** The same with the field in sight that keeps it from being sent. @param {Typed} typed @returns {Typed} */

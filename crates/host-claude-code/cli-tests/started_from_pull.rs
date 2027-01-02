@@ -169,6 +169,10 @@ fn what_an_agent_answers_in_place_of_work_in_a_pull_request_stands_on_the_item()
         Lab::key(&ran)
     );
     assert!(notes(&lab, &reference).contains(&note), "{out}");
+    assert!(
+        out.contains("The answer of step `sort` comes to `tell`."),
+        "{out}"
+    );
 }
 
 /// Both would push to its branch, and the work of one would not reach the other.

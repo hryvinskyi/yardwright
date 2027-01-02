@@ -145,8 +145,9 @@ impl Run {
     }
 
     /// Whether no step on its way does work, so that it ends with an answer also where a pull request is open.
+    /// What was cut short came to none, whatever an answer before it said.
     pub fn comes_to_an_answer(&self) -> bool {
-        !self.way().may_work()
+        self.unfinished().is_none() && !self.way().may_work()
     }
 
     /// Whether another agent judges its work before it is published, or may yet.
@@ -202,6 +203,8 @@ impl Run {
     /// is told of the whole item, also after answers: they needed less of what it says.
     pub(super) fn pass_on(&mut self) -> State {
         let way = self.way();
+        // Behind all steps it stands only to have work proven that is there already.
+        let proves_work = self.step_now().is_none();
         let place = way.after(self.place());
         let is_first_work = !way.has_work_before(place);
         let (may_work, answered) = (way.may_work(), way.agent_for(place));
@@ -209,7 +212,7 @@ impl Run {
         self.stand_at(place);
         let pipeline = self.pipeline();
         let Some(step) = pipeline.steps().get(place) else {
-            return if may_work {
+            return if may_work || proves_work {
                 State::Publishing
             } else {
                 self.end_with_an_answer()
@@ -309,6 +312,11 @@ impl Run {
             self.checks = Some(checks);
             self.own_checks = None;
         }
+    }
+
+    /// Whether the step it stands on does work, which the steps after it judge.
+    pub(super) fn stands_on_work(&self) -> bool {
+        self.step_now().is_some_and(PipelineStep::does_work)
     }
 
     /// Whether the checks it stands on now are the required ones that judge its last work, and not

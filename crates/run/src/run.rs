@@ -490,9 +490,9 @@ impl Run {
                     State::Preparing
                 } else if self.owes_its_item {
                     State::Implementing(Assignment::Item)
-                } else if is_settled {
+                } else if is_settled && next.stands_on_work() {
                     next.pass_on()
-                } else if next.told.is_empty() || next.as_it_is.is_some() {
+                } else if is_settled || next.told.is_empty() || next.as_it_is.is_some() {
                     next.by_word = false;
                     next.judge_again()
                 } else {

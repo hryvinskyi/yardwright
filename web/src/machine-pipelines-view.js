@@ -10,7 +10,7 @@ import { Graph } from './machine-pipelines-graph.js';
 import { PipelineList } from './machine-pipelines-list.js';
 import { needsCode } from './machine-pipelines-looks.js';
 import { Steps } from './machine-pipelines-steps.js';
-import { FAULTS } from './machine-pipelines-words.js';
+import { stopSaid } from './machine-pipelines-words.js';
 import { NotOpen, SealedForm, SealedWhy, obstacleOf, obstaclesOf } from './machine-sealed-view.js';
 import { TextBox } from './machine-setup-fields.js';
 import { h, useLayoutEffect, useRef, useState } from './preact.js';
@@ -78,7 +78,7 @@ const Verdict = ({ open: { card: { busy, form }, look, taking }, again }) => {
   const stop = stopOf(form);
   if (stop !== null) {
     // The machine would take what the field lacks for something else.
-    return h('p', { class: 'pipe__verdict field-error', role: 'status' }, tr('No run can follow this yet: {why}', { why: FAULTS[stop.field] }));
+    return h('p', { class: 'pipe__verdict field-error', role: 'status' }, stopSaid(stop));
   }
   const unfit = looked?.reads.unfit ?? null;
   return h('p', { class: `pipe__verdict${isCurrent && unfit !== null ? ' field-error' : ' hint'}`, role: 'status' }, busy !== null ? null : !isCurrent

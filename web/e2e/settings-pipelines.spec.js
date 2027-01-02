@@ -128,7 +128,7 @@ test('a step without the commands it is to run is not saved, and says so where t
   await form.getByText('3. checks').click();
   await form.getByLabel('What runs').selectOption('own');
   await form.getByRole('button', { name: 'Remove row 1' }).click();
-  await expect(form.getByText('No run can follow this yet: The step has no command.')).toBeVisible();
+  await expect(form.getByText('No run can follow this yet: step checks has no command.')).toBeVisible();
   await expect(form.getByText('A run can follow this.')).toBeHidden();
   await form.getByRole('button', { name: 'Graph', exact: true }).click();
   await form.getByRole('button', { name: 'Save' }).click();

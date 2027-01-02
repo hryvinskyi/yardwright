@@ -83,14 +83,14 @@ test('a condition that leads nowhere stays in sight until it is taken away, and 
 test('a number of attempts that is none stops the form, and is not taken for no change', () => {
   const whole = form();
   const typed = withStep(whole.typed, 'r3', { attempts: 'many' });
-  assert.deepEqual(stopOf({ typed }), { place: 'steps.r3.attempts', field: 'attempts' });
+  assert.deepEqual(stopOf({ typed }), { place: 'steps.r3.attempts', step: 'checks', field: 'attempts' });
   assert.equal(asksNothing({ ...whole, typed }), false);
 });
 
 test('a step whose own commands are all removed stops the form, and is not shown as the text of another step', () => {
   const { typed, standing } = form({ reads: fits(WHOLE) });
   const none = withoutCommand(typed, 'r4', 'r1');
-  assert.deepEqual(stopOf({ typed: none }), { place: 'steps.r4.run', field: 'run' });
+  assert.deepEqual(stopOf({ typed: none }), { place: 'steps.r4.run', step: 'quick', field: 'run' });
   assert.equal(seenAs(none, 'text', standing), null);
   assert.equal(stopOf({ typed: withNewCommand(none, 'r4') }), null);
   assert.equal(stopOf({ typed: withStep(none, 'r4', { hasOwn: false }) }), null);

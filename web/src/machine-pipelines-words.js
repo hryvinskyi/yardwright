@@ -29,6 +29,12 @@ export const FAULTS = Object.freeze({
   attempts: tr('This is a number from 1 to 10, or nothing.'),
 });
 
+/** The same where the field is not in sight. @param {{ step: string, field: import('./machine-pipelines-form.js').Fault }} stop */
+export const stopSaid = ({ step, field }) => ({
+  run: tr('No run can follow this yet: step {step} has no command.', { step }),
+  attempts: tr('No run can follow this yet: how many times step {step} may refuse the work is no number from 1 to 10.', { step }),
+})[field];
+
 /** What a run comes to. @type {Readonly<Record<End, string>>} */
 export const ENDS = Object.freeze({ pull_request: tr('A pull request'), answer: tr('The answer, without a pull request') });
 

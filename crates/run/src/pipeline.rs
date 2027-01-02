@@ -295,7 +295,7 @@ pub enum PipelineError {
     /// The agent could lead its own work past a person.
     #[error(
         "step '{step}': the agent could pass this approval by, as the run does not come to it when {outcomes}; \
-         and nobody asks you for another one there; only a decision of yours may lead to work so"
+         and no approval of that way alone takes its place; only a decision of yours may lead to work so"
     )]
     PastApproval {
         /// The approval.
@@ -552,7 +552,7 @@ impl PipelineStep {
         }
     }
 
-    const fn does_work(&self) -> bool {
+    pub(crate) const fn does_work(&self) -> bool {
         matches!(self.does, Does::Work { .. })
     }
 
